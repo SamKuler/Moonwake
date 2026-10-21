@@ -1,0 +1,82 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "body",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 5,
+      "fill": {
+        "$ref": "gradients.listening.metal"
+      },
+      "stroke": {
+        "color": {
+          "$ref": "colors.listening.border"
+        },
+        "width": 1
+      },
+      "shadow": {
+        "color": "#00000020",
+        "radius": 3,
+        "offsetX": 0,
+        "offsetY": 2
+      }
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "visible": {
+        "$context": "state.focused"
+      },
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 5,
+      "fill": {
+        "$expr": "alpha(token.colors.listening.onActive, token.metrics.focusOverlayOpacity)"
+      }
+    }
+  ],
+  "variants": {
+    "selected": {
+      "body.opacity": 0.86
+    },
+    "hover": {
+      "body.opacity": 0.9
+    },
+    "pressed": {
+      "body.opacity": 0.76
+    },
+    "disabled": {
+      "body.opacity": 0.4
+    }
+  },
+  "transitions": {
+    "hover": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.opacity"
+      ]
+    }
+  },
+  "controlStyle": {
+    "iconBounds": {
+      "x": {
+        "$expr": "(bounds.width - 20) * 0.5"
+      },
+      "y": {
+        "$expr": "(bounds.height - 20) * 0.5"
+      },
+      "width": 20,
+      "height": 20
+    }
+  }
+}

@@ -29,10 +29,11 @@ public:
                                                            mini ? (small ? 170.0f : 200.0f) : (small ? 700.0f : 800.0f));
                 SkinValidationReport geometry;
                 const auto layout = SkinLayoutEngine::resolve (skin->layouts.at (entry), bounds, 1, geometry,
-                    WorkspaceMode::listening, skin.get(), { false, true });
+                    WorkspaceMode::listening, skin.get(), { false, false, mini ? ListeningView::deck : ListeningView::lyrics,
+                        SettingsSection::audio, false, false, entry == SkinLayoutEntry::immersive });
                 expect (layout.has_value(), geometry.toText());
                 if (! layout) continue;
-                for (const auto& id : { "lyrics.view", "transport.playPause", "app.status" })
+                for (const auto& id : { mini ? "artwork.cover" : "lyrics.view", "transport.playPause", "app.status" })
                 {
                     const auto* node = layout->component (id);
                     expect (node != nullptr && node->visible && ! node->bounds.isEmpty(), id);
@@ -40,7 +41,7 @@ public:
                 }
                 if (mini)
                 {
-                    expect (skin->layouts.at (entry).preferredSize == juce::Point<float> (480, 200));
+                    expect (skin->layouts.at (entry).preferredSize == juce::Point<float> (480, 192));
                     const auto* notice = layout->component ("app.status");
                     expect (notice != nullptr && notice->bounds.getHeight() < bounds.getHeight() / 2,
                             "Mini notifications must remain a compact overlay");
@@ -130,7 +131,7 @@ public:
                     WorkspaceMode::listening, playerSkin.get(), { false, true });
                 expect (closed.has_value() && open.has_value(), layoutReport.toText());
                 if (! closed || ! open) continue;
-                for (const auto* id : { "lyrics.toggle", "player.fullscreen", "player.mini" })
+                for (const auto* id : { listening.listeningViews.size() > 1 ? "player.view.lyrics" : "lyrics.toggle", "player.fullscreen", "player.mini" })
                 {
                     const auto* before = closed->component (id);
                     const auto* after = open->component (id);

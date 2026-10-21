@@ -1,0 +1,91 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "body",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 5,
+      "fill": {
+        "$ref": "colors.studio.control"
+      },
+      "visible": {
+        "$expr": "state.selected or state.hover or state.pressed"
+      }
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 5,
+      "fill": {
+        "$expr": "alpha(token.colors.studio.focus,0.16)"
+      },
+      "visible": {
+        "$context": "state.focused"
+      }
+    },
+    {
+      "id": "icon",
+      "type": "path",
+      "data": "M12 2 A10 10 0 1 0 12 22 A10 10 0 1 0 12 2 M12 9 A3 3 0 1 0 12 15 A3 3 0 1 0 12 9",
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.text"
+        },
+        "width": 1.6
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "scaleX": 0.72,
+        "scaleY": 0.72,
+        "translateX": 10,
+        "translateY": {
+          "$expr": "(bounds.height-18)*0.5"
+        }
+      }
+    },
+    {
+      "id": "text",
+      "type": "text",
+      "frame": {
+        "x": 38,
+        "y": 0,
+        "width": {
+          "$expr": "max(0,bounds.width-42)"
+        },
+        "height": {
+          "$expr": "bounds.height"
+        }
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.text"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    }
+  ],
+  "variants": {
+    "disabled": {
+      "body.opacity": 0.4,
+      "icon.opacity": 0.4,
+      "text.opacity": 0.4
+    }
+  }
+}

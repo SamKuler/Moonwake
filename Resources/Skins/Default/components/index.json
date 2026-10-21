@@ -51,7 +51,17 @@
     "playerNotice": "components/playerNotice.json",
     "miniNotice": "components/miniNotice.json",
     "studioTrackTitle": "components/studio-track-title.json",
-    "listeningTrackTitle": "components/listening-track-title.json"
+    "listeningTrackTitle": "components/listening-track-title.json",
+    "listeningRoomTitle": "components/listeningRoomTitle.json",
+    "listeningRoomArtist": "components/listeningRoomArtist.json",
+    "listeningRoomArtistHero": "components/listeningRoomArtistHero.json",
+    "listeningRoomAlbum": "components/listeningRoomAlbum.json",
+    "studioRoomTitle": "components/studioRoomTitle.json",
+    "studioRoomArtist": "components/studioRoomArtist.json",
+    "studioRoomArtistHero": "components/studioRoomArtistHero.json",
+    "studioRoomAlbum": "components/studioRoomAlbum.json",
+    "listeningFocusTitle": "components/listeningFocusTitle.json",
+    "listeningFocusArtist": "components/listeningFocusArtist.json"
   },
   "textButton": {
     "studio": "components/studio-button.json",
@@ -320,7 +330,99 @@
     },
     "studioPage": "components/studio-page-button.json",
     "listeningPage": "components/listening-page-button.json",
-    "listeningFollow": "components/listening-follow-button.json"
+    "listeningFollow": "components/listening-follow-button.json",
+    "listeningNavPlayer": "components/listeningNavPlayer.json",
+    "listeningNavLibrary": "components/listeningNavLibrary.json",
+    "listeningNavFavourite": "components/listeningNavFavourite.json",
+    "listeningNavSettings": "components/listeningNavSettings.json",
+    "listeningNavEffects": "components/listeningNavEffects.json",
+    "listeningRoomPlay": {
+      "renderer": "components/listeningRoomPlay.json",
+      "slots": {
+        "icon.add": "surface.listeningIcon",
+        "icon.settings": "surface.listeningIcon",
+        "icon.effects": "surface.listeningIcon",
+        "icon.close": "surface.listeningIcon",
+        "icon.previous": "surface.listeningIcon",
+        "icon.play": "surface.listeningIcon",
+        "icon.pause": "surface.listeningIcon",
+        "icon.next": "surface.listeningIcon",
+        "icon.remove": "surface.listeningIcon",
+        "icon.moveUp": "surface.listeningIcon",
+        "icon.moveDown": "surface.listeningIcon",
+        "icon.scan": "surface.listeningIcon",
+        "icon.folderSearch": "surface.listeningIcon",
+        "icon.import": "surface.listeningIcon",
+        "icon.reload": "surface.listeningIcon",
+        "icon.preview": "surface.listeningIcon",
+        "icon.repeat": "surface.listeningIcon",
+        "icon.repeatOne": "surface.listeningIcon",
+        "icon.queue": "surface.listeningIcon",
+        "icon.lyrics": "surface.listeningIcon",
+        "icon.fullscreen": "surface.listeningIcon",
+        "icon.mini": "surface.listeningIcon",
+        "icon.restore": "surface.listeningIcon",
+        "icon.pin": "surface.listeningIcon",
+        "icon.more": "surface.listeningIcon"
+      }
+    },
+    "studioNavPlayer": "components/studioNavPlayer.json",
+    "studioNavLibrary": "components/studioNavLibrary.json",
+    "studioNavFavourite": "components/studioNavFavourite.json",
+    "studioNavSettings": "components/studioNavSettings.json",
+    "studioNavEffects": "components/studioNavEffects.json",
+    "studioRoomPlay": {
+      "renderer": "components/studioRoomPlay.json",
+      "slots": {
+        "icon.add": "surface.studioIcon",
+        "icon.settings": "surface.studioIcon",
+        "icon.effects": "surface.studioIcon",
+        "icon.close": "surface.studioIcon",
+        "icon.previous": "surface.studioIcon",
+        "icon.play": "surface.studioIcon",
+        "icon.pause": "surface.studioIcon",
+        "icon.next": "surface.studioIcon",
+        "icon.remove": "surface.studioIcon",
+        "icon.moveUp": "surface.studioIcon",
+        "icon.moveDown": "surface.studioIcon",
+        "icon.scan": "surface.studioIcon",
+        "icon.folderSearch": "surface.studioIcon",
+        "icon.import": "surface.studioIcon",
+        "icon.reload": "surface.studioIcon",
+        "icon.preview": "surface.studioIcon",
+        "icon.repeat": "surface.studioIcon",
+        "icon.repeatOne": "surface.studioIcon",
+        "icon.queue": "surface.studioIcon",
+        "icon.lyrics": "surface.studioIcon",
+        "icon.fullscreen": "surface.studioIcon",
+        "icon.mini": "surface.studioIcon",
+        "icon.restore": "surface.studioIcon",
+        "icon.pin": "surface.studioIcon",
+        "icon.more": "surface.studioIcon"
+      }
+    },
+    "listeningActionMore": "components/listeningActionMore.json",
+    "listeningActionClose": "components/listeningActionClose.json",
+    "listeningActionReset": "components/listeningActionReset.json",
+    "listeningActionAdd": "components/listeningActionAdd.json",
+    "listeningActionPower": "components/listeningActionPower.json",
+    "listeningActionEditor": "components/listeningActionEditor.json",
+    "listeningActionExpand": "components/listeningActionExpand.json",
+    "listeningActionPreset": "components/listeningActionPreset.json",
+    "listeningActionBack": "components/listeningActionBack.json",
+    "studioActionMore": "components/studioActionMore.json",
+    "studioActionClose": "components/studioActionClose.json",
+    "studioActionReset": "components/studioActionReset.json",
+    "studioActionAdd": "components/studioActionAdd.json",
+    "studioActionPower": "components/studioActionPower.json",
+    "studioActionEditor": "components/studioActionEditor.json",
+    "studioActionExpand": "components/studioActionExpand.json",
+    "studioActionPreset": "components/studioActionPreset.json",
+    "studioActionBack": "components/studioActionBack.json",
+    "listeningActionPlay": "components/listeningActionPlay.json",
+    "listeningActionShuffle": "components/listeningActionShuffle.json",
+    "studioActionPlay": "components/studioActionPlay.json",
+    "studioActionShuffle": "components/studioActionShuffle.json"
   },
   "toggleButton": {
     "listening": "components/listening-toggle-button.json",
@@ -328,7 +430,9 @@
     "studioMixerMute": "components/studio-mixer-mute.json",
     "studioMixerSolo": "components/studio-mixer-solo.json",
     "studioShuffle": "components/studio-shuffle-button.json",
-    "listeningShuffle": "components/listening-shuffle-button.json"
+    "listeningShuffle": "components/listening-shuffle-button.json",
+    "listeningActionHeart": "components/listeningActionHeart.json",
+    "studioActionHeart": "components/studioActionHeart.json"
   },
   "comboBox": {
     "listening": "components/listening-combo-box.json",
@@ -458,7 +562,15 @@
     "studioCollectionCard": "components/studio-collection-surface.json",
     "listeningCollectionCard": "components/listening-collection-surface.json",
     "studioQueueOverlay": "components/studio-queue-overlay.json",
-    "listeningQueueOverlay": "components/listening-queue-overlay.json"
+    "listeningQueueOverlay": "components/listening-queue-overlay.json",
+    "listeningRoomSidebar": "components/listeningRoomSidebar.json",
+    "listeningRoomHeader": "components/listeningRoomHeader.json",
+    "listeningRoomTransport": "components/listeningRoomTransport.json",
+    "listeningRoomOutput": "components/listeningRoomOutput.json",
+    "studioRoomSidebar": "components/studioRoomSidebar.json",
+    "studioRoomHeader": "components/studioRoomHeader.json",
+    "studioRoomTransport": "components/studioRoomTransport.json",
+    "studioRoomOutput": "components/studioRoomOutput.json"
   },
   "artwork": {
     "listening": {
@@ -496,12 +608,12 @@
       "slots": {
         "slot.surface": "surface.listeningListRow",
         "slot.name": "label.listening",
-        "slot.bypass": "textButton.listeningNeutral",
-        "slot.editor": "textButton.listeningNeutral",
-        "slot.remove": "textButton.listeningCompact",
+        "slot.bypass": "textButton.listeningActionPower",
+        "slot.editor": "textButton.listeningActionEditor",
+        "slot.remove": "textButton.listeningActionClose",
         "slot.dragIndicator": "surface.listeningDragHandle",
         "slot.scope": "textButton.listeningNeutral",
-        "slot.expand": "textButton.listeningNeutral"
+        "slot.expand": "textButton.listeningActionExpand"
       }
     },
     "studio": {
@@ -509,17 +621,19 @@
       "slots": {
         "slot.surface": "surface.studioListRow",
         "slot.name": "label.studio",
-        "slot.bypass": "textButton.studioNeutral",
-        "slot.editor": "textButton.studioNeutral",
-        "slot.remove": "textButton.studioCompact",
+        "slot.bypass": "textButton.studioActionPower",
+        "slot.editor": "textButton.studioActionEditor",
+        "slot.remove": "textButton.studioActionClose",
         "slot.dragIndicator": "surface.studioDragHandle",
         "slot.scope": "textButton.studioNeutral",
-        "slot.expand": "textButton.studioNeutral"
+        "slot.expand": "textButton.studioActionExpand"
       }
     }
   },
   "outputStage": {
-    "studio": "components/studio-output-stage.json"
+    "studio": "components/studio-output-stage.json",
+    "listeningRoomMeters": "components/listeningRoomMeters.json",
+    "studioRoomMeters": "components/studioRoomMeters.json"
   },
   "channelMap": {
     "listening": {

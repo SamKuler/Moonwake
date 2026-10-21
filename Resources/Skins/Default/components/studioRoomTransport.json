@@ -1,0 +1,34 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "body",
+      "type": "rect",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "fill": {
+        "$ref": "gradients.studio.metal"
+      }
+    },
+    {
+      "id": "rule",
+      "type": "line",
+      "start": {
+        "x": 0,
+        "y": 0.5
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width"
+        },
+        "y": 0.5
+      },
+      "color": {
+        "$ref": "colors.studio.border"
+      },
+      "width": 1
+    }
+  ]
+}

@@ -18,27 +18,27 @@
       "type": "roundedRect",
       "frame": {
         "x": {
-          "$expr": "bounds.x + (bounds.width - (max(0, min(bounds.width - 64, bounds.height - 28)))) * 0.5"
+          "$expr": "bounds.x+(bounds.width-min(bounds.width-16,bounds.height-16))*0.5"
         },
         "y": {
-          "$expr": "bounds.y + (bounds.height - (max(0, min(bounds.width - 64, bounds.height - 28)))) * 0.5"
+          "$expr": "bounds.y+(bounds.height-min(bounds.width-16,bounds.height-16))*0.5"
         },
         "width": {
-          "$expr": "max(0, min(bounds.width - 64, bounds.height - 28))"
+          "$expr": "min(bounds.width-16,bounds.height-16)"
         },
         "height": {
-          "$expr": "max(0, min(bounds.width - 64, bounds.height - 28))"
+          "$expr": "min(bounds.width-16,bounds.height-16)"
         }
       },
-      "radius": 10,
+      "radius": 3,
       "fill": {
         "$ref": "colors.listening.surface"
       },
       "shadow": {
-        "color": "#152D4038",
-        "radius": 22,
+        "color": "#17211935",
+        "radius": 10,
         "offsetX": 0,
-        "offsetY": 8
+        "offsetY": 5
       }
     },
     {
@@ -46,19 +46,19 @@
       "type": "roundedRect",
       "frame": {
         "x": {
-          "$expr": "bounds.x + (bounds.width - (max(0, min(bounds.width - 64, bounds.height - 28)))) * 0.5"
+          "$expr": "bounds.x+(bounds.width-min(bounds.width-16,bounds.height-16))*0.5"
         },
         "y": {
-          "$expr": "bounds.y + (bounds.height - (max(0, min(bounds.width - 64, bounds.height - 28)))) * 0.5"
+          "$expr": "bounds.y+(bounds.height-min(bounds.width-16,bounds.height-16))*0.5"
         },
         "width": {
-          "$expr": "max(0, min(bounds.width - 64, bounds.height - 28))"
+          "$expr": "min(bounds.width-16,bounds.height-16)"
         },
         "height": {
-          "$expr": "max(0, min(bounds.width - 64, bounds.height - 28))"
+          "$expr": "min(bounds.width-16,bounds.height-16)"
         }
       },
-      "radius": 10,
+      "radius": 3,
       "fill": "#00000000",
       "clip": true
     },

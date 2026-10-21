@@ -10,13 +10,19 @@
         "inset": 7
       },
       "fill": {
-        "$ref": "colors.listening.control"
+        "$ref": "gradients.knob.metal"
       },
       "stroke": {
         "color": {
           "$ref": "colors.listening.border"
         },
         "width": 1
+      },
+      "shadow": {
+        "color": "#17211930",
+        "radius": 3,
+        "offsetX": 0,
+        "offsetY": 2
       }
     },
     {
@@ -44,8 +50,38 @@
         "color": {
           "$ref": "colors.listening.active"
         },
-        "width": 3,
+        "width": 2,
         "cap": "round"
+      }
+    },
+    {
+      "id": "pointer",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5"
+        },
+        "y": 12
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5"
+        },
+        "y": 21
+      },
+      "color": "#354A39FF",
+      "width": 2,
+      "cap": "round",
+      "transform": {
+        "rotation": {
+          "$expr": "-135+value.normalized*270"
+        },
+        "pivotX": {
+          "$expr": "bounds.width*0.5"
+        },
+        "pivotY": {
+          "$expr": "bounds.height*0.5"
+        }
       }
     }
   ],

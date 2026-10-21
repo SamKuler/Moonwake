@@ -9,11 +9,9 @@
         "anchor": "bounds",
         "inset": 0.5
       },
-      "radius": {
-        "$ref": "metrics.workspaceRadius"
-      },
+      "radius": 5,
       "fill": {
-        "$ref": "colors.listening.surface"
+        "$ref": "gradients.listening.metal"
       },
       "stroke": {
         "color": {

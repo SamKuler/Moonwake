@@ -9,7 +9,7 @@
         "anchor": "bounds",
         "inset": 0.5
       },
-      "radius": 10,
+      "radius": 5,
       "fill": {
         "$ref": "colors.studio.control"
       },
@@ -31,7 +31,7 @@
         "anchor": "bounds",
         "inset": 0.5
       },
-      "radius": 10,
+      "radius": 5,
       "fill": {
         "$expr": "alpha(token.colors.studio.focus, token.metrics.focusOverlayOpacity)"
       }
@@ -40,10 +40,10 @@
   "variants": {
     "selected": {
       "body.fill": {
-        "$ref": "colors.studio.active"
+        "$expr": "alpha(token.colors.studio.active,0.10)"
       },
       "focus.fill": {
-        "$expr": "alpha(token.colors.studio.onActive, token.metrics.focusOverlayOpacity)"
+        "$expr": "alpha(token.colors.studio.focus,token.metrics.focusOverlayOpacity)"
       }
     },
     "hover": {

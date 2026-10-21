@@ -34,7 +34,7 @@
         },
         "height": 24
       },
-      "text": "Sample peak \u00b7 dBFS",
+      "text": "Sample peak · dBFS",
       "font": {
         "$ref": "fonts.workspaceBody"
       },
@@ -60,7 +60,7 @@
         },
         "height": 24
       },
-      "text": "RMS bars \u00b7 sine ref / True peak line",
+      "text": "RMS bars · sine ref / True peak line",
       "font": {
         "$ref": "fonts.workspaceBody"
       },
@@ -86,7 +86,7 @@
         },
         "height": 24
       },
-      "text": "Loudness \u00b7 LUFS",
+      "text": "Loudness · LUFS",
       "font": {
         "$ref": "fonts.workspaceBody"
       },
@@ -1135,7 +1135,7 @@
         },
         "height": 22
       },
-      "text": "Max true peak \u00b7 dBTP",
+      "text": "Max true peak · dBTP",
       "font": {
         "$ref": "fonts.workspaceBody"
       },
@@ -1195,7 +1195,7 @@
         },
         "height": 22
       },
-      "text": "Integrated \u00b7 LUFS",
+      "text": "Integrated · LUFS",
       "font": {
         "$ref": "fonts.workspaceBody"
       },
@@ -1433,7 +1433,7 @@
         },
         "height": 22
       },
-      "text": "Max true peak \u00b7 dBTP",
+      "text": "Max true peak · dBTP",
       "font": {
         "$ref": "fonts.workspaceBody"
       },

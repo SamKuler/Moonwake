@@ -406,7 +406,7 @@ public:
             expect (manager.initialise (root.getChildFile ("installs"), report),
                     report.toText());
             const SkinSelection foundation { "builtin.foundation", "1.0.0" };
-            const SkinSelection defaultSkin { "builtin.default", "1.0.0" };
+            const SkinSelection defaultSkin { "builtin.default", "1.1.0" };
             const auto installed = manager.installedSkins();
             expect (std::find (installed.begin(), installed.end(), foundation)
                     != installed.end());
@@ -414,6 +414,8 @@ public:
             const auto choices = manager.selectableSkinDescriptions();
             expectEquals (static_cast<int> (choices.size()), 1);
             expect (choices.front().selection == defaultSkin);
+            expect (manager.activate ({ "builtin.default", "1.0.0" }, false, report), report.toText());
+            expect (manager.activeSelection() == defaultSkin, "Saved built-in selections follow the bundled version");
             expect (manager.activate (foundation, false, report), report.toText());
             expect (manager.activeSelection() == defaultSkin);
             expect (manager.committedSelection() == defaultSkin);
@@ -450,7 +452,7 @@ public:
             expect (manager.initialise (root.getChildFile ("installs"), report),
                     report.toText());
             expect (manager.activeSelection()
-                    == SkinSelection { "builtin.default", "1.0.0" });
+                    == SkinSelection { "builtin.default", "1.1.0" });
             const auto originalSession = manager.activeSession();
             expect (originalSession != nullptr && ! originalSession->isPreview());
 
@@ -475,7 +477,7 @@ public:
             expect (manager.isPreviewing());
             expect (manager.activeSession()->isPreview());
             expect (manager.committedSelection()
-                    == SkinSelection { "builtin.default", "1.0.0" });
+                    == SkinSelection { "builtin.default", "1.1.0" });
             expectEquals (persisted, 0);
             const auto afterPreviewNotifications = listener.calls;
             manager.cancelPreview();
@@ -554,7 +556,7 @@ public:
             expect (manager.isPreviewing());
             manager.cancelPreview();
             expect (manager.activeSelection()
-                    == SkinSelection { "builtin.default", "1.0.0" });
+                    == SkinSelection { "builtin.default", "1.1.0" });
             static_cast<void> (root.deleteRecursively());
         }
 
@@ -644,7 +646,7 @@ public:
                     report.toText());
             manager.processPendingFallback();
             expect (manager.activeSelection()
-                    == SkinSelection { "builtin.default", "1.0.0" });
+                    == SkinSelection { "builtin.default", "1.1.0" });
             expect (manager.committedSelection()
                     == SkinSelection { "builtin.foundation", "1.0.0" });
             const auto failed = manager.lastFailedSession();

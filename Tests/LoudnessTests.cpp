@@ -507,8 +507,10 @@ public:
                     for (const auto entry : { SkinLayoutEntry::studio, SkinLayoutEntry::effects, SkinLayoutEntry::settings })
                     {
                         SkinValidationReport layoutReport;
+                        SkinLayoutState view;
+                        view.settingsSection = SettingsSection::loudness;
                         const auto layout = SkinLayoutEngine::resolve (skin->layouts.at (entry), bounds, 1.0f,
-                            layoutReport, workspace, skin.get());
+                            layoutReport, workspace, skin.get(), view);
                         expect (layout.has_value(), layoutReport.toText());
                         if (! layout) continue;
                         const juce::StringArray ids = entry == SkinLayoutEntry::settings

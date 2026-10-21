@@ -5,6 +5,8 @@
 
 #include "SkinBuiltInPackages.h"
 #include "SkinCompatibilityChecker.h"
+#include "SkinManifest.h"
+#include "SkinSchemaValidator.h"
 
 #include <algorithm>
 #include <optional>
@@ -187,12 +189,17 @@ bool SkinRegistry::initialise (const juce::File& installRoot,
 
 bool SkinRegistry::refresh (SkinValidationReport& report)
 {
-    registered = {
-        { { "builtin.foundation", "1.0.0" }, true, {}, {},
-          "Studio A Foundation", MoonwakeIdentity::authorName },
-        { { "builtin.default", "1.0.0" }, true, {}, {},
-          "Listening B", MoonwakeIdentity::authorName }
-    };
+    registered.clear();
+    for (const auto kind : { SkinBuiltInPackages::Package::foundation, SkinBuiltInPackages::Package::defaultSkin })
+    {
+        const auto package = SkinBuiltInPackages::create (kind, report);
+        if (! package) return false;
+        const auto document = SkinSchemaValidator::validate (SkinSchemaDocument::manifest,
+            juce::JSON::parse (package->readText ("manifest.json", report)), "manifest.json", report);
+        const auto manifest = document ? SkinManifest::parse (*document, report) : std::nullopt;
+        if (! manifest) return false;
+        registered.push_back ({ { manifest->id, manifest->version }, true, {}, {}, manifest->name, manifest->authorName });
+    }
     if (! installDirectory.isDirectory())
     {
         report.addError ("PKG010", installDirectory.getFullPathName(), {},
@@ -242,7 +249,7 @@ std::optional<SkinSelection> SkinRegistry::resolve (
                                      [&] (const auto& entry)
     {
         return entry.selection.id == requested.id
-            && (requested.version.isEmpty()
+            && (entry.builtIn || requested.version.isEmpty()
                 || entry.selection.version == requested.version);
     });
     return found == registered.end() ? std::nullopt

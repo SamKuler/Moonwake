@@ -1155,7 +1155,7 @@ public:
 
             const SkinSelection foundation { "builtin.foundation", "1.0.0" };
             expect (! panel.selectSkin (foundation));
-            expect (panel.selectSkin ({ "builtin.default", "1.0.0" }));
+            expect (panel.selectSkin ({ "builtin.default", "1.1.0" }));
             expect (! panel.removeControl().isEnabled());
             expect (! panel.previewControl().isEnabled());
             const SkinSelection importedSelection { "com.example.settingsskin0", "1.0.0" };
@@ -1171,7 +1171,7 @@ public:
             panel.cancelPreviewControl().onClick();
             expect (! manager.isPreviewing());
             expect (manager.activeSelection()
-                    == SkinSelection { "builtin.default", "1.0.0" });
+                    == SkinSelection { "builtin.default", "1.1.0" });
 
             expect (panel.selectSkin (importedSelection));
             panel.previewControl().onClick();
@@ -1184,12 +1184,12 @@ public:
             panel.refresh();
             expectEquals (panel.skinCount(), 9);
             expect (! panel.selectSkin (foundation));
-            expect (panel.selectSkin ({ "builtin.default", "1.0.0" }));
+            expect (panel.selectSkin ({ "builtin.default", "1.1.0" }));
             expect (panel.previewControl().isEnabled());
             panel.previewControl().onClick();
             panel.applyControl().onClick();
             expect (manager.committedSelection()
-                    == SkinSelection { "builtin.default", "1.0.0" });
+                    == SkinSelection { "builtin.default", "1.1.0" });
 
             const auto developer = writeDeveloperSkin (root);
             panel.setDeveloperDirectory (developer);
@@ -1203,13 +1203,14 @@ public:
             static_cast<void> (root.deleteRecursively());
         }
 
-        beginTest ("The real Settings route places every public panel leaf declaratively");
+        beginTest ("Foundation Settings retains its declarative panels and nested page scrolling");
         {
             const auto rootDirectory = freshPanelDirectory ("layout-host");
             SkinManager manager;
             SkinValidationReport report;
             expect (manager.initialise (rootDirectory.getChildFile ("installed"), report),
                     report.toText());
+            manager.restoreFoundation();
             PlayerController controller (std::make_unique<PanelAudioBackend>());
             expect (controller.selectOutputDevice ("Aggregate 10ch").isEmpty());
             expect (controller.setOutputLayout (OutputLayout::sevenOneTwo).isEmpty());
@@ -1225,7 +1226,9 @@ public:
             TestUiRoot root;
             juce::Label title;
             juce::TextButton close { "Close" };
-            juce::Label brand, status;
+            juce::Label brand, status, deviceStatus;
+            juce::TextButton fullscreen, mini;
+            std::array<juce::TextButton, 6> sectionButtons;
             juce::TextButton studio, listening, effects, settings;
             juce::TextButton libraryOpen { "Library" }, playerOpen { "Now playing" };
             juce::TextButton favouritesOpen { "Favourites" }, queueOpen { "Play queue" }, addMusic { "Add music" };
@@ -1235,6 +1238,10 @@ public:
                 root.addAndMakeVisible (component);
             root.addAndMakeVisible (title);
             root.addAndMakeVisible (close);
+            root.addAndMakeVisible (deviceStatus);
+            root.addAndMakeVisible (fullscreen);
+            root.addAndMakeVisible (mini);
+            for (auto& button : sectionButtons) root.addAndMakeVisible (button);
             audio.addTo (root);
             loudness.addTo (root);
             listeningPresets.addTo (root);
@@ -1259,6 +1266,11 @@ public:
             expect (bindings.bind ("player.open", playerOpen, report));
             expect (bindings.bind ("library.browseFavourites", favouritesOpen, report));
             expect (bindings.bind ("library.browseQueue", queueOpen, report));
+            expect (bindings.bind ("app.deviceStatus", deviceStatus, report));
+            expect (bindings.bind ("player.fullscreen", fullscreen, report));
+            expect (bindings.bind ("player.mini", mini, report));
+            for (size_t i = 0; i < sectionButtons.size(); ++i)
+                expect (bindings.bind ("settings.section." + juce::String (settingsSectionNames[i].data()), sectionButtons[i], report));
             audio.bind (bindings, report);
             loudness.bind (bindings, report);
             listeningPresets.bind (bindings, "listeningPreset", report);
@@ -1275,11 +1287,11 @@ public:
             expect (host.apply (SkinLayoutEntry::settings, root.getLocalBounds(),
                                 1.0f, report),
                     report.toText());
-            expect (libraryOpen.isVisible() && ! libraryOpen.getBounds().isEmpty());
-            expect (playerOpen.isVisible() && ! playerOpen.getBounds().isEmpty());
+            expect (! libraryOpen.isVisible());
+            expect (! playerOpen.isVisible());
             expect (! favouritesOpen.isVisible());
             expect (! queueOpen.isVisible());
-            expect (addMusic.isVisible() && ! addMusic.getBounds().isEmpty());
+            expect (! addMusic.isVisible());
             expect (listeningPresets.selector.isVisible() && ! listeningPresets.selector.getBounds().isEmpty());
             expect (listeningPresets.actions.isVisible() && ! listeningPresets.actions.getBounds().isEmpty());
             expect (listeningPresets.selector.getExplicitFocusOrder() < listeningPresets.actions.getExplicitFocusOrder());
@@ -1342,11 +1354,11 @@ public:
             expect (host.apply (SkinLayoutEntry::settings, root.getLocalBounds(),
                                 1.0f, report),
                     report.toText());
-            expect (libraryOpen.isVisible() && ! libraryOpen.getBounds().isEmpty());
-            expect (playerOpen.isVisible() && ! playerOpen.getBounds().isEmpty());
+            expect (! libraryOpen.isVisible());
+            expect (! playerOpen.isVisible());
             expect (! favouritesOpen.isVisible());
             expect (! queueOpen.isVisible());
-            expect (addMusic.isVisible() && ! addMusic.getBounds().isEmpty());
+            expect (! addMusic.isVisible());
             expect (listeningPresets.selector.isVisible() && listeningPresets.selector.getWidth() >= 60);
             expect (listeningPresets.actions.isVisible() && listeningPresets.actions.getWidth() >= 28);
             const auto compactAudio = root.getLocalArea (
@@ -1420,6 +1432,47 @@ public:
                 expect (page->getViewPositionY() < end, "A short skin list must not swallow page scrolling.");
                 root.removeFromDesktop();
             }
+            host.clear();
+
+            beginTest ("sectioned Settings binds the selected panel and keeps navigation at both window sizes");
+            expect (manager.activate ({ "builtin.default", "1.1.0" }, false, report), report.toText());
+            const std::array<juce::StringArray, 6> panelControls {{
+                { "settings.audio.device", "settings.audio.deviceConfiguration", "settings.audio.sampleRate",
+                  "settings.audio.bufferSize", "settings.audio.channelLayout", "settings.audio.routing",
+                  "listeningPreset.select", "listeningPreset.actions" },
+                { "output.calibration", "output.reset" },
+                { "settings.loudness.mode", "settings.loudness.target", "settings.loudness.preventClipping",
+                  "settings.loudness.analyze", "settings.loudness.cancel" },
+                { "settings.music.directories", "settings.music.add", "settings.music.scan", "settings.music.cancel",
+                  "settings.music.remove", "settings.music.automatic" },
+                { "settings.plugins.knownList", "settings.plugins.scanAll", "settings.plugins.scanFolder",
+                  "settings.plugins.filter", "settings.plugins.enableVst3", "settings.plugins.enableAu" },
+                { "settings.skins.library", "settings.skins.import", "settings.skins.remove", "settings.skins.preview",
+                  "settings.skins.apply", "settings.skins.cancelPreview", "settings.skins.reload" }
+            }};
+            for (const auto size : { juce::Point<int> (1240, 800), juce::Point<int> (1040, 700) })
+                for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
+                    for (size_t section = 0; section < panelControls.size(); ++section)
+                    {
+                        root.setSize (size.x, size.y);
+                        SkinLayoutState state;
+                        state.settingsSection = static_cast<SettingsSection> (section);
+                        SkinValidationReport sectionReport;
+                        expect (host.apply (SkinLayoutEntry::settings, root.getLocalBounds(), 1.0f,
+                                            sectionReport, workspace, state), sectionReport.toText());
+                        for (auto* navigation : { &libraryOpen, &playerOpen, &favouritesOpen, &close, &fullscreen, &mini })
+                            expect (navigation->isVisible() && ! navigation->getBounds().isEmpty());
+                        for (auto& button : sectionButtons)
+                            expect (button.isVisible() && button.getWidth() >= 28 && button.getHeight() >= 28);
+                        for (const auto& id : panelControls[section])
+                        {
+                            auto* component = bindings.find (id);
+                            expect (component != nullptr && component->isVisible() && ! component->getBounds().isEmpty(), id);
+                        }
+                        expect (audio.deviceControl().isVisible() == (section == static_cast<size_t> (SettingsSection::audio)));
+                        expect (plugins.knownListControl().isVisible() == (section == static_cast<size_t> (SettingsSection::plugins)));
+                        expect (skins.libraryControl().isVisible() == (section == static_cast<size_t> (SettingsSection::appearance)));
+                    }
             host.clear();
             static_cast<void> (rootDirectory.deleteRecursively());
         }

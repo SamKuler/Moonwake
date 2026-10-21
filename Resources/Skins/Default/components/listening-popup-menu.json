@@ -155,7 +155,7 @@
           "$expr": "bounds.height"
         }
       },
-      "text": "\u203a",
+      "text": "›",
       "font": {
         "$ref": "fonts.workspaceMedium"
       },
@@ -175,7 +175,7 @@
       "frame": {
         "anchor": "bounds"
       },
-      "text": "\u25b2",
+      "text": "▲",
       "font": {
         "$ref": "fonts.workspaceBody"
       },
@@ -195,7 +195,7 @@
       "frame": {
         "anchor": "bounds"
       },
-      "text": "\u25bc",
+      "text": "▼",
       "font": {
         "$ref": "fonts.workspaceBody"
       },

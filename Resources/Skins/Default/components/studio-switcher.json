@@ -9,7 +9,7 @@
         "anchor": "bounds",
         "inset": 0
       },
-      "radius": 22,
+      "radius": 5,
       "fill": "#00000000"
     }
   ]

@@ -1,0 +1,96 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "body",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 5,
+      "fill": {
+        "$ref": "colors.studio.control"
+      },
+      "stroke": {
+        "color": "#00000000",
+        "width": 0
+      },
+      "visible": {
+        "$expr": "state.selected or state.hover or state.pressed"
+      }
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "visible": {
+        "$context": "state.focused"
+      },
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 5,
+      "fill": {
+        "$expr": "alpha(token.colors.studio.focus, token.metrics.focusOverlayOpacity)"
+      }
+    },
+    {
+      "id": "glyph",
+      "type": "path",
+      "data": "M12 5 L12 19 M5 12 L19 12",
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.text"
+        },
+        "width": 1.8,
+        "cap": "round"
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "scaleX": 0.8333333333,
+        "scaleY": 0.8333333333,
+        "translateX": {
+          "$expr": "(bounds.width - 20) * 0.5"
+        },
+        "translateY": {
+          "$expr": "(bounds.height - 20) * 0.5"
+        }
+      }
+    }
+  ],
+  "variants": {
+    "selected": {
+      "body.fill": {
+        "$expr": "alpha(token.colors.studio.active,0.10)"
+      },
+      "glyph.stroke.color": {
+        "$ref": "colors.studio.active"
+      }
+    },
+    "hover": {
+      "body.opacity": 0.9
+    },
+    "pressed": {
+      "body.opacity": 0.76
+    },
+    "disabled": {
+      "body.opacity": 0.4,
+      "glyph.opacity": 0.35
+    }
+  },
+  "transitions": {
+    "hover": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.opacity"
+      ]
+    }
+  }
+}
