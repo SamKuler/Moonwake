@@ -497,6 +497,7 @@ juce::var layoutSchema()
     conditionProperties.getDynamicObject()->setProperty ("minScaleFactor", scale);
     conditionProperties.getDynamicObject()->setProperty ("maxScaleFactor", scale.clone());
     conditionProperties.getDynamicObject()->setProperty ("workspace", enumSchema ({ "studio", "listening" }));
+    conditionProperties.getDynamicObject()->setProperty ("state", stringSchema (1, 512));
     auto condition = closedObject (conditionProperties);
     condition.getDynamicObject()->setProperty ("minProperties", 1);
     auto breakpointProperties = object();
@@ -521,6 +522,13 @@ juce::var layoutSchema()
     preferredSize.getDynamicObject()->setProperty ("width", boundedNumber ("number", 1, 100000));
     preferredSize.getDynamicObject()->setProperty ("height", boundedNumber ("number", 1, 100000));
     properties.getDynamicObject()->setProperty ("preferredSize", closedObject (preferredSize, { "width", "height" }));
+    properties.getDynamicObject()->setProperty ("expandedSize", closedObject (preferredSize.clone(), { "width", "height" }));
+    auto listeningViews = arraySchema (enumSchema ({ "deck", "artwork", "lyrics" }), 1, 3);
+    listeningViews.getDynamicObject()->setProperty ("uniqueItems", true);
+    properties.getDynamicObject()->setProperty ("listeningViews", listeningViews);
+    auto settingsSections = arraySchema (enumSchema ({ "audio", "calibration", "loudness", "music", "plugins", "appearance" }), 3, 6);
+    settingsSections.getDynamicObject()->setProperty ("uniqueItems", true);
+    properties.getDynamicObject()->setProperty ("settingsSections", settingsSections);
     properties.getDynamicObject()->setProperty ("root", reference ("#/$defs/node"));
     properties.getDynamicObject()->setProperty (
         "breakpoints", arraySchema (reference ("#/$defs/breakpoint"), -1, 16));

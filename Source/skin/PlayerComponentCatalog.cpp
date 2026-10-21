@@ -75,9 +75,16 @@ SkinComponentDescriptor makeDescriptor (
     std::map<juce::String, juce::String> targets = {},
     std::vector<SkinComponentDescriptor::Slot> slots = {})
 {
-    return { std::move (id), kind, targetFor (kind), std::move (targets),
+    SkinComponentDescriptor result { std::move (id), kind, targetFor (kind), std::move (targets),
              std::move (slots), std::move (required), isInteractive (kind),
-             std::move (presentations), "left", {}, {}, {} };
+             std::move (presentations), "left", {}, {}, {}, {}, {} };
+    if (result.requiredIn.contains (SkinLayoutEntry::settings))
+    {
+        if (result.id.startsWith ("settings.audio.")) result.requiredSettingsSection = SettingsSection::audio;
+        else if (result.id.startsWith ("settings.plugins.")) result.requiredSettingsSection = SettingsSection::plugins;
+        else if (result.id.startsWith ("settings.skins.")) result.requiredSettingsSection = SettingsSection::appearance;
+    }
+    return result;
 }
 
 SkinComponentDescriptor makeReadOnlyDescriptor (
@@ -115,6 +122,21 @@ SkinComponentDescriptor makeIconDescriptor (
     if (result.iconName == "play")
         result.slots.push_back ({ "icon.pause", "surface" });
     return result;
+}
+
+SkinComponentDescriptor makeViewDescriptor (juce::String id, SkinComponentKind kind = SkinComponentKind::textButton,
+                                           juce::String icon = {})
+{
+    auto result = icon.isEmpty() ? makeDescriptor (std::move (id), kind)
+                                 : makeIconDescriptor (std::move (id), std::move (icon));
+    result.minimumAppVersion = "0.12.0";
+    return result;
+}
+
+SkinComponentDescriptor makeSectionDescriptor (SkinComponentDescriptor descriptor, SettingsSection section)
+{
+    descriptor.requiredSettingsSection = section;
+    return descriptor;
 }
 
 std::set<SkinLayoutEntry> workspaces()
@@ -261,6 +283,14 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeLabelDescriptor ("nowPlaying.title"),
         makeLabelDescriptor ("nowPlaying.metadata"),
         makeLabelDescriptor ("nowPlaying.artist"),
+        makeViewDescriptor ("transport.title", Kind::label),
+        makeViewDescriptor ("transport.artist", Kind::label),
+        makeViewDescriptor ("transport.artwork", Kind::artwork),
+        makeViewDescriptor ("nowPlaying.album", Kind::label),
+        makeViewDescriptor ("nowPlaying.format", Kind::label),
+        makeViewDescriptor ("nowPlaying.position", Kind::label),
+        makeViewDescriptor ("nowPlaying.favourite", Kind::toggleButton),
+        makeViewDescriptor ("library.breadcrumb", Kind::label),
         makeDescriptor ("lyrics.view", Kind::lyrics, {}, { "document", "line" },
                         { { "document", "lyrics" }, { "line", "lyrics" } }, {
             Slot { "line.text", "label" }, Slot { "empty.title", "label" },
@@ -273,6 +303,10 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeIconDescriptor ("player.mini", "mini"),
         makeIconDescriptor ("player.restore", "restore", { Entry::immersive, Entry::mini }),
         makeIconDescriptor ("player.pin", "pin"),
+        makeViewDescriptor ("player.view.deck"),
+        makeViewDescriptor ("player.view.artwork"),
+        makeViewDescriptor ("player.view.lyrics"),
+        makeViewDescriptor ("player.mini.expand", Kind::textButton, "mini"),
 
         makeIconDescriptor ("transport.previous", "previous", transportPresentations()),
         makeIconDescriptor ("transport.playPause", "play", transportPresentations()),
@@ -292,6 +326,8 @@ const std::vector<SkinComponentDescriptor>& catalog()
 
         makeIconDescriptor ("effects.open", "effects"),
         makeIconDescriptor ("effects.close", "close"),
+        makeViewDescriptor ("effects.browser.open", Kind::textButton, "add"),
+        makeViewDescriptor ("effects.browser.close", Kind::textButton, "close"),
         makeLabelDescriptor ("effects.summary"),
         makeLabelDescriptor ("effects.title"),
         makeDescriptor ("listeningPreset.select", Kind::comboBox),
@@ -331,7 +367,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot { "row.gain", "linearSlider" }, Slot { "row.mute", "toggleButton" },
             Slot { "row.solo", "toggleButton" }
         }),
-        makeDescriptor ("output.calibration", Kind::outputCalibration, {}, {}, {}, {
+        makeSectionDescriptor (makeDescriptor ("output.calibration", Kind::outputCalibration, {}, {}, {}, {
             Slot { "calibration.channelLabel", "label" }, Slot { "calibration.channel", "comboBox" },
             Slot { "calibration.trimLabel", "label" }, Slot { "calibration.trim", "textEditor" },
             Slot { "calibration.delayLabel", "label" }, Slot { "calibration.delay", "textEditor" },
@@ -340,18 +376,24 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot { "calibration.level", "textEditor" }, Slot { "calibration.frequencyLabel", "label" },
             Slot { "calibration.frequency", "textEditor" }, Slot { "calibration.startStop", "textButton" },
             Slot { "calibration.status", "label" }
-        }),
+        }), SettingsSection::calibration),
         makeDescriptor ("output.mode", Kind::comboBox),
         makeDescriptor ("output.reset", Kind::textButton),
 
         makeLabelDescriptor ("settings.title"),
+        makeViewDescriptor ("settings.section.audio"),
+        makeViewDescriptor ("settings.section.calibration"),
+        makeViewDescriptor ("settings.section.loudness"),
+        makeViewDescriptor ("settings.section.music"),
+        makeViewDescriptor ("settings.section.plugins"),
+        makeViewDescriptor ("settings.section.appearance"),
         makeIconDescriptor ("settings.close", "close"),
         makeLabelDescriptor ("settings.audio.heading"),
         makeLabelDescriptor ("settings.loudness.heading"),
         makeLabelDescriptor ("settings.loudness.modeLabel"),
         makeLabelDescriptor ("settings.loudness.targetLabel"),
-        makeDescriptor ("settings.loudness.mode", Kind::comboBox),
-        makeDescriptor ("settings.loudness.target", Kind::comboBox),
+        makeSectionDescriptor (makeDescriptor ("settings.loudness.mode", Kind::comboBox), SettingsSection::loudness),
+        makeSectionDescriptor (makeDescriptor ("settings.loudness.target", Kind::comboBox), SettingsSection::loudness),
         makeDescriptor ("settings.loudness.preventClipping", Kind::toggleButton),
         makeDescriptor ("settings.loudness.analyze", Kind::textButton),
         makeDescriptor ("settings.loudness.cancel", Kind::textButton),
@@ -406,12 +448,12 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeDescriptor ("settings.skins.cancelPreview", Kind::textButton, { Entry::settings }),
         makeIconDescriptor ("settings.skins.reload", "reload", {}, "leading"),
         makeLabelDescriptor ("settings.music.heading"),
-        makeDescriptor ("settings.music.directories", Kind::directoryList, {}, {}, {}, {
+        makeSectionDescriptor (makeDescriptor ("settings.music.directories", Kind::directoryList, {}, {}, {}, {
             Slot { "row.surface", "surface" }, Slot { "row.name", "label" },
             Slot { "row.path", "label" }, Slot { "row.status", "label" },
             Slot { "empty.message", "label" }
-        }),
-        makeDescriptor ("settings.music.add", Kind::textButton),
+        }), SettingsSection::music),
+        makeSectionDescriptor (makeDescriptor ("settings.music.add", Kind::textButton), SettingsSection::music),
         makeDescriptor ("settings.music.scan", Kind::textButton),
         makeDescriptor ("settings.music.cancel", Kind::textButton),
         makeDescriptor ("settings.music.remove", Kind::textButton),

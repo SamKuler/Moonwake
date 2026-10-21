@@ -88,8 +88,8 @@ bool isExplicitZero (const SkinLength& value)
 class Compiler
 {
 public:
-    Compiler (SkinLayoutEntry entryIn, SkinValidationReport& reportIn, SkinLayoutState viewStateIn)
-        : entry (entryIn), report (reportIn), viewState (viewStateIn)
+    Compiler (SkinLayoutEntry entryIn, SkinValidationReport& reportIn)
+        : entry (entryIn), report (reportIn)
     {
     }
 
@@ -99,6 +99,46 @@ public:
         result.defaultWorkspace = entry == SkinLayoutEntry::studio
             ? WorkspaceMode::studio : WorkspaceMode::listening;
         if (! parseAncillaryStyles (document, result.ancillaryStyles, {})) return std::nullopt;
+        if (const auto* views = document.getProperty ("listeningViews", {}).getArray())
+        {
+            if (entry != SkinLayoutEntry::listening && entry != SkinLayoutEntry::immersive)
+            {
+                fail ("LAYOUT020", "/listeningViews", "Listening views belong to Listening or immersive layouts.");
+                return std::nullopt;
+            }
+            result.listeningViews.clear();
+            for (const auto& value : *views)
+                for (size_t i = 0; i < listeningViewNames.size(); ++i)
+                    if (value.toString() == listeningViewNames[i].data())
+                        result.listeningViews.push_back (static_cast<ListeningView> (i));
+            if (std::find (result.listeningViews.begin(), result.listeningViews.end(), ListeningView::deck)
+                == result.listeningViews.end())
+            {
+                fail ("LAYOUT020", "/listeningViews", "Listening layouts must retain the deck view.");
+                return std::nullopt;
+            }
+            statePaths.insert ("view.listeningView");
+        }
+        if (const auto* sections = document.getProperty ("settingsSections", {}).getArray())
+        {
+            if (entry != SkinLayoutEntry::settings)
+            {
+                fail ("LAYOUT020", "/settingsSections", "Settings sections belong to the Settings layout.");
+                return std::nullopt;
+            }
+            for (const auto& value : *sections)
+                for (size_t i = 0; i < settingsSectionNames.size(); ++i)
+                    if (value.toString() == settingsSectionNames[i].data())
+                        result.settingsSections.push_back (static_cast<SettingsSection> (i));
+            for (const auto required : { SettingsSection::audio, SettingsSection::plugins, SettingsSection::appearance })
+                if (std::find (result.settingsSections.begin(), result.settingsSections.end(), required)
+                    == result.settingsSections.end())
+                {
+                    fail ("LAYOUT020", "/settingsSections", "Settings navigation must retain Audio, Plug-ins and Appearance.");
+                    return std::nullopt;
+                }
+            statePaths.insert ("view.settingsSection");
+        }
         if (hasProperty (document, "preferredSize"))
         {
             const auto size = document.getProperty ("preferredSize", {});
@@ -107,13 +147,27 @@ public:
         TreeState baseState;
         auto base = parseNode (document.getProperty ("root", {}), 1, {}, baseState,
                                true, 1.0f, false);
-        if (! base || ! validateRequired (baseState)) return std::nullopt;
+        if (! base) return std::nullopt;
         result.base = std::move (*base);
         if (result.preferredSize && (result.preferredSize->x < result.base.common.minWidth
                                     || result.preferredSize->y < result.base.common.minHeight))
         {
             fail ("LAYOUT019", "/preferredSize", "Preferred window size must meet the root minimum dimensions.");
             return std::nullopt;
+        }
+        if (hasProperty (document, "expandedSize"))
+        {
+            const auto size = document.getProperty ("expandedSize", {});
+            result.expandedSize = juce::Point<float> (number (size, "width", 0), number (size, "height", 0));
+            if (entry != SkinLayoutEntry::mini || result.expandedSize->x < result.base.common.minWidth
+                || result.expandedSize->y < result.base.common.minHeight
+                || result.expandedSize->x > result.base.common.maxWidth
+                || result.expandedSize->y > result.base.common.maxHeight)
+            {
+                fail ("LAYOUT019", "/expandedSize", "Expanded Mini size must fit the root minimum and maximum dimensions.");
+                return std::nullopt;
+            }
+            statePaths.insert ("view.miniExpanded");
         }
 
         if (const auto* breakpoints = document.getProperty ("breakpoints", {}).getArray())
@@ -131,6 +185,12 @@ public:
                 if (hasProperty (when, "workspace"))
                     breakpoint.workspace = workspaceModeFromString (
                         when.getProperty ("workspace", {}).toString());
+                if (hasProperty (when, "state"))
+                {
+                    breakpoint.stateCondition = compileCondition (when.getProperty ("state", {}).toString(),
+                        "/breakpoints/" + juce::String (i) + "/when/state");
+                    if (! breakpoint.stateCondition) return std::nullopt;
+                }
                 if (! validRange (breakpoint.widths) || ! validRange (breakpoint.heights)
                     || ! validRange (breakpoint.scaleFactors))
                 {
@@ -138,37 +198,136 @@ public:
                           "Breakpoint minimum exceeds its maximum.");
                     return std::nullopt;
                 }
-                const auto coveredIn = [&] (WorkspaceMode workspace)
-                {
-                    if (breakpoint.workspace && *breakpoint.workspace != workspace) return true;
-                    return std::any_of (result.breakpoints.begin(), result.breakpoints.end(),
-                        [&] (const auto& earlier)
-                        {
-                            return (! earlier.workspace || *earlier.workspace == workspace)
-                                && containsRange (earlier.widths, breakpoint.widths)
-                                && containsRange (earlier.heights, breakpoint.heights)
-                                && containsRange (earlier.scaleFactors, breakpoint.scaleFactors);
-                        });
-                };
-                if (coveredIn (WorkspaceMode::studio) && coveredIn (WorkspaceMode::listening))
-                {
-                    fail ("LAYOUT010", "/breakpoints/" + juce::String (i) + "/when",
-                          "Breakpoint is covered by earlier ranges in every workspace it matches.");
-                    return std::nullopt;
-                }
-
                 TreeState state;
                 auto root = parseNode (raw.getProperty ("root", {}), 1, {}, state,
                                        true, 1.0f, false);
-                if (! root || ! validateRequired (state)) return std::nullopt;
+                if (! root) return std::nullopt;
                 breakpoint.root = std::move (*root);
                 result.breakpoints.push_back (std::move (breakpoint));
             }
         }
+        if (! validateStates (result)) return std::nullopt;
         return result;
     }
 
 private:
+    std::optional<SkinExpression> compileCondition (const juce::String& source, const juce::String& pointer)
+    {
+        auto expression = SkinExpression::compile (source, skinLayoutContextTypes(), SkinTokenStore {},
+                                                   report, "layout.json", pointer);
+        if (! expression) return std::nullopt;
+        if (expression->resultType() != SkinExpressionType::boolean)
+        {
+            fail ("LAYOUT018", pointer, "Layout state conditions must produce a boolean.");
+            return std::nullopt;
+        }
+        for (const auto& [path, type] : skinLayoutContextTypes())
+        {
+            juce::ignoreUnused (type);
+            if (expression->referencesContext (path)) statePaths.insert (path);
+        }
+        conditions.emplace_back (*expression, pointer);
+        return expression;
+    }
+
+    bool validateRootState (const SkinLayoutNode& root)
+    {
+        TreeState state;
+        const auto visit = [&] (auto&& self, const SkinLayoutNode& node, bool ancestorVisible,
+                               float ancestorOpacity, bool ancestorZero) -> void
+        {
+            const auto& common = node.common;
+            const auto visible = ancestorVisible && common.visible && viewState.matches (common.visibleWhen);
+            const auto opacity = ancestorOpacity * common.opacity;
+            const auto zero = ancestorZero || isExplicitZero (common.width) || isExplicitZero (common.height)
+                || common.maxWidth == 0 || common.maxHeight == 0;
+            if (const auto* component = std::get_if<SkinComponentLayout> (&node.payload))
+            {
+                state.components.insert (component->componentId);
+                if (visible && opacity > 0 && ! zero) state.visibleComponents.insert (component->componentId);
+            }
+            const auto children = [&] (const auto& values)
+            { for (const auto& child : values) self (self, child, visible, opacity, zero); };
+            if (const auto* flex = std::get_if<SkinFlexLayout> (&node.payload)) children (flex->children);
+            else if (const auto* grid = std::get_if<SkinGridLayout> (&node.payload)) children (grid->children);
+            else if (const auto* stack = std::get_if<SkinStackLayout> (&node.payload)) children (stack->children);
+            else if (const auto* scroll = std::get_if<SkinScrollLayout> (&node.payload))
+                if (scroll->child) self (self, *scroll->child, visible, opacity, zero);
+        };
+        visit (visit, root, true, 1.0f, false);
+        return validateRequired (state);
+    }
+
+    bool validateStates (SkinLayoutDefinition& definition)
+    {
+        declaredViews = definition.listeningViews;
+        declaredSections = definition.settingsSections;
+        const auto explicitPaths = statePaths;
+        if (entry == SkinLayoutEntry::immersive) statePaths.insert ("window.fullscreen");
+        definition.validationStates = skinLayoutStateSamples (statePaths);
+        std::erase_if (definition.validationStates, [&] (const auto& state)
+        {
+            return (entry == SkinLayoutEntry::immersive && ! state.fullscreen)
+                || (! declaredSections.empty()
+                    && std::find (declaredSections.begin(), declaredSections.end(), state.settingsSection) == declaredSections.end())
+                || (std::find (declaredViews.begin(), declaredViews.end(), state.listeningView) == declaredViews.end()
+                    && (entry == SkinLayoutEntry::listening || entry == SkinLayoutEntry::immersive));
+        });
+        definition.usesViewStates = std::any_of (explicitPaths.begin(), explicitPaths.end(), [] (const auto& path)
+        { return path != "view.queueOpen" && path != "view.lyricsOpen"; });
+        for (const auto& state : skinLayoutStateSamples (statePaths))
+            for (const auto& [expression, pointer] : conditions)
+                if (const auto value = expression.evaluate ({ [&state] (auto path) { return state.lookup (path); } });
+                    ! value || ! std::holds_alternative<bool> (*value))
+                {
+                    fail ("LAYOUT018", pointer, "Condition cannot be evaluated in every supported view state.");
+                    return false;
+                }
+        for (size_t index = 0; index < definition.breakpoints.size(); ++index)
+        {
+            const auto& branch = definition.breakpoints[index];
+            bool reachable = false;
+            for (const auto& state : definition.validationStates)
+                for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
+                {
+                    if ((branch.workspace && *branch.workspace != workspace) || ! state.matches (branch.stateCondition)) continue;
+                    bool covered = false;
+                    for (size_t earlierIndex = 0; earlierIndex < index; ++earlierIndex)
+                    {
+                        const auto& earlier = definition.breakpoints[earlierIndex];
+                        if ((! earlier.workspace || *earlier.workspace == workspace) && state.matches (earlier.stateCondition)
+                            && containsRange (earlier.widths, branch.widths) && containsRange (earlier.heights, branch.heights)
+                            && containsRange (earlier.scaleFactors, branch.scaleFactors)) { covered = true; break; }
+                    }
+                    reachable |= ! covered;
+                }
+            if (! reachable)
+            {
+                fail ("LAYOUT010", "/breakpoints/" + juce::String (static_cast<int> (index)) + "/when",
+                      "Breakpoint is unreachable in its supported workspace and view states.");
+                return false;
+            }
+        }
+        for (const auto& state : definition.validationStates)
+            for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
+            {
+                viewState = state;
+                currentWorkspace = workspace;
+                bool baseReachable = true;
+                for (const auto& branch : definition.breakpoints)
+                {
+                    if ((branch.workspace && *branch.workspace != workspace) || ! state.matches (branch.stateCondition)) continue;
+                    if (! validateRootState (branch.root)) return false;
+                    if (! branch.widths.minimum && ! branch.widths.maximum
+                        && ! branch.heights.minimum && ! branch.heights.maximum
+                        && ! branch.scaleFactors.minimum && ! branch.scaleFactors.maximum)
+                        baseReachable = false;
+                }
+                if (baseReachable && ! validateRootState (definition.base)) return false;
+            }
+        return true;
+    }
+
     bool parseAncillaryStyles (const juce::var& document,
                                std::map<juce::String, juce::String>& styles,
                                const juce::String& pointer)
@@ -231,7 +390,7 @@ private:
             return std::nullopt;
 
         const auto visible = ancestorVisible && node.common.visible
-            && (! node.common.visibleWhen || (*node.common.visibleWhen)[viewState.index()]);
+            && viewState.matches (node.common.visibleWhen);
         const auto opacity = ancestorOpacity * node.common.opacity;
         const auto zero = ancestorZero || isExplicitZero (node.common.width)
                        || isExplicitZero (node.common.height)
@@ -295,6 +454,7 @@ private:
             node.nodeType = SkinLayoutNodeType::component;
             SkinComponentLayout layout;
             layout.componentId = value.getProperty ("component", {}).toString();
+            if (layout.componentId.startsWith ("effects.browser.")) statePaths.insert ("view.effectsBrowserOpen");
             layout.presentation = value.getProperty ("presentation", {}).toString();
             layout.focusOrder = static_cast<int> (value.getProperty ("focusOrder", 0));
             if (! validateComponent (node.common, layout, state, visible, opacity, zero))
@@ -347,27 +507,10 @@ private:
         common.visible = static_cast<bool> (value.getProperty ("visible", true));
         if (hasProperty (value, "visibleWhen"))
         {
-            const auto expression = SkinExpression::compile (value.getProperty ("visibleWhen", {}).toString(),
-                { { "view.queueOpen", SkinExpressionType::boolean }, { "view.lyricsOpen", SkinExpressionType::boolean } }, SkinTokenStore {}, report,
-                "layout.json", common.id + "/visibleWhen");
+            const auto expression = compileCondition (value.getProperty ("visibleWhen", {}).toString(),
+                                                       common.id + "/visibleWhen");
             if (! expression) return false;
-            std::array<bool, 4> visibility {};
-            for (size_t i = 0; i < visibility.size(); ++i)
-            {
-                const auto evaluated = expression->evaluate ({ [i] (std::string_view path) -> std::optional<SkinExpressionValue>
-                {
-                    if (path == "view.queueOpen") return (i & 1u) != 0;
-                    if (path == "view.lyricsOpen") return (i & 2u) != 0;
-                    return std::nullopt;
-                } });
-                if (! evaluated || ! std::holds_alternative<bool> (*evaluated))
-                {
-                    fail ("LAYOUT018", common.id, "visibleWhen must evaluate to a boolean in every layout view state.");
-                    return false;
-                }
-                visibility[i] = std::get<bool> (*evaluated);
-            }
-            common.visibleWhen = visibility;
+            common.visibleWhen = *expression;
         }
         common.gridColumn = static_cast<int> (value.getProperty ("column", 0));
         common.gridRow = static_cast<int> (value.getProperty ("row", 0));
@@ -487,7 +630,26 @@ private:
 
     bool validateRequired (const TreeState& state)
     {
-        if (state.components.contains ("queue.toggle") && ! state.visibleComponents.contains ("queue.toggle"))
+        const auto focus = viewState.listeningView != ListeningView::deck
+            && std::find (declaredViews.begin(), declaredViews.end(), viewState.listeningView) != declaredViews.end()
+            && (entry == SkinLayoutEntry::listening
+                || (entry == SkinLayoutEntry::immersive && currentWorkspace == WorkspaceMode::listening));
+        const auto chromeHidden = focus && viewState.fullscreen && ! viewState.controlsVisible;
+        const auto require = [&] (const juce::String& id, bool chrome = false)
+        {
+            if (! state.components.contains (id))
+            {
+                fail ("COMPONENT004", id, "View layout is missing a required component.");
+                return false;
+            }
+            if (! state.visibleComponents.contains (id) && ! (chrome && chromeHidden))
+            {
+                fail ("LAYOUT011", id, "Required view component is not reachable.");
+                return false;
+            }
+            return true;
+        };
+        if (! chromeHidden && state.components.contains ("queue.toggle") && ! state.visibleComponents.contains ("queue.toggle"))
         {
             fail ("LAYOUT011", "queue.toggle", "The queue toggle must remain reachable in both view states.");
             return false;
@@ -506,16 +668,50 @@ private:
             fail ("LAYOUT011", "queue.toggle", "A collapsible queue opened by library.browseQueue requires a visible queue toggle.");
             return false;
         }
-        if (state.components.contains ("lyrics.toggle")
+        if (! chromeHidden && state.components.contains ("lyrics.toggle")
             && (! state.visibleComponents.contains ("lyrics.toggle")
                 || (viewState.lyricsOpen && ! state.visibleComponents.contains ("lyrics.view"))))
         {
             fail ("LAYOUT011", "lyrics.view", "The lyrics toggle must stay reachable and reveal lyrics.view when view.lyricsOpen is true.");
             return false;
         }
-        for (const auto& descriptor : PlayerComponentCatalog::descriptors())
-            if (descriptor.requiredIn.contains (entry))
+        if (state.components.contains ("effects.browser.open"))
+        {
+            if (! require (viewState.effectsBrowserOpen ? "effects.browser.close" : "effects.browser.open")) return false;
+            if (viewState.effectsBrowserOpen)
+                for (const auto* id : { "effects.filter", "effects.catalog", "effects.add" })
+                    if (! require (id)) return false;
+        }
+        if (! focus && (entry == SkinLayoutEntry::listening
+            || (entry == SkinLayoutEntry::immersive && currentWorkspace == WorkspaceMode::listening))
+            && declaredViews.size() > 1)
+            for (const auto view : declaredViews)
+                if (! require ("player.view." + juce::String (listeningViewName (view).data()))) return false;
+        if (focus)
+        {
+            for (const auto* id : { "player.view.deck", "transport.previous", "transport.playPause", "transport.next" })
+                if (! require (id, true)) return false;
+            if (! require ("app.status")
+                || ! require (viewState.listeningView == ListeningView::lyrics ? "lyrics.view" : "artwork.cover")) return false;
+            return entry != SkinLayoutEntry::immersive || require ("player.restore", true);
+        }
+        if (! declaredSections.empty())
+        {
+            for (const auto section : declaredSections)
+                if (! require ("settings.section." + juce::String (settingsSectionName (section).data()))) return false;
+            if (! state.visibleComponents.contains ("settings.close") && ! state.visibleComponents.contains ("settings.open"))
             {
+                fail ("LAYOUT011", "settings.close", "Sectioned Settings must provide a visible close or Settings toggle.");
+                return false;
+            }
+        }
+        for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+            if (! declaredSections.empty() && descriptor.requiredSettingsSection
+                    ? *descriptor.requiredSettingsSection == viewState.settingsSection
+                    : descriptor.requiredIn.contains (entry))
+            {
+                if (state.components.contains ("effects.browser.open") && ! viewState.effectsBrowserOpen
+                    && (descriptor.id == "effects.filter" || descriptor.id == "effects.catalog" || descriptor.id == "effects.add")) continue;
                 auto alternatives = descriptor.requiredAlternatives;
                 alternatives.add (descriptor.id);
                 const auto containsAny = [&alternatives] (const auto& components)
@@ -576,6 +772,11 @@ private:
     std::set<juce::String> nodeIds;
     int nodeCount = 0;
     SkinLayoutState viewState;
+    WorkspaceMode currentWorkspace = WorkspaceMode::listening;
+    std::set<juce::String> statePaths;
+    std::vector<std::pair<SkinExpression, juce::String>> conditions;
+    std::vector<ListeningView> declaredViews;
+    std::vector<SettingsSection> declaredSections;
 };
 } // namespace
 
@@ -589,8 +790,5 @@ std::optional<SkinLayoutDefinition> SkinLayoutCompiler::compile (
                          "SkinLayoutCompiler requires a validated layout document.");
         return std::nullopt;
     }
-    for (const auto state : { SkinLayoutState { true, false }, SkinLayoutState { false, true },
-                              SkinLayoutState { true, true } })
-        if (! Compiler (entry, report, state).run (document.value())) return std::nullopt;
-    return Compiler (entry, report, {}).run (document.value());
+    return Compiler (entry, report).run (document.value());
 }

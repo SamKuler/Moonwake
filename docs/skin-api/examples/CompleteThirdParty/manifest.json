@@ -2,13 +2,13 @@
   "skinApi": 1,
   "id": "com.example.complete-third-party",
   "name": "Complete Third-Party Example",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": {
     "name": "Example Skin Studio"
   },
-  "description": "A complete Skin API 1 package with workspace, library and collection layouts.",
+  "description": "A complete Skin API 1 package with typed player views, sectioned settings and window presentations.",
   "license": "MIT",
-  "minAppVersion": "0.11.0",
+  "minAppVersion": "0.12.0",
   "extends": "builtin.foundation",
   "capabilities": [
     "tokens",

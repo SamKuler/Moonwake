@@ -753,7 +753,25 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
     for (auto& [entry, document] : layoutDocuments)
     {
         auto layout = SkinLayoutCompiler::compile (document, entry, report);
-        if (layout) compiled->layouts.insert_or_assign (entry, std::move (*layout));
+        if (layout)
+        {
+            bool requiresViews = layout->usesViewStates;
+            const auto inspect = [&] (auto&& self, const juce::var& node) -> void
+            {
+                if (const auto* descriptor = PlayerComponentCatalog::find (node.getProperty ("component", {}).toString()))
+                    requiresViews |= descriptor->minimumAppVersion == "0.12.0";
+                if (const auto* children = node.getProperty ("children", {}).getArray())
+                    for (const auto& child : *children) self (self, child);
+                if (node.hasProperty ("child")) self (self, node["child"]);
+            };
+            inspect (inspect, document.value()["root"]);
+            if (const auto* branches = document.value()["breakpoints"].getArray())
+                for (const auto& branch : *branches) inspect (inspect, branch["root"]);
+            if (requiresViews && *SkinSemVersion::parse (manifest->minAppVersion) < *SkinSemVersion::parse ("0.12.0"))
+                report.addError ("COMPAT005", "manifest.json", "/minAppVersion",
+                                 "Player view layouts and components require minAppVersion 0.12.0 or later.");
+            compiled->layouts.insert_or_assign (entry, std::move (*layout));
+        }
     }
     if (report.hasErrors()) return {};
 
@@ -788,10 +806,12 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
         }
         for (const auto bounds : validationBounds)
             for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
-            for (const auto queueOpen : { false, true })
-            for (const auto lyricsOpen : { false, true })
+            for (const auto& state : layout.validationStates)
             {
-                const auto resolved = SkinLayoutEngine::resolve (layout, bounds, 1.0f, report, workspace, compiled.get(), { queueOpen, lyricsOpen });
+                auto stateBounds = bounds;
+                if (entry == SkinLayoutEntry::mini && state.miniExpanded && layout.expandedSize)
+                    stateBounds.setSize (layout.expandedSize->x, layout.expandedSize->y);
+                const auto resolved = SkinLayoutEngine::resolve (layout, stateBounds, 1.0f, report, workspace, compiled.get(), state);
                 if (! resolved) return {};
                 const auto validateRows = [&] (auto&& self, const SkinResolvedNode& node) -> bool
                 {

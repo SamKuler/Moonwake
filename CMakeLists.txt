@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Moonwake VERSION 0.11.0 LANGUAGES C CXX)
+project(Moonwake VERSION 0.12.0 LANGUAGES C CXX)
 
 if (APPLE)
     enable_language(OBJCXX)

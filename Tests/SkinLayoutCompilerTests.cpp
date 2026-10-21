@@ -121,6 +121,93 @@ public:
 
     void runTest() override
     {
+        beginTest ("typed player view conditions compile without changing legacy queue and lyrics state");
+        {
+            auto root = workspaceRoot ("typed-view-");
+            auto decoration = visualNode ("typed-view-decoration");
+            decoration.getDynamicObject()->setProperty ("visibleWhen",
+                "view.listeningView == 'lyrics' or view.effectsBrowserOpen");
+            root.getProperty ("children", {}).getArray()->add (decoration);
+            SkinValidationReport report;
+            expect (compileLayout (layoutDocument (root), SkinLayoutEntry::listening, report).has_value(),
+                    report.toText());
+        }
+
+        beginTest ("state-specific complete roots with the same geometry remain independently reachable");
+        {
+            auto document = layoutDocument (entryRoot (SkinLayoutEntry::mini, "mini-base-"));
+            std::vector<juce::var> branches;
+            for (const auto expanded : { false, true })
+            {
+                auto branch = object();
+                auto when = object();
+                when.getDynamicObject()->setProperty ("state",
+                    expanded ? "view.miniExpanded" : "not view.miniExpanded");
+                branch.getDynamicObject()->setProperty ("when", when);
+                branch.getDynamicObject()->setProperty ("root",
+                    entryRoot (SkinLayoutEntry::mini, expanded ? "mini-large-" : "mini-small-"));
+                branches.push_back (branch);
+            }
+            document.getDynamicObject()->setProperty ("breakpoints", array (std::move (branches)));
+            SkinValidationReport report;
+            const auto layout = compileLayout (document, SkinLayoutEntry::mini, report);
+            expect (layout.has_value(), report.toText());
+            if (layout)
+                for (const auto expanded : { false, true })
+                {
+                    SkinLayoutState state;
+                    state.miniExpanded = expanded;
+                    const auto resolved = SkinLayoutEngine::resolve (*layout, { 0, 0, 480, 200 }, 1, report, {}, nullptr, state);
+                    expect (resolved.has_value(), report.toText());
+                    if (resolved) expectEquals (resolved->root.nodeId, juce::String (expanded ? "mini-large-root" : "mini-small-root"));
+                }
+        }
+
+        beginTest ("new layout conditions preserve type and sandbox restrictions");
+        for (const auto* expression : { "view.listeningView", "view.unknown", "window.position > 0" })
+        {
+            auto root = workspaceRoot ("typed-error-");
+            auto decoration = visualNode ("typed-error");
+            decoration.getDynamicObject()->setProperty ("visibleWhen", expression);
+            root.getProperty ("children", {}).getArray()->add (decoration);
+            SkinValidationReport report;
+            expect (! compileLayout (layoutDocument (root), SkinLayoutEntry::listening, report));
+            expect (report.hasCode (juce::String (expression) == "view.listeningView" ? "LAYOUT018" : "EXPR003"), report.toText());
+        }
+
+        beginTest ("declared listening views require entry, content and a return to Deck");
+        for (const auto missingReturn : { false, true })
+        {
+            auto root = workspaceRoot ("view-deck-");
+            auto* children = root.getProperty ("children", {}).getArray();
+            children->add (componentNode ("select-deck", "player.view.deck", 1000));
+            children->add (componentNode ("select-artwork", "player.view.artwork", 1010));
+            auto focusRoot = entryRoot (SkinLayoutEntry::mini, "focus-");
+            focusRoot.getProperty ("children", {}).getArray()->add (componentNode ("cover", "artwork.cover"));
+            if (! missingReturn) focusRoot.getProperty ("children", {}).getArray()->add (componentNode ("return-deck", "player.view.deck", 1000));
+            auto document = layoutDocument (root);
+            document.getDynamicObject()->setProperty ("listeningViews", array ({ "deck", "artwork" }));
+            auto when = object(); when.getDynamicObject()->setProperty ("state", "view.listeningView == 'artwork'");
+            auto branch = object(); branch.getDynamicObject()->setProperty ("when", when);
+            branch.getDynamicObject()->setProperty ("root", focusRoot);
+            document.getDynamicObject()->setProperty ("breakpoints", array ({ branch }));
+            SkinValidationReport report;
+            expect (compileLayout (document, SkinLayoutEntry::listening, report).has_value() != missingReturn, report.toText());
+            if (missingReturn) expect (report.hasCode ("COMPONENT004"), report.toText());
+        }
+
+        beginTest ("unreachable state branches are rejected even when geometry differs");
+        {
+            auto document = layoutDocument (entryRoot (SkinLayoutEntry::mini, "unreachable-base-"));
+            auto when = object(); when.getDynamicObject()->setProperty ("state", "view.miniExpanded and not view.miniExpanded");
+            auto branch = object(); branch.getDynamicObject()->setProperty ("when", when);
+            branch.getDynamicObject()->setProperty ("root", entryRoot (SkinLayoutEntry::mini, "unreachable-branch-"));
+            document.getDynamicObject()->setProperty ("breakpoints", array ({ branch }));
+            SkinValidationReport report;
+            expect (! compileLayout (document, SkinLayoutEntry::mini, report));
+            expect (report.hasCode ("LAYOUT010"), report.toText());
+        }
+
         beginTest ("lyrics visibility validates both independent view states and preserves queue semantics");
         for (const auto conditional : { false, true })
         {
@@ -138,7 +225,9 @@ public:
             if (layout)
             {
                 const auto& nodes = std::get<SkinFlexLayout> (layout->base.payload).children;
-                expect (nodes.back().common.visibleWhen == std::optional<std::array<bool, 4>> (std::array<bool, 4> { false, false, true, true }));
+                for (const auto queue : { false, true })
+                    for (const auto open : { false, true })
+                        expect (SkinLayoutState { queue, open }.matches (nodes.back().common.visibleWhen) == open);
             }
         }
 
@@ -171,6 +260,31 @@ public:
             expect (layout.has_value() == (width == 480), report.toText());
             if (layout) expect (layout->preferredSize == juce::Point<float> (480, 200));
             else expect (report.hasCode ("LAYOUT019"), report.toText());
+        }
+
+        beginTest ("mini expanded size respects declared bounds and supports unbounded larger windows");
+        struct ExpandedCase { int width, height; bool bounded, valid; };
+        for (const auto sample : { ExpandedCase { 379, 560, true, false }, { 480, 169, true, false },
+                                  { 1000, 800, true, true }, { 1001, 800, true, false },
+                                  { 1000, 801, true, false }, { 1400, 900, false, true } })
+        {
+            auto root = entryRoot (SkinLayoutEntry::mini, "expanded-");
+            root.getDynamicObject()->setProperty ("minWidth", 380);
+            root.getDynamicObject()->setProperty ("minHeight", 170);
+            if (sample.bounded)
+            {
+                root.getDynamicObject()->setProperty ("maxWidth", 1000);
+                root.getDynamicObject()->setProperty ("maxHeight", 800);
+            }
+            auto raw = layoutDocument (root);
+            auto size = object();
+            size.getDynamicObject()->setProperty ("width", sample.width);
+            size.getDynamicObject()->setProperty ("height", sample.height);
+            raw.getDynamicObject()->setProperty ("expandedSize", size);
+            SkinValidationReport report;
+            const auto layout = compileLayout (raw, SkinLayoutEntry::mini, report);
+            expect (layout.has_value() == sample.valid, report.toText());
+            if (! sample.valid) expect (report.hasCode ("LAYOUT019"), report.toText());
         }
 
         beginTest ("conditional layouts reject unreachable controls and invalid expression results");

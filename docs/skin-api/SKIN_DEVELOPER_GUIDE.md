@@ -969,7 +969,7 @@ Studio、Listening、Effects 和 Settings 是四个基础入口。应用 0.7.0 �
 | clip | boolean | false | 是否裁剪子节点 |
 | zIndex | integer | 0 | stack 层级 |
 | visible | boolean | true | 静态可见性 |
-| visibleWhen | string | 无 | 0.7.0 起支持 `view.queueOpen`，0.10.0 起增加 `view.lyricsOpen`；布尔表达式为 false 时移除整个子树并回收其 flex 空间与间距 |
+| visibleWhen | string | 无 | 0.7.0 起支持 `view.queueOpen`，0.10.0 起增加 `view.lyricsOpen`，0.12.0 的完整上下文见 9.10；布尔表达式为 false 时移除整个子树并回收其 flex 空间与间距 |
 
 应用 0.8.0 起，`row`、`column`、`grid` 和 `stack` 容器支持可选 `pointerEvents: "none" | "block"`，默认 `none`。`block` 让容器矩形内的空白区域阻挡指向下层内容的鼠标与滚轮输入，子控件仍正常接收输入；它不增加点击动作、键盘焦点或模态行为。阻挡区域受祖先裁剪约束，隐藏或完全透明的容器不阻挡输入，`clip` 的子节点裁剪语义保持不变。`visual` 仍只允许 `none`，`component` 和 `scroll` 保持各自原生输入行为。
 
@@ -1190,6 +1190,68 @@ Style 查找：
 
 component 省略 style 时从第 3 步开始。container 或 visual 的 style 必须是 surface target。style target 与 Component Descriptor 或 presentation 不匹配时导入失败。
 
+### 9.10 播放器视图与窗口状态（0.12.0）
+
+`visibleWhen` 与 `breakpoints[].when.state` 共用受限的布尔表达式。应用提供以下只读状态，皮肤通过公开组件请求状态变化。表达式可组合 `and`、`or`、`not` 与相等比较，业务动作、播放控制器和窗口生命周期继续由应用管理。
+
+| 上下文 | 类型与值 | 默认值 |
+|---|---|---|
+| view.queueOpen | boolean，播放队列开关 | false |
+| view.lyricsOpen | boolean，既有歌词面板开关 | false |
+| view.listeningView | string：deck、artwork、lyrics | deck |
+| view.settingsSection | string：audio、calibration、loudness、music、plugins、appearance | audio |
+| view.effectsBrowserOpen | boolean，插件选择面板 | false |
+| view.miniExpanded | boolean，mini 封面展开状态 | false |
+| window.fullscreen | boolean，原生全屏内容区 | false |
+| view.controlsVisible | boolean，沉浸视图的操作区域 | true |
+
+`when.state` 与尺寸、缩放和 `workspace` 条件取交集。首个匹配的 breakpoint 提供完整 root；相同尺寸的视图分支可并列。编译器按引用维度枚举合法状态并验证可达性、必需组件与实际几何。全屏入口的 `window.fullscreen` 为 true。控件隐藏状态仅用于 Listening 封面或歌词全屏，队列及插件选择面板关闭时可进入。引用新上下文、声明新布局字段或绑定新组件的包须设置 `minAppVersion` 为 `0.12.0` 或更高，版本不足报告 `COMPAT005`。Skin API 主版本保持 1。内置皮肤注册版本来自随包 manifest；保存的旧内置版本选择映射到当前随包版本，第三方皮肤继续按安装版本精确选择。
+
+以下是 breakpoint 条件对象：
+
+```json
+{
+  "workspace": "listening",
+  "state": "view.listeningView == 'lyrics'",
+  "minWidth": 1040
+}
+```
+
+Listening 与 immersive 布局可声明 `listeningViews` 数组，支持值为 `deck`、`artwork`、`lyrics`，其中 `deck` 必需。省略时仅提供 Deck；应用在切换到旧皮肤时回到其支持的视图。Deck 须提供每个声明视图对应的 `player.view.*` 入口。封面与歌词 root 须提供 `player.view.deck`、上一首、播放/暂停、下一首、`app.status` 和对应的 `artwork.cover` 或 `lyrics.view`；immersive 还须提供 `player.restore`。全屏闲置时，操作组件可使用 `visibleWhen: "view.controlsVisible"`，内容与错误提示保持可用。指针移动、按键或退出全屏会恢复操作区。
+
+mini 布局可声明 `expandedSize`，格式与 `preferredSize` 一致，数值须满足根节点最小尺寸及显式声明的最大尺寸，冲突报告 `LAYOUT019`。`player.mini.expand` 切换该尺寸与 `preferredSize`，布局通过 `view.miniExpanded` 选择对应 root。进入 mini 时保留工作区、页面、Listening 视图、队列与播放状态；恢复动作返回进入前的普通窗口或全屏形态。普通窗口的外边界单独保存。Esc 顺序为关闭当前覆盖面板、恢复 mini、退出全屏、返回 Deck；可见的模态编辑器先处理自身退出。
+
+Settings 布局可声明 `settingsSections` 数组，至少包含 audio、plugins、appearance。每个声明分类都须提供可见的 `settings.section.*` 按钮和可达的 Settings 退出入口。既有 Audio、Plugins、Appearance 必需组件按选中分类验证；calibration 要求 `output.calibration`，loudness 要求 `settings.loudness.mode` 与 `settings.loudness.target`，music 要求 `settings.music.directories` 与 `settings.music.add`。省略字段的旧 Settings 布局继续采用整页必需组件规则。
+
+绑定 `effects.browser.open` 后，选择器关闭时保留该入口；展开时须提供 `effects.browser.close`、`effects.filter`、`effects.catalog`、`effects.add`。效果链与插件实例独立于选择器显隐；已打开的原生插件编辑器继续由插件宿主管理。
+
+新增公开组件均使用既有 kind 与 renderer，状态可通过 `state.selected`、`state.disabled`、`state.focused` 等标准上下文绘制：
+
+| Component ID | kind | 应用行为或内容 |
+|---|---|---|
+| player.view.deck | textButton | 返回 Deck，选中态表示当前视图 |
+| player.view.artwork | textButton | 聚焦专辑封面 |
+| player.view.lyrics | textButton | 聚焦真实歌词文档 |
+| player.mini.expand | textButton | 展开或收起 mini 封面，选中态表示展开 |
+| effects.browser.open | textButton | 打开插件选择器 |
+| effects.browser.close | textButton | 关闭插件选择器 |
+| settings.section.audio | textButton | 音频设备与路由 |
+| settings.section.calibration | textButton | 输出校准 |
+| settings.section.loudness | textButton | 响度均衡与分析 |
+| settings.section.music | textButton | 音乐目录 |
+| settings.section.plugins | textButton | 插件发现与扫描 |
+| settings.section.appearance | textButton | 皮肤安装、预览与应用 |
+| transport.title | label | 播放底栏的当前曲名，与 nowPlaying.title 共享曲目状态 |
+| transport.artist | label | 播放底栏的艺术家 |
+| transport.artwork | artwork | 播放底栏的真实封面缩略图，复用 artwork renderer |
+| nowPlaying.album | label | 当前专辑 |
+| nowPlaying.format | label | 实际音频格式 |
+| nowPlaying.position | label | 曲目序号与曲目总数 |
+| nowPlaying.favourite | toggleButton | 收藏当前曲目，缺少曲库关联时 disabled |
+| library.breadcrumb | label | 当前曲库层级，返回由 library.back 提供 |
+
+按钮与 toggle 最小命中区域为 28 × 28；label 最小高度为 16。交互组件在每个完整 root 使用唯一正数 `focusOrder`，建议顺序为导航、视图切换、内容操作、播放控制。切换页面后，键盘焦点交给可见控件；mini 返回时优先恢复进入前仍可见的焦点。完整范例覆盖所有视图、设置分类和展开 mini，见 `examples/CompleteThirdParty/layouts/`。
+
 ## 10. Component Catalog
 
 ### 10.1 稳定性承诺
@@ -1254,7 +1316,7 @@ workspace.studio 与 workspace.listening 由应用保持互斥 selected 状态�
 
 收藏以 `favourites` 集合身份常驻歌单网格首位，空收藏也保留。命名歌单的自定义封面优先于自动拼贴；歌单卡片、详情封面和详情标题的右键菜单提供更换／恢复自动封面、重命名、复制和删除；Actions 保留可聚焦的操作入口。内置皮肤与完整示例不单独摆放更换封面按钮，第三方皮肤仍可按需要使用可选的 `library.changeArtwork` 组件。曲目、收藏关系、封面文件缓存与播放行为由应用维护，皮肤通过组件和 slot 决定布局、字体、封面形状及各状态的绘制。
 
-`queue.toggle` 不导航到新页面。应用公开只读布局状态 `view.queueOpen`，皮肤可以将 `visibleWhen: "view.queueOpen"` 声明在队列容器上，也可通过 `not view.queueOpen` 切换其他装饰区域。条件在测量前求值；flex 的空隙、margin 和尺寸一并回收，grid 的显式轨道保持声明尺寸。0.10.0 起还支持独立的 `view.lyricsOpen` 状态；未知上下文、token 和非布尔结果均被拒绝。编译器验证队列与歌词开关的全部四种组合状态，数值运算错误报告 `LAYOUT018`。`queue.toggle` 必须在两个状态中可达。声明 `queue.toggle` 或兼容入口 `library.browseQueue` 的每个完整 root 都必须在展开状态提供可见的 `queue.table`；`library.tracks` 不能替代此目标。使用 `library.browseQueue` 打开可折叠队列时，还必须声明可达的 `queue.toggle` 以供收起；队列表格始终可见时可省略开关。这些可达性错误报告 `LAYOUT011`，交互节点继续使用唯一正数 `focusOrder`。布局引擎参数缺省为关闭。完整示例的 Library 与 Collection 入口演示内嵌队列，Library 同时保留兼容入口。
+`queue.toggle` 不导航到新页面。应用公开只读布局状态 `view.queueOpen`，皮肤可以将 `visibleWhen: "view.queueOpen"` 声明在队列容器上，也可通过 `not view.queueOpen` 切换其他装饰区域。条件在测量前求值；flex 的空隙、margin 和尺寸一并回收，grid 的显式轨道保持声明尺寸。0.10.0 起还支持独立的 `view.lyricsOpen` 状态；未知上下文、token 和非布尔结果均被拒绝。编译器保留队列与歌词开关的全部四种组合检查，并按表达式实际引用的状态维度扩展验证，数值运算错误报告 `LAYOUT018`。`queue.toggle` 必须在两个状态中可达。声明 `queue.toggle` 或兼容入口 `library.browseQueue` 的每个完整 root 都必须在展开状态提供可见的 `queue.table`；`library.tracks` 不能替代此目标。使用 `library.browseQueue` 打开可折叠队列时，还必须声明可达的 `queue.toggle` 以供收起；队列表格始终可见时可省略开关。这些可达性错误报告 `LAYOUT011`，交互节点继续使用唯一正数 `focusOrder`。布局引擎参数缺省为关闭。完整示例的 Library 与 Collection 入口演示覆盖式队列。
 
 应用启动时队列默认收起；通过队列入口显式展开后，跨页面保留该选择。进入 Now Playing 或切换工作区沿用当前开关状态。Library、Collection 与 Now Playing 复用同一个队列表格和播放计划；皮肤决定浮层、侧栏或上下布局。Default 皮肤将队列放在根 stack 中，通过锚点和 zIndex 覆盖正文，展开与收起不改变其他组件的尺寸和位置；容器声明 pointerEvents: "block" 防止空白区域点穿。点击队列按钮打开后，键盘焦点进入队列；再次点击按钮或由队列处理 Escape 时收起，队列中取得的键盘焦点回到开关按钮。当前编辑控件、状态提示及上层界面优先处理 Escape。内嵌队列继续遵循所在 flex 或 grid 的空间分配。随机播放的后续顺序来自已成功发布给音频引擎的计划，手动 Next 与自然换曲均遵循它。循环队列只展示有限的剩余前缀与一轮循环；当前条目通过 `row.playing` 标记。移除操作以队列条目为单位，当前播放条目固定；移动仅在可保留实际待播顺序的相邻非当前条目间启用。
 
@@ -1388,7 +1450,7 @@ artwork renderer 还可声明一个顶层 `roundedRect` layer，ID 为 `image-am
 
 `entrypoints.layouts.immersive` 用于全屏，`entrypoints.layouts.mini` 用于紧凑窗口。两个入口都必须包含 `app.status`、`player.restore`、`transport.previous`、`transport.playPause`、`transport.next`；音量、封面、标题、歌词、操作菜单可按布局需要组合。它们复用当前播放、队列、音量和效果链，切换窗口呈现不重开音频设备。Foundation 为两个入口提供完整回退。 `app.status` 承载来源导入、搜索和保存失败等应用通知，必须有正面积且保持在可见区域内；可放入 stack 中作为浮层，不改变播放与歌词布局的尺寸。Mini 宜使用紧凑通知区域，避免遮住整个窗口。
 
-布局文件可声明顶层 `preferredSize: { "width": 480, "height": 200 }`，表示窗口内容区的建议逻辑像素尺寸。数值必须大于 0，且不得小于 root 的 minWidth/minHeight；冲突报告 `LAYOUT019`。Mini 的窗口约束来自 root 的 minWidth、minHeight、maxWidth、maxHeight，建议尺寸来自 preferredSize；应用保存并恢复进入前的普通窗口边界。全屏使用实际屏幕内容区尺寸。完整示例的 Mini 最小为 380 × 170，建议为 480 × 200。
+布局文件可声明顶层 `preferredSize: { "width": 480, "height": 200 }`，表示窗口内容区的建议逻辑像素尺寸。数值必须大于 0，且不得小于 root 的 minWidth/minHeight；冲突报告 `LAYOUT019`。Mini 的窗口约束来自 root 的 minWidth、minHeight、maxWidth、maxHeight，建议尺寸来自 preferredSize；应用保存并恢复进入前的普通窗口边界。全屏使用实际屏幕内容区尺寸。完整示例的 Mini 最小为 380 × 170，紧凑建议尺寸为 480 × 192，展开建议尺寸为 480 × 560。
 
 ### 10.5 播放控制
 
@@ -1642,6 +1704,7 @@ Studio 可直接绑定 effects.chain 及添加插件组件，和 Output／Mixer 
 |---|---|---|
 | add | library.add、effects.add | icon-only |
 | settings | settings.open | icon-only |
+| more / save / retry | listeningPreset.actions、effects.preset.actions | 0.12.0 起，普通菜单、名称编辑、保存失败分别提供这三个语义名；可在按钮主体按 icon.name 选择静态图形 |
 | effects | effects.open | icon-only |
 | close | effects.close、settings.close | icon-only |
 | previous / play / pause / next | transport.previous、transport.playPause、transport.next | icon-only；播放中 playPause 从 play 切到 pause |
@@ -2147,6 +2210,11 @@ Suggestion: add one visible component node with component "library.add".
 完整稳定注册表见同目录 [ERROR_CODES.md](ERROR_CODES.md)。新增 code 只能追加；不能复用、重编号或改变既有机器含义。
 
 ## 20. Skin Tool
+
+布局与截图预览支持 `--listening-view deck|artwork|lyrics`、`--settings-section audio|calibration|loudness|music|plugins|appearance`、`--effects-browser-open`、`--mini-expanded`、`--fullscreen` 和 `--controls-hidden`。既有 `--queue-open` 与 `--lyrics-open` 保持独立。immersive 预览自动设置全屏状态。
+
+    ./build/MoonwakeSkinTool snapshot Resources/Skins/Default --workspace listening --listening-view lyrics --size 1240x800 --output lyrics.png
+    ./build/MoonwakeSkinTool layout Resources/Skins/Default --workspace mini --mini-expanded --size 480x560
 
 仓库提供独立命令行工具 `MoonwakeSkinTool`。以下命令假设当前目录为仓库根目录，并已完成默认 `build/` 构建。
 

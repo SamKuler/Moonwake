@@ -1,5 +1,7 @@
 #pragma once
 
+#include "app/PlayerViewMode.h"
+
 #include <juce_core/juce_core.h>
 
 #include <map>
@@ -46,6 +48,8 @@ struct SkinComponentDescriptor
     juce::String iconName;
     juce::String iconPresentation;
     juce::StringArray requiredAlternatives;
+    juce::String minimumAppVersion;
+    std::optional<SettingsSection> requiredSettingsSection;
 };
 
 struct SkinComponentDimensions

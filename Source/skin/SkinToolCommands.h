@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PlayerComponentCatalog.h"
+#include "SkinLayoutDefinition.h"
 #include "app/WorkspaceMode.h"
 
 #include <juce_core/juce_core.h>
@@ -48,6 +49,7 @@ struct Options
     bool force = false;
     bool queueOpen = false;
     bool lyricsOpen = false;
+    SkinLayoutState viewState;
 };
 
 struct ParseResult

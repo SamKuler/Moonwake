@@ -101,6 +101,7 @@ public:
         auto ancillaryStyles = definition.ancillaryStyles;
         for (const auto& breakpoint : definition.breakpoints)
             if ((! breakpoint.workspace || *breakpoint.workspace == workspace)
+                && state.matches (breakpoint.stateCondition)
                 && breakpoint.widths.contains (bounds.getWidth())
                 && breakpoint.heights.contains (bounds.getHeight())
                 && breakpoint.scaleFactors.contains (scaleFactor))
@@ -152,8 +153,7 @@ public:
 private:
     bool pruneHidden (SkinLayoutNode& node)
     {
-        if (node.common.visibleWhen
-            && ! (*node.common.visibleWhen)[state.index()])
+        if (! state.matches (node.common.visibleWhen))
             return false;
         const auto prune = [this] (auto& children)
         { std::erase_if (children, [this] (auto& child) { return ! pruneHidden (child); }); };

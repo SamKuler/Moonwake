@@ -37,6 +37,7 @@
 | COMPAT002 | error | minAppVersion 高于当前应用 |
 | COMPAT003 | error | capability 未被当前应用识别 |
 | COMPAT004 | error | 没有可用的显式 API 迁移路径 |
+| COMPAT005 | error | 视图状态、布局声明或新增组件要求 minAppVersion 0.12.0 及以上 |
 
 ## Schema
 
@@ -108,8 +109,9 @@
 | LAYOUT015 | error | 任一交互 Component Node 的点击区域小于 28 × 28 |
 | LAYOUT016 | error | min constraint 无法放入最低窗口 |
 | LAYOUT017 | runtime error | resolved bounds 非有限、负数或越界 |
-| LAYOUT018 | compile error | visibleWhen 在队列与歌词开关的某个组合状态无法求值或结果不是 boolean |
-| LAYOUT019 | compile error | preferredSize 小于根节点的 minWidth 或 minHeight |
+| LAYOUT018 | compile error | visibleWhen 或 when.state 在可达视图状态中无法求值或结果不是 boolean |
+| LAYOUT019 | compile error | preferredSize 或 expandedSize 与根节点尺寸约束冲突；expandedSize 仅用于 mini |
+| LAYOUT020 | compile error | listeningViews 或 settingsSections 的入口归属与必需值冲突 |
 
 ## Rendering
 

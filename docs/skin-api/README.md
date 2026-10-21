@@ -32,3 +32,5 @@ Copyright © 2026 Sam Kuler。
 - [`examples/CompleteThirdParty/`](examples/CompleteThirdParty/) 示例包使用 [MIT](examples/CompleteThirdParty/LICENSE)。
 
 这些许可只覆盖 Moonwake 提供的文档、Schema 和示例，不替第三方皮肤作者选择其作品的许可证。
+
+应用 0.12.0 在 Skin API 1 中增加只读视图条件、Listening 三种视图、mini 展开尺寸和设置分类。公开契约与组件表见开发指南 9.10；既有包的布局和组件语义保持兼容。

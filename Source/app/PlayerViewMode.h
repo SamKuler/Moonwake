@@ -1,0 +1,22 @@
+#pragma once
+
+#include <array>
+#include <string_view>
+
+enum class ListeningView { deck, artwork, lyrics };
+enum class SettingsSection { audio, calibration, loudness, music, plugins, appearance };
+
+inline constexpr std::array<std::string_view, 3> listeningViewNames { "deck", "artwork", "lyrics" };
+inline constexpr std::array<std::string_view, 6> settingsSectionNames {
+    "audio", "calibration", "loudness", "music", "plugins", "appearance"
+};
+
+[[nodiscard]] inline std::string_view listeningViewName (ListeningView view)
+{
+    return listeningViewNames[static_cast<std::size_t> (view)];
+}
+
+[[nodiscard]] inline std::string_view settingsSectionName (SettingsSection section)
+{
+    return settingsSectionNames[static_cast<std::size_t> (section)];
+}

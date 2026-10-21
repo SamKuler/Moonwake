@@ -1,6 +1,8 @@
 #pragma once
 
 #include "app/WorkspaceMode.h"
+#include "app/PlayerViewMode.h"
+#include "SkinExpression.h"
 #include <array>
 
 #include <juce_graphics/juce_graphics.h>
@@ -9,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <variant>
 #include <vector>
 
@@ -38,9 +41,19 @@ struct SkinLayoutState
 {
     bool queueOpen = false;
     bool lyricsOpen = false;
-    [[nodiscard]] size_t index() const noexcept
-    { return static_cast<size_t> ((queueOpen ? 1 : 0) | (lyricsOpen ? 2 : 0)); }
+    ListeningView listeningView = ListeningView::deck;
+    SettingsSection settingsSection = SettingsSection::audio;
+    bool effectsBrowserOpen = false;
+    bool miniExpanded = false;
+    bool fullscreen = false;
+    bool controlsVisible = true;
+
+    [[nodiscard]] std::optional<SkinExpressionValue> lookup (std::string_view) const;
+    [[nodiscard]] bool matches (const std::optional<SkinExpression>&) const;
 };
+
+[[nodiscard]] const std::map<juce::String, SkinExpressionType>& skinLayoutContextTypes();
+[[nodiscard]] std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String>& paths);
 
 struct SkinLayoutCommon
 {
@@ -55,7 +68,7 @@ struct SkinLayoutCommon
     int zIndex = 0, gridColumn = 0, gridRow = 0, columnSpan = 1, rowSpan = 1;
     bool visible = true, clip = false;
     bool blocksPointer = false;
-    std::optional<std::array<bool, 4>> visibleWhen;
+    std::optional<SkinExpression> visibleWhen;
     SkinAnchors anchors;
     SkinAlign alignSelf = SkinAlign::automatic;
 };
@@ -127,11 +140,17 @@ struct SkinLayoutDefinition
     {
         InclusiveRange widths, heights, scaleFactors;
         std::optional<WorkspaceMode> workspace;
+        std::optional<SkinExpression> stateCondition;
         SkinLayoutNode root;
         std::map<juce::String, juce::String> ancillaryStyles;
     };
 
     std::optional<juce::Point<float>> preferredSize;
+    std::optional<juce::Point<float>> expandedSize;
+    std::vector<ListeningView> listeningViews { ListeningView::deck };
+    std::vector<SettingsSection> settingsSections;
+    std::vector<SkinLayoutState> validationStates;
+    bool usesViewStates = false;
     SkinLayoutNode base;
     std::vector<Breakpoint> breakpoints;
     WorkspaceMode defaultWorkspace = WorkspaceMode::listening;

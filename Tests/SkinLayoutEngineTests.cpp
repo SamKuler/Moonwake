@@ -73,7 +73,9 @@ public:
             auto content = visual ("content");
             content.common.grow = 1;
             auto queue = component ("queue", "queue.table", pixels (300));
-            queue.common.visibleWhen = std::array<bool, 4> { false, true, false, true };
+            SkinValidationReport conditionReport;
+            queue.common.visibleWhen = SkinExpression::compile ("view.queueOpen",
+                skinLayoutContextTypes(), SkinTokenStore {}, conditionReport, "layout.json", "/visibleWhen");
             auto root = flex (SkinLayoutNodeType::row, "root", { content, queue });
             std::get<SkinFlexLayout> (root.payload).gap = 16;
             const auto layout = definitionWith (root);

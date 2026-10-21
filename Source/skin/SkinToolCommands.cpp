@@ -287,7 +287,9 @@ std::optional<SkinResolvedLayout> resolveLayout (
         juce::Rectangle<float> (0.0f, 0.0f,
                                 static_cast<float> (options.width),
                                 static_cast<float> (options.height)),
-        1.0f, report, options.theme, &skin, { options.queueOpen, options.lyricsOpen });
+        1.0f, report, options.theme, &skin, [&] { auto state = options.viewState;
+            if (options.workspace == SkinLayoutEntry::immersive) state.fullscreen = true;
+            state.queueOpen = options.queueOpen; state.lyricsOpen = options.lyricsOpen; return state; }());
 }
 
 ExecutionResult layoutCommand (const Options& options)
@@ -776,8 +778,8 @@ juce::String helpText()
 Usage:
   MoonwakeSkinTool validate <path> [--warnings-as-errors]
   MoonwakeSkinTool pack <directory> --output <file.moonwake-skin> [--force]
-  MoonwakeSkinTool layout <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini> --size <WxH> [--theme <studio|listening>] [--queue-open] [--lyrics-open]
-  MoonwakeSkinTool snapshot <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini> --size <WxH> --output <file.png> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--state <representative|normal|hover|pressed|selected|focused|disabled>] [--force]
+  MoonwakeSkinTool layout <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini> --size <WxH> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics>] [--settings-section <audio|calibration|loudness|music|plugins|appearance>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden]
+  MoonwakeSkinTool snapshot <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini> --size <WxH> --output <file.png> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics>] [--settings-section <audio|calibration|loudness|music|plugins|appearance>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden] [--state <representative|normal|hover|pressed|selected|focused|disabled>] [--force]
   MoonwakeSkinTool schema --output-dir <directory> [--force]
   MoonwakeSkinTool verify-docs --guide <file.md> --example <skin-directory>
 
@@ -881,6 +883,29 @@ ParseResult parse (const juce::StringArray& arguments)
         {
             options.lyricsOpen = true;
             continue;
+        }
+        if ((options.command == Command::layout || options.command == Command::snapshot)
+            && (argument == "--listening-view" || argument == "--settings-section"))
+        {
+            if (! takeValue (value)) return missingUsage (argument + " requires a value");
+            bool found = false;
+            if (argument == "--listening-view")
+                for (size_t n = 0; n < listeningViewNames.size(); ++n)
+                    if (value == listeningViewNames[n].data())
+                    { options.viewState.listeningView = static_cast<ListeningView> (n); found = true; }
+            if (argument == "--settings-section")
+                for (size_t n = 0; n < settingsSectionNames.size(); ++n)
+                    if (value == settingsSectionNames[n].data())
+                    { options.viewState.settingsSection = static_cast<SettingsSection> (n); found = true; }
+            if (! found) return usage ("Invalid value for " + argument + ": " + value);
+            continue;
+        }
+        if (options.command == Command::layout || options.command == Command::snapshot)
+        {
+            if (argument == "--mini-expanded") { options.viewState.miniExpanded = true; continue; }
+            if (argument == "--effects-browser-open") { options.viewState.effectsBrowserOpen = true; continue; }
+            if (argument == "--fullscreen") { options.viewState.fullscreen = true; continue; }
+            if (argument == "--controls-hidden") { options.viewState.controlsVisible = false; continue; }
         }
         if (argument == "--theme"
             && (options.command == Command::layout || options.command == Command::snapshot)
