@@ -8,7 +8,9 @@ void MainComponent::initialiseListeningControls()
     lyricsService = std::make_unique<LyricsService> (ProductPaths::applicationDataRoot().getChildFile ("Lyrics"));
     for (auto* component : std::initializer_list<juce::Component*> {
              &lyricsView, &lyricsToggleButton, &lyricsActionsButton, &lyricsFollowButton,
-             &fullscreenButton, &miniButton, &restorePlayerButton, &pinPlayerButton, &nowPlayingArtistLabel })
+             &fullscreenButton, &miniButton, &restorePlayerButton, &pinPlayerButton, &nowPlayingArtistLabel, &nowPlayingAlbumLabel, &nowPlayingFormatLabel,
+             &nowPlayingPositionLabel, &nowPlayingFavourite, &miniExpandButton,
+             &effectsBrowserOpenButton, &effectsBrowserCloseButton, &transportArtwork, &transportTitleLabel, &transportArtistLabel })
         addAndMakeVisible (component);
     lyricsToggleButton.setButtonText ("Lyrics");
     lyricsToggleButton.setTooltip ("Show or hide lyrics");
@@ -30,7 +32,46 @@ void MainComponent::initialiseListeningControls()
     lyricsFollowButton.onClick = [this] { lyricsView.setFollowing (true); };
     fullscreenButton.onClick = [this] { requestPresentation (PlayerPresentation::immersive); };
     miniButton.onClick = [this] { requestPresentation (PlayerPresentation::mini); };
-    restorePlayerButton.onClick = [this] { requestPresentation (PlayerPresentation::normal); };
+    restorePlayerButton.onClick = [this] { restorePresentation(); };
+    for (size_t n = 0; n < listeningViewButtons.size(); ++n)
+    {
+        auto& button = listeningViewButtons[n];
+        addAndMakeVisible (button);
+        button.setButtonText (juce::StringArray { "Deck", "Artwork", "Lyrics" }[static_cast<int> (n)]);
+        button.setTooltip ("Listening view: " + button.getButtonText());
+        button.onClick = [this, n] { setListeningView (static_cast<ListeningView> (n)); };
+    }
+    for (size_t n = 0; n < settingsSectionButtons.size(); ++n)
+    {
+        auto& button = settingsSectionButtons[n];
+        addAndMakeVisible (button);
+        button.setButtonText (juce::StringArray { "Audio", "Calibration", "Loudness", "Music folders", "Plug-ins", "Appearance" }[static_cast<int> (n)]);
+        button.onClick = [this, n] { setSettingsSection (static_cast<SettingsSection> (n)); };
+    }
+    miniExpandButton.onClick = [this]
+    {
+        miniExpanded = ! miniExpanded;
+        miniExpandButton.setToggleState (miniExpanded, juce::dontSendNotification);
+        miniExpandButton.setButtonText (miniExpanded ? "Compact player" : "Expand artwork");
+        if (onMiniSizeChanged) onMiniSizeChanged();
+        resized();
+    };
+    effectsBrowserOpenButton.setTooltip ("Choose an effect to add to the rack");
+    effectsBrowserCloseButton.setTooltip ("Close effect chooser");
+    miniExpandButton.setTooltip ("Expand or collapse mini player artwork");
+    effectsBrowserOpenButton.onClick = [this] { setEffectsBrowserOpen (true); };
+    effectsBrowserCloseButton.onClick = [this] { setEffectsBrowserOpen (false); };
+    nowPlayingFavourite.onClick = [this]
+    {
+        const auto* track = controller.getPlaylist().getSelectedTrack();
+        if (track && controller.setTrackFavourites ({ track->libraryId }, nowPlayingFavourite.getToggleState()))
+            refreshPlaylist();
+        else showStatus (controller.getLastStatusMessage(), true);
+        updateTransportState();
+    };
+    inputScope.onKeyboardActivity = [this] { revealPlayerControls(); };
+    addMouseListener (this, true);
+    revealPlayerControls();
     pinPlayerButton.onClick = [this]
     {
         if (onPinRequested) onPinRequested (! pinPlayerButton.getToggleState());
@@ -75,13 +116,19 @@ PlayerWindowSizing MainComponent::windowSizing (PlayerPresentation mode) const
     if (root.minHeight > 0) sizing.minimumHeight = juce::roundToInt (root.minHeight);
     if (std::isfinite (root.maxWidth)) sizing.maximumWidth = juce::roundToInt (root.maxWidth);
     if (std::isfinite (root.maxHeight)) sizing.maximumHeight = juce::roundToInt (root.maxHeight);
+    const auto preferred = miniExpanded && layout.expandedSize ? layout.expandedSize : layout.preferredSize;
+    if (preferred)
+    {
+        sizing.width = juce::roundToInt (preferred->x);
+        sizing.height = juce::roundToInt (preferred->y);
+        if (miniExpanded && layout.expandedSize)
+        {
+            sizing.minimumWidth = sizing.width;
+            sizing.minimumHeight = sizing.height;
+        }
+    }
     sizing.maximumWidth = juce::jmax (sizing.minimumWidth, sizing.maximumWidth);
     sizing.maximumHeight = juce::jmax (sizing.minimumHeight, sizing.maximumHeight);
-    if (layout.preferredSize)
-    {
-        sizing.width = juce::roundToInt (layout.preferredSize->x);
-        sizing.height = juce::roundToInt (layout.preferredSize->y);
-    }
     sizing.width = juce::jlimit (sizing.minimumWidth, sizing.maximumWidth, sizing.width);
     sizing.height = juce::jlimit (sizing.minimumHeight, sizing.maximumHeight, sizing.height);
     return sizing;
@@ -106,25 +153,72 @@ void MainComponent::setPlayerPresentation (PlayerPresentation mode, juce::Rectan
         setBounds (contentBounds);
         return;
     }
+    const auto leavingMini = playerPresentation == PlayerPresentation::mini;
+    if (mode == PlayerPresentation::mini)
+        focusBeforeMini = juce::Component::getCurrentlyFocusedComponent();
     {
         const juce::ScopedValueSetter<bool> guard (changingPresentation, true);
         playerPresentation = mode;
         setBounds (contentBounds);
-        closeDrawers();
-        if (mode != PlayerPresentation::normal)
-        {
-            controller.stopCalibrationTestSignal();
-            workspaceMode = WorkspaceMode::listening;
-            controller.setWorkspaceMode (workspaceMode);
-            musicLibraryPanel.showPlayer();
-            lyricsOpen = true;
-            queueOpen = false;
-        }
+        controller.stopCalibrationTestSignal();
+        controlsVisible = true;
+        lastPlayerInteraction = juce::Time::getMillisecondCounterHiRes();
         applyWorkspaceVisuals();
         updateLyricsControls();
     }
     resized();
+    if (leavingMini && focusBeforeMini && focusBeforeMini->isShowing() && focusBeforeMini->isEnabled())
+        focusBeforeMini->grabKeyboardFocus();
+    else if (playPauseButton.isShowing()) playPauseButton.grabKeyboardFocus();
 }
+
+void MainComponent::restorePresentation()
+{
+    if ((presentationIntent ? presentationIntent() : playerPresentation) == PlayerPresentation::mini && onRestoreRequested) onRestoreRequested();
+    else requestPresentation (PlayerPresentation::normal);
+}
+
+SkinLayoutState MainComponent::layoutState() const
+{
+    return { queueOpen, lyricsOpen, listeningView, settingsSection, effectsBrowserOpen,
+             miniExpanded, playerPresentation == PlayerPresentation::immersive, controlsVisible };
+}
+
+void MainComponent::setListeningView (ListeningView view)
+{
+    listeningView = view;
+    revealPlayerControls();
+    updateLyricsControls();
+    resized();
+    if (view != ListeningView::deck && listeningViewButtons[0].isShowing()) listeningViewButtons[0].grabKeyboardFocus();
+}
+
+void MainComponent::setSettingsSection (SettingsSection section)
+{
+    if (settingsSection == section) return;
+    controller.stopCalibrationTestSignal();
+    settingsSection = section;
+    updateLyricsControls();
+    resized();
+}
+
+void MainComponent::setEffectsBrowserOpen (bool open)
+{
+    effectsBrowserOpen = open;
+    revealPlayerControls();
+    resized();
+    if (open && pluginFilters.search.isShowing()) pluginFilters.search.grabKeyboardFocus();
+    if (! open && effectsBrowserOpenButton.isShowing()) effectsBrowserOpenButton.grabKeyboardFocus();
+}
+
+void MainComponent::revealPlayerControls()
+{
+    lastPlayerInteraction = juce::Time::getMillisecondCounterHiRes();
+    if (! controlsVisible) { controlsVisible = true; resized(); }
+}
+
+void MainComponent::mouseMove (const juce::MouseEvent&) { revealPlayerControls(); }
+void MainComponent::mouseDown (const juce::MouseEvent&) { revealPlayerControls(); }
 
 void MainComponent::setMiniPinned (bool pinned)
 {
@@ -143,6 +237,10 @@ void MainComponent::setLyricsOpen (bool open)
 void MainComponent::updateLyricsControls()
 {
     const auto ready = restoreStatus != RestoreStatus::loading;
+    for (size_t n = 0; n < listeningViewButtons.size(); ++n)
+        listeningViewButtons[n].setToggleState (listeningView == static_cast<ListeningView> (n), juce::dontSendNotification);
+    for (size_t n = 0; n < settingsSectionButtons.size(); ++n)
+        settingsSectionButtons[n].setToggleState (settingsSection == static_cast<SettingsSection> (n), juce::dontSendNotification);
     lyricsToggleButton.setToggleState (lyricsOpen, juce::dontSendNotification);
     lyricsToggleButton.setTooltip (lyricsOpen ? "Hide lyrics" : "Show lyrics");
     lyricsToggleButton.setEnabled (ready);
@@ -158,8 +256,13 @@ void MainComponent::refreshLyricsTrack()
 {
     if (! lyricsService) return;
     const auto* track = controller.getPlaylist().getSelectedTrack();
-    nowPlayingArtistLabel.setText (track ? track->artistNames().joinIntoString (", ") : juce::String {},
+    nowPlayingArtistLabel.setText (track ? (track->artistNames().isEmpty() ? juce::String ("Unknown artist") : track->artistNames().joinIntoString (", ")) : juce::String {},
                                    juce::dontSendNotification);
+    nowPlayingAlbumLabel.setText (track ? (track->album.isEmpty() ? juce::String ("Unknown album") : track->album) : juce::String {}, juce::dontSendNotification);
+
+    nowPlayingFavourite.setEnabled (track && track->libraryId.isNotEmpty());
+    nowPlayingFavourite.setToggleState (track && controller.getLibrary().isFavourite (track->libraryId), juce::dontSendNotification);
+    nowPlayingFavourite.setTooltip (nowPlayingFavourite.getToggleState() ? "Remove from favourites" : "Add to favourites");
     const auto signature = track ? LyricsService::trackKey (*track) + "|" + track->file.getFullPathName()
         + "|" + track->title + "|" + track->artist + "|" + track->album
         + "|" + juce::String (track->durationSeconds, 3) + "|" + juce::String (track->fileModifiedAtMs) : juce::String {};

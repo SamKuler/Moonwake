@@ -9,9 +9,12 @@ PlayerWindow::PlayerWindow (juce::String name)
     content->onPresentationRequested = [this] (auto mode) { present (mode); };
     content->presentationIntent = [this]
     {
-        return pendingWindowed.value_or (enteringFullScreen ? PlayerPresentation::immersive : presentation);
+        return requestedPresentation;
     };
     content->onPinRequested = [this] (bool pinned) { setMiniPinned (pinned); };
+    content->onRestoreRequested = [this] { restore(); };
+    content->onMiniSizeChanged = [this]
+    { if (presentation == PlayerPresentation::mini) applyWindowedPresentation (PlayerPresentation::mini); };
     {
         const juce::ScopedValueSetter<bool> guard (changing, true);
         setContentOwned (content, false);
@@ -38,6 +41,8 @@ PlayerWindow::~PlayerWindow()
         content->onPresentationRequested = {};
         content->presentationIntent = {};
         content->onPinRequested = {};
+        content->onRestoreRequested = {};
+        content->onMiniSizeChanged = {};
     }
     clearContentComponent();
     content = nullptr;
@@ -55,8 +60,8 @@ void PlayerWindow::showStatus (const juce::String& message, bool isError)
 
 void PlayerWindow::rememberNormalBounds()
 {
-    if (content && ! changing && ! fullScreenTransitioning && ! enteringFullScreen && ! pendingWindowed
-        && presentation == PlayerPresentation::normal && ! isFullScreen() && ! isMinimised())
+    if (content && ! changing && ! fullScreenTransitioning && ! nativeFullScreenRequest && ! windowedPropertiesDirty
+        && presentation == PlayerPresentation::normal && requestedPresentation == PlayerPresentation::normal && ! isFullScreen() && ! isMinimised())
         normalBounds = getBounds();
 }
 
@@ -65,13 +70,17 @@ void PlayerWindow::moved() { rememberNormalBounds(); }
 void PlayerWindow::resized()
 {
     if (! content) { DocumentWindow::resized(); return; }
-    if (changing || fullScreenTransitioning || enteringFullScreen || pendingWindowed) return;
-    if (isFullScreen() && presentation == PlayerPresentation::normal
-        && content->supportsPresentation (PlayerPresentation::immersive))
-        presentation = PlayerPresentation::immersive;
+    if (changing || fullScreenTransitioning || nativeFullScreenRequest) return;
+   #if ! JUCE_MAC
+    if (isFullScreen() && presentation == PlayerPresentation::normal)
+        requestedPresentation = PlayerPresentation::immersive;
     else if (! isFullScreen() && presentation == PlayerPresentation::immersive)
+        requestedPresentation = PlayerPresentation::normal;
+   #endif
+    if (windowedPropertiesDirty || presentation != requestedPresentation
+        || isFullScreen() != (presentation == PlayerPresentation::immersive))
     {
-        applyWindowedPresentation (PlayerPresentation::normal);
+        reconcilePresentation();
         return;
     }
     updateContentPresentation();
@@ -100,63 +109,51 @@ void PlayerWindow::updateContentPresentation()
 void PlayerWindow::present (PlayerPresentation mode)
 {
     if (! content || ! content->canChangePresentation() || ! content->supportsPresentation (mode)) return;
-    if (mode == PlayerPresentation::immersive)
-    {
-        if (presentation == mode && ! pendingWindowed) return;
-        rememberNormalBounds();
-        pendingWindowed.reset();
-        exitRequested = false;
-        enteringFullScreen = true;
-        const juce::ScopedValueSetter<bool> guard (changing, true);
-        setAlwaysOnTop (false);
-        setTitleBarButtonsRequired (allButtons, false);
-        auto sizing = content->windowSizing (mode);
-        sizing.maximumWidth = sizing.maximumHeight = 16384;
-        setContentResizeLimits (sizing);
-        setFullScreen (true);
-        startTimer (30);
-        return;
-    }
-    if (isFullScreen() || enteringFullScreen || fullScreenTransitioning)
-    {
-        pendingWindowed = mode;
-        if (! fullScreenTransitioning && isFullScreen() && ! exitRequested)
-        {
-            exitRequested = true;
-            enteringFullScreen = false;
-            setFullScreen (false);
-        }
-        startTimer (30);
-        return;
-    }
-    if (presentation != mode) applyWindowedPresentation (mode);
+    rememberNormalBounds();
+    if (mode == PlayerPresentation::mini && requestedPresentation != PlayerPresentation::mini)
+        beforeMini = requestedPresentation;
+    requestedPresentation = mode;
+    reconcilePresentation();
 }
 
-void PlayerWindow::timerCallback()
+void PlayerWindow::timerCallback() { reconcilePresentation(); }
+
+void PlayerWindow::reconcilePresentation()
 {
     if (fullScreenTransitioning) return;
-    if (enteringFullScreen && isFullScreen())
+    if (nativeFullScreenRequest)
     {
-        enteringFullScreen = false;
-        if (pendingWindowed)
-        {
-            exitRequested = true;
-            setFullScreen (false);
-        }
-        else
-        {
-            presentation = PlayerPresentation::immersive;
-            updateContentPresentation();
-        }
+       #if ! JUCE_MAC
+        if (isFullScreen() == *nativeFullScreenRequest) nativeFullScreenRequest.reset();
+       #endif
+        if (nativeFullScreenRequest) return;
     }
-    if (! fullScreenTransitioning && pendingWindowed && ! isFullScreen() && ! enteringFullScreen)
+    const auto wantsFullScreen = requestedPresentation == PlayerPresentation::immersive;
+    if (isFullScreen() != wantsFullScreen)
     {
-        const auto mode = *pendingWindowed;
-        pendingWindowed.reset();
-        exitRequested = false;
-        applyWindowedPresentation (mode);
+        nativeFullScreenRequest = wantsFullScreen;
+        const juce::ScopedValueSetter<bool> guard (changing, true);
+        if (wantsFullScreen)
+        {
+            windowedPropertiesDirty = true;
+            setAlwaysOnTop (false);
+            setTitleBarButtonsRequired (allButtons, false);
+            auto sizing = content->windowSizing (PlayerPresentation::immersive);
+            sizing.maximumWidth = sizing.maximumHeight = 16384;
+            setContentResizeLimits (sizing);
+        }
+        setFullScreen (wantsFullScreen);
+        startTimer (30);
+        return;
     }
-    if (! pendingWindowed && ! enteringFullScreen) stopTimer();
+    if (wantsFullScreen)
+    {
+        presentation = PlayerPresentation::immersive;
+        updateContentPresentation();
+    }
+    else if (windowedPropertiesDirty || presentation != requestedPresentation)
+        applyWindowedPresentation (requestedPresentation);
+    stopTimer();
 }
 
 void PlayerWindow::applyWindowedPresentation (PlayerPresentation mode)
@@ -174,6 +171,12 @@ void PlayerWindow::applyWindowedPresentation (PlayerPresentation mode)
         setBounds (normalBounds);
     updateContentPresentation();
     content->setMiniPinned (miniPinned);
+    windowedPropertiesDirty = false;
+}
+
+void PlayerWindow::restore()
+{
+    present (beforeMini);
 }
 
 void PlayerWindow::setMiniPinned (bool pinned)

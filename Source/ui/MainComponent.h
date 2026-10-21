@@ -50,6 +50,8 @@ public:
     bool keyPressed (const juce::KeyPress& key) override;
     std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override;
     void importFilesAndFolders (const juce::Array<juce::File>&);
     void showStatus (const juce::String&, bool isError = false);
     [[nodiscard]] bool supportsPresentation (PlayerPresentation) const;
@@ -61,6 +63,7 @@ public:
     std::function<void (PlayerPresentation)> onPresentationRequested;
     std::function<PlayerPresentation()> presentationIntent;
     std::function<void (bool)> onPinRequested;
+    std::function<void()> onRestoreRequested, onMiniSizeChanged;
 private:
     class EffectSlotRow;
 
@@ -70,6 +73,12 @@ private:
     void updateLyricsControls();
     void requestPresentation (PlayerPresentation);
     void setLyricsOpen (bool);
+    void setListeningView (ListeningView);
+    void setSettingsSection (SettingsSection);
+    void setEffectsBrowserOpen (bool);
+    void revealPlayerControls();
+    void restorePresentation();
+    [[nodiscard]] SkinLayoutState layoutState() const;
     void reloadLyrics (bool refreshOnline = false);
     void applyLyricsResult (const juce::String& key, LyricsLoadResult, uint64_t offsetRevision);
     LyricsService::LoadCallback lyricsActionCallback (const TrackItem&);
@@ -250,14 +259,25 @@ private:
     juce::Slider volumeSlider;
     juce::Slider seekSlider;
     bool seekGestureInProgress = false;
-    AlbumArtworkComponent albumArtwork;
+    AlbumArtworkComponent albumArtwork, transportArtwork;
+    juce::Label transportTitleLabel, transportArtistLabel;
     OutputStageComponent outputStage;
     OutputMixerComponent outputMixer;
     OutputCalibrationComponent outputCalibration;
     LyricsComponent lyricsView;
     juce::TextButton lyricsToggleButton, lyricsActionsButton, lyricsFollowButton;
     juce::TextButton fullscreenButton, miniButton, restorePlayerButton, pinPlayerButton;
-    juce::Label nowPlayingArtistLabel;
+    juce::Label nowPlayingArtistLabel, nowPlayingAlbumLabel, nowPlayingFormatLabel, nowPlayingPositionLabel;
+    juce::ToggleButton nowPlayingFavourite { "Favourite" };
+    std::array<juce::TextButton, 3> listeningViewButtons;
+    std::array<juce::TextButton, 6> settingsSectionButtons;
+    juce::TextButton miniExpandButton { "Expand artwork" };
+    juce::TextButton effectsBrowserOpenButton { "Add effect" }, effectsBrowserCloseButton { "Done" };
+    ListeningView listeningView = ListeningView::deck;
+    SettingsSection settingsSection = SettingsSection::audio;
+    bool effectsBrowserOpen = false, miniExpanded = false, controlsVisible = true;
+    double lastPlayerInteraction = 0.0;
+    juce::Component::SafePointer<juce::Component> focusBeforeMini;
     std::unique_ptr<LyricsService> lyricsService;
     std::unique_ptr<juce::FileChooser> lyricsFileChooser;
     std::optional<TrackItem> lyricsTrack;

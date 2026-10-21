@@ -20,12 +20,18 @@ void PlayerWindow::installFullScreenObserver()
 
                 const auto starting = [notification.name isEqualToString:NSWindowWillEnterFullScreenNotification]
                                    || [notification.name isEqualToString:NSWindowWillExitFullScreenNotification];
-                if (starting) rememberNormalBounds();
+                if (starting)
+                {
+                    rememberNormalBounds();
+                    if (! nativeFullScreenRequest)
+                        requestedPresentation = [notification.name isEqualToString:NSWindowWillEnterFullScreenNotification]
+                            ? PlayerPresentation::immersive : PlayerPresentation::normal;
+                }
                 fullScreenTransitioning = starting;
                 if (! starting)
                 {
-                    resized();
-                    if (enteringFullScreen || pendingWindowed) startTimer (30);
+                    nativeFullScreenRequest.reset();
+                    startTimer (30);
                 }
             }];
         [tokens addObject:token];

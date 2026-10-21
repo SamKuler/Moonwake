@@ -45,6 +45,7 @@ private:
     void showActions();
     void submitDraft();
     void refreshSelection();
+    void setActionsPresentation (const juce::String& text, const juce::String& icon, const juce::String& tooltip);
     void prepareNameEditor();
     void report (const juce::Result&);
     [[nodiscard]] juce::String selectedName() const;

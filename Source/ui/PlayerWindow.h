@@ -14,10 +14,12 @@ public:
     void showStatus (const juce::String&, bool isError = false);
     void present (PlayerPresentation);
     void setMiniPinned (bool);
+    void restore();
 
 private:
     void applyWindowedPresentation (PlayerPresentation);
     void timerCallback() override;
+    void reconcilePresentation();
     void rememberNormalBounds();
     void setContentResizeLimits (const PlayerWindowSizing&);
     void updateContentPresentation();
@@ -27,8 +29,10 @@ private:
    #endif
     MainComponent* content = nullptr;
     PlayerPresentation presentation = PlayerPresentation::normal;
+    PlayerPresentation beforeMini = PlayerPresentation::normal;
     juce::Rectangle<int> normalBounds;
-    std::optional<PlayerPresentation> pendingWindowed;
-    bool changing = false, enteringFullScreen = false, exitRequested = false, miniPinned = false;
-    bool fullScreenTransitioning = false;
+    PlayerPresentation requestedPresentation = PlayerPresentation::normal;
+    std::optional<bool> nativeFullScreenRequest;
+    bool changing = false, miniPinned = false;
+    bool fullScreenTransitioning = false, windowedPropertiesDirty = false;
 };

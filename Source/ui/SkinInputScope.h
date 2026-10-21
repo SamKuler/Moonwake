@@ -25,6 +25,8 @@ public:
         root.removeMouseListener (this);
     }
 
+    std::function<void()> onKeyboardActivity;
+
 private:
     void setKeyboardInput (bool value)
     {
@@ -44,6 +46,7 @@ private:
     bool keyPressed (const juce::KeyPress&, juce::Component*) override
     {
         setKeyboardInput (true);
+        if (onKeyboardActivity) onKeyboardActivity();
         return false;
     }
 

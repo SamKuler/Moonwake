@@ -37,7 +37,7 @@ public:
     void showQueueActions (juce::Component& anchor);
     void showQueueTrackActions (const TrackItem&, juce::Component& anchor);
     [[nodiscard]] Page page() const { return currentPage; }
-    void updateNavigation (bool libraryPageSupported);
+    void updateNavigation (bool libraryPageSupported, bool showingPage = true);
     bool focusOverviewSearch();
     [[nodiscard]] bool isActive() const;
     [[nodiscard]] juce::Component& tableControl();
@@ -105,7 +105,7 @@ private:
     juce::TextButton changeArtwork { "Change cover" };
     juce::TextButton play { "Play" }, shufflePlay { "Shuffle" };
     juce::TextEditor gridSearch;
-    juce::Label description;
+    juce::Label description, breadcrumb;
     juce::ComboBox collections;
     juce::TextButton actions { "Actions" }, create { "New playlist" };
     juce::Label title, count, empty;

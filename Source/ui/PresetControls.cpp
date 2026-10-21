@@ -91,13 +91,25 @@ void PresetControls::addTo (juce::Component& owner)
 void PresetControls::bind (SkinComponentBindings& bindings, const juce::String& prefix, SkinValidationReport& reportToUse)
 {
     bindings.bind (prefix + ".select", selector, reportToUse);
+    const auto icon = actions.getProperties()[SkinComponentBindings::iconNameProperty];
     bindings.bind (prefix + ".actions", actions, reportToUse);
+    actions.getProperties().set (SkinComponentBindings::iconNameProperty, icon);
 }
 
 juce::String PresetControls::selectedName() const
 {
     for (const auto& entry : entries) if (entry.id == selectedId) return entry.name;
     return {};
+}
+
+void PresetControls::setActionsPresentation (const juce::String& text, const juce::String& icon,
+                                               const juce::String& tooltip)
+{
+    actions.getProperties().set (SkinComponentBindings::iconNameProperty, icon);
+    actions.setButtonText (text);
+    actions.setTitle (noun + " " + text.toLowerCase());
+    actions.setTooltip (tooltip);
+    actions.repaint();
 }
 
 void PresetControls::refreshSelection()
@@ -113,8 +125,7 @@ void PresetControls::refreshSelection()
     }
     selector.setSelectedId (selected, juce::dontSendNotification);
     if (selected > 0 && dirty) selector.setText (selectedName() + " (modified)", juce::dontSendNotification);
-    actions.setButtonText ("Actions");
-    actions.setTooltip ("Save, manage, import or export " + noun.toLowerCase() + "s");
+    setActionsPresentation ("Actions", "more", "Save, manage, import or export " + noun.toLowerCase() + "s");
     selector.setTooltip (noun + (dirty ? " has unsaved changes" : ""));
 }
 
@@ -139,7 +150,7 @@ void PresetControls::beginAction (Action action)
         if (action == Action::duplicate && name.isNotEmpty()) name += " copy";
         selector.setText (name, juce::dontSendNotification);
         selector.setTooltip ("Enter a name and press Return to save; Escape cancels.");
-        actions.setButtonText ("Save...");
+        setActionsPresentation ("Save...", "save", "Name actions: save, edit or cancel");
         prepareNameEditor();
         if (selector.isShowing()) selector.showEditor();
         return;
@@ -162,7 +173,7 @@ void PresetControls::submitDraft()
     if (name.isEmpty())
     {
         report (juce::Result::fail ("Enter a name to save this " + noun.toLowerCase() + "."));
-        actions.setButtonText ("Retry...");
+        setActionsPresentation ("Retry...", "retry", "Name actions: retry saving, edit or cancel");
         return;
     }
     const auto result = onAction ? onAction (*pendingAction, selectedId, name)
@@ -170,7 +181,7 @@ void PresetControls::submitDraft()
     if (result.failed())
     {
         report (result);
-        actions.setButtonText ("Retry...");
+        setActionsPresentation ("Retry...", "retry", "Name actions: retry saving, edit or cancel");
         return;
     }
     pendingAction.reset();

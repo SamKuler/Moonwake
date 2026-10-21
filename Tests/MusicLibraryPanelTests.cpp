@@ -338,6 +338,8 @@ public:
         {
             LibraryPanelFixture fixture (skin, root, prepared);
             SkinInputScope scope (fixture.host);
+            int keyboardActivity = 0;
+            scope.onKeyboardActivity = [&] { ++keyboardActivity; };
             const auto click = [&] (juce::Component& component, juce::Point<int> local)
             {
                 const auto point = fixture.host.getLocalPoint (&component, local).toFloat();
@@ -354,6 +356,8 @@ public:
             expect (! JuceSkinAdapter::hasVisibleKeyboardFocus (fixture.table(), true));
             fixture.host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::downKey));
             expectEquals (fixture.table().getSelectedRow(), 1);
+            expect (keyboardActivity > 0, "Consumed navigation keys must keep immersive controls awake");
+            const auto afterArrow = keyboardActivity;
             expect (JuceSkinAdapter::hasVisibleKeyboardFocus (fixture.table(), true));
             auto editor = std::make_unique<juce::TextEditor>();
             editor->setBounds (0, 0, 200, 36);
@@ -362,6 +366,7 @@ public:
             expect (! JuceSkinAdapter::hasVisibleKeyboardFocus (*editor));
             fixture.host.getPeer()->handleKeyPress (juce::KeyPress ('x', {}, 'x'));
             expectEquals (editor->getText(), juce::String ("x"));
+            expect (keyboardActivity > afterArrow, "Consumed text input must keep immersive controls awake");
             expect (JuceSkinAdapter::hasVisibleKeyboardFocus (*editor));
             editor.reset();
             fixture.table().grabKeyboardFocus();

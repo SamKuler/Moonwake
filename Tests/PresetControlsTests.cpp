@@ -47,6 +47,10 @@ public:
         presets.setState ({}, {});
         expectEquals (presets.selector.getNumItems(), 0);
         expect (presets.actions.isEnabled());
+        SkinComponentBindings iconBindings;
+        SkinValidationReport bindingReport;
+        presets.bind (iconBindings, "listeningPreset", bindingReport);
+        expectEquals (presets.actions.getProperties()[SkinComponentBindings::iconNameProperty].toString(), juce::String ("more"));
         presets.beginAction (PresetControls::Action::update);
         expectEquals (actionCount, 0);
         presets.beginAction (PresetControls::Action::importFile);
@@ -93,11 +97,14 @@ public:
 
         beginTest ("failed names remain editable across refresh and busy states");
         presets.beginAction (PresetControls::Action::rename);
+        expectEquals (presets.actions.getProperties()[SkinComponentBindings::iconNameProperty].toString(), juce::String ("save"));
         actionResult = juce::Result::fail ("Name already exists. Choose another name.");
         submitName ("Desk");
         expect (presets.isEditingName());
         expectEquals (named, juce::String ("Desk"));
         expectEquals (errorCount, 1);
+        expectEquals (presets.actions.getProperties()[SkinComponentBindings::iconNameProperty].toString(), juce::String ("retry"));
+        expect (presets.actions.getTooltip().contains ("retry"));
         presets.setState ({ { "one", "Desk" }, { "two", "Headphones" } }, "two");
         presets.setEnabled (false);
         expect (! presets.selector.isEnabled() && ! presets.actions.isEnabled());
@@ -107,6 +114,7 @@ public:
         submitName ("Evening headphones");
         expect (! presets.isEditingName());
         expectEquals (named, juce::String ("Evening headphones"));
+        expectEquals (presets.actions.getProperties()[SkinComponentBindings::iconNameProperty].toString(), juce::String ("more"));
 
         beginTest ("blank names do not invoke persistence and cancellation restores the selection");
         presets.beginAction (PresetControls::Action::saveAs);

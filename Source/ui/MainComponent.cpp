@@ -806,6 +806,7 @@ MainComponent::MainComponent()
     musicLibraryPanel.onEditSmartPlaylist = [this] (const auto& id) { showSmartPlaylistEditor (id); };
     addAndMakeVisible (queueToggleButton);
     addAndMakeVisible (queueActionsButton);
+    queueActionsButton.setTooltip ("Play queue actions");
     queueActionsButton.onClick = [this] { musicLibraryPanel.showQueueActions (queueActionsButton); };
     queueToggleButton.onClick = [this] { setQueueOpen (! queueOpen); };
 
@@ -931,6 +932,7 @@ MainComponent::MainComponent()
                 safeThis->addEffectButton.setEnabled (safeThis->pluginCombo.getSelectedId() > 0);
                 safeThis->showStatus (inserted ? juce::String{} : message, ! inserted);
                 safeThis->refreshEffects();
+                if (inserted) safeThis->setEffectsBrowserOpen (false);
             }, effectScopeBox.isVisible()
                    ? effectScopeChoices[static_cast<size_t> (effectScopeBox.getSelectedId() - 1)]
                    : EffectScope {});
@@ -1258,6 +1260,16 @@ void MainComponent::bindSkinComponents()
         { "player.restore", &restorePlayerButton },
         { "player.pin", &pinPlayerButton },
         { "nowPlaying.artist", &nowPlayingArtistLabel },
+        { "transport.artwork", &transportArtwork },
+        { "transport.title", &transportTitleLabel },
+        { "transport.artist", &transportArtistLabel },
+        { "nowPlaying.album", &nowPlayingAlbumLabel },
+        { "nowPlaying.format", &nowPlayingFormatLabel },
+        { "nowPlaying.position", &nowPlayingPositionLabel },
+        { "nowPlaying.favourite", &nowPlayingFavourite },
+        { "player.mini.expand", &miniExpandButton },
+        { "effects.browser.open", &effectsBrowserOpenButton },
+        { "effects.browser.close", &effectsBrowserCloseButton },
         { "output.mode", &meterModeBox },
         { "output.reset", &resetMeterButton },
         { "settings.title", &settingsTitleLabel },
@@ -1266,6 +1278,10 @@ void MainComponent::bindSkinComponents()
     };
     for (const auto& [id, component] : publicComponents)
         static_cast<void> (skinBindings.bind (id, *component, report));
+    for (size_t n = 0; n < listeningViewButtons.size(); ++n)
+        skinBindings.bind ("player.view." + juce::String (listeningViewNames[n].data()), listeningViewButtons[n], report);
+    for (size_t n = 0; n < settingsSectionButtons.size(); ++n)
+        skinBindings.bind ("settings.section." + juce::String (settingsSectionNames[n].data()), settingsSectionButtons[n], report);
     listeningPresetControls.bind (skinBindings, "listeningPreset", report);
     effectPresetControls.bind (skinBindings, "effects.preset", report);
     pluginFilters.bind (skinBindings, "effects", report);
@@ -1290,6 +1306,7 @@ void MainComponent::skinChanged()
         if (onPresentationRequested) onPresentationRequested (PlayerPresentation::normal);
     }
     skinLibraryPanel.refresh();
+    if (playerPresentation == PlayerPresentation::mini && onMiniSizeChanged) onMiniSizeChanged();
     resized();
     if (smartPlaylistEditor && smartPlaylistEditor->isVisible()) smartPlaylistEditor->resized();
     repaint();
@@ -1324,7 +1341,7 @@ void MainComponent::resized()
     const auto& layouts = skinManager.activeSession()->compiledSkin()->layouts;
     const auto libraryPages = layouts.contains (SkinLayoutEntry::library)
                            && layouts.contains (SkinLayoutEntry::collection);
-    if (playerPresentation == PlayerPresentation::normal && ! settingsDrawerOpen && ! effectsDrawerOpen && libraryPages)
+    if (! settingsDrawerOpen && ! effectsDrawerOpen && libraryPages)
     {
         if (musicLibraryPanel.page() == MusicLibraryPanel::Page::overview) requestedEntry = SkinLayoutEntry::library;
         if (musicLibraryPanel.page() == MusicLibraryPanel::Page::collection) requestedEntry = SkinLayoutEntry::collection;
@@ -1333,10 +1350,18 @@ void MainComponent::resized()
         librarySearchEditor.setText (controller.getLibrarySearchQuery(), false);
     else if (! libraryPages)
         librarySearchEditor.setText (libraryFilter.query(), false);
-    if (! settingsDrawerOpen && ! effectsDrawerOpen)
+    if (playerPresentation == PlayerPresentation::immersive
+        && (requestedEntry == SkinLayoutEntry::listening || requestedEntry == SkinLayoutEntry::studio))
+        requestedEntry = SkinLayoutEntry::immersive;
+    if (playerPresentation == PlayerPresentation::mini) requestedEntry = SkinLayoutEntry::mini;
+    if (const auto layout = layouts.find (requestedEntry); layout != layouts.end())
     {
-        if (playerPresentation == PlayerPresentation::immersive) requestedEntry = SkinLayoutEntry::immersive;
-        if (playerPresentation == PlayerPresentation::mini) requestedEntry = SkinLayoutEntry::mini;
+        if ((requestedEntry == SkinLayoutEntry::listening || requestedEntry == SkinLayoutEntry::immersive)
+            && std::find (layout->second.listeningViews.begin(), layout->second.listeningViews.end(), listeningView)
+                == layout->second.listeningViews.end()) listeningView = ListeningView::deck;
+        if (! layout->second.settingsSections.empty()
+            && std::find (layout->second.settingsSections.begin(), layout->second.settingsSections.end(), settingsSection)
+                == layout->second.settingsSections.end()) settingsSection = SettingsSection::audio;
     }
     if (requestedEntry != activeSkinLayoutEntry)
     {
@@ -1348,7 +1373,7 @@ void MainComponent::resized()
     const auto effectEdit = effectPresetControls.captureEditingState();
     SkinValidationReport report;
     if (skinLayoutHost.apply (requestedEntry, getLocalBounds(),
-                              1.0f, report, workspaceMode, { queueOpen, lyricsOpen }))
+                              1.0f, report, workspaceMode, layoutState()))
     {
         activeSkinLayoutEntry = requestedEntry;
         const auto sessionChanged = appliedSkinSession != skinManager.activeSession();
@@ -1399,7 +1424,7 @@ void MainComponent::resized()
     updateEmptyQueueState();
     updateOutputView();
     musicLibraryPanel.updateVisibility();
-    musicLibraryPanel.updateNavigation (libraryPages);
+    musicLibraryPanel.updateNavigation (libraryPages, ! settingsDrawerOpen && ! effectsDrawerOpen);
     layoutEffects();
     updateLyricsControls();
     if (smartPlaylistEditor && smartPlaylistEditor->isVisible())
@@ -1417,6 +1442,7 @@ std::unique_ptr<juce::ComponentTraverser> MainComponent::createKeyboardFocusTrav
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
+    revealPlayerControls();
     if (smartPlaylistEditor && smartPlaylistEditor->isVisible()) return false;
     const auto requestedPresentation = presentationIntent ? presentationIntent() : playerPresentation;
    #if JUCE_MAC
@@ -1434,43 +1460,43 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (key.getModifiers().isCommandDown() && key.getModifiers().isShiftDown()
         && (key.getKeyCode() == 'm' || key.getKeyCode() == 'M'))
     {
-        requestPresentation (requestedPresentation == PlayerPresentation::mini
-            ? PlayerPresentation::normal : PlayerPresentation::mini);
+        if (requestedPresentation == PlayerPresentation::mini) restorePresentation();
+        else requestPresentation (PlayerPresentation::mini);
         return true;
     }
-    if (key == juce::KeyPress::escapeKey && requestedPresentation != PlayerPresentation::normal
-        && ! settingsDrawerOpen && ! effectsDrawerOpen && ! queueOpen)
+    if (key == juce::KeyPress::escapeKey)
     {
-        requestPresentation (PlayerPresentation::normal);
-        return true;
-    }
-    if (key == juce::KeyPress::escapeKey
-        && controller.getCalibrationTestSignal().kind != CalibrationTestSignal::Kind::off)
-    {
-        controller.stopCalibrationTestSignal();
-        updateTransportState();
-        return true;
-    }
-    if (key == juce::KeyPress::escapeKey && statusLabel.isVisible())
-    {
-        for (auto* focused = juce::Component::getCurrentlyFocusedComponent();
-             focused != nullptr; focused = focused->getParentComponent())
-            if (dynamic_cast<juce::TextEditor*> (focused) != nullptr)
-                return false;
-        showStatus ({});
-        return true;
-    }
-    if (key == juce::KeyPress::escapeKey && (settingsDrawerOpen || effectsDrawerOpen))
-    {
-        closeDrawers();
-        applyWorkspaceVisuals();
-        resized();
-        return true;
-    }
-    if (key == juce::KeyPress::escapeKey && queueOpen && queueToggleButton.isShowing())
-    {
-        setQueueOpen (false);
-        return true;
+        if (effectsBrowserOpen && effectsBrowserCloseButton.isShowing())
+        { setEffectsBrowserOpen (false); return true; }
+        if (queueOpen && queueToggleButton.isShowing())
+        { setQueueOpen (false); return true; }
+        if (controller.getCalibrationTestSignal().kind != CalibrationTestSignal::Kind::off)
+        {
+            controller.stopCalibrationTestSignal();
+            updateTransportState();
+            return true;
+        }
+        if (requestedPresentation == PlayerPresentation::mini)
+        { restorePresentation(); return true; }
+        if (requestedPresentation == PlayerPresentation::immersive)
+        { requestPresentation (PlayerPresentation::normal); return true; }
+        if (settingsDrawerOpen || effectsDrawerOpen)
+        {
+            closeDrawers();
+            applyWorkspaceVisuals();
+            resized();
+            return true;
+        }
+        if (listeningView != ListeningView::deck && activeSkinLayoutEntry == SkinLayoutEntry::listening)
+        { setListeningView (ListeningView::deck); return true; }
+        if (statusLabel.isVisible())
+        {
+            for (auto* focused = juce::Component::getCurrentlyFocusedComponent();
+                 focused != nullptr; focused = focused->getParentComponent())
+                if (dynamic_cast<juce::TextEditor*> (focused) != nullptr) return false;
+            showStatus ({});
+            return true;
+        }
     }
     if (key == juce::KeyPress::spaceKey)
     {
@@ -1584,6 +1610,23 @@ void MainComponent::timerCallback (int timerID)
 {
     if (timerID == 2)
     {
+        const auto focusedPresentation = playerPresentation == PlayerPresentation::immersive
+            && activeSkinLayoutEntry == SkinLayoutEntry::immersive && workspaceMode == WorkspaceMode::listening
+            && listeningView != ListeningView::deck;
+        if (focusedPresentation)
+        {
+            if (queueOpen && ! playlistTable.isShowing()) setQueueOpen (false);
+            if (effectsBrowserOpen && ! effectsBrowserCloseButton.isShowing()) setEffectsBrowserOpen (false);
+        }
+        const auto canHide = focusedPresentation && ! queueOpen && ! effectsBrowserOpen
+            && canChangePresentation() && ! seekGestureInProgress
+            && ! juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown();
+        if (canHide && controlsVisible && juce::Time::getMillisecondCounterHiRes() - lastPlayerInteraction > 4000)
+        {
+            controlsVisible = false;
+            resized();
+            grabKeyboardFocus();
+        }
         if (controller.isPlaying())
         {
             if (playlistTable.isShowing() && ! skinAdapter.reduceMotionFor (playlistTable, SkinRenderTarget::table))
@@ -2597,6 +2640,9 @@ void MainComponent::updateTransportState()
         SkinComponentBindings::iconNameProperty,
         state.isPlaying ? "pause" : "play");
     timeLabel.setText (controller.getPlaybackTimeText(), juce::dontSendNotification);
+    nowPlayingPositionLabel.setText (controller.getPlaylist().getSelectedIndex() >= 0
+        ? juce::String (controller.getPlaylist().getSelectedIndex() + 1).paddedLeft ('0', 2)
+            + " / " + juce::String (controller.getPlaylist().size()).paddedLeft ('0', 2) : juce::String {}, juce::dontSendNotification);
     volumeSlider.setValue (state.volume, juce::dontSendNotification);
     shuffleButton.setToggleState (state.shuffleEnabled, juce::dontSendNotification);
     shuffleButton.setTooltip (state.shuffleEnabled ? "Shuffle on" : "Shuffle off");
@@ -2658,10 +2704,12 @@ void MainComponent::updateTransportState()
                                         : workByline,
                                     juce::dontSendNotification);
             artworkMetaLabel.setText (technical, juce::dontSendNotification);
+            nowPlayingFormatLabel.setText (technical, juce::dontSendNotification);
             nowPlayingLabel.setTooltip (track->title);
             trackMetaLabel.setTooltip (workByline + "\n" + technical);
             albumArtwork.setTrack (track->id, track->title,
                                    juce::File (state.selectedTrackArtworkPath));
+            transportArtwork.setTrack (track->id, track->title, juce::File (state.selectedTrackArtworkPath));
         }
     }
     else
@@ -2673,8 +2721,12 @@ void MainComponent::updateTransportState()
         for (auto& format : formats) if (format == "AudioUnit") format = "AU";
         artworkMetaLabel.setText ("Local audio / " + formats.joinIntoString (" + "), juce::dontSendNotification);
         albumArtwork.setTrack ({}, {});
+        transportArtwork.setTrack ({}, {});
+        nowPlayingFormatLabel.setText ({}, juce::dontSendNotification);
     }
 
+    transportTitleLabel.setText (nowPlayingLabel.getText(), juce::dontSendNotification);
+    transportArtistLabel.setText (nowPlayingArtistLabel.getText(), juce::dontSendNotification);
     const auto gain = static_cast<float> (state.volume);
     const auto decibels = gain > 0.00001f ? juce::Decibels::gainToDecibels (gain) : -100.0f;
     volumeValueLabel.setText (gain > 0.00001f ? juce::String (decibels, 1) + " dB" : "-inf dB",

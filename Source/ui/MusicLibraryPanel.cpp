@@ -70,6 +70,8 @@ MusicLibraryPanel::MusicLibraryPanel (PlayerController& owner, JuceSkinAdapter& 
             selectCollection (collectionItems[static_cast<size_t> (index)].id);
     };
     actions.setName ("Collection and track actions");
+    actions.setTooltip ("Collection and track actions");
+    back.setTooltip ("Back to library");
     actions.onClick = [this] { showActions(); };
     create.onClick = [this]
     {
@@ -97,6 +99,8 @@ MusicLibraryPanel::MusicLibraryPanel (PlayerController& owner, JuceSkinAdapter& 
     browseQueue.onClick = [this] { if (onShowQueue) onShowQueue(); };
     changeArtwork.onClick = [this]
     { if (onChoosePlaylistArtwork && collectionId.startsWith ("playlist:")) onChoosePlaylistArtwork (collectionId.substring (9)); };
+    play.setTooltip ("Play this collection");
+    shufflePlay.setTooltip ("Shuffle this collection");
     play.onClick = [this] { playCollection (false); };
     shufflePlay.onClick = [this] { playCollection (true); };
     gridSearch.setTitle ("Search playlists, albums and artists");
@@ -123,7 +127,7 @@ void MusicLibraryPanel::addTo (juce::Component& parent)
 {
     for (auto* component : std::initializer_list<juce::Component*> {
              table.get(), &collections, &actions, &create, &title, &count, &empty,
-             &grid, &detailCover, &libraryOpen, &playerOpen, &back, &description,
+             &grid, &detailCover, &libraryOpen, &playerOpen, &back, &description, &breadcrumb,
              &browsePlaylists, &browseAlbums, &browseArtists, &browseSongs,
              &browseFavourites, &browseQueue, &play, &shufflePlay, &gridSearch, &changeArtwork })
         parent.addAndMakeVisible (component);
@@ -141,7 +145,7 @@ void MusicLibraryPanel::bind (SkinComponentBindings& bindings, SkinValidationRep
     for (const auto& [id, component] : std::initializer_list<std::pair<const char*, juce::Component*>> {
              { "library.grid", &grid }, { "library.detailCover", &detailCover },
              { "library.open", &libraryOpen }, { "player.open", &playerOpen },
-             { "library.back", &back }, { "library.description", &description },
+             { "library.back", &back }, { "library.description", &description }, { "library.breadcrumb", &breadcrumb },
              { "library.browsePlaylists", &browsePlaylists }, { "library.browseAlbums", &browseAlbums },
              { "library.browseArtists", &browseArtists }, { "library.browseSongs", &browseSongs },
              { "library.browseFavourites", &browseFavourites }, { "library.browseQueue", &browseQueue },
@@ -870,13 +874,14 @@ void MusicLibraryPanel::setCategory (juce::String next)
     showLibrary();
 }
 
-void MusicLibraryPanel::updateNavigation (bool supported)
+void MusicLibraryPanel::updateNavigation (bool supported, bool showingPage)
 {
+    breadcrumb.setText (currentPage == Page::collection ? "Library / " + title.getText() : "Library", juce::dontSendNotification);
     const auto favouritesOpen = supported && currentPage == Page::collection && collectionId == "favourites";
-    libraryOpen.setToggleState (supported && currentPage != Page::player, juce::dontSendNotification);
+    libraryOpen.setToggleState (supported && showingPage && currentPage != Page::player, juce::dontSendNotification);
     browseQueue.setToggleState (false, juce::dontSendNotification);
-    browseFavourites.setToggleState (favouritesOpen, juce::dontSendNotification);
-    playerOpen.setToggleState (! supported || currentPage == Page::player, juce::dontSendNotification);
+    browseFavourites.setToggleState (showingPage && favouritesOpen, juce::dontSendNotification);
+    playerOpen.setToggleState (showingPage && (! supported || currentPage == Page::player), juce::dontSendNotification);
     browsePlaylists.setToggleState (category == "playlists", juce::dontSendNotification);
     browseAlbums.setToggleState (category == "albums", juce::dontSendNotification);
     browseArtists.setToggleState (category == "artists", juce::dontSendNotification);
