@@ -253,6 +253,11 @@ juce::MemoryBlock ArtworkExtractor::find (
     if (auto bytes = readFlacArtwork (audioFile); ! bytes.isEmpty())
         return bytes;
 
+    return findSidecar (audioFile);
+}
+
+juce::MemoryBlock ArtworkExtractor::findSidecar (const juce::File& audioFile)
+{
     const auto parent = audioFile.getParentDirectory();
     const auto stem = audioFile.getFileNameWithoutExtension();
     const std::array<juce::String, 18> names {

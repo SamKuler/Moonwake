@@ -333,7 +333,7 @@ void PlayerController::choosePlaylistArtwork (const juce::String& id, juce::File
     }
     const auto request = ++nextArtworkRequest;
     artworkRequests[id] = request;
-    playlistArtworkJobs.addJob ([this, alive = lifetimeFlag, store = artworkStore, id, request,
+    artworkJobs.addJob ([this, alive = lifetimeFlag, store = artworkStore, id, request,
                                 image = std::move (imageFile), completion = std::move (callback)]
     {
         juce::String error, key;
@@ -363,6 +363,91 @@ void PlayerController::choosePlaylistArtwork (const juce::String& id, juce::File
             lastStatusMessage = changed ? "Playlist cover updated." : saved == nullptr ? "Playlist no longer exists."
                 : error.isNotEmpty() ? error : "Choose a nonempty PNG or JPEG image.";
             if (completion) completion (changed, lastStatusMessage);
+        });
+    });
+}
+
+void PlayerController::repairArtworkCache (const juce::File& file,
+                                           std::function<void(bool, const juce::String&)> completion)
+{
+    const auto key = file.getFileNameWithoutExtension();
+    if (key.isEmpty() || artworkStore.resolve (key) != file) return;
+    const auto requestId = "repair:" + key;
+    if (artworkRequests.contains (requestId)) return;
+
+    std::vector<TrackItem> affected;
+    for (const auto& track : library.getTracks())
+        if (track.artworkCacheKey == key) affected.push_back (track);
+    bool playlistsChanged = false;
+    for (const auto& saved : library.getPlaylists())
+        if (saved.artworkCacheKey == key)
+            playlistsChanged |= library.setPlaylistArtwork (saved.id, {});
+    if (playlistsChanged) ++stateRevision;
+    if (affected.empty())
+    {
+        discardUnreferencedArtwork ({ key });
+        if (completion) completion (playlistsChanged, {});
+        return;
+    }
+
+    const auto request = ++nextArtworkRequest;
+    artworkRequests[requestId] = request;
+    artworkJobs.addJob ([this, alive = lifetimeFlag, store = artworkStore, key, requestId, request,
+                        tracks = std::move (affected), playlistsChanged, callback = std::move (completion)]
+    {
+        struct Repair { TrackItem source; juce::String key, error; bool absent = false; };
+        std::vector<Repair> repairs;
+        TrackMetadataReader reader;
+        for (const auto& track : tracks)
+        {
+            Repair repair { track, {}, {}, false };
+            const auto metadata = reader.read (track.file, true);
+            if (! metadata.ok) repair.error = metadata.error;
+            else if (metadata.track.fileIdentity != track.fileIdentity
+                     || metadata.track.fileSizeBytes != track.fileSizeBytes
+                     || metadata.track.fileModifiedAtMs != track.fileModifiedAtMs)
+                repair.error = "Audio file changed while repairing artwork.";
+            else
+            {
+                repair.absent = metadata.track.artworkAbsent;
+                if (! metadata.artworkData.isEmpty())
+                    repair.key = store.store (juce::Uuid().toString(), metadata.artworkData, repair.error);
+            }
+            repairs.push_back (std::move (repair));
+        }
+        juce::MessageManager::callAsync ([this, alive, store, key, requestId, request, playlistsChanged,
+                                         results = std::move (repairs), callback]
+        {
+            if (! alive->load())
+            {
+                for (const auto& repair : results)
+                    if (repair.key.isNotEmpty()) static_cast<void> (store.remove (repair.key));
+                return;
+            }
+            const auto found = artworkRequests.find (requestId);
+            const auto currentRequest = found != artworkRequests.end() && found->second == request;
+            if (currentRequest) artworkRequests.erase (found);
+            bool changed = playlistsChanged;
+            juce::String firstError;
+            juce::StringArray candidates { key };
+            for (const auto& repair : results)
+            {
+                if (repair.key.isNotEmpty()) candidates.add (repair.key);
+                const auto* current = library.getTrack (repair.source.id);
+                if (! currentRequest || current == nullptr || current->artworkCacheKey != key
+                    || current->file != repair.source.file || current->fileIdentity != repair.source.fileIdentity
+                    || current->fileSizeBytes != repair.source.fileSizeBytes
+                    || current->fileModifiedAtMs != repair.source.fileModifiedAtMs) continue;
+                auto updated = *current;
+                updated.artworkCacheKey = repair.key;
+                updated.artworkAbsent = repair.absent;
+                changed |= library.replaceTrack (current->id, std::move (updated));
+                if (firstError.isEmpty() && repair.error.isNotEmpty()) firstError = repair.error;
+            }
+            if (changed) { refreshQueueMetadata(); ++stateRevision; }
+            discardUnreferencedArtwork (candidates);
+            if (firstError.isNotEmpty()) lastStatusMessage = "Could not restore artwork: " + firstError;
+            if (callback) callback (changed, firstError.isEmpty() ? juce::String{} : lastStatusMessage);
         });
     });
 }
@@ -772,7 +857,8 @@ bool PlayerController::relocateLibraryTrack (const juce::String& id, TrackMetada
         return false;
     }
     replacement.track.id = id;
-    if (replacement.track.artworkCacheKey.isEmpty()) replacement.track.artworkCacheKey = existing->artworkCacheKey;
+    if (replacement.track.artworkCacheKey.isEmpty() && artworkStore.isValid (existing->artworkCacheKey))
+        replacement.track.artworkCacheKey = existing->artworkCacheKey;
     juce::StringArray warnings;
     if (replacement.artworkData.getSize() > 0)
     {

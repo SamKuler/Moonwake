@@ -63,7 +63,7 @@ PlayerController::~PlayerController()
 {
     loudnessScan.cancel();
     lifetimeFlag->store (false);
-    playlistArtworkJobs.removeAllJobs (true, -1);
+    artworkJobs.removeAllJobs (true, -1);
     audioEngine.shutdown();
     static_cast<void> (audioEngine.clearEffectPlugins());
     static_cast<void> (pluginManager.cancelAndWaitForScan());

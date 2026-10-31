@@ -32,6 +32,8 @@ struct TrackItem
     int bitDepth = 0;
     juce::String formatName;
     juce::String artworkCacheKey;
+    // A completed lookup found no embedded or sidecar artwork.
+    bool artworkAbsent = false;
     // Unix epoch milliseconds; zero means the import time is unknown.
     juce::int64 addedAtMs = 0;
     juce::int64 fileSizeBytes = 0;

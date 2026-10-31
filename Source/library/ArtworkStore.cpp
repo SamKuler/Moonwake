@@ -208,24 +208,61 @@ juce::File ArtworkStore::resolve (const juce::String& cacheKey) const
     return rootDirectory.getChildFile (safeKey (cacheKey) + ".png");
 }
 
-bool ArtworkStore::isValid (const juce::String& cacheKey) const
+bool ArtworkStore::hasReadableHeader (const juce::String& cacheKey) const
 {
     const auto file = resolve (cacheKey);
-    if (! file.existsAsFile()
-        || file.getSize() <= 0
-        || file.getSize() > static_cast<juce::int64> (
-               ArtworkExtractor::maximumEncodedBytes))
+    const auto size = file.getSize();
+    if (size < 33 || size > static_cast<juce::int64> (ArtworkExtractor::maximumEncodedBytes))
         return false;
+    juce::FileInputStream input (file);
+    std::uint8_t header[24] {};
+    if (! input.openedOk() || input.read (header, sizeof (header)) != sizeof (header))
+        return false;
+    const auto dimensions = inspectEncodedDimensions (header, sizeof (header));
+    juce::String ignoredError;
+    return dimensions && dimensionsAreSafe (*dimensions, ignoredError);
+}
+
+namespace
+{
+struct CachedImageRead
+{
+    juce::Image image;
+    bool invalid = false;
+};
+
+CachedImageRead readCachedImage (const juce::File& file)
+{
+    if (! file.existsAsFile()) return { {}, true };
+    const auto size = file.getSize();
+    if (size <= 0 || size > static_cast<juce::int64> (ArtworkExtractor::maximumEncodedBytes))
+        return { {}, true };
 
     juce::MemoryBlock encoded;
-    if (! file.loadFileAsData (encoded)) return false;
+    if (! file.loadFileAsData (encoded) || static_cast<juce::int64> (encoded.getSize()) != size)
+        return {};
     juce::String ignoredError;
-    const auto dimensions = inspectEncodedDimensions (
-        encoded.getData(), encoded.getSize());
+    const auto dimensions = inspectEncodedDimensions (encoded.getData(), encoded.getSize());
     if (! dimensions || ! dimensionsAreSafe (*dimensions, ignoredError))
-        return false;
-    return juce::ImageFileFormat::loadFrom (
-               encoded.getData(), encoded.getSize()).isValid();
+        return { {}, true };
+    auto image = juce::ImageFileFormat::loadFrom (encoded.getData(), encoded.getSize());
+    const auto invalid = image.isNull();
+    return { std::move (image), invalid };
+}
+} // namespace
+
+bool ArtworkStore::isValid (const juce::String& cacheKey) const
+{
+    return readCachedImage (resolve (cacheKey)).image.isValid();
+}
+
+juce::Image ArtworkStore::loadImage (const juce::File& file, bool* invalid) const
+{
+    auto result = readCachedImage (file);
+    if (invalid != nullptr) *invalid = result.invalid;
+    if (result.invalid && file.getParentDirectory() == rootDirectory && file.hasFileExtension ("png"))
+        static_cast<void> (file.deleteFile());
+    return std::move (result.image);
 }
 
 bool ArtworkStore::remove (const juce::String& cacheKey) const

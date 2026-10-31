@@ -88,6 +88,57 @@ public:
 
     void runTest() override
     {
+        beginTest ("unchanged files reuse saved metadata and cached artwork");
+        {
+            RestoreDirectory directory;
+            const auto audio = directory.root.getChildFile ("unchanged.wav");
+            expect (writeRestoreWave (audio));
+            auto metadata = TrackMetadataReader().read (audio);
+            expect (metadata.ok, metadata.error);
+            metadata.track.title = "Cached title";
+            metadata.track.reservedEffectChainState = "saved-effects";
+            const auto cache = directory.root.getChildFile ("cache");
+            ArtworkStore artwork (cache);
+            juce::String error;
+            metadata.track.artworkCacheKey = artwork.store ("saved-cover", restoreArtwork(), error);
+            expect (error.isEmpty(), error);
+            MusicLibrary library;
+            const auto id = library.upsertTrack (metadata.track);
+            PlaylistModel queue;
+            juce::StringArray warnings;
+            expect (prepareLibraryRestore (library, queue, cache, nullptr, warnings));
+            expectEquals (library.getTrack (id)->title, juce::String ("Cached title"));
+            expectEquals (library.getTrack (id)->artworkCacheKey, metadata.track.artworkCacheKey);
+            expectEquals (library.getTrack (id)->reservedEffectChainState, juce::String ("saved-effects"));
+            expect (library.getTrack (id)->available && warnings.isEmpty());
+        }
+
+        beginTest ("empty artwork lookups reuse audio metadata and discover newly added sidecar covers");
+        {
+            RestoreDirectory directory;
+            const auto audio = directory.root.getChildFile ("no-cover.wav");
+            expect (writeRestoreWave (audio));
+            auto metadata = TrackMetadataReader().read (audio);
+            expect (metadata.ok && metadata.track.artworkAbsent);
+            expect (! TrackMetadataReader().read (audio, false).track.artworkAbsent);
+            metadata.track.title = "Cached without artwork";
+            MusicLibrary library;
+            const auto id = library.upsertTrack (metadata.track);
+            PlaylistModel queue;
+            juce::StringArray warnings;
+            const auto cache = directory.root.getChildFile ("cache");
+            expect (prepareLibraryRestore (library, queue, cache, nullptr, warnings));
+            expectEquals (library.getTrack (id)->title, metadata.track.title);
+            expect (library.getTrack (id)->artworkAbsent);
+            const auto image = restoreArtwork();
+            expect (directory.root.getChildFile ("cover.png").replaceWithData (image.getData(), image.getSize()));
+            expectEquals (audio.getLastModificationTime().toMilliseconds(), metadata.track.fileModifiedAtMs);
+            expect (prepareLibraryRestore (library, queue, cache, nullptr, warnings));
+            expect (! library.getTrack (id)->artworkAbsent);
+            expect (ArtworkStore (cache).isValid (library.getTrack (id)->artworkCacheKey));
+            expectEquals (library.getTrack (id)->title, juce::String ("Fresh title"));
+        }
+
         beginTest ("restoring unchanged FLAC tracks backfills missing artwork for artist collections");
         {
             RestoreDirectory directory;
@@ -387,6 +438,34 @@ public:
             expect (blockedPlaylist.getTrack (0)->available);
             expect (blockedPlaylist.getTrack (0)->artworkCacheKey.isEmpty());
             expect (warnings.joinIntoString (" ").containsIgnoreCase ("artwork"));
+        }
+
+        beginTest ("display decode failures invalidate cached artwork for the next restoration");
+        {
+            RestoreDirectory directory;
+            const auto audio = directory.root.getChildFile ("work.wav");
+            expect (writeRestoreWave (audio));
+            const auto image = restoreArtwork();
+            expect (directory.root.getChildFile ("cover.png").replaceWithData (image.getData(), image.getSize()));
+            auto metadata = TrackMetadataReader().read (audio);
+            expect (metadata.ok);
+            const auto cache = directory.root.getChildFile ("cache");
+            ArtworkStore store (cache);
+            juce::String error;
+            metadata.track.artworkCacheKey = store.store ("truncated", image, error);
+            const auto broken = store.resolve (metadata.track.artworkCacheKey);
+            // Keep the complete PNG header while removing the pixel payload.
+            expect (broken.replaceWithData (image.getData(), 33));
+            expect (store.hasReadableHeader (metadata.track.artworkCacheKey));
+            expect (! store.loadImage (broken).isValid());
+            expect (! broken.existsAsFile());
+            MusicLibrary library;
+            const auto id = library.upsertTrack (metadata.track);
+            PlaylistModel queue;
+            juce::StringArray warnings;
+            expect (prepareLibraryRestore (library, queue, cache, nullptr, warnings));
+            expect (store.isValid (library.getTrack (id)->artworkCacheKey));
+            expect (library.getTrack (id)->available);
         }
 
         beginTest ("cancelled preparation leaves the original playlist intact");

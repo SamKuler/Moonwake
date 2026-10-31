@@ -413,6 +413,144 @@ public:
             expectEquals (controller.getPlaylist().getSelectedTrack()->libraryId, second);
         }
 
+        beginTest ("display failures repair artwork within the playing session and preserve newer playlist covers");
+        {
+            const auto source = root.getChildFile ("repair-source");
+            expect (source.createDirectory());
+            const auto audio = source.getChildFile ("music.wav");
+            expect (a.copyFileTo (audio));
+            juce::Image cover (juce::Image::RGB, 80, 50, true);
+            cover.clear (cover.getBounds(), juce::Colours::coral);
+            juce::MemoryOutputStream encoded;
+            expect (juce::PNGImageFormat().writeImageToStream (cover, encoded));
+            const auto coverFile = source.getChildFile ("cover.png");
+            expect (coverFile.replaceWithData (encoded.getData(), encoded.getDataSize()));
+            const auto cache = source.getChildFile ("cache");
+            ArtworkStore store (cache);
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            PlayerController controller (std::move (backend), {}, cache);
+            static_cast<void> (controller.addFiles ({ audio }));
+            const auto id = idFor (controller, audio);
+            expect (controller.selectTrack (0));
+            expect (controller.setPlaying (true));
+            expect (controller.seekToSeconds (1.25));
+            expect (controller.enqueueLibraryTracks ({ id }, false));
+            controller.setVolume (0.73);
+            const auto originalKey = controller.getLibrary().getTrack (id)->artworkCacheKey;
+            const auto broken = store.resolve (originalKey);
+            expect (broken.replaceWithData (encoded.getData(), 33));
+            bool invalid = false;
+            expect (store.loadImage (broken, &invalid).isNull() && invalid);
+            const auto setups = device->setupChanges, attachments = device->callbackAttachments;
+            const auto position = controller.getCurrentPositionSeconds();
+            const auto loaded = controller.getLoadedTrackId();
+            const auto effects = controller.getEffectChainRevision();
+            bool done = false;
+            int duplicateCalls = 0;
+            controller.repairArtworkCache (broken, [&] (bool changed, const auto& error)
+                { expect (changed && error.isEmpty(), error); done = true; });
+            controller.repairArtworkCache (broken, [&] (bool, const auto&) { ++duplicateCalls; });
+            const auto wait = [&] (const bool& finished)
+            {
+                const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
+                while (! finished && juce::Time::getMillisecondCounterHiRes() < deadline)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+                expect (finished, "Artwork worker must finish within the deadline.");
+            };
+            wait (done);
+            const auto repairedKey = controller.getLibrary().getTrack (id)->artworkCacheKey;
+            expect (repairedKey.isNotEmpty() && repairedKey != originalKey && store.isValid (repairedKey));
+            for (const auto& occurrence : controller.getPlaylist().getTracks())
+                expectEquals (occurrence.artworkCacheKey, repairedKey);
+            expectEquals (duplicateCalls, 0);
+            expect (controller.isPlaying());
+            expectEquals (controller.getLoadedTrackId(), loaded);
+            expectWithinAbsoluteError (controller.getCurrentPositionSeconds(), position, 0.000001);
+            expectWithinAbsoluteError (controller.getViewState().volume, 0.73, 0.000001);
+            expect (controller.getEffectChainRevision() == effects);
+            expectEquals (device->setupChanges, setups);
+            expectEquals (device->callbackAttachments, attachments);
+
+            const auto playlistId = controller.createSavedPlaylist ("Repair cover");
+            expect (controller.addTracksToSavedPlaylist (playlistId, { id }));
+            done = false;
+            controller.choosePlaylistArtwork (playlistId, coverFile, [&] (bool ok, const auto& error)
+                { expect (ok, error); done = true; });
+            wait (done);
+            const auto customKey = controller.getLibrary().getPlaylist (playlistId)->artworkCacheKey;
+            const auto customFile = store.resolve (customKey);
+            expect (customFile.replaceWithData (encoded.getData(), 33));
+            expect (store.loadImage (customFile, &invalid).isNull() && invalid);
+            done = false;
+            controller.choosePlaylistArtwork (playlistId, coverFile, [&] (bool ok, const auto& error)
+                { expect (ok, error); done = true; });
+            bool fallback = false;
+            controller.repairArtworkCache (customFile, [&] (bool changed, const auto& error)
+                { expect (changed && error.isEmpty(), error); fallback = true; });
+            expect (fallback);
+            expect (controller.getLibrary().getPlaylist (playlistId)->artworkCacheKey.isEmpty());
+            const auto summary = libraryCollectionSummary (controller.getLibrary(), controller.getPlaylist(), "playlist:" + playlistId);
+            expect (summary.artworkKeys.contains (repairedKey), "Invalid custom artwork falls back to track covers immediately.");
+            wait (done);
+            const auto newest = controller.getLibrary().getPlaylist (playlistId)->artworkCacheKey;
+            expect (newest.isNotEmpty() && newest != customKey && store.isValid (newest));
+        }
+
+        beginTest ("artwork repair handles unavailable sources and discards obsolete results");
+        for (const auto* scenario : { "absent", "unreadable", "relocated", "destroyed" })
+        {
+            const auto directory = root.getChildFile ("repair-" + juce::String (scenario));
+            expect (directory.createDirectory());
+            const auto audio = directory.getChildFile ("music.wav");
+            expect (a.copyFileTo (audio));
+            juce::Image image (juce::Image::RGB, 40, 40, true);
+            image.clear (image.getBounds(), juce::Colours::blue);
+            juce::MemoryOutputStream encoded;
+            expect (juce::PNGImageFormat().writeImageToStream (image, encoded));
+            const auto sourceCover = directory.getChildFile ("cover.png");
+            expect (sourceCover.replaceWithData (encoded.getData(), encoded.getDataSize()));
+            const auto cache = directory.getChildFile ("cache");
+            ArtworkStore store (cache);
+            auto controller = std::make_unique<PlayerController> (std::make_unique<LibraryAudioBackend>(), PluginScannerConfiguration{}, cache);
+            static_cast<void> (controller->addFiles ({ audio }));
+            const auto id = idFor (*controller, audio);
+            const auto broken = controller->resolveArtworkFile (controller->getLibrary().getTrack (id)->artworkCacheKey);
+            expect (broken.deleteFile());
+            if (juce::String (scenario) == "absent") expect (sourceCover.deleteFile());
+            if (juce::String (scenario) == "unreadable") expect (audio.deleteFile());
+            bool done = false, changed = false;
+            juce::String error;
+            controller->repairArtworkCache (broken, [&] (bool updated, const juce::String& message)
+                { done = true; changed = updated; error = message; });
+            if (juce::String (scenario) == "relocated")
+                expect (controller->relocateLibraryTrack (id, reader.read (b)));
+            if (juce::String (scenario) == "destroyed")
+            {
+                controller.reset();
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+                expect (! done, "A destroyed controller cannot deliver a UI callback.");
+            }
+            else
+            {
+                const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
+                while (! done && juce::Time::getMillisecondCounterHiRes() < deadline)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+                expect (done);
+                const auto* track = controller->getLibrary().getTrack (id);
+                expect (track != nullptr && track->artworkCacheKey.isEmpty());
+                if (track != nullptr)
+                {
+                    expect (track->artworkAbsent == (juce::String (scenario) != "unreadable"));
+                    if (juce::String (scenario) == "relocated") expect (track->file == b && ! changed);
+                    else expect (changed);
+                }
+                expect (error.isNotEmpty() == (juce::String (scenario) == "unreadable"));
+            }
+            expect (cache.findChildFiles (juce::File::findFiles, false, "*.png").isEmpty(),
+                    "Repair results without a current owner must be removed.");
+        }
+
         beginTest ("playlist covers persist, duplicate safely and reject corrupt replacements");
         {
             const auto artworkRoot = root.getChildFile ("playlist-covers");

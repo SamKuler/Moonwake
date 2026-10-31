@@ -1,6 +1,7 @@
 #include <juce_graphics/juce_graphics.h>
 
 #include "library/ArtworkStore.h"
+#include "platform/FilesystemPath.h"
 
 namespace
 {
@@ -46,6 +47,7 @@ public:
             const auto file = store.resolve (key);
             expect (file.existsAsFile());
             expect (store.isValid (key));
+            expect (store.hasReadableHeader (key));
             const auto image = juce::ImageFileFormat::loadFrom (file);
             expect (image.isValid());
             expectEquals (image.getWidth(), 1600);
@@ -99,8 +101,62 @@ public:
             root.createDirectory();
             store.resolve ("track").replaceWithText ("corrupt");
             expect (! store.isValid ("track"));
+            expect (! store.hasReadableHeader ("track"));
+            expect (! store.hasReadableHeader ("missing"));
+            const auto oversized = makeOversizedPngHeader();
+            juce::MemoryOutputStream padded;
+            padded.write (oversized.getData(), oversized.getSize());
+            padded.writeRepeatedByte (0, 32);
+            expect (store.resolve ("oversized").replaceWithData (padded.getData(), padded.getDataSize()));
+            expect (! store.hasReadableHeader ("oversized"));
             expect (root.deleteRecursively());
         }
+
+        beginTest ("display decoding invalidates owned corrupt files and preserves files outside the cache");
+        {
+            const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                .getNonexistentChildFile ("moonwake-artwork-decode", {}, true);
+            expect (root.createDirectory());
+            ArtworkStore store (root.getChildFile ("cache"));
+            expect (store.root().createDirectory());
+            const auto owned = store.resolve ("broken");
+            const auto external = root.getChildFile ("external.png");
+            expect (owned.replaceWithText ("corrupt image"));
+            expect (external.replaceWithText ("corrupt image"));
+            expect (store.loadImage (owned).isNull());
+            expect (! owned.existsAsFile());
+            expect (store.loadImage (external).isNull());
+            expect (external.existsAsFile());
+            expect (root.deleteRecursively());
+        }
+
+       #if ! JUCE_WINDOWS
+        beginTest ("temporary cache read failures retain the original file");
+        {
+            const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                .getNonexistentChildFile ("moonwake-artwork-read-failure", {}, true);
+            ArtworkStore store (root);
+            juce::String error;
+            const auto key = store.store ("read-only-test", makeLargePng(), error);
+            expect (key.isNotEmpty(), error);
+            const auto file = store.resolve (key);
+            const auto path = nativeFilesystem::toNativePath (file);
+            std::error_code permissionError;
+            const auto permissions = std::filesystem::status (path, permissionError).permissions();
+            std::filesystem::permissions (path, std::filesystem::perms::none, permissionError);
+            expect (! permissionError);
+            if (juce::FileInputStream (file).failedToOpen())
+            {
+                expect (store.loadImage (file).isNull());
+                expect (file.existsAsFile());
+            }
+            else logMessage ("Read denial unavailable for this account; permission fixture skipped.");
+            std::filesystem::permissions (path, permissions, permissionError);
+            expect (! permissionError);
+            expect (store.isValid (key));
+            expect (root.deleteRecursively());
+        }
+       #endif
 
         beginTest ("rejects corrupt artwork without leaving a cache file");
         {

@@ -63,6 +63,25 @@ public:
             expect (file.deleteFile());
         }
 
+        beginTest ("absent artwork survives restoration and legacy records request a lookup");
+        {
+            PlayerAppState state;
+            TrackItem track { juce::File ("/music/no-cover.wav"), "No cover", 20.0 };
+            track.artworkAbsent = true;
+            const auto id = state.library.upsertTrack (track);
+            auto occurrence = *state.library.getTrack (id);
+            occurrence.libraryId = id;
+            state.playlist.addTrack (occurrence);
+            auto tree = AppStateStore::toValueTree (state);
+            auto restored = AppStateStore::fromValueTree (juce::ValueTree::fromXml (*tree.createXml()));
+            expect (restored.library.getTrack (id)->artworkAbsent);
+            expect (restored.playlist.getTrack (0)->artworkAbsent);
+            tree.getChildWithName ("MusicLibrary").getChildWithName ("Tracks").getChild (0)
+                .removeProperty ("artworkAbsent", nullptr);
+            restored = AppStateStore::fromValueTree (tree);
+            expect (! restored.library.getTrack (id)->artworkAbsent);
+        }
+
         beginTest ("artist members survive XML round trips while legacy display names remain unsplit");
         {
             PlayerAppState state;

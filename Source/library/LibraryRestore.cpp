@@ -2,6 +2,7 @@
 
 #include "library/TrackMetadataReader.h"
 #include "library/ArtworkStore.h"
+#include "library/ArtworkExtractor.h"
 #include "playlist/TrackFileIdentity.h"
 
 #include <algorithm>
@@ -42,7 +43,16 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
             return false;
 
         auto restored = saved;
-        const auto currentIdentity = trackFileIdentity (saved.file);
+        const auto currentStamp = trackFileStamp (saved.file);
+        if (currentStamp.identity.isEmpty())
+        {
+            restored.available = false;
+            if (unavailableCount++ == 0)
+                firstUnavailableError = "Audio file not found: " + saved.file.getFullPathName();
+            prepared.push_back (std::move (restored));
+            continue;
+        }
+        const auto& currentIdentity = currentStamp.identity;
         const auto hasPhysicalIdentity = saved.fileIdentity.startsWith ("posix:")
                                       || saved.fileIdentity.startsWith ("windows:");
         const auto automaticallyManaged = std::any_of (managedDirectories.begin(), managedDirectories.end(),
@@ -58,12 +68,14 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
                 continue;
             }
         }
-        const auto sourceChanged = (saved.fileSizeBytes > 0 && saved.fileSizeBytes != saved.file.getSize())
-                                || (saved.fileModifiedAtMs > 0 && saved.fileModifiedAtMs != saved.file.getLastModificationTime().toMilliseconds())
+        const auto sourceChanged = (saved.fileSizeBytes > 0 && saved.fileSizeBytes != currentStamp.size)
+                                || (saved.fileModifiedAtMs > 0 && saved.fileModifiedAtMs != currentStamp.modifiedAtMs)
                                 || (hasPhysicalIdentity && currentIdentity != saved.fileIdentity);
         const auto invalidArtwork = restored.artworkCacheKey.isNotEmpty()
-                                 && ! artwork.isValid (restored.artworkCacheKey);
-        const auto needsArtwork = sourceChanged || restored.artworkCacheKey.isEmpty() || invalidArtwork;
+                                 && ! artwork.hasReadableHeader (restored.artworkCacheKey);
+        const auto needsArtwork = sourceChanged || invalidArtwork
+            || (restored.artworkCacheKey.isEmpty()
+                && (! restored.artworkAbsent || ! ArtworkExtractor::findSidecar (saved.file).isEmpty()));
         if (invalidArtwork)
         {
             if (! artwork.remove (restored.artworkCacheKey))
@@ -73,6 +85,19 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
         }
         if (isCancelled())
             return false;
+
+        const auto cachedMetadataIsCurrent = saved.fileIdentity == currentStamp.identity
+            && saved.fileSizeBytes == currentStamp.size
+            && saved.fileModifiedAtMs == currentStamp.modifiedAtMs
+            && saved.sampleRate > 0.0 && saved.channelCount > 0
+            && saved.formatName.isNotEmpty()
+            && (saved.artist.isEmpty() || ! saved.artists.isEmpty());
+        if (cachedMetadataIsCurrent && ! needsArtwork)
+        {
+            restored.available = true;
+            prepared.push_back (std::move (restored));
+            continue;
+        }
 
         const auto metadata = reader.read (saved.file, needsArtwork);
         if (isCancelled())
@@ -119,6 +144,7 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
                 if (metadata.track.discNumber > 0)
                     restored.discNumber = metadata.track.discNumber;
             }
+            if (needsArtwork) restored.artworkAbsent = metadata.track.artworkAbsent;
             if (needsArtwork && metadata.artworkData.getSize() > 0)
             {
                 juce::String error;
@@ -186,7 +212,7 @@ bool prepareLibraryRestore (MusicLibrary& library, PlaylistModel& playlist,
     auto savedPlaylists = library.getPlaylists();
     const ArtworkStore artwork (artworkCacheRoot);
     for (auto& saved : savedPlaylists)
-        if (saved.artworkCacheKey.isNotEmpty() && ! artwork.isValid (saved.artworkCacheKey))
+        if (saved.artworkCacheKey.isNotEmpty() && ! artwork.hasReadableHeader (saved.artworkCacheKey))
         {
             warnings.add ("Playlist cover unavailable: " + saved.name + ". Using automatic artwork.");
             saved.artworkCacheKey.clear();

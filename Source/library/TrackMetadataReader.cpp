@@ -300,6 +300,7 @@ TrackMetadataResult TrackMetadataReader::read (const juce::File& file,
         result.error = "Audio file changed while its metadata was being read.";
         return result;
     }
+    result.track.artworkAbsent = includeArtwork && result.artworkData.isEmpty();
     result.track.fileSizeBytes = after.size;
     result.track.fileModifiedAtMs = after.modifiedAtMs;
     result.track.fileIdentity = after.identity;

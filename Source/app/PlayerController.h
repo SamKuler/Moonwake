@@ -98,6 +98,7 @@ public:
     void choosePlaylistArtwork (const juce::String& id, juce::File image,
                                 std::function<void(bool, const juce::String&)> completion);
     bool resetPlaylistArtwork (const juce::String& id);
+    void repairArtworkCache (const juce::File&, std::function<void(bool, const juce::String&)>);
     bool renameSavedPlaylist (const juce::String& id, juce::String name);
     juce::String duplicateSavedPlaylist (const juce::String& id);
     bool deleteSavedPlaylist (const juce::String& id);
@@ -269,7 +270,7 @@ private:
     ArtworkStore artworkStore;
     std::unordered_set<std::string> savedArtworkReferences;
     juce::StringArray deferredArtworkRemoval;
-    juce::ThreadPool playlistArtworkJobs { 1 };
+    juce::ThreadPool artworkJobs { 1 };
     std::map<juce::String, uint64_t> artworkRequests;
     uint64_t nextArtworkRequest = 0;
     PlaybackCoordinator playbackCoordinator;

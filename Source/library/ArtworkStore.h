@@ -20,7 +20,11 @@ public:
                                       juce::String& errorMessage,
                                       EncodingCache* encodingCache = nullptr) const;
     [[nodiscard]] juce::File resolve (const juce::String& cacheKey) const;
+    // Startup checks cached PNG bounds without loading or decoding the pixel payload.
+    [[nodiscard]] bool hasReadableHeader (const juce::String& cacheKey) const;
     [[nodiscard]] bool isValid (const juce::String& cacheKey) const;
+    // Reports missing or corrupt cache entries separately from transient read failures.
+    [[nodiscard]] juce::Image loadImage (const juce::File&, bool* invalid = nullptr) const;
     [[nodiscard]] bool remove (const juce::String& cacheKey) const;
     [[nodiscard]] const juce::File& root() const noexcept;
 
