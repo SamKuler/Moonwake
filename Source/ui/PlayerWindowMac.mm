@@ -22,6 +22,9 @@ void PlayerWindow::installFullScreenObserver()
                                    || [notification.name isEqualToString:NSWindowWillExitFullScreenNotification];
                 if (starting)
                 {
+                    miniResizeAnimation.cancel();
+                    miniSnapshot.reset();
+                    content->finishPresentationAnimations();
                     rememberNormalBounds();
                     if (! nativeFullScreenRequest)
                         requestedPresentation = [notification.name isEqualToString:NSWindowWillEnterFullScreenNotification]
@@ -40,4 +43,18 @@ void PlayerWindow::installFullScreenObserver()
     {
         for (id token in tokens) [[NSNotificationCenter defaultCenter] removeObserver:token];
     };
+}
+
+void PlayerWindow::applyAppearance (bool dark)
+{
+    if (auto* peer = getPeer())
+    {
+        auto* window = [(__bridge NSView*) peer->getNativeHandle() window];
+        auto* appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+        if ([window appearance] != appearance) [window setAppearance:appearance];
+        const auto colour = getBackgroundColour();
+        auto* background = [NSColor colorWithSRGBRed:colour.getFloatRed() green:colour.getFloatGreen()
+                                              blue:colour.getFloatBlue() alpha:1.0];
+        if (! [[window backgroundColor] isEqual:background]) [window setBackgroundColor:background];
+    }
 }

@@ -4,6 +4,7 @@
 #include "skin/SkinComponentBindings.h"
 #include "ui/JuceSkinAdapter.h"
 #include "ui/PluginFilterControls.h"
+#include "ui/PluginCatalogList.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -44,13 +45,11 @@ public:
     ActionCallback onCatalogChanged;
 
 private:
-    class PluginListView;
-
     PlayerController& controller;
     StatusCallback statusCallback;
     ActionCallback scanFolderCallback;
     juce::Label formatsLabel;
-    std::unique_ptr<PluginListView> knownList;
+    std::unique_ptr<PluginCatalogList> knownList;
     juce::TextButton scanAllButton { "Scan plug-ins" };
     juce::TextButton scanFolderButton { "Add VST3 Folder" };
     juce::TextButton cancelButton { "Cancel Scan" };

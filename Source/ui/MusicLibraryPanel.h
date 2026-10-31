@@ -43,7 +43,8 @@ public:
     [[nodiscard]] juce::Component& tableControl();
     [[nodiscard]] juce::ComboBox& collectionsControl() { return collections; }
     [[nodiscard]] std::vector<TrackItem> currentTracks() const { return tracks; }
-    std::function<void()> onChanged, onImportPlaylist, onPageChanged, onShowQueue;
+    std::function<void()> onChanged, onImportPlaylist, onPageWillChange, onPageChanged, onShowQueue;
+    std::function<void (const juce::File&)> onArtworkReadFailure;
     std::function<void(const juce::String&)> onChoosePlaylistArtwork, onEditSmartPlaylist;
     std::function<void(const std::vector<TrackItem>&)> onExportPlaylist;
     std::function<void(const juce::String&)> onRelocateTrack;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PluginEditorOcclusion.h"
 #include "skin/SkinComponentBindings.h"
 #include "skin/SkinLayoutEngine.h"
 #include "skin/SkinManager.h"
@@ -18,6 +19,13 @@ public:
     bool apply (SkinLayoutEntry, juce::Rectangle<int> bounds, float scaleFactor,
                 SkinValidationReport&, std::optional<WorkspaceMode> workspace = {}, SkinLayoutState state = {});
     void clear();
+    void revealComponent (juce::Component&);
+    [[nodiscard]] PluginEditorOcclusion* occludingOverlay() const;
+    void animateNextContentChange();
+    void finishAnimations();
+    void refreshAppearance();
+    [[nodiscard]] juce::Colour backgroundColour() const;
+    void animateContentReplacement (juce::Component& outgoing, const std::function<void()>& replace);
     [[nodiscard]] std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() const;
     [[nodiscard]] bool isAnimationDriveActive() const noexcept;
     [[nodiscard]] juce::String ancillaryStyleFor (SkinRenderTarget) const;
@@ -26,6 +34,7 @@ private:
     class SkinSceneComponent;
     struct OriginalComponentState;
     struct Runtime;
+    struct MotionState;
 
     void captureOriginalStates();
     void restoreOriginalStates (const Runtime* next = nullptr);
@@ -37,4 +46,6 @@ private:
     std::unique_ptr<SkinSceneComponent> scene;
     std::map<juce::Component*, OriginalComponentState> originalStates;
     std::unique_ptr<Runtime> runtime;
+    std::unique_ptr<MotionState> motion;
+    bool contentMotionRequested = false;
 };

@@ -3,6 +3,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include "app/NowPlayingCoordinator.h"
+#include "app/SystemNowPlayingService.h"
 #include "app/PlayerController.h"
 #include "app/AutoSaveScheduler.h"
 #include "library/LibraryFilter.h"
@@ -40,13 +41,17 @@ class MainComponent final : public juce::Component,
                             private juce::TableListBoxModel,
                             private juce::MultiTimer,
                             private juce::FileDragAndDropTarget,
-                            private SkinManager::Listener
+                            private SkinManager::Listener,
+                            private juce::DarkModeSettingListener
 {
 public:
     MainComponent();
     ~MainComponent() override;
 
+    void paint (juce::Graphics&) override;
     void resized() override;
+    void finishPresentationAnimations();
+    [[nodiscard]] juce::Colour windowBackgroundColour() const;
     bool keyPressed (const juce::KeyPress& key) override;
     std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() override;
     void mouseUp (const juce::MouseEvent&) override;
@@ -60,15 +65,18 @@ public:
     void setPlayerPresentation (PlayerPresentation, juce::Rectangle<int> contentBounds);
     [[nodiscard]] PlayerPresentation getPlayerPresentation() const noexcept { return playerPresentation; }
     void setMiniPinned (bool);
+    [[nodiscard]] int panelTransitionDuration (bool entering) const;
     std::function<void (PlayerPresentation)> onPresentationRequested;
     std::function<PlayerPresentation()> presentationIntent;
     std::function<void (bool)> onPinRequested;
     std::function<void()> onRestoreRequested, onMiniSizeChanged;
+    std::function<void (bool)> onAppearanceChanged;
 private:
     class EffectSlotRow;
 
     void timerCallback (int timerID) override;
     void initialiseListeningControls();
+    void darkModeSettingChanged() override;
     void refreshLyricsTrack();
     void updateLyricsControls();
     void requestPresentation (PlayerPresentation);
@@ -76,13 +84,15 @@ private:
     void setListeningView (ListeningView);
     void setSettingsSection (SettingsSection);
     void setEffectsBrowserOpen (bool);
-    void revealPlayerControls();
+    void revealPlayerControls (bool updateLayout = true);
     void restorePresentation();
     [[nodiscard]] SkinLayoutState layoutState() const;
+    [[nodiscard]] bool isSystemMediaPending() const;
     void reloadLyrics (bool refreshOnline = false);
     void applyLyricsResult (const juce::String& key, LyricsLoadResult, uint64_t offsetRevision);
     LyricsService::LoadCallback lyricsActionCallback (const TrackItem&);
     void showLyricsActions();
+    void showMiniOptions();
     void chooseLyricsFile (TrackItem);
     void searchLyrics (TrackItem);
     void changeLyricsOffset (TrackItem, double seconds);
@@ -107,7 +117,7 @@ private:
     void choosePlaylistExport (std::vector<TrackItem>);
     void chooseTrackRelocation (juce::String);
     void choosePlaylistArtwork (juce::String);
-    void setQueueOpen (bool);
+    void setQueueOpen (bool, bool updateLayout = true);
     void repaintPlaybackIndicators();
     void startLibraryImport (juce::Array<juce::File>);
     void setLibraryImportRunning (bool);
@@ -118,7 +128,7 @@ private:
     void updateEmptyQueueState();
     void refreshPlugins();
     void refreshEffects();
-    void layoutEffects();
+    void layoutEffects (bool animationFrame = false);
     void refreshEffectScopes();
     void updateTransportState();
     void updateOutputView();
@@ -155,7 +165,8 @@ private:
 
     PlayerController controller;
     NowPlayingCoordinator nowPlayingCoordinator;
-    juce::String lastNowPlayingError;
+    SystemNowPlayingService systemNowPlayingService;
+    juce::String lastNowPlayingError, lastSystemNowPlayingError;
     std::shared_ptr<std::atomic_bool> remoteCommandLifetime;
     AutoSaveScheduler autoSaveScheduler;
     StateSaveService stateSaveService;
@@ -215,6 +226,8 @@ private:
     PluginFilterControls pluginFilters;
     juce::StringArray catalogPluginIdentifiers;
     juce::ComboBox pluginCombo;
+    PluginCatalogList pluginChooser { &skinAdapter, "Choose an effect" };
+    juce::Array<int> chooserPluginIds;
     juce::ComboBox effectScopeBox;
     juce::Label effectScopeLabel;
     std::vector<EffectScope> effectScopeChoices;
@@ -222,16 +235,24 @@ private:
     juce::TextButton resetMeterButton { "Reset" };
     juce::TextButton addEffectButton { "Add Effect" };
     juce::TextButton clearEffectTailsButton { "Clear tails" };
-    juce::TextButton bypassAllEffectsButton { "Bypass all" };
+    juce::TextButton bypassAllEffectsButton { "Bypass All" };
     SkinEffectChainViewport effectRackViewport;
     juce::Component effectRackContent;
     juce::TextButton previousButton { "Prev" };
     juce::TextButton playPauseButton { "Play" };
     juce::TextButton nextButton { "Next" };
+    juce::TextButton systemPreviousButton { "Previous in source player" };
+    juce::TextButton systemPlayPauseButton { "Play source player" };
+    juce::TextButton systemNextButton { "Next in source player" };
+    juce::Slider systemSeekSlider;
+    juce::Label systemTimeLabel;
+    juce::ToggleButton systemShuffleButton { "Shuffle source player" };
+    juce::TextButton systemRepeatButton { "Repeat source player" };
     juce::ToggleButton shuffleButton { "Shuffle" };
     juce::ComboBox repeatModeBox;
     juce::TextButton queueActionsButton { "Actions" };
     juce::TextButton queueToggleButton { "Play queue" };
+    juce::TextButton queueOpenButton { "Up next" };
     juce::TextButton repeatButton { "Repeat off" };
     juce::ComboBox outputLayoutBox;
     std::optional<RepeatMode> lastSyncedRepeatMode;
@@ -253,12 +274,27 @@ private:
     juce::Label volumeLabel;
     juce::Label volumeValueLabel;
     juce::Label timeLabel;
+    juce::Label liveSignalLabel, liveStatusLabel, liveOutputLabel;
+    bool liveProcessing = false;
+    OutputLayout liveOutputLayout = OutputLayout::stereo;
+    int liveOutputChannels = 0;
+    float liveSignalLevel = 0.0f;
+    OutputStageComponent liveLevelMeter;
     SkinTableListBox playlistTable;
-    juce::Label effectRackTitleLabel;
+    juce::Label effectRackTitleLabel, outputTitleLabel, appearanceModeLabel;
+    juce::ComboBox appearanceModeBox, themeAccentBox;
+    juce::Label themeAccentLabel;
+    juce::TextButton themeAccentCustomButton { "Custom..." };
+    std::unique_ptr<juce::DocumentWindow> themeColourWindow;
+    void setThemeAccentColour (juce::Colour);
+    void showThemeColourPicker();
     juce::Label statusLabel;
     juce::Slider volumeSlider;
     juce::Slider seekSlider;
     bool seekGestureInProgress = false;
+    bool systemSeekGestureInProgress = false;
+    juce::String systemSeekIdentity, pendingSystemSeekIdentity;
+    double pendingSystemSeekPosition = 0.0, pendingSystemSeekStarted = 0.0;
     AlbumArtworkComponent albumArtwork, transportArtwork;
     juce::Label transportTitleLabel, transportArtistLabel;
     OutputStageComponent outputStage;
@@ -266,12 +302,13 @@ private:
     OutputCalibrationComponent outputCalibration;
     LyricsComponent lyricsView;
     juce::TextButton lyricsToggleButton, lyricsActionsButton, lyricsFollowButton;
-    juce::TextButton fullscreenButton, miniButton, restorePlayerButton, pinPlayerButton;
+    juce::TextButton fullscreenButton, miniButton, restorePlayerButton, pinPlayerButton, appearanceButton;
     juce::Label nowPlayingArtistLabel, nowPlayingAlbumLabel, nowPlayingFormatLabel, nowPlayingPositionLabel;
     juce::ToggleButton nowPlayingFavourite { "Favourite" };
     std::array<juce::TextButton, 3> listeningViewButtons;
     std::array<juce::TextButton, 6> settingsSectionButtons;
     juce::TextButton miniExpandButton { "Expand artwork" };
+    juce::TextButton miniOptionsButton { "Mini player options" };
     juce::TextButton effectsBrowserOpenButton { "Add effect" }, effectsBrowserCloseButton { "Done" };
     ListeningView listeningView = ListeningView::deck;
     SettingsSection settingsSection = SettingsSection::audio;
@@ -292,7 +329,20 @@ private:
     PresetControls effectPresetControls { "Effect preset" };
     SkinFallbackDiagnostic skinFallbackDiagnostic;
     SkinLayoutHost skinLayoutHost;
-    juce::TooltipWindow tooltipWindow { this, 600 };
+    class AppTooltipWindow final : public juce::TooltipWindow
+    {
+    public:
+        explicit AppTooltipWindow (juce::Component& content)
+            : TooltipWindow (nullptr, 600), owner (content) {}
+        juce::String getTipFor (juce::Component& component) override
+        {
+            return owner.getPeer() != nullptr && component.getPeer() == owner.getPeer()
+                ? TooltipWindow::getTipFor (component) : juce::String {};
+        }
+    private:
+        juce::Component& owner;
+    };
+    AppTooltipWindow tooltipWindow { *this };
 
     WorkspaceMode workspaceMode = WorkspaceMode::listening;
     bool queueOpen = false;
@@ -300,6 +350,8 @@ private:
     bool effectsDrawerOpen = false;
     bool settingsDrawerOpen = false;
     SkinLayoutEntry activeSkinLayoutEntry = SkinLayoutEntry::listening;
+    SkinLayoutState activeLayoutState;
+    WorkspaceMode appliedWorkspaceMode = WorkspaceMode::listening;
 
     uint64_t lastEffectChainRevision = 0;
     bool pluginInsertionInProgress = false;

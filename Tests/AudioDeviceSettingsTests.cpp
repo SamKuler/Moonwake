@@ -3,6 +3,8 @@
 #include "skin/SkinBuiltInPackages.h"
 #include "skin/SkinCompiler.h"
 #include "skin/SkinSession.h"
+#include "skin/SkinLayoutEngine.h"
+#include "ui/settings/SkinLibraryPanel.h"
 
 #include <juce_core/juce_core.h>
 
@@ -10,6 +12,7 @@
 #include <barrier>
 #include <map>
 #include <thread>
+#include <utility>
 
 namespace
 {
@@ -119,8 +122,24 @@ public:
 
     juce::StringArray getOutputDeviceNames() const override
     {
+        if (delayedDefaultNotification)
+        {
+            scannedDefaultDevice = defaultDevice;
+            defaultChanged = true;
+        }
         return { "Built-in Output", "Aggregate 10ch" };
     }
+
+    void deliverDelayedDefaultNotification()
+    {
+        if (scannedDefaultDevice != defaultDevice) defaultChanged = true;
+        scannedDefaultDevice = defaultDevice;
+    }
+
+    bool supportsSystemDefaultOutput() const override { return true; }
+    juce::String getSystemDefaultOutputDevice() const override { return defaultDevice; }
+    bool takeSystemDefaultOutputChange() override { return std::exchange (defaultChanged, false); }
+    void changeDefault (juce::String name) { defaultDevice = std::move (name); defaultChanged = true; }
 
     AudioDeviceBackendState getCurrentDeviceState() const override
     {
@@ -220,6 +239,10 @@ public:
         return configurationError;
     }
 
+    juce::String defaultDevice { "Built-in Output" };
+    mutable bool defaultChanged = false;
+    bool delayedDefaultNotification = false;
+    mutable juce::String scannedDefaultDevice { "Built-in Output" };
     std::map<juce::String, Device> devices;
     juce::AudioDeviceManager::AudioDeviceSetup setup;
     std::vector<juce::AudioDeviceManager::AudioDeviceSetup> requestedSetups;
@@ -247,6 +270,149 @@ public:
 
     void runTest() override
     {
+        beginTest ("Default output changes use the device transaction and preserve the preference");
+        {
+            auto backend = std::make_unique<FakeAudioDeviceBackend>();
+            auto* fake = backend.get();
+            AudioEngine engine (std::move (backend));
+            expect (engine.initialise().isEmpty());
+            expect (engine.getDeviceSettings().followsSystemDefault);
+            juce::String error;
+            const auto initialCalls = fake->setSetupCalls;
+            expect (! engine.synchronizeSystemDefaultOutput ({}, error));
+            fake->changeDefault ("Built-in Output");
+            expect (! engine.synchronizeSystemDefaultOutput ({}, error));
+            expectEquals (fake->setSetupCalls, initialCalls);
+            fake->changeDefault ("Aggregate 10ch");
+            expect (engine.synchronizeSystemDefaultOutput ({}, error));
+            expect (error.isEmpty(), error);
+            expectEquals (engine.getCurrentAudioDeviceName(), juce::String ("Aggregate 10ch"));
+            expect (engine.setSampleRate (96000.0).isEmpty());
+            expect (engine.setBufferSize (128).isEmpty());
+            expect (engine.followsSystemDefaultOutput());
+            expect (engine.selectOutputDevice ("Aggregate 10ch").isEmpty());
+            fake->changeDefault ("Built-in Output");
+            expect (! engine.synchronizeSystemDefaultOutput ({}, error));
+            expectEquals (engine.getCurrentAudioDeviceName(), juce::String ("Aggregate 10ch"));
+            expect (! engine.followsSystemDefaultOutput());
+            expect (engine.selectSystemDefaultOutput().isEmpty());
+            expectEquals (engine.getCurrentAudioDeviceName(), juce::String ("Built-in Output"));
+        }
+
+        beginTest ("Following output preserves layout and rolls back rejected channel configurations");
+        for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne,
+                                  OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })
+        {
+            auto backend = std::make_unique<FakeAudioDeviceBackend>();
+            auto* fake = backend.get();
+            AudioEngine engine (std::move (backend));
+            expect (engine.initialise().isEmpty());
+            fake->changeDefault ("Aggregate 10ch");
+            juce::String error;
+            expect (engine.synchronizeSystemDefaultOutput ({}, error));
+            expect (engine.setOutputLayout (layout).isEmpty());
+            const auto before = fake->setup;
+            fake->changeDefault ("Built-in Output");
+            expect (engine.synchronizeSystemDefaultOutput ({}, error));
+            if (layout == OutputLayout::stereo)
+                expect (error.isEmpty(), error);
+            else
+            {
+                expect (error.isNotEmpty());
+                expect (fake->setup == before);
+                expect (engine.getOutputLayout() == layout);
+            }
+            expect (engine.followsSystemDefaultOutput());
+            const auto calls = fake->setSetupCalls;
+            fake->changeDefault ("Built-in Output");
+            expect (! engine.synchronizeSystemDefaultOutput ({}, error));
+            expectEquals (fake->setSetupCalls, calls);
+        }
+
+        beginTest ("Unavailable defaults retain the current output and report an error once");
+        {
+            auto backend = std::make_unique<FakeAudioDeviceBackend>();
+            auto* fake = backend.get();
+            AudioEngine engine (std::move (backend));
+            expect (engine.initialise().isEmpty());
+            const auto before = fake->setup;
+            fake->changeDefault ({});
+            juce::String error;
+            expect (engine.synchronizeSystemDefaultOutput ({}, error));
+            expect (error.isNotEmpty());
+            expect (fake->setup == before);
+            expect (! engine.synchronizeSystemDefaultOutput ({}, error));
+            expect (engine.followsSystemDefaultOutput());
+        }
+
+        beginTest ("Controller persists following through timing changes and consumes notifications");
+        {
+            auto backend = std::make_unique<FakeAudioDeviceBackend>();
+            auto* fake = backend.get();
+            PlayerController controller (std::move (backend));
+            expect (controller.setAudioBufferSize (128).isEmpty());
+            PlayerAppState state;
+            juce::String error;
+            expect (controller.captureStateSnapshot (state, error), error);
+            expect (state.audioDevice.followsSystemDefault);
+            fake->changeDefault ("Aggregate 10ch");
+            expect (controller.synchronizePlayback());
+            expectEquals (controller.getAudioDeviceSettings().currentDevice, juce::String ("Aggregate 10ch"));
+            expect (controller.selectOutputDevice ("Aggregate 10ch").isEmpty());
+            expect (controller.captureStateSnapshot (state, error), error);
+            expect (! state.audioDevice.followsSystemDefault);
+        }
+
+        beginTest ("A settings scan retains default reconciliation when the delayed notification sees an updated cache");
+        {
+            auto backend = std::make_unique<FakeAudioDeviceBackend>();
+            auto* fake = backend.get();
+            fake->delayedDefaultNotification = true;
+            PlayerController controller (std::move (backend));
+            controller.synchronizePlayback();
+            const auto initialCalls = fake->setSetupCalls;
+            fake->defaultDevice = "Aggregate 10ch";
+            static_cast<void> (controller.getAudioDeviceSettings());
+            fake->deliverDelayedDefaultNotification();
+            expect (controller.synchronizePlayback());
+            expectEquals (fake->setup.outputDeviceName, juce::String ("Aggregate 10ch"));
+            expectEquals (fake->setSetupCalls, initialCalls + 1);
+            static_cast<void> (controller.getAudioDeviceSettings());
+            fake->deliverDelayedDefaultNotification();
+            expect (! controller.synchronizePlayback());
+            expectEquals (fake->setSetupCalls, initialCalls + 1);
+        }
+
+        beginTest ("A committed default switch saves actual device timing alongside a routing warning");
+        {
+            auto backend = std::make_unique<FakeAudioDeviceBackend>();
+            auto* fake = backend.get();
+            PlayerController controller (std::move (backend));
+            expect (controller.selectOutputDevice ("Aggregate 10ch").isEmpty());
+            expect (controller.setOutputRouting ({ 7, 2 }).isEmpty());
+            expect (controller.selectSystemDefaultOutput().isEmpty());
+            expect (controller.setAudioSampleRate (44100.0).isEmpty());
+            expect (controller.setAudioBufferSize (512).isEmpty());
+            fake->devices.at ("Aggregate 10ch").outputs = 2;
+            fake->changeDefault ("Aggregate 10ch");
+            expect (controller.synchronizePlayback());
+            const auto warning = controller.takeAudioOutputError();
+            expect (warning.contains ("Could not restore output routing"), warning);
+            expect (controller.getAudioDeviceSettings().outputRouting == std::vector<int> ({ -1, -1 }));
+            PlayerAppState snapshot;
+            juce::String error;
+            expect (controller.captureStateSnapshot (snapshot, error), error);
+            expect (snapshot.audioDevice.followsSystemDefault);
+            expectEquals (snapshot.audioDevice.outputDeviceName, juce::String ("Aggregate 10ch"));
+            expectWithinAbsoluteError (snapshot.audioDevice.sampleRate, 48000.0, 0.01);
+            expectEquals (snapshot.audioDevice.bufferSize, 64);
+            expect (controller.setOutputRouting ({ 0, 1 }).isEmpty());
+            expect (controller.captureStateSnapshot (snapshot, error), error);
+            expectEquals (snapshot.audioDevice.outputDeviceName, fake->setup.outputDeviceName);
+            expectWithinAbsoluteError (snapshot.audioDevice.sampleRate, fake->setup.sampleRate, 0.01);
+            expectEquals (snapshot.audioDevice.bufferSize, fake->setup.bufferSize);
+        }
+
         beginTest ("sparse routing validates before interrupting audio and rolls back rejected masks");
         {
             auto backend = std::make_unique<FakeAudioDeviceBackend>();
@@ -476,6 +642,34 @@ public:
             const auto view = controller.getViewState();
             expectWithinAbsoluteError (view.audioSampleRate, 96000.0, 0.01);
             expectEquals (view.audioBufferSize, 64);
+        }
+
+        beginTest ("dual mono inherits physical routes and restores them after saving");
+        {
+            const auto root = juce::File::getCurrentWorkingDirectory().getChildFile ("build")
+                .getNonexistentChildFile ("dual-mono-routing", {});
+            expect (root.createDirectory());
+            const auto stateFile = root.getChildFile ("state.xml"), plugins = root.getChildFile ("plugins.xml");
+            {
+                PlayerController writer (std::make_unique<FakeAudioDeviceBackend>());
+                expect (writer.selectOutputDevice ("Aggregate 10ch").isEmpty());
+                expect (writer.setOutputRouting ({ 7, 2 }).isEmpty());
+                expect (writer.setOutputLayout (OutputLayout::dualMono).isEmpty());
+                expect (writer.getAudioDeviceSettings().outputRouting == std::vector<int> { 7, 2 });
+                PlayerAppState snapshot;
+                juce::String error;
+                expect (writer.captureStateSnapshot (snapshot, error), error);
+                const auto route = std::find_if (snapshot.audioDevice.outputRoutes.begin(), snapshot.audioDevice.outputRoutes.end(),
+                    [] (const auto& saved) { return saved.layout == OutputLayout::dualMono; });
+                expect (route != snapshot.audioDevice.outputRoutes.end());
+                if (route != snapshot.audioDevice.outputRoutes.end()) expect (route->channels == std::vector<int> { 7, 2 });
+                expect (writer.saveState (stateFile, plugins));
+            }
+            PlayerController reader (std::make_unique<FakeAudioDeviceBackend>());
+            expect (reader.loadState (stateFile, plugins));
+            expect (reader.getViewState().outputLayout == OutputLayout::dualMono);
+            expect (reader.getAudioDeviceSettings().outputRouting == std::vector<int> { 7, 2 });
+            expect (root.deleteRecursively());
         }
 
         beginTest ("physical routes restore by device identity and logical layout with unavailable-port fallback");
@@ -885,6 +1079,177 @@ public:
         }
     }
 };
+
+class ClassicSkinSwitchTests final : public juce::UnitTest
+{
+public:
+    ClassicSkinSwitchTests() : UnitTest ("ClassicSkinSwitch", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("Classic keeps its original typography and all player layouts");
+        const auto root = juce::File::getCurrentWorkingDirectory().getChildFile ("build")
+            .getNonexistentChildFile ("classic-skin-switch", {});
+        expect (root.createDirectory());
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        const SkinSelection classic { "builtin.classic", "1.0.0" };
+        const auto modern = manager.activeSelection();
+        expect (manager.preview (classic, report), report.toText());
+        const auto compiled = manager.activeSession()->compiledSkin();
+        expectEquals (compiled->manifest.name, juce::String ("Classic"));
+        const auto* background = compiled->tokens.find<juce::Colour> ("colors.studio.background");
+        expect (background != nullptr && *background == juce::Colour (0xff101820));
+        const auto* body = compiled->tokens.find<SkinFontValue> ("fonts.workspaceBody");
+        expect (body != nullptr && body->families[0] == "Avenir Next"
+                && body->weight == 400 && body->sizeUnit == SkinFontValue::SizeUnit::height);
+        expectEquals (static_cast<int> (compiled->layouts.size()), 8);
+        for (const auto& [entry, layout] : compiled->layouts)
+            for (const auto bounds : { juce::Rectangle<float> (0, 0, 1040, 700),
+                                       juce::Rectangle<float> (0, 0, 1240, 800) })
+                for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
+                    expect (SkinLayoutEngine::resolve (layout,
+                        entry == SkinLayoutEntry::mini ? juce::Rectangle<float> (0, 0, 480, 200) : bounds,
+                        1.0f, report, workspace, compiled.get()).has_value(), report.toText());
+        manager.cancelPreview();
+
+        beginTest ("Appearance preview apply and cancel preserve live and paused playback");
+        const auto file = root.getChildFile ("signal.wav");
+        juce::WavAudioFormat wav;
+        auto stream = std::unique_ptr<juce::OutputStream> (file.createOutputStream());
+        auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
+            .withSampleRate (48000.0).withNumChannels (2).withBitsPerSample (24));
+        expect (writer != nullptr);
+        if (! writer) return;
+        juce::AudioBuffer<float> signal (2, 480000);
+        for (int channel = 0; channel < 2; ++channel)
+            std::fill_n (signal.getWritePointer (channel), signal.getNumSamples(), 0.25f);
+        expect (writer->writeFromAudioSampleBuffer (signal, 0, signal.getNumSamples()));
+        writer.reset();
+        {
+            auto backend = std::make_unique<FakeAudioDeviceBackend>();
+            auto* fake = backend.get();
+            PlayerController controller (std::move (backend));
+            static_cast<void> (controller.addFiles ({ file }));
+            expect (controller.selectTrack (0), controller.getLastStatusMessage());
+            expect (controller.seekToSeconds (2.0));
+            controller.setVolume (0.67);
+            controller.setShuffleEnabled (true);
+            controller.setRepeatMode (RepeatMode::one);
+            controller.setAllEffectsBypassed (true);
+            controller.setLibraryBrowseState ("all", "signal");
+            int saves = 0;
+            manager.setPersistenceCallback ([&] (const SkinSelection& selection)
+            {
+                ++saves;
+                auto state = controller.getSkinPersistenceState();
+                state.activeSkinId = selection.id;
+                state.activeSkinVersion = selection.version;
+                controller.setSkinPersistenceState (std::move (state));
+            });
+            SkinLibraryPanel panel (manager);
+            panel.setStatusCallback ([&] (const juce::String& message, bool isError)
+                { expect (! isError, message); });
+            const auto setup = fake->setup;
+            const auto initialises = fake->initialiseCalls;
+            const auto setups = fake->setSetupCalls;
+            const auto attaches = fake->addCallbackCalls;
+            const auto detaches = fake->removeCallbackCalls;
+            const auto track = controller.getLoadedTrackId();
+            const auto queue = controller.getPlaybackQueueVersion();
+            const auto effects = controller.getEffectChainRevision();
+            auto* const callback = fake->attachedCallback.load();
+            expect (callback != nullptr);
+            if (! callback) return;
+            const auto render = [&]
+            {
+                juce::AudioBuffer<float> output (2, 256);
+                for (int block = 0; block < 32; ++block)
+                    callback->audioDeviceIOCallbackWithContext (
+                        nullptr, 0, output.getArrayOfWritePointers(), 2, 256, {});
+                return output.getMagnitude (0, output.getNumSamples());
+            };
+            for (const bool playing : { true, false })
+            {
+                expect (controller.setPlaying (playing));
+                for (const auto& selection : { classic, modern })
+                {
+                    render();
+                    const auto position = controller.getCurrentPositionSeconds();
+                    const auto original = manager.activeSession();
+                    const auto beforeSaves = saves;
+                    expect (panel.selectSkin (selection));
+                    panel.previewControl().onClick();
+                    expect (manager.activeSelection() == selection);
+                    expect (! panel.removeControl().isEnabled());
+                    panel.cancelPreviewControl().onClick();
+                    expect (manager.activeSession() == original);
+                    expectEquals (saves, beforeSaves);
+                    expect (panel.selectSkin (selection));
+                    panel.previewControl().onClick();
+                    panel.applyControl().onClick();
+                    expect (manager.committedSelection() == selection);
+                    expectEquals (saves, beforeSaves + 1);
+                    if (selection == classic)
+                        expect (manager.activeSession()->compiledSkin() == compiled,
+                                "Repeated switches reuse the immutable bundled package.");
+                    expect (controller.isPlaying() == playing);
+                    expectWithinAbsoluteError (controller.getCurrentPositionSeconds(), position, 0.000001);
+                    const auto magnitude = render();
+                    expect (playing ? magnitude > 0.05f : magnitude < 0.00001f);
+                    if (playing) expect (controller.getCurrentPositionSeconds() > position);
+                    else expectWithinAbsoluteError (controller.getCurrentPositionSeconds(), position, 0.000001);
+                    expect (controller.getLoadedTrackId() == track);
+                    expect (controller.getPlaybackQueueVersion() == queue);
+                    expect (controller.getEffectChainRevision() == effects);
+                    expect (controller.areAllEffectsBypassed());
+                    expectWithinAbsoluteError (controller.getViewState().volume, 0.67, 0.000001);
+                    expectEquals (controller.getLibrarySearchQuery(), juce::String ("signal"));
+                    expect (fake->setup == setup && fake->attachedCallback.load() == callback);
+                    expectEquals (fake->initialiseCalls, initialises);
+                    expectEquals (fake->setSetupCalls, setups);
+                    expectEquals (fake->addCallbackCalls, attaches);
+                    expectEquals (fake->removeCallbackCalls, detaches);
+                }
+            }
+            beginTest ("Following a new default preserves playing and paused transport state");
+            for (const bool playing : { true, false })
+            {
+                expect (controller.setPlaying (playing));
+                const auto position = controller.getCurrentPositionSeconds();
+                fake->changeDefault (playing ? "Aggregate 10ch" : "Built-in Output");
+                expect (controller.synchronizePlayback());
+                expect (controller.isPlaying() == playing);
+                expectWithinAbsoluteError (controller.getCurrentPositionSeconds(), position, 0.000001);
+                expect (controller.getLoadedTrackId() == track);
+                expect (controller.getPlaybackQueueVersion() == queue);
+                expect (controller.getEffectChainRevision() == effects);
+                expect (controller.areAllEffectsBypassed());
+            }
+            beginTest ("Applied Classic selection survives saving and reopening the session");
+            expect (panel.selectSkin (classic));
+            panel.previewControl().onClick();
+            panel.applyControl().onClick();
+            const auto stateFile = root.getChildFile ("state.xml");
+            expect (controller.saveState (stateFile, root.getChildFile ("plugins.xml")));
+            PlayerAppState saved;
+            juce::String error;
+            expect (AppStateStore::readFromFile (stateFile, saved, error), error);
+            expectEquals (saved.activeSkinId, classic.id);
+            expectEquals (saved.activeSkinVersion, classic.version);
+            expectWithinAbsoluteError (saved.playbackPositionSeconds, controller.getCurrentPositionSeconds(), 0.000001);
+            SkinManager reopened;
+            expect (reopened.initialise (root.getChildFile ("skins"), report), report.toText());
+            expect (reopened.activate ({ saved.activeSkinId, saved.activeSkinVersion }, false, report), report.toText());
+            expect (reopened.activeSelection() == classic);
+            manager.setPersistenceCallback ({});
+        }
+        expect (root.deleteRecursively());
+    }
+};
+
+ClassicSkinSwitchTests classicSkinSwitchTests;
 
 AudioDeviceSettingsTests audioDeviceSettingsTests;
 } // namespace

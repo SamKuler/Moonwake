@@ -21,6 +21,8 @@ bool LyricsComponent::compact() const
 void LyricsComponent::setDocument (std::shared_ptr<const LyricsDocument> next)
 {
     if (document == next) return;
+    stopTimer();
+    followResumeTime = 0;
     document = std::move (next);
     activeLine = document ? document->activeLineAt (playbackPosition) : -1;
     keyboardLine = hoveredLine = -1;
@@ -54,8 +56,9 @@ void LyricsComponent::setFollowing (bool next)
 {
     if (following == next) return;
     following = next;
+    followResumeTime = 0;
+    stopTimer();
     if (following) keyboardLine = -1;
-    else stopTimer();
     updateFollowPosition (true);
     repaint();
     if (onFollowingChanged) onFollowingChanged (following);
@@ -166,6 +169,15 @@ void LyricsComponent::updateFollowPosition (bool animate)
 void LyricsComponent::timerCallback()
 {
     const auto now = juce::Time::getMillisecondCounterHiRes();
+    if (! following)
+    {
+        const auto remaining = followResumeTime - now;
+        if (remaining > 0)
+            startTimer (juce::jmax (1, static_cast<int> (std::ceil (remaining))));
+        else
+            setFollowing (true);
+        return;
+    }
     const auto elapsed = juce::jmax (0.0, now - lastAnimationTime);
     lastAnimationTime = now;
     scrollPosition += (targetScroll - scrollPosition) * static_cast<float> (1.0 - std::exp (-5.0 * elapsed / juce::jmax (1.0f, followDurationMs)));
@@ -261,6 +273,12 @@ void LyricsComponent::scrollTo (float position)
 {
     setFollowing (false);
     scrollPosition = targetScroll = juce::jlimit (0.0f, maximumScroll(), position);
+    if (document && document->isSynced())
+    {
+        constexpr int browseIdleMs = 5000;
+        followResumeTime = juce::Time::getMillisecondCounterHiRes() + browseIdleMs;
+        startTimer (browseIdleMs);
+    }
     repaint();
 }
 
@@ -272,7 +290,9 @@ void LyricsComponent::mouseWheelMove (const juce::MouseEvent&, const juce::Mouse
 
 void LyricsComponent::mouseDown (const juce::MouseEvent& event)
 {
-    if (! document || ! document->isSynced() || ! event.mods.isLeftButtonDown()) return;
+    if (! event.mods.isLeftButtonDown()) return;
+    if (compact() && onOpenDocument && onOpenDocument()) return;
+    if (! document || ! document->isSynced()) return;
     const auto index = rowAt (event.position);
     if (index < 0 || index >= static_cast<int> (document->lines.size())) return;
     if (onSeek) onSeek (document->lines[static_cast<size_t> (index)].timeSeconds);
@@ -296,6 +316,7 @@ void LyricsComponent::mouseExit (const juce::MouseEvent&)
 
 bool LyricsComponent::keyPressed (const juce::KeyPress& key)
 {
+    if (compact() && key == juce::KeyPress::returnKey && onOpenDocument && onOpenDocument()) return true;
     if (rows.empty()) return false;
     if (key == juce::KeyPress::returnKey && document && document->isSynced())
     {
@@ -348,6 +369,11 @@ std::unique_ptr<juce::AccessibilityHandler> LyricsComponent::createAccessibility
         }
         return document->plainText;
     });
-    return std::make_unique<juce::AccessibilityHandler> (*this, juce::AccessibilityRole::staticText,
-        juce::AccessibilityActions {}, juce::AccessibilityHandler::Interfaces (std::move (value)));
+    juce::AccessibilityActions actions;
+    if (compact())
+        actions.addAction (juce::AccessibilityActionType::press, [this]
+        { keyPressed (juce::KeyPress (juce::KeyPress::returnKey)); });
+    return std::make_unique<juce::AccessibilityHandler> (*this,
+        compact() ? juce::AccessibilityRole::button : juce::AccessibilityRole::staticText,
+        std::move (actions), juce::AccessibilityHandler::Interfaces (std::move (value)));
 }

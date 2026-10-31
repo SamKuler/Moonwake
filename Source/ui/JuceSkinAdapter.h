@@ -9,7 +9,11 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <vector>
+
+class SkinPopupExit;
+class SkinSession;
 
 class JuceSkinAdapter final : public juce::LookAndFeel_V4,
                               private juce::Timer
@@ -21,6 +25,7 @@ public:
         SkinAnimationEngine* animations = nullptr;
         SkinRuntimeFaultSink* faultSink = nullptr;
         bool requiredComponent = false;
+        const SkinSession* session = nullptr;
     };
 
     using StyleProvider = std::function<RuntimeBinding (
@@ -74,11 +79,15 @@ public:
     int getMinimumScrollbarThumbSize (juce::ScrollBar&) override;
     juce::Font getPopupMenuFont() override;
     int getPopupMenuBorderSize() override;
+    void preparePopupMenuWindow (juce::Component&) override;
+    void drawResizableFrame (juce::Graphics&, int, int, const juce::BorderSize<int>&) override;
     void getIdealPopupMenuItemSize (const juce::String&, bool separator, int standardHeight,
                                     int& width, int& height) override;
     juce::Rectangle<int> getTooltipBounds (const juce::String&, juce::Point<int>,
                                           juce::Rectangle<int>) override;
     void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
+    // Menu elevation is owned by the skin renderer.
+    int getMenuWindowFlags() override { return 0; }
     void drawPopupMenuItem (juce::Graphics&, const juce::Rectangle<int>&,
                             bool separator, bool active, bool highlighted,
                             bool ticked, bool hasSubMenu, const juce::String& text,
@@ -112,6 +121,7 @@ public:
         const juce::Component&, SkinRenderTarget, SkinRenderContext = {}) const;
     [[nodiscard]] std::optional<SkinResolvedControlStyle> controlStyleFor (
         const juce::Component&, SkinRenderTarget, SkinRenderContext = {}) const;
+    [[nodiscard]] bool usesContext (const juce::Component&, SkinRenderTarget, juce::StringRef) const;
     void applySlotStyle (juce::Component& child, const juce::Component& owner,
                          SkinRenderTarget ownerTarget, juce::StringRef slot) const;
     struct ListBoxRowGeometry
@@ -169,6 +179,8 @@ public:
         juce::Rectangle<float> bounds;
         juce::Justification alignment { juce::Justification::centredLeft };
         int maxLines = 1;
+        float horizontalInset = 0.0f;
+        float verticalInset = 0.0f;
     };
     [[nodiscard]] std::optional<TextStyle> textStyleFor (
         const juce::Component&, SkinRenderTarget, SkinRenderContext, const juce::String& forcedStyle = {}) const;
@@ -178,6 +190,9 @@ public:
 
 private:
     friend class SkinListContentPainter;
+    friend class SkinPopupWindowPainter;
+    friend class SkinPopupItemPainter;
+    juce::Graphics* popupFrameGraphics = nullptr;
     void clipListContent (juce::Graphics&, const juce::ListBox&,
                           const juce::Component& child, SkinRenderTarget) const;
     [[nodiscard]] std::optional<ArtworkImageStyle> artworkLayerStyleFor (
@@ -220,4 +235,5 @@ private:
     std::vector<AnimationWatch> animationWatches;
     std::map<const juce::PopupMenu::Item*, int> popupItemIndices;
     int nextPopupItemIndex = 0;
+    std::shared_ptr<SkinPopupExit> popupExit;
 };

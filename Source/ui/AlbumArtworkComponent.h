@@ -11,6 +11,7 @@ public:
                    const juce::File& artworkFile = {});
     void setImage (juce::String stableIdToUse, juce::String titleToUse, juce::Image image);
     void paint (juce::Graphics&) override;
+    std::function<void (const juce::File&)> onArtworkReadFailure;
     std::function<std::optional<SkinExpressionValue> (std::string_view)> extraContext;
 
 private:

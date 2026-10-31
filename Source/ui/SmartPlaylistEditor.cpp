@@ -1,4 +1,5 @@
 #include "SmartPlaylistEditor.h"
+#include "UiMotionImage.h"
 
 #include "skin/SkinComponentBindings.h"
 
@@ -222,8 +223,8 @@ private:
     std::vector<std::unique_ptr<Row>> rows;
 };
 
-SmartPlaylistEditor::SmartPlaylistEditor (JuceSkinAdapter& skin)
-    : adapter (skin), rules (std::make_unique<RuleList> (*this))
+SmartPlaylistEditor::SmartPlaylistEditor (JuceSkinAdapter& skin, std::function<int(bool)> duration)
+    : adapter (skin), transitionDuration (std::move (duration)), rules (std::make_unique<RuleList> (*this))
 {
     setName ("Smart playlist editor");
     getProperties().set (SkinComponentBindings::componentIdProperty, "library.smartPlaylistEditor");
@@ -258,6 +259,7 @@ SmartPlaylistEditor::SmartPlaylistEditor (JuceSkinAdapter& skin)
 }
 SmartPlaylistEditor::~SmartPlaylistEditor()
 {
+    visibilityAnimation.cancel();
     cancelPendingUpdate();
     if (host != nullptr) host->removeComponentListener (this);
     if (isCurrentlyModal()) exitModalState (0);
@@ -266,6 +268,9 @@ SmartPlaylistEditor::~SmartPlaylistEditor()
 void SmartPlaylistEditor::show (juce::Component& parent, juce::String title, SmartPlaylistRules initial,
                                 PreviewCount count, Save persist)
 {
+    const auto fromAlpha = isVisible() ? getAlpha() : 0.0f;
+    visibilityAnimation.cancel();
+    closing = false;
     if (host != nullptr) host->removeComponentListener (this);
     cancelPendingUpdate();
     if (! isVisible()) returnFocus = juce::Component::getCurrentlyFocusedComponent();
@@ -286,10 +291,38 @@ void SmartPlaylistEditor::show (juce::Component& parent, juce::String title, Sma
     toFront (true);
     if (! isCurrentlyModal()) enterModalState (false);
     name.grabKeyboardFocus();
+    UiMotionImage::buffer (*this);
+    visibilityAnimation.start (fromAlpha, 1.0f, transitionDuration ? transitionDuration (true) : 220,
+        [this] (float alpha)
+        {
+            const auto reduced = adapter.reduceMotionFor (*this, SkinRenderTarget::smartPlaylistEditor);
+            setAlpha (reduced ? 1.0f : alpha);
+            if (reduced || ! isShowing()) { visibilityAnimation.cancel(); setAlpha (1.0f); setBufferedToImage (false); }
+        }, [this] { setBufferedToImage (false); });
 }
 void SmartPlaylistEditor::close()
 {
+    if (! isVisible() || closing) return;
+    closing = true;
     cancelPendingUpdate();
+    UiMotionImage::buffer (*this);
+    const auto duration = transitionDuration ? transitionDuration (false) : 140;
+    visibilityAnimation.start (getAlpha(), 0.0f, juce::roundToInt (static_cast<float> (duration) * getAlpha()),
+        [this] (float alpha)
+        {
+            const auto reduced = adapter.reduceMotionFor (*this, SkinRenderTarget::smartPlaylistEditor);
+            setAlpha (reduced ? 0.0f : alpha);
+            if (reduced || ! isShowing()) { visibilityAnimation.cancel(); finishClose(); }
+        }, [this] { finishClose(); });
+}
+void SmartPlaylistEditor::alphaChanged()
+{
+    if (getParentComponent() != nullptr) getParentComponent()->repaint (getBounds());
+}
+void SmartPlaylistEditor::finishClose()
+{
+    closing = false;
+    setBufferedToImage (false);
     if (isCurrentlyModal()) exitModalState (0);
     setVisible (false);
     if (returnFocus != nullptr && returnFocus->isShowing() && returnFocus->isEnabled())
@@ -362,6 +395,7 @@ void SmartPlaylistEditor::updatePreview()
 }
 void SmartPlaylistEditor::saveDraft()
 {
+    if (closing) return;
     updatePreview();
     if (! save.isEnabled() || ! saveCallback) return;
     const auto result = saveCallback (name.getText().trim(), draft);

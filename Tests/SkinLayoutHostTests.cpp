@@ -4,6 +4,7 @@
 #include "ui/SkinLayoutHost.h"
 #include "ui/SkinTableListBox.h"
 #include "ui/OutputMixerComponent.h"
+#include "ui/LyricsComponent.h"
 #include "ui/SkinEffectChainViewport.h"
 #include "fixtures/NativeTestWindow.h"
 
@@ -211,6 +212,85 @@ public:
 
     void runTest() override
     {
+        beginTest ("surface selection follows silent button updates and survives layout replacement");
+        {
+            const auto storage = freshHostDirectory();
+            const auto source = writeScrollableHostSkin (storage);
+            source.getChildFile ("components/surface-animated.json").replaceWithText (R"json({
+              "apiVersion":1, "target":"surface",
+              "layers":[{"id":"line","type":"rect","frame":{"x":0,"y":0,"width":20,"height":8},"fill":"#FF0000FF"}],
+              "variants":{"selected":{"line.frame.x":80}},
+              "transitions":{"selected":{"durationMs":1000,"easing":"linear","properties":["line.frame.x"]}}
+            })json");
+            const auto layoutFile = source.getChildFile ("layouts/listening.json");
+            auto document = juce::JSON::parse (layoutFile);
+            auto base = document["root"];
+            auto& surface = base["children"].getArray()->getReference (0);
+            surface.getDynamicObject()->setProperty ("selectedBy", "workspace.studio");
+            surface.getDynamicObject()->setProperty ("animationId", "selection-probe");
+            auto replacement = base.clone();
+            const auto rename = [&] (auto&& self, juce::var node) -> void
+            {
+                node.getDynamicObject()->setProperty ("id", "replacement-" + node["id"].toString());
+                if (const auto* children = node["children"].getArray())
+                    for (const auto& child : *children) self (self, child);
+                if (node["child"].isObject()) self (self, node["child"]);
+            };
+            rename (rename, replacement);
+            auto branch = juce::JSON::parse (R"json({"when":{"state":"view.darkAppearance"}})json");
+            branch.getDynamicObject()->setProperty ("root", replacement);
+            document.getDynamicObject()->setProperty ("breakpoints", juce::Array<juce::var> { branch });
+            layoutFile.replaceWithText (juce::JSON::toString (document));
+
+            SkinValidationReport report;
+            SkinManager manager;
+            expect (manager.initialise (storage.getChildFile ("installs"), report), report.toText());
+            const auto imported = manager.importSkin (source);
+            expect (! imported.hasErrors(), imported.toText());
+            expect (manager.preview ({ "com.example.scroll-host", "1.0.0" }, report), report.toText());
+            juce::Component root;
+            root.setBounds (0, 0, 1240, 800);
+            root.setVisible (true);
+            SkinComponentBindings bindings;
+            std::map<juce::String, std::unique_ptr<juce::Component>> components;
+            for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+            {
+                auto component = componentFor (descriptor.id);
+                root.addAndMakeVisible (*component);
+                expect (bindings.bind (descriptor.id, *component, report), report.toText());
+                components.emplace (descriptor.id, std::move (component));
+            }
+            SkinLayoutHost host (manager, bindings);
+            auto& selected = dynamic_cast<juce::Button&> (*components.at ("workspace.studio"));
+            const auto render = [&]
+            {
+                juce::Image image (juce::Image::ARGB, 1240, 800, true);
+                juce::Graphics graphics (image);
+                root.paintEntireComponent (graphics, true);
+                return image;
+            };
+            expect (host.apply (SkinLayoutEntry::listening, root.getLocalBounds(), 1, report), report.toText());
+            expect (render().getPixelAt (5, 2).getRed() > 200);
+            const auto buttonBounds = rootBoundsFor (root, selected);
+            selected.setToggleState (true, juce::dontSendNotification);
+            static_cast<void> (render());
+            SkinLayoutState nextState;
+            nextState.darkAppearance = true;
+            expect (host.apply (SkinLayoutEntry::listening, root.getLocalBounds(), 1, report,
+                                WorkspaceMode::listening, nextState), report.toText());
+            const auto during = render();
+            expect (during.getPixelAt (90, 2).getAlpha() == 0,
+                    "The replacement surface continues the shared transition instead of jumping to the endpoint.");
+            expect (rootBoundsFor (root, selected) == buttonBounds);
+            manager.activeSession()->animations().setReduceMotionEnabled (true);
+            expect (render().getPixelAt (85, 2).getRed() > 200);
+            selected.setToggleState (false, juce::dontSendNotification);
+            expect (render().getPixelAt (5, 2).getRed() > 200);
+            host.clear();
+            selected.setToggleState (true, juce::dontSendNotification);
+            static_cast<void> (storage.deleteRecursively());
+        }
+
         beginTest ("keyboard traversal follows declared order across nested layouts and composite controls");
         {
             const auto storage = freshHostDirectory();
@@ -526,6 +606,15 @@ public:
             if (! dispatchFocusEvents()) return;
             for (const auto& viewport : viewports)
                 expect (viewport->getViewPosition() == juce::Point<int>(), "unrelated focus must not move a skin viewport");
+            host.revealComponent (last);
+            expect (unrelated.hasKeyboardFocus (false), "Revealing an action preserves keyboard focus.");
+            for (const auto& viewport : viewports)
+            {
+                const auto bounds = viewport->getViewedComponent()->getLocalArea (&last, last.getLocalBounds());
+                expect (viewport->getViewArea().contains (bounds), "Explicit reveal covers every enclosing viewport.");
+            }
+            for (const auto& viewport : viewports)
+                viewport->setViewPosition (0, 0);
             last.grabKeyboardFocus();
             if (! dispatchFocusEvents()) return;
             for (const auto& viewport : viewports)
@@ -1003,6 +1092,79 @@ public:
 };
 
 SkinLayoutHostTests skinLayoutHostTests;
+
+class SkinPresentationAccessibilityTests final : public juce::UnitTest
+{
+public:
+    SkinPresentationAccessibilityTests() : UnitTest ("SkinPresentationAccessibility", "skin") {}
+    void runTest() override
+    {
+        beginTest ("document and compact presentations refresh the same lyric component's accessible role");
+        const auto storage = freshHostDirectory();
+        SkinValidationReport report;
+        SkinManager manager;
+        expect (manager.initialise (storage.getChildFile ("installs"), report), report.toText());
+        expect (manager.activate ({ "builtin.default", "1.1.0" }, false, report), report.toText());
+        juce::Component root;
+        root.setBounds (0, 0, 1240, 800);
+        root.addToDesktop (0);
+        root.setVisible (true);
+        struct AccessibilitySlider final : juce::Slider
+        {
+            int handlerCreations = 0;
+            std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+            {
+                ++handlerCreations;
+                return juce::Slider::createAccessibilityHandler();
+            }
+        };
+        SkinComponentBindings bindings;
+        std::map<juce::String, std::unique_ptr<juce::Component>> components;
+        for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+        {
+            auto component = componentFor (descriptor.id);
+            if (descriptor.id == "lyrics.view") component = std::make_unique<LyricsComponent>();
+            if (descriptor.id == "transport.volume") component = std::make_unique<AccessibilitySlider>();
+            root.addAndMakeVisible (*component);
+            expect (bindings.bind (descriptor.id, *component, report), report.toText());
+            components.emplace (descriptor.id, std::move (component));
+        }
+        SkinLayoutHost host (manager, bindings);
+        auto* lyrics = components.at ("lyrics.view").get();
+        SkinLayoutState state;
+        state.listeningView = ListeningView::lyrics;
+        expect (host.apply (SkinLayoutEntry::listening, root.getLocalBounds(), 1.0f, report,
+                            WorkspaceMode::listening, state), report.toText());
+        auto* handler = lyrics->getAccessibilityHandler();
+        expect (handler && handler->getRole() == juce::AccessibilityRole::staticText);
+        auto* volume = dynamic_cast<AccessibilitySlider*> (components.at ("transport.volume").get());
+        expect (volume->getAccessibilityHandler() != nullptr);
+        const auto creations = volume->handlerCreations;
+        root.setSize (1040, 700);
+        state.darkAppearance = true;
+        expect (host.apply (SkinLayoutEntry::listening, root.getLocalBounds(), 1.0f, report,
+                            WorkspaceMode::listening, state), report.toText());
+        expect (volume->getAccessibilityHandler() != nullptr);
+        expectEquals (volume->handlerCreations, creations,
+                      "Resizing and recolouring an unchanged presentation retains its accessibility handler");
+        root.setSize (420, 172);
+        expect (host.apply (SkinLayoutEntry::mini, root.getLocalBounds(), 1.0f, report), report.toText());
+        expect (! lyrics->isShowing(), "The compact default Mini opens lyrics through its options menu.");
+        expect (manager.preview ({ "builtin.classic", "1.0.0" }, report), report.toText());
+        expect (host.apply (SkinLayoutEntry::mini, root.getLocalBounds(), 1.0f, report), report.toText());
+        handler = lyrics->getAccessibilityHandler();
+        expect (handler && handler->getRole() == juce::AccessibilityRole::button);
+        manager.cancelPreview();
+        root.setSize (1240, 800);
+        expect (host.apply (SkinLayoutEntry::listening, root.getLocalBounds(), 1.0f, report,
+                            WorkspaceMode::listening, state), report.toText());
+        handler = lyrics->getAccessibilityHandler();
+        expect (handler && handler->getRole() == juce::AccessibilityRole::staticText);
+        host.clear();
+        static_cast<void> (storage.deleteRecursively());
+    }
+};
+SkinPresentationAccessibilityTests skinPresentationAccessibilityTests;
 
 class SkinOverlayInputTests final : public juce::UnitTest
 {

@@ -1,4 +1,6 @@
 #include "PlaylistGridComponent.h"
+#include "library/ArtworkStore.h"
+#include "app/ProductPaths.h"
 
 #include "AlbumArtworkComponent.h"
 #include "JuceSkinAdapter.h"
@@ -207,7 +209,18 @@ PlaylistGridComponent::PlaylistGridComponent (CoverLoader loader)
     : viewport (std::make_unique<GridViewport> (*this)), loadCollectionCover (std::move (loader))
 {
     if (! loadCollectionCover)
-        loadCollectionCover = [] (const std::vector<juce::File>& files) { return buildCollectionCover (files); };
+        loadCollectionCover = [safe = juce::Component::SafePointer<PlaylistGridComponent> (this)] (const std::vector<juce::File>& files)
+        {
+            std::vector<juce::File> invalid;
+            auto image = buildCollectionCover (files, 512, &invalid);
+            if (! invalid.empty())
+                juce::MessageManager::callAsync ([safe, invalidFiles = std::move (invalid)]
+                {
+                    if (safe != nullptr && safe->onArtworkReadFailure)
+                        for (const auto& file : invalidFiles) safe->onArtworkReadFailure (file);
+                });
+            return image;
+        };
     setTitle ("Music collections");
     setWantsKeyboardFocus (false);
     viewport->setViewedComponent (&content, false);
@@ -441,7 +454,8 @@ bool PlaylistGridComponent::focusRelative (const Card& current, int offset)
     return true;
 }
 
-juce::Image PlaylistGridComponent::buildCollectionCover (const std::vector<juce::File>& files, int maximumDimension)
+juce::Image PlaylistGridComponent::buildCollectionCover (const std::vector<juce::File>& files, int maximumDimension,
+                                                          std::vector<juce::File>* invalidFiles)
 {
     if (maximumDimension <= 0) return {};
     std::vector<juce::Image> images;
@@ -449,7 +463,9 @@ juce::Image PlaylistGridComponent::buildCollectionCover (const std::vector<juce:
     for (const auto& file : files)
     {
         if (file == juce::File() || ! paths.insert (file.getFullPathName()).second) continue;
-        auto image = juce::ImageFileFormat::loadFrom (file);
+        bool invalid = false;
+        auto image = ArtworkStore (ProductPaths::artworkCacheRoot()).loadImage (file, &invalid);
+        if (invalid && invalidFiles != nullptr) invalidFiles->push_back (file);
         if (image.isNull()) continue;
         const auto scale = juce::jmin (1.0, static_cast<double> (maximumDimension) / juce::jmax (image.getWidth(), image.getHeight()));
         images.push_back (image.rescaled (juce::jmax (1, juce::roundToInt (image.getWidth() * scale)),

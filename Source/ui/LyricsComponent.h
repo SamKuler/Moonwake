@@ -19,6 +19,7 @@ public:
     [[nodiscard]] bool isFollowing() const noexcept { return following; }
 
     std::function<void (double)> onSeek;
+    std::function<bool()> onOpenDocument;
     std::function<void (bool)> onFollowingChanged;
     std::function<std::optional<SkinExpressionValue> (std::string_view)> extraContext;
 
@@ -54,5 +55,5 @@ private:
     float scrollPosition = 0, targetScroll = 0, documentHeight = 0;
     float padding = 0, lineGap = 0, followAnchor = 0, followDurationMs = 0;
     bool following = true;
-    double lastAnimationTime = 0;
+    double lastAnimationTime = 0, followResumeTime = 0;
 };

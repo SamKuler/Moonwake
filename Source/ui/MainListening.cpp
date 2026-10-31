@@ -1,15 +1,168 @@
 #include "MainComponent.h"
+#include "audio/LiveAudioCapture.h"
 #include "app/ProductPaths.h"
 
 #include <cmath>
 
+namespace
+{
+struct AccentPreset { const char* name; juce::uint32 argb; };
+constexpr std::array accentPresets {
+    AccentPreset { "Neutral", 0xff60646a }, AccentPreset { "Blue", 0xff3878bd },
+    AccentPreset { "Teal", 0xff247f78 }, AccentPreset { "Violet", 0xff8064b4 },
+    AccentPreset { "Rose", 0xffb75b7a }, AccentPreset { "Amber", 0xffa56c2d }
+};
+
+class ThemeColourPicker final : public juce::Component, private juce::ChangeListener
+{
+public:
+    ThemeColourPicker (juce::Colour initial, juce::Colour background, JuceSkinAdapter& adapter,
+                       std::function<void (juce::Colour)> onChange, std::function<void()> invalid)
+        : selector (juce::ColourSelector::showColourAtTop | juce::ColourSelector::showColourspace),
+          changed (std::move (onChange)), invalidHex (std::move (invalid)), backdrop (background)
+    {
+        selector.setName ("Theme color picker");
+        selector.setColour (juce::ColourSelector::backgroundColourId, background);
+        selector.setColour (juce::ColourSelector::labelTextColourId, background.contrasting());
+        selector.setCurrentColour (initial, juce::dontSendNotification);
+        selector.addChangeListener (this);
+        addAndMakeVisible (selector);
+        hex.setName ("Theme color hex");
+        hex.setTooltip ("Hex color, for example #60646A");
+        hex.setInputRestrictions (7, "#0123456789abcdefABCDEF");
+        hex.setLookAndFeel (&adapter);
+        addAndMakeVisible (hex);
+        updateHex();
+        hex.onTextChange = [this] { applyHex (false); };
+        hex.onReturnKey = [this] { applyHex (true); };
+        hex.onFocusLost = [this] { applyHex (true); };
+        setSize (320, 340);
+    }
+    ~ThemeColourPicker() override
+    {
+        selector.removeChangeListener (this);
+        hex.setLookAndFeel (nullptr);
+    }
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (16);
+        hex.setBounds (area.removeFromBottom (32));
+        area.removeFromBottom (12);
+        selector.setBounds (area);
+    }
+    void paint (juce::Graphics& g) override { g.fillAll (backdrop); }
+private:
+    void applyHex (bool reportInvalid)
+    {
+        auto text = hex.getText().trim();
+        if (text.startsWithChar ('#')) text = text.substring (1);
+        if (text.length() != 6 || ! text.containsOnly ("0123456789abcdefABCDEF"))
+        {
+            if (reportInvalid)
+            {
+                updateHex();
+                if (invalidHex) invalidHex();
+            }
+            return;
+        }
+        selector.setCurrentColour (juce::Colour (0xff000000u | static_cast<juce::uint32> (text.getHexValue32())));
+    }
+    void updateHex() { hex.setText ("#" + selector.getCurrentColour().toDisplayString (false), false); }
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        updateHex();
+        if (changed) changed (selector.getCurrentColour());
+    }
+    juce::ColourSelector selector;
+    juce::TextEditor hex;
+    std::function<void (juce::Colour)> changed;
+    std::function<void()> invalidHex;
+    juce::Colour backdrop;
+};
+
+class ThemeColourWindow final : public juce::DocumentWindow
+{
+public:
+    ThemeColourWindow (std::unique_ptr<juce::Component> content, juce::Colour background)
+        : DocumentWindow ("Theme color", background, closeButton)
+    {
+        setUsingNativeTitleBar (true);
+        setContentOwned (content.release(), true);
+        centreWithSize (320, 340);
+        setVisible (true);
+        toFront (true);
+    }
+    void closeButtonPressed() override { setVisible (false); }
+};
+}
+
+void MainComponent::setThemeAccentColour (juce::Colour colour)
+{
+    if (controller.getThemeAccentColour() == colour.withAlpha (1.0f)) return;
+    controller.setThemeAccentColour (colour);
+    if (const auto session = skinManager.activeSession()) session->setAccentColour (colour);
+    if (appliedSkinSession != nullptr) appliedSkinSession->setAccentColour (colour);
+    skinLayoutHost.refreshAppearance();
+    updateLyricsControls();
+    repaint();
+}
+
+void MainComponent::showThemeColourPicker()
+{
+    themeColourWindow.reset();
+    const juce::Component::SafePointer<MainComponent> safe (this);
+    auto picker = std::make_unique<ThemeColourPicker> (controller.getThemeAccentColour(), windowBackgroundColour(), skinAdapter,
+        [safe] (juce::Colour colour) { if (safe != nullptr) safe->setThemeAccentColour (colour); },
+        [safe] { if (safe != nullptr) safe->showStatus ("Enter a six-digit color such as #60646A.", true); });
+    themeColourWindow = std::make_unique<ThemeColourWindow> (std::move (picker), windowBackgroundColour());
+}
+
 void MainComponent::initialiseListeningControls()
 {
+    juce::Desktop::getInstance().addDarkModeSettingListener (this);
+    controller.setSystemDarkAppearance (juce::Desktop::getInstance().isDarkModeActive());
+    outputTitleLabel.setText ("Output", juce::dontSendNotification);
+    appearanceModeLabel.setText ("Panel appearance", juce::dontSendNotification);
+    appearanceModeBox.setTitle ("Panel appearance");
+    appearanceModeBox.addItem ("Silver", 1);
+    appearanceModeBox.addItem ("Graphite", 2);
+    appearanceModeBox.addItem ("Follow system", 3);
+    appearanceModeBox.onChange = [this]
+    {
+        controller.setAppearanceMode (static_cast<AppearanceMode> (appearanceModeBox.getSelectedId() - 1));
+        updateTransportState();
+        resized();
+    };
+    themeAccentLabel.setText ("Theme color", juce::dontSendNotification);
+    themeAccentBox.setTitle ("Theme color");
+    for (size_t index = 0; index < accentPresets.size(); ++index)
+        themeAccentBox.addItem (accentPresets[index].name, static_cast<int> (index) + 1);
+    themeAccentBox.addItem ("Custom", static_cast<int> (accentPresets.size()) + 1);
+    themeAccentBox.onChange = [this]
+    {
+        const auto index = themeAccentBox.getSelectedId() - 1;
+        if (index >= 0 && index < static_cast<int> (accentPresets.size()))
+            setThemeAccentColour (juce::Colour (accentPresets[static_cast<size_t> (index)].argb));
+        else if (index == static_cast<int> (accentPresets.size()))
+            showThemeColourPicker();
+    };
+    themeAccentCustomButton.setTooltip ("Choose a custom theme color");
+    themeAccentCustomButton.onClick = [this] { showThemeColourPicker(); };
+    lyricsView.onOpenDocument = [this]
+    {
+        if (playerPresentation != PlayerPresentation::mini) return false;
+        setWorkspaceMode (WorkspaceMode::listening);
+        musicLibraryPanel.showPlayer();
+        setLyricsOpen (true);
+        setListeningView (ListeningView::lyrics);
+        restorePresentation();
+        return true;
+    };
     lyricsService = std::make_unique<LyricsService> (ProductPaths::applicationDataRoot().getChildFile ("Lyrics"));
     for (auto* component : std::initializer_list<juce::Component*> {
-             &lyricsView, &lyricsToggleButton, &lyricsActionsButton, &lyricsFollowButton,
-             &fullscreenButton, &miniButton, &restorePlayerButton, &pinPlayerButton, &nowPlayingArtistLabel, &nowPlayingAlbumLabel, &nowPlayingFormatLabel,
-             &nowPlayingPositionLabel, &nowPlayingFavourite, &miniExpandButton,
+             &outputTitleLabel, &appearanceModeLabel, &appearanceModeBox, &themeAccentLabel, &themeAccentBox, &themeAccentCustomButton, &lyricsView, &lyricsToggleButton, &lyricsActionsButton, &lyricsFollowButton,
+             &fullscreenButton, &miniButton, &restorePlayerButton, &pinPlayerButton, &appearanceButton, &nowPlayingArtistLabel, &nowPlayingAlbumLabel, &nowPlayingFormatLabel,
+             &nowPlayingPositionLabel, &nowPlayingFavourite, &miniExpandButton, &miniOptionsButton,
              &effectsBrowserOpenButton, &effectsBrowserCloseButton, &transportArtwork, &transportTitleLabel, &transportArtistLabel })
         addAndMakeVisible (component);
     lyricsToggleButton.setButtonText ("Lyrics");
@@ -18,6 +171,14 @@ void MainComponent::initialiseListeningControls()
     lyricsActionsButton.setTooltip ("Find, import or adjust lyrics");
     lyricsFollowButton.setButtonText ("Follow playback");
     lyricsFollowButton.setTooltip ("Return to the current lyric");
+    appearanceButton.setButtonText ("Dark appearance");
+    appearanceButton.setClickingTogglesState (true);
+    appearanceButton.onClick = [this]
+    {
+        controller.setDarkAppearance (appearanceButton.getToggleState());
+        updateTransportState();
+        resized();
+    };
     fullscreenButton.setButtonText ("Full screen");
     fullscreenButton.setTooltip ("Open full-screen player");
     miniButton.setButtonText ("Mini player");
@@ -59,6 +220,8 @@ void MainComponent::initialiseListeningControls()
     effectsBrowserOpenButton.setTooltip ("Choose an effect to add to the rack");
     effectsBrowserCloseButton.setTooltip ("Close effect chooser");
     miniExpandButton.setTooltip ("Expand or collapse mini player artwork");
+    miniOptionsButton.setTooltip ("Artwork, lyrics, appearance and window options");
+    miniOptionsButton.onClick = [this] { showMiniOptions(); };
     effectsBrowserOpenButton.onClick = [this] { setEffectsBrowserOpen (true); };
     effectsBrowserCloseButton.onClick = [this] { setEffectsBrowserOpen (false); };
     nowPlayingFavourite.onClick = [this]
@@ -159,6 +322,12 @@ void MainComponent::setPlayerPresentation (PlayerPresentation mode, juce::Rectan
     {
         const juce::ScopedValueSetter<bool> guard (changingPresentation, true);
         playerPresentation = mode;
+        const auto fullScreen = mode == PlayerPresentation::immersive;
+        restorePlayerButton.getProperties().set (SkinComponentBindings::iconGlyphProperty,
+                                                 fullScreen ? "exitFullscreen" : "restore");
+        restorePlayerButton.setButtonText (fullScreen ? "Exit full screen" : "Return to player");
+        restorePlayerButton.setTooltip (fullScreen ? "Return to window (Escape)"
+                                                   : "Return to the previous player view (Escape)");
         setBounds (contentBounds);
         controller.stopCalibrationTestSignal();
         controlsVisible = true;
@@ -178,16 +347,34 @@ void MainComponent::restorePresentation()
     else requestPresentation (PlayerPresentation::normal);
 }
 
+bool MainComponent::isSystemMediaPending() const
+{
+    return controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID
+        && ! systemNowPlayingService.snapshot()->availabilityResolved;
+}
+
 SkinLayoutState MainComponent::layoutState() const
 {
-    return { queueOpen, lyricsOpen, listeningView, settingsSection, effectsBrowserOpen,
-             miniExpanded, playerPresentation == PlayerPresentation::immersive, controlsVisible };
+    const auto systemMedia = systemNowPlayingService.snapshot();
+    SkinLayoutState result { queueOpen, lyricsOpen, listeningView, settingsSection, effectsBrowserOpen,
+             miniExpanded, playerPresentation == PlayerPresentation::immersive, controlsVisible, controller.isDarkAppearance(), controller.isLiveInputSelected(),
+             controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID,
+             controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID
+                 && systemMedia->hasMedia() };
+    if (result.systemAudio && ! systemMedia->availabilityResolved)
+    {
+        result.liveInput = activeLayoutState.liveInput;
+        result.systemAudio = activeLayoutState.systemAudio;
+        result.systemMediaAvailable = activeLayoutState.systemMediaAvailable;
+    }
+    return result;
 }
 
 void MainComponent::setListeningView (ListeningView view)
 {
+    if (listeningView == view) return;
     listeningView = view;
-    revealPlayerControls();
+    revealPlayerControls (false);
     updateLyricsControls();
     resized();
     if (view != ListeningView::deck && listeningViewButtons[0].isShowing()) listeningViewButtons[0].grabKeyboardFocus();
@@ -204,17 +391,23 @@ void MainComponent::setSettingsSection (SettingsSection section)
 
 void MainComponent::setEffectsBrowserOpen (bool open)
 {
+    if (effectsBrowserOpen == open) return;
     effectsBrowserOpen = open;
-    revealPlayerControls();
+    if (open) setQueueOpen (false, false);
+    revealPlayerControls (false);
     resized();
     if (open && pluginFilters.search.isShowing()) pluginFilters.search.grabKeyboardFocus();
-    if (! open && effectsBrowserOpenButton.isShowing()) effectsBrowserOpenButton.grabKeyboardFocus();
+    if (! open)
+    {
+        if (effectsBrowserOpenButton.isShowing()) effectsBrowserOpenButton.grabKeyboardFocus();
+        else effectRackViewport.focusAddButton();
+    }
 }
 
-void MainComponent::revealPlayerControls()
+void MainComponent::revealPlayerControls (bool updateLayout)
 {
     lastPlayerInteraction = juce::Time::getMillisecondCounterHiRes();
-    if (! controlsVisible) { controlsVisible = true; resized(); }
+    if (! controlsVisible) { controlsVisible = true; if (updateLayout) resized(); }
 }
 
 void MainComponent::mouseMove (const juce::MouseEvent&) { revealPlayerControls(); }
@@ -228,6 +421,7 @@ void MainComponent::setMiniPinned (bool pinned)
 
 void MainComponent::setLyricsOpen (bool open)
 {
+    if (lyricsOpen == open) return;
     lyricsOpen = open;
     updateLyricsControls();
     resized();
@@ -237,28 +431,53 @@ void MainComponent::setLyricsOpen (bool open)
 void MainComponent::updateLyricsControls()
 {
     const auto ready = restoreStatus != RestoreStatus::loading;
+    lyricsView.setDescription (playerPresentation == PlayerPresentation::mini
+        ? "Open the full lyrics view."
+        : "Use arrow keys to browse lyrics, Enter to seek, and Home to follow playback.");
+    listeningViewButtons[0].setButtonText (activeLayoutState.listeningView == ListeningView::deck ? "Deck" : "Player");
+    listeningViewButtons[0].setTooltip (activeLayoutState.listeningView == ListeningView::deck ? "Listening view: Deck" : "Return to player");
     for (size_t n = 0; n < listeningViewButtons.size(); ++n)
-        listeningViewButtons[n].setToggleState (listeningView == static_cast<ListeningView> (n), juce::dontSendNotification);
+        listeningViewButtons[n].setToggleState (activeLayoutState.listeningView == static_cast<ListeningView> (n), juce::dontSendNotification);
     for (size_t n = 0; n < settingsSectionButtons.size(); ++n)
-        settingsSectionButtons[n].setToggleState (settingsSection == static_cast<SettingsSection> (n), juce::dontSendNotification);
+        settingsSectionButtons[n].setToggleState (activeLayoutState.settingsSection == static_cast<SettingsSection> (n), juce::dontSendNotification);
     lyricsToggleButton.setToggleState (lyricsOpen, juce::dontSendNotification);
     lyricsToggleButton.setTooltip (lyricsOpen ? "Hide lyrics" : "Show lyrics");
     lyricsToggleButton.setEnabled (ready);
     lyricsActionsButton.setEnabled (ready && lyricsTrack.has_value());
     lyricsFollowButton.setToggleState (lyricsView.isFollowing(), juce::dontSendNotification);
     lyricsFollowButton.setEnabled (lyricsDocument && lyricsDocument->isSynced() && ! lyricsView.isFollowing());
+    appearanceModeBox.setSelectedId (static_cast<int> (controller.getAppearanceMode()) + 1, juce::dontSendNotification);
+    appearanceModeBox.setEnabled (ready);
+    const auto accent = controller.getThemeAccentColour();
+    auto presetId = static_cast<int> (accentPresets.size()) + 1;
+    for (size_t index = 0; index < accentPresets.size(); ++index)
+        if (accent.getARGB() == accentPresets[index].argb) presetId = static_cast<int> (index) + 1;
+    themeAccentBox.setSelectedId (presetId, juce::dontSendNotification);
+    themeAccentBox.setEnabled (ready);
+    themeAccentCustomButton.setEnabled (ready);
+    if (const auto session = skinManager.activeSession()) session->setAccentColour (accent);
+    if (appliedSkinSession != nullptr) appliedSkinSession->setAccentColour (accent);
+    if (onAppearanceChanged) onAppearanceChanged (controller.isDarkAppearance());
+    appearanceButton.setEnabled (ready);
+    appearanceButton.setToggleState (controller.isDarkAppearance(), juce::dontSendNotification);
+    appearanceButton.setTooltip (controller.isDarkAppearance() ? "Switch to light appearance" : "Switch to dark appearance");
     fullscreenButton.setEnabled (ready && supportsPresentation (PlayerPresentation::immersive));
     miniButton.setEnabled (ready && supportsPresentation (PlayerPresentation::mini));
     pinPlayerButton.setEnabled (playerPresentation == PlayerPresentation::mini);
+    miniOptionsButton.setEnabled (ready && playerPresentation == PlayerPresentation::mini);
 }
 
 void MainComponent::refreshLyricsTrack()
 {
     if (! lyricsService) return;
-    const auto* track = controller.getPlaylist().getSelectedTrack();
-    nowPlayingArtistLabel.setText (track ? (track->artistNames().isEmpty() ? juce::String ("Unknown artist") : track->artistNames().joinIntoString (", ")) : juce::String {},
+    const auto* track = controller.isLiveInputSelected() ? nullptr : controller.getPlaylist().getSelectedTrack();
+    const auto systemMedia = systemNowPlayingService.snapshot();
+    const auto hasSystemMedia = controller.isLiveInputSelected() && systemMedia->hasMedia();
+    nowPlayingArtistLabel.setText (hasSystemMedia ? systemMedia->artist : track ? (track->artistNames().isEmpty() ? juce::String ("Unknown artist") : track->artistNames().joinIntoString (", ")) : controller.isLiveInputSelected() ? juce::String ("Live input") : juce::String {},
                                    juce::dontSendNotification);
-    nowPlayingAlbumLabel.setText (track ? (track->album.isEmpty() ? juce::String ("Unknown album") : track->album) : juce::String {}, juce::dontSendNotification);
+    nowPlayingAlbumLabel.setText (hasSystemMedia ? systemMedia->album : track ? (track->album.isEmpty() ? juce::String ("Unknown album") : track->album)
+        + (track->year > 0 ? juce::String::fromUTF8 (" · ") + juce::String (track->year) : juce::String {})
+        : juce::String {}, juce::dontSendNotification);
 
     nowPlayingFavourite.setEnabled (track && track->libraryId.isNotEmpty());
     nowPlayingFavourite.setToggleState (track && controller.getLibrary().isFavourite (track->libraryId), juce::dontSendNotification);
@@ -420,6 +639,30 @@ void MainComponent::changeLyricsOffset (TrackItem track, double seconds)
         });
 }
 
+void MainComponent::showMiniOptions()
+{
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&miniOptionsButton.getLookAndFeel());
+    menu.addItem (1, miniExpanded ? "Compact player" : "Expand artwork");
+    menu.addItem (2, "Keep on top", true, pinPlayerButton.getToggleState());
+    menu.addItem (3, "Dark appearance", true, controller.isDarkAppearance());
+    menu.addSeparator();
+    menu.addItem (4, "Open lyrics");
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&miniOptionsButton),
+        [safe = juce::Component::SafePointer<MainComponent> (this)] (int action)
+        {
+            if (! safe) return;
+            switch (action)
+            {
+                case 1: safe->miniExpandButton.triggerClick(); break;
+                case 2: safe->pinPlayerButton.triggerClick(); break;
+                case 3: safe->appearanceButton.triggerClick(); break;
+                case 4: safe->lyricsView.onOpenDocument(); break;
+                default: break;
+            }
+        });
+}
+
 void MainComponent::showLyricsActions()
 {
     if (! lyricsTrack) return;
@@ -466,4 +709,21 @@ void MainComponent::showLyricsActions()
                 default: break;
             }
         });
+}
+
+void MainComponent::darkModeSettingChanged()
+{
+    controller.setSystemDarkAppearance (juce::Desktop::getInstance().isDarkModeActive());
+    updateTransportState();
+    resized();
+}
+
+int MainComponent::panelTransitionDuration (bool entering) const
+{
+    const auto session = skinManager.activeSession();
+    if (session == nullptr || session->animations().isReduceMotionEnabled()) return 0;
+    if (const auto* duration = session->compiledSkin()->tokens.find<int64_t> (
+            entering ? "durations.panelEnter" : "durations.panelExit"))
+        return static_cast<int> (*duration);
+    return entering ? 220 : 140;
 }

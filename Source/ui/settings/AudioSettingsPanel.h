@@ -18,11 +18,15 @@ public:
     ~AudioSettingsPanel();
 
     void refresh();
+    void refreshLiveInputStatus();
     void setStatusCallback (StatusCallback);
     void addTo (juce::Component&);
     void bind (SkinComponentBindings&, SkinValidationReport&);
     void setVisible (bool);
 
+    [[nodiscard]] juce::ComboBox& inputControl() noexcept;
+    [[nodiscard]] juce::TextButton& inputToggleControl() noexcept;
+    [[nodiscard]] juce::Label& inputStatusControl() noexcept;
     [[nodiscard]] juce::ComboBox& deviceControl() noexcept;
     [[nodiscard]] juce::TextButton& deviceConfigurationControl() noexcept;
     [[nodiscard]] juce::ComboBox& sampleRateControl() noexcept;
@@ -36,6 +40,8 @@ public:
 private:
     class ChannelMapView;
 
+    void applyInputSelection();
+    uint64_t lastDeviceRevision = 0;
     void applyDeviceSelection();
     void applySampleRateSelection();
     void applyBufferSizeSelection();
@@ -45,6 +51,12 @@ private:
     PlayerController& controller;
     StatusCallback statusCallback;
     juce::Label headingLabel;
+    juce::Label inputLabel, inputStatusLabel;
+    juce::ComboBox inputBox;
+    juce::TextButton inputToggleButton { "Start input" };
+    juce::StringArray inputIds;
+    juce::String lastSyncedInputId;
+    juce::Label deviceLabel, sampleRateFieldLabel, bufferSizeLabel, channelLayoutLabel;
     juce::ComboBox deviceBox;
     juce::TextButton deviceConfigurationButton { "Configure device..." };
     juce::ComboBox sampleRateBox;

@@ -1,12 +1,77 @@
 #include "PluginEditorNativeClip.h"
 
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 
 @interface MoonwakePluginClipView : NSClipView
+{
+    juce::RectangleList<int> visibleRegions;
+    CAShapeLayer* occlusionMask;
+}
+- (void)setVisibleRegions:(const juce::RectangleList<int>&)regions;
 @end
 
 @implementation MoonwakePluginClipView
 - (BOOL)isFlipped { return YES; }
+- (BOOL)wantsUpdateLayer { return YES; }
+
+- (void)dealloc
+{
+    [occlusionMask release];
+    [super dealloc];
+}
+
+- (void)setVisibleRegions:(const juce::RectangleList<int>&)regions
+{
+    visibleRegions = regions;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)updateLayer
+{
+    [super updateLayer];
+    auto* layer = [self layer];
+    const auto complete = visibleRegions.getRectangle (0);
+    if (visibleRegions.getNumRectangles() == 1 && NSEqualRects ([self bounds],
+        NSMakeRect (complete.getX(), complete.getY(), complete.getWidth(), complete.getHeight())))
+    {
+        [layer setMask:nil];
+        return;
+    }
+    if (occlusionMask == nil)
+    {
+        occlusionMask = [[CAShapeLayer alloc] init];
+        [occlusionMask setFillColor:[[NSColor blackColor] CGColor]];
+        [occlusionMask setFillRule:kCAFillRuleNonZero];
+    }
+    const auto layerBounds = [layer bounds];
+    const auto maskBounds = CGRectMake (0, 0, layerBounds.size.width, layerBounds.size.height);
+    auto path = CGPathCreateMutable();
+    for (const auto& rectangle : visibleRegions)
+    {
+        const auto visible = NSMakeRect (rectangle.getX(), rectangle.getY(), rectangle.getWidth(), rectangle.getHeight());
+        const auto converted = NSRectToCGRect ([self convertRectToLayer:visible]);
+        CGPathAddRect (path, nullptr, CGRectOffset (converted, -layerBounds.origin.x, -layerBounds.origin.y));
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [occlusionMask setBounds:maskBounds];
+    [occlusionMask setFrame:layerBounds];
+    [occlusionMask setPath:path];
+    [layer setMask:occlusionMask];
+    [CATransaction commit];
+    CGPathRelease (path);
+}
+
+- (NSView*)hitTest:(NSPoint)point
+{
+    // AppKit supplies hit-test points in the superview's coordinate system.
+    const auto local = [self convertPoint:point fromView:[self superview]];
+    for (const auto& rectangle : visibleRegions)
+        if (NSPointInRect (local, NSMakeRect (rectangle.getX(), rectangle.getY(), rectangle.getWidth(), rectangle.getHeight())))
+            return [super hitTest:point];
+    return nil;
+}
 @end
 
 namespace
@@ -22,10 +87,12 @@ public:
         : ComponentMovementWatcher (this), editor (value), clip ([[MoonwakePluginClipView alloc] init])
     {
         [clip setDrawsBackground:NO];
+        [clip setWantsLayer:YES];
         if (@available (macOS 14.0, *)) [clip setClipsToBounds:YES];
         setWantsKeyboardFocus (true);
         setName ("Plug-in editor");
         juce::AccessibilityHandler::setNativeChildForComponent (*this, clip);
+        editor.setVisible (false);
         editor.addComponentListener (this);
         editor.addKeyListener (this);
         setSize (editor.getWidth(), editor.getHeight());
@@ -33,6 +100,7 @@ public:
 
     ~NativeEditorContent() override
     {
+        overlayWatcher.reset();
         editor.removeComponentListener (this);
         editor.removeKeyListener (this);
         juce::AccessibilityHandler::setNativeChildForComponent (*this, nullptr);
@@ -40,7 +108,51 @@ public:
         [clip release];
     }
 
+    void setOccludingOverlay (PluginEditorOcclusion* overlay)
+    {
+        if (occludingOverlay.getComponent() != overlay)
+        {
+            overlayWatcher.reset();
+            occludingOverlay = overlay;
+            if (overlay != nullptr)
+                overlayWatcher = std::make_unique<OverlayWatcher> (*this, *overlay);
+        }
+        update();
+    }
+
 private:
+    class OverlayWatcher final : public juce::ComponentMovementWatcher,
+                                 private juce::ChangeListener
+    {
+    public:
+        OverlayWatcher (NativeEditorContent& content, PluginEditorOcclusion& overlay)
+            : ComponentMovementWatcher (&overlay), owner (content), source (&overlay)
+        { source->addChangeListener (this); }
+        ~OverlayWatcher() override
+        { if (source != nullptr) source->removeChangeListener (this); }
+
+        void componentMovedOrResized (bool, bool) override { owner.update(); }
+        void componentPeerChanged() override { owner.update(); }
+        void componentVisibilityChanged() override { owner.update(); }
+        void componentBeingDeleted (juce::Component& component) override
+        {
+            const auto overlayDeleted = getComponent() == &component;
+            ComponentMovementWatcher::componentBeingDeleted (component);
+            if (overlayDeleted)
+            {
+                source->removeChangeListener (this);
+                source = nullptr;
+                owner.occludingOverlay = nullptr;
+                owner.update();
+            }
+        }
+
+    private:
+        void changeListenerCallback (juce::ChangeBroadcaster*) override { owner.update(); }
+        NativeEditorContent& owner;
+        juce::ChangeBroadcaster* source = nullptr;
+    };
+
     using juce::Component::keyPressed;
     void focusGainedWithDirection (FocusChangeType, FocusChangeDirection direction) override
     {
@@ -76,6 +188,8 @@ private:
 
     void update()
     {
+        if (updating) return;
+        const juce::ScopedValueSetter<bool> inUpdate (updating, true);
         auto* peer = getPeer();
         if (peer == nullptr)
         {
@@ -88,22 +202,33 @@ private:
             detach();
             [peerView addSubview:clip];
         }
-        auto visible = getLocalBounds();
-        for (auto* parent = getParentComponent(); parent != nullptr; parent = parent->getParentComponent())
-            visible = visible.getIntersection (getLocalArea (parent, parent->getLocalBounds()));
-        const auto area = peer->getAreaCoveredBy (*this);
-        visible = visible.translated (area.getX(), area.getY());
-        const auto frame = NSMakeRect (visible.getX(), visible.getY(), visible.getWidth(), visible.getHeight());
-        [clip setFrame:frame];
-        [clip setBoundsOrigin:frame.origin];
-        [clip setHidden:! isShowing() || visible.isEmpty()];
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
         if (! attached)
         {
             editor.addToDesktop (0, clip);
             attached = true;
         }
-        editor.setBounds (area);
+        editor.setTopLeftPosition (0, 0);
         editor.setVisible (isShowing());
+        // Plug-in drawing and input both use the editor's native coordinates.
+        auto visible = getLocalBounds();
+        for (auto* parent = getParentComponent(); parent != nullptr; parent = parent->getParentComponent())
+            visible = visible.getIntersection (getLocalArea (parent, parent->getLocalBounds()));
+        juce::RectangleList<int> visibleRegions (visible);
+        if (auto* overlay = occludingOverlay.getComponent(); overlay != nullptr
+            && overlay->isShowing() && overlay->getPeer() == peer)
+            for (const auto& region : overlay->getRegions())
+                visibleRegions.subtract (getLocalArea (overlay, region));
+        visibleRegions.consolidate();
+        const auto area = peer->getAreaCoveredBy (*this);
+        const auto frame = NSMakeRect (area.getX() + visible.getX(), area.getY() + visible.getY(),
+                                      visible.getWidth(), visible.getHeight());
+        [clip setFrame:frame];
+        [clip setBounds:NSMakeRect (visible.getX(), visible.getY(), visible.getWidth(), visible.getHeight())];
+        [clip setVisibleRegions:visibleRegions];
+        [clip setHidden:! isShowing() || visible.isEmpty()];
+        [CATransaction commit];
     }
 
     void componentMovedOrResized (bool, bool) override { update(); }
@@ -123,6 +248,9 @@ private:
 
     juce::AudioProcessorEditor& editor;
     MoonwakePluginClipView* clip;
+    juce::Component::SafePointer<PluginEditorOcclusion> occludingOverlay;
+    std::unique_ptr<OverlayWatcher> overlayWatcher;
+    bool updating = false;
     bool attached = false;
     bool leavingEditor = false;
 };
@@ -131,4 +259,9 @@ private:
 std::unique_ptr<juce::Component> createNativePluginEditorContent (juce::AudioProcessorEditor& editor)
 {
     return std::make_unique<NativeEditorContent> (editor);
+}
+
+void setNativePluginEditorOccludingOverlay (juce::Component& content, PluginEditorOcclusion* overlay)
+{
+    static_cast<NativeEditorContent&> (content).setOccludingOverlay (overlay);
 }

@@ -1,5 +1,8 @@
+#include "skin/SkinSession.h"
 #include "JuceSkinAdapter.h"
 #include "SkinTableListBox.h"
+#include "UiMotionImage.h"
+#include "UiValueAnimation.h"
 
 #include "skin/SkinAssetCache.h"
 #include "skin/SkinFontResolver.h"
@@ -8,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 const juce::Identifier JuceSkinAdapter::styleProperty { "skinStyle" };
 const juce::Identifier JuceSkinAdapter::scaleFactorProperty { "skinScaleFactor" };
@@ -37,6 +41,227 @@ private:
     juce::Component& child;
     juce::Component::SafePointer<juce::ListBox> owner;
     SkinRenderTarget target;
+};
+
+class SkinPopupExit final
+{
+public:
+    explicit SkinPopupExit (std::function<bool()> reducedToUse) : reduced (std::move (reducedToUse)) {}
+
+    float beginOpen (juce::Component& window)
+    {
+        float from = 0.0f;
+        for (const auto& surface : surfaces)
+            if (surface->isVisible() && surface->getScreenBounds() == window.getScreenBounds())
+                from = juce::jmax (from, surface->getAlpha());
+        if (latestWindow != nullptr && latestWindow->isVisible()
+            && latestWindow->getScreenBounds() == window.getScreenBounds())
+            from = juce::jmax (from, latestWindow->getAlpha());
+        surfaces.clear();
+        latestWindow = &window;
+        return from;
+    }
+
+    void close (juce::Component& window, juce::Image frame, float scale)
+    {
+        if (latestWindow == &window) latestWindow = nullptr;
+        else if (latestWindow != nullptr && latestWindow->isShowing()) return;
+        std::erase_if (surfaces, [] (const auto& surface) { return ! surface->isVisible(); });
+        if (reduced()) { surfaces.clear(); return; }
+        if (frame.isNull() || ! juce::Process::isForegroundProcess() || window.getAlpha() <= 0.0f) return;
+        auto pixels = frame.getWidth() * static_cast<double> (frame.getHeight());
+        for (const auto& surface : surfaces) pixels += surface->pixels();
+        // Nested menus fade together within the same 16 MiB exit-image budget.
+        if (pixels > UiMotionImage::maximumPixels) return;
+        auto surface = std::make_unique<Surface> (reduced);
+        surface->show (window, std::move (frame), scale);
+        surfaces.push_back (std::move (surface));
+    }
+
+    bool isReduced() const { return reduced(); }
+
+private:
+    class Surface final : public juce::Component
+    {
+    public:
+        explicit Surface (std::function<bool()> reducedToUse) : reduced (std::move (reducedToUse))
+        {
+            setInterceptsMouseClicks (false, false);
+            setWantsKeyboardFocus (false);
+            setAccessible (false);
+        }
+        ~Surface() override { clear(); }
+        void show (juce::Component& window, juce::Image frame, float scale)
+        {
+            image = std::move (frame);
+            desktopScale = scale;
+            setBounds (window.getBounds());
+            setTransform (window.getTransform());
+            const auto alpha = window.getAlpha();
+            setAlpha (alpha);
+            if (auto* parent = window.getParentComponent()) parent->addChildComponent (this);
+            else if (window.isOnDesktop())
+            {
+                setAlwaysOnTop (window.isAlwaysOnTop());
+                addToDesktop (juce::ComponentPeer::windowIsTemporary
+                              | juce::ComponentPeer::windowIgnoresMouseClicks
+                              | juce::ComponentPeer::windowIgnoresKeyPresses);
+            }
+            else { clear(); return; }
+            setVisible (true);
+            toBehind (&window);
+            fade.start (alpha, 0.0f, juce::roundToInt (80.0f * alpha),
+                [this] (float value)
+                {
+                    if (reduced() || ! isShowing() || ! juce::Process::isForegroundProcess())
+                    { clear(); return; }
+                    setAlpha (value);
+                }, [this] { clear(); });
+        }
+        float getDesktopScaleFactor() const override { return desktopScale; }
+        void paint (juce::Graphics& graphics) override
+        { graphics.drawImage (image, getLocalBounds().toFloat()); }
+        double pixels() const { return image.getWidth() * static_cast<double> (image.getHeight()); }
+
+    private:
+        void clear()
+        {
+            fade.cancel();
+            setVisible (false);
+            removeFromDesktop();
+            if (auto* parent = getParentComponent()) parent->removeChildComponent (this);
+            image = {};
+        }
+        std::function<bool()> reduced;
+        juce::Image image;
+        UiValueAnimation fade;
+        float desktopScale = 1.0f;
+    };
+    std::function<bool()> reduced;
+    juce::Component::SafePointer<juce::Component> latestWindow;
+    std::vector<std::unique_ptr<Surface>> surfaces;
+};
+
+class SkinPopupWindowPainter final : public juce::CachedComponentImage,
+                                     private juce::ComponentListener,
+                                     private juce::ImageEffectFilter
+{
+public:
+    SkinPopupWindowPainter (juce::Component& windowToUse, const std::shared_ptr<SkinPopupExit>& exitToUse)
+        : window (windowToUse), exit (exitToUse)
+    {
+        window.addComponentListener (this);
+        const auto scale = UiMotionImage::pixelScale (window);
+        const auto pixels = window.getWidth() * static_cast<double> (window.getHeight()) * scale * scale;
+        // The filter retains JUCE's last painted image by reference, with no snapshot on dismissal.
+        if (window.getPeer() != nullptr && pixels <= UiMotionImage::maximumPixels)
+            window.setComponentEffect (this);
+    }
+    ~SkinPopupWindowPainter() override
+    {
+        entrance.cancel();
+        if (observing)
+        {
+            window.removeComponentListener (this);
+            if (window.getComponentEffect() == this) window.setComponentEffect (nullptr);
+            window.setAlpha (1.0f);
+        }
+    }
+    void paint (juce::Graphics& graphics) override
+    {
+        if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&window.getLookAndFeel()))
+        {
+            const juce::ScopedValueSetter<juce::Graphics*> scope (adapter->popupFrameGraphics, &graphics);
+            window.paintEntireComponent (graphics, false);
+        }
+        else window.paintEntireComponent (graphics, false);
+    }
+    bool invalidateAll() override { return true; }
+    bool invalidate (const juce::Rectangle<int>&) override { return true; }
+    // JUCE releases paint resources before notifying visibility listeners on hide.
+    void releaseResources() override {}
+
+private:
+    void applyEffect (juce::Image& source, juce::Graphics& graphics, float, float alpha) override
+    {
+        const auto owner = exit.lock();
+        if (owner != nullptr && ! owner->isReduced()
+            && source.getWidth() * static_cast<double> (source.getHeight()) <= UiMotionImage::maximumPixels)
+            lastFrame = source;
+        else lastFrame = {};
+        graphics.setOpacity (alpha);
+        graphics.drawImageAt (source, 0, 0);
+    }
+
+    void componentVisibilityChanged (juce::Component&) override
+    {
+        if (! window.isVisible()) { close(); return; }
+        const auto owner = exit.lock();
+        if (owner == nullptr || window.getPeer() == nullptr) return;
+        showing = true;
+        desktopScale = window.getDesktopScaleFactor();
+        const auto from = owner->beginOpen (window);
+        if (owner->isReduced()) { window.setAlpha (1.0f); return; }
+        window.setAlpha (from);
+        entrance.start (from, 1.0f, juce::roundToInt (120.0f * (1.0f - from)),
+            [this] (float alpha)
+            {
+                const auto currentOwner = exit.lock();
+                if (currentOwner == nullptr || currentOwner->isReduced())
+                { entrance.cancel(); window.setAlpha (1.0f); return; }
+                window.setAlpha (alpha);
+            });
+    }
+
+    void componentBeingDeleted (juce::Component&) override
+    {
+        close();
+        window.removeComponentListener (this);
+        if (window.getComponentEffect() == this) window.setComponentEffect (nullptr);
+        observing = false;
+    }
+
+    void close()
+    {
+        entrance.cancel();
+        if (! std::exchange (showing, false)) return;
+        if (const auto owner = exit.lock()) owner->close (window, lastFrame, desktopScale);
+        lastFrame = {};
+    }
+
+    juce::Component& window;
+    std::weak_ptr<SkinPopupExit> exit;
+    juce::Image lastFrame;
+    UiValueAnimation entrance;
+    float desktopScale = 1.0f;
+    bool observing = true, showing = false;
+};
+
+class SkinPopupItemPainter final : public juce::CachedComponentImage
+{
+public:
+    explicit SkinPopupItemPainter (juce::Component& itemToUse) : item (itemToUse) {}
+    void paint (juce::Graphics& graphics) override
+    {
+        juce::Graphics::ScopedSaveState state (graphics);
+        if (auto* menu = item.getParentComponent())
+        {
+            const auto inset = menu->getLookAndFeel().getPopupMenuBorderSize();
+            graphics.reduceClipRegion (item.getLocalArea (menu, menu->getLocalBounds().reduced (inset)));
+        }
+        if (graphics.isClipEmpty()) return;
+        if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&item.getLookAndFeel()))
+        {
+            const juce::ScopedValueSetter<juce::Graphics*> scope (adapter->popupFrameGraphics, nullptr);
+            item.paintEntireComponent (graphics, false);
+        }
+        else item.paintEntireComponent (graphics, false);
+    }
+    bool invalidateAll() override { return true; }
+    bool invalidate (const juce::Rectangle<int>&) override { return true; }
+    void releaseResources() override {}
+private:
+    juce::Component& item;
 };
 
 namespace
@@ -216,6 +441,10 @@ SkinExpressionContext expressionContextFor (const SkinRenderContext& context)
         if (path == "contentBounds.width") return number (context.contentBounds.getWidth());
         if (path == "contentBounds.height") return number (context.contentBounds.getHeight());
         if (path == "scaleFactor") return number (context.scaleFactor);
+        if (path == "appearance.accentLight") return context.accentLight;
+        if (path == "appearance.onAccentLight") return context.onAccentLight;
+        if (path == "appearance.accentDark") return context.accentDark;
+        if (path == "appearance.onAccentDark") return context.onAccentDark;
         if (path == "state.enabled") return boolean (context.state.enabled);
         if (path == "state.hover") return boolean (context.state.hover);
         if (path == "state.pressed") return boolean (context.state.pressed);
@@ -254,7 +483,7 @@ std::optional<Value> resolvedProperty (
 
 juce::Rectangle<float> resolvedFrameFor (
     const SkinRenderLayer& layer, const SkinRenderContext& context,
-    const SkinExpressionContext& expressionContext)
+    const SkinExpressionContext& expressionContext, bool clampSize = true)
 {
     const auto number = [&] (juce::StringRef property, double fallback)
     {
@@ -272,9 +501,11 @@ juce::Rectangle<float> resolvedFrameFor (
         const auto right = number ("frame.inset.right", 0.0);
         const auto bottom = number ("frame.inset.bottom", 0.0);
         const auto left = number ("frame.inset.left", 0.0);
+        const auto width = frame.getWidth() - left - right;
+        const auto height = frame.getHeight() - top - bottom;
         frame.setBounds (frame.getX() + left, frame.getY() + top,
-                         juce::jmax (0.0f, frame.getWidth() - left - right),
-                         juce::jmax (0.0f, frame.getHeight() - top - bottom));
+                         clampSize ? juce::jmax (0.0f, width) : width,
+                         clampSize ? juce::jmax (0.0f, height) : height);
         return frame;
     }
 
@@ -287,7 +518,8 @@ juce::Rectangle<float> resolvedFrameFor (
 } // namespace
 
 JuceSkinAdapter::JuceSkinAdapter (StyleProvider provider, SkinRenderer& rendererToUse)
-    : styleProvider (std::move (provider)), renderer (rendererToUse)
+    : styleProvider (std::move (provider)), renderer (rendererToUse),
+      popupExit (std::make_shared<SkinPopupExit> ([this] { return reduceMotionFor (ancillaryProxy, SkinRenderTarget::popupMenu); }))
 {
     ancillaryProxy.setName ("Skin ancillary renderer proxy");
     setColour (juce::PopupMenu::backgroundColourId, juce::Colours::transparentBlack);
@@ -303,6 +535,13 @@ JuceSkinAdapter::RuntimeBinding JuceSkinAdapter::bindingFor (
         style = component.getProperties().getWithDefault (styleProperty, "default").toString();
     if (style.isEmpty()) style = "default";
     return styleProvider (component, target, style);
+}
+
+bool JuceSkinAdapter::usesContext (const juce::Component& component, SkinRenderTarget target,
+                                   juce::StringRef context) const
+{
+    const auto binding = bindingFor (component, target);
+    return binding.styleEntry != nullptr && binding.styleEntry->renderer.contextPaths.contains (juce::String (context));
 }
 
 bool JuceSkinAdapter::drawBinding (
@@ -323,6 +562,7 @@ bool JuceSkinAdapter::drawBinding (
     if (context.bounds.isEmpty()) context.bounds = component.getLocalBounds().toFloat();
     if (context.contentBounds.isEmpty()) context.contentBounds = context.bounds;
     context.scaleFactor = juce::jmax (0.01f, renderingScaleFactorFor (component));
+    if (binding.session != nullptr) binding.session->applyAppearance (context);
     auto& sink = binding.faultSink != nullptr ? *binding.faultSink : nullFaultSink();
     const auto style = forcedStyle.isNotEmpty()
                      ? forcedStyle
@@ -421,7 +661,7 @@ void JuceSkinAdapter::timerCallback()
     for (auto it = animationWatches.begin(); it != animationWatches.end();)
     {
         auto* component = it->component.getComponent();
-        if (component == nullptr)
+        if (component == nullptr || (component != &ancillaryProxy && ! component->isShowing()))
         {
             it = animationWatches.erase (it);
             continue;
@@ -442,6 +682,11 @@ void JuceSkinAdapter::timerCallback()
         if (binding.animations == nullptr
             || ! binding.animations->isTimerNeededFor (animationKey))
         {
+            if (binding.animations != nullptr)
+            {
+                if (component == &ancillaryProxy) repaintDesktop = true;
+                else component->repaint();
+            }
             it = animationWatches.erase (it);
             continue;
         }
@@ -471,9 +716,11 @@ void JuceSkinAdapter::drawButtonBackground (
     context.iconName = button.getProperties()
                            .getWithDefault (SkinComponentBindings::iconNameProperty, {})
                            .toString();
-    context.iconPathData = PlayerComponentCatalog::fallbackIconPathData (
-        context.iconName);
-    context.iconPath = PlayerComponentCatalog::fallbackIconPath (context.iconName);
+    const auto glyph = button.getProperties().getWithDefault (
+        SkinComponentBindings::iconGlyphProperty, context.iconName).toString();
+    context.iconPathData = PlayerComponentCatalog::fallbackIconPathData (glyph);
+    context.iconPath = PlayerComponentCatalog::fallbackIconPath (glyph);
+    const auto resolvedIconPath = context.iconPath;
     const auto state = context.state;
     const auto iconName = context.iconName;
     const auto iconPath = context.iconPathData;
@@ -491,16 +738,18 @@ void JuceSkinAdapter::drawButtonBackground (
     {
         return;
     }
-    const auto slot = "icon." + iconName;
-    if (owner.styleEntry == nullptr
-        || ! owner.styleEntry->slotStyles.contains (slot))
-        return;
+    auto slot = "icon." + iconName;
+    if (owner.styleEntry == nullptr) return;
+    // Earlier Skin API 1 packs supply the material for play/pause. Keep that material for stop.
+    if (iconName == "stop" && ! owner.styleEntry->slotStyles.contains (slot))
+        slot = owner.styleEntry->slotStyles.contains ("icon.pause") ? "icon.pause" : "icon.play";
+    if (! owner.styleEntry->slotStyles.contains (slot)) return;
 
     SkinRenderContext iconContext;
     iconContext.state = state;
     iconContext.iconName = iconName;
     iconContext.iconPathData = iconPath;
-    iconContext.iconPath = PlayerComponentCatalog::fallbackIconPath (iconName);
+    iconContext.iconPath = resolvedIconPath;
     const auto controlStyle = controlStyleFor (button, SkinRenderTarget::textButton, iconContext);
     if (! controlStyle || ! controlStyle->iconBounds) return;
     iconContext.bounds = *controlStyle->iconBounds;
@@ -598,6 +847,7 @@ std::optional<JuceSkinAdapter::TextStyle> JuceSkinAdapter::textStyleFor (
     if (context.bounds.isEmpty()) context.bounds = component.getLocalBounds().toFloat();
     if (context.contentBounds.isEmpty()) context.contentBounds = context.bounds;
     context.scaleFactor = juce::jmax (0.01f, renderingScaleFactorFor (component));
+    if (binding.session != nullptr) binding.session->applyAppearance (context);
     const auto layer = layerWithVariants (binding.styleEntry->renderer, *found, context.state);
     const auto expressionContext = expressionContextFor (context);
     const auto bounds = resolvedFrameFor (layer, context, expressionContext);
@@ -613,9 +863,13 @@ std::optional<JuceSkinAdapter::TextStyle> JuceSkinAdapter::textStyleFor (
     const auto opacity = resolvedProperty<bool> (layer, "visible", expressionContext, bounds).value_or (true)
         ? juce::jlimit (0.0, 1.0, resolvedProperty<double> (layer, "opacity", expressionContext, bounds).value_or (1.0))
         : 0.0;
+    // Intrinsic measurement must retain padding even before a text frame has room to draw.
+    const auto measurementFrame = resolvedFrameFor (layer, context, expressionContext, false);
     return TextStyle { font, colour->withMultipliedAlpha (static_cast<float> (opacity)), bounds,
         justificationForAlignment (resolvedProperty<juce::String> (layer, "align", expressionContext, bounds).value_or ("left")),
-        juce::jlimit (1, 32, juce::roundToInt (resolvedProperty<double> (layer, "maxLines", expressionContext, bounds).value_or (1.0))) };
+        juce::jlimit (1, 32, juce::roundToInt (resolvedProperty<double> (layer, "maxLines", expressionContext, bounds).value_or (1.0))),
+        juce::jmax (0.0f, context.bounds.getWidth() - measurementFrame.getWidth()),
+        juce::jmax (0.0f, context.bounds.getHeight() - measurementFrame.getHeight()) };
 }
 
 bool JuceSkinAdapter::reduceMotionFor (const juce::Component& component, SkinRenderTarget target) const
@@ -803,8 +1057,28 @@ void JuceSkinAdapter::drawScrollbarButton (
 
 int JuceSkinAdapter::getPopupMenuBorderSize()
 {
-    // Menu outlines belong to the skin, including menus embedded in a parent.
-    return 0;
+    const auto style = controlStyleFor (ancillaryProxy, SkinRenderTarget::popupMenu);
+    // Legacy renderers inherit the default style; the final fallback also covers
+    // older third-party packages whose default renderer predates this metric.
+    return static_cast<int> (std::ceil (style && style->padding ? *style->padding : 6.0f));
+}
+
+void JuceSkinAdapter::preparePopupMenuWindow (juce::Component& window)
+{
+    juce::LookAndFeel_V4::preparePopupMenuWindow (window);
+    window.setCachedComponentImage (new SkinPopupWindowPainter (window, popupExit));
+    for (auto* child : window.getChildren())
+        if (child->getCachedComponentImage() == nullptr)
+            child->setCachedComponentImage (new SkinPopupItemPainter (*child));
+}
+
+void JuceSkinAdapter::drawResizableFrame (
+    juce::Graphics& graphics, int width, int height, const juce::BorderSize<int>& border)
+{
+    // Only the menu window's own graphics scope suppresses JUCE's extra frame.
+    // Item painters clear this scope while painting their child components.
+    if (&graphics != popupFrameGraphics)
+        juce::LookAndFeel_V4::drawResizableFrame (graphics, width, height, border);
 }
 
 juce::Font JuceSkinAdapter::getPopupMenuFont()
@@ -835,9 +1109,9 @@ void JuceSkinAdapter::getIdealPopupMenuItemSize (const juce::String& text, bool 
     if (const auto style = textStyleFor (ancillaryProxy, SkinRenderTarget::popupMenu, context))
     {
         width = juce::jmax (width, static_cast<int> (std::ceil (juce::GlyphArrangement::getStringWidth (style->font, text)
-            + context.bounds.getWidth() - style->bounds.getWidth())));
+            + style->horizontalInset)));
         height = juce::jmax (height, static_cast<int> (std::ceil (style->font.getHeight()
-            + context.bounds.getHeight() - style->bounds.getHeight())));
+            + style->verticalInset)));
     }
 }
 
@@ -856,8 +1130,8 @@ juce::Rectangle<int> JuceSkinAdapter::getTooltipBounds (
     context.contentBounds = context.bounds;
     const auto style = textStyleFor (ancillaryProxy, SkinRenderTarget::tooltip, context);
     if (! style) return fallback;
-    const auto horizontalInset = juce::jmax (0.0f, context.bounds.getWidth() - style->bounds.getWidth());
-    const auto verticalInset = juce::jmax (0.0f, context.bounds.getHeight() - style->bounds.getHeight());
+    const auto horizontalInset = style->horizontalInset;
+    const auto verticalInset = style->verticalInset;
     const auto textWidth = juce::jmax (1.0f, context.bounds.getWidth() - horizontalInset);
     juce::AttributedString attributed;
     attributed.append (text, style->font, style->colour);
@@ -878,6 +1152,8 @@ juce::Rectangle<int> JuceSkinAdapter::getTooltipBounds (
 void JuceSkinAdapter::drawPopupMenuBackground (
     juce::Graphics& graphics, int width, int height)
 {
+    // ImageEffectFilter paints into a separate graphics context inside the prepared window scope.
+    if (popupFrameGraphics != nullptr) popupFrameGraphics = &graphics;
     popupItemIndices.clear();
     nextPopupItemIndex = 0;
     SkinRenderContext context;
@@ -933,7 +1209,7 @@ void JuceSkinAdapter::drawPopupMenuPart (
     int itemIndex)
 {
     SkinRenderContext context;
-    context.bounds = area.toFloat();
+    context.bounds = area.reduced (getPopupMenuBorderSize(), 0).toFloat();
     context.contentBounds = context.bounds;
     context.state.enabled = active;
     context.state.hover = highlighted;
@@ -1053,6 +1329,12 @@ void JuceSkinAdapter::drawLabel (juce::Graphics& graphics, juce::Label& label)
         SkinComponentBindings::componentIdProperty, {}).toString();
     if (const auto* descriptor = PlayerComponentCatalog::find (componentId))
         context.textAlignment = descriptor->textAlignment;
+    if ((componentId == "transport.time" || componentId == "transport.systemTime")
+        && label.getProperties()[presentationProperty].toString() == "split")
+    {
+        context.primaryText = label.getProperties().getWithDefault (SkinComponentBindings::elapsedTimeProperty, "0:00").toString();
+        context.secondaryText = label.getProperties().getWithDefault (SkinComponentBindings::totalTimeProperty, "0:00").toString();
+    }
     drawBinding (graphics, label, SkinRenderTarget::label, std::move (context));
 }
 
@@ -1094,6 +1376,7 @@ std::optional<SkinResolvedRowLayout> JuceSkinAdapter::rowLayoutFor (
     if (context.bounds.isEmpty()) context.bounds = component.getLocalBounds().toFloat();
     if (context.contentBounds.isEmpty()) context.contentBounds = context.bounds;
     context.scaleFactor = juce::jmax (0.01f, renderingScaleFactorFor (component));
+    if (binding.session != nullptr) binding.session->applyAppearance (context);
     SkinValidationReport report;
     auto layout = resolveSkinRowLayout (binding.styleEntry->renderer, context, report);
     if (binding.faultSink != nullptr)
@@ -1118,6 +1401,7 @@ std::optional<SkinResolvedControlStyle> JuceSkinAdapter::controlStyleFor (
     if (context.bounds.isEmpty()) context.bounds = component.getLocalBounds().toFloat();
     if (context.contentBounds.isEmpty()) context.contentBounds = context.bounds;
     context.scaleFactor = juce::jmax (0.01f, renderingScaleFactorFor (component));
+    if (binding.session != nullptr) binding.session->applyAppearance (context);
     SkinValidationReport report;
     auto controls = resolveSkinControlStyle (binding.styleEntry->renderer, context, report);
     if (binding.faultSink != nullptr)
@@ -1183,6 +1467,7 @@ void JuceSkinAdapter::clipListContent (juce::Graphics& graphics, const juce::Lis
         xAxis.x - origin.x, yAxis.x - origin.x, origin.x,
         xAxis.y - origin.y, yAxis.y - origin.y, origin.y);
     auto& sink = binding.faultSink != nullptr ? *binding.faultSink : nullFaultSink();
+    if (binding.session != nullptr) binding.session->applyAppearance (context);
     renderer.clipContent (graphics, binding.styleEntry->renderer, context, ownerToChild,
                           binding.requiredComponent, sink);
 }
@@ -1221,6 +1506,7 @@ void JuceSkinAdapter::drawListBoxRow (
     context.primaryText = primaryText;
     context.secondaryText = locationText;
     const auto animating = playing && playbackActive && ! reduceMotionFor (list, SkinRenderTarget::table);
+    context.normalisedValue = animating ? 1.0 : 0.0;
     context.extraLookup = [rowNumber, selected, available, playing, favourite, dropEdge, animating, playbackSeconds,
                            primaryText, locationText, artist, album,
                            durationText]
@@ -1336,6 +1622,7 @@ JuceSkinAdapter::artworkLayerStyleFor (
     if (context.contentBounds.isEmpty())
         context.contentBounds = context.bounds;
     context.scaleFactor = juce::jmax (0.01f, renderingScaleFactorFor (component));
+    if (binding.session != nullptr) binding.session->applyAppearance (context);
     auto state = stateFor (component, component.isMouseOver (true),
                            component.isMouseButtonDown(), context.state.selected);
     state.dragging = context.state.dragging || state.dragging;

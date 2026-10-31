@@ -8,6 +8,8 @@
 #include "ui/PresetControls.h"
 #include "ui/LoudnessControls.h"
 #include "ui/OutputCalibrationComponent.h"
+#include "ui/AlbumArtworkComponent.h"
+#include "ui/SkinTableListBox.h"
 #include "plugins/PluginManager.h"
 #include "skin/SkinBuiltInPackages.h"
 #include "skin/SkinCompiler.h"
@@ -245,6 +247,34 @@ public:
 
     void runTest() override
     {
+        beginTest ("effect chooser selection and activation use the shared plug-in list");
+        {
+            PluginCatalogList chooser (nullptr, "Choose an effect");
+            juce::Array<juce::PluginDescription> plugins;
+            for (const auto* name : { "Compressor", "Equalizer", "Reverb" })
+            {
+                juce::PluginDescription plugin;
+                plugin.name = name;
+                plugin.pluginFormatName = "VST3";
+                plugins.add (plugin);
+            }
+            int selected = -1, changes = 0, activations = 0;
+            chooser.onSelectionChanged = [&] (int row) { selected = row; ++changes; };
+            chooser.onActivate = [&] { ++activations; };
+            chooser.setPlugins (plugins, {}, false);
+            expect (chooser.getWantsKeyboardFocus());
+            chooser.setSelectedPlugin (1);
+            expectEquals (changes, 0, "Restoring a selection must not change the model");
+            chooser.selectRow (2);
+            expectEquals (selected, 2);
+            expectEquals (changes, 1);
+            expect (chooser.keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
+            expectEquals (activations, 1);
+            chooser.setPlugins ({}, {}, true);
+            expect (! chooser.getWantsKeyboardFocus(), "Empty results must not create an invisible Tab stop");
+            expectEquals (changes, 1, "Refreshing the filter must not report a user selection");
+        }
+
         const auto expectAccessibleList = [this] (
             juce::Component& component, int expectedRows,
             juce::StringRef expectedFirstRowText, bool firstRowSelected)
@@ -380,13 +410,13 @@ public:
             const auto importReport = manager.importSkin (writeImportableSkin (root, 0));
             expect (! importReport.hasErrors(), importReport.toText());
             SkinLibraryPanel skins (manager, &adapter);
-            skins.libraryControl().setBounds (0, 0, 520, 112);
+            skins.libraryControl().setBounds (0, 0, 520, 168);
             if (auto* list = dynamic_cast<juce::ListBox*> (&skins.libraryControl()))
             {
-                expectEquals (skins.skinCount(), 2);
+                expectEquals (skins.skinCount(), 3);
                 expectEquals (list->getOutlineThickness(), 0);
                 expectEquals (list->getRowHeight(), 56);
-                expectEquals (list->getViewport()->getMaximumVisibleHeight(), 112);
+                expectEquals (list->getViewport()->getMaximumVisibleHeight(), 168);
                 expectEquals (list->getRowPosition (1, true).getBottom(), 112);
                 expect (! list->getVerticalScrollBar().isVisible());
                 expect (! list->getHorizontalScrollBar().isVisible());
@@ -619,7 +649,15 @@ public:
             expectEquals (panel.bufferSizeControl().getNumItems(), 2);
             expectEquals (panel.displayedChannelCount(), 2);
             expect (panel.channelLayoutControl().isItemEnabled (static_cast<int> (OutputLayout::stereo) + 1));
-            expect (! panel.channelLayoutControl().isItemEnabled (static_cast<int> (OutputLayout::fiveOne) + 1));
+            expectEquals (panel.channelLayoutControl().indexOfItemId (static_cast<int> (OutputLayout::fiveOne) + 1), -1);
+            expectEquals (panel.channelLayoutControl().getNumItems(), 3);
+            const auto deviceRevision = controller.getAudioDeviceConfigurationRevision();
+            panel.channelLayoutControl().setSelectedId (static_cast<int> (OutputLayout::fiveOne) + 1,
+                                                        juce::sendNotificationSync);
+            expect (controller.getViewState().outputLayout == OutputLayout::stereo);
+            expect (controller.getAudioDeviceConfigurationRevision() == deviceRevision,
+                    "A stale popup result leaves the audio configuration unchanged");
+            expectEquals (panel.channelLayoutControl().getSelectedId(), static_cast<int> (OutputLayout::stereo) + 1);
 
             panel.deviceControl().setSelectedItemIndex (1, juce::sendNotificationSync);
             expect (panel.deviceControl().getText().contains ("Aggregate 10ch"));
@@ -628,7 +666,7 @@ public:
             expectEquals (panel.sampleRateControl().getNumItems(), 2);
             expectEquals (panel.bufferSizeControl().getNumItems(), 3);
             expect (panel.channelLayoutControl().isItemEnabled (static_cast<int> (OutputLayout::sevenOneTwo) + 1));
-            expect (! panel.channelLayoutControl().isItemEnabled (static_cast<int> (OutputLayout::nineOneSix) + 1));
+            expectEquals (panel.channelLayoutControl().indexOfItemId (static_cast<int> (OutputLayout::nineOneSix) + 1), -1);
 
             panel.channelLayoutControl().setSelectedId (4, juce::sendNotificationSync);
             expectEquals (panel.displayedChannelCount(), 10);
@@ -1110,7 +1148,7 @@ public:
             panel.importFile (root.getChildFile ("missing.moonwake-skin"));
             expect (! notices.empty() && notices.back().second,
                     "Skin import failures carry an explicit error flag.");
-            expectEquals (panel.skinCount(), 9);
+            expectEquals (panel.skinCount(), 10);
             panel.libraryControl().setBounds (0, 0, 320, 170);
             expect (panel.libraryControl().keyPressed (
                 juce::KeyPress (juce::KeyPress::homeKey)));
@@ -1182,7 +1220,7 @@ public:
 
             manager.restoreFoundation();
             panel.refresh();
-            expectEquals (panel.skinCount(), 9);
+            expectEquals (panel.skinCount(), 10);
             expect (! panel.selectSkin (foundation));
             expect (panel.selectSkin ({ "builtin.default", "1.1.0" }));
             expect (panel.previewControl().isEnabled());
@@ -1253,6 +1291,32 @@ public:
             skins.addTo (root);
 
             SkinComponentBindings bindings;
+            std::vector<std::unique_ptr<juce::Component>> chromeControls;
+            for (const auto* id : { "app.brand.eyebrow", "player.appearance", "player.restore",
+                    "settings.appearance.modeLabel", "settings.appearance.mode",
+                    "transport.artwork", "transport.title", "transport.artist", "transport.shuffle",
+                    "transport.previous", "transport.playPause", "transport.next", "transport.repeatCycle",
+                    "transport.seek", "transport.time", "transport.volume", "transport.volumeLabel", "transport.volumeValue",
+                    "queue.toggle", "queue.title", "queue.count", "queue.actions", "queue.table", "queue.empty" })
+            {
+                const auto* descriptor = PlayerComponentCatalog::find (id);
+                std::unique_ptr<juce::Component> control;
+                switch (descriptor->kind)
+                {
+                    case SkinComponentKind::comboBox: control = std::make_unique<juce::ComboBox>(); break;
+                    case SkinComponentKind::label: control = std::make_unique<juce::Label>(); break;
+                    case SkinComponentKind::textButton: control = std::make_unique<juce::TextButton>(); break;
+                    case SkinComponentKind::toggleButton: control = std::make_unique<juce::ToggleButton>(); break;
+                    case SkinComponentKind::slider:
+                    case SkinComponentKind::linearSlider: control = std::make_unique<juce::Slider>(); break;
+                    case SkinComponentKind::table: control = std::make_unique<SkinTableListBox>(); break;
+                    case SkinComponentKind::artwork: control = std::make_unique<AlbumArtworkComponent>(); break;
+                    default: expect (false, id); continue;
+                }
+                root.addAndMakeVisible (*control);
+                expect (bindings.bind (id, *control, report), id);
+                chromeControls.push_back (std::move (control));
+            }
             expect (bindings.bind ("settings.title", title, report));
             expect (bindings.bind ("settings.close", close, report));
             expect (bindings.bind ("app.brand.title", brand, report));
@@ -1437,7 +1501,8 @@ public:
             beginTest ("sectioned Settings binds the selected panel and keeps navigation at both window sizes");
             expect (manager.activate ({ "builtin.default", "1.1.0" }, false, report), report.toText());
             const std::array<juce::StringArray, 6> panelControls {{
-                { "settings.audio.device", "settings.audio.deviceConfiguration", "settings.audio.sampleRate",
+                { "settings.audio.deviceLabel", "settings.audio.sampleRateLabel", "settings.audio.bufferSizeLabel",
+                  "settings.audio.channelLayoutLabel", "settings.audio.device", "settings.audio.deviceConfiguration", "settings.audio.sampleRate",
                   "settings.audio.bufferSize", "settings.audio.channelLayout", "settings.audio.routing",
                   "listeningPreset.select", "listeningPreset.actions" },
                 { "output.calibration", "output.reset" },
@@ -1452,16 +1517,19 @@ public:
             }};
             for (const auto size : { juce::Point<int> (1240, 800), juce::Point<int> (1040, 700) })
                 for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
+                    for (const auto dark : { false, true })
                     for (size_t section = 0; section < panelControls.size(); ++section)
                     {
                         root.setSize (size.x, size.y);
                         SkinLayoutState state;
                         state.settingsSection = static_cast<SettingsSection> (section);
+                        state.darkAppearance = dark;
                         SkinValidationReport sectionReport;
                         expect (host.apply (SkinLayoutEntry::settings, root.getLocalBounds(), 1.0f,
                                             sectionReport, workspace, state), sectionReport.toText());
-                        for (auto* navigation : { &libraryOpen, &playerOpen, &favouritesOpen, &close, &fullscreen, &mini })
+                        for (auto* navigation : { &libraryOpen, &playerOpen, &favouritesOpen, &fullscreen, &mini })
                             expect (navigation->isVisible() && ! navigation->getBounds().isEmpty());
+                        expect (! close.isVisible(), "Section pages use the sidebar to navigate");
                         for (auto& button : sectionButtons)
                             expect (button.isVisible() && button.getWidth() >= 28 && button.getHeight() >= 28);
                         for (const auto& id : panelControls[section])

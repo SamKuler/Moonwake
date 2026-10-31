@@ -44,6 +44,7 @@ public:
                 }
                #endif
             }
+            void paint (juce::Graphics& graphics) override { graphics.fillAll (juce::Colours::black); }
             void resized() override
             {
                 control.setBounds (getWidth() - 80, getHeight() - 40, 72, 28);
@@ -108,6 +109,7 @@ public:
                 int notifications = 0;
                 host.onSizeChanged = [&] { ++notifications; };
                 editor->setSize (900, 500);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
                 expect (notifications > 0);
                 expect (host.requiredHeight (400) > 500);
                 host.onSizeChanged = {};
@@ -196,7 +198,7 @@ public:
             auto* editor = cocoa.getActiveEditor();
             auto* native = dynamic_cast<juce::NSViewComponent*> (editor->getChildComponent (2));
             expect (native != nullptr);
-            auto checkClip = [&]
+            auto checkClip = [&] (const juce::String& stage)
             {
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
                 auto bounds = native->getLocalBounds();
@@ -207,8 +209,17 @@ public:
                         bounds = bounds.getIntersection (native->getLocalArea (parent, parent->getLocalBounds()));
                 auto* view = static_cast<NSView*> (native->getView());
                 const auto visible = NSIntersectionRect ([view visibleRect], [view bounds]);
-                expectWithinAbsoluteError (visible.size.width, static_cast<double> (bounds.getWidth()), 1.0);
-                expectWithinAbsoluteError (visible.size.height, static_cast<double> (bounds.getHeight()), 1.0);
+                if (! host.isFloating())
+                {
+                    auto* rootView = static_cast<NSView*> (container.getPeer()->getNativeHandle());
+                    const auto actualOrigin = [view convertPoint:NSZeroPoint toView:rootView];
+                    const auto expectedOrigin = container.getLocalArea (&host, host.getLocalBounds()).getPosition();
+                    auto* innerViewport = dynamic_cast<juce::Viewport*> (host.getChildComponent (0));
+                    expectWithinAbsoluteError (actualOrigin.x, static_cast<double> (expectedOrigin.x - innerViewport->getViewPositionX()), 1.0, stage + " native x stays aligned with rack");
+                    expectWithinAbsoluteError (actualOrigin.y, static_cast<double> (expectedOrigin.y), 1.0, stage + " native y stays aligned with rack");
+                }
+                expectWithinAbsoluteError (visible.size.width, static_cast<double> (bounds.getWidth()), 1.0, stage + " width");
+                expectWithinAbsoluteError (visible.size.height, static_cast<double> (bounds.getHeight()), 1.0, stage + " height");
                 if (! bounds.isEmpty())
                 {
                     const auto outside = NSMakePoint (bounds.getRight() + 10, bounds.getCentreY());
@@ -217,26 +228,366 @@ public:
                             "Clipped native controls must not capture clicks outside the viewport");
                 }
             };
-            checkClip();
+            checkClip ("initial");
             // AU editors may deliver or replace their native view after construction.
             native->setView (nullptr);
             auto* replacement = [[NSButton alloc] initWithFrame:NSMakeRect (0, 0, 640, 320)];
             native->setView (replacement);
             [replacement release];
-            checkClip();
+            checkClip ("replacement");
             rack.setViewPosition (0, 120);
-            checkClip();
+            checkClip ("scroll");
             rack.setSize (300, 180);
-            checkClip();
+            checkClip ("resize");
             host.showWindow();
-            checkClip();
+            checkClip ("float");
             host.dock();
-            checkClip();
+            checkClip ("redock");
             host.setVisible (false);
             juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
             expect ([static_cast<NSView*> (native->getView()) isHiddenOrHasHiddenAncestor]);
             container.clearContentComponent();
             rack.setViewedComponent (nullptr, false);
+        }
+       #endif
+
+        beginTest ("resizable rack editors negotiate width within plug-in limits and restore floating dimensions");
+        {
+            EditorProbe resizable;
+            PluginEditorHost host (resizable);
+            auto* editor = resizable.getActiveEditor();
+            editor->setResizable (true, false);
+            editor->setResizeLimits (300, 180, 1400, 1000);
+            resizable.gain->setValueNotifyingHost (0.6f);
+            int notifications = 0;
+            host.onSizeChanged = [&] { ++notifications; };
+            host.fitToRack (500);
+            expectEquals (editor->getWidth(), 500);
+            expectEquals (editor->getHeight(), 320);
+            expectEquals (host.requiredHeight (500), 320);
+            expectEquals (notifications, 0, "Host fitting must not recursively relayout the rack");
+            host.fitToRack (400);
+            expectEquals (editor->getWidth(), 400);
+            expectEquals (editor->getHeight(), 320);
+            host.showWindow();
+            expectEquals (editor->getWidth(), 640);
+            expectEquals (editor->getHeight(), 320);
+            host.fitToRack (400);
+            expectEquals (editor->getWidth(), 640, "A hidden rack must not resize a floating editor");
+            host.dock();
+            host.fitToRack (1600);
+            expectEquals (editor->getWidth(), 1400, "Rack fitting honors the plug-in maximum width");
+            expectEquals (host.requiredHeight (1600), 320);
+            host.fitToRack (250);
+            expectEquals (editor->getWidth(), 300, "Rack fitting honors the plug-in minimum width");
+            expectEquals (editor->getHeight(), 320);
+            expect (host.requiredHeight (250) > 320, "An editor wider than the rack retains horizontal scrolling");
+            editor->getConstrainer()->setSizeLimits (300, 180, 500, 300);
+            host.showWindow();
+            expectEquals (editor->getWidth(), 500, "Floating restoration honors updated plug-in limits");
+            expectEquals (editor->getHeight(), 300);
+            expectEquals (resizable.creations, 1);
+            expectWithinAbsoluteError (resizable.gain->get(), 0.6f, 0.0001f);
+        }
+
+        beginTest ("plug-in size requests finish before a coalesced rack fit");
+        {
+            EditorProbe resizingProcessor;
+            PluginEditorHost host (resizingProcessor);
+            auto* editor = resizingProcessor.getActiveEditor();
+            editor->setResizable (true, false);
+            editor->setResizeLimits (300, 180, 1400, 1000);
+            host.fitToRack (400);
+            // Model a native view whose request commits its inner bounds after setSize returns.
+            struct NativeLayout final : juce::ComponentListener
+            {
+                explicit NativeLayout (juce::Component& value) : editor (value)
+                { editor.addComponentListener (this); }
+                ~NativeLayout() override { editor.removeComponentListener (this); }
+                void request (int width, int height)
+                {
+                    const juce::ScopedValueSetter<bool> inRequest (requesting, true);
+                    editor.setSize (width, height);
+                    inner.setSize (width, height);
+                }
+                void componentMovedOrResized (juce::Component&, bool, bool resized) override
+                { if (resized && ! requesting) inner.setSize (editor.getWidth(), editor.getHeight()); }
+                juce::Component& editor;
+                juce::Component inner;
+                bool requesting = false;
+            } native (*editor);
+            int notifications = 0;
+            host.onSizeChanged = [&]
+            {
+                ++notifications;
+                expect (! native.requesting, "Native resize must commit before the host fits the rack");
+                host.fitToRack (400);
+            };
+            native.request (900, 600);
+            native.request (1000, 700);
+            expectEquals (notifications, 0);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            expectEquals (notifications, 1, "A burst of plug-in requests produces one layout");
+            expectEquals (editor->getWidth(), 1000);
+            expectEquals (editor->getHeight(), 700);
+            expectEquals (native.inner.getWidth(), editor->getWidth());
+            expectEquals (native.inner.getHeight(), editor->getHeight());
+            expect (host.requiredHeight (400) > 700, "Accepted native dimensions retain horizontal scrolling");
+            host.onSizeChanged = {};
+        }
+
+        beginTest ("asynchronous plug-in constraints settle without repeated rack resizing");
+        {
+            EditorProbe constrainedProcessor;
+            PluginEditorHost host (constrainedProcessor);
+            auto* editor = constrainedProcessor.getActiveEditor();
+            editor->setResizable (true, false);
+            editor->setResizeLimits (100, 100, 1600, 1600);
+            host.fitToRack (760);
+            int notifications = 0;
+            host.onSizeChanged = [&]
+            {
+                ++notifications;
+                host.fitToRack (760);
+            };
+            // Model a plug-in that accepts onSize, then requests its actual minimum.
+            editor->setSize (902, 295);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            expectEquals (notifications, 1);
+            for (int pass = 0; pass < 8; ++pass)
+            {
+                host.fitToRack (760);
+                expectEquals (editor->getWidth(), 902);
+                expectEquals (editor->getHeight(), 295);
+            }
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            expectEquals (notifications, 1, "Same-width rack layouts preserve the accepted reply without another resize cycle");
+            expect (host.requiredHeight (760) > 295, "The asynchronous minimum remains readable at native size");
+            host.showWindow();
+            host.dock();
+            host.fitToRack (760);
+            expectEquals (editor->getWidth(), 760, "Redocking negotiates the current rack width again");
+            expectEquals (editor->getHeight(), 295);
+            for (const auto width : { 761, 762, 1000, 760 })
+            {
+                host.fitToRack (width);
+                expectEquals (editor->getWidth(), width, "A changed rack width negotiates a new editor size");
+                expectEquals (editor->getHeight(), 295);
+                expectEquals (host.requiredHeight (width), 295);
+            }
+            host.onSizeChanged = {};
+        }
+
+        beginTest ("native width-only requests refresh viewport width at unchanged host bounds");
+        {
+            EditorProbe widthProcessor;
+            PluginEditorHost host (widthProcessor);
+            auto* editor = widthProcessor.getActiveEditor();
+            host.setBounds (0, 0, 760, 320);
+            auto* viewport = dynamic_cast<juce::Viewport*> (host.getChildComponent (0));
+            expect (viewport != nullptr);
+            host.onSizeChanged = [&] { host.fitToRack (760); };
+            for (const auto width : { 700, 500 })
+            {
+                editor->setSize (width, 320);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+                if (viewport != nullptr)
+                {
+                    expectEquals (viewport->getWidth(), width);
+                    expectEquals (viewport->getX(), (760 - width) / 2);
+                    expect (! viewport->getHorizontalScrollBar().isVisible());
+                    expectEquals (viewport->getMaximumVisibleHeight(), 320);
+                }
+            }
+            host.onSizeChanged = {};
+        }
+
+        beginTest ("floating resize supplies docked height and remains restorable");
+        {
+            EditorProbe floatingProcessor;
+            PluginEditorHost host (floatingProcessor);
+            auto* editor = floatingProcessor.getActiveEditor();
+            editor->setResizable (true, false);
+            editor->setResizeLimits (300, 180, 1400, 1000);
+            host.fitToRack (400);
+            host.showWindow();
+            auto* floatingWindow = dynamic_cast<juce::ResizableWindow*> (editor->getTopLevelComponent());
+            expect (floatingWindow != nullptr);
+            if (floatingWindow != nullptr)
+            {
+                floatingWindow->setBoundsConstrained (floatingWindow->getBounds().withSize (40, 40));
+                expectEquals (editor->getWidth(), 300, "Floating frame delegates the editor's minimum width");
+                expectEquals (editor->getHeight(), 180, "Native titlebar is excluded from the editor's minimum height");
+            }
+            editor->setSize (800, 600);
+            host.dock();
+            host.fitToRack (400);
+            expectEquals (editor->getWidth(), 400);
+            expectEquals (editor->getHeight(), 600);
+            expectEquals (host.requiredHeight (400), 600);
+            host.showWindow();
+            expectEquals (editor->getWidth(), 800);
+            expectEquals (editor->getHeight(), 600);
+            expectEquals (floatingProcessor.creations, 1);
+        }
+
+       #if JUCE_MAC
+        beginTest ("native height requests are measurable after the resize callback at unchanged rack width");
+        {
+            EditorProbe heightProcessor;
+            PluginEditorHost host (heightProcessor);
+            auto* editor = heightProcessor.getActiveEditor();
+            editor->setResizable (true, false);
+            editor->setResizeLimits (300, 180, 1400, 1000);
+            host.fitToRack (400);
+            int measuredHeight = 0, notifications = 0;
+            host.onSizeChanged = [&]
+            {
+                ++notifications;
+                host.fitToRack (400);
+                measuredHeight = host.requiredHeight (400);
+            };
+            editor->setSize (640, 480);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            expectEquals (notifications, 1);
+            auto* viewport = dynamic_cast<juce::Viewport*> (host.getChildComponent (0));
+            expect (viewport != nullptr);
+            if (viewport != nullptr)
+            {
+                expectEquals (measuredHeight, 480 + viewport->getScrollBarThickness());
+                expectEquals (host.requiredHeight (400), measuredHeight);
+            }
+            host.onSizeChanged = {};
+        }
+
+        beginTest ("fixed native editors retain one-to-one clipping, hit and focus coordinates in wide racks");
+        {
+            EditorProbe cocoa (true, true);
+            PluginEditorHost host (cocoa);
+            host.fitToRack (900);
+            host.setBounds (0, 0, 900, host.requiredHeight (900));
+            juce::Viewport rack;
+            rack.setScrollBarsShown (false, false);
+            rack.setViewedComponent (&host, false);
+            rack.setSize (900, 240);
+            juce::DocumentWindow container ("Native editor coordinates", juce::Colours::black, juce::DocumentWindow::closeButton);
+            container.setUsingNativeTitleBar (true);
+            container.setContentNonOwned (&rack, true);
+            container.setVisible (true);
+            auto* editor = cocoa.getActiveEditor();
+            auto* native = dynamic_cast<juce::NSViewComponent*> (editor->getChildComponent (2));
+            expect (native != nullptr);
+            for (const auto scroll : { 0, 100 })
+            {
+                rack.setViewPosition (0, scroll);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+                auto* view = static_cast<NSView*> (native->getView());
+                auto* rootView = static_cast<NSView*> (container.getPeer()->getNativeHandle());
+                const auto visible = NSIntersectionRect ([view visibleRect], [view bounds]);
+                const auto painted = [view convertRect:visible toView:rootView];
+                expectWithinAbsoluteError (painted.size.width, 640.0, 1.0);
+                expectWithinAbsoluteError (painted.size.height, 240.0, 1.0);
+                const auto inside = NSMakePoint (NSMidX (visible), NSMidY (visible));
+                const auto outside = NSMakePoint (NSMidX (visible), NSMaxY (visible) + 10);
+                expect ([rootView hitTest:[view convertPoint:inside toView:rootView]] == view);
+                expect ([rootView hitTest:[view convertPoint:outside toView:rootView]] != view);
+            }
+            rack.setViewPosition (0, 0);
+            juce::Rectangle<int> focusedArea;
+            host.onEditorFocusChanged = [&] (juce::Rectangle<int> bounds)
+            {
+                focusedArea = bounds;
+                if (bounds.getBottom() > rack.getViewArea().getBottom())
+                    rack.setViewPosition (0, bounds.getBottom() - rack.getHeight());
+            };
+            editor->getChildComponent (0)->grabKeyboardFocus();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            editor->getChildComponent (0)->moveKeyboardFocusToSibling (true);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            expect (editor->getChildComponent (1)->hasKeyboardFocus (false));
+            expectWithinAbsoluteError (static_cast<float> (focusedArea.getBottom()), 308.0f, 1.0f,
+                                       "Focus coordinates retain the native control geometry.");
+            expect (rack.getViewArea().contains (focusedArea), "The bottom control must be fully revealed.");
+            expect (rack.getViewPositionY() >= 68);
+            host.onEditorFocusChanged = {};
+            container.clearContentComponent();
+            rack.setViewedComponent (nullptr, false);
+        }
+
+        beginTest ("OpenGL editors retain native size through narrow racks and visibility changes");
+        {
+            EditorProbe cocoa (true, true);
+            PluginEditorHost host (cocoa);
+            auto* editor = cocoa.getActiveEditor();
+            auto* native = dynamic_cast<juce::NSViewComponent*> (editor->getChildComponent (2));
+            JUCE_BEGIN_IGNORE_WARNINGS_GCC_LIKE ("-Wdeprecated-declarations")
+            auto* view = [[NSOpenGLView alloc] initWithFrame:NSMakeRect (0, 0, 640, 320)];
+            JUCE_END_IGNORE_WARNINGS_GCC_LIKE
+            native->setView (view);
+            [view release];
+            juce::DocumentWindow container ("Native OpenGL editor", juce::Colours::black, juce::DocumentWindow::closeButton);
+            container.setUsingNativeTitleBar (true);
+            host.fitToRack (900);
+            host.setSize (900, 450);
+            container.setContentNonOwned (&host, true);
+            container.setVisible (true);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            expectEquals (editor->getWidth(), 640);
+            expectEquals (host.requiredHeight (900), 320);
+            auto* rootView = static_cast<NSView*> (container.getPeer()->getNativeHandle());
+            const auto painted = [view convertRect:[view bounds] toView:rootView];
+            expectWithinAbsoluteError (painted.size.width, 640.0, 1.0);
+            expectWithinAbsoluteError (painted.size.height, 320.0, 1.0);
+            host.fitToRack (320);
+            host.setSize (320, host.requiredHeight (320));
+            auto* viewport = dynamic_cast<juce::Viewport*> (host.getChildComponent (0));
+            expectEquals (viewport->getViewedComponent()->getWidth(), 640);
+            expectEquals (host.requiredHeight (320), 320 + viewport->getScrollBarThickness());
+            viewport->setViewPosition (320, 0);
+            expectEquals (viewport->getViewPositionX(), 320);
+            native->setView (nullptr);
+            host.setVisible (false);
+            host.fitToRack (320);
+            expectEquals (viewport->getViewedComponent()->getWidth(), 640,
+                          "Removing the hidden native surface preserves the editor size policy.");
+            host.setVisible (true);
+            host.showWindow();
+            expectEquals (editor->getWidth(), 640);
+            expectEquals (editor->getHeight(), 320);
+            host.dock();
+            host.fitToRack (900);
+            expectEquals (host.requiredHeight (900), 320);
+            container.clearContentComponent();
+        }
+
+        beginTest ("fixed-size editors retain readable height and regain their original floating dimensions");
+        {
+            EditorProbe fixed;
+            PluginEditorHost host (fixed);
+            auto* editor = fixed.getActiveEditor();
+            expect (! editor->isResizable());
+            host.setBounds (0, 0, 900, 450);
+            host.fitToRack (900);
+            expectEquals (editor->getWidth(), 640);
+            expectEquals (editor->getHeight(), 320);
+            expectEquals (host.requiredHeight (900), 320);
+            expectEquals (host.getChildComponent (0)->getWidth(), 640);
+            expectEquals (host.getChildComponent (0)->getX(), 130, "A fixed native editor is centered in a wider rack");
+            host.fitToRack (320);
+            host.setSize (320, host.requiredHeight (320));
+            auto* viewport = dynamic_cast<juce::Viewport*> (host.getChildComponent (0));
+            expect (viewport != nullptr);
+            if (viewport != nullptr)
+            {
+                expectEquals (host.requiredHeight (320), 320 + viewport->getScrollBarThickness());
+                expect (viewport->getHorizontalScrollBar().isVisible());
+                viewport->setViewPosition (320, 0);
+                expectEquals (viewport->getViewPositionX(), 320);
+            }
+            host.showWindow();
+            expectEquals (editor->getWidth(), 640);
+            expectEquals (editor->getHeight(), 320);
+            expectEquals (fixed.creations, 1);
         }
        #endif
 

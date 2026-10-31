@@ -106,6 +106,8 @@ MusicLibraryPanel::MusicLibraryPanel (PlayerController& owner, JuceSkinAdapter& 
     gridSearch.setTitle ("Search playlists, albums and artists");
     gridSearch.setTextToShowWhenEmpty ("Search playlists", adapter.findColour (juce::TextEditor::textColourId));
     gridSearch.onTextChange = [this] { grid.setQuery (gridSearch.getText()); updateVisibility(); };
+    grid.onArtworkReadFailure = [this] (const juce::File& file)
+        { if (onArtworkReadFailure) onArtworkReadFailure (file); };
     grid.onOpenCollection = [this] (const auto& id) { selectCollection (id); };
     grid.onContextMenu = [this] (const auto& id) { showCollectionActions (id); };
     detailCover.addMouseListener (this, false);
@@ -270,6 +272,7 @@ void MusicLibraryPanel::setQuery (const juce::String& query)
 void MusicLibraryPanel::selectCollection (const juce::String& id)
 {
     if (id == "queue") { if (onShowQueue) onShowQueue(); return; }
+    if (onPageWillChange) onPageWillChange();
     if (currentPage == Page::collection && table->isVisible())
         scrollByCollection[collectionId] = table->getViewport()->getViewPositionY();
     finishRename (false);
@@ -285,7 +288,8 @@ void MusicLibraryPanel::selectCollection (const juce::String& id)
 void MusicLibraryPanel::updatePlayback()
 {
     const auto* current = controller.getPlaylist().getSelectedTrack();
-    if (current != nullptr && current->id != controller.getLoadedTrackId()) current = nullptr;
+    if (controller.isLiveInputSelected()
+        || (current != nullptr && current->id != controller.getLoadedTrackId())) current = nullptr;
     const auto id = current != nullptr ? current->id : juce::String{};
     const auto libraryId = current != nullptr ? current->libraryId : juce::String{};
     const auto active = controller.isPlaying();
@@ -851,6 +855,7 @@ void MusicLibraryPanel::performAction (int action, std::vector<juce::String> ids
 
 void MusicLibraryPanel::showLibrary()
 {
+    if (onPageWillChange) onPageWillChange();
     if (currentPage == Page::collection) scrollByCollection[collectionId] = table->getViewport()->getViewPositionY();
     finishRename (true);
     currentPage = Page::overview;
@@ -860,6 +865,7 @@ void MusicLibraryPanel::showLibrary()
 
 void MusicLibraryPanel::showPlayer()
 {
+    if (onPageWillChange) onPageWillChange();
     if (currentPage == Page::collection) scrollByCollection[collectionId] = table->getViewport()->getViewPositionY();
     finishRename (true);
     currentPage = Page::player;
@@ -868,6 +874,7 @@ void MusicLibraryPanel::showPlayer()
 
 void MusicLibraryPanel::setCategory (juce::String next)
 {
+    if (onPageWillChange) onPageWillChange();
     if (category != next) overviewNeedsRefresh = true;
     category = std::move (next);
     gridSearch.clear();
@@ -878,7 +885,7 @@ void MusicLibraryPanel::updateNavigation (bool supported, bool showingPage)
 {
     breadcrumb.setText (currentPage == Page::collection ? "Library / " + title.getText() : "Library", juce::dontSendNotification);
     const auto favouritesOpen = supported && currentPage == Page::collection && collectionId == "favourites";
-    libraryOpen.setToggleState (supported && showingPage && currentPage != Page::player, juce::dontSendNotification);
+    libraryOpen.setToggleState (supported && showingPage && currentPage != Page::player && ! favouritesOpen, juce::dontSendNotification);
     browseQueue.setToggleState (false, juce::dontSendNotification);
     browseFavourites.setToggleState (showingPage && favouritesOpen, juce::dontSendNotification);
     playerOpen.setToggleState (showingPage && (! supported || currentPage == Page::player), juce::dontSendNotification);
@@ -944,10 +951,14 @@ void MusicLibraryPanel::refreshDescription()
     artworkJobs.addJob ([this, safe = juce::Component::SafePointer<juce::ComboBox> (&collections),
                         coverFiles = std::move (files), generation, id = summary.id, name = summary.name]
     {
-        auto image = PlaylistGridComponent::buildCollectionCover (coverFiles);
-        juce::MessageManager::callAsync ([this, safe, generation, id, name, cover = std::move (image)]
+        std::vector<juce::File> invalid;
+        auto image = PlaylistGridComponent::buildCollectionCover (coverFiles, 512, &invalid);
+        juce::MessageManager::callAsync ([this, safe, generation, id, name, cover = std::move (image), invalidFiles = std::move (invalid)]
         {
-            if (safe != nullptr && artworkGeneration == generation) detailCover.setImage (id, name, cover);
+            if (safe == nullptr) return;
+            if (onArtworkReadFailure)
+                for (const auto& file : invalidFiles) onArtworkReadFailure (file);
+            if (artworkGeneration == generation) detailCover.setImage (id, name, cover);
         });
     });
 }

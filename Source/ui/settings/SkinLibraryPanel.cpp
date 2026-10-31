@@ -482,6 +482,8 @@ void SkinLibraryPanel::previewSelected()
     static_cast<void> (manager.preview (*selected, reportValue));
     report (reportValue, "Previewing " + selected->id + ".");
     refresh();
+    if (! reportValue.hasErrors() && applyButton.isShowing() && applyButton.isEnabled())
+        applyButton.grabKeyboardFocus();
 }
 
 void SkinLibraryPanel::removeSelected()
@@ -501,6 +503,7 @@ void SkinLibraryPanel::applyPreview()
     static_cast<void> (manager.applyPreview (reportValue));
     report (reportValue, "Skin applied.");
     refresh();
+    if (library->isShowing()) library->grabKeyboardFocus();
 }
 
 void SkinLibraryPanel::cancelPreview()
@@ -509,6 +512,7 @@ void SkinLibraryPanel::cancelPreview()
     if (statusCallback)
         statusCallback ("Skin preview cancelled.", false);
     refresh();
+    if (library->isShowing()) library->grabKeyboardFocus();
 }
 
 void SkinLibraryPanel::reloadDeveloperSkin()

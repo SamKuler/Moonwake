@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MainComponent.h"
+#include "UiValueAnimation.h"
 
 class PlayerWindow final : public juce::DocumentWindow, private juce::Timer
 {
@@ -25,6 +26,7 @@ private:
     void updateContentPresentation();
    #if JUCE_MAC
     void installFullScreenObserver();
+    void applyAppearance (bool dark);
     std::function<void()> removeFullScreenObserver;
    #endif
     MainComponent* content = nullptr;
@@ -33,6 +35,8 @@ private:
     juce::Rectangle<int> normalBounds;
     PlayerPresentation requestedPresentation = PlayerPresentation::normal;
     std::optional<bool> nativeFullScreenRequest;
+    std::unique_ptr<juce::ImageComponent> miniSnapshot;
+    UiValueAnimation miniResizeAnimation;
     bool changing = false, miniPinned = false;
     bool fullScreenTransitioning = false, windowedPropertiesDirty = false;
 };

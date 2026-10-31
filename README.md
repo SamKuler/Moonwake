@@ -6,7 +6,8 @@ Moonwake 是一款面向 macOS 的多声道音乐播放器与效果器宿主。�
 
 ## 功能
 
-- 暖银 Listening 与石墨 Studio 工作区；Listening 提供 Deck、封面和歌词视图。
+- 内置 Moonwake Listening Room 与 Classic 两套皮肤，在 Settings → Appearance 中预览、应用并记住选择；切换保留播放进度、队列、音量和效果链。
+- Listening Room 提供 Listening 与 Studio 工作区，以及 Deck、封面和歌词视图；亮暗外观与主题色独立设置，Classic 保留蓝灰配色、圆角面板与原版字号。
 - 原生全屏与可展开的 mini 播放器独立于页面状态，切换时延续播放、队列、效果链与曲库浏览位置。
 - 统一侧栏、曲库面包屑与设置分类；Skin API 1 的既有皮肤继续可用。
 
@@ -44,14 +45,16 @@ Moonwake 是一款面向 macOS 的多声道音乐播放器与效果器宿主。�
 - Studio A 的播放页提供待播队列、效果链和可切换的 Sample Peak、True Peak + RMS、LUFS / True Peak 仪表；Listening B 以封面、缓存的封面氛围背景和曲名／艺术家列表为主体。曲库、详情与播放页共用固定位置的导航和播放控制，Studio 内直接管理效果链，Settings 及弹出菜单、提示和滚动条跟随当前工作区主题。随机与循环图标位于播放控制组两侧。
 - 在独立扫描进程中发现 VST3 与 Audio Unit 插件，并将其作为插入效果器加载。
 - 插件目录支持类型、厂商、AU/VST3 格式与文字组合筛选。Settings 可分别启用 AU/VST3 扫描及新增插件，偏好自动保存；已有和已保存的效果链继续可用。
-- 提供 Mono、Stereo、2.1、LCR、Quad、5.0、5.1、6.1、7.0、7.1、5.1.2、5.1.4、7.1.2、7.1.4、7.1.6、9.1.4、9.1.6 共 17 种真实输出布局，最多 16 声道；扬声器布局不代表 Dolby Atmos 对象解码。
-- 效果链支持展开插件原生界面并直接调整参数，Pop out 将同一编辑器移入独立窗口，关闭窗口后归位到 Rack；宽界面支持横向滚动，展开状态随槽位排序保留。缺少原生界面的插件使用 JUCE 参数编辑器。
+- 提供 Single speaker（单扬声器）、Stereo、2.1、LCR、Quad、5.0、5.1、6.1、7.0、7.1、5.1.2、5.1.4、7.1.2、7.1.4、7.1.6、9.1.4、9.1.6 共 17 种真实输出布局，最多 16 声道；扬声器布局不代表 Dolby Atmos 对象解码。
+- 效果链支持展开插件原生界面并直接调整参数，Pop out 将同一编辑器移入独立窗口，关闭窗口后回到已收起的 Rack；超出可用宽度的界面支持横向滚动，展开状态随槽位排序保留。缺少原生界面的插件使用 JUCE 参数编辑器。
+- Mono (L+R) 使用真实双声道输出，在效果链之后将左右信号按 `(L+R)/2` 合成并送入两侧扬声器；逐声道增益与校准继续独立生效，切换使用 20 ms 平滑。
 - 每个效果器可选择整个输出总线、单个扬声器或任意声道对；其余声道保留直通，延迟补偿保持各声道对齐。不兼容的插件总线或作用范围会被拒绝并显示原因。
 - Studio A 的 Clear tails 清理插件尾音与宿主延迟缓冲，保留插件参数和播放位置；Bypass all 在原声与效果输出之间淡变，保留每个插件的旁路状态。全链旁路为会话内监听状态，插件继续处理，切换工作区不会改变该状态。
 - Output 的 Mixer 模式提供每声道增益、Mute 和可多选的 Solo；Mute 优先，增益变化使用 20 ms 平滑。控制位于效果链之后、主音量之前，按扬声器身份保存，临时不在布局内的 Solo 不影响当前输出。
 - 响度测量位于效果链与输出增益之后，使用固定版本 libebur128 1.2.6；加载、跳转或输出配置改变时开始新测量，工作区与仪表视图切换不重置累计值。
 - True Peak + RMS 以满幅正弦为 0 dBFS 的 RMS 绘制实心柱，并叠加 True Peak 标记；皮肤接口同时保留数学 RMS。插件在每个音频块获取真实播放状态和曲目位置，覆盖暂停、定位、连播与循环。Reset 清零 Moonwake 的统计，插件自身的统计周期由其 Reset / Hold 控制。
 - 音频设备、采样率、缓冲区和输出布局设置，以及可编辑的输出端口路由。
+- Settings → Audio 提供音频来源和实时监听启停；macOS 14.2 起可直接捕获系统音频，虚拟输入设备通过同一效果链输出。切回曲库恢复原歌曲、进度和播放意图。可选 [Moonwake 2ch 虚拟设备](docs/system-audio-macos.md) 独立构建和安装。
 - 保存输出设备、采样率和缓冲区偏好；设备暂时不可用时保留期望配置，使用可用设备并显示恢复诊断。
 - 听音方案保存设备、采样率、缓冲、扬声器布局、输出路由、逐声道混音与校准、效果链；应用方案保留曲库、队列、播放位置和主音量。
 - 效果链预设保存插件顺序、参数状态、处理声道和旁路设置，支持另存、更新、重命名、复制、删除及 `.moonwake-preset` 导入导出。预设库独立于播放会话保存。
@@ -96,6 +99,8 @@ macOS 默认配置会对本地构建的应用包及其内嵌扫描器 helper 执
 
 macOS 是优先验证平台。Windows 已加入平台格式选择、扫描 helper 部署、文件读取及系统媒体控制适配。设备播放和第三方 VST3 插件兼容性仍需在目标机器上验证。
 
+实时输入使用已安装虚拟音频线的 WASAPI 录音端点，并输出到独立的实体监听设备。路由检查依赖驱动公开的端点、适配器和物理连接信息；共享设备或身份不明确时会提示重新选择。同一实体声卡的全双工监听也受该隔离策略限制。Windows 原生输入与路由校验尚待目标主机构建和实机验收；独立的 Moonwake Windows 虚拟驱动尚未提供。
+
 在安装 Visual Studio 2022 的“使用 C++ 的桌面开发”组件和 Windows 10/11 SDK（含 C++/WinRT 头文件）后，可使用 PowerShell 构建 x64 版本：
 
 ```powershell
@@ -113,6 +118,8 @@ ctest --test-dir build-windows -C Debug --output-on-failure
 Windows 使用 VST3；Audio Unit 只在 macOS 注册，Windows 的 AU 开关不可用，扫描范围中不提供 AU。默认扫描目录由 JUCE 提供，包含 `%LOCALAPPDATA%\Programs\Common\VST3` 和当前进程对应的 `%ProgramFiles%\Common Files\VST3`；其他位置可在 Settings → Plug-ins 添加。已有缓存中的不支持格式保留为不可用记录。
 
 Windows 构建沿用 JUCE 的默认音频后端配置，包括 WASAPI；当前未启用 ASIO。Windows 的音频设备、驱动缓冲和多声道输出能力需要在目标设备上验证。
+
+实时输入期间，系统媒体控制权保留给提供音频的音乐软件。Moonwake 的启动／停止处理由应用内监听条控制；切回音乐库后恢复歌曲媒体会话与系统切歌键。
 
 Windows 系统媒体控制使用 [SMTC 的桌面窗口接口](https://learn.microsoft.com/en-us/windows/win32/api/systemmediatransportcontrolsinterop/nf-systemmediatransportcontrolsinterop-isystemmediatransportcontrolsinterop-getforwindow)，绑定主窗口并沿用现有播放控制器；无需额外播放器或 MSIX 打包。曲目信息、播放状态和进度会同步到系统媒体面板，媒体键命令通过消息线程执行；清空队列、窗口重建和退出会清理对应会话。系统接口失败会在应用状态提示中显示，并重试发布。封面读取失败不影响媒体控制。
 

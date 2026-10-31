@@ -24,7 +24,8 @@ public:
     [[nodiscard]] int visibleCollectionCount() const noexcept;
     // Performs file I/O and image decoding; call from a worker thread.
     [[nodiscard]] static juce::Image buildCollectionCover (
-        const std::vector<juce::File>& files, int maximumDimension = 512);
+        const std::vector<juce::File>& files, int maximumDimension = 512,
+        std::vector<juce::File>* invalidFiles = nullptr);
 
     void resized() override;
     void paint (juce::Graphics&) override;
@@ -32,6 +33,7 @@ public:
     void visibilityChanged() override;
     void parentHierarchyChanged() override;
 
+    std::function<void (const juce::File&)> onArtworkReadFailure;
     std::function<void (juce::String)> onOpenCollection;
     std::function<void (juce::String)> onContextMenu;
 

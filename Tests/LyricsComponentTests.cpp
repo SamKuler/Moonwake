@@ -25,8 +25,8 @@ public:
             for (const auto small : { false, true })
             {
                 const auto mini = entry == SkinLayoutEntry::mini;
-                const juce::Rectangle<float> bounds (0, 0, mini ? (small ? 380.0f : 480.0f) : (small ? 1040.0f : 1240.0f),
-                                                           mini ? (small ? 170.0f : 200.0f) : (small ? 700.0f : 800.0f));
+                const juce::Rectangle<float> bounds (0, 0, mini ? (small ? 380.0f : 420.0f) : (small ? 1040.0f : 1240.0f),
+                                                           mini ? 120.0f : (small ? 700.0f : 800.0f));
                 SkinValidationReport geometry;
                 const auto layout = SkinLayoutEngine::resolve (skin->layouts.at (entry), bounds, 1, geometry,
                     WorkspaceMode::listening, skin.get(), { false, false, mini ? ListeningView::deck : ListeningView::lyrics,
@@ -41,11 +41,11 @@ public:
                 }
                 if (mini)
                 {
-                    expect (skin->layouts.at (entry).preferredSize == juce::Point<float> (480, 192));
+                    expect (skin->layouts.at (entry).preferredSize == juce::Point<float> (420, 120));
                     const auto* notice = layout->component ("app.status");
                     expect (notice != nullptr && notice->bounds.getHeight() < bounds.getHeight() / 2,
                             "Mini notifications must remain a compact overlay");
-                    for (const auto& id : { "player.restore", "transport.playPause" })
+                    for (const auto& id : { "player.restore", "player.mini.options", "transport.playPause", "transport.previous", "transport.next", "transport.seek", "transport.volume" })
                         if (const auto* control = layout->component (id); notice && control)
                             expect (! notice->bounds.intersects (control->bounds),
                                     "Mini notification must preserve " + juce::String (id));
@@ -250,15 +250,36 @@ public:
         expectWithinAbsoluteError (seek, 4.0, 0.001);
         expect (component.isFollowing());
 
+        beginTest ("browsing returns to the current lyric after an idle interval");
+        component.mouseWheelMove (pointer ({ 20, 20 }, {}), wheel);
+        expect (! component.isFollowing());
+        expect (component.isTimerRunning());
+        component.timerCallback();
+        expect (! component.isFollowing(), "Browsing remains in place before the idle deadline");
+        component.followResumeTime = juce::Time::getMillisecondCounterHiRes() - 1;
+        component.keyPressed (juce::KeyPress (juce::KeyPress::downKey));
+        component.timerCallback();
+        expect (! component.isFollowing(), "Every browsing action restarts the idle interval");
+        component.followResumeTime = juce::Time::getMillisecondCounterHiRes() - 1;
+        component.timerCallback();
+        expect (component.isFollowing());
+        expectEquals (component.keyboardLine, -1);
+        component.mouseWheelMove (pointer ({ 20, 20 }, {}), wheel);
+        expect (component.isTimerRunning());
+
         beginTest ("plain lyrics remain readable and never expose a seek action");
         auto plain = std::make_shared<LyricsDocument>();
         plain->plainText = "A plain first paragraph\n\nAn unsynchronized second paragraph";
         component.setDocument (plain);
+        expect (! component.isTimerRunning(), "Changing documents cancels the previous browse deadline");
+        expectWithinAbsoluteError (component.followResumeTime, 0.0, 0.001);
         seek = -1;
         component.mouseDown (pointer ({ 20, 20 }, juce::ModifierKeys::leftButtonModifier));
         expect (! component.keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
         expectWithinAbsoluteError (seek, -1.0, 0.001);
         expectEquals (static_cast<int> (component.rows.size()), 3);
+        component.scrollTo (10);
+        expect (! component.isTimerRunning(), "Plain lyrics remain available for manual reading");
 
         beginTest ("long paragraphs remain visible beyond the renderer's per-draw line limit");
         auto longText = std::make_shared<LyricsDocument>();
@@ -288,6 +309,14 @@ public:
         expect (component.keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
         expectWithinAbsoluteError (seek, document->lines[2].timeSeconds, 0.001);
         expect (component.createComponentSnapshot (component.getLocalBounds()).isValid());
+        beginTest ("a compact lyric opens the document even when lyrics have not been found");
+        int opened = 0;
+        component.onOpenDocument = [&] { ++opened; return true; };
+        component.setDocument ({});
+        expect (component.keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
+        expectEquals (opened, 1);
+        component.mouseDown (pointer ({ 10, 10 }, juce::ModifierKeys::leftButtonModifier));
+        expectEquals (opened, 2);
         component.setLookAndFeel (nullptr);
     }
 };

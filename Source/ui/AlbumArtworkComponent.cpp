@@ -1,6 +1,8 @@
 #include "AlbumArtworkComponent.h"
 
 #include "JuceSkinAdapter.h"
+#include "library/ArtworkStore.h"
+#include "app/ProductPaths.h"
 
 void AlbumArtworkComponent::setImage (juce::String stableIdToUse,
                                      juce::String titleToUse, juce::Image image)
@@ -30,9 +32,10 @@ void AlbumArtworkComponent::setTrack (juce::String stableIdToUse,
     artworkPath = nextPath;
     if (artworkChanged)
     {
-        artwork = artworkFile.existsAsFile()
-                      ? juce::ImageFileFormat::loadFrom (artworkFile)
-                      : juce::Image{};
+        bool invalid = false;
+        artwork = artworkFile != juce::File()
+            ? ArtworkStore (ProductPaths::artworkCacheRoot()).loadImage (artworkFile, &invalid) : juce::Image{};
+        if (invalid && onArtworkReadFailure) onArtworkReadFailure (artworkFile);
         ambience = {};
         if (artwork.isValid())
         {

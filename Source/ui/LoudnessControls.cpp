@@ -84,12 +84,13 @@ void LoudnessControls::refresh (bool ready)
     analysisStatus.setText (text, juce::dontSendNotification);
     analysisStatus.setTooltip (scan.error.isNotEmpty() ? scan.error
         : "Tracks without loudness data keep their original level. Analysis updates Moonwake's cache and leaves audio files unchanged.");
-    const auto comparison = controller.getLoudnessComparisonStatus();
     const auto effects = controller.getEffectChain().size() > 0;
     const auto bypassed = controller.areAllEffectsBypassed();
     original.setToggleState (bypassed, juce::dontSendNotification);
     processed.setToggleState (! bypassed, juce::dontSendNotification);
     original.setEnabled (ready && (effects || bypassed)); processed.setEnabled (ready && (effects || bypassed));
+    if (! match.isShowing() && ! remeasure.isShowing() && ! comparisonStatus.isShowing()) return;
+    const auto comparison = controller.getLoudnessComparisonStatus();
     match.setEnabled (ready && (effects || comparison.enabled));
     match.setToggleState (comparison.enabled, juce::dontSendNotification);
     remeasure.setEnabled (ready && comparison.enabled);

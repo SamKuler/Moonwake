@@ -463,14 +463,15 @@ public:
             }
         }
 
-        beginTest ("favourites belongs to Library and queue requests preserve the browsing page");
+        beginTest ("favourites has one selected sidebar entry and queue requests preserve the browsing page");
         {
             LibraryPanelFixture fixture (skin, root, prepared);
             bool queueRequested = false;
             fixture.panel.onShowQueue = [&] { queueRequested = true; };
             fixture.panel.selectCollection ("favourites");
             fixture.panel.updateNavigation (true);
-            expect (dynamic_cast<juce::Button*> (fixture.bindings.find ("library.open"))->getToggleState());
+            expect (! dynamic_cast<juce::Button*> (fixture.bindings.find ("library.open"))->getToggleState());
+            expect (dynamic_cast<juce::Button*> (fixture.bindings.find ("library.browseFavourites"))->getToggleState());
             const auto before = fixture.panel.currentTracks();
             fixture.panel.selectCollection ("queue");
             expect (queueRequested);

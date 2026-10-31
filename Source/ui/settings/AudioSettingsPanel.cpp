@@ -1,6 +1,7 @@
 #include "AudioSettingsPanel.h"
 
 #include "SettingsSkinContext.h"
+#include "ui/OutputLayoutMenu.h"
 
 #include "audio/OutputLayout.h"
 
@@ -173,14 +174,14 @@ private:
         rowContext.contentBounds = rowContext.bounds;
         const auto connected = isConnected (rowNumber);
         const auto sourceLabel = names[rowNumber];
-        const auto deviceLabel = destinationLabel (rowNumber);
+        const auto destination = destinationLabel (rowNumber);
         rowContext.state.enabled = onRouteChange ? isEnabled() : connected;
         rowContext.extraLookup = [rowNumber, sourceLabel,
-                                  deviceLabel, connected] (std::string_view path)
+                                  destination, connected] (std::string_view path)
             -> std::optional<SkinExpressionValue>
         {
             return SettingsSkinContext::channelMapValue (
-                path, rowNumber, sourceLabel, deviceLabel, connected);
+                path, rowNumber, sourceLabel, destination, connected);
         };
         const auto rowKey = "channel:" + juce::String (rowNumber);
         if (const auto surface = layout->slots.find ("row.surface"); surface != layout->slots.end())
@@ -195,7 +196,7 @@ private:
         drawTextSlot (graphics, *layout, "row.source", sourceLabel,
                       rowKey, &rowContext);
         if (! onRouteChange)
-            drawTextSlot (graphics, *layout, "row.destination", deviceLabel,
+            drawTextSlot (graphics, *layout, "row.destination", destination,
                           rowKey, &rowContext);
     }
 
@@ -355,6 +356,26 @@ AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
     headingLabel.setTitle ("Audio and CoreAudio settings");
     headingLabel.setJustificationType (juce::Justification::centredLeft);
 
+    inputLabel.setText ("Audio source", juce::dontSendNotification);
+    inputStatusLabel.setName ("Live input status");
+    inputStatusLabel.setJustificationType (juce::Justification::centredLeft);
+    inputBox.setTitle ("Audio source");
+    inputBox.setTooltip ("Choose the music library, system audio, or an input device. Live input uses the current effect chain.");
+    inputToggleButton.setTitle ("Start or stop live input");
+    inputToggleButton.setTooltip ("Start or stop the selected live audio source.");
+    inputBox.onChange = [this] { applyInputSelection(); };
+    inputToggleButton.onClick = [this]
+    {
+        const auto succeeded = controller.setPlaying (! controller.isPlaying());
+        refreshLiveInputStatus();
+        reportStatus (controller.getLastStatusMessage(), ! succeeded);
+    };
+
+    deviceLabel.setText ("Output device", juce::dontSendNotification);
+    sampleRateFieldLabel.setText ("Sample rate", juce::dontSendNotification);
+    bufferSizeLabel.setText ("Buffer size", juce::dontSendNotification);
+    channelLayoutLabel.setText ("Speaker layout", juce::dontSendNotification);
+
     deviceBox.setTextWhenNothingSelected ("Output device");
     sampleRateBox.setTextWhenNothingSelected ("Sample rate");
     bufferSizeBox.setTextWhenNothingSelected ("Buffer size");
@@ -366,10 +387,6 @@ AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
     sampleRateBox.setTitle ("Audio sample rate");
     bufferSizeBox.setTitle ("Audio buffer size");
     channelLayoutBox.setTitle ("Multichannel output layout");
-
-    for (const auto& layout : outputLayouts())
-        channelLayoutBox.addItem (juce::String (layout.name) + " / " + juce::String (layout.channels.size()) + " channels",
-                                  static_cast<int> (layout.layout) + 1);
 
     deviceBox.onChange = [this] { applyDeviceSelection(); };
     sampleRateBox.onChange = [this] { applySampleRateSelection(); };
@@ -406,8 +423,8 @@ void AudioSettingsPanel::setStatusCallback (StatusCallback callback)
 
 void AudioSettingsPanel::addTo (juce::Component& parent)
 {
-    for (auto* component : std::array<juce::Component*, 8> {
-             &headingLabel, &deviceBox, &deviceConfigurationButton, &sampleRateBox, &bufferSizeBox, &channelLayoutBox,
+    for (auto* component : std::array<juce::Component*, 16> {
+             &inputLabel, &inputBox, &inputToggleButton, &inputStatusLabel, &headingLabel, &deviceLabel, &sampleRateFieldLabel, &bufferSizeLabel, &channelLayoutLabel, &deviceBox, &deviceConfigurationButton, &sampleRateBox, &bufferSizeBox, &channelLayoutBox,
              channelMap.get(), routing.get() })
         parent.addAndMakeVisible (component);
 }
@@ -416,6 +433,14 @@ void AudioSettingsPanel::bind (SkinComponentBindings& bindings,
                                SkinValidationReport& report)
 {
     static_cast<void> (bindings.bind ("settings.audio.heading", headingLabel, report));
+    static_cast<void> (bindings.bind ("settings.audio.inputLabel", inputLabel, report));
+    static_cast<void> (bindings.bind ("settings.audio.input", inputBox, report));
+    static_cast<void> (bindings.bind ("settings.audio.inputToggle", inputToggleButton, report));
+    static_cast<void> (bindings.bind ("settings.audio.inputStatus", inputStatusLabel, report));
+    static_cast<void> (bindings.bind ("settings.audio.deviceLabel", deviceLabel, report));
+    static_cast<void> (bindings.bind ("settings.audio.sampleRateLabel", sampleRateFieldLabel, report));
+    static_cast<void> (bindings.bind ("settings.audio.bufferSizeLabel", bufferSizeLabel, report));
+    static_cast<void> (bindings.bind ("settings.audio.channelLayoutLabel", channelLayoutLabel, report));
     static_cast<void> (bindings.bind ("settings.audio.device", deviceBox, report));
     static_cast<void> (bindings.bind ("settings.audio.deviceConfiguration", deviceConfigurationButton, report));
     static_cast<void> (bindings.bind ("settings.audio.sampleRate", sampleRateBox, report));
@@ -428,6 +453,14 @@ void AudioSettingsPanel::bind (SkinComponentBindings& bindings,
 void AudioSettingsPanel::setVisible (bool shouldBeVisible)
 {
     headingLabel.setVisible (shouldBeVisible);
+    inputLabel.setVisible (shouldBeVisible);
+    inputBox.setVisible (shouldBeVisible);
+    inputToggleButton.setVisible (shouldBeVisible);
+    inputStatusLabel.setVisible (shouldBeVisible);
+    deviceLabel.setVisible (shouldBeVisible);
+    sampleRateFieldLabel.setVisible (shouldBeVisible);
+    bufferSizeLabel.setVisible (shouldBeVisible);
+    channelLayoutLabel.setVisible (shouldBeVisible);
     deviceBox.setVisible (shouldBeVisible);
     deviceConfigurationButton.setVisible (shouldBeVisible);
     sampleRateBox.setVisible (shouldBeVisible);
@@ -440,15 +473,41 @@ void AudioSettingsPanel::setVisible (bool shouldBeVisible)
 void AudioSettingsPanel::refresh()
 {
     const juce::ScopedValueSetter<bool> guard (refreshing, true);
+    lastDeviceRevision = controller.getAudioDeviceConfigurationRevision();
     const auto settings = controller.getAudioDeviceSettings();
     const auto viewState = controller.getViewState();
 
+    inputIds.clear();
+    inputIds.add (juce::String {});
+    inputBox.clear (juce::dontSendNotification);
+    inputBox.addItem ("Music library", 1);
+    for (const auto& input : controller.getAudioInputDevices())
+    {
+        inputIds.add (input.id);
+        const auto channels = input.channels > 0 ? " / " + juce::String (input.channels) + " channels" : juce::String {};
+        inputBox.addItem (input.name + channels, inputIds.size());
+    }
+    auto inputIndex = inputIds.indexOf (controller.getSelectedAudioInputId());
+    if (inputIndex < 0)
+    {
+        inputIds.add (controller.getSelectedAudioInputId());
+        inputBox.addItem (viewState.selectedTrackTitle + " (unavailable)", inputIds.size());
+        inputIndex = inputIds.size() - 1;
+    }
+    inputBox.setSelectedItemIndex (inputIndex, juce::dontSendNotification);
+    lastSyncedInputId = controller.getSelectedAudioInputId();
+    refreshLiveInputStatus();
+
     availableDevices = settings.devices;
     deviceBox.clear (juce::dontSendNotification);
+    if (settings.supportsSystemDefault)
+        deviceBox.addItem (juce::String::fromUTF8 ("System default — ") + (settings.currentDevice.isNotEmpty() && settings.followsSystemDefault
+            ? settings.currentDevice : juce::String ("follow output")), 1);
     for (int index = 0; index < availableDevices.size(); ++index)
-        deviceBox.addItem (availableDevices[index], index + 1);
+        deviceBox.addItem (availableDevices[index], index + 2);
     const auto deviceIndex = availableDevices.indexOf (settings.currentDevice);
-    deviceBox.setSelectedItemIndex (deviceIndex, juce::dontSendNotification);
+    deviceBox.setSelectedId (settings.followsSystemDefault && settings.supportsSystemDefault ? 1
+        : deviceIndex >= 0 ? deviceIndex + 2 : 0, juce::dontSendNotification);
 
     availableSampleRates = settings.sampleRates;
     sampleRateBox.clear (juce::dontSendNotification);
@@ -467,24 +526,65 @@ void AudioSettingsPanel::refresh()
         availableBufferSizes.indexOf (settings.currentBufferSize),
         juce::dontSendNotification);
 
+    updateOutputLayoutMenu (channelLayoutBox, settings.availableOutputChannels, "channels");
     channelLayoutBox.setSelectedId (static_cast<int> (viewState.outputLayout) + 1, juce::dontSendNotification);
-    for (const auto& layout : outputLayouts())
-        channelLayoutBox.setItemEnabled (static_cast<int> (layout.layout) + 1,
-                                         layout.channels.size() <= settings.availableOutputChannels);
     channelLayoutBox.setTooltip ("Speaker layout; this device provides "
         + juce::String (settings.availableOutputChannels) + " output channels.");
     channelMap->setState (viewState.outputLayout, settings);
     routing->setState (viewState.outputLayout, settings);
 }
 
+void AudioSettingsPanel::refreshLiveInputStatus()
+{
+    if (lastDeviceRevision != controller.getAudioDeviceConfigurationRevision())
+    {
+        refresh();
+        return;
+    }
+    const juce::ScopedValueSetter<bool> guard (refreshing, true);
+    const auto& inputId = controller.getSelectedAudioInputId();
+    // Preserve the widget's pending asynchronous choice until the controller handles it.
+    if (lastSyncedInputId != inputId)
+    {
+        const auto index = inputIds.indexOf (inputId);
+        if (index >= 0) inputBox.setSelectedItemIndex (index, juce::dontSendNotification);
+        lastSyncedInputId = inputId;
+    }
+    const auto selected = controller.isLiveInputSelected();
+    const auto status = controller.getLiveInputStatus();
+    inputToggleButton.setEnabled (selected);
+    inputToggleButton.setButtonText (status.active && selected ? "Stop input" : "Start input");
+    juce::String text = "Music library";
+    if (selected)
+    {
+        if (status.error.isNotEmpty()) text = status.error;
+        else if (status.active)
+            text = "Listening / " + sampleRateLabel (status.sampleRate) + " / "
+                + juce::String (status.channels) + " channels";
+        else text = "Ready. Start input to listen.";
+    }
+    inputStatusLabel.setText (text, juce::dontSendNotification);
+    inputStatusLabel.setTooltip (text);
+}
+
+void AudioSettingsPanel::applyInputSelection()
+{
+    if (refreshing) return;
+    const auto index = inputBox.getSelectedItemIndex();
+    if (! juce::isPositiveAndBelow (index, inputIds.size())) return;
+    const auto error = controller.selectAudioInput (inputIds[index]);
+    refresh();
+    reportStatus (error.isNotEmpty() ? error : controller.getLastStatusMessage(), error.isNotEmpty());
+}
+
 void AudioSettingsPanel::applyDeviceSelection()
 {
     if (refreshing || deviceBox.getSelectedId() <= 0)
         return;
-    const auto index = deviceBox.getSelectedItemIndex();
-    if (! juce::isPositiveAndBelow (index, availableDevices.size()))
-        return;
-    const auto error = controller.selectOutputDevice (availableDevices[index]);
+    const auto index = deviceBox.getSelectedId() - 2;
+    if (deviceBox.getSelectedId() != 1 && ! juce::isPositiveAndBelow (index, availableDevices.size())) return;
+    const auto error = deviceBox.getSelectedId() == 1 ? controller.selectSystemDefaultOutput()
+        : controller.selectOutputDevice (availableDevices[index]);
     refresh();
     reportStatus (error.isNotEmpty() ? error : controller.getLastStatusMessage(),
                   error.isNotEmpty());
@@ -520,7 +620,13 @@ void AudioSettingsPanel::applyChannelLayoutSelection()
 {
     if (refreshing)
         return;
-    const auto error = controller.setOutputLayout (static_cast<OutputLayout> (channelLayoutBox.getSelectedId() - 1));
+    const auto selectedId = channelLayoutBox.getSelectedId();
+    if (selectedId == 0)
+    {
+        refresh();
+        return;
+    }
+    const auto error = controller.setOutputLayout (static_cast<OutputLayout> (selectedId - 1));
     refresh();
     reportStatus (error.isNotEmpty() ? error : controller.getLastStatusMessage(),
                   error.isNotEmpty());
@@ -532,6 +638,9 @@ void AudioSettingsPanel::reportStatus (const juce::String& message, bool isError
         statusCallback (message, isError);
 }
 
+juce::ComboBox& AudioSettingsPanel::inputControl() noexcept { return inputBox; }
+juce::TextButton& AudioSettingsPanel::inputToggleControl() noexcept { return inputToggleButton; }
+juce::Label& AudioSettingsPanel::inputStatusControl() noexcept { return inputStatusLabel; }
 juce::ComboBox& AudioSettingsPanel::deviceControl() noexcept { return deviceBox; }
 juce::TextButton& AudioSettingsPanel::deviceConfigurationControl() noexcept { return deviceConfigurationButton; }
 juce::ComboBox& AudioSettingsPanel::sampleRateControl() noexcept { return sampleRateBox; }

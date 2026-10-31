@@ -1,4 +1,5 @@
 #include "PlayerWindow.h"
+#include "UiMotionImage.h"
 
 PlayerWindow::PlayerWindow (juce::String name)
     : DocumentWindow (std::move (name), juce::Desktop::getInstance().getDefaultLookAndFeel()
@@ -10,6 +11,16 @@ PlayerWindow::PlayerWindow (juce::String name)
     content->presentationIntent = [this]
     {
         return requestedPresentation;
+    };
+    content->onAppearanceChanged = [this] (bool dark)
+    {
+        const auto background = content->windowBackgroundColour();
+        if (getBackgroundColour() != background) setBackgroundColour (background);
+       #if JUCE_MAC
+        applyAppearance (dark);
+       #else
+        juce::ignoreUnused (dark);
+       #endif
     };
     content->onPinRequested = [this] (bool pinned) { setMiniPinned (pinned); };
     content->onRestoreRequested = [this] { restore(); };
@@ -27,11 +38,14 @@ PlayerWindow::PlayerWindow (juce::String name)
     setVisible (true);
    #if JUCE_MAC
     installFullScreenObserver();
+    applyAppearance (false);
    #endif
 }
 
 PlayerWindow::~PlayerWindow()
 {
+    miniResizeAnimation.cancel();
+    miniSnapshot.reset();
    #if JUCE_MAC
     if (removeFullScreenObserver) removeFullScreenObserver();
    #endif
@@ -43,6 +57,7 @@ PlayerWindow::~PlayerWindow()
         content->onPinRequested = {};
         content->onRestoreRequested = {};
         content->onMiniSizeChanged = {};
+        content->onAppearanceChanged = {};
     }
     clearContentComponent();
     content = nullptr;
@@ -70,7 +85,15 @@ void PlayerWindow::moved() { rememberNormalBounds(); }
 void PlayerWindow::resized()
 {
     if (! content) { DocumentWindow::resized(); return; }
-    if (changing || fullScreenTransitioning || nativeFullScreenRequest) return;
+    if (changing) return;
+    if (fullScreenTransitioning || nativeFullScreenRequest)
+    {
+        // Presentation changes at the native completion notification; geometry follows every frame.
+        DocumentWindow::resized();
+        return;
+    }
+    miniResizeAnimation.cancel();
+    miniSnapshot.reset();
    #if ! JUCE_MAC
     if (isFullScreen() && presentation == PlayerPresentation::normal)
         requestedPresentation = PlayerPresentation::immersive;
@@ -110,6 +133,8 @@ void PlayerWindow::present (PlayerPresentation mode)
 {
     if (! content || ! content->canChangePresentation() || ! content->supportsPresentation (mode)) return;
     rememberNormalBounds();
+    miniResizeAnimation.cancel();
+    miniSnapshot.reset();
     if (mode == PlayerPresentation::mini && requestedPresentation != PlayerPresentation::mini)
         beforeMini = requestedPresentation;
     requestedPresentation = mode;
@@ -158,6 +183,13 @@ void PlayerWindow::reconcilePresentation()
 
 void PlayerWindow::applyWindowedPresentation (PlayerPresentation mode)
 {
+    const auto animateMini = presentation == PlayerPresentation::mini && mode == PlayerPresentation::mini && isShowing();
+    const auto start = getBounds();
+    const auto oldContentBounds = getContentComponentBorder().subtractedFrom (getLocalBounds());
+    const auto outgoing = animateMini ? createComponentSnapshot (oldContentBounds, true,
+        UiMotionImage::snapshotScale (*this, oldContentBounds)) : juce::Image{};
+    miniResizeAnimation.cancel();
+    miniSnapshot.reset();
     rememberNormalBounds();
     const juce::ScopedValueSetter<bool> guard (changing, true);
     presentation = mode;
@@ -172,6 +204,31 @@ void PlayerWindow::applyWindowedPresentation (PlayerPresentation mode)
     updateContentPresentation();
     content->setMiniPinned (miniPinned);
     windowedPropertiesDirty = false;
+    const auto target = getBounds();
+    if (animateMini && start != target)
+    {
+        const auto duration = content->panelTransitionDuration (target.getHeight() > start.getHeight());
+        if (duration > 0)
+        {
+            miniSnapshot = std::make_unique<juce::ImageComponent>();
+            miniSnapshot->setInterceptsMouseClicks (false, false);
+            miniSnapshot->setImage (outgoing, juce::RectanglePlacement::stretchToFit);
+            miniSnapshot->setBounds (oldContentBounds);
+            addAndMakeVisible (miniSnapshot.get());
+            setBounds (start);
+            miniResizeAnimation.start (0.0f, 1.0f, duration, [this, start, target] (float amount)
+            {
+                const juce::ScopedValueSetter<bool> resizeGuard (changing, true);
+                const auto p = isShowing() && content->panelTransitionDuration (true) > 0 ? amount : 1.0f;
+                const auto blend = [p] (int from, int to)
+                { return juce::roundToInt (static_cast<float> (from) + static_cast<float> (to - from) * p); };
+                setBounds ({ blend (start.getX(), target.getX()), blend (start.getY(), target.getY()),
+                             blend (start.getWidth(), target.getWidth()), blend (start.getHeight(), target.getHeight()) });
+                if (miniSnapshot != nullptr) miniSnapshot->setAlpha (1.0f - p);
+                if (p >= 1.0f) { miniResizeAnimation.cancel(); miniSnapshot.reset(); updateContentPresentation(); }
+            });
+        }
+    }
 }
 
 void PlayerWindow::restore()

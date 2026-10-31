@@ -2,9 +2,13 @@
 #include "MainComponent.h"
 
 #include "EffectRackLayout.h"
+#include "OutputLayoutMenu.h"
+#include "RackIconButton.h"
 #include "EffectScopeMenu.h"
+#include "UiValueAnimation.h"
 #include "app/ProductIdentity.h"
 #include "app/ProductPaths.h"
+#include "audio/LiveAudioCapture.h"
 #include "playlist/PlaylistFile.h"
 
 #include <algorithm>
@@ -32,37 +36,6 @@ juce::String workCountText (int count)
     return juce::String (count) + (count == 1 ? " track" : " tracks");
 }
 
-class RackIconButton final : public juce::Button
-{
-public:
-    using SkinPainter = std::function<bool (juce::Graphics&, bool, bool)>;
-
-    explicit RackIconButton (juce::String nameToUse)
-        : Button (std::move (nameToUse))
-    {
-    }
-
-    void setSkinPainter (SkinPainter painterToUse)
-    {
-        skinPainter = std::move (painterToUse);
-    }
-
-    void paintButton (juce::Graphics& g, bool isMouseOverButton, bool isButtonDown) override
-    {
-        if (skinPainter)
-            static_cast<void> (skinPainter (g, isMouseOverButton, isButtonDown));
-    }
-
-    void focusGained (FocusChangeType cause) override
-    {
-        juce::Button::focusGained (cause);
-        if (onFocusGained) onFocusGained();
-    }
-    std::function<void()> onFocusGained;
-
-private:
-    SkinPainter skinPainter;
-};
 
 class RackSkinLabel final : public juce::Label
 {
@@ -186,22 +159,31 @@ public:
         }
     }
 
+    ~EffectSlotRow() override { revealAnimation.cancel(); }
+    void finishReveal()
+    {
+        revealAnimation.cancel();
+        reveal = expanded ? 1.0f : 0.0f;
+    }
+
     [[nodiscard]] int getSlotId() const noexcept { return slotId; }
 
-    void updateState (int indexToUse, int count, const EffectSlotState& slot)
+    void updateState (int indexToUse, int count, const EffectSlotState& slot, const juce::String& manufacturer)
     {
         index = indexToUse;
         slotCount = count;
         bypassed = slot.bypassed;
         hasError = ! slot.available || slot.errorMessage.isNotEmpty();
         slotName = slot.pluginName;
+        slotFormat = slot.pluginFormat;
+        slotByline = (manufacturer.isEmpty() ? juce::String {} : manufacturer + juce::String::fromUTF8 (" \xc2\xb7 ")) + slotFormat;
         const auto formatSuffix = slot.pluginFormat.isNotEmpty() ? "  /  " + slot.pluginFormat : juce::String{};
         nameLabel.setText (slot.pluginName + formatSuffix + (slot.available ? juce::String{} : "  /  Unavailable"),
                            juce::dontSendNotification);
         nameLabel.setTooltip (! slot.available && slot.errorMessage.isNotEmpty()
                                   ? slot.errorMessage : nameLabel.getText());
         bypassButton.setTooltip (slot.bypassed ? "Enable effect" : "Bypass effect");
-        bypassButton.setToggleState (slot.bypassed, juce::dontSendNotification);
+        bypassButton.setModelToggleState (slot.bypassed);
         bypassButton.setEnabled (slot.available);
         editorButton.setEnabled (slot.available);
         editorButton.setButtonText ("Pop out " + slotName);
@@ -213,8 +195,11 @@ public:
 
     void closeEditor()
     {
-        editorHost.reset();
+        revealAnimation.cancel();
+        reveal = 0.0f;
         expanded = false;
+        measuredRackWidth = fullEditorHeight = 0;
+        editorHost.reset();
     }
 
     void showEditorWindow()
@@ -222,20 +207,68 @@ public:
         if (ensureEditor()) editorHost->showWindow();
     }
 
+    void prepareEditorWidth (int width)
+    {
+        if (! hasDockedEditor()) return;
+        if (measuredRackWidth != width)
+        {
+            editorHost->fitToRack (width);
+            measuredRackWidth = width;
+        }
+        fullEditorHeight = editorHost->requiredHeight (width);
+    }
+
+    void setOccludingOverlay (PluginEditorOcclusion* overlay)
+    {
+        if (editorHost != nullptr) editorHost->setOccludingOverlay (overlay);
+    }
+
     int rowHeight (int width) const
     {
-        return owner.effectRowHeight + (expanded && editorHost != nullptr
-            ? editorHost->requiredHeight (width) : 0);
+        const auto editorHeight = editorHost == nullptr || editorHost->isFloating() ? 0
+            : width == measuredRackWidth ? fullEditorHeight : editorHost->requiredHeight (width);
+        return owner.effectRowHeight + juce::roundToInt (reveal * static_cast<float> (editorHeight));
     }
 
     void setExpanded (bool value)
     {
         if (value && ! ensureEditor()) return;
+        if (value && editorHost->isFloating())
+            editorHost->dock();
+        if (expanded == value) return;
         expanded = value;
-        if (expanded) editorHost->dock();
+        const auto animate = isRevealVisible()
+            && ! owner.skinAdapter.reduceMotionFor (owner.effectRackViewport, SkinRenderTarget::effectChain);
+        auto durationMs = expanded ? 220 : 140;
+        if (const auto session = owner.skinManager.activeSession())
+            if (const auto* duration = session->compiledSkin()->tokens.find<int64_t> (
+                    expanded ? "durations.panelEnter" : "durations.panelExit"))
+                durationMs = static_cast<int> (*duration);
+        durationMs = juce::roundToInt (static_cast<float> (durationMs) * std::abs ((expanded ? 1.0f : 0.0f) - reveal));
         owner.layoutEffects();
-        if (expanded) owner.effectRackViewport.reveal (expandButton);
-        repaint();
+        const juce::Component::SafePointer<EffectSlotRow> safe (this);
+        revealAnimation.start (reveal, expanded ? 1.0f : 0.0f, animate ? durationMs : 0,
+            [safe] (float amount)
+            {
+                if (safe == nullptr) return;
+                if (! safe->isRevealVisible()
+                    || safe->owner.skinAdapter.reduceMotionFor (safe->owner.effectRackViewport, SkinRenderTarget::effectChain))
+                {
+                    safe->revealAnimation.cancel();
+                    safe->reveal = safe->expanded ? 1.0f : 0.0f;
+                }
+                else safe->reveal = amount;
+                safe->owner.layoutEffects (true);
+            },
+            [safe]
+            {
+                if (safe != nullptr)
+                {
+                    safe->owner.layoutEffects();
+                    if (safe->editorHost != nullptr) safe->editorHost->revealFocusedControl();
+                }
+            });
+        if (safe != nullptr && safe->expanded) safe->owner.effectRackViewport.reveal (safe->expandButton);
     }
 
     void focusOfChildComponentChanged (FocusChangeType) override
@@ -282,6 +315,9 @@ public:
             return found != owner.effectRowLayout.slots.end() ? found->second : juce::Rectangle<float>{};
         };
         auto bounds = frame ("slot.surface");
+        if (getHeight() > owner.effectRowHeight
+            && owner.effectRackViewport.getProperties()[JuceSkinAdapter::presentationProperty].toString() == "rack")
+            bounds.setHeight (bounds.getHeight() + static_cast<float> (getHeight() - owner.effectRowHeight));
         if (! bounds.isEmpty())
             static_cast<void> (drawSlot (g, *this, "slot.surface", SkinRenderTarget::surface,
                 {}, {}, isMouseOver (false), isMouseButtonDown(), false, bounds));
@@ -305,7 +341,7 @@ public:
         place (scopeButton, "slot.scope");
         place (bypassButton, "slot.bypass");
         expandButton.setButtonText ((expanded ? "Collapse " : "Expand ") + slotName);
-        expandButton.setToggleState (expanded, juce::dontSendNotification);
+        expandButton.setModelToggleState (expanded);
         expandButton.setTooltip (expanded ? "Collapse plug-in controls" : "Expand plug-in controls in the rack");
         place (expandButton, "slot.expand");
         expandButton.setVisible (! expandButton.getBounds().isEmpty());
@@ -313,13 +349,23 @@ public:
         place (removeButton, "slot.remove");
         if (editorHost != nullptr)
         {
-            editorHost->setVisible (expanded && ! editorHost->isFloating());
-            editorHost->setBounds (0, owner.effectRowHeight, getWidth(),
-                                  juce::jmax (0, getHeight() - owner.effectRowHeight));
+            editorHost->setVisible (hasDockedEditor());
+            editorHost->setBounds (0, owner.effectRowHeight, getWidth(), editorHost->requiredHeight (getWidth()));
         }
     }
 
 private:
+    [[nodiscard]] bool hasDockedEditor() const
+    {
+        return editorHost != nullptr && ! editorHost->isFloating() && (expanded || reveal > 0.0f);
+    }
+
+    [[nodiscard]] bool isRevealVisible() const
+    {
+        return isShowing() && owner.effectRackViewport.getLocalArea (this, getLocalBounds())
+            .intersects (owner.effectRackViewport.getLocalBounds());
+    }
+
     bool ensureEditor()
     {
         if (editorHost != nullptr) return true;
@@ -327,17 +373,24 @@ private:
         if (plugin == nullptr) return false;
         editorHost = std::make_unique<PluginEditorHost> (*plugin);
         addChildComponent (*editorHost);
-        editorHost->onSizeChanged = [this] { if (expanded) owner.layoutEffects(); };
-        editorHost->onEditorFocusChanged = [this] (juce::Component& focused)
+        editorHost->onSizeChanged = [this]
+        {
+            measuredRackWidth = 0;
+            if (hasDockedEditor()) owner.layoutEffects();
+        };
+        editorHost->onEditorFocusChanged = [this] (juce::Rectangle<int> focused)
         {
             if (focused.getHeight() > owner.effectRackViewport.getHeight())
                 owner.effectRackViewport.reveal (expandButton);
             else
-                owner.effectRackViewport.reveal (owner.effectRackContent.getLocalArea (&focused, focused.getLocalBounds()));
+                owner.effectRackViewport.reveal (owner.effectRackContent.getLocalArea (editorHost.get(), focused));
         };
         editorHost->onPlacementChanged = [this]
         {
-            expanded = ! editorHost->isFloating();
+            measuredRackWidth = 0;
+            revealAnimation.cancel();
+            expanded = false;
+            reveal = 0.0f;
             owner.layoutEffects();
             repaint();
         };
@@ -354,6 +407,7 @@ private:
         context.bounds = bounds.isEmpty() ? control.getLocalBounds().toFloat() : bounds;
         context.contentBounds = context.bounds;
         context.primaryText = std::move (primaryText);
+        if (slot == juce::StringRef ("slot.name")) context.secondaryText = slotFormat;
         context.iconName = std::move (icon);
         context.state.enabled = control.isEnabled();
         context.state.hover = over;
@@ -363,7 +417,7 @@ private:
         context.state.dragging = dragging;
         context.extraLookup = [count = slotCount, row = index,
                                isBypassed = bypassed, isExpanded = expanded, error = hasError,
-                               name = slotName] (std::string_view path)
+                               name = slotName, byline = slotByline] (std::string_view path)
             -> std::optional<SkinExpressionValue>
         {
             if (path == "chain.slotCount")
@@ -374,6 +428,7 @@ private:
             if (path == "slot.expanded") return SkinExpressionValue (isExpanded);
             if (path == "slot.hasError") return SkinExpressionValue (error);
             if (path == "slot.name") return SkinExpressionValue (name);
+            if (path == "slot.byline") return SkinExpressionValue (byline);
             return std::nullopt;
         };
         return owner.skinAdapter.drawCustomSlot (
@@ -383,6 +438,9 @@ private:
     }
 
     std::unique_ptr<PluginEditorHost> editorHost;
+    UiValueAnimation revealAnimation;
+    float reveal = 0.0f;
+    int measuredRackWidth = 0, fullEditorHeight = 0;
     bool expanded = false;
     RackIconButton expandButton { "Expand plug-in" };
     MainComponent& owner;
@@ -391,7 +449,7 @@ private:
     int slotCount = 0;
     bool bypassed = false;
     bool hasError = false;
-    juce::String slotName;
+    juce::String slotName, slotFormat, slotByline;
     bool dragging = false;
     juce::Point<float> dragStart;
     RackSkinLabel nameLabel;
@@ -427,7 +485,7 @@ MainComponent::MainComponent()
           return JuceSkinAdapter::RuntimeBinding {
               skin->resolveStyle (target, style == "default"
                   ? skinLayoutHost.ancillaryStyleFor (target) : style), &session->animations(),
-              session.get(), required
+              session.get(), required, session.get()
           };
       }, skinRenderer),
       audioSettingsPanel (controller, &skinAdapter),
@@ -442,6 +500,7 @@ MainComponent::MainComponent()
     const auto skinReady = skinManager.initialise (
         ProductPaths::installedSkinsRoot(), skinReport);
     setLookAndFeel (&skinAdapter);
+    tooltipWindow.setLookAndFeel (&skinAdapter);
     tooltipWindow.setOpaque (false);
     if (skinReady)
     {
@@ -465,7 +524,7 @@ MainComponent::MainComponent()
         skinFallbackDiagnostic.setMessage (skinReport.toText());
     }
 
-    appEyebrowLabel.setText ("Music for macOS", juce::dontSendNotification);
+    appEyebrowLabel.setText ("by Sam Kuler", juce::dontSendNotification);
     appEyebrowLabel.setJustificationType (juce::Justification::centredLeft);
 
     titleLabel.setText (MoonwakeIdentity::productName,
@@ -483,7 +542,7 @@ MainComponent::MainComponent()
                              juce::dontSendNotification);
     emptyQueueLabel.setJustificationType (juce::Justification::centred);
 
-    effectRackTitleLabel.setText ("Effects", juce::dontSendNotification);
+    effectRackTitleLabel.setText (effectsDrawerOpen ? "Effects" : "Effect chain", juce::dontSendNotification);
     effectRackTitleLabel.setJustificationType (juce::Justification::centredLeft);
     emptyRackLabel.setText ("No effects yet\nChoose a plug-in above to add it",
                             juce::dontSendNotification);
@@ -508,18 +567,24 @@ MainComponent::MainComponent()
     seekSlider.setTooltip ("Seek within the current track");
     volumeLabel.setJustificationType (juce::Justification::centredRight);
     volumeValueLabel.setJustificationType (juce::Justification::centredRight);
+    liveLevelMeter.setInterceptsMouseClicks (false, false);
+    liveLevelMeter.setWantsKeyboardFocus (false);
+    liveLevelMeter.setTitle ("Live output peak");
+    liveSignalLabel.setInterceptsMouseClicks (false, false);
+    liveStatusLabel.setInterceptsMouseClicks (false, false);
+    liveOutputLabel.setInterceptsMouseClicks (false, false);
     timeLabel.setText ("0:00 / 0:00", juce::dontSendNotification);
     timeLabel.setJustificationType (juce::Justification::centred);
+    timeLabel.setInterceptsMouseClicks (false, false);
 
     repeatModeBox.addItem ("Repeat off", 1);
     repeatModeBox.addItem ("Repeat all", 2);
     repeatModeBox.addItem ("Repeat one", 3);
     repeatModeBox.setSelectedId (1, juce::dontSendNotification);
 
-    for (const auto& layout : outputLayouts())
-        outputLayoutBox.addItem (juce::String (layout.name) + " / " + juce::String (layout.channels.size()) + " ch",
-                                 static_cast<int> (layout.layout) + 1);
-    outputLayoutBox.setSelectedId (static_cast<int> (OutputLayout::stereo) + 1,
+    const auto initialOutputState = controller.getViewState();
+    updateOutputLayoutMenu (outputLayoutBox, initialOutputState.availableOutputChannels, "ch");
+    outputLayoutBox.setSelectedId (static_cast<int> (initialOutputState.outputLayout) + 1,
                                    juce::dontSendNotification);
 
     playlistTable.setModel (this);
@@ -573,7 +638,9 @@ MainComponent::MainComponent()
     resetMeterButton.setTooltip ("Reset Moonwake loudness and peak history; plug-in meters use their own Reset and Hold controls");
     meterModeBox.onChange = [this]
     {
-        updateOutputView();
+        skinLayoutHost.animateContentReplacement (outputMixer.isVisible()
+            ? static_cast<juce::Component&> (outputMixer) : static_cast<juce::Component&> (outputStage),
+            [this] { updateOutputView(); });
     };
     resetMeterButton.onClick = [this]
     {
@@ -646,6 +713,7 @@ MainComponent::MainComponent()
     }
     refreshEffectScopes();
     effectRackViewport.setViewedComponent (&effectRackContent, false);
+    effectRackViewport.onAddEffect = [this] { setEffectsBrowserOpen (true); };
     effectRackViewport.setScrollBarsShown (true, false);
 
     volumeSlider.setRange (0.0, 1.0, 0.01);
@@ -693,6 +761,59 @@ MainComponent::MainComponent()
         controller.setAllEffectsBypassed (bypassAllEffectsButton.getToggleState());
         updateTransportState();
     };
+    const auto sendSystemCommand = [this] (SystemMediaCommand command)
+    {
+        if (! systemNowPlayingService.sendCommand (command))
+            showStatus ("System player control is unavailable.", true);
+    };
+    systemPreviousButton.onClick = [sendSystemCommand] { sendSystemCommand (SystemMediaCommand::previous); };
+    systemPlayPauseButton.onClick = [sendSystemCommand] { sendSystemCommand (SystemMediaCommand::togglePlayback); };
+    systemNextButton.onClick = [sendSystemCommand] { sendSystemCommand (SystemMediaCommand::next); };
+    systemShuffleButton.onClick = [sendSystemCommand] { sendSystemCommand (SystemMediaCommand::toggleShuffle); };
+    systemRepeatButton.onClick = [sendSystemCommand] { sendSystemCommand (SystemMediaCommand::cycleRepeat); };
+    systemShuffleButton.setClickingTogglesState (false);
+    systemSeekSlider.setRange (0.0, 1.0, 0.0);
+    systemSeekSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    systemSeekSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    systemSeekSlider.setName ("Source playback position");
+    systemSeekSlider.setTooltip ("Seek in the source player");
+    systemTimeLabel.setInterceptsMouseClicks (false, false);
+    const auto commitSystemSeek = [this]
+    {
+        const auto media = systemNowPlayingService.snapshot();
+        if (media->canSeek && (systemSeekIdentity.isEmpty() || systemSeekIdentity == media->identity))
+        {
+            const auto position = systemSeekSlider.getValue() * media->durationSeconds;
+            if (systemNowPlayingService.seekTo (position))
+            {
+                pendingSystemSeekIdentity = media->identity;
+                pendingSystemSeekPosition = position;
+                pendingSystemSeekStarted = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+            }
+            else showStatus ("System player seeking is unavailable.", true);
+        }
+    };
+    systemSeekSlider.onDragStart = [this]
+    {
+        systemSeekGestureInProgress = true;
+        systemSeekIdentity = systemNowPlayingService.snapshot()->identity;
+    };
+    systemSeekSlider.onDragEnd = [this, commitSystemSeek]
+    {
+        systemSeekGestureInProgress = false;
+        commitSystemSeek();
+        systemSeekIdentity.clear();
+        updateTransportState();
+    };
+    systemSeekSlider.onValueChange = [this, commitSystemSeek]
+    {
+        if (! systemSeekGestureInProgress) commitSystemSeek();
+        updateTransportState();
+    };
+    systemPreviousButton.setTooltip ("Previous track in the source player");
+    systemNextButton.setTooltip ("Next track in the source player");
+    for (auto* button : { &systemPreviousButton, &systemPlayPauseButton, &systemNextButton })
+        button->setEnabled (false);
     previousButton.setTooltip ("Previous track");
     playPauseButton.setTooltip ("Play");
     nextButton.setTooltip ("Next track");
@@ -735,6 +856,13 @@ MainComponent::MainComponent()
                                     &settingsTitleLabel,
                                     &calibrationTitleLabel,
                                     &deviceStatusLabel,
+                                    &systemSeekSlider,
+                                    &systemTimeLabel,
+                                    &systemShuffleButton,
+                                    &systemRepeatButton,
+                                    &systemPreviousButton,
+                                    &systemPlayPauseButton,
+                                    &systemNextButton,
                                     &previousButton,
                                     &playPauseButton,
                                     &nextButton,
@@ -743,6 +871,10 @@ MainComponent::MainComponent()
                                     &repeatButton,
                                     &seekSlider,
                                     &timeLabel,
+                                    &liveSignalLabel,
+                                    &liveStatusLabel,
+                                    &liveOutputLabel,
+                                    &liveLevelMeter,
                                     &volumeLabel,
                                     &volumeValueLabel,
                                     &volumeSlider,
@@ -786,10 +918,28 @@ MainComponent::MainComponent()
     {
         if (controller.setMusicDirectoryAutomatic (id, enabled)) musicDirectoriesChanged (enabled);
     };
-    smartPlaylistEditor = std::make_unique<SmartPlaylistEditor> (skinAdapter);
+    smartPlaylistEditor = std::make_unique<SmartPlaylistEditor> (skinAdapter,
+        [this] (bool entering) { return panelTransitionDuration (entering); });
     skinLibraryPanel.addTo (*this);
     musicLibraryPanel.addTo (*this);
     musicLibraryPanel.onChanged = [this] { refreshPlaylist(); updateTransportState(); };
+    const auto repairArtwork = [safe = juce::Component::SafePointer<MainComponent> (this)] (const juce::File& file)
+    {
+        juce::MessageManager::callAsync ([safe, file]
+        {
+            if (safe == nullptr) return;
+            safe->controller.repairArtworkCache (file, [safe] (bool changed, const juce::String& error)
+            {
+                if (safe == nullptr) return;
+                if (changed) { safe->refreshPlaylist(); safe->updateTransportState(); }
+                if (error.isNotEmpty()) safe->showStatus (error, true);
+            });
+        });
+    };
+    albumArtwork.onArtworkReadFailure = repairArtwork;
+    transportArtwork.onArtworkReadFailure = repairArtwork;
+    musicLibraryPanel.onArtworkReadFailure = repairArtwork;
+    musicLibraryPanel.onPageWillChange = [this] { skinLayoutHost.animateNextContentChange(); };
     musicLibraryPanel.onPageChanged = [this]
     {
         closeDrawers();
@@ -805,6 +955,9 @@ MainComponent::MainComponent()
     musicLibraryPanel.onShowQueue = [this] { setQueueOpen (true); };
     musicLibraryPanel.onEditSmartPlaylist = [this] (const auto& id) { showSmartPlaylistEditor (id); };
     addAndMakeVisible (queueToggleButton);
+    addAndMakeVisible (queueOpenButton);
+    queueOpenButton.setTooltip ("Show play queue");
+    queueOpenButton.onClick = [this] { setQueueOpen (true); };
     addAndMakeVisible (queueActionsButton);
     queueActionsButton.setTooltip ("Play queue actions");
     queueActionsButton.onClick = [this] { musicLibraryPanel.showQueueActions (queueActionsButton); };
@@ -849,7 +1002,7 @@ MainComponent::MainComponent()
     listeningModeButton.onClick = [this] { setWorkspaceMode (WorkspaceMode::listening); };
     settingsButton.onClick = [this]
     {
-        settingsDrawerOpen = settingsButton.getToggleState();
+        settingsDrawerOpen = (skinBindings.find ("player.open") != nullptr && skinBindings.find ("player.open")->isShowing()) || settingsButton.getToggleState();
         if (settingsDrawerOpen)
         {
             effectsDrawerOpen = false;
@@ -863,7 +1016,7 @@ MainComponent::MainComponent()
     };
     effectsButton.onClick = [this]
     {
-        effectsDrawerOpen = effectsButton.getToggleState();
+        effectsDrawerOpen = (skinBindings.find ("player.open") != nullptr && skinBindings.find ("player.open")->isShowing()) || effectsButton.getToggleState();
         if (effectsDrawerOpen)
             settingsDrawerOpen = false;
         applyWorkspaceVisuals();
@@ -937,6 +1090,19 @@ MainComponent::MainComponent()
                    ? effectScopeChoices[static_cast<size_t> (effectScopeBox.getSelectedId() - 1)]
                    : EffectScope {});
     };
+    addAndMakeVisible (pluginChooser);
+    pluginChooser.onSelectionChanged = [this] (int row)
+    {
+        pluginCombo.setSelectedId (juce::isPositiveAndBelow (row, chooserPluginIds.size())
+                                      ? chooserPluginIds[row] : 0, juce::sendNotificationSync);
+    };
+    pluginChooser.onActivate = [this] { if (addEffectButton.isEnabled()) addEffectButton.triggerClick(); };
+    pluginCombo.onChange = [this]
+    {
+        pluginChooser.setSelectedPlugin (chooserPluginIds.indexOf (pluginCombo.getSelectedId()));
+        addEffectButton.setEnabled (restoreStatus != RestoreStatus::loading && ! pluginInsertionInProgress
+                                    && pluginCombo.getSelectedId() > 0);
+    };
     pluginFilters.onChange = [this] { refreshPlugins(); };
     pluginSettingsPanel.onCatalogChanged = [this] { refreshPlugins(); };
     playPauseButton.onClick = [this]
@@ -986,7 +1152,14 @@ MainComponent::MainComponent()
     };
     outputLayoutBox.onChange = [this]
     {
-        const auto error = controller.setOutputLayout (static_cast<OutputLayout> (outputLayoutBox.getSelectedId() - 1));
+        const auto selectedId = outputLayoutBox.getSelectedId();
+        if (selectedId == 0)
+        {
+            outputLayoutBox.setSelectedId (static_cast<int> (controller.getViewState().outputLayout) + 1,
+                                           juce::dontSendNotification);
+            return;
+        }
+        const auto error = controller.setOutputLayout (static_cast<OutputLayout> (selectedId - 1));
 
         if (error.isNotEmpty())
         {
@@ -1027,7 +1200,8 @@ MainComponent::MainComponent()
             juce::MessageManager::callAsync (
                 [this, remoteLifetime, command]
                 {
-                    if (remoteLifetime->load (std::memory_order_acquire))
+                    if (remoteLifetime->load (std::memory_order_acquire)
+                        && ! controller.isLiveInputSelected())
                         handleRemoteTransportCommand (command);
                 });
         });
@@ -1061,6 +1235,8 @@ MainComponent::MainComponent()
                                       &moveTrackUpButton, &moveTrackDownButton, &playlistTable,
                                       &previousButton, &playPauseButton, &nextButton,
                                       &seekSlider, &outputLayoutBox,
+                                      &audioSettingsPanel.inputControl(),
+                                      &audioSettingsPanel.inputToggleControl(),
                                       &audioSettingsPanel.deviceControl(),
                                       &audioSettingsPanel.sampleRateControl(),
                                       &audioSettingsPanel.bufferSizeControl(),
@@ -1092,6 +1268,10 @@ MainComponent::MainComponent()
 
 MainComponent::~MainComponent()
 {
+    themeColourWindow.reset();
+    tooltipWindow.hideTip();
+    tooltipWindow.setLookAndFeel (nullptr);
+    juce::Desktop::getInstance().removeDarkModeSettingListener (this);
     lyricsFileChooser.reset();
     lyricsService.reset();
     controller.stopCalibrationTestSignal();
@@ -1203,12 +1383,14 @@ void MainComponent::bindSkinComponents()
         { "app.brand.title", &titleLabel },
         { "app.deviceStatus", &deviceStatusLabel },
         { "app.status", &statusLabel },
+        { "player.appearance", &appearanceButton },
         { "workspace.studio", &studioModeButton },
         { "workspace.listening", &listeningModeButton },
         { "settings.open", &settingsButton },
         { "library.add", &addFilesButton },
         { "library.search", &librarySearchEditor },
         { "queue.toggle", &queueToggleButton },
+        { "queue.open", &queueOpenButton },
         { "queue.actions", &queueActionsButton },
         { "queue.title", &queueTitleLabel },
         { "queue.count", &queueCountLabel },
@@ -1226,8 +1408,19 @@ void MainComponent::bindSkinComponents()
         { "transport.previous", &previousButton },
         { "transport.playPause", &playPauseButton },
         { "transport.next", &nextButton },
+        { "transport.systemPrevious", &systemPreviousButton },
+        { "transport.systemPlayPause", &systemPlayPauseButton },
+        { "transport.systemNext", &systemNextButton },
+        { "transport.systemSeek", &systemSeekSlider },
+        { "transport.systemTime", &systemTimeLabel },
+        { "transport.systemShuffle", &systemShuffleButton },
+        { "transport.systemRepeat", &systemRepeatButton },
         { "transport.seek", &seekSlider },
         { "transport.time", &timeLabel },
+        { "transport.liveSignal", &liveSignalLabel },
+        { "transport.liveStatus", &liveStatusLabel },
+        { "transport.liveOutput", &liveOutputLabel },
+        { "transport.liveLevel", &liveLevelMeter },
         { "transport.shuffle", &shuffleButton },
         { "transport.repeat", &repeatModeBox },
         { "transport.repeatCycle", &repeatButton },
@@ -1240,6 +1433,7 @@ void MainComponent::bindSkinComponents()
         { "effects.title", &effectRackTitleLabel },
         { "effects.filterLabel", &pluginFilterLabel },
         { "effects.catalog", &pluginCombo },
+        { "effects.browser.list", &pluginChooser },
         { "effects.scope", &effectScopeBox },
         { "effects.scopeLabel", &effectScopeLabel },
         { "effects.add", &addEffectButton },
@@ -1249,6 +1443,12 @@ void MainComponent::bindSkinComponents()
         { "effects.empty", &emptyRackLabel },
         { "effects.outputLayout", &outputLayoutBox },
         { "output.stage", &outputStage },
+        { "output.title", &outputTitleLabel },
+        { "settings.appearance.accentLabel", &themeAccentLabel },
+        { "settings.appearance.accent", &themeAccentBox },
+        { "settings.appearance.accentCustom", &themeAccentCustomButton },
+        { "settings.appearance.mode", &appearanceModeBox },
+        { "settings.appearance.modeLabel", &appearanceModeLabel },
         { "output.mixer", &outputMixer },
         { "output.calibration", &outputCalibration },
         { "lyrics.view", &lyricsView },
@@ -1268,6 +1468,7 @@ void MainComponent::bindSkinComponents()
         { "nowPlaying.position", &nowPlayingPositionLabel },
         { "nowPlaying.favourite", &nowPlayingFavourite },
         { "player.mini.expand", &miniExpandButton },
+        { "player.mini.options", &miniOptionsButton },
         { "effects.browser.open", &effectsBrowserOpenButton },
         { "effects.browser.close", &effectsBrowserCloseButton },
         { "output.mode", &meterModeBox },
@@ -1278,6 +1479,18 @@ void MainComponent::bindSkinComponents()
     };
     for (const auto& [id, component] : publicComponents)
         static_cast<void> (skinBindings.bind (id, *component, report));
+    const auto pairMediaMotion = [] (juce::Component& local, juce::Component& system, const char* identity)
+    {
+        local.getProperties().set (SkinComponentBindings::motionIdentityProperty, identity);
+        system.getProperties().set (SkinComponentBindings::motionIdentityProperty, identity);
+    };
+    pairMediaMotion (previousButton, systemPreviousButton, "transport.media.previous");
+    pairMediaMotion (playPauseButton, systemPlayPauseButton, "transport.media.playPause");
+    pairMediaMotion (nextButton, systemNextButton, "transport.media.next");
+    pairMediaMotion (shuffleButton, systemShuffleButton, "transport.media.shuffle");
+    pairMediaMotion (repeatButton, systemRepeatButton, "transport.media.repeat");
+    pairMediaMotion (seekSlider, systemSeekSlider, "transport.media.seek");
+    pairMediaMotion (timeLabel, systemTimeLabel, "transport.media.time");
     for (size_t n = 0; n < listeningViewButtons.size(); ++n)
         skinBindings.bind ("player.view." + juce::String (listeningViewNames[n].data()), listeningViewButtons[n], report);
     for (size_t n = 0; n < settingsSectionButtons.size(); ++n)
@@ -1298,6 +1511,9 @@ void MainComponent::bindSkinComponents()
 
 void MainComponent::skinChanged()
 {
+    tooltipWindow.hideTip();
+    if (settingsDrawerOpen && skinManager.isPreviewing())
+        settingsSection = SettingsSection::appearance;
     if (const auto session = skinManager.activeSession())
         session->refreshMotionPreference();
     if (! supportsPresentation (playerPresentation))
@@ -1308,7 +1524,27 @@ void MainComponent::skinChanged()
     skinLibraryPanel.refresh();
     if (playerPresentation == PlayerPresentation::mini && onMiniSizeChanged) onMiniSizeChanged();
     resized();
+    if (settingsDrawerOpen && skinManager.isPreviewing())
+        skinLayoutHost.revealComponent (skinLibraryPanel.applyControl());
     if (smartPlaylistEditor && smartPlaylistEditor->isVisible()) smartPlaylistEditor->resized();
+    repaint();
+}
+
+void MainComponent::paint (juce::Graphics& graphics)
+{
+    graphics.fillAll (windowBackgroundColour());
+}
+
+juce::Colour MainComponent::windowBackgroundColour() const
+{
+    return skinLayoutHost.backgroundColour();
+}
+
+void MainComponent::finishPresentationAnimations()
+{
+    skinLayoutHost.finishAnimations();
+    for (auto& row : effectRows) row->finishReveal();
+    layoutEffects();
     repaint();
 }
 
@@ -1331,6 +1567,7 @@ void MainComponent::resized()
     }
 
     skinFallbackDiagnostic.setVisible (false);
+    skinManager.activeSession()->setAccentColour (controller.getThemeAccentColour());
     auto requestedEntry = settingsDrawerOpen
                                   ? SkinLayoutEntry::settings
                                   : (effectsDrawerOpen
@@ -1354,14 +1591,15 @@ void MainComponent::resized()
         && (requestedEntry == SkinLayoutEntry::listening || requestedEntry == SkinLayoutEntry::studio))
         requestedEntry = SkinLayoutEntry::immersive;
     if (playerPresentation == PlayerPresentation::mini) requestedEntry = SkinLayoutEntry::mini;
+    auto effectiveState = layoutState();
     if (const auto layout = layouts.find (requestedEntry); layout != layouts.end())
     {
         if ((requestedEntry == SkinLayoutEntry::listening || requestedEntry == SkinLayoutEntry::immersive)
             && std::find (layout->second.listeningViews.begin(), layout->second.listeningViews.end(), listeningView)
-                == layout->second.listeningViews.end()) listeningView = ListeningView::deck;
+                == layout->second.listeningViews.end()) effectiveState.listeningView = ListeningView::deck;
         if (! layout->second.settingsSections.empty()
             && std::find (layout->second.settingsSections.begin(), layout->second.settingsSections.end(), settingsSection)
-                == layout->second.settingsSections.end()) settingsSection = SettingsSection::audio;
+                == layout->second.settingsSections.end()) effectiveState.settingsSection = SettingsSection::audio;
     }
     if (requestedEntry != activeSkinLayoutEntry)
     {
@@ -1369,26 +1607,43 @@ void MainComponent::resized()
         listeningPresetControls.cancelEditing();
         effectPresetControls.cancelEditing();
     }
+    playPauseButton.getProperties().set (SkinComponentBindings::motionIdentityProperty,
+        effectiveState.liveInput ? "transport.processing" : "transport.media.playPause");
+    timeLabel.getProperties().set (SkinComponentBindings::motionIdentityProperty,
+        effectiveState.liveInput ? "transport.liveTime" : "transport.media.time");
+    nowPlayingPositionLabel.getProperties().set (SkinComponentBindings::motionIdentityProperty,
+        effectiveState.systemMediaAvailable ? "nowPlaying.mediaPosition"
+            : effectiveState.liveInput ? "nowPlaying.livePosition" : "nowPlaying.queuePosition");
+    resetMeterButton.getProperties().set (SkinComponentBindings::motionIdentityProperty,
+        "output.reset:" + juce::String (static_cast<int> (requestedEntry)) + ":"
+            + juce::String (static_cast<int> (effectiveState.settingsSection))
+            + (meterModeBox.getSelectedId() == 4 ? ":mix" : ":meters"));
     const auto listeningEdit = listeningPresetControls.captureEditingState();
     const auto effectEdit = effectPresetControls.captureEditingState();
     SkinValidationReport report;
     if (skinLayoutHost.apply (requestedEntry, getLocalBounds(),
-                              1.0f, report, workspaceMode, layoutState()))
+                              1.0f, report, workspaceMode, effectiveState))
     {
-        activeSkinLayoutEntry = requestedEntry;
         const auto sessionChanged = appliedSkinSession != skinManager.activeSession();
+        const auto themeChanged = sessionChanged || activeSkinLayoutEntry != requestedEntry
+            || activeLayoutState.darkAppearance != effectiveState.darkAppearance
+            || appliedWorkspaceMode != workspaceMode;
+        activeSkinLayoutEntry = requestedEntry;
+        activeLayoutState = effectiveState;
+        appliedWorkspaceMode = workspaceMode;
         appliedSkinSession = skinManager.activeSession();
         if (sessionChanged)
             for (const auto& id : skinBindings.ids())
                 if (auto* editor = dynamic_cast<juce::TextEditor*> (skinBindings.find (id)))
                     skinAdapter.configureTextEditor (*editor);
-        for (const auto& id : skinBindings.ids())
-            if (auto* component = skinBindings.find (id))
-            {
-                component->sendLookAndFeelChange();
-                component->resized();
-            }
-        if (pluginCombo.isVisible()) pluginFilters.clearHiddenFilters();
+        if (themeChanged)
+        {
+            tooltipWindow.hideTip();
+            for (const auto& id : skinBindings.ids())
+                if (auto* component = skinBindings.find (id); component != nullptr && component->isVisible())
+                    component->sendLookAndFeelChange();
+        }
+        if (pluginCombo.isVisible() || pluginChooser.isVisible()) pluginFilters.clearHiddenFilters();
         if (requestedEntry == SkinLayoutEntry::settings)
         {
             pluginSettingsPanel.filters.clearHiddenFilters();
@@ -1487,7 +1742,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
             resized();
             return true;
         }
-        if (listeningView != ListeningView::deck && activeSkinLayoutEntry == SkinLayoutEntry::listening)
+        if (activeLayoutState.listeningView != ListeningView::deck && activeSkinLayoutEntry == SkinLayoutEntry::listening)
         { setListeningView (ListeningView::deck); return true; }
         if (statusLabel.isVisible())
         {
@@ -1522,7 +1777,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
             pluginSettingsPanel.filters.search.selectAll();
             return true;
         }
-        if (effectsDrawerOpen && pluginFilters.search.isShowing())
+        if (pluginFilters.search.isShowing())
         {
             pluginFilters.search.grabKeyboardFocus();
             pluginFilters.search.selectAll();
@@ -1558,7 +1813,10 @@ void MainComponent::setWorkspaceMode (WorkspaceMode mode)
 {
     if (restoreStatus == RestoreStatus::loading) return;
     if (workspaceMode == mode && ! settingsDrawerOpen && ! effectsDrawerOpen)
+    {
+        applyWorkspaceVisuals();
         return;
+    }
 
     controller.stopCalibrationTestSignal();
     closeDrawers();
@@ -1575,11 +1833,13 @@ void MainComponent::applyWorkspaceVisuals()
     studioModeButton.setToggleState (isStudio, juce::dontSendNotification);
     listeningModeButton.setToggleState (! isStudio, juce::dontSendNotification);
     settingsButton.setToggleState (settingsDrawerOpen, juce::dontSendNotification);
-    settingsButton.setTooltip (settingsDrawerOpen ? "Close settings"
+    settingsButton.setTooltip (settingsDrawerOpen && ! (skinBindings.find ("player.open") != nullptr && skinBindings.find ("player.open")->isShowing()) ? "Close settings"
                                                  : "Open audio, plug-in, and skin settings");
     effectsButton.setToggleState (effectsDrawerOpen, juce::dontSendNotification);
+    effectsCloseButton.setButtonText ("Restore rack size");
+    effectsCloseButton.setTooltip (isStudio ? "Return to Studio A" : "Return to Listening B");
     queueTitleLabel.setText ("Play queue", juce::dontSendNotification);
-    effectRackTitleLabel.setText ("Effects", juce::dontSendNotification);
+    effectRackTitleLabel.setText (effectsDrawerOpen ? "Effects" : "Effect chain", juce::dontSendNotification);
     settingsTitleLabel.setText ("Settings", juce::dontSendNotification);
     pluginFilterLabel.setText ("Find a plug-in", juce::dontSendNotification);
     repaint();
@@ -1612,14 +1872,14 @@ void MainComponent::timerCallback (int timerID)
     {
         const auto focusedPresentation = playerPresentation == PlayerPresentation::immersive
             && activeSkinLayoutEntry == SkinLayoutEntry::immersive && workspaceMode == WorkspaceMode::listening
-            && listeningView != ListeningView::deck;
+            && activeLayoutState.listeningView != ListeningView::deck;
         if (focusedPresentation)
         {
             if (queueOpen && ! playlistTable.isShowing()) setQueueOpen (false);
             if (effectsBrowserOpen && ! effectsBrowserCloseButton.isShowing()) setEffectsBrowserOpen (false);
         }
         const auto canHide = focusedPresentation && ! queueOpen && ! effectsBrowserOpen
-            && canChangePresentation() && ! seekGestureInProgress
+            && canChangePresentation() && ! seekGestureInProgress && ! systemSeekGestureInProgress
             && ! juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown();
         if (canHide && controlsVisible && juce::Time::getMillisecondCounterHiRes() - lastPlayerInteraction > 4000)
         {
@@ -1633,13 +1893,27 @@ void MainComponent::timerCallback (int timerID)
                 repaintPlaybackIndicators();
             musicLibraryPanel.repaintPlaybackIndicators();
         }
-        if (lyricsView.isShowing())
+        if (lyricsView.isShowing() && ! isSystemMediaPending())
             lyricsView.setPlaybackPosition (controller.getCurrentPositionSeconds() + lyricsOffsetSeconds);
-        if (outputStage.isShowing() || outputMixer.isShowing())
+        const auto showLiveMeter = activeLayoutState.liveInput && liveLevelMeter.isShowing();
+        if (outputStage.isShowing() || outputMixer.isShowing() || showLiveMeter)
         {
             const auto readings = controller.getOutputMeterReadings();
             if (outputStage.isShowing()) outputStage.setMeterReadings (readings);
             if (outputMixer.isShowing()) outputMixer.setPeaks (readings.samplePeak);
+            if (showLiveMeter)
+            {
+                const auto reduced = skinAdapter.reduceMotionFor (liveLevelMeter, SkinRenderTarget::outputStage);
+                float peak = 0.0f;
+                for (const auto value : readings.samplePeak) peak = juce::jmax (peak, value);
+                const auto target = liveProcessing && ! reduced ? peak : 0.0f;
+                liveSignalLevel = reduced ? 0.0f : liveSignalLevel + 0.25f * (target - liveSignalLevel);
+                if (liveSignalLevel < 0.0001f) liveSignalLevel = 0.0f;
+                std::array<float, maximumOutputChannels> levels {};
+                levels[0] = juce::jlimit (0.0f, 1.0f, liveSignalLevel);
+                liveLevelMeter.setState (liveOutputLayout, workspaceMode, liveProcessing,
+                    {}, {}, liveOutputChannels, levels);
+            }
         }
         return;
     }
@@ -1793,7 +2067,7 @@ void MainComponent::paintRowBackground (juce::Graphics& graphics,
         track->file.getFullPathName(),
         duration, playlistTable.rowGeometry (height),
         false, false, track->available, track->artist, track->album,
-        entry->current, controller.getLibrary().isFavourite (track->libraryId), 0,
+        entry->current && ! controller.isLiveInputSelected(), controller.getLibrary().isFavourite (track->libraryId), 0,
         controller.isPlaying(), controller.getCurrentPositionSeconds());
 }
 
@@ -2198,8 +2472,10 @@ void MainComponent::repaintPlaybackIndicators()
             playlistTable.repaintRow (row);
 }
 
-void MainComponent::setQueueOpen (bool open)
+void MainComponent::setQueueOpen (bool open, bool updateLayout)
 {
+    if (controller.isLiveInputSelected()) open = false;
+    if (queueOpen == open) return;
     const auto* focused = juce::Component::getCurrentlyFocusedComponent();
     bool restoreQueueFocus = false;
     if (! open && focused != nullptr)
@@ -2208,8 +2484,10 @@ void MainComponent::setQueueOpen (bool open)
                 if (const auto* component = skinBindings.find (id))
                     restoreQueueFocus = restoreQueueFocus || component == focused || component->isParentOf (focused);
     queueOpen = open;
+    if (open) effectsBrowserOpen = false;
     queueToggleButton.setToggleState (open, juce::dontSendNotification);
     queueToggleButton.setTooltip (open ? "Hide play queue" : "Show play queue");
+    if (! updateLayout) return;
     resized();
     if (open && playlistTable.isShowing()) playlistTable.grabKeyboardFocus();
     if (restoreQueueFocus && queueToggleButton.isShowing()) queueToggleButton.grabKeyboardFocus();
@@ -2412,12 +2690,16 @@ void MainComponent::refreshPlugins()
     pluginFilters.setPlugins (plugins);
     const auto filter = pluginFilters.filter();
     int selectedId = 0;
+    juce::Array<juce::PluginDescription> choices;
+    chooserPluginIds.clear();
     for (int i = 0; i < plugins.size(); ++i)
     {
         const auto& plugin = plugins.getReference (i);
         const auto identifier = plugin.createIdentifierString();
         catalogPluginIdentifiers.add (identifier);
         if (! filter.matches (plugin)) continue;
+        choices.add (plugin);
+        chooserPluginIds.add (i + 1);
         const auto format = plugin.pluginFormatName == "AudioUnit" ? "AU" : plugin.pluginFormatName;
         pluginCombo.addItem ("[" + format + "] " + plugin.name + " - " + PluginFilter::manufacturerName (plugin), i + 1);
         if (identifier == previous) selectedId = i + 1;
@@ -2428,6 +2710,9 @@ void MainComponent::refreshPlugins()
         ? "No effects yet\nEnable a format and scan plug-ins in Settings"
         : "No effects yet\nChoose a plug-in above to add it", juce::dontSendNotification);
     pluginCombo.setSelectedId (selectedId > 0 ? selectedId : pluginCombo.getItemId (0), juce::dontSendNotification);
+    pluginChooser.setPlugins (std::move (choices), controller.getPluginFormatPreferences(),
+                              pluginCombo.getNumItems() != plugins.size());
+    pluginChooser.setSelectedPlugin (chooserPluginIds.indexOf (pluginCombo.getSelectedId()));
     addEffectButton.setEnabled (! pluginInsertionInProgress && pluginCombo.getSelectedId() > 0);
 }
 
@@ -2448,6 +2733,9 @@ void MainComponent::refreshEffectScopes()
 void MainComponent::refreshEffects()
 {
     const auto& chain = controller.getEffectChain();
+    juce::StringPairArray manufacturers;
+    for (const auto& plugin : controller.getKnownPlugins())
+        manufacturers.set (plugin.createIdentifierString(), plugin.manufacturerName);
     std::vector<std::unique_ptr<EffectSlotRow>> nextRows;
     nextRows.reserve (static_cast<size_t> (chain.size()));
     effectRackViewport.setSlotCount (chain.size());
@@ -2463,7 +2751,7 @@ void MainComponent::refreshEffects()
             auto row = existing != effectRows.end() ? std::move (*existing)
                 : std::make_unique<EffectSlotRow> (*this, slot->id);
             if (existing == effectRows.end()) effectRackContent.addAndMakeVisible (*row);
-            row->updateState (i, chain.size(), *slot);
+            row->updateState (i, chain.size(), *slot, manufacturers[slot->pluginIdentifier]);
             nextRows.push_back (std::move (row));
         }
     }
@@ -2472,46 +2760,57 @@ void MainComponent::refreshEffects()
     layoutEffects();
 }
 
-void MainComponent::layoutEffects()
+void MainComponent::layoutEffects (bool animationFrame)
 {
     const auto& chain = controller.getEffectChain();
     if (effectRackViewport.getLocalBounds().isEmpty()) return;
-    SkinRenderContext layoutContext;
-    layoutContext.bounds = effectRackViewport.getLocalBounds().toFloat();
-    layoutContext.repeatItemCount = chain.size();
-    layoutContext.extraLookup = [count = chain.size()] (std::string_view key) -> std::optional<SkinExpressionValue>
-    {
-        if (key == "chain.slotCount") return SkinExpressionValue (static_cast<double> (count));
-        return std::nullopt;
-    };
-    const auto initialLayout = skinAdapter.rowLayoutFor (effectRackViewport, SkinRenderTarget::effectChain, layoutContext);
-    if (! initialLayout) return;
-    effectRowHeight = juce::jmax (1, juce::roundToInt (initialLayout->rowHeight));
-    effectRowGap = juce::jmax (0, juce::roundToInt (initialLayout->rowGap));
-    const auto totalHeight = [&] (int width)
+    const auto rowsHeightFor = [&] (int width)
     {
         int height = 0;
-        for (const auto& row : effectRows) height += row->rowHeight (width) + effectRowGap;
+        for (const auto& row : effectRows)
+            height += row->rowHeight (width) + effectRowGap;
         return juce::jmax (0, height - (effectRows.empty() ? 0 : effectRowGap));
     };
-    const auto scrollbarWidth = totalHeight (effectRackViewport.getWidth()) > effectRackViewport.getHeight()
-        ? effectRackViewport.getScrollBarThickness() : 0;
-    const auto contentWidth = juce::jmax (1, effectRackViewport.getWidth() - scrollbarWidth);
-    layoutContext.bounds.setWidth (static_cast<float> (contentWidth));
-    effectRowLayout = skinAdapter.rowLayoutFor (effectRackViewport, SkinRenderTarget::effectChain, layoutContext).value_or (*initialLayout);
-    effectRowHeight = juce::jmax (1, juce::roundToInt (effectRowLayout.rowHeight));
-    effectRowGap = juce::jmax (0, juce::roundToInt (effectRowLayout.rowGap));
-    effectRackContent.setSize (contentWidth, juce::jmax (effectRackViewport.getHeight(), totalHeight (contentWidth)));
-    int y = 0;
+    // Keep the scroll-bar gutter reserved through expansion, collapse and native editor resizing.
+    const auto contentWidth = juce::jmax (1, effectRackViewport.getWidth()
+        - effectRackViewport.getScrollBarThickness());
+    if (! animationFrame)
+    {
+        SkinRenderContext layoutContext;
+        layoutContext.bounds = effectRackViewport.getLocalBounds().toFloat();
+        layoutContext.bounds.setWidth (static_cast<float> (contentWidth));
+        layoutContext.repeatItemCount = chain.size();
+        layoutContext.extraLookup = [count = chain.size()] (std::string_view key) -> std::optional<SkinExpressionValue>
+        {
+            if (key == "chain.slotCount") return SkinExpressionValue (static_cast<double> (count));
+            return std::nullopt;
+        };
+        const auto layout = skinAdapter.rowLayoutFor (effectRackViewport, SkinRenderTarget::effectChain, layoutContext);
+        if (! layout) return;
+        effectRowLayout = *layout;
+        effectRowHeight = juce::jmax (1, juce::roundToInt (effectRowLayout.rowHeight));
+        effectRowGap = juce::jmax (0, juce::roundToInt (effectRowLayout.rowGap));
+        for (auto& row : effectRows) row->prepareEditorWidth (contentWidth);
+    }
+    const auto rowsHeight = rowsHeightFor (contentWidth);
+    effectRackContent.setSize (contentWidth, juce::jmax (effectRackViewport.getHeight(),
+        rowsHeight + effectRackViewport.footerExtent (effectRowLayout)));
+    effectRackViewport.layoutFooter (effectRowLayout, rowsHeight);
+    auto* overlay = skinLayoutHost.occludingOverlay();
+    int y = 0, focusOrder = 1;
     for (auto& row : effectRows)
     {
         const auto height = row->rowHeight (contentWidth);
-        row->setBounds (0, y, contentWidth, height);
-        row->resized();
+        row->setExplicitFocusOrder (focusOrder++);
+        const auto bounds = juce::Rectangle<int> (0, y, contentWidth, height);
+        const auto unchanged = row->getBounds() == bounds;
+        row->setBounds (bounds);
+        if (unchanged && ! animationFrame) row->resized();
+        row->setOccludingOverlay (overlay);
         y += height + effectRowGap;
     }
 
-    effectRackContent.repaint();
+    if (! animationFrame) effectRackContent.repaint();
     const auto emptyLabelPlaced = emptyRackLabel.getParentComponent() != nullptr
         && emptyRackLabel.getParentComponent() != this;
     emptyRackLabel.setVisible (emptyLabelPlaced && effectRackViewport.isVisible() && chain.size() == 0);
@@ -2555,6 +2854,7 @@ void MainComponent::refreshPresetControls()
     const auto ready = restoreStatus != RestoreStatus::loading && ! controller.isPresetApplyRunning();
     listeningPresetControls.setEnabled (ready && ! pluginInsertionInProgress);
     effectPresetControls.setEnabled (ready && ! pluginInsertionInProgress);
+    pluginChooser.setEnabled (ready && ! pluginInsertionInProgress);
     outputCalibration.setEnabled (ready);
     outputMixer.setEnabled (ready);
     effectRackContent.setEnabled (ready);
@@ -2619,6 +2919,10 @@ void MainComponent::updateTransportState()
     loudnessControls.refresh (restoreStatus != RestoreStatus::loading && ! pluginInsertionInProgress);
     if (queueViewVersion != controller.getPlaybackQueueVersion()) refreshPlaylist();
     const auto state = controller.getViewState();
+    const auto systemAudioSelected = state.liveInputSelected
+        && controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID;
+    if (state.liveInputSelected) queuedTransportCommands.clear();
+    if (settingsDrawerOpen) audioSettingsPanel.refreshLiveInputStatus();
     const auto* peer = getTopLevelComponent()->getPeer();
     nowPlayingCoordinator.setNativeWindowHandle (peer != nullptr ? peer->getNativeHandle() : nullptr);
     nowPlayingCoordinator.update (
@@ -2631,102 +2935,230 @@ void MainComponent::updateTransportState()
         if (mediaError.isNotEmpty()) showStatus (mediaError, true);
     }
 
-    if (! seekGestureInProgress)
-        seekSlider.setValue (state.seekRatio, juce::dontSendNotification);
-
-    playPauseButton.setButtonText (state.isPlaying ? "Pause" : "Play");
-    playPauseButton.setTooltip (state.isPlaying ? "Pause" : "Play");
-    playPauseButton.getProperties().set (
-        SkinComponentBindings::iconNameProperty,
-        state.isPlaying ? "pause" : "play");
-    timeLabel.setText (controller.getPlaybackTimeText(), juce::dontSendNotification);
-    nowPlayingPositionLabel.setText (controller.getPlaylist().getSelectedIndex() >= 0
-        ? juce::String (controller.getPlaylist().getSelectedIndex() + 1).paddedLeft ('0', 2)
-            + " / " + juce::String (controller.getPlaylist().size()).paddedLeft ('0', 2) : juce::String {}, juce::dontSendNotification);
-    volumeSlider.setValue (state.volume, juce::dontSendNotification);
-    shuffleButton.setToggleState (state.shuffleEnabled, juce::dontSendNotification);
-    shuffleButton.setTooltip (state.shuffleEnabled ? "Shuffle on" : "Shuffle off");
-    repeatButton.setToggleState (state.repeatMode != RepeatMode::off, juce::dontSendNotification);
-    repeatButton.setButtonText (state.repeatMode == RepeatMode::one ? "Repeat one"
-        : state.repeatMode == RepeatMode::all ? "Repeat all" : "Repeat off");
-    repeatButton.setTooltip (repeatButton.getButtonText() + "; click to cycle off, all, one");
-    repeatButton.getProperties().set (SkinComponentBindings::iconNameProperty,
-                                     state.repeatMode == RepeatMode::one ? "repeatOne" : "repeat");
-
-    // Polling must not overwrite a choice before ComboBox delivers its asynchronous notification.
-    if (lastSyncedRepeatMode != state.repeatMode)
+    systemNowPlayingService.setEnabled (systemAudioSelected);
+    const auto systemMedia = systemNowPlayingService.snapshot();
+    const auto hasSystemMedia = state.liveInputSelected && systemMedia->hasMedia();
+    const auto mediaPending = systemAudioSelected && ! systemMedia->availabilityResolved;
+    if (! mediaPending)
     {
-        switch (state.repeatMode)
+        systemPreviousButton.setEnabled (hasSystemMedia && systemMedia->canSkip);
+        systemPlayPauseButton.setEnabled (hasSystemMedia);
+        systemNextButton.setEnabled (hasSystemMedia && systemMedia->canSkip);
+        systemSeekSlider.setEnabled (hasSystemMedia && systemMedia->canSeek);
+        systemShuffleButton.setEnabled (hasSystemMedia && systemMedia->canShuffle);
+        systemRepeatButton.setEnabled (hasSystemMedia && systemMedia->canRepeat);
+        const auto systemShuffleOn = systemMedia->shuffleMode == 2 || systemMedia->shuffleMode == 3;
+        systemShuffleButton.setToggleState (systemShuffleOn, juce::dontSendNotification);
+        systemShuffleButton.setTooltip (systemMedia->canShuffle
+            ? (systemShuffleOn ? "Shuffle on in source player" : "Shuffle off in source player")
+            : "Source player does not provide shuffle control");
+        const auto systemRepeatName = systemMedia->repeatMode == 2 ? "Repeat one"
+            : systemMedia->repeatMode == 3 ? "Repeat all" : "Repeat off";
+        systemRepeatButton.setButtonText (systemRepeatName);
+        systemRepeatButton.setTitle (juce::String (systemRepeatName) + " in source player");
+        systemRepeatButton.setToggleState (systemMedia->repeatMode > 1, juce::dontSendNotification);
+        systemRepeatButton.setTooltip (systemMedia->canRepeat
+            ? juce::String (systemRepeatName) + "; cycle repeat mode in source player"
+            : "Source player does not provide repeat control");
+        systemRepeatButton.getProperties().set (SkinComponentBindings::iconNameProperty,
+            systemMedia->repeatMode == 2 ? "repeatOne" : "repeat");
+        const auto systemNow = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+        const auto systemPosition = systemMedia->positionAt (systemNow);
+        const auto seekAge = systemNow - pendingSystemSeekStarted;
+        const auto pendingPosition = pendingSystemSeekPosition + seekAge * systemMedia->playbackRate;
+        if (pendingSystemSeekIdentity != systemMedia->identity || systemMedia->error.isNotEmpty()
+            || seekAge >= 2.5 || std::abs (systemPosition - pendingPosition) < 1.0)
+            pendingSystemSeekIdentity.clear();
+        const auto displayedSystemPosition = pendingSystemSeekIdentity.isNotEmpty()
+            ? juce::jlimit (0.0, systemMedia->durationSeconds, pendingPosition) : systemPosition;
+        if (! systemSeekGestureInProgress)
+            systemSeekSlider.setValue (systemMedia->durationSeconds > 0.0
+                ? displayedSystemPosition / systemMedia->durationSeconds : 0.0, juce::dontSendNotification);
+        const auto systemPlaybackAction = systemMedia->playing ? "Pause source player" : "Play source player";
+        systemPlayPauseButton.setButtonText (systemPlaybackAction);
+        systemPlayPauseButton.setTitle (systemPlaybackAction);
+        systemPlayPauseButton.setTooltip (systemPlaybackAction);
+        systemPlayPauseButton.getProperties().set (SkinComponentBindings::iconNameProperty,
+                                                   systemMedia->playing ? "pause" : "play");
+        queueToggleButton.setEnabled (! state.liveInputSelected);
+        queueOpenButton.setEnabled (! state.liveInputSelected);
+        if (lastSystemNowPlayingError != systemMedia->error)
         {
-            case RepeatMode::all: repeatModeBox.setSelectedId (2, juce::dontSendNotification); break;
-            case RepeatMode::one: repeatModeBox.setSelectedId (3, juce::dontSendNotification); break;
-            case RepeatMode::off: repeatModeBox.setSelectedId (1, juce::dontSendNotification); break;
+            lastSystemNowPlayingError = systemMedia->error;
+            if (lastSystemNowPlayingError.isNotEmpty()) showStatus (lastSystemNowPlayingError, true);
         }
-        lastSyncedRepeatMode = state.repeatMode;
-    }
 
-    if (lastSyncedOutputLayout != state.outputLayout)
-    {
-        outputLayoutBox.setSelectedId (static_cast<int> (state.outputLayout) + 1, juce::dontSendNotification);
-        lastSyncedOutputLayout = state.outputLayout;
-    }
-    for (const auto& layout : outputLayouts())
-        outputLayoutBox.setItemEnabled (static_cast<int> (layout.layout) + 1,
-                                        layout.channels.size() <= state.availableOutputChannels);
-    outputLayoutBox.setTooltip ("Speaker layout; this device provides "
-        + juce::String (state.availableOutputChannels) + " output channels.");
+        if (! seekGestureInProgress)
+            seekSlider.setValue (state.seekRatio, juce::dontSendNotification);
 
-    if (state.selectedIndex >= 0)
-    {
-        nowPlayingLabel.setText (state.selectedTrackTitle, juce::dontSendNotification);
-
-        if (const auto* track = controller.getPlaylist().getSelectedTrack())
+        if (activeLayoutState.liveInput != state.liveInputSelected
+            || activeLayoutState.systemAudio != systemAudioSelected
+            || activeLayoutState.systemMediaAvailable != hasSystemMedia)
         {
-            const auto sampleRateText = track->sampleRate > 0.0
-                                            ? juce::String (track->sampleRate / 1000.0, 1) + " kHz"
-                                            : juce::String ("-- kHz");
-            const auto extension = track->file.getFileExtension().substring (1).toUpperCase();
-            const auto format = extension.isNotEmpty() ? extension : track->formatName;
-            const auto separator = juce::String::fromUTF8 (" \xc2\xb7 ");
-            const auto bitDepth = track->bitDepth > 0
-                                      ? juce::String (track->bitDepth) + "-bit" + separator
-                                      : juce::String{};
-            const auto technical = format + separator + bitDepth + sampleRateText
-                + separator + juce::String (track->channelCount)
-                + (track->channelCount == 1 ? " channel" : " channels");
-            const auto workByline = track->artist.isNotEmpty() || track->album.isNotEmpty()
-                ? (track->artist.isNotEmpty() ? track->artist : "Unknown artist")
-                    + (track->album.isNotEmpty() && track->album != track->title
-                           ? separator + track->album : juce::String{})
-                : track->file.getParentDirectory().getFileName();
-            trackMetaLabel.setText (workspaceMode == WorkspaceMode::studio
-                                        ? technical
-                                        : workByline,
-                                    juce::dontSendNotification);
-            artworkMetaLabel.setText (technical, juce::dontSendNotification);
-            nowPlayingFormatLabel.setText (technical, juce::dontSendNotification);
-            nowPlayingLabel.setTooltip (track->title);
-            trackMetaLabel.setTooltip (workByline + "\n" + technical);
-            albumArtwork.setTrack (track->id, track->title,
-                                   juce::File (state.selectedTrackArtworkPath));
-            transportArtwork.setTrack (track->id, track->title, juce::File (state.selectedTrackArtworkPath));
+            if (state.liveInputSelected) setQueueOpen (false, false);
+            resized();
+        }
+        const auto transportAction = state.liveInputSelected
+            ? (state.isPlaying ? "Stop processing" : "Start processing")
+            : (state.isPlaying ? "Pause" : "Play");
+        playPauseButton.setButtonText (state.liveInputSelected ? (state.isPlaying ? "Stop" : "Start") : transportAction);
+        playPauseButton.setTooltip (transportAction);
+        playPauseButton.setTitle (transportAction);
+        playPauseButton.getProperties().set (
+            SkinComponentBindings::iconNameProperty,
+            state.isPlaying ? (state.liveInputSelected ? "stop" : "pause") : "play");
+        const auto playbackTime = state.liveInputSelected
+            ? PlaybackTimeText { "Live", {} } : controller.getPlaybackTimeParts();
+        timeLabel.getProperties().set (SkinComponentBindings::elapsedTimeProperty, playbackTime.elapsed);
+        timeLabel.getProperties().set (SkinComponentBindings::totalTimeProperty, playbackTime.total);
+        timeLabel.setText (state.liveInputSelected ? "Live input" : playbackTime.elapsed + " / " + playbackTime.total,
+                           juce::dontSendNotification);
+        seekSlider.setEnabled (! state.liveInputSelected && state.lengthSeconds > 0.0);
+        shuffleButton.setEnabled (! state.liveInputSelected);
+        repeatButton.setEnabled (! state.liveInputSelected);
+        repeatModeBox.setEnabled (! state.liveInputSelected);
+        const auto formatSystemTime = [] (double seconds)
+        {
+            const auto total = static_cast<int64_t> (seconds);
+            return juce::String (total / 60) + ":" + juce::String (total % 60).paddedLeft ('0', 2);
+        };
+        const auto systemElapsed = hasSystemMedia ? formatSystemTime (systemSeekGestureInProgress
+            ? systemSeekSlider.getValue() * systemMedia->durationSeconds : displayedSystemPosition) : juce::String ("--:--");
+        const auto systemTotal = hasSystemMedia && systemMedia->durationSeconds > 0.0
+            ? formatSystemTime (systemMedia->durationSeconds) : juce::String ("--:--");
+        systemTimeLabel.getProperties().set (SkinComponentBindings::elapsedTimeProperty, systemElapsed);
+        systemTimeLabel.getProperties().set (SkinComponentBindings::totalTimeProperty, systemTotal);
+        systemTimeLabel.setText (systemElapsed + " / " + systemTotal, juce::dontSendNotification);
+        nowPlayingPositionLabel.setText (hasSystemMedia
+            ? formatSystemTime (systemMedia->positionAt (juce::Time::getMillisecondCounterHiRes() / 1000.0))
+                + " / " + (systemMedia->durationSeconds > 0.0 ? formatSystemTime (systemMedia->durationSeconds) : "--:--")
+            : ! state.liveInputSelected && controller.getPlaylist().getSelectedIndex() >= 0
+                ? juce::String (controller.getPlaylist().getSelectedIndex() + 1).paddedLeft ('0', 2)
+                    + " / " + juce::String (controller.getPlaylist().size()).paddedLeft ('0', 2) : juce::String {},
+            juce::dontSendNotification);
+        nowPlayingPositionLabel.setTooltip (hasSystemMedia ? "Playback position reported by the source player" : juce::String {});
+        shuffleButton.setToggleState (state.shuffleEnabled, juce::dontSendNotification);
+        shuffleButton.setTooltip (state.shuffleEnabled ? "Shuffle on" : "Shuffle off");
+        repeatButton.setToggleState (state.repeatMode != RepeatMode::off, juce::dontSendNotification);
+        repeatButton.setButtonText (state.repeatMode == RepeatMode::one ? "Repeat one"
+            : state.repeatMode == RepeatMode::all ? "Repeat all" : "Repeat off");
+        repeatButton.setTooltip (repeatButton.getButtonText() + "; click to cycle off, all, one");
+        repeatButton.getProperties().set (SkinComponentBindings::iconNameProperty,
+                                         state.repeatMode == RepeatMode::one ? "repeatOne" : "repeat");
+
+        // Polling must not overwrite a choice before ComboBox delivers its asynchronous notification.
+        if (lastSyncedRepeatMode != state.repeatMode)
+        {
+            switch (state.repeatMode)
+            {
+                case RepeatMode::all: repeatModeBox.setSelectedId (2, juce::dontSendNotification); break;
+                case RepeatMode::one: repeatModeBox.setSelectedId (3, juce::dontSendNotification); break;
+                case RepeatMode::off: repeatModeBox.setSelectedId (1, juce::dontSendNotification); break;
+            }
+            lastSyncedRepeatMode = state.repeatMode;
         }
     }
     else
     {
-        nowPlayingLabel.setText ("No track loaded", juce::dontSendNotification);
-        trackMetaLabel.setText (controller.getLibrary().getTracks().empty()
-            ? "Use + Music to add audio" : "Double-click a song or press Play", juce::dontSendNotification);
-        auto formats = controller.getRegisteredPluginFormats();
-        for (auto& format : formats) if (format == "AudioUnit") format = "AU";
-        artworkMetaLabel.setText ("Local audio / " + formats.joinIntoString (" + "), juce::dontSendNotification);
-        albumArtwork.setTrack ({}, {});
-        transportArtwork.setTrack ({}, {});
-        nowPlayingFormatLabel.setText ({}, juce::dontSendNotification);
+        for (auto* component : std::initializer_list<juce::Component*> {
+                 &playPauseButton, &previousButton, &nextButton, &seekSlider,
+                 &shuffleButton, &repeatButton, &repeatModeBox,
+                 &systemPreviousButton, &systemPlayPauseButton, &systemNextButton,
+                 &systemSeekSlider, &systemShuffleButton, &systemRepeatButton,
+                 &queueToggleButton, &queueOpenButton, &nowPlayingFavourite })
+            component->setEnabled (false);
+    }
+    volumeSlider.setValue (state.volume, juce::dontSendNotification);
+
+    const auto outputLayoutsChanged = updateOutputLayoutMenu (outputLayoutBox, state.availableOutputChannels, "ch");
+    if (outputLayoutsChanged || lastSyncedOutputLayout != state.outputLayout)
+    {
+        outputLayoutBox.setSelectedId (static_cast<int> (state.outputLayout) + 1, juce::dontSendNotification);
+        lastSyncedOutputLayout = state.outputLayout;
+    }
+    outputLayoutBox.setTooltip ("Speaker layout; this device provides "
+        + juce::String (state.availableOutputChannels) + " output channels.");
+
+    if (! mediaPending)
+    {
+        if (state.liveInputSelected)
+        {
+            const auto input = controller.getLiveInputStatus();
+            const auto technical = input.active
+                ? juce::String (input.sampleRate / 1000.0, 1) + " kHz / " + juce::String (input.channels) + " channels"
+                : input.error.isNotEmpty() ? input.error : juce::String ("Ready to listen");
+            nowPlayingLabel.setText (hasSystemMedia ? systemMedia->title : state.selectedTrackTitle, juce::dontSendNotification);
+            nowPlayingLabel.setTooltip (nowPlayingLabel.getText());
+            const auto byline = hasSystemMedia ? systemMedia->artist
+                + (systemMedia->album.isNotEmpty() ? juce::String::fromUTF8 (" · ") + systemMedia->album : juce::String {})
+                : juce::String ("Live input");
+            trackMetaLabel.setText (byline, juce::dontSendNotification);
+            trackMetaLabel.setTooltip (technical + (systemMedia->error.isNotEmpty() ? "\n" + systemMedia->error : juce::String {}));
+            artworkMetaLabel.setText (technical, juce::dontSendNotification);
+            nowPlayingFormatLabel.setText (technical, juce::dontSendNotification);
+            if (hasSystemMedia)
+            {
+                albumArtwork.setImage (systemMedia->identity, systemMedia->title, systemMedia->artwork);
+                transportArtwork.setImage (systemMedia->identity, systemMedia->title, systemMedia->artwork);
+            }
+            else
+            {
+                albumArtwork.setTrack ({}, {});
+                transportArtwork.setTrack ({}, {});
+            }
+        }
+        else if (state.selectedIndex >= 0)
+        {
+            nowPlayingLabel.setText (state.selectedTrackTitle, juce::dontSendNotification);
+
+            if (const auto* track = controller.getPlaylist().getSelectedTrack())
+            {
+                const auto sampleRateText = track->sampleRate > 0.0
+                                                ? juce::String (track->sampleRate / 1000.0, 1) + " kHz"
+                                                : juce::String ("-- kHz");
+                const auto extension = track->file.getFileExtension().substring (1).toUpperCase();
+                const auto format = extension.isNotEmpty() ? extension : track->formatName;
+                const auto separator = juce::String::fromUTF8 (" \xc2\xb7 ");
+                const auto bitDepth = track->bitDepth > 0
+                                          ? juce::String (track->bitDepth) + "-bit" + separator
+                                          : juce::String{};
+                const auto technical = format + separator + bitDepth + sampleRateText
+                    + separator + juce::String (track->channelCount)
+                    + (track->channelCount == 1 ? " channel" : " channels");
+                const auto workByline = track->artist.isNotEmpty() || track->album.isNotEmpty()
+                    ? (track->artist.isNotEmpty() ? track->artist : "Unknown artist")
+                        + (track->album.isNotEmpty() && track->album != track->title
+                               ? separator + track->album : juce::String{})
+                    : track->file.getParentDirectory().getFileName();
+                trackMetaLabel.setText (workspaceMode == WorkspaceMode::studio
+                                            ? technical
+                                            : workByline,
+                                        juce::dontSendNotification);
+                artworkMetaLabel.setText (technical, juce::dontSendNotification);
+                nowPlayingFormatLabel.setText (technical, juce::dontSendNotification);
+                nowPlayingLabel.setTooltip (track->title);
+                trackMetaLabel.setTooltip (workByline + "\n" + technical);
+                albumArtwork.setTrack (track->id, track->title,
+                                       juce::File (state.selectedTrackArtworkPath));
+                transportArtwork.setTrack (track->id, track->title, juce::File (state.selectedTrackArtworkPath));
+            }
+        }
+        else
+        {
+            nowPlayingLabel.setText ("No track loaded", juce::dontSendNotification);
+            trackMetaLabel.setText (controller.getLibrary().getTracks().empty()
+                ? "Use + Music to add audio" : "Double-click a song or press Play", juce::dontSendNotification);
+            auto formats = controller.getRegisteredPluginFormats();
+            for (auto& format : formats) if (format == "AudioUnit") format = "AU";
+            artworkMetaLabel.setText ("Local audio / " + formats.joinIntoString (" + "), juce::dontSendNotification);
+            albumArtwork.setTrack ({}, {});
+            transportArtwork.setTrack ({}, {});
+            nowPlayingFormatLabel.setText ({}, juce::dontSendNotification);
+        }
+
+        transportTitleLabel.setText (nowPlayingLabel.getText(), juce::dontSendNotification);
     }
 
-    transportTitleLabel.setText (nowPlayingLabel.getText(), juce::dontSendNotification);
-    transportArtistLabel.setText (nowPlayingArtistLabel.getText(), juce::dontSendNotification);
     const auto gain = static_cast<float> (state.volume);
     const auto decibels = gain > 0.00001f ? juce::Decibels::gainToDecibels (gain) : -100.0f;
     volumeValueLabel.setText (gain > 0.00001f ? juce::String (decibels, 1) + " dB" : "-inf dB",
@@ -2751,8 +3183,43 @@ void MainComponent::updateTransportState()
     effectsButton.setButtonText ("Effects  " + juce::String (chain.size()));
 
     const auto deviceName = state.audioDeviceName.isNotEmpty() ? state.audioDeviceName : "No audio device";
-    deviceStatusLabel.setText (deviceName + "  /  " + juce::String (state.availableOutputChannels) + " OUT",
-                               juce::dontSendNotification);
+    if (state.liveInputSelected)
+    {
+        const auto input = controller.getLiveInputStatus();
+        const auto processing = input.active && state.isPlaying;
+        liveProcessing = processing;
+        liveOutputLayout = state.outputLayout;
+        liveOutputChannels = state.availableOutputChannels;
+        float peak = 0.0f;
+        for (const auto level : state.outputPeakLevels) peak = juce::jmax (peak, level);
+        const auto status = input.error.isNotEmpty() ? juce::String ("Error")
+            : processing ? juce::String (state.allEffectsBypassed ? "Bypassed" : "Monitoring")
+                         : juce::String ("Stopped");
+        const auto signal = state.selectedTrackTitle + juce::String::fromUTF8 (" → ") + status
+            + juce::String::fromUTF8 (" → ") + deviceName;
+        liveSignalLabel.setText (state.selectedTrackTitle, juce::dontSendNotification);
+        liveStatusLabel.setText (status, juce::dontSendNotification);
+        liveOutputLabel.setText (deviceName, juce::dontSendNotification);
+        liveStatusLabel.setTooltip (signal);
+        liveOutputLabel.setTooltip (deviceName);
+        liveStatusLabel.setTitle ("Effects: " + status);
+        liveOutputLabel.setTitle ("Output: " + deviceName);
+        liveSignalLabel.setTooltip (signal + (processing
+            ? "\nOutput peak: " + juce::String (juce::Decibels::gainToDecibels (peak, -100.0f), 1) + " dBFS"
+            : "") + (input.error.isNotEmpty() ? "\n" + input.error : ""));
+        liveSignalLabel.setTitle ("Input: " + state.selectedTrackTitle);
+    }
+    const auto outputRate = state.audioSampleRate > 0.0
+        ? juce::String (state.audioSampleRate / 1000.0, std::fmod (state.audioSampleRate, 1000.0) == 0.0 ? 0 : 1) + " kHz"
+        : juce::String ("-- kHz");
+   #if JUCE_MAC
+    const auto outputBackend = "CoreAudio";
+   #else
+    const auto outputBackend = "Audio output";
+   #endif
+    deviceStatusLabel.setText (juce::String (outputBackend) + "\n" + outputRate
+        + juce::String::fromUTF8 (" \xc2\xb7 ") + outputLayoutDisplayName (state.outputLayout), juce::dontSendNotification);
+    deviceStatusLabel.setTooltip (deviceName + "\n" + outputRate + juce::String::fromUTF8 (" \xc2\xb7 ") + outputLayoutDisplayName (state.outputLayout));
     outputStage.setState (state.outputLayout, workspaceMode, state.isPlaying, state.selectedTrackTitle,
                           deviceName, state.availableOutputChannels, state.outputPeakLevels);
     const auto meterReadings = controller.getOutputMeterReadings();
@@ -2760,7 +3227,11 @@ void MainComponent::updateTransportState()
     outputMixer.setState (state.outputLayout, controller.getOutputChannelMix(), meterReadings.samplePeak);
     if (! outputCalibration.isShowing()) controller.stopCalibrationTestSignal();
     outputCalibration.setState (state.outputLayout, controller.getOutputCalibration(), controller.getCalibrationTestSignal());
-    refreshLyricsTrack();
+    if (! mediaPending)
+    {
+        refreshLyricsTrack();
+        transportArtistLabel.setText (nowPlayingArtistLabel.getText(), juce::dontSendNotification);
+    }
     refreshPresetControls();
 
     const auto hasSelection = playlistTable.getSelectedRow() >= 0;
@@ -2778,7 +3249,7 @@ void MainComponent::updateTransportState()
     }
     queueToggleButton.setToggleState (queueOpen, juce::dontSendNotification);
     queueToggleButton.setTooltip (queueOpen ? "Hide play queue" : "Show play queue");
-    const auto transportReady = restoreStatus != RestoreStatus::loading;
+    const auto transportReady = restoreStatus != RestoreStatus::loading && ! mediaPending;
     playPauseButton.setEnabled (transportReady && (state.canPlay
         || (musicLibraryPanel.isActive() && musicLibraryPanel.canStartPlayback())));
     previousButton.setEnabled (transportReady && state.canGoPrevious);
@@ -2788,7 +3259,7 @@ void MainComponent::updateTransportState()
 bool MainComponent::shouldDeferTransportCommands() const
 {
     return restoreStatus == RestoreStatus::loading
-        || (controller.getPlaylist().isEmpty()
+        || (! controller.isLiveInputSelected() && controller.getPlaylist().isEmpty()
             && (libraryImportService.isRunning() || ! pendingLibraryImports.empty()));
 }
 
@@ -2803,7 +3274,7 @@ void MainComponent::dispatchQueuedTransportCommands()
 
 bool MainComponent::performPlayCommand (bool toggle)
 {
-    if (controller.getLoadedTrackId().isEmpty())
+    if (! controller.isLiveInputSelected() && controller.getLoadedTrackId().isEmpty())
     {
         if (musicLibraryPanel.isActive() && musicLibraryPanel.canStartPlayback())
             return musicLibraryPanel.startPlayback();
