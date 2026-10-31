@@ -23,6 +23,7 @@ private:
     std::optional<NowPlayingSnapshot> lastPublished;
     double lastPublishedAt = 0.0;
     void* nativeWindowHandle = nullptr;
+    bool suspendedForLiveInput = false;
 
     [[nodiscard]] static NowPlayingSnapshot project (const PlayerViewState&, bool acceptDeferredCommands);
     [[nodiscard]] bool shouldPublish (const NowPlayingSnapshot&,

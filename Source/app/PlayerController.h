@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio/AudioEngine.h"
+#include "audio/LiveAudioInput.h"
 #include "library/TrackMetadataReader.h"
 #include "app/PlaybackCheckpoint.h"
 #include "app/PlaybackCoordinator.h"
@@ -28,6 +29,11 @@ struct SkinPersistenceState
     juce::String activeSkinId = "builtin.default";
     juce::String activeSkinVersion;
     juce::File developerDirectory;
+};
+
+struct PlaybackTimeText
+{
+    juce::String elapsed, total;
 };
 
 struct PlaybackQueueEntry
@@ -152,9 +158,21 @@ public:
     void setSkinPersistenceState (SkinPersistenceState);
     juce::String setOutputLayout (OutputLayout layout);
     juce::String selectOutputDevice (const juce::String& deviceName);
+    juce::String selectAudioInput (const juce::String& id);
+    [[nodiscard]] const juce::String& getSelectedAudioInputId() const noexcept { return selectedAudioInput.id; }
+    [[nodiscard]] bool isLiveInputSelected() const noexcept { return selectedAudioInput.id.isNotEmpty(); }
+    [[nodiscard]] std::vector<LiveInputDevice> getAudioInputDevices() const { return LiveAudioInput::availableDevices(); }
+    [[nodiscard]] LiveInputStatus getLiveInputStatus() const;
     juce::String setAudioSampleRate (double sampleRate);
     juce::String setAudioBufferSize (int bufferSize);
     void setWorkspaceMode (WorkspaceMode mode);
+    void setDarkAppearance (bool);
+    void setAppearanceMode (AppearanceMode);
+    void setSystemDarkAppearance (bool);
+    void setThemeAccentColour (juce::Colour);
+    [[nodiscard]] AppearanceMode getAppearanceMode() const noexcept { return appearanceMode; }
+    [[nodiscard]] bool isDarkAppearance() const noexcept { return darkAppearance; }
+    [[nodiscard]] juce::Colour getThemeAccentColour() const noexcept { return themeAccentColour; }
     bool startPluginScan (const juce::File& customVst3Directory = {},
                           PluginScanScope scope = PluginScanScope::enabledFormats);
     [[nodiscard]] juce::StringArray getPluginCustomVst3Directories() const;
@@ -193,10 +211,13 @@ public:
     [[nodiscard]] uint64_t getEffectChainRevision() const;
     [[nodiscard]] double getPlaybackRatio() const;
     [[nodiscard]] juce::String getPlaybackTimeText() const;
+    [[nodiscard]] PlaybackTimeText getPlaybackTimeParts() const;
     [[nodiscard]] double getCurrentPositionSeconds() const;
     [[nodiscard]] double getLengthInSeconds() const;
     [[nodiscard]] juce::String getLastStatusMessage() const;
     [[nodiscard]] AudioDeviceSettingsView getAudioDeviceSettings() const;
+    [[nodiscard]] uint64_t getAudioDeviceConfigurationRevision() const noexcept { return audioEngine.getDeviceConfigurationRevision(); }
+    juce::String selectSystemDefaultOutput();
     juce::String setOutputRouting (const std::vector<int>&);
     juce::String openAudioDeviceConfiguration();
     [[nodiscard]] bool isPlaying() const;
@@ -265,6 +286,12 @@ private:
     void refreshNormalizationGains();
     std::shared_ptr<std::atomic<float>> normalizationGainFor (const TrackItem&);
     AudioEngine audioEngine;
+    LiveInputDevice selectedAudioInput;
+    juce::String heldFileTrackId;
+    TransportIntent heldFileIntent = TransportIntent::stopped;
+    juce::String reportedLiveInputError, pendingLiveInputError;
+    bool liveInputCaptureAttempted = false;
+    void returnToMusicLibrary (bool restoreIntent);
     PluginManager pluginManager;
     TrackMetadataReader metadataReader;
     ArtworkStore artworkStore;
@@ -276,6 +303,10 @@ private:
     PlaybackCoordinator playbackCoordinator;
     PlaybackCheckpoint playbackCheckpoint;
     WorkspaceMode workspaceMode = WorkspaceMode::listening;
+    bool darkAppearance = false;
+    bool systemDarkAppearance = false;
+    AppearanceMode appearanceMode = AppearanceMode::light;
+    juce::Colour themeAccentColour { 0xff60646a };
     SkinPersistenceState skinPersistenceState;
     AudioDevicePreferences audioDevicePreferences;
     OutputLayout preferredOutputLayout = OutputLayout::stereo;
@@ -300,7 +331,9 @@ private:
     juce::StringArray restoreDiagnostics;
 
     bool execute (const PlaybackAction& action);
+    juce::String pendingDefaultOutputError;
     void rememberAudioDeviceSettings();
+    void rememberOutputRouting();
     juce::String restoreAudioDeviceSettings (const PlayerAppState&);
     bool loadTrackById (const juce::String& trackId, bool shouldPlay,
                         std::optional<PlaylistNavigation> navigation = {},

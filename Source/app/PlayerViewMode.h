@@ -3,6 +3,8 @@
 #include <array>
 #include <string_view>
 
+enum class AppearanceMode { light, dark, system };
+
 enum class ListeningView { deck, artwork, lyrics };
 enum class SettingsSection { audio, calibration, loudness, music, plugins, appearance };
 

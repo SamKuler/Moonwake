@@ -6,10 +6,10 @@ if (APPLE)
     enable_language(OBJCXX)
     set_source_files_properties(Source/skin/SkinSession.cpp
         PROPERTIES LANGUAGE OBJCXX COMPILE_FLAGS "-fobjc-arc")
-    set(MOONWAKE_MAC_SOURCES Source/library/MacEmbeddedArtworkReader.mm Source/ui/PluginEditorNativeClip.mm)
+    set(MOONWAKE_MAC_SOURCES Source/library/MacEmbeddedArtworkReader.mm Source/ui/PluginEditorNativeClip.mm Source/audio/LiveAudioCapture_mac.mm)
     set(MOONWAKE_NOW_PLAYING_SOURCE Source/app/MacNowPlayingBridge.mm)
     set(MOONWAKE_MAC_APP_SOURCES Source/ui/PlayerWindowMac.mm)
-    set_source_files_properties(Source/app/MacNowPlayingBridge.mm Source/ui/PlayerWindowMac.mm
+    set_source_files_properties(Source/app/MacNowPlayingBridge.mm Source/ui/PlayerWindowMac.mm Source/audio/LiveAudioCapture_mac.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc"
     )
 elseif (WIN32)
@@ -35,6 +35,12 @@ if (NOT EXISTS "${MOONWAKE_JUCE_DIR}/CMakeLists.txt")
         "JUCE submodule is missing. Run: git submodule update --init --recursive")
 endif()
 add_subdirectory("${MOONWAKE_JUCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/JUCE")
+
+if (APPLE)
+    # Pinned BSD-3-Clause source; only the system Perl child loads this framework.
+    add_subdirectory(ThirdParty/mediaremote-adapter
+        "${CMAKE_CURRENT_BINARY_DIR}/mediaremote-adapter" EXCLUDE_FROM_ALL)
+endif()
 
 add_library(MoonwakeEbur128 STATIC ThirdParty/libebur128/ebur128.c)
 target_include_directories(MoonwakeEbur128 PUBLIC ThirdParty/libebur128)
@@ -167,7 +173,11 @@ set(MOONWAKE_SOURCES
     Source/app/PlayerPresets.cpp
     Source/app/AutoSaveScheduler.cpp
     Source/app/NowPlayingCoordinator.cpp
+    Source/app/SystemNowPlayingService.cpp
     Source/audio/AudioEngine.cpp
+    Source/audio/LiveAudioInput.cpp
+    Source/audio/LiveAudioCapture.cpp
+    Source/audio/LiveAudioRoute_windows.cpp
     Source/audio/OutputMeter.cpp
     Source/audio/LoudnessNormalization.cpp
     Source/audio/LoudnessComparison.cpp
@@ -268,6 +278,10 @@ juce_add_gui_app(Moonwake
     VERSION "${PROJECT_VERSION}"
     BUILD_VERSION "${PROJECT_VERSION}"
     PLIST_TO_MERGE [=[<plist><dict>
+        <key>NSAudioCaptureUsageDescription</key>
+        <string>Moonwake processes system audio through your effect chain and plays it through your selected output.</string>
+        <key>NSMicrophoneUsageDescription</key>
+        <string>Moonwake uses your selected audio input for live effect processing.</string>
         <key>CFBundleDocumentTypes</key>
         <array><dict>
             <key>CFBundleTypeExtensions</key>
@@ -308,9 +322,11 @@ target_link_libraries(Moonwake
     PRIVATE
         juce::juce_audio_processors
         juce::juce_audio_utils
+        juce::juce_dsp
         juce::juce_cryptography
         juce::juce_data_structures
         juce::juce_gui_extra
+        juce::juce_animation
         MoonwakeSkinResources
         MoonwakeEbur128
     PUBLIC
@@ -329,7 +345,17 @@ if (APPLE)
         "$<TARGET_FILE:MoonwakePluginScanner>"
         "${MOONWAKE_INFO_PLIST}"
         "${MOONWAKE_SCANNER_INFO_PLIST}")
-    target_sources(Moonwake PRIVATE ThirdParty/libebur128/COPYING)
+    add_dependencies(Moonwake MediaRemoteAdapter)
+    set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS
+        "$<TARGET_FILE:MediaRemoteAdapter>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl")
+    target_sources(Moonwake PRIVATE ThirdParty/libebur128/COPYING
+        ThirdParty/mediaremote-adapter/LICENSE
+        ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl)
+    set_source_files_properties(ThirdParty/mediaremote-adapter/LICENSE PROPERTIES
+        MACOSX_PACKAGE_LOCATION "Resources/licenses/mediaremote-adapter")
+    set_source_files_properties(ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl PROPERTIES
+        MACOSX_PACKAGE_LOCATION "Resources")
     set_source_files_properties(ThirdParty/libebur128/COPYING PROPERTIES
         MACOSX_PACKAGE_LOCATION "Resources/licenses/libebur128")
     target_link_libraries(Moonwake PRIVATE
@@ -351,8 +377,19 @@ if (APPLE)
             "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakePluginScanner.app"
         VERBATIM
     )
+    add_custom_command(TARGET Moonwake POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks"
+        COMMAND ${CMAKE_COMMAND} -E rm -rf
+            "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/MediaRemoteAdapter.framework"
+        COMMAND /usr/bin/ditto
+            "$<TARGET_BUNDLE_DIR:MediaRemoteAdapter>"
+            "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/MediaRemoteAdapter.framework"
+        VERBATIM)
     if (MOONWAKE_ADHOC_SIGN_LOCAL_BUILDS)
         add_custom_command(TARGET Moonwake POST_BUILD
+            COMMAND /usr/bin/codesign --force --sign - --timestamp=none
+                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/MediaRemoteAdapter.framework"
             COMMAND /usr/bin/codesign --force --sign - --timestamp=none
                 "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakePluginScanner.app"
             COMMAND /usr/bin/codesign --force --sign - --timestamp=none
@@ -391,6 +428,9 @@ add_executable(MoonwakeTests
         Source/app/PlayerMusicDirectories.cpp
         Source/app/PlayerPresets.cpp
         Source/audio/AudioEngine.cpp
+        Source/audio/LiveAudioInput.cpp
+        Source/audio/LiveAudioCapture.cpp
+        Source/audio/LiveAudioRoute_windows.cpp
         Source/audio/OutputMeter.cpp
         Source/audio/LoudnessNormalization.cpp
         Source/audio/LoudnessComparison.cpp
@@ -596,9 +636,11 @@ target_link_libraries(MoonwakeTests
         juce::juce_audio_processors
         juce::juce_audio_formats
         juce::juce_audio_utils
+        juce::juce_dsp
         juce::juce_data_structures
         juce::juce_events
         juce::juce_gui_basics
+        juce::juce_animation
         MoonwakeSkinResources
         MoonwakeEbur128
     PUBLIC

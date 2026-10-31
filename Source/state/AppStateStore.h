@@ -1,12 +1,14 @@
 #pragma once
 
 #include <juce_data_structures/juce_data_structures.h>
+#include <juce_graphics/juce_graphics.h>
 
 #include "audio/OutputLayout.h"
 #include "audio/OutputChannelMix.h"
 #include "audio/OutputCalibration.h"
 #include "audio/AudioOutputRoute.h"
 #include "app/WorkspaceMode.h"
+#include "app/PlayerViewMode.h"
 #include "playlist/PlaylistModel.h"
 #include "library/MusicLibrary.h"
 #include "library/MusicDirectory.h"
@@ -19,6 +21,7 @@ struct AudioDevicePreferences
     double sampleRate = 0.0;
     int bufferSize = 0;
     std::vector<AudioOutputRoute> outputRoutes {};
+    bool followsSystemDefault = false;
 };
 
 struct PlayerAppState
@@ -39,6 +42,9 @@ struct PlayerAppState
     std::vector<OutputChannelCalibration> outputCalibration = defaultOutputCalibration();
     AudioDevicePreferences audioDevice;
     WorkspaceMode workspaceMode = WorkspaceMode::listening;
+    bool darkAppearance = false;
+    AppearanceMode appearanceMode = AppearanceMode::light;
+    juce::Colour themeAccent { 0xff60646a };
     juce::String activeSkinId = "builtin.default";
     juce::String activeSkinVersion;
     juce::String developerSkinDirectory;

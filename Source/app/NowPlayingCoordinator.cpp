@@ -51,8 +51,21 @@ void NowPlayingCoordinator::update (const PlayerViewState& state,
     if (bridge == nullptr)
         return;
 
-    const auto snapshot = project (state, acceptDeferredCommands);
     monotonicSeconds = finiteNonNegative (monotonicSeconds);
+    // Live monitoring leaves transport ownership with the application supplying audio.
+    if (state.liveInputSelected)
+    {
+        if (! suspendedForLiveInput || (bridge->getLastError().isNotEmpty()
+            && monotonicSeconds - lastPublishedAt >= 5.0))
+        {
+            clear();
+            suspendedForLiveInput = true;
+            lastPublishedAt = monotonicSeconds;
+        }
+        return;
+    }
+    suspendedForLiveInput = false;
+    const auto snapshot = project (state, acceptDeferredCommands);
     const auto retryFailedPublication = bridge->getLastError().isNotEmpty()
         && monotonicSeconds - lastPublishedAt >= 5.0;
     if (! retryFailedPublication && ! shouldPublish (snapshot, monotonicSeconds))
@@ -84,6 +97,7 @@ void NowPlayingCoordinator::clear()
         bridge->clear();
     lastPublished.reset();
     lastPublishedAt = 0.0;
+    suspendedForLiveInput = false;
 }
 
 NowPlayingSnapshot NowPlayingCoordinator::project (const PlayerViewState& state,

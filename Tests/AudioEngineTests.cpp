@@ -214,15 +214,18 @@ public:
         .withInput ("Input", juce::AudioChannelSet::stereo(), true)
         .withOutput ("Output", juce::AudioChannelSet::stereo(), true)) {}
     juce::Optional<juce::AudioPlayHead::PositionInfo> transportPosition;
+    int prepares = 0;
+    float rightPolarity = 1.0f;
     const juce::String getName() const override { return "Channel mix probe"; }
     void fillInPluginDescription (juce::PluginDescription& description) const override { description.name = getName(); }
-    void prepareToPlay (double, int) override {}
+    void prepareToPlay (double, int) override { ++prepares; }
     void releaseResources() override {}
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
     {
         transportPosition = getPlayHead() != nullptr ? getPlayHead()->getPosition() : juce::nullopt;
         for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
-            std::fill_n (buffer.getWritePointer (channel), buffer.getNumSamples(), 0.1f * static_cast<float> (channel + 1));
+            std::fill_n (buffer.getWritePointer (channel), buffer.getNumSamples(),
+                         0.1f * static_cast<float> (channel + 1) * (channel == 1 ? rightPolarity : 1.0f));
     }
     bool isBusesLayoutSupported (const BusesLayout& layout) const override
     {
@@ -241,6 +244,107 @@ public:
     void getStateInformation (juce::MemoryBlock&) override {}
     void setStateInformation (const void*, int) override {}
 };
+
+class DualMonoOutputTests final : public juce::UnitTest
+{
+public:
+    DualMonoOutputTests() : UnitTest ("DualMonoOutput", "audio") {}
+    void runTest() override
+    {
+        beginTest ("mono listening preserves stereo device routing and folds both physical outputs");
+        auto backend = std::make_unique<OfflineAudioDeviceBackend>();
+        auto* device = backend.get();
+        AudioEngine engine (std::move (backend));
+        expect (engine.initialise().isEmpty());
+        auto processor = std::make_unique<MixProbePlugin>();
+        auto* probe = processor.get();
+        juce::String error;
+        expect (engine.addEffectPlugin (1, std::move (processor), error), error);
+        expect (engine.setOutputRouting ({ 3, 7 }).isEmpty());
+        engine.setGain (1.0f);
+        juce::AudioBuffer<float> output (16, 256);
+        const auto settle = [&] { for (int block = 0; block < 8; ++block) device->renderPhysicalOutputs (output); };
+        settle();
+        const auto before = device->getAudioDeviceSetup();
+        const auto prepares = probe->prepares;
+        expect (engine.setOutputLayout (OutputLayout::dualMono).isEmpty());
+        expect (device->getAudioDeviceSetup() == before);
+        expectEquals (probe->prepares, prepares);
+        device->renderPhysicalOutputs (output);
+        expect (output.getSample (3, 255) > 0.1f && output.getSample (3, 255) < 0.15f);
+        expect (output.getSample (7, 255) < 0.2f && output.getSample (7, 255) > 0.15f);
+        settle();
+        expectWithinAbsoluteError (output.getSample (3, 255), 0.15f, 0.0001f);
+        expectWithinAbsoluteError (output.getSample (7, 255), 0.15f, 0.0001f);
+        for (int channel = 0; channel < 16; ++channel)
+            if (channel != 3 && channel != 7) expectWithinAbsoluteError (output.getMagnitude (channel, 0, 256), 0.0f, 0.0001f);
+        {
+            juce::UnitTestAllocationChecker allocations (*this);
+            device->renderPhysicalOutputs (output);
+        }
+
+        beginTest ("in-phase signals keep their level and opposite phases cancel on both speakers");
+        probe->rightPolarity = 0.5f;
+        settle();
+        expectWithinAbsoluteError (output.getSample (3, 255), 0.1f, 0.0001f);
+        expectWithinAbsoluteError (output.getSample (7, 255), 0.1f, 0.0001f);
+        probe->rightPolarity = -0.5f;
+        settle();
+        expectWithinAbsoluteError (output.getMagnitude (3, 0, 256), 0.0f, 0.0001f);
+        expectWithinAbsoluteError (output.getMagnitude (7, 0, 256), 0.0f, 0.0001f);
+        probe->rightPolarity = 1.0f;
+
+        beginTest ("speaker mute and calibration remain independent after mono folding");
+        expect (engine.setOutputChannelMix (juce::AudioChannelSet::left, 1.0f, true, false));
+        settle();
+        expectWithinAbsoluteError (output.getMagnitude (3, 0, 256), 0.0f, 0.0001f);
+        expectWithinAbsoluteError (output.getSample (7, 255), 0.15f, 0.0001f);
+        expect (engine.setOutputChannelMix (juce::AudioChannelSet::left, 1.0f, false, false));
+        expect (engine.setOutputCalibration (juce::AudioChannelSet::right, -6.0206f, 0.0, false).isEmpty());
+        settle();
+        expectWithinAbsoluteError (output.getSample (3, 255), 0.15f, 0.0001f);
+        expectWithinAbsoluteError (output.getSample (7, 255), 0.075f, 0.0001f);
+        engine.resetOutputCalibration();
+
+        beginTest ("mono switching recovers or reports an isolated output preparation failure");
+        {
+            auto failedBackend = std::make_unique<OfflineAudioDeviceBackend>();
+            auto* failedDevice = failedBackend.get();
+            AudioEngine failedEngine (std::move (failedBackend));
+            expect (failedEngine.initialise().isEmpty());
+            auto rejecting = std::make_unique<DelayProbePlugin> (1);
+            auto* rejection = rejecting.get();
+            rejection->rejectedSampleRate = 96000.0;
+            expect (failedEngine.addEffectPlugin (1, std::move (rejecting), error), error);
+            failedDevice->restartAt (96000.0);
+            expect (failedEngine.takeOutputError().isNotEmpty());
+            expect (failedEngine.setOutputLayout (OutputLayout::dualMono).isNotEmpty());
+            expect (failedEngine.getOutputLayout() == OutputLayout::stereo);
+            rejection->rejectedSampleRate = 0.0;
+            expect (failedEngine.setOutputLayout (OutputLayout::dualMono).isEmpty());
+            expect (failedEngine.getOutputLayout() == OutputLayout::dualMono);
+        }
+
+        beginTest ("failed multichannel changes retain mono and successful changes restore distinct buses");
+        device->setupFailuresRemaining = 1;
+        expect (engine.setOutputLayout (OutputLayout::fiveOne).isNotEmpty());
+        expect (engine.getOutputLayout() == OutputLayout::dualMono);
+        settle();
+        expectWithinAbsoluteError (output.getSample (3, 255), 0.15f, 0.0001f);
+        expectWithinAbsoluteError (output.getSample (7, 255), 0.15f, 0.0001f);
+        for (const auto layout : { OutputLayout::mono, OutputLayout::stereo, OutputLayout::fiveOne,
+                                   OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })
+        {
+            expect (engine.setOutputLayout (layout).isEmpty());
+            settle();
+            const auto routing = engine.getDeviceSettings().outputRouting;
+            expectEquals (static_cast<int> (routing.size()), getChannelCount (layout));
+            expectEquals (device->getAudioDeviceSetup().outputChannels.countNumberOfSetBits(), getChannelCount (layout));
+            for (size_t channel = 0; channel < routing.size(); ++channel)
+                expectWithinAbsoluteError (output.getSample (routing[channel], 255), 0.1f * static_cast<float> (channel + 1), 0.0001f);
+        }
+    }
+} dualMonoOutputTests;
 
 class AudioOutputTransactionTests final : public juce::UnitTest
 {

@@ -465,11 +465,16 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     root.appendChild (calibration, nullptr);
     juce::ValueTree device ("AudioDevice");
     device.setProperty ("name", state.audioDevice.outputDeviceName, nullptr);
+    device.setProperty ("followsSystemDefault", state.audioDevice.followsSystemDefault, nullptr);
     device.setProperty (sampleRateProperty,
                         finiteNonNegative (state.audioDevice.sampleRate), nullptr);
     device.setProperty ("bufferSize", juce::jmax (0, state.audioDevice.bufferSize), nullptr);
     root.appendChild (device, nullptr);
     root.setProperty (workspaceModeProperty, toString (state.workspaceMode), nullptr);
+    root.setProperty ("darkAppearance", state.darkAppearance, nullptr);
+    root.setProperty ("appearanceMode", state.appearanceMode == AppearanceMode::system ? "system"
+        : state.darkAppearance ? "dark" : "light", nullptr);
+    root.setProperty ("themeAccent", state.themeAccent.toDisplayString (false), nullptr);
     root.setProperty (activeSkinIdProperty, state.activeSkinId, nullptr);
     root.setProperty (activeSkinVersionProperty, state.activeSkinVersion, nullptr);
     if (state.developerSkinDirectory.isNotEmpty())
@@ -592,10 +597,20 @@ PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
     }
     const auto device = tree.getChildWithName ("AudioDevice");
     state.audioDevice.outputDeviceName = device.getProperty ("name").toString();
+    state.audioDevice.followsSystemDefault = static_cast<bool> (device.getProperty (
+        "followsSystemDefault", state.audioDevice.outputDeviceName.isEmpty()));
     state.audioDevice.sampleRate = finiteNonNegative (
         static_cast<double> (device.getProperty (sampleRateProperty, 0.0)));
     state.audioDevice.bufferSize = juce::jmax (0,
         static_cast<int> (device.getProperty ("bufferSize", 0)));
+    state.darkAppearance = static_cast<bool> (tree.getProperty ("darkAppearance", false));
+    const auto appearance = tree.getProperty ("appearanceMode", state.darkAppearance ? "dark" : "light").toString();
+    state.appearanceMode = appearance == "system" ? AppearanceMode::system
+        : appearance == "dark" ? AppearanceMode::dark : AppearanceMode::light;
+    if (state.appearanceMode != AppearanceMode::system) state.darkAppearance = state.appearanceMode == AppearanceMode::dark;
+    const auto accent = tree.getProperty ("themeAccent").toString();
+    if (accent.length() == 6 && accent.containsOnly ("0123456789abcdefABCDEF"))
+        state.themeAccent = juce::Colour::fromString ("ff" + accent);
     state.workspaceMode = workspaceModeFromString (
         tree.getProperty (workspaceModeProperty, "listening").toString());
     state.activeSkinId = tree.getProperty (

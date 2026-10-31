@@ -13,4 +13,5 @@ struct ListeningOutputConfiguration
     std::vector<int> routing;
     std::vector<OutputChannelMix> channelMix;
     std::vector<OutputChannelCalibration> calibration;
+    bool followsSystemDefault = false;
 };

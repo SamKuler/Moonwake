@@ -4,6 +4,7 @@
 
 #include "app/PlaybackCoordinator.h"
 #include "app/WorkspaceMode.h"
+#include "app/PlayerViewMode.h"
 #include "audio/OutputLayout.h"
 #include "playlist/PlaylistModel.h"
 
@@ -33,6 +34,7 @@ struct PlayerViewState
 
     TransportIntent transportIntent = TransportIntent::stopped;
     bool isPlaying = false;
+    bool liveInputSelected = false;
     bool allEffectsBypassed = false;
     bool playbackFinished = false;
     bool canPlay = false;
@@ -52,6 +54,8 @@ struct PlayerViewState
     int audioBufferSize = 0;
     std::array<float, maximumOutputChannels> outputPeakLevels {};
     WorkspaceMode workspaceMode = WorkspaceMode::listening;
+    bool darkAppearance = false;
+    AppearanceMode appearanceMode = AppearanceMode::light;
 
     juce::String statusMessage;
 };

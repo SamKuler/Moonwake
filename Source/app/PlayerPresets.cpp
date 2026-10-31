@@ -25,7 +25,7 @@ ListeningOutputConfiguration PlayerController::captureListeningOutput() const
     const auto device = audioEngine.getDeviceSettings();
     return { device.currentDeviceIdentifier, device.currentDevice, audioEngine.getOutputLayout(),
              device.currentSampleRate, device.currentBufferSize, device.outputRouting,
-             audioEngine.getOutputChannelMix(), audioEngine.getOutputCalibration() };
+             audioEngine.getOutputChannelMix(), audioEngine.getOutputCalibration(), device.followsSystemDefault };
 }
 
 PlayerController::PresetRevision PlayerController::capturePresetRevision() const

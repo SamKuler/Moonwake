@@ -103,6 +103,73 @@ public:
     PlayerEffectControllerTests() : UnitTest ("PlayerEffectController", "app") {}
     void runTest() override
     {
+        beginTest ("theme accent is persistent and independent of appearance, workspace and audio");
+        for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne,
+                                  OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })
+        {
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            PlayerController controller (std::move (backend));
+            expect (controller.setOutputLayout (layout).isEmpty());
+            expect (controller.getThemeAccentColour() == juce::Colour (0xff60646a));
+            const auto revision = controller.getStateRevision();
+            const auto audioRevision = controller.getAudioDeviceConfigurationRevision();
+            const auto effectRevision = controller.getEffectChainRevision();
+            const auto setupChanges = device->setupChanges;
+            const auto callbacks = device->callbackAttachments;
+            const auto before = controller.getViewState();
+            controller.setThemeAccentColour (juce::Colour (0x774488cc));
+            expect (controller.getThemeAccentColour() == juce::Colour (0xff4488cc));
+            expectEquals (controller.getStateRevision(), revision + 1);
+            controller.setThemeAccentColour (juce::Colour (0x224488cc));
+            expectEquals (controller.getStateRevision(), revision + 1);
+            expect (controller.getViewState().workspaceMode == before.workspaceMode);
+            expect (controller.getAppearanceMode() == before.appearanceMode);
+            expect (controller.getViewState().transportIntent == before.transportIntent);
+            expect (controller.getViewState().outputLayout == layout);
+            controller.setAppearanceMode (AppearanceMode::dark);
+            controller.setWorkspaceMode (WorkspaceMode::studio);
+            expect (controller.getThemeAccentColour() == juce::Colour (0xff4488cc));
+            expectEquals (controller.getAudioDeviceConfigurationRevision(), audioRevision);
+            expectEquals (controller.getEffectChainRevision(), effectRevision);
+            expectEquals (device->setupChanges, setupChanges);
+            expectEquals (device->callbackAttachments, callbacks);
+
+            PlayerAppState snapshot;
+            juce::String error;
+            expect (controller.captureStateSnapshot (snapshot, error), error);
+            expect (snapshot.themeAccent == juce::Colour (0xff4488cc));
+            PlayerController restored (std::make_unique<LibraryAudioBackend>());
+            StateRestoreResult restore;
+            restore.state = AppStateStore::fromValueTree (AppStateStore::toValueTree (snapshot));
+            expect (restored.applyPreparedState (std::move (restore)));
+            expect (restored.getThemeAccentColour() == juce::Colour (0xff4488cc));
+            expect (restored.getAppearanceMode() == AppearanceMode::dark);
+            expect (restored.getViewState().workspaceMode == WorkspaceMode::studio);
+        }
+
+        beginTest ("appearance and workspace preferences remain independent");
+        {
+            PlayerController controller (std::make_unique<LibraryAudioBackend>());
+            controller.setDarkAppearance (true);
+            controller.setWorkspaceMode (WorkspaceMode::studio);
+            expect (controller.getViewState().darkAppearance);
+            controller.setWorkspaceMode (WorkspaceMode::listening);
+            expect (controller.getViewState().darkAppearance);
+            controller.setDarkAppearance (false);
+            expect (controller.getViewState().workspaceMode == WorkspaceMode::listening);
+            expect (! controller.getViewState().darkAppearance);
+            controller.setSystemDarkAppearance (true);
+            expect (! controller.isDarkAppearance(), "An explicit appearance is independent of the system setting");
+            controller.setAppearanceMode (AppearanceMode::system);
+            expect (controller.isDarkAppearance());
+            controller.setWorkspaceMode (WorkspaceMode::studio);
+            expect (controller.getAppearanceMode() == AppearanceMode::system);
+            controller.setSystemDarkAppearance (false);
+            expect (! controller.isDarkAppearance());
+            expect (controller.getViewState().workspaceMode == WorkspaceMode::studio);
+        }
+
         beginTest ("async insertion failure completes once and preserves the existing graph and model");
         for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne,
                                   OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })

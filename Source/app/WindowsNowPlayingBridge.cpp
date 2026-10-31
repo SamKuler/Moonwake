@@ -136,10 +136,10 @@ public:
             controls.IsPreviousEnabled (snapshot.canGoPrevious);
             controls.PlaybackRate (1.0);
 
+            SystemMediaTransportControlsTimelineProperties timeline;
             const auto end = snapshot.hasTrack ? mediaTime (snapshot.durationSeconds) : TimeSpan{};
             const auto position = snapshot.hasTrack
                 ? juce::jmin (mediaTime (snapshot.elapsedSeconds), end) : TimeSpan{};
-            SystemMediaTransportControlsTimelineProperties timeline;
             timeline.StartTime (TimeSpan{});
             timeline.EndTime (end);
             timeline.Position (position);
@@ -164,7 +164,7 @@ public:
     void clear() override
     {
         if (commandState) commandState->setSnapshot ({});
-        if (! controls) return;
+        if (! controls) { lastError.clear(); return; }
         try
         {
             controls.IsEnabled (false);
@@ -175,6 +175,7 @@ public:
             controls.PlaybackStatus (MediaPlaybackStatus::Closed);
             controls.UpdateTimelineProperties (SystemMediaTransportControlsTimelineProperties{});
             clearMetadata();
+            lastError.clear();
         }
         catch (const winrt::hresult_error& error)
         {

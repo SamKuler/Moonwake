@@ -6,7 +6,8 @@ std::span<const OutputLayoutDescription> outputLayouts()
 {
     using Set = juce::AudioChannelSet;
     static const std::array values {
-        OutputLayoutDescription { OutputLayout::mono, "mono", "Mono", Set::mono() },
+        OutputLayoutDescription { OutputLayout::mono, "mono", "Single speaker", Set::mono() },
+        OutputLayoutDescription { OutputLayout::dualMono, "dual-mono", "Mono (L+R)", Set::stereo() },
         OutputLayoutDescription { OutputLayout::stereo, "stereo", "Stereo", Set::stereo() },
         OutputLayoutDescription { OutputLayout::twoOne, "2.1", "2.1", Set::channelSetWithChannels ({ Set::left, Set::right, Set::LFE }) },
         OutputLayoutDescription { OutputLayout::lcr, "3.0", "LCR", Set::createLCR() },

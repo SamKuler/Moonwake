@@ -2,6 +2,7 @@
 
 #include "app/ProductPaths.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -100,28 +101,116 @@ juce::String PlayerController::addFiles (const juce::Array<juce::File>& files)
     return lastStatusMessage;
 }
 
+juce::String PlayerController::selectAudioInput (const juce::String& id)
+{
+    if (id == selectedAudioInput.id) return {};
+    if (id.isEmpty())
+    {
+        returnToMusicLibrary (true);
+        lastStatusMessage = "Music library selected.";
+        return {};
+    }
+    const auto inputs = getAudioInputDevices();
+    const auto found = std::find_if (inputs.begin(), inputs.end(),
+                                    [&id] (const auto& input) { return input.id == id; });
+    if (found == inputs.end())
+    {
+        lastStatusMessage = "The selected audio input is unavailable. Refresh Audio settings and choose an input.";
+        return lastStatusMessage;
+    }
+    if (! isLiveInputSelected())
+    {
+        audioEngine.pause();
+        const AudioEngine::ScopedPlaybackEdit edit (audioEngine);
+        synchronizePlayback (audioEngine.getPlaybackProgress(), false, nullptr);
+        heldFileTrackId = playbackCoordinator.getLoadedTrackId();
+        heldFileIntent = playbackCoordinator.getIntent();
+        if (heldFileTrackId.isNotEmpty())
+            playbackCoordinator.trackStarted (heldFileTrackId, TransportIntent::paused);
+        playbackCheckpoint.reset (heldFileTrackId, audioEngine.getCurrentPositionSeconds());
+    }
+    stopCalibrationTestSignal();
+    audioEngine.stopLiveInput();
+    selectedAudioInput = *found;
+    liveInputCaptureAttempted = false;
+    reportedLiveInputError.clear();
+    pendingLiveInputError.clear();
+    audioEngine.selectLiveInput (true);
+    lastStatusMessage = selectedAudioInput.name + " selected. Press Play to start listening.";
+    ++stateRevision;
+    return {};
+}
+
+void PlayerController::returnToMusicLibrary (bool restoreIntent)
+{
+    if (! isLiveInputSelected()) return;
+    audioEngine.selectLiveInput (false);
+    selectedAudioInput = {};
+    liveInputCaptureAttempted = false;
+    reportedLiveInputError.clear();
+    pendingLiveInputError.clear();
+    const auto sameTrack = heldFileTrackId.isNotEmpty()
+        && heldFileTrackId == playbackCoordinator.getLoadedTrackId()
+        && playlist.indexOfId (heldFileTrackId) >= 0;
+    if (restoreIntent && sameTrack)
+        playbackCoordinator.trackStarted (heldFileTrackId, heldFileIntent);
+    heldFileTrackId.clear();
+    heldFileIntent = TransportIntent::stopped;
+    if (restoreIntent && upcomingPlaybackDirty) refreshUpcomingPlayback();
+    if (restoreIntent && sameTrack && playbackCoordinator.getIntent() == TransportIntent::playing)
+        audioEngine.play();
+    ++stateRevision;
+}
+
 bool PlayerController::selectTrack (int index)
 {
     synchronizePlayback();
     const auto* track = playlist.getTrack (index);
     if (track == nullptr) return false;
-    if (track->id == playbackCoordinator.getLoadedTrackId()) return true;
     const auto id = track->id;
-    return loadTrackById (id, playbackCoordinator.getIntent() == TransportIntent::playing);
+    if (id == playbackCoordinator.getLoadedTrackId())
+    {
+        returnToMusicLibrary (true);
+        return true;
+    }
+    const auto shouldPlay = (isLiveInputSelected() ? heldFileIntent : playbackCoordinator.getIntent())
+        == TransportIntent::playing;
+    return loadTrackById (id, shouldPlay);
 }
 
 bool PlayerController::playOrPause()
 {
     synchronizePlayback();
-    return setPlaying (playbackCoordinator.getIntent() != TransportIntent::playing);
+    return setPlaying (isLiveInputSelected() ? ! isPlaying()
+                                           : playbackCoordinator.getIntent() != TransportIntent::playing);
 }
 
 bool PlayerController::setPlaying (bool shouldPlay)
 {
+    if (isLiveInputSelected())
+    {
+        if (shouldPlay == isPlaying()) return true;
+        if (shouldPlay)
+        {
+            stopCalibrationTestSignal();
+            liveInputCaptureAttempted = true;
+            const auto error = audioEngine.startLiveInput (selectedAudioInput.id);
+            reportedLiveInputError = error;
+            pendingLiveInputError = error;
+            lastStatusMessage = error.isNotEmpty() ? error : "Listening to " + selectedAudioInput.name;
+            ++stateRevision;
+            return error.isEmpty();
+        }
+        audioEngine.stopLiveInput();
+        lastStatusMessage = "Live input stopped.";
+        ++stateRevision;
+        return true;
+    }
     if (shouldPlay) stopCalibrationTestSignal();
     if (! shouldPlay) audioEngine.pause();
     const AudioEngine::ScopedPlaybackEdit edit (audioEngine);
-    synchronizePlayback();
+    if (shouldPlay) synchronizePlayback();
+    else synchronizePlayback (audioEngine.getPlaybackProgress(), true, nullptr);
     if (! shouldPlay && playbackCoordinator.getIntent() != TransportIntent::playing)
         return true;
     if (playlist.getSelectedTrack() == nullptr)
@@ -146,6 +235,7 @@ bool PlayerController::setPlaying (bool shouldPlay)
 
 bool PlayerController::nextTrack()
 {
+    if (isLiveInputSelected()) return false;
     synchronizePlayback();
     return navigatePlayback (PlaylistNavigation::manualNext,
                              playbackCoordinator.getIntent() == TransportIntent::playing);
@@ -153,6 +243,7 @@ bool PlayerController::nextTrack()
 
 bool PlayerController::previousTrack()
 {
+    if (isLiveInputSelected()) return false;
     synchronizePlayback();
     const auto previous = playlist.navigationCandidates (PlaylistNavigation::previous);
     if (playbackCoordinator.getLoadedTrackId().isNotEmpty()
@@ -177,15 +268,18 @@ bool PlayerController::handlePlaybackFinished()
 juce::String PlayerController::takeAudioOutputError()
 {
     auto error = audioEngine.takeOutputError();
+    if (error.isEmpty()) std::swap (error, pendingDefaultOutputError);
+    if (error.isEmpty()) std::swap (error, pendingLiveInputError);
     if (error.isNotEmpty()) lastStatusMessage = error;
     return error;
 }
 
 bool PlayerController::handlePlaybackReadError()
 {
+    if (isLiveInputSelected()) return false;
     if (! audioEngine.hasReadError()) return false;
     audioEngine.pause();
-    synchronizePlayback (false);
+    synchronizePlayback (audioEngine.getPlaybackProgress(), false, nullptr);
     const auto id = playbackCoordinator.getLoadedTrackId();
     const auto shouldPlay = playbackCoordinator.getIntent() == TransportIntent::playing;
     setLibraryTrackAvailable (id, false);
@@ -282,6 +376,11 @@ std::vector<PlaybackQueueEntry> PlayerController::getPlaybackQueue() const
 
 bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publishedTail)
 {
+    if (isLiveInputSelected())
+    {
+        upcomingPlaybackDirty = true;
+        return true;
+    }
     upcomingPlaybackDirty = false;
     const auto expected = audioEngine.getPlaybackProgress();
     synchronizePlayback (expected, true, nullptr);
@@ -340,15 +439,53 @@ bool PlayerController::synchronizePlayback (bool finishQueue, bool* preparationF
 {
     pollLoudnessScan();
     synchronizeNativeEffectBypass();
+    juce::String defaultOutputError, defaultRoutingWarning;
+    const auto outputChanged = ! restoringEffects
+        && audioEngine.synchronizeSystemDefaultOutput (audioDevicePreferences.outputRoutes,
+                                                       defaultOutputError, &defaultRoutingWarning);
+    if (outputChanged)
+    {
+        if (defaultOutputError.isNotEmpty())
+            lastStatusMessage = pendingDefaultOutputError = defaultOutputError;
+        else
+        {
+            rememberAudioDeviceSettings();
+            if (defaultRoutingWarning.isNotEmpty())
+                lastStatusMessage = pendingDefaultOutputError = defaultRoutingWarning;
+            else
+                lastStatusMessage = "System default output: " + audioEngine.getCurrentAudioDeviceName() + ".";
+        }
+        ++stateRevision;
+        ++outputConfigurationRevision;
+    }
+    audioEngine.pollLiveInput();
+    if (isLiveInputSelected())
+    {
+        if (preparationFailed != nullptr) *preparationFailed = false;
+        const auto status = getLiveInputStatus();
+        if (status.error != reportedLiveInputError)
+        {
+            reportedLiveInputError = status.error;
+            if (status.error.isNotEmpty())
+            {
+                lastStatusMessage = status.error;
+                pendingLiveInputError = status.error;
+            }
+            ++stateRevision;
+            return true;
+        }
+        return outputChanged;
+    }
     const auto changed = synchronizePlayback (audioEngine.getPlaybackProgress(), finishQueue, preparationFailed);
-    if (upcomingPlaybackDirty) return refreshUpcomingPlayback() || changed;
-    return changed;
+    if (upcomingPlaybackDirty) return refreshUpcomingPlayback() || changed || outputChanged;
+    return changed || outputChanged;
 }
 
 bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progress, bool finishQueue,
                                              bool* preparationFailed)
 {
     if (preparationFailed != nullptr) *preparationFailed = false;
+    if (isLiveInputSelected()) return false;
     bool changed = false;
     if (progress.generation == playbackGeneration)
         if (const auto found = playbackTrackIds.find (progress.token);
@@ -464,6 +601,7 @@ bool PlayerController::seekToRatio (double ratio)
 
 bool PlayerController::seekToSeconds (double seconds)
 {
+    if (isLiveInputSelected()) return false;
     synchronizePlayback();
     const auto length = audioEngine.getLengthInSeconds();
     if (! std::isfinite (seconds) || length <= 0.0)
@@ -489,6 +627,7 @@ bool PlayerController::seekToSeconds (double seconds)
 
 void PlayerController::checkpointPlaybackPosition()
 {
+    if (isLiveInputSelected()) return;
     if (playbackCheckpoint.observe (
             playbackCoordinator.getLoadedTrackId(),
             audioEngine.getCurrentPositionSeconds(), audioEngine.isPlaying()))
@@ -602,6 +741,7 @@ juce::String PlayerController::setOutputLayout (OutputLayout layout)
     if (error.isEmpty())
     {
         preferredOutputLayout = layout;
+        if (routingWarning.isEmpty()) rememberOutputRouting();
         ++stateRevision;
         ++outputConfigurationRevision;
     }
@@ -633,6 +773,22 @@ juce::String PlayerController::selectOutputDevice (
     return error.isNotEmpty() ? error : routingWarning;
 }
 
+juce::String PlayerController::selectSystemDefaultOutput()
+{
+    if (restoringEffects) return lastStatusMessage = "Wait for the effect chain operation to finish.";
+    juce::String warning;
+    const auto error = audioEngine.selectSystemDefaultOutput (audioDevicePreferences.outputRoutes, &warning);
+    if (error.isEmpty())
+    {
+        rememberAudioDeviceSettings();
+        ++stateRevision;
+        ++outputConfigurationRevision;
+    }
+    lastStatusMessage = error.isNotEmpty() ? error : warning.isNotEmpty() ? warning
+        : "Following system default output: " + audioEngine.getCurrentAudioDeviceName() + ".";
+    return error.isNotEmpty() ? error : warning;
+}
+
 juce::String PlayerController::setOutputRouting (const std::vector<int>& routing)
 {
     if (restoringEffects)
@@ -641,18 +797,9 @@ juce::String PlayerController::setOutputRouting (const std::vector<int>& routing
         return lastStatusMessage;
     }
 
-    const auto before = audioEngine.getDeviceSettings();
     const auto error = audioEngine.setOutputRouting (routing);
     if (error.isNotEmpty()) return lastStatusMessage = error;
-    auto& routes = audioDevicePreferences.outputRoutes;
-    const auto layout = audioEngine.getOutputLayout();
-    const auto found = std::find_if (routes.begin(), routes.end(), [&] (const auto& route)
-    {
-        return route.deviceIdentifier == before.currentDeviceIdentifier && route.layout == layout;
-    });
-    AudioOutputRoute route { before.currentDeviceIdentifier, layout, routing };
-    if (found == routes.end()) routes.push_back (std::move (route));
-    else *found = std::move (route);
+    rememberOutputRouting();
     ++stateRevision;
     ++outputConfigurationRevision;
     lastStatusMessage = "Output routing updated.";
@@ -710,8 +857,23 @@ juce::String PlayerController::setAudioBufferSize (int bufferSize)
     return error;
 }
 
+void PlayerController::rememberOutputRouting()
+{
+    const auto device = audioEngine.getDeviceSettings();
+    const auto layout = audioEngine.getOutputLayout();
+    auto& routes = audioDevicePreferences.outputRoutes;
+    const auto found = std::find_if (routes.begin(), routes.end(), [&] (const auto& route)
+    {
+        return route.deviceIdentifier == device.currentDeviceIdentifier && route.layout == layout;
+    });
+    AudioOutputRoute route { device.currentDeviceIdentifier, layout, device.outputRouting };
+    if (found == routes.end()) routes.push_back (std::move (route));
+    else *found = std::move (route);
+}
+
 void PlayerController::rememberAudioDeviceSettings()
 {
+    audioDevicePreferences.followsSystemDefault = audioEngine.followsSystemDefaultOutput();
     audioDevicePreferences.outputDeviceName = audioEngine.getCurrentAudioDeviceName();
     audioDevicePreferences.sampleRate = audioEngine.getCurrentAudioSampleRate();
     audioDevicePreferences.bufferSize = audioEngine.getCurrentAudioBufferSize();
@@ -720,13 +882,17 @@ void PlayerController::rememberAudioDeviceSettings()
 juce::String PlayerController::restoreAudioDeviceSettings (const PlayerAppState& state)
 {
     const auto& preferences = state.audioDevice;
+    audioDevicePreferences = preferences;
+    audioEngine.restoreOutputDevicePreference (preferences.followsSystemDefault || preferences.outputDeviceName.isEmpty());
     if (preferences.outputDeviceName.isEmpty()
         && preferences.sampleRate <= 0.0 && preferences.bufferSize <= 0)
         return {};
-
-    audioDevicePreferences = preferences;
     juce::StringArray errors;
-    if (preferences.outputDeviceName.isNotEmpty())
+    if (preferences.followsSystemDefault || preferences.outputDeviceName.isEmpty())
+    {
+        if (const auto error = audioEngine.selectSystemDefaultOutput(); error.isNotEmpty()) errors.add (error);
+    }
+    else
     {
         const auto error = audioEngine.selectOutputDevice (preferences.outputDeviceName);
         if (error.isNotEmpty())
@@ -744,6 +910,34 @@ juce::String PlayerController::restoreAudioDeviceSettings (const PlayerAppState&
         if (error.isNotEmpty()) errors.add (error);
     }
     return errors.joinIntoString (" ");
+}
+
+void PlayerController::setDarkAppearance (bool value)
+{
+    setAppearanceMode (value ? AppearanceMode::dark : AppearanceMode::light);
+}
+
+void PlayerController::setAppearanceMode (AppearanceMode mode)
+{
+    const auto dark = mode == AppearanceMode::system ? systemDarkAppearance : mode == AppearanceMode::dark;
+    if (appearanceMode == mode && darkAppearance == dark) return;
+    appearanceMode = mode;
+    darkAppearance = dark;
+    ++stateRevision;
+}
+
+void PlayerController::setSystemDarkAppearance (bool dark)
+{
+    systemDarkAppearance = dark;
+    if (appearanceMode == AppearanceMode::system) setAppearanceMode (appearanceMode);
+}
+
+void PlayerController::setThemeAccentColour (juce::Colour colour)
+{
+    colour = colour.withAlpha (1.0f);
+    if (themeAccentColour == colour) return;
+    themeAccentColour = colour;
+    ++stateRevision;
 }
 
 void PlayerController::setWorkspaceMode (WorkspaceMode mode)
@@ -993,7 +1187,7 @@ bool PlayerController::saveState (const juce::File& stateFile, const juce::File&
     }
 
     // Explicit saves include the latest plug-in state, including during shutdown.
-    if (audioEngine.isPlaying())
+    if (isPlaying())
         static_cast<void> (setPlaying (false));
     juce::String stateError;
     PlayerAppState snapshot;
@@ -1128,6 +1322,7 @@ uint64_t PlayerController::getEffectChainRevision() const
 
 double PlayerController::getPlaybackRatio() const
 {
+    if (isLiveInputSelected()) return 0.0;
     const auto length = audioEngine.getLengthInSeconds();
     if (length <= 0.0)
         return 0.0;
@@ -1135,7 +1330,7 @@ double PlayerController::getPlaybackRatio() const
     return juce::jlimit (0.0, 1.0, audioEngine.getCurrentPositionSeconds() / length);
 }
 
-juce::String PlayerController::getPlaybackTimeText() const
+PlaybackTimeText PlayerController::getPlaybackTimeParts() const
 {
     const auto formatTime = [] (double seconds)
     {
@@ -1143,17 +1338,23 @@ juce::String PlayerController::getPlaybackTimeText() const
         return juce::String (totalSeconds / 60) + ":" + juce::String (totalSeconds % 60).paddedLeft ('0', 2);
     };
 
-    return formatTime (audioEngine.getCurrentPositionSeconds()) + " / " + formatTime (audioEngine.getLengthInSeconds());
+    return { formatTime (getCurrentPositionSeconds()), formatTime (getLengthInSeconds()) };
 }
 
 double PlayerController::getCurrentPositionSeconds() const
 {
-    return audioEngine.getCurrentPositionSeconds();
+    return isLiveInputSelected() ? 0.0 : audioEngine.getCurrentPositionSeconds();
 }
 
 double PlayerController::getLengthInSeconds() const
 {
-    return audioEngine.getLengthInSeconds();
+    return isLiveInputSelected() ? 0.0 : audioEngine.getLengthInSeconds();
+}
+
+juce::String PlayerController::getPlaybackTimeText() const
+{
+    const auto time = getPlaybackTimeParts();
+    return time.elapsed + " / " + time.total;
 }
 
 juce::String PlayerController::getLastStatusMessage() const
@@ -1166,9 +1367,15 @@ AudioDeviceSettingsView PlayerController::getAudioDeviceSettings() const
     return audioEngine.getDeviceSettings();
 }
 
+LiveInputStatus PlayerController::getLiveInputStatus() const
+{
+    return isLiveInputSelected() && liveInputCaptureAttempted ? audioEngine.getLiveInputStatus()
+                                                            : LiveInputStatus {};
+}
+
 bool PlayerController::isPlaying() const
 {
-    return audioEngine.isPlaying();
+    return isLiveInputSelected() ? getLiveInputStatus().active : audioEngine.isPlaying();
 }
 
 PlayerViewState PlayerController::getViewState() const
@@ -1177,7 +1384,18 @@ PlayerViewState PlayerController::getViewState() const
     state.selectedIndex = playlist.getSelectedIndex();
     state.playlistSize = playlist.size();
 
-    if (const auto* track = playlist.getSelectedTrack())
+    state.liveInputSelected = isLiveInputSelected();
+    if (state.liveInputSelected)
+    {
+        const auto status = getLiveInputStatus();
+        state.selectedIndex = -1;
+        state.selectedTrackTitle = selectedAudioInput.name;
+        state.selectedTrackArtist = "Live input";
+        state.selectedTrackChannelCount = status.active ? status.channels : selectedAudioInput.channels;
+        state.selectedTrackSampleRate = status.active ? status.sampleRate : 0.0;
+        state.selectedTrackAvailable = true;
+    }
+    else if (const auto* track = playlist.getSelectedTrack())
     {
         state.selectedTrackId = track->id;
         state.selectedTrackTitle = track->title;
@@ -1199,16 +1417,18 @@ PlayerViewState PlayerController::getViewState() const
         state.selectedTrackAvailable = track->available;
     }
 
-    state.transportIntent = playbackCoordinator.getIntent();
-    state.canPlay = state.selectedIndex >= 0;
-    state.canGoNext = playlist.hasNavigationCandidate (PlaylistNavigation::manualNext);
-    state.canGoPrevious = playbackCoordinator.getLoadedTrackId().isNotEmpty()
-        || playlist.hasNavigationCandidate (PlaylistNavigation::previous);
-    state.isPlaying = audioEngine.isPlaying();
+    state.isPlaying = isPlaying();
+    state.transportIntent = state.liveInputSelected
+        ? (state.isPlaying ? TransportIntent::playing : TransportIntent::paused)
+        : playbackCoordinator.getIntent();
+    state.canPlay = state.liveInputSelected || state.selectedIndex >= 0;
+    state.canGoNext = ! state.liveInputSelected && playlist.hasNavigationCandidate (PlaylistNavigation::manualNext);
+    state.canGoPrevious = ! state.liveInputSelected && (playbackCoordinator.getLoadedTrackId().isNotEmpty()
+        || playlist.hasNavigationCandidate (PlaylistNavigation::previous));
     state.allEffectsBypassed = audioEngine.areAllEffectsBypassed();
-    state.playbackFinished = ! state.isPlaying && audioEngine.hasStreamFinished();
-    state.positionSeconds = audioEngine.getCurrentPositionSeconds();
-    state.lengthSeconds = audioEngine.getLengthInSeconds();
+    state.playbackFinished = ! state.liveInputSelected && ! state.isPlaying && audioEngine.hasStreamFinished();
+    state.positionSeconds = getCurrentPositionSeconds();
+    state.lengthSeconds = getLengthInSeconds();
     state.seekRatio = state.lengthSeconds > 0.0
                           ? juce::jlimit (0.0, 1.0, state.positionSeconds / state.lengthSeconds)
                           : 0.0;
@@ -1222,6 +1442,8 @@ PlayerViewState PlayerController::getViewState() const
     state.audioBufferSize = audioEngine.getCurrentAudioBufferSize();
     state.outputPeakLevels = audioEngine.getOutputPeakLevels();
     state.workspaceMode = workspaceMode;
+    state.darkAppearance = darkAppearance;
+    state.appearanceMode = appearanceMode;
     state.statusMessage = lastStatusMessage;
     return state;
 }
@@ -1278,6 +1500,7 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
     if (track == nullptr) return false;
     const auto title = track->title;
     const auto path = track->file.getFullPathName();
+    returnToMusicLibrary (false);
     upcomingPlaybackDirty = false;
     if (! audioEngine.loadPlaybackPlan ({ { { track->file, 1, normalizationGainFor (*track) } }, -1 }))
     {
@@ -1329,7 +1552,7 @@ bool PlayerController::captureEffectChainSnapshot (EffectChainState& snapshot,
         std::memory_order_acquire);
     // Reuse cached opaque state while playing; pausing/finishing advances the app
     // revision so autosave captures any deferred plug-in edits afterwards.
-    if (force || (pluginRevision != capturedPluginStateRevision && ! audioEngine.isPlaying()))
+    if (force || (pluginRevision != capturedPluginStateRevision && ! isPlaying()))
     {
         std::optional<AudioEngine::ScopedPlaybackEdit> playbackEdit;
         if (force) playbackEdit.emplace (audioEngine);
@@ -1406,6 +1629,9 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.outputCalibration = audioEngine.getOutputCalibration();
     state.audioDevice = audioDevicePreferences;
     state.workspaceMode = workspaceMode;
+    state.darkAppearance = darkAppearance;
+    state.appearanceMode = appearanceMode;
+    state.themeAccent = themeAccentColour;
     state.activeSkinId = skinPersistenceState.activeSkinId;
     state.activeSkinVersion = skinPersistenceState.activeSkinVersion;
     state.developerSkinDirectory =
@@ -1466,6 +1692,7 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     activeEffectPresetId.clear();
     activeListeningPresetId.clear();
     stopCalibrationTestSignal();
+    returnToMusicLibrary (false);
     effectChain = {};
     audioEngine.unload();
     playbackCoordinator.loadFailed();
@@ -1543,6 +1770,9 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
             restoreDiagnostics.add (lastStatusMessage);
     }
     workspaceMode = state.workspaceMode;
+    appearanceMode = state.appearanceMode;
+    themeAccentColour = state.themeAccent.withAlpha (1.0f);
+    darkAppearance = appearanceMode == AppearanceMode::system ? systemDarkAppearance : state.darkAppearance;
     setSkinPersistenceState ({ state.activeSkinId, state.activeSkinVersion,
                                juce::File (state.developerSkinDirectory) });
 

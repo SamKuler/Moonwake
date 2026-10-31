@@ -23,7 +23,8 @@ enum class OutputLayout
     sevenOneFour,
     sevenOneSix,
     nineOneFour,
-    nineOneSix
+    nineOneSix,
+    dualMono
 };
 
 struct OutputLayoutDescription

@@ -515,7 +515,9 @@ public:
                         if (! layout) continue;
                         const juce::StringArray ids = entry == SkinLayoutEntry::settings
                             ? juce::StringArray { "settings.loudness.mode", "settings.loudness.target", "settings.loudness.analyze" }
-                            : juce::StringArray { "effects.compare.original", "effects.compare.processed", "effects.compare.match", "effects.compare.reset" };
+                            : kind == SkinBuiltInPackages::Package::defaultSkin
+                                ? juce::StringArray { "effects.bypassAll" }
+                                : juce::StringArray { "effects.compare.original", "effects.compare.processed" };
                         for (const auto& id : ids)
                         {
                             const auto* node = layout->component (id); expect (node != nullptr, id);

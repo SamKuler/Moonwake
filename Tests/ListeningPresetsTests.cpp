@@ -105,6 +105,7 @@ public:
         {
             ListeningPresetLibrary library;
             auto room = makeListening();
+            room.output.followsSystemDefault = true;
             auto chain = makeChain();
             expect (library.put (room).wasOk());
             expect (library.put (chain).wasOk());
@@ -122,6 +123,16 @@ public:
             expect (restored.findListening (room.id)->output.channelMix == room.output.channelMix);
             expect (restored.findListening (room.id)->output.routing == room.output.routing);
             expectEquals (restored.findListening (room.id)->output.deviceIdentifier, juce::String ("CoreAudio:room"));
+            expect (restored.findListening (room.id)->output.followsSystemDefault);
+            auto legacy = file.loadFileAsString().replace (" followsSystemDefault=\"1\"", "");
+            const auto legacyFile = directory.getChildFile ("legacy-presets.xml");
+            expect (legacyFile.replaceWithText (legacy));
+            ListeningPresetLibrary legacyRestored;
+            expect (ListeningPresetStore::readFromFile (legacyFile, legacyRestored, error), error);
+            if (const auto* preset = legacyRestored.findListening (room.id))
+                expect (! preset->output.followsSystemDefault);
+            else
+                expect (false, "The legacy listening preset was not restored.");
             for (const bool listening : { false, true })
             {
                 const auto exported = directory.getChildFile (listening ? "room.moonwake-preset" : "chain.moonwake-preset");

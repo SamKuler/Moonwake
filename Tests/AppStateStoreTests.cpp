@@ -16,6 +16,38 @@ public:
 
     void runTest() override
     {
+        beginTest ("theme accent persists as opaque RGB and legacy sessions use neutral grey");
+        {
+            PlayerAppState state;
+            state.themeAccent = juce::Colour (0x444488cc);
+            auto tree = AppStateStore::toValueTree (state);
+            expectEquals (tree.getProperty ("themeAccent").toString(), juce::String ("4488CC"));
+            expect (AppStateStore::fromValueTree (tree).themeAccent == juce::Colour (0xff4488cc));
+            tree.setProperty ("themeAccent", "a0b1c2", nullptr);
+            expect (AppStateStore::fromValueTree (tree).themeAccent == juce::Colour (0xffa0b1c2));
+            tree.removeProperty ("themeAccent", nullptr);
+            expect (AppStateStore::fromValueTree (tree).themeAccent == juce::Colour (0xff60646a));
+            for (const auto* invalid : { "", "#4488CC", "ff4488cc", "12345", "1234567", "12zz56" })
+            {
+                tree.setProperty ("themeAccent", invalid, nullptr);
+                expect (AppStateStore::fromValueTree (tree).themeAccent == juce::Colour (0xff60646a));
+            }
+        }
+
+        beginTest ("System default preference is explicit and legacy device names remain fixed");
+        {
+            PlayerAppState state;
+            state.audioDevice.outputDeviceName = "Room speakers";
+            state.audioDevice.followsSystemDefault = true;
+            auto tree = AppStateStore::toValueTree (state);
+            expect (AppStateStore::fromValueTree (tree).audioDevice.followsSystemDefault);
+            auto device = tree.getChildWithName ("AudioDevice");
+            device.removeProperty ("followsSystemDefault", nullptr);
+            expect (! AppStateStore::fromValueTree (tree).audioDevice.followsSystemDefault);
+            device.removeProperty ("name", nullptr);
+            expect (AppStateStore::fromValueTree (tree).audioDevice.followsSystemDefault);
+        }
+
         beginTest ("current state includes persistent output calibration without test signals");
         {
             const auto tree = AppStateStore::toValueTree (PlayerAppState {});
@@ -61,6 +93,17 @@ public:
             expect (! AppStateStore::writeAtomically (state, file, error));
             expectEquals (file.loadFileAsString(), saved);
             expect (file.deleteFile());
+        }
+
+        beginTest ("system appearance survives persistence and old dark preferences remain explicit");
+        {
+            PlayerAppState state;
+            state.appearanceMode = AppearanceMode::system;
+            state.darkAppearance = true;
+            auto tree = AppStateStore::toValueTree (state);
+            expect (AppStateStore::fromValueTree (tree).appearanceMode == AppearanceMode::system);
+            tree.removeProperty ("appearanceMode", nullptr);
+            expect (AppStateStore::fromValueTree (tree).appearanceMode == AppearanceMode::dark);
         }
 
         beginTest ("absent artwork survives restoration and legacy records request a lookup");
@@ -458,6 +501,7 @@ public:
                                            juce::File ("/offline/Plug-ins").getFullPathName() };
             state.audioDevice.outputRoutes.push_back ({ "device-uid", OutputLayout::stereo, { 7, -1 } });
             state.workspaceMode = WorkspaceMode::studio;
+            state.darkAppearance = true;
             state.activeSkinId = "com.example.skin";
             state.activeSkinVersion = "2.3.4";
             state.developerSkinDirectory = "/skins/development";
@@ -513,6 +557,8 @@ public:
             expectWithinAbsoluteError (restored.audioDevice.sampleRate, 96000.0, 0.01);
             expectEquals (restored.audioDevice.bufferSize, 128);
             expect (restored.workspaceMode == WorkspaceMode::studio);
+            expect (restored.darkAppearance);
+            expect (restored.appearanceMode == AppearanceMode::dark);
             expectEquals (restored.activeSkinId, juce::String ("com.example.skin"));
             expectEquals (restored.activeSkinVersion, juce::String ("2.3.4"));
             expectEquals (restored.developerSkinDirectory,
@@ -660,6 +706,7 @@ public:
             expectEquals (restored.playlist.getTrack (0)->bitDepth, 0);
             expect (restored.playlist.getTrack (0)->artworkCacheKey.isEmpty());
             expect (restored.workspaceMode == WorkspaceMode::listening);
+            expect (! restored.darkAppearance);
             expectEquals (restored.activeSkinId, juce::String ("builtin.default"));
             expect (restored.activeSkinVersion.isEmpty());
             expect (restored.developerSkinDirectory.isEmpty());

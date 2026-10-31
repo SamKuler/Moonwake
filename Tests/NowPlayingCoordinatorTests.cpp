@@ -140,6 +140,69 @@ public:
             expectWithinAbsoluteError (snapshot.durationSeconds, 180.0, 0.001);
         }
 
+        beginTest ("live input releases media ownership without publishing or repeated clears");
+        for (const auto interval : { 0.0, 5.0 })
+        {
+            auto bridge = std::make_unique<FakeNowPlayingBridge>();
+            auto* fake = bridge.get();
+            fake->refreshIntervalSeconds = interval;
+            NowPlayingCoordinator coordinator (std::move (bridge));
+            coordinator.update (selectedState(), 1.0);
+            auto state = selectedState();
+            state.liveInputSelected = true;
+            state.isPlaying = true;
+            coordinator.update (state, 2.0, true);
+            expectEquals (fake->clearCount, 1);
+            expect (! fake->current.has_value());
+            expectEquals (static_cast<int> (fake->publications.size()), 1);
+            coordinator.update (state, 20.0);
+            state.isPlaying = false;
+            state.selectedTrackTitle = "USB input";
+            coordinator.update (state, 40.0);
+            expectEquals (fake->clearCount, 1);
+            expectEquals (static_cast<int> (fake->publications.size()), 1);
+            coordinator.update (selectedState(), 41.0);
+            expectEquals (static_cast<int> (fake->publications.size()), 2);
+            expect (fake->current->canGoNext && fake->current->canSeek);
+        }
+
+        beginTest ("initial live selection releases controls even while restore commands are allowed");
+        {
+            auto bridge = std::make_unique<FakeNowPlayingBridge>();
+            auto* fake = bridge.get();
+            NowPlayingCoordinator coordinator (std::move (bridge));
+            auto state = selectedState();
+            state.liveInputSelected = true;
+            coordinator.update (state, 0.0, true);
+            coordinator.update (state, 100.0, true);
+            expectEquals (fake->clearCount, 1);
+            expect (fake->publications.empty());
+            coordinator.setNativeWindowHandle (reinterpret_cast<void*> (123));
+            coordinator.update (state, 101.0, true);
+            expect (fake->publications.empty());
+            coordinator.update (selectedState(), 102.0);
+            expectEquals (static_cast<int> (fake->publications.size()), 1);
+        }
+
+        beginTest ("failed media-session release retries without reclaiming live playback");
+        {
+            auto bridge = std::make_unique<FakeNowPlayingBridge>();
+            auto* fake = bridge.get();
+            NowPlayingCoordinator coordinator (std::move (bridge));
+            auto state = selectedState();
+            state.liveInputSelected = true;
+            fake->error = "Session release failed";
+            coordinator.update (state, 10.0);
+            coordinator.update (state, 11.0);
+            expectEquals (fake->clearCount, 1);
+            coordinator.update (state, 15.0);
+            expectEquals (fake->clearCount, 2);
+            fake->error.clear();
+            coordinator.update (state, 30.0);
+            expectEquals (fake->clearCount, 2);
+            expect (fake->publications.empty());
+        }
+
         beginTest ("unavailable selection retains playback retry and available navigation commands");
         {
             auto bridge = std::make_unique<FakeNowPlayingBridge>();

@@ -12,6 +12,7 @@
 #include "audio/OutputCalibrationProcessor.h"
 #include "audio/ListeningOutputConfiguration.h"
 #include "audio/AudioOutputRoute.h"
+#include "audio/LiveAudioInput.h"
 
 #include <array>
 #include <atomic>
@@ -26,6 +27,8 @@ struct AudioDeviceOutputChannel
 
 struct AudioDeviceSettingsView
 {
+    bool followsSystemDefault = false;
+    bool supportsSystemDefault = false;
     juce::String currentDevice;
     juce::String currentDeviceIdentifier;
     juce::StringArray devices;
@@ -62,11 +65,15 @@ public:
     virtual juce::String initialiseWithDefaultDevices (int inputChannels,
                                                         int outputChannels) = 0;
     [[nodiscard]] virtual juce::StringArray getOutputDeviceNames() const = 0;
+    [[nodiscard]] virtual bool supportsSystemDefaultOutput() const { return false; }
+    [[nodiscard]] virtual juce::String getSystemDefaultOutputDevice() const { return {}; }
+    virtual bool takeSystemDefaultOutputChange() { return false; }
     [[nodiscard]] virtual AudioDeviceBackendState getCurrentDeviceState() const = 0;
     [[nodiscard]] virtual juce::AudioDeviceManager::AudioDeviceSetup
         getAudioDeviceSetup() const = 0;
     virtual juce::String setAudioDeviceSetup (
         const juce::AudioDeviceManager::AudioDeviceSetup&, bool chosen) = 0;
+    [[nodiscard]] virtual juce::String validateLiveInputOutput (const juce::String&) const { return {}; }
     virtual void addAudioCallback (juce::AudioIODeviceCallback*) = 0;
     virtual void removeAudioCallback (juce::AudioIODeviceCallback*) = 0;
     virtual juce::String openDeviceConfiguration()
@@ -98,6 +105,13 @@ public:
 
     juce::String initialise();
     void shutdown();
+
+    void selectLiveInput (bool selected);
+    juce::String startLiveInput (const juce::String& id);
+    void stopLiveInput();
+    void pollLiveInput();
+    [[nodiscard]] bool isLiveInputSelected() const noexcept { return liveInputSelected.load(); }
+    [[nodiscard]] LiveInputStatus getLiveInputStatus() const;
 
     bool loadFile (const juce::File& file);
     bool loadPlaybackPlan (AudioPlaybackPlan plan, double startSeconds = 0.0);
@@ -142,6 +156,15 @@ public:
     juce::String selectOutputDevice (const juce::String& deviceName,
                                     const std::vector<AudioOutputRoute>& savedRoutes = {},
                                     juce::String* routingWarning = nullptr);
+    juce::String selectSystemDefaultOutput (const std::vector<AudioOutputRoute>& savedRoutes = {},
+                                           juce::String* routingWarning = nullptr);
+    bool synchronizeSystemDefaultOutput (const std::vector<AudioOutputRoute>&, juce::String& error,
+                                         juce::String* routingWarning = nullptr);
+    [[nodiscard]] bool followsSystemDefaultOutput() const noexcept { return followSystemDefault; }
+    void restoreOutputDevicePreference (bool follows)
+    {
+        followSystemDefault = follows && deviceBackend->supportsSystemDefaultOutput();
+    }
     juce::String setSampleRate (double sampleRate);
     juce::String setBufferSize (int bufferSize);
     juce::String setOutputRouting (const std::vector<int>& physicalOutputs);
@@ -235,6 +258,8 @@ private:
     public:
         EffectProcessingSource (juce::AudioTransportSource& sourceToWrap,
                                 GaplessAudioSource& playbackToUse,
+                                LiveAudioInput& liveInputToUse, std::atomic_bool& liveInputSelectedToUse,
+                                std::atomic<uint64_t>& liveOutputRevisionToUse, std::atomic<uint64_t>& deviceRevisionToUse,
                                 std::array<std::atomic<float>, maximumOutputChannels>& outputPeakLevelsToUse,
                                 std::atomic<float>& outputGainToUse,
                                 OutputMeter& outputMeterToUse);
@@ -252,6 +277,7 @@ private:
         bool movePlugin (int fromIndex, int toIndex);
         bool setPluginOrder (const std::vector<int>& orderedSlotIds);
         bool setBypassed (int slotId, bool shouldBypass);
+        void setDualMono (bool value) noexcept { dualMono.store (value, std::memory_order_relaxed); }
         void setAllBypassed (bool value) noexcept { allBypassed.store (value, std::memory_order_relaxed); }
         [[nodiscard]] bool areAllBypassed() const noexcept { return allBypassed.load (std::memory_order_relaxed); }
         bool clearTails (juce::String& errorMessage) { return effectGraph->clearTails (errorMessage); }
@@ -259,6 +285,7 @@ private:
         bool setChannelLayout (const juce::AudioChannelSet& layout, juce::String& errorMessage);
         std::unique_ptr<EffectGraph> replaceGraph (std::unique_ptr<EffectGraph>,
             const juce::AudioChannelSet&, double sampleRate, int blockSize);
+        void resetLiveTimeline() noexcept { liveTimelineRevision.fetch_add (1); }
         LoudnessComparison comparison;
         OutputCalibrationProcessor calibration;
         void setChannelGainTargets (const std::array<float, maximumOutputChannels>&) noexcept;
@@ -272,7 +299,14 @@ private:
     private:
         juce::AudioTransportSource& transport;
         GaplessAudioSource& playback;
+        LiveAudioInput& liveInput;
+        std::atomic_bool& liveInputSelected;
+        std::atomic<uint64_t>& liveOutputRevision;
+        std::atomic<uint64_t>& deviceRevision;
         double lastTransportPositionSeconds = 0.0; // Audio thread only.
+        double livePositionSeconds = 0.0, renderSampleRate = 0.0;
+        std::atomic<uint64_t> liveTimelineRevision { 0 };
+        uint64_t observedLiveTimelineRevision = 0;
         std::unique_ptr<EffectGraph> effectGraph = std::make_unique<EffectGraph>();
         double stagedSampleRate = 0.0;
         int stagedBlockSize = 0;
@@ -283,6 +317,8 @@ private:
         OutputMeter& outputMeter;
         juce::SmoothedValue<float> smoothedGain;
         std::atomic_bool allBypassed { false };
+        std::atomic_bool dualMono { false };
+        juce::SmoothedValue<float> dualMonoMix { 0.0f };
         juce::SmoothedValue<float> dryMatchGain { 1.0f }, wetMatchGain { 1.0f };
         juce::SmoothedValue<float> effectWetMix { 1.0f };
         juce::AudioBuffer<float> dryBuffer;
@@ -301,9 +337,13 @@ private:
     std::array<std::atomic<float>, maximumOutputChannels> outputPeakLevels {};
     std::atomic<float> outputGain { 0.8f };
     OutputMeter outputMeter;
+    LiveAudioInput liveInput;
+    std::atomic_bool liveInputSelected { false };
+    juce::String liveInputOutputError, activeLiveInputId;
+    std::atomic<uint64_t> liveInputOutputRevision { 0 };
+    std::atomic<uint64_t> deviceConfigurationRevision { 0 };
     EffectProcessingSource effectProcessingSource;
     DeviceOutputSource deviceOutputSource;
-    std::atomic<uint64_t> deviceConfigurationRevision { 0 };
     RoutedSourcePlayer sourcePlayer;
 
     OutputLayout outputLayout = OutputLayout::stereo;
@@ -312,6 +352,10 @@ private:
     CalibrationTestSignal calibrationTestSignal;
     std::vector<int> outputRouting { 0, 1 };
     bool initialised = false;
+    bool followSystemDefault = true;
+    juce::String observedSystemDefaultOutput;
+    juce::String applyOutputDevice (const juce::String&, const std::vector<AudioOutputRoute>&,
+                                    juce::String* routingWarning);
     void resetPlaybackMeasurements() noexcept;
     void updateOutputChannelMixTargets();
     void updateOutputCalibrationTargets();

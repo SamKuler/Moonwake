@@ -198,6 +198,7 @@ Tree outputToTree (const ListeningOutputConfiguration& output)
     Tree tree ("Output");
     tree.setProperty ("deviceIdentifier", output.deviceIdentifier, nullptr);
     tree.setProperty ("deviceName", output.deviceName, nullptr);
+    tree.setProperty ("followsSystemDefault", output.followsSystemDefault, nullptr);
     tree.setProperty ("layout", toString (output.layout), nullptr);
     tree.setProperty ("sampleRate", output.sampleRate, nullptr);
     tree.setProperty ("bufferSize", output.bufferSize, nullptr);
@@ -233,11 +234,13 @@ Tree outputToTree (const ListeningOutputConfiguration& output)
 
 bool readOutput (const Tree& tree, ListeningOutputConfiguration& output, juce::String& error)
 {
-    if (! tree.hasType ("Output") || ! fields (tree, { "deviceIdentifier", "deviceName", "layout", "sampleRate", "bufferSize" })
+    if (! tree.hasType ("Output") || ! fields (tree, { "deviceIdentifier", "deviceName", "layout", "sampleRate", "bufferSize" }, { "followsSystemDefault" })
         || ! singletonChildren (tree, { "Routing", "ChannelMix", "Calibration" }))
         return fail (error, "Output configuration fields are invalid.");
     output.deviceIdentifier = tree["deviceIdentifier"].toString();
     output.deviceName = tree["deviceName"].toString();
+    if (! boolean (tree.getProperty ("followsSystemDefault", false), output.followsSystemDefault))
+        return fail (error, "Output device preference is invalid.");
     output.layout = outputLayoutFromString (tree["layout"].toString());
     if (toString (output.layout) != tree["layout"].toString()
         || ! number (tree["sampleRate"], output.sampleRate) || ! integer (tree["bufferSize"], output.bufferSize))

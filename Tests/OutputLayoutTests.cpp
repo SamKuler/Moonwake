@@ -31,7 +31,8 @@ public:
         {
             struct Expected { OutputLayout layout; const char* id; int channels; };
             const Expected expected[] {
-                { OutputLayout::mono, "mono", 1 }, { OutputLayout::stereo, "stereo", 2 },
+                { OutputLayout::mono, "mono", 1 }, { OutputLayout::dualMono, "dual-mono", 2 },
+                { OutputLayout::stereo, "stereo", 2 },
                 { OutputLayout::twoOne, "2.1", 3 }, { OutputLayout::lcr, "3.0", 3 },
                 { OutputLayout::quad, "quad", 4 }, { OutputLayout::fiveZero, "5.0", 5 },
                 { OutputLayout::fiveOne, "5.1", 6 }, { OutputLayout::sixOne, "6.1", 7 },
@@ -41,7 +42,7 @@ public:
                 { OutputLayout::sevenOneSix, "7.1.6", 14 }, { OutputLayout::nineOneFour, "9.1.4", 14 },
                 { OutputLayout::nineOneSix, "9.1.6", 16 }
             };
-            expectEquals (static_cast<int> (outputLayouts().size()), 17);
+            expectEquals (static_cast<int> (outputLayouts().size()), 18);
             expectEquals (maximumOutputChannels, 16);
             juce::StringArray ids;
             for (const auto& item : expected)

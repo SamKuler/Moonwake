@@ -25,11 +25,18 @@ public:
         handler = std::move (nextHandler);
     }
 
+    void setEnabled (bool value)
+    {
+        const std::lock_guard lock (mutex);
+        enabled = value;
+    }
+
     bool dispatch (RemoteTransportCommand command)
     {
         NowPlayingBridge::CommandHandler callback;
         {
             const std::lock_guard lock (mutex);
+            if (! enabled) return false;
             callback = handler;
         }
 
@@ -43,6 +50,7 @@ public:
 private:
     std::mutex mutex;
     NowPlayingBridge::CommandHandler handler;
+    bool enabled = false;
 };
 
 struct Registration
@@ -57,43 +65,13 @@ public:
     MacNowPlayingBridge()
         : commandState (std::make_shared<CommandState>())
     {
-        @autoreleasepool
-        {
-            auto* center = [MPRemoteCommandCenter sharedCommandCenter];
-            addCommand (center.playCommand,
-                        RemoteTransportCommandType::play);
-            addCommand (center.pauseCommand,
-                        RemoteTransportCommandType::pause);
-            addCommand (center.togglePlayPauseCommand,
-                        RemoteTransportCommandType::togglePlayPause);
-            addCommand (center.nextTrackCommand,
-                        RemoteTransportCommandType::next);
-            addCommand (center.previousTrackCommand,
-                        RemoteTransportCommandType::previous);
-            addPositionCommand (center.changePlaybackPositionCommand);
-
-            center.stopCommand.enabled = NO;
-            center.skipForwardCommand.enabled = NO;
-            center.skipBackwardCommand.enabled = NO;
-            center.seekForwardCommand.enabled = NO;
-            center.seekBackwardCommand.enabled = NO;
-            center.changePlaybackRateCommand.enabled = NO;
-        }
     }
 
     ~MacNowPlayingBridge() override
     {
         setCommandHandler ({});
 
-        @autoreleasepool
-        {
-            for (const auto& registration : registrations)
-                if (registration.command != nil
-                    && registration.token != nil)
-                    [registration.command removeTarget:registration.token];
-            registrations.clear();
-            clear();
-        }
+        clear();
     }
 
     void setCommandHandler (CommandHandler handler) override
@@ -108,10 +86,17 @@ public:
             if (! snapshot.hasTrack)
             {
                 clear();
-                updateCommandAvailability (snapshot);
+                if (snapshot.canPlay || snapshot.canGoNext || snapshot.canGoPrevious)
+                {
+                    ensureCommandRegistration();
+                    commandState->setEnabled (true);
+                    updateCommandAvailability (snapshot);
+                }
                 return;
             }
 
+            ensureCommandRegistration();
+            commandState->setEnabled (true);
             NSMutableDictionary<NSString*, id>* info =
                 [NSMutableDictionary dictionary];
             addString (info, MPMediaItemPropertyTitle, snapshot.title);
@@ -119,10 +104,8 @@ public:
             addString (info, MPMediaItemPropertyAlbumTitle, snapshot.album);
             addString (info, MPNowPlayingInfoPropertyExternalContentIdentifier,
                        snapshot.trackId);
-            info[MPMediaItemPropertyPlaybackDuration] =
-                @(snapshot.durationSeconds);
-            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] =
-                @(snapshot.elapsedSeconds);
+            info[MPMediaItemPropertyPlaybackDuration] = @(snapshot.durationSeconds);
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(snapshot.elapsedSeconds);
             info[MPNowPlayingInfoPropertyPlaybackRate] =
                 @(snapshot.playing ? 1.0 : 0.0);
             info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = @1.0;
@@ -150,6 +133,7 @@ public:
 
     void clear() override
     {
+        commandState->setEnabled (false);
         @autoreleasepool
         {
             auto* commandCenter =
@@ -160,6 +144,10 @@ public:
             commandCenter.nextTrackCommand.enabled = NO;
             commandCenter.previousTrackCommand.enabled = NO;
             commandCenter.changePlaybackPositionCommand.enabled = NO;
+
+            for (const auto& registration : registrations)
+                [registration.command removeTarget:registration.token];
+            registrations.clear();
 
             auto* nowPlayingCenter =
                 [MPNowPlayingInfoCenter defaultCenter];
@@ -172,6 +160,33 @@ public:
 private:
     std::shared_ptr<CommandState> commandState;
     std::vector<Registration> registrations;
+
+    void ensureCommandRegistration()
+    {
+        if (! registrations.empty()) return;
+        @autoreleasepool
+        {
+            auto* center = [MPRemoteCommandCenter sharedCommandCenter];
+            addCommand (center.playCommand,
+                        RemoteTransportCommandType::play);
+            addCommand (center.pauseCommand,
+                        RemoteTransportCommandType::pause);
+            addCommand (center.togglePlayPauseCommand,
+                        RemoteTransportCommandType::togglePlayPause);
+            addCommand (center.nextTrackCommand,
+                        RemoteTransportCommandType::next);
+            addCommand (center.previousTrackCommand,
+                        RemoteTransportCommandType::previous);
+            addPositionCommand (center.changePlaybackPositionCommand);
+
+            center.stopCommand.enabled = NO;
+            center.skipForwardCommand.enabled = NO;
+            center.skipBackwardCommand.enabled = NO;
+            center.seekForwardCommand.enabled = NO;
+            center.seekBackwardCommand.enabled = NO;
+            center.changePlaybackRateCommand.enabled = NO;
+        }
+    }
 
     void addCommand (MPRemoteCommand* command,
                      RemoteTransportCommandType type)
