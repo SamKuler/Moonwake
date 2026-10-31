@@ -8,6 +8,10 @@
 
 struct SkinFontValue
 {
+    enum class SizeUnit { height, em };
+
+    SizeUnit sizeUnit = SizeUnit::height;
+    std::optional<float> lineHeight;
     juce::String source;
     juce::StringArray families;
     int weight = 400;

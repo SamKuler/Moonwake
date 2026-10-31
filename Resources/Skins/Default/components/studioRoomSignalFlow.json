@@ -1,0 +1,109 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "word0",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(bounds.height-18)*0.5"
+        },
+        "width": 32,
+        "height": 18
+      },
+      "text": "Input",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 11,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "word1",
+      "type": "text",
+      "frame": {
+        "x": 57,
+        "y": {
+          "$expr": "(bounds.height-18)*0.5"
+        },
+        "width": 40,
+        "height": 18
+      },
+      "text": "Effects",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 11,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "word2",
+      "type": "text",
+      "frame": {
+        "x": 120,
+        "y": {
+          "$expr": "(bounds.height-18)*0.5"
+        },
+        "width": 50,
+        "height": 18
+      },
+      "text": "Output",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 11,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "arrow0",
+      "type": "path",
+      "data": "M0 4 L10 4 M6 0 L10 4 L6 8",
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.muted"
+        },
+        "width": 1
+      },
+      "transform": {
+        "translateX": 40,
+        "translateY": {
+          "$expr": "bounds.height*0.5-4"
+        }
+      }
+    },
+    {
+      "id": "arrow1",
+      "type": "path",
+      "data": "M0 4 L10 4 M6 0 L10 4 L6 8",
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.muted"
+        },
+        "width": 1
+      },
+      "transform": {
+        "translateX": 103,
+        "translateY": {
+          "$expr": "bounds.height*0.5-4"
+        }
+      }
+    }
+  ]
+}

@@ -4,56 +4,64 @@
   "layers": [
     {
       "id": "body",
-      "type": "roundedRect",
+      "type": "ellipse",
       "frame": {
-        "anchor": "bounds",
-        "inset": 0.5
-      },
-      "radius": 5,
-      "fill": {
-        "$ref": "gradients.studio.metal"
-      },
-      "stroke": {
-        "color": {
-          "$ref": "colors.studio.border"
+        "x": {
+          "$expr": "(bounds.width - min(bounds.width, bounds.height)) * 0.5 + 1"
         },
-        "width": 1
+        "y": {
+          "$expr": "(bounds.height - min(bounds.width, bounds.height)) * 0.5 + 1"
+        },
+        "width": {
+          "$expr": "min(bounds.width, bounds.height) - 2"
+        },
+        "height": {
+          "$expr": "min(bounds.width, bounds.height) - 2"
+        }
       },
-      "shadow": {
-        "color": "#00000020",
-        "radius": 3,
-        "offsetX": 0,
-        "offsetY": 2
-      }
+      "fill": {
+        "$context": "appearance.accentDark"
+      },
+      "opacity": 1
     },
     {
       "id": "focus",
-      "type": "roundedRect",
+      "type": "ellipse",
+      "frame": {
+        "x": {
+          "$expr": "(bounds.width - min(bounds.width, bounds.height)) * 0.5 + 3"
+        },
+        "y": {
+          "$expr": "(bounds.height - min(bounds.width, bounds.height)) * 0.5 + 3"
+        },
+        "width": {
+          "$expr": "min(bounds.width, bounds.height) - 6"
+        },
+        "height": {
+          "$expr": "min(bounds.width, bounds.height) - 6"
+        }
+      },
       "visible": {
         "$context": "state.focused"
       },
-      "frame": {
-        "anchor": "bounds",
-        "inset": 0.5
-      },
-      "radius": 5,
-      "fill": {
-        "$expr": "alpha(token.colors.studio.onActive, token.metrics.focusOverlayOpacity)"
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$context": "appearance.onAccentDark"
+        },
+        "width": 1.4
       }
     }
   ],
   "variants": {
-    "selected": {
-      "body.opacity": 0.86
-    },
     "hover": {
       "body.opacity": 0.9
     },
     "pressed": {
-      "body.opacity": 0.76
+      "body.opacity": 0.75
     },
     "disabled": {
-      "body.opacity": 0.4
+      "body.opacity": 0.25
     }
   },
   "transitions": {
@@ -70,13 +78,13 @@
   "controlStyle": {
     "iconBounds": {
       "x": {
-        "$expr": "(bounds.width - 20) * 0.5"
+        "$expr": "(bounds.width-18)*0.5"
       },
       "y": {
-        "$expr": "(bounds.height - 20) * 0.5"
+        "$expr": "(bounds.height-18)*0.5"
       },
-      "width": 20,
-      "height": 20
+      "width": 18,
+      "height": 18
     }
   }
 }

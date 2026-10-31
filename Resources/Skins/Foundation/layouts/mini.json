@@ -175,5 +175,155 @@
     "tooltip": "tooltip.default",
     "scrollBar": "scrollBar.default",
     "smartPlaylistEditor": "smartPlaylistEditor.default"
-  }
+  },
+  "breakpoints": [
+    {
+      "when": {
+        "state": "view.liveInput"
+      },
+      "root": {
+        "id": "live-branch-00--mini-root",
+        "type": "stack",
+        "style": "surface.canvas",
+        "minWidth": 380,
+        "minHeight": 170,
+        "children": [
+          {
+            "id": "live-branch-00--mini-root-live-content",
+            "type": "column",
+            "anchors": {
+              "left": 0,
+              "right": 0,
+              "top": 0,
+              "bottom": 0
+            },
+            "padding": 12,
+            "gap": 6,
+            "justify": "center",
+            "children": [
+              {
+                "id": "live-branch-00--mini-root-live-input-row",
+                "type": "row",
+                "height": 28,
+                "gap": 8,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "live-branch-00--mini-root-live-source",
+                    "type": "component",
+                    "component": "transport.liveSignal",
+                    "style": "label.default",
+                    "height": 24,
+                    "shrink": 1,
+                    "grow": 1,
+                    "minWidth": 0
+                  },
+                  {
+                    "component": "transport.playPause",
+                    "style": "textButton.iconPrimary",
+                    "id": "live-branch-00--mini-root-live-toggle",
+                    "type": "component",
+                    "width": 32,
+                    "height": 32,
+                    "shrink": 0,
+                    "focusOrder": 1000
+                  }
+                ]
+              },
+              {
+                "id": "live-branch-00--mini-root-live-status-row",
+                "type": "row",
+                "height": 24,
+                "gap": 8,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "live-branch-00--mini-root-live-processing",
+                    "type": "component",
+                    "component": "transport.liveStatus",
+                    "style": "label.default",
+                    "height": 24,
+                    "shrink": 0,
+                    "width": 196
+                  },
+                  {
+                    "id": "live-branch-00--mini-root-live-meter",
+                    "type": "component",
+                    "component": "transport.liveLevel",
+                    "style": "outputStage.liveLevel",
+                    "width": 60,
+                    "height": 16,
+                    "shrink": 0
+                  }
+                ]
+              },
+              {
+                "id": "live-branch-00--mini-root-live-output-row",
+                "type": "row",
+                "height": 28,
+                "gap": 8,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "live-branch-00--mini-root-live-output",
+                    "type": "component",
+                    "component": "transport.liveOutput",
+                    "style": "label.default",
+                    "height": 24,
+                    "shrink": 1,
+                    "grow": 1,
+                    "minWidth": 0
+                  },
+                  {
+                    "component": "player.restore",
+                    "style": "textButton.iconNeutral",
+                    "id": "live-branch-00--mini-root-live-player-restore",
+                    "type": "component",
+                    "width": 28,
+                    "height": 28,
+                    "shrink": 0,
+                    "focusOrder": 1002
+                  },
+                  {
+                    "component": "player.pin",
+                    "style": "textButton.iconNeutral",
+                    "id": "live-branch-00--mini-root-live-player-pin",
+                    "type": "component",
+                    "width": 28,
+                    "height": 28,
+                    "shrink": 0,
+                    "focusOrder": 1003
+                  },
+                  {
+                    "component": "transport.volume",
+                    "style": "linearSlider.default",
+                    "presentation": "linearHorizontal",
+                    "id": "live-branch-00--mini-root-live-volume",
+                    "type": "component",
+                    "width": 68,
+                    "height": 28,
+                    "shrink": 0,
+                    "focusOrder": 1001
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "live-branch-00--mini-status",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.miniNotice",
+            "height": 48,
+            "zIndex": 100,
+            "anchors": {
+              "left": 12,
+              "right": 12,
+              "bottom": 54
+            }
+          }
+        ]
+      }
+    }
+  ]
 }

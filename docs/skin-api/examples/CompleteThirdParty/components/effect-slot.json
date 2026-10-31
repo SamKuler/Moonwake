@@ -1,0 +1,64 @@
+{
+  "apiVersion": 1,
+  "target": "label",
+  "layers": [
+    {
+      "id": "name",
+      "type": "text",
+      "frame": {
+        "x": {
+          "$context": "contentBounds.x"
+        },
+        "y": {
+          "$expr": "contentBounds.y+0"
+        },
+        "width": {
+          "$context": "contentBounds.width"
+        },
+        "height": 15
+      },
+      "text": {
+        "$context": "slot.name"
+      },
+      "font": {
+        "$ref": "fonts.body"
+      },
+      "fontSize": 12,
+      "color": {
+        "$ref": "colors.text"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "byline",
+      "type": "text",
+      "frame": {
+        "x": {
+          "$context": "contentBounds.x"
+        },
+        "y": {
+          "$expr": "contentBounds.y+15"
+        },
+        "width": {
+          "$context": "contentBounds.width"
+        },
+        "height": 13
+      },
+      "text": {
+        "$context": "slot.byline"
+      },
+      "font": {
+        "$ref": "fonts.body"
+      },
+      "fontSize": 10,
+      "color": {
+        "$ref": "colors.text"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    }
+  ]
+}

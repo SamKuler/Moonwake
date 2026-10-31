@@ -47,6 +47,11 @@ struct SkinLayoutState
     bool miniExpanded = false;
     bool fullscreen = false;
     bool controlsVisible = true;
+    bool darkAppearance = false;
+    bool liveInput = false;
+    bool systemAudio = false;
+    bool systemMediaAvailable = false;
+    bool operator== (const SkinLayoutState&) const = default;
 
     [[nodiscard]] std::optional<SkinExpressionValue> lookup (std::string_view) const;
     [[nodiscard]] bool matches (const std::optional<SkinExpression>&) const;
@@ -57,7 +62,7 @@ struct SkinLayoutState
 
 struct SkinLayoutCommon
 {
-    juce::String id, style;
+    juce::String id, style, selectedBy, animationId;
     SkinLength width, height;
     float minWidth = 0.0f, minHeight = 0.0f;
     float maxWidth = std::numeric_limits<float>::infinity();

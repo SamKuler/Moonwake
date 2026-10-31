@@ -1,0 +1,89 @@
+{
+  "apiVersion": 1,
+  "target": "toggleButton",
+  "layers": [
+    {
+      "id": "body",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 4,
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.listening.border"
+        },
+        "width": 0.7
+      }
+    },
+    {
+      "id": "label",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds",
+        "inset": {
+          "left": 27,
+          "right": 8
+        }
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 11,
+      "color": {
+        "$ref": "colors.listening.text"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "check",
+      "type": "path",
+      "visible": {
+        "$context": "state.selected"
+      },
+      "data": "M1 6 L5 10 L12 2",
+      "stroke": {
+        "color": {
+          "$ref": "colors.listening.text"
+        },
+        "width": 1.4,
+        "cap": "round"
+      },
+      "transform": {
+        "translateX": 8,
+        "translateY": {
+          "$expr": "(bounds.height-12)*0.5"
+        }
+      }
+    }
+  ],
+  "variants": {
+    "selected": {
+      "body.fill": {
+        "$expr": "alpha(token.colors.listening.text,0.05)"
+      }
+    },
+    "focused": {
+      "body.fill": {
+        "$expr": "alpha(appearance.accentLight,0.17)"
+      }
+    },
+    "hover": {
+      "body.fill": {
+        "$expr": "alpha(token.colors.listening.text,0.035)"
+      }
+    },
+    "disabled": {
+      "body.opacity": 0.4,
+      "label.opacity": 0.4,
+      "check.opacity": 0.4
+    }
+  }
+}

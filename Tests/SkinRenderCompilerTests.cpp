@@ -138,6 +138,29 @@ public:
     {
         const auto tokens = makeTokens();
 
+        beginTest ("optional dashed strokes compile and preserve solid defaults");
+        {
+            for (const auto length : { 0, 3, 64 })
+            {
+                auto layer = rectLayer ("body");
+                auto stroke = juce::JSON::parse (R"({"color":"#000000FF","width":1})");
+                stroke.getDynamicObject()->setProperty ("dashLength", length);
+                layer.getDynamicObject()->setProperty ("stroke", stroke);
+                SkinValidationReport report;
+                expect (compile (renderDocument ("surface", { layer }), tokens, report).has_value(), report.toText());
+            }
+            for (const auto length : { -1.0, 0.5, 65.0 })
+            {
+                auto layer = rectLayer ("body");
+                auto stroke = juce::JSON::parse (R"({"color":"#000000FF","width":1})");
+                stroke.getDynamicObject()->setProperty ("dashLength", length);
+                layer.getDynamicObject()->setProperty ("stroke", stroke);
+                SkinValidationReport report;
+                expect (! compile (renderDocument ("surface", { layer }), tokens, report));
+                expect (report.hasErrors());
+            }
+        }
+
         beginTest ("music management renderers require geometry and isolate directory row context");
         {
             for (const auto* target : { "directoryList", "smartPlaylistEditor", "smartPlaylistRuleList", "outputCalibration" })
@@ -152,6 +175,7 @@ public:
             expect (rowContext.at ("directory.path") == SkinExpressionType::string);
             expect (rowContext.at ("directory.automatic") == SkinExpressionType::boolean);
             expect (skinRenderIsAncillaryTarget (SkinRenderTarget::smartPlaylistEditor));
+            expect (skinRenderIsAncillaryTarget (SkinRenderTarget::textEditor));
             expect (! skinRenderIsAncillaryTarget (SkinRenderTarget::directoryList));
             const auto raw = juce::JSON::parse (R"json({
                 "apiVersion":1,"target":"smartPlaylistRuleList","layers":[],
@@ -525,6 +549,7 @@ public:
             for (const auto& [target, json] : {
                 std::pair { "textButton", R"({"iconBounds":{"x":4,"y":4,"width":20,"height":20}})" },
                 std::pair { "rotarySlider", R"({"trackBounds":{"x":4,"y":4,"width":48,"height":48},"thumbRadius":6})" },
+                std::pair { "popupMenu", R"({"padding":6.25})" },
                 std::pair { "tooltip", R"({"maxWidth":360,"offsetX":20,"offsetY":8})" },
                 std::pair { "scrollBar", R"({"thickness":12,"minThumbLength":18})" },
                 std::pair { "textEditor", R"json({"selectionColour":{"$ref":"colors.accent"},"selectedTextColour":"#010203FF","caretColour":{"$expr":"alpha(token.colors.accent, 0.5)"}})json" } })
@@ -538,6 +563,8 @@ public:
                 {
                     const auto style = resolveSkinControlStyle (*program, {}, report);
                     expect (style.has_value(), report.toText());
+                    if (style && juce::String (target) == "popupMenu")
+                        expect (style->padding == 6.25f);
                     if (style && juce::String (target) == "textEditor")
                     {
                         expect (style->selectionColour == juce::Colour (0xffd69762));
@@ -553,6 +580,12 @@ public:
         beginTest ("control style schema enforces targets, complete fields and numeric types");
         {
             for (const auto& [target, json] : {
+                std::pair { "popupMenu", R"({})" },
+                std::pair { "popupMenu", R"({"padding":-1})" },
+                std::pair { "popupMenu", R"({"padding":65})" },
+                std::pair { "popupMenu", R"({"padding":true})" },
+                std::pair { "popupMenu", R"({"padding":{"$expr":"bounds.width"}})" },
+                std::pair { "popupMenu", R"({"padding":{"$expr":"state.hover"}})" },
                 std::pair { "table", R"({})" },
                 std::pair { "tooltip", R"({"maxWidth":300})" },
                 std::pair { "textButton", R"({"iconBounds":{"x":0,"y":0,"height":20}})" },

@@ -1,0 +1,17 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "active",
+      "type": "roundedRect",
+      "frame": { "x": 12, "y": { "$expr": "bounds.height - 3" }, "width": 102, "height": 2 },
+      "radius": 1,
+      "fill": { "$context": "appearance.accentDark" }
+    }
+  ],
+  "variants": { "selected": { "active.frame.x": 148, "active.frame.width": 88 } },
+  "transitions": {
+    "selected": { "durationMs": 180, "easing": "easeOut", "properties": ["active.frame.x", "active.frame.width"] }
+  }
+}

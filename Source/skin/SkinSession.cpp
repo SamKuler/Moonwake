@@ -1,5 +1,7 @@
 #include "SkinSession.h"
 
+#include <cmath>
+
 #if JUCE_MAC
  #import <AppKit/AppKit.h>
 #elif JUCE_WINDOWS
@@ -12,11 +14,75 @@
  #include <windows.h>
 #endif
 
+namespace
+{
+double relativeLuminance (juce::Colour colour)
+{
+    const auto linear = [] (double channel)
+    {
+        return channel <= 0.04045 ? channel / 12.92
+                                 : std::pow ((channel + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * linear (colour.getFloatRed())
+         + 0.7152 * linear (colour.getFloatGreen())
+         + 0.0722 * linear (colour.getFloatBlue());
+}
+
+double contrastRatio (juce::Colour first, juce::Colour second)
+{
+    const auto a = relativeLuminance (first), b = relativeLuminance (second);
+    return (juce::jmax (a, b) + 0.05) / (juce::jmin (a, b) + 0.05);
+}
+
+juce::Colour readableAccent (juce::Colour colour, juce::Colour surface,
+                             juce::Colour endpoint)
+{
+    if (contrastRatio (colour, surface) >= 4.5) return colour;
+    float lower = 0.0f, upper = 1.0f;
+    for (int iteration = 0; iteration < 12; ++iteration)
+    {
+        const auto amount = (lower + upper) * 0.5f;
+        if (contrastRatio (colour.interpolatedWith (endpoint, amount), surface) >= 4.5)
+            upper = amount;
+        else
+            lower = amount;
+    }
+    return colour.interpolatedWith (endpoint, upper);
+}
+
+juce::Colour accentForeground (juce::Colour colour)
+{
+    return contrastRatio (colour, juce::Colours::white)
+             >= contrastRatio (colour, juce::Colours::black)
+        ? juce::Colours::white : juce::Colours::black;
+}
+}
+
 SkinSession::SkinSession (std::shared_ptr<const CompiledSkin> compiled,
                           bool preview)
     : skin (std::move (compiled)), previewSession (preview)
 {
     jassert (skin != nullptr && skin->assets != nullptr);
+    setAccentColour (juce::Colour (0xff60646a));
+}
+
+void SkinSession::setAccentColour (juce::Colour colour)
+{
+    colour = colour.withAlpha (1.0f);
+    if (accentColour == colour) return;
+    accentColour = colour;
+    accentLight = readableAccent (colour, juce::Colour (0xffe8e8e8), juce::Colours::black);
+    accentDark = readableAccent (colour, juce::Colour (0xff303030), juce::Colours::white);
+    onAccentLight = accentForeground (accentLight);
+    onAccentDark = accentForeground (accentDark);
+}
+
+void SkinSession::applyAppearance (SkinRenderContext& context) const
+{
+    context.accentLight = accentLight;
+    context.onAccentLight = onAccentLight;
+    context.accentDark = accentDark;
+    context.onAccentDark = onAccentDark;
 }
 
 bool SkinSession::refreshMotionPreference()

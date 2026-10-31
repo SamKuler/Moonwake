@@ -13,7 +13,7 @@
         "$ref": "metrics.example.controlRadius"
       },
       "fill": {
-        "$ref": "colors.example.controlActive"
+        "$context": "appearance.accentLight"
       },
       "stroke": {
         "color": "#0000001A",
@@ -57,7 +57,7 @@
       },
       "fontSize": 13,
       "color": {
-        "$ref": "colors.example.text"
+        "$context": "appearance.onAccentLight"
       },
       "align": "center",
       "maxLines": 1,
@@ -83,7 +83,9 @@
         "$ref": "durations.example.fast"
       },
       "easing": "easeOut",
-      "properties": ["body.opacity"]
+      "properties": [
+        "body.opacity"
+      ]
     }
   }
 }

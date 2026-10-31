@@ -6,7 +6,7 @@
   "author": {
     "name": "Sam Kuler"
   },
-  "description": "Warm silver listening room and graphite studio, with artwork, lyrics and compact player views.",
+  "description": "Neutral silver listening room and graphite studio, with artwork, lyrics and compact player views.",
   "license": "AGPL-3.0-only",
   "minAppVersion": "0.12.0",
   "extends": "builtin.foundation",
@@ -14,6 +14,7 @@
     "tokens",
     "renderers",
     "layouts",
+    "assets",
     "animations"
   ],
   "entrypoints": {

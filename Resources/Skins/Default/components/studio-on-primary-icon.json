@@ -11,9 +11,9 @@
       "fill": "#00000000",
       "stroke": {
         "color": {
-          "$ref": "colors.studio.onActive"
+          "$context": "appearance.onAccentDark"
         },
-        "width": 2.4,
+        "width": 2,
         "cap": "round"
       },
       "transform": {

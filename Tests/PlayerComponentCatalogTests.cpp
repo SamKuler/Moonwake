@@ -20,14 +20,15 @@ juce::StringArray exactIds()
         "library.gridSearch", "library.grid", "library.detailCover", "library.description",
         "library.play", "library.shufflePlay", "library.search", "library.collections", "library.actions", "library.newPlaylist",
         "library.title", "library.count", "library.empty", "library.tracks",
-        "queue.toggle", "queue.actions", "library.changeArtwork", "queue.title", "queue.count", "queue.table", "queue.empty",
+        "queue.toggle", "queue.open", "queue.actions", "library.changeArtwork", "queue.title", "queue.count", "queue.table", "queue.empty",
         "queue.remove", "queue.clear", "queue.moveUp", "queue.moveDown",
         "artwork.cover", "artwork.metadata", "nowPlaying.eyebrow", "nowPlaying.title",
         "nowPlaying.metadata", "nowPlaying.artist", "transport.title", "transport.artist", "transport.artwork",
         "nowPlaying.album", "nowPlaying.format", "nowPlaying.position", "nowPlaying.favourite", "library.breadcrumb", "lyrics.view", "lyrics.toggle", "lyrics.actions", "lyrics.follow",
         "player.fullscreen", "player.mini", "player.restore", "player.pin", "player.view.deck", "player.view.artwork", "player.view.lyrics",
-        "player.mini.expand", "transport.previous", "transport.playPause",
-        "transport.next", "transport.seek", "transport.time", "transport.shuffle",
+        "player.appearance", "player.mini.expand", "player.mini.options", "transport.previous", "transport.playPause",
+        "transport.next", "transport.systemPrevious", "transport.systemPlayPause", "transport.systemNext", "transport.systemSeek", "transport.systemTime", "transport.systemShuffle", "transport.systemRepeat",
+        "transport.seek", "transport.liveLevel", "transport.time", "transport.liveStatus", "transport.liveOutput", "transport.liveSignal", "transport.shuffle",
         "transport.repeat", "transport.repeatCycle", "transport.volumeLabel", "transport.volumeValue",
         "transport.volume", "effects.open", "effects.close", "effects.browser.open", "effects.browser.close", "effects.summary",
         "effects.title", "listeningPreset.select", "listeningPreset.actions",
@@ -35,8 +36,11 @@ juce::StringArray exactIds()
         "effects.typeFilter", "effects.manufacturerFilter", "effects.formatFilter", "effects.catalog", "effects.scope", "effects.scopeLabel",
         "effects.add", "effects.clearTails", "effects.bypassAll", "effects.compare.original", "effects.compare.processed",
         "effects.compare.match", "effects.compare.reset", "effects.compare.status", "effects.chain", "effects.empty", "effects.outputLayout",
-        "output.stage", "output.mixer", "output.calibration", "output.mode", "output.reset", "settings.title", "settings.section.audio", "settings.section.calibration",
-        "settings.section.loudness", "settings.section.music", "settings.section.plugins", "settings.section.appearance", "settings.close", "settings.audio.heading", "settings.loudness.heading", "settings.loudness.modeLabel",
+        "output.stage", "output.mixer", "output.calibration", "output.title", "output.mode", "output.reset", "settings.appearance.modeLabel", "settings.appearance.mode", "settings.appearance.accentLabel", "settings.appearance.accent", "settings.appearance.accentCustom", "settings.title", "settings.section.audio", "settings.section.calibration",
+        "settings.section.loudness", "settings.section.music", "settings.section.plugins", "settings.section.appearance", "settings.close", "settings.audio.heading",
+        "settings.audio.inputLabel", "settings.audio.input", "settings.audio.inputToggle", "settings.audio.inputStatus",
+        "settings.audio.deviceLabel", "settings.audio.sampleRateLabel", "settings.audio.bufferSizeLabel", "settings.audio.channelLayoutLabel",
+        "settings.loudness.heading", "settings.loudness.modeLabel",
         "settings.loudness.targetLabel", "settings.loudness.mode", "settings.loudness.target",
         "settings.loudness.preventClipping", "settings.loudness.analyze", "settings.loudness.cancel",
         "settings.loudness.status", "settings.calibration.title",
@@ -45,7 +49,7 @@ juce::StringArray exactIds()
         "settings.audio.channelLayout", "settings.audio.channelMap", "settings.audio.routing",
         "settings.plugins.formats",
         "settings.plugins.enableVst3", "settings.plugins.enableAu", "settings.plugins.filter",
-        "settings.plugins.typeFilter", "settings.plugins.manufacturerFilter", "settings.plugins.formatFilter", "settings.plugins.knownList",
+        "settings.plugins.typeFilter", "settings.plugins.manufacturerFilter", "settings.plugins.formatFilter", "effects.browser.list", "settings.plugins.knownList",
         "settings.plugins.scanAll", "settings.plugins.scanFolder",
         "settings.plugins.cancel", "settings.plugins.progress",
         "settings.plugins.scanScope", "settings.plugins.defaultLocations", "settings.plugins.customDirectories", "settings.plugins.removeDirectory",
@@ -165,8 +169,48 @@ public:
             }));
         }
 
+        beginTest ("system media controls are optional versioned icon buttons with compact dimensions");
+        for (const auto* id : { "transport.systemPrevious", "transport.systemPlayPause", "transport.systemNext" })
+        {
+            const auto* descriptor = PlayerComponentCatalog::find (id);
+            expect (descriptor != nullptr);
+            if (descriptor == nullptr) continue;
+            expect (descriptor->kind == SkinComponentKind::textButton && descriptor->interactive);
+            expect (descriptor->requiredIn.empty());
+            expectEquals (descriptor->minimumAppVersion, juce::String ("0.12.0"));
+            expect (descriptor->dimensions.has_value());
+            if (descriptor->dimensions)
+            {
+                expectEquals (descriptor->dimensions->minimumWidth, 28.0f);
+                expectEquals (descriptor->dimensions->minimumHeight, 28.0f);
+                expectEquals (descriptor->dimensions->preferredWidth, 32.0f);
+                expectEquals (descriptor->dimensions->preferredHeight, 32.0f);
+            }
+        }
+        expect (slotsOf ("transport.systemPlayPause").contains ("icon.play"));
+        expect (slotsOf ("transport.systemPlayPause").contains ("icon.pause"));
+
+        beginTest ("system transport extensions preserve native control contracts");
+        {
+            const auto* seek = PlayerComponentCatalog::find ("transport.systemSeek");
+            expect (seek && seek->kind == SkinComponentKind::linearSlider
+                && seek->presentations.contains ("linearHorizontal") && seek->requiredIn.empty());
+            const auto* time = PlayerComponentCatalog::find ("transport.systemTime");
+            expect (time && time->kind == SkinComponentKind::label && time->presentations.contains ("split")
+                && time->textAlignment == "center" && ! time->interactive && time->requiredIn.empty());
+            const auto* shuffle = PlayerComponentCatalog::find ("transport.systemShuffle");
+            expect (shuffle && shuffle->kind == SkinComponentKind::toggleButton && shuffle->requiredIn.empty());
+            expect (slotsOf ("transport.systemRepeat").contains ("icon.repeat"));
+            expect (slotsOf ("transport.systemRepeat").contains ("icon.repeatOne"));
+            for (const auto* id : { "transport.systemSeek", "transport.systemTime", "transport.systemShuffle", "transport.systemRepeat" })
+                expectEquals (PlayerComponentCatalog::find (id)->minimumAppVersion, juce::String ("0.12.0"));
+        }
+
         beginTest ("maps default targets and the two volume presentations exactly");
         {
+            const auto* time = PlayerComponentCatalog::find ("transport.time");
+            expect (time != nullptr && time->presentations.contains ("split"));
+            if (time != nullptr) expectEquals (time->rendererTargetByPresentation.at ("split"), juce::String ("label"));
             const auto* seek = PlayerComponentCatalog::find ("transport.seek");
             expect (seek != nullptr && seek->defaultRendererTarget == "linearSlider"
                     && seek->presentations == juce::StringArray ({ "linearHorizontal" }));
@@ -234,7 +278,7 @@ public:
             auto required = setOf ({
                 "library.open", "player.open", "transport.previous", "transport.playPause",
                 "transport.next", "transport.seek", "transport.time", "transport.volume",
-                "settings.open", "workspace.studio", "workspace.listening", "app.status"
+                "settings.open", "app.status"
             });
             auto overview = required;
             overview.insert ("library.grid");
@@ -295,8 +339,8 @@ public:
                 { "lyrics.toggle", "lyrics" }, { "lyrics.actions", "more" },
                 { "player.fullscreen", "fullscreen" }, { "player.mini", "mini" },
                 { "player.restore", "restore" }, { "player.pin", "pin" },
-                { "player.mini.expand", "mini" }, { "effects.browser.open", "add" }, { "effects.browser.close", "close" },
-                { "queue.toggle", "queue" }, { "queue.remove", "remove" }, { "queue.moveUp", "moveUp" },
+                { "player.mini.expand", "mini" }, { "player.mini.options", "more" }, { "effects.browser.open", "add" }, { "effects.browser.close", "close" },
+                { "queue.toggle", "queue" }, { "queue.open", "queue" }, { "queue.remove", "remove" }, { "queue.moveUp", "moveUp" },
                 { "queue.moveDown", "moveDown" },
                 { "transport.previous", "previous" }, { "transport.repeatCycle", "repeat" },
                 { "transport.playPause", "play" }, { "transport.next", "next" },
@@ -353,7 +397,8 @@ public:
             { "slot.surface", "surface" }, { "slot.name", "label" },
             { "slot.bypass", "textButton" }, { "slot.editor", "textButton" },
             { "slot.expand", "textButton" },
-            { "slot.remove", "textButton" }, { "slot.scope", "textButton" }, { "slot.dragIndicator", "surface" }
+            { "slot.remove", "textButton" }, { "slot.scope", "textButton" }, { "slot.dragIndicator", "surface" },
+            { "chain.add", "textButton" }
         }));
         expect (slotsOf ("output.mixer") == std::map<juce::String, juce::String> ({
             { "row.surface", "surface" }, { "row.source", "label" },

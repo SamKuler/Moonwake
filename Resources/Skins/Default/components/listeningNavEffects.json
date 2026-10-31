@@ -26,7 +26,7 @@
       },
       "radius": 5,
       "fill": {
-        "$expr": "alpha(token.colors.listening.focus,0.16)"
+        "$expr": "alpha(appearance.accentLight,0.16)"
       },
       "visible": {
         "$context": "state.focused"
@@ -45,11 +45,11 @@
       "transform": {
         "pivotX": 0,
         "pivotY": 0,
-        "scaleX": 0.72,
-        "scaleY": 0.72,
-        "translateX": 10,
+        "scaleX": 0.6,
+        "scaleY": 0.6,
+        "translateX": 9,
         "translateY": {
-          "$expr": "(bounds.height-18)*0.5"
+          "$expr": "(bounds.height-15)*0.5"
         }
       }
     },
@@ -57,10 +57,10 @@
       "id": "text",
       "type": "text",
       "frame": {
-        "x": 38,
+        "x": 32,
         "y": 0,
         "width": {
-          "$expr": "max(0,bounds.width-42)"
+          "$expr": "max(0,bounds.width-36)"
         },
         "height": {
           "$expr": "bounds.height"
@@ -72,7 +72,7 @@
       "font": {
         "$ref": "fonts.workspaceBody"
       },
-      "fontSize": 15,
+      "fontSize": 12,
       "color": {
         "$ref": "colors.listening.text"
       },
@@ -86,6 +86,11 @@
       "body.opacity": 0.4,
       "icon.opacity": 0.4,
       "text.opacity": 0.4
+    },
+    "selected": {
+      "body.fill": {
+        "$ref": "colors.listening.selection"
+      }
     }
   }
 }

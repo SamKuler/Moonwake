@@ -1,0 +1,51 @@
+{
+  "apiVersion": 1,
+  "target": "label",
+  "layers": [
+    {
+      "id": "label",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds"
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceLyricsBody"
+      },
+      "fontSize": {
+        "$ref": "metrics.lyricsText"
+      },
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 32,
+      "overflow": "clip"
+    }
+  ],
+  "variants": {
+    "selected": {
+      "label.font": {
+        "$ref": "fonts.workspaceLyricsCurrent"
+      },
+      "label.fontSize": {
+        "$ref": "metrics.lyricsCurrentText"
+      },
+      "label.color": {
+        "$ref": "colors.studio.text"
+      }
+    },
+    "hover": {
+      "label.color": {
+        "$context": "appearance.accentDark"
+      }
+    },
+    "focused": {
+      "label.color": {
+        "$context": "appearance.accentDark"
+      }
+    }
+  }
+}

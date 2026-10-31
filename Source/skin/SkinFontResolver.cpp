@@ -4,6 +4,10 @@
 #include <cmath>
 #include <limits>
 
+#if JUCE_MAC
+#include <CoreText/CoreText.h>
+#endif
+
 namespace
 {
 struct StyleTraits
@@ -68,7 +72,22 @@ juce::Font makeFontFromOptions (juce::FontOptions options,
     options = options.withFallbacks (face.fallbacks)
                      .withFallbackEnabled()
                      .withKerningFactor (face.requested.tracking);
+    if (face.requested.sizeUnit == SkinFontValue::SizeUnit::em)
+        options = options.withPointHeight (options.getHeight());
     auto font = juce::Font (options);
+    const auto trackingPixels = face.requested.tracking
+        * (face.requested.sizeUnit == SkinFontValue::SizeUnit::em ? font.getHeightInPoints() : font.getHeight());
+    if (face.requested.lineHeight)
+    {
+        const auto em = font.getHeightInPoints();
+        const auto lineHeight = *face.requested.lineHeight;
+        const auto halfLeading = (lineHeight - font.getHeight() / em) * 0.5f;
+        const auto ascent = std::clamp (font.getAscentInPoints() / em + halfLeading, 0.0f, lineHeight);
+        font.setPointHeight (em);
+        font.setAscentOverride (ascent);
+        font.setDescentOverride (lineHeight - ascent);
+    }
+    font.setExtraKerningFactor (trackingPixels / font.getHeight());
     (void) font.getTypefacePtr();
     return font;
 }
@@ -76,7 +95,9 @@ juce::Font makeFontFromOptions (juce::FontOptions options,
 
 bool SkinResolvedFontFace::matches (const SkinFontValue& value) const
 {
-    if (requested.source != value.source
+    if (requested.lineHeight != value.lineHeight
+        || requested.sizeUnit != value.sizeUnit
+        || requested.source != value.source
         || requested.weight != value.weight
         || requested.italic != value.italic
         || std::abs (requested.tracking - value.tracking)
@@ -95,6 +116,23 @@ namespace SkinFontResolver
 juce::String resolveGenericFamily (juce::StringRef familyRef)
 {
     const auto family = juce::String (familyRef).trim();
+    if (family.equalsIgnoreCase ("system-ui"))
+    {
+       #if JUCE_MAC
+        static const auto systemFamily = []
+        {
+            const auto nativeFont = CTFontCreateUIFontForLanguage (kCTFontUIFontSystem, 12.0, nullptr);
+            const auto name = CTFontCopyFamilyName (nativeFont);
+            const auto result = juce::String::fromCFString (name);
+            CFRelease (name);
+            CFRelease (nativeFont);
+            return result;
+        }();
+        return systemFamily;
+       #else
+        return juce::Font::getDefaultSansSerifFontName();
+       #endif
+    }
     if (family.equalsIgnoreCase ("sans-serif"))
         return juce::Font::getDefaultSansSerifFontName();
     if (family.equalsIgnoreCase ("serif"))
@@ -150,7 +188,8 @@ SkinResolvedFontFace resolve (const SkinFontValue& value,
     {
         const auto family = resolveGenericFamily (safeFamilies[index]);
         auto available = juce::Font::findAllTypefaceStyles (family);
-        const auto generic = family == juce::Font::getDefaultSansSerifFontName()
+        const auto generic = safeFamilies[index].equalsIgnoreCase ("system-ui")
+                          || family == juce::Font::getDefaultSansSerifFontName()
                           || family == juce::Font::getDefaultSerifFontName()
                           || family == juce::Font::getDefaultMonospacedFontName();
         if (available.isEmpty() && ! generic) continue;

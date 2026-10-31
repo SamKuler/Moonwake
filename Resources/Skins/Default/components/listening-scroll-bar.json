@@ -80,10 +80,10 @@
     },
     "pressed": {
       "thumb-vertical.fill": {
-        "$ref": "colors.listening.active"
+        "$context": "appearance.accentLight"
       },
       "thumb-horizontal.fill": {
-        "$ref": "colors.listening.active"
+        "$context": "appearance.accentLight"
       }
     },
     "disabled": {

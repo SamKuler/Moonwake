@@ -1,0 +1,41 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "state.hover or state.focused"
+      },
+      "frame": {
+        "anchor": "bounds",
+        "inset": 1
+      },
+      "radius": 2,
+      "fill": {
+        "$expr": "alpha(appearance.accentDark,token.metrics.focusOverlayOpacity)"
+      }
+    },
+    {
+      "id": "restore",
+      "type": "path",
+      "data": "M2 2 L7 7 M2 7 L7 7 L7 2 M16 16 L11 11 M11 16 L11 11 L16 11",
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.text"
+        },
+        "width": 1.5,
+        "cap": "round"
+      },
+      "transform": {
+        "translateX": {
+          "$expr": "(bounds.width-18)*0.5"
+        },
+        "translateY": {
+          "$expr": "(bounds.height-18)*0.5"
+        }
+      }
+    }
+  ]
+}

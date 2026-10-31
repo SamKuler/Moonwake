@@ -33,7 +33,7 @@
       },
       "radius": 4,
       "fill": {
-        "$expr": "alpha(token.colors.studio.focus, token.metrics.focusOverlayOpacity)"
+        "$expr": "alpha(appearance.accentDark, token.metrics.focusOverlayOpacity)"
       }
     },
     {
@@ -50,7 +50,7 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceMedium"
+        "$ref": "fonts.workspaceBody"
       },
       "fontSize": {
         "$ref": "metrics.textControl"

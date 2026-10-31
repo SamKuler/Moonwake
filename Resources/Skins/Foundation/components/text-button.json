@@ -44,7 +44,13 @@
       "id": "label",
       "type": "text",
       "frame": {
-        "anchor": "contentBounds"
+        "anchor": "contentBounds",
+        "inset": {
+          "left": 8,
+          "right": 8,
+          "top": 2,
+          "bottom": 2
+        }
       },
       "text": {
         "$context": "text.primary"

@@ -14,7 +14,7 @@
   "variants": {
     "focused": {
       "body.fill": {
-        "$expr": "alpha(token.colors.studio.focus, 0.05)"
+        "$expr": "alpha(appearance.accentDark, 0.05)"
       }
     }
   },

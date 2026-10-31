@@ -5,6 +5,7 @@
 #include "skin/SkinSchemaValidator.h"
 
 #include <juce_core/juce_core.h>
+#include <algorithm>
 
 namespace
 {
@@ -121,6 +122,142 @@ public:
 
     void runTest() override
     {
+        beginTest ("surface selection and animation identity survive exclusive layout roots");
+        {
+            auto first = workspaceRoot ("selection-first-");
+            auto second = workspaceRoot ("selection-second-");
+            for (auto* root : { &first, &second })
+            {
+                root->getDynamicObject()->setProperty ("style", "surface.card");
+                root->getDynamicObject()->setProperty ("selectedBy", "workspace.studio");
+                root->getDynamicObject()->setProperty ("animationId", "workspace-selector");
+            }
+            auto document = layoutDocument (first);
+            auto branch = object(), condition = object();
+            condition.getDynamicObject()->setProperty ("workspace", "studio");
+            branch.getDynamicObject()->setProperty ("when", condition);
+            branch.getDynamicObject()->setProperty ("root", second);
+            document.getDynamicObject()->setProperty ("breakpoints", array ({ branch }));
+            SkinValidationReport report;
+            const auto compiled = compileLayout (document, SkinLayoutEntry::listening, report);
+            expect (compiled.has_value(), report.toText());
+            if (compiled)
+                for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
+                {
+                    const auto layout = SkinLayoutEngine::resolve (*compiled, { 0, 0, 1240, 800 }, 1, report, workspace);
+                    expect (layout.has_value(), report.toText());
+                    if (layout)
+                    {
+                        expectEquals (layout->root.selectedBy, juce::String ("workspace.studio"));
+                        expectEquals (layout->root.animationId, juce::String ("workspace-selector"));
+                    }
+                }
+        }
+
+        beginTest ("surface state sources must be public buttons present in their root");
+        {
+            for (const auto* source : { "effects.bypassAll", "app.status", "private.selection" })
+            {
+                auto root = workspaceRoot ("selection-source-");
+                root.getDynamicObject()->setProperty ("style", "surface.card");
+                root.getDynamicObject()->setProperty ("selectedBy", source);
+                SkinValidationReport report;
+                expect (! compileLayout (layoutDocument (root), SkinLayoutEntry::listening, report).has_value(), source);
+                if (juce::String (source) == "effects.bypassAll") expect (report.hasCode ("LAYOUT021"), report.toText());
+            }
+        }
+
+        beginTest ("shared animation identities are unique among simultaneously visible surfaces");
+        {
+            for (const auto mutuallyExclusive : { false, true })
+            {
+                auto root = workspaceRoot ("selection-collision-");
+                auto first = visualNode ("selection-first"), second = visualNode ("selection-second");
+                first.getDynamicObject()->setProperty ("animationId", "shared-selection");
+                second.getDynamicObject()->setProperty ("animationId", "shared-selection");
+                if (mutuallyExclusive)
+                {
+                    first.getDynamicObject()->setProperty ("visibleWhen", "view.darkAppearance");
+                    second.getDynamicObject()->setProperty ("visibleWhen", "not view.darkAppearance");
+                }
+                auto* children = root.getProperty ("children", {}).getArray();
+                children->add (first); children->add (second);
+                SkinValidationReport report;
+                expectEquals (compileLayout (layoutDocument (root), SkinLayoutEntry::listening, report).has_value(), mutuallyExclusive);
+                if (! mutuallyExclusive) expect (report.hasCode ("LAYOUT021"), report.toText());
+            }
+        }
+
+        beginTest ("song controls may hide in Live while the music branch remains complete");
+        {
+            auto root = workspaceRoot ("live-transport-");
+            for (auto& child : *root.getProperty ("children", {}).getArray())
+            {
+                const auto id = child.getProperty ("component", {}).toString();
+                if (id == "transport.previous" || id == "transport.next"
+                    || id == "transport.seek" || id == "transport.time" || id == "queue.table")
+                    child.getDynamicObject()->setProperty ("visibleWhen", "not view.liveInput");
+            }
+            SkinValidationReport report;
+            expect (compileLayout (layoutDocument (root), SkinLayoutEntry::listening, report).has_value(), report.toText());
+        }
+
+        beginTest ("live input states are sampled only when referenced");
+        {
+            const auto states = skinLayoutStateSamples ({ "view.liveInput" });
+            expect (std::any_of (states.begin(), states.end(), [] (const auto& state) { return state.liveInput; }));
+            expect (std::any_of (states.begin(), states.end(), [] (const auto& state) { return ! state.liveInput; }));
+            SkinLayoutState live;
+            live.liveInput = true;
+            expect (std::get<bool> (*live.lookup ("view.liveInput")));
+            expect (PlayerComponentCatalog::find ("transport.liveSignal") != nullptr);
+            expect (PlayerComponentCatalog::find ("transport.liveStatus") != nullptr);
+            expect (PlayerComponentCatalog::find ("transport.liveOutput") != nullptr);
+            const auto* transport = PlayerComponentCatalog::find ("transport.playPause");
+            expect (std::any_of (transport->slots.begin(), transport->slots.end(), [] (const auto& slot)
+                { return slot.name == "icon.stop" && ! slot.requiredInRowLayout; }));
+            const auto* meter = PlayerComponentCatalog::find ("transport.liveLevel");
+            expect (! meter->interactive);
+            expect (meter->kind == SkinComponentKind::outputStage);
+            expect (meter->dimensions.has_value());
+            expectEquals (meter->dimensions->minimumWidth, 60.0f);
+            expectEquals (meter->dimensions->minimumHeight, 16.0f);
+        }
+
+        beginTest ("system audio sampling preserves input and closed Live queue invariants");
+        {
+            const auto states = skinLayoutStateSamples ({ "view.systemAudio", "view.systemMediaAvailable" });
+            expect (std::any_of (states.begin(), states.end(), [] (const auto& state) { return state.systemAudio; }));
+            expect (std::any_of (states.begin(), states.end(), [] (const auto& state) { return state.liveInput && ! state.systemAudio; }));
+            expect (std::any_of (states.begin(), states.end(), [] (const auto& state) { return ! state.liveInput && state.queueOpen; }));
+            for (const auto& state : states)
+            {
+                expect (! state.systemAudio || state.liveInput);
+                expect (! state.systemMediaAvailable || state.systemAudio);
+                expect (! state.liveInput || ! state.queueOpen);
+                expectEquals (std::get<bool> (*state.lookup ("view.systemAudio")), state.systemAudio);
+            }
+        }
+
+        beginTest ("queue openers may hide in Live and remain reachable in music");
+        {
+            auto root = workspaceRoot ("live-queue-");
+            auto* table = directComponent (root, "queue.table");
+            table->getDynamicObject()->setProperty ("visibleWhen", "view.queueOpen and not view.liveInput");
+            auto toggle = componentNode ("live-queue-toggle", "queue.toggle", 200);
+            toggle.getDynamicObject()->setProperty ("visibleWhen", "not view.liveInput");
+            auto opener = componentNode ("live-queue-open", "queue.open", 210);
+            opener.getDynamicObject()->setProperty ("visibleWhen", "not view.liveInput");
+            root.getProperty ("children", {}).getArray()->add (toggle);
+            root.getProperty ("children", {}).getArray()->add (opener);
+            SkinValidationReport report;
+            expect (compileLayout (layoutDocument (root), SkinLayoutEntry::listening, report).has_value(), report.toText());
+            toggle.getDynamicObject()->setProperty ("visibleWhen", "false");
+            SkinValidationReport hiddenReport;
+            expect (! compileLayout (layoutDocument (root), SkinLayoutEntry::listening, hiddenReport));
+            expect (hiddenReport.toText().contains ("LAYOUT011"));
+        }
+
         beginTest ("typed player view conditions compile without changing legacy queue and lyrics state");
         {
             auto root = workspaceRoot ("typed-view-");
@@ -177,24 +314,31 @@ public:
 
         beginTest ("declared listening views require entry, content and a return to Deck");
         for (const auto missingReturn : { false, true })
-        {
-            auto root = workspaceRoot ("view-deck-");
-            auto* children = root.getProperty ("children", {}).getArray();
-            children->add (componentNode ("select-deck", "player.view.deck", 1000));
-            children->add (componentNode ("select-artwork", "player.view.artwork", 1010));
-            auto focusRoot = entryRoot (SkinLayoutEntry::mini, "focus-");
-            focusRoot.getProperty ("children", {}).getArray()->add (componentNode ("cover", "artwork.cover"));
-            if (! missingReturn) focusRoot.getProperty ("children", {}).getArray()->add (componentNode ("return-deck", "player.view.deck", 1000));
-            auto document = layoutDocument (root);
-            document.getDynamicObject()->setProperty ("listeningViews", array ({ "deck", "artwork" }));
-            auto when = object(); when.getDynamicObject()->setProperty ("state", "view.listeningView == 'artwork'");
-            auto branch = object(); branch.getDynamicObject()->setProperty ("when", when);
-            branch.getDynamicObject()->setProperty ("root", focusRoot);
-            document.getDynamicObject()->setProperty ("breakpoints", array ({ branch }));
-            SkinValidationReport report;
-            expect (compileLayout (document, SkinLayoutEntry::listening, report).has_value() != missingReturn, report.toText());
-            if (missingReturn) expect (report.hasCode ("COMPONENT004"), report.toText());
-        }
+            for (const auto currentViewEntry : { false, true })
+            {
+                auto root = workspaceRoot ("view-deck-");
+                auto* children = root.getProperty ("children", {}).getArray();
+                if (currentViewEntry) children->add (componentNode ("select-deck", "player.view.deck", 1000));
+                children->add (componentNode ("select-artwork", "player.view.artwork", 1010));
+                auto focusRoot = entryRoot (SkinLayoutEntry::mini, "focus-");
+                focusRoot.getProperty ("children", {}).getArray()->add (componentNode ("cover", "artwork.cover"));
+                if (! missingReturn) focusRoot.getProperty ("children", {}).getArray()->add (componentNode ("return-deck", "player.view.deck", 1000));
+                auto document = layoutDocument (root);
+                document.getDynamicObject()->setProperty ("listeningViews", array ({ "deck", "artwork" }));
+                auto when = object(); when.getDynamicObject()->setProperty ("state", "view.listeningView == 'artwork'");
+                auto branch = object(); branch.getDynamicObject()->setProperty ("when", when);
+                branch.getDynamicObject()->setProperty ("root", focusRoot);
+                auto darkRoot = workspaceRoot ("dark-deck-");
+                if (currentViewEntry) darkRoot.getProperty ("children", {}).getArray()->add (componentNode ("dark-select-deck", "player.view.deck", 1000));
+                darkRoot.getProperty ("children", {}).getArray()->add (componentNode ("dark-select-artwork", "player.view.artwork", 1010));
+                auto darkWhen = object(); darkWhen.getDynamicObject()->setProperty ("state", "view.darkAppearance");
+                auto darkFallback = object(); darkFallback.getDynamicObject()->setProperty ("when", darkWhen);
+                darkFallback.getDynamicObject()->setProperty ("root", darkRoot);
+                document.getDynamicObject()->setProperty ("breakpoints", array ({ branch, darkFallback }));
+                SkinValidationReport report;
+                expect (compileLayout (document, SkinLayoutEntry::listening, report).has_value() != missingReturn, report.toText());
+                if (missingReturn) expect (report.hasCode ("COMPONENT004"), report.toText());
+            }
 
         beginTest ("unreachable state branches are rejected even when geometry differs");
         {
@@ -303,12 +447,13 @@ public:
         }
 
         beginTest ("queue open aliases require a queue target and a way to close conditional queues in every root");
+        for (const auto* opener : { "library.browseQueue", "queue.open" })
         for (const auto breakpoint : { false, true })
             for (const auto target : { "missing", "library", "conditional", "alwaysVisible", "conditionalWithToggle" })
             {
                 auto root = entryRoot (SkinLayoutEntry::library, "alias-");
                 auto* children = root.getProperty ("children", {}).getArray();
-                children->add (componentNode ("open-queue", "library.browseQueue", 1000));
+                children->add (componentNode ("open-queue", opener, 1000));
                 if (juce::String (target) != "missing")
                 {
                     auto table = componentNode ("queue-target", juce::String (target) == "library"
@@ -399,6 +544,13 @@ public:
                 component->getDynamicObject()->setProperty ("style",
                     (target != descriptor.rendererTargetByPresentation.end()
                          ? target->second : descriptor.defaultRendererTarget) + ".default");
+                if (descriptor.id == "effects.chain" && presentation == "rack")
+                {
+                    int focus = 210;
+                    for (const auto* id : { "effects.browser.close", "effects.filter", "effects.catalog", "effects.add" })
+                        root.getProperty ("children", {}).getArray()->add (
+                            componentNode (juce::String ("rack-") + id, id, focus++));
+                }
                 SkinValidationReport report;
                 expect (compileLayout (layoutDocument (std::move (root)),
                                        SkinLayoutEntry::listening, report).has_value(),

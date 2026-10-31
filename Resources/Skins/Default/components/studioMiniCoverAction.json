@@ -1,0 +1,43 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "state.hover or state.focused"
+      },
+      "frame": {
+        "anchor": "bounds",
+        "inset": 1
+      },
+      "radius": 2,
+      "fill": "#00000028"
+    },
+    {
+      "id": "expand",
+      "type": "path",
+      "data": "M2 8 L2 2 L8 2 M2 2 L8 8 M10 16 L16 16 L16 10 M16 16 L10 10",
+      "stroke": {
+        "color": "#FFFFFFFF",
+        "width": 1.5,
+        "cap": "round"
+      },
+      "transform": {
+        "translateX": {
+          "$expr": "bounds.width-22"
+        },
+        "translateY": 4
+      },
+      "visible": {
+        "$expr": "state.hover or state.focused"
+      }
+    }
+  ],
+  "variants": {
+    "selected": {
+      "expand.data": "M2 2 L8 8 M2 8 L8 8 L8 2 M16 16 L10 10 M16 10 L10 10 L10 16"
+    }
+  }
+}

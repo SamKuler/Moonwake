@@ -106,7 +106,8 @@ bool renderValuesEqual (const SkinCompiledRenderValue& first,
     if (const auto* value = std::get_if<SkinFontValue> (&first))
     {
         const auto& other = std::get<SkinFontValue> (second);
-        return value->source == other.source && value->families == other.families
+        return value->lineHeight == other.lineHeight && value->sizeUnit == other.sizeUnit
+            && value->source == other.source && value->families == other.families
             && value->weight == other.weight && value->italic == other.italic
             && juce::exactlyEqual (value->tracking, other.tracking);
     }
@@ -150,6 +151,10 @@ SkinAnimationPropertyMap SkinAnimationEngine::resolve (
     SkinAnimationResourceMap& displayedResources)
 {
     const auto time = now();
+    std::erase_if (active, [time] (const auto& channel)
+    {
+        return time >= channel.second.startMs + channel.second.durationMs;
+    });
     auto& previous = targets[key];
 
     std::vector<SkinAnimationTrigger> triggered;
@@ -317,19 +322,24 @@ size_t SkinAnimationEngine::activeTransitionCount() const noexcept
     return active.size();
 }
 
-bool SkinAnimationEngine::isTimerNeeded() const noexcept
+bool SkinAnimationEngine::isTimerNeeded() const
 {
-    return ! active.empty();
+    const auto time = now();
+    return std::any_of (active.begin(), active.end(), [time] (const auto& channel)
+    {
+        return time < channel.second.startMs + channel.second.durationMs;
+    });
 }
 
 bool SkinAnimationEngine::isTimerNeededFor (const juce::String& key) const
 {
     const auto prefix = key + juce::String::charToString (0x1f);
     const auto nestedPrefix = key + ":";
+    const auto time = now();
     return std::any_of (active.begin(), active.end(), [&] (const auto& channel)
     {
-        return channel.first.startsWith (prefix)
-            || channel.first.startsWith (nestedPrefix);
+        return time < channel.second.startMs + channel.second.durationMs
+            && (channel.first.startsWith (prefix) || channel.first.startsWith (nestedPrefix));
     });
 }
 

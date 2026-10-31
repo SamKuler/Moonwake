@@ -1,0 +1,97 @@
+{
+  "apiVersion": 1,
+  "target": "comboBox",
+  "layers": [
+    {
+      "id": "trigger",
+      "type": "group",
+      "children": [
+        {
+          "id": "body",
+          "type": "roundedRect",
+          "frame": {
+            "anchor": "bounds",
+            "inset": 0.5
+          },
+          "radius": {
+            "$ref": "metrics.studioControlRadius"
+          },
+          "fill": "#00000000",
+          "stroke": {
+            "color": {
+              "$ref": "colors.studio.border"
+            },
+            "width": 0,
+            "placement": "inside"
+          },
+          "visible": {
+            "$expr": "state.hover or state.focused or state.pressed"
+          }
+        },
+        {
+          "id": "label",
+          "type": "text",
+          "frame": {
+            "anchor": "contentBounds",
+            "inset": {
+              "left": 12,
+              "right": 34
+            }
+          },
+          "text": {
+            "$context": "text.primary"
+          },
+          "font": {
+            "$ref": "fonts.workspaceBody"
+          },
+          "fontSize": 11,
+          "color": {
+            "$ref": "colors.studio.muted"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "chevron",
+          "type": "path",
+          "data": "M 0 0 L 4 4 L 8 0",
+          "fill": "#00000000",
+          "stroke": {
+            "color": {
+              "$ref": "colors.studio.muted"
+            },
+            "width": 1.5,
+            "cap": "round"
+          },
+          "transform": {
+            "translateX": {
+              "$expr": "bounds.x + bounds.width - 22"
+            },
+            "translateY": {
+              "$expr": "bounds.y + bounds.height * 0.5 - 2"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variants": {
+    "hover": {
+      "body.opacity": 0.9
+    },
+    "pressed": {
+      "body.opacity": 0.76
+    },
+    "focused": {
+      "body.fill": {
+        "$expr": "mix(token.colors.studio.control, appearance.accentDark, 0.22)"
+      }
+    },
+    "disabled": {
+      "body.opacity": 0.4,
+      "label.opacity": 0.7,
+      "chevron.opacity": 0.55
+    }
+  }
+}

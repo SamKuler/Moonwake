@@ -1,0 +1,846 @@
+{
+  "apiVersion": 1,
+  "target": "outputStage",
+  "layers": [
+    {
+      "id": "segment-0-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*0/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-0-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*0/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-0,0,1)"
+      }
+    },
+    {
+      "id": "segment-1-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*1/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-1-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*1/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-1,0,1)"
+      }
+    },
+    {
+      "id": "segment-2-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*2/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-2-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*2/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-2,0,1)"
+      }
+    },
+    {
+      "id": "segment-3-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*3/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-3-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*3/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-3,0,1)"
+      }
+    },
+    {
+      "id": "segment-4-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*4/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-4-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*4/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-4,0,1)"
+      }
+    },
+    {
+      "id": "segment-5-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*5/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-5-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*5/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-5,0,1)"
+      }
+    },
+    {
+      "id": "segment-6-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*6/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-6-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*6/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-6,0,1)"
+      }
+    },
+    {
+      "id": "segment-7-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*7/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-7-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*7/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-7,0,1)"
+      }
+    },
+    {
+      "id": "segment-8-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*8/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-8-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*8/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-8,0,1)"
+      }
+    },
+    {
+      "id": "segment-9-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*9/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-9-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*9/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-9,0,1)"
+      }
+    },
+    {
+      "id": "segment-10-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*10/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-10-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*10/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-10,0,1)"
+      }
+    },
+    {
+      "id": "segment-11-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*11/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-11-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*11/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-11,0,1)"
+      }
+    },
+    {
+      "id": "segment-12-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*12/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-12-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*12/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-12,0,1)"
+      }
+    },
+    {
+      "id": "segment-13-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*13/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-13-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*13/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-13,0,1)"
+      }
+    },
+    {
+      "id": "segment-14-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*14/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-14-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*14/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-14,0,1)"
+      }
+    },
+    {
+      "id": "segment-15-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*15/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-15-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*15/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-15,0,1)"
+      }
+    },
+    {
+      "id": "segment-16-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*16/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-16-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*16/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-16,0,1)"
+      }
+    },
+    {
+      "id": "segment-17-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*17/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-17-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*17/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-17,0,1)"
+      }
+    },
+    {
+      "id": "segment-18-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*18/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-18-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*18/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-18,0,1)"
+      }
+    },
+    {
+      "id": "segment-19-base",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*19/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$ref": "colors.listening.border"
+      },
+      "opacity": 0.55
+    },
+    {
+      "id": "segment-19-level",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*19/20"
+        },
+        "y": {
+          "$expr": "(bounds.height-6)*0.5"
+        },
+        "width": {
+          "$expr": "max(1,bounds.width/20-2)"
+        },
+        "height": 6
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "opacity": {
+        "$expr": "clamp((meter.channels[0].peakDb+60)/60*20-19,0,1)"
+      }
+    }
+  ]
+}

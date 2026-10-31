@@ -12,9 +12,9 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceMedium"
+        "$ref": "fonts.workspaceBody"
       },
-      "fontSize": 17,
+      "fontSize": 11,
       "color": {
         "$ref": "colors.listening.muted"
       },
@@ -26,7 +26,7 @@
   "variants": {
     "focused": {
       "label.color": {
-        "$ref": "colors.listening.focus"
+        "$context": "appearance.accentLight"
       }
     }
   }

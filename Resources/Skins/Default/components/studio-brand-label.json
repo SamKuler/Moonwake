@@ -7,15 +7,17 @@
       "type": "path",
       "data": "M28.625 4.157 A12 12 0 1 0 28.625 20.843 A8.5 8.5 0 1 1 28.625 4.157 Z",
       "fill": {
-        "$ref": "colors.studio.active"
+        "$context": "appearance.accentDark"
       },
       "transform": {
         "pivotX": 0,
         "pivotY": 0,
-        "translateX": 0.9,
+        "translateX": 2,
         "translateY": {
-          "$expr": "(bounds.height - 28) * 0.5"
-        }
+          "$expr": "(bounds.height - 17) * 0.5"
+        },
+        "scaleX": 0.6,
+        "scaleY": 0.6
       }
     },
     {
@@ -33,10 +35,12 @@
       "transform": {
         "pivotX": 0,
         "pivotY": 0,
-        "translateX": 0.9,
+        "translateX": 2,
         "translateY": {
-          "$expr": "(bounds.height - 28) * 0.5"
-        }
+          "$expr": "(bounds.height - 17) * 0.5"
+        },
+        "scaleX": 0.6,
+        "scaleY": 0.6
       }
     },
     {
@@ -46,7 +50,7 @@
       "fill": "#00000000",
       "stroke": {
         "color": {
-          "$ref": "colors.studio.active"
+          "$context": "appearance.accentDark"
         },
         "width": 1.8,
         "cap": "round"
@@ -54,20 +58,22 @@
       "transform": {
         "pivotX": 0,
         "pivotY": 0,
-        "translateX": 0.9,
+        "translateX": 2,
         "translateY": {
-          "$expr": "(bounds.height - 28) * 0.5"
-        }
+          "$expr": "(bounds.height - 17) * 0.5"
+        },
+        "scaleX": 0.6,
+        "scaleY": 0.6
       }
     },
     {
       "id": "label",
       "type": "text",
       "frame": {
-        "x": 44,
+        "x": 30,
         "y": 0,
         "width": {
-          "$expr": "max(0,bounds.width - 44)"
+          "$expr": "max(0,bounds.width-30)"
         },
         "height": {
           "$expr": "bounds.height"
@@ -77,7 +83,7 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceMedium"
+        "$ref": "fonts.workspaceBrand"
       },
       "fontSize": {
         "$ref": "metrics.textBrand"

@@ -10,7 +10,7 @@ struct CompiledSkin;
 struct SkinResolvedNode
 {
     SkinLayoutNodeType type = SkinLayoutNodeType::visual;
-    juce::String nodeId, componentId, style, presentation;
+    juce::String nodeId, componentId, style, presentation, selectedBy, animationId;
     juce::Rectangle<float> bounds;
     juce::Rectangle<float> clipBounds;
     juce::Rectangle<float> scrollViewportBounds;
@@ -19,6 +19,7 @@ struct SkinResolvedNode
     int focusOrder = 0, zIndex = 0;
     bool visible = true, scrollVertical = true;
     bool blocksPointer = false;
+    bool autoHideControls = false;
     std::vector<SkinResolvedNode> children;
 };
 

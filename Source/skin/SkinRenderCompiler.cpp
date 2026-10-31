@@ -216,7 +216,8 @@ private:
                 value = value.getProperty (descriptor.path.fromFirstOccurrenceOf (".", false, false), {});
             const auto binding = compileValue (value, descriptor,
                 "/controlStyle/" + descriptor.path.replaceCharacter ('.', '/'),
-                target == SkinRenderTarget::scrollBar && descriptor.path == "thickness"
+                (target == SkinRenderTarget::scrollBar && descriptor.path == "thickness")
+                    || (target == SkinRenderTarget::popupMenu && descriptor.path == "padding")
                     ? globalMetricContexts : contexts);
             if (! binding) return std::nullopt;
             result.properties.emplace (descriptor.path, *binding);
@@ -608,7 +609,7 @@ private:
                 fail ("RENDER004", pointer + "/stroke", "Stroke is required for this primitive.");
                 return false;
             }
-            for (const auto* field : { "color", "width", "placement", "cap" })
+            for (const auto* field : { "color", "width", "placement", "cap", "dashLength" })
                 setFallback (layer, "stroke." + juce::String (field));
             return true;
         }
@@ -617,7 +618,7 @@ private:
             fail ("RENDER004", pointer + "/stroke", "Stroke must be an object.");
             return false;
         }
-        validateNestedFields (stroke, { "color", "width", "placement", "cap" },
+        validateNestedFields (stroke, { "color", "width", "placement", "cap", "dashLength" },
                               pointer + "/stroke");
         for (const auto* field : { "color", "width" })
         {
@@ -635,6 +636,11 @@ private:
                            pointer + "/stroke", repeatSource);
         compileNestedEnum (stroke, layer, "stroke.cap", "cap",
                            pointer + "/stroke", repeatSource);
+        if (stroke.getDynamicObject()->hasProperty ("dashLength"))
+            compileBinding (stroke.getProperty ("dashLength", {}), layer, "stroke.dashLength",
+                            pointer + "/stroke/dashLength", repeatSource);
+        else
+            setFallback (layer, "stroke.dashLength");
         return ! report.hasErrors();
     }
 

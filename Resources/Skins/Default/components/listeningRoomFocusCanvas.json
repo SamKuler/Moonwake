@@ -1,0 +1,16 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "body",
+      "type": "rect",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "fill": {
+        "$ref": "gradients.listening.focusAmbient"
+      }
+    }
+  ]
+}

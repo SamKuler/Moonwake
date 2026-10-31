@@ -221,5 +221,8 @@
   "rowLayout": {
     "rowHeight": 34,
     "slots": {}
+  },
+  "controlStyle": {
+    "padding": 6
   }
 }

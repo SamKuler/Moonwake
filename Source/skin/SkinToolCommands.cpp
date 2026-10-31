@@ -318,10 +318,10 @@ std::optional<SkinExpressionValue> representativeValue (
         case SkinExpressionType::number: return SkinExpressionValue (0.62);
         case SkinExpressionType::boolean: return SkinExpressionValue (key != "combo.popupOpen" && key != "meter.interrupted");
         case SkinExpressionType::string:
-            if (key == "plugin.format") return SkinExpressionValue (juce::String ("VST3"));
+            if (key == "plugin.format" || key == "slot.byline") return SkinExpressionValue (juce::String ("VST3"));
             if (key == "output.layout") return SkinExpressionValue (juce::String ("5.1"));
             if (key == "meter.mode") return SkinExpressionValue (juce::String ("rms"));
-            if (key == "meter.status") return SkinExpressionValue (juce::String ("Post effects / output gain · 24.0 s"));
+            if (key == "meter.status") return SkinExpressionValue (juce::String::fromUTF8 ("Post effects / output gain · 24.0 s"));
             if (key == "meter.momentaryText") return SkinExpressionValue (juce::String ("-14.2"));
             if (key == "meter.shortTermText") return SkinExpressionValue (juce::String ("-15.1"));
             if (key == "meter.integratedText") return SkinExpressionValue (juce::String ("-16.0"));
@@ -367,6 +367,9 @@ bool drawStyle (juce::Graphics& graphics, const CompiledSkin& skin,
                               .replaceCharacter ('_', ' ');
     if (context.primaryText.isEmpty()) context.primaryText = "Preview";
     context.secondaryText = "Skin preview";
+    if (node.componentId == "transport.liveSignal") context.primaryText = "System Audio";
+    if (node.componentId == "transport.liveStatus") context.primaryText = "Monitoring";
+    if (node.componentId == "transport.liveOutput") context.primaryText = "MacBook Pro Speakers";
     const auto* descriptor = PlayerComponentCatalog::find (node.componentId);
     if (descriptor != nullptr)
     {
@@ -778,8 +781,8 @@ juce::String helpText()
 Usage:
   MoonwakeSkinTool validate <path> [--warnings-as-errors]
   MoonwakeSkinTool pack <directory> --output <file.moonwake-skin> [--force]
-  MoonwakeSkinTool layout <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini> --size <WxH> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics>] [--settings-section <audio|calibration|loudness|music|plugins|appearance>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden]
-  MoonwakeSkinTool snapshot <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini> --size <WxH> --output <file.png> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics>] [--settings-section <audio|calibration|loudness|music|plugins|appearance>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden] [--state <representative|normal|hover|pressed|selected|focused|disabled>] [--force]
+  MoonwakeSkinTool layout <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini> --size <WxH> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics>] [--settings-section <audio|calibration|loudness|music|plugins|appearance>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden] [--dark-appearance] [--live-input] [--system-audio] [--system-media]
+  MoonwakeSkinTool snapshot <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini> --size <WxH> --output <file.png> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics>] [--settings-section <audio|calibration|loudness|music|plugins|appearance>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden] [--dark-appearance] [--live-input] [--system-audio] [--system-media] [--state <representative|normal|hover|pressed|selected|focused|disabled>] [--force]
   MoonwakeSkinTool schema --output-dir <directory> [--force]
   MoonwakeSkinTool verify-docs --guide <file.md> --example <skin-directory>
 
@@ -905,6 +908,10 @@ ParseResult parse (const juce::StringArray& arguments)
             if (argument == "--mini-expanded") { options.viewState.miniExpanded = true; continue; }
             if (argument == "--effects-browser-open") { options.viewState.effectsBrowserOpen = true; continue; }
             if (argument == "--fullscreen") { options.viewState.fullscreen = true; continue; }
+            if (argument == "--system-media") { options.viewState.liveInput = true; options.viewState.systemAudio = true; options.viewState.systemMediaAvailable = true; continue; }
+            if (argument == "--system-audio") { options.viewState.liveInput = true; options.viewState.systemAudio = true; continue; }
+            if (argument == "--live-input") { options.viewState.liveInput = true; continue; }
+            if (argument == "--dark-appearance") { options.viewState.darkAppearance = true; continue; }
             if (argument == "--controls-hidden") { options.viewState.controlsVisible = false; continue; }
         }
         if (argument == "--theme"

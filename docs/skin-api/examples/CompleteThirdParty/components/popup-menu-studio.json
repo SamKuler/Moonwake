@@ -129,7 +129,7 @@
           "$expr": "bounds.height"
         }
       },
-      "text": "\u2713",
+      "text": "✓",
       "font": {
         "$ref": "fonts.medium"
       },
@@ -156,7 +156,7 @@
           "$expr": "bounds.height"
         }
       },
-      "text": "\u203a",
+      "text": "›",
       "font": {
         "$ref": "fonts.medium"
       },
@@ -176,7 +176,7 @@
       "frame": {
         "anchor": "bounds"
       },
-      "text": "\u25b2",
+      "text": "▲",
       "font": {
         "$ref": "fonts.body"
       },
@@ -196,7 +196,7 @@
       "frame": {
         "anchor": "bounds"
       },
-      "text": "\u25bc",
+      "text": "▼",
       "font": {
         "$ref": "fonts.body"
       },
@@ -218,5 +218,8 @@
     "disabled": {
       "label.opacity": 0.45
     }
+  },
+  "controlStyle": {
+    "padding": 6
   }
 }

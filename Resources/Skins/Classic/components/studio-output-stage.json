@@ -1,0 +1,1482 @@
+{
+  "apiVersion": 1,
+  "target": "outputStage",
+  "layers": [
+    {
+      "id": "heading",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 160,
+        "height": 28
+      },
+      "text": "Output",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 22,
+      "color": {
+        "$ref": "colors.studio.text"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "peak-label",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": 32,
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": 24
+      },
+      "text": "Sample peak \u00b7 dBFS",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 17,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode == 'peak' and not meter.interrupted"
+      }
+    },
+    {
+      "id": "rms-label",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": 32,
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": 24
+      },
+      "text": "RMS bars \u00b7 sine ref / True peak line",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 17,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode == 'rms' and not meter.interrupted"
+      }
+    },
+    {
+      "id": "loudness-label",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": 32,
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": 24
+      },
+      "text": "Loudness \u00b7 LUFS",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 17,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode == 'loudness' and not meter.interrupted"
+      }
+    },
+    {
+      "id": "interruption",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": 32,
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": 24
+      },
+      "text": "Measurement restarted",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 17,
+      "color": {
+        "$ref": "colors.studio.text"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.interrupted"
+      }
+    },
+    {
+      "id": "single-scale-0",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(72) + (max(48,bounds.height - 188)) * 0 / 3 - 10"
+        },
+        "width": 32,
+        "height": 20
+      },
+      "text": "0",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount <= 8)"
+      }
+    },
+    {
+      "id": "single-grid-0",
+      "type": "rect",
+      "frame": {
+        "x": 42,
+        "y": {
+          "$expr": "(72) + (max(48,bounds.height - 188)) * 0 / 3"
+        },
+        "width": {
+          "$expr": "max(0,bounds.width - 42)"
+        },
+        "height": 1
+      },
+      "fill": {
+        "$ref": "colors.studio.border"
+      },
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount <= 8)"
+      }
+    },
+    {
+      "id": "single-scale-1",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(72) + (max(48,bounds.height - 188)) * 1 / 3 - 10"
+        },
+        "width": 32,
+        "height": 20
+      },
+      "text": "-20",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount <= 8)"
+      }
+    },
+    {
+      "id": "single-grid-1",
+      "type": "rect",
+      "frame": {
+        "x": 42,
+        "y": {
+          "$expr": "(72) + (max(48,bounds.height - 188)) * 1 / 3"
+        },
+        "width": {
+          "$expr": "max(0,bounds.width - 42)"
+        },
+        "height": 1
+      },
+      "fill": {
+        "$ref": "colors.studio.border"
+      },
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount <= 8)"
+      }
+    },
+    {
+      "id": "single-scale-2",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(72) + (max(48,bounds.height - 188)) * 2 / 3 - 10"
+        },
+        "width": 32,
+        "height": 20
+      },
+      "text": "-40",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount <= 8)"
+      }
+    },
+    {
+      "id": "single-grid-2",
+      "type": "rect",
+      "frame": {
+        "x": 42,
+        "y": {
+          "$expr": "(72) + (max(48,bounds.height - 188)) * 2 / 3"
+        },
+        "width": {
+          "$expr": "max(0,bounds.width - 42)"
+        },
+        "height": 1
+      },
+      "fill": {
+        "$ref": "colors.studio.border"
+      },
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount <= 8)"
+      }
+    },
+    {
+      "id": "single-scale-3",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(72) + (max(48,bounds.height - 188)) * 3 / 3 - 10"
+        },
+        "width": 32,
+        "height": 20
+      },
+      "text": "-60",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount <= 8)"
+      }
+    },
+    {
+      "id": "single-grid-3",
+      "type": "rect",
+      "frame": {
+        "x": 42,
+        "y": {
+          "$expr": "(72) + (max(48,bounds.height - 188)) * 3 / 3"
+        },
+        "width": {
+          "$expr": "max(0,bounds.width - 42)"
+        },
+        "height": 1
+      },
+      "fill": {
+        "$ref": "colors.studio.border"
+      },
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount <= 8)"
+      }
+    },
+    {
+      "id": "single-meters",
+      "type": "repeat",
+      "source": "meter.channels",
+      "limit": 16,
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount <= 8)"
+      },
+      "template": {
+        "id": "single-meter",
+        "type": "group",
+        "children": [
+          {
+            "id": "single-track",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 0) * ((bounds.width - 42) / max(1,meter.channelCount)) + (((bounds.width - 42) / max(1,meter.channelCount)) - (max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount)) - 12)))) * 0.5"
+              },
+              "y": {
+                "$expr": "72"
+              },
+              "width": {
+                "$expr": "max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount)) - 12))"
+              },
+              "height": {
+                "$expr": "max(48,bounds.height - 188)"
+              }
+            },
+            "fill": {
+              "$ref": "colors.studio.background"
+            },
+            "visible": {
+              "$expr": "item.index >= 0 and item.index < 8"
+            }
+          },
+          {
+            "id": "single-peak",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 0) * ((bounds.width - 42) / max(1,meter.channelCount)) + (((bounds.width - 42) / max(1,meter.channelCount)) - (max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount)) - 12)))) * 0.5"
+              },
+              "y": {
+                "$expr": "((72) + (max(48,bounds.height - 188))) - (max(48,bounds.height - 188)) * clamp((item.peakDb + 60) / 60,0,1)"
+              },
+              "width": {
+                "$expr": "max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount)) - 12))"
+              },
+              "height": {
+                "$expr": "(max(48,bounds.height - 188)) * clamp((item.peakDb + 60) / 60,0,1)"
+              }
+            },
+            "fill": {
+              "$ref": "colors.studio.active"
+            },
+            "visible": {
+              "$expr": "(item.index >= 0 and item.index < 8) and meter.mode != 'rms'"
+            }
+          },
+          {
+            "id": "single-rms-fill",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 0) * ((bounds.width - 42) / max(1,meter.channelCount)) + (((bounds.width - 42) / max(1,meter.channelCount)) - (max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount)) - 12)))) * 0.5"
+              },
+              "y": {
+                "$expr": "((72) + (max(48,bounds.height - 188))) - (max(48,bounds.height - 188)) * clamp((item.rmsSineDb + 60) / 60,0,1)"
+              },
+              "width": {
+                "$expr": "max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount)) - 12))"
+              },
+              "height": {
+                "$expr": "(max(48,bounds.height - 188)) * clamp((item.rmsSineDb + 60) / 60,0,1)"
+              }
+            },
+            "fill": {
+              "$ref": "colors.studio.active"
+            },
+            "visible": {
+              "$expr": "(item.index >= 0 and item.index < 8) and meter.mode == 'rms'"
+            }
+          },
+          {
+            "id": "single-rms",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 0) * ((bounds.width - 42) / max(1,meter.channelCount)) + (((bounds.width - 42) / max(1,meter.channelCount)) - (max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount)) - 12)))) * 0.5"
+              },
+              "y": {
+                "$expr": "((72) + (max(48,bounds.height - 188))) - (max(48,bounds.height - 188)) * clamp((item.truePeakDb + 60) / 60,0,1)"
+              },
+              "width": {
+                "$expr": "max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount)) - 12))"
+              },
+              "height": 1.5
+            },
+            "fill": {
+              "$ref": "colors.studio.text"
+            },
+            "visible": {
+              "$expr": "item.index >= 0 and item.index < 8 and meter.mode == 'rms' and item.truePeakDb > -60"
+            }
+          },
+          {
+            "id": "single-channel",
+            "type": "text",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 0) * ((bounds.width - 42) / max(1,meter.channelCount))"
+              },
+              "y": {
+                "$expr": "(72) + (max(48,bounds.height - 188)) + 4"
+              },
+              "width": {
+                "$expr": "(bounds.width - 42) / max(1,meter.channelCount)"
+              },
+              "height": 22
+            },
+            "text": {
+              "$context": "item.label"
+            },
+            "font": {
+              "$ref": "fonts.workspaceBody"
+            },
+            "fontSize": 16,
+            "color": {
+              "$ref": "colors.studio.text"
+            },
+            "align": "center",
+            "maxLines": 1,
+            "overflow": "ellipsis",
+            "visible": {
+              "$expr": "item.index >= 0 and item.index < 8"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "upper-scale-0",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(72) + (max(28,(bounds.height - 220) / 2)) * 0 / 3 - 10"
+        },
+        "width": 32,
+        "height": 20
+      },
+      "text": "0",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "upper-grid-0",
+      "type": "rect",
+      "frame": {
+        "x": 42,
+        "y": {
+          "$expr": "(72) + (max(28,(bounds.height - 220) / 2)) * 0 / 3"
+        },
+        "width": {
+          "$expr": "max(0,bounds.width - 42)"
+        },
+        "height": 1
+      },
+      "fill": {
+        "$ref": "colors.studio.border"
+      },
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "upper-scale-1",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(72) + (max(28,(bounds.height - 220) / 2)) * 1 / 3 - 10"
+        },
+        "width": 32,
+        "height": 20
+      },
+      "text": "-20",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "upper-grid-1",
+      "type": "rect",
+      "frame": {
+        "x": 42,
+        "y": {
+          "$expr": "(72) + (max(28,(bounds.height - 220) / 2)) * 1 / 3"
+        },
+        "width": {
+          "$expr": "max(0,bounds.width - 42)"
+        },
+        "height": 1
+      },
+      "fill": {
+        "$ref": "colors.studio.border"
+      },
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "upper-scale-2",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(72) + (max(28,(bounds.height - 220) / 2)) * 2 / 3 - 10"
+        },
+        "width": 32,
+        "height": 20
+      },
+      "text": "-40",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "upper-grid-2",
+      "type": "rect",
+      "frame": {
+        "x": 42,
+        "y": {
+          "$expr": "(72) + (max(28,(bounds.height - 220) / 2)) * 2 / 3"
+        },
+        "width": {
+          "$expr": "max(0,bounds.width - 42)"
+        },
+        "height": 1
+      },
+      "fill": {
+        "$ref": "colors.studio.border"
+      },
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "upper-scale-3",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(72) + (max(28,(bounds.height - 220) / 2)) * 3 / 3 - 10"
+        },
+        "width": 32,
+        "height": 20
+      },
+      "text": "-60",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "upper-grid-3",
+      "type": "rect",
+      "frame": {
+        "x": 42,
+        "y": {
+          "$expr": "(72) + (max(28,(bounds.height - 220) / 2)) * 3 / 3"
+        },
+        "width": {
+          "$expr": "max(0,bounds.width - 42)"
+        },
+        "height": 1
+      },
+      "fill": {
+        "$ref": "colors.studio.border"
+      },
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "upper-meters",
+      "type": "repeat",
+      "source": "meter.channels",
+      "limit": 16,
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      },
+      "template": {
+        "id": "upper-meter",
+        "type": "group",
+        "children": [
+          {
+            "id": "upper-track",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 0) * ((bounds.width - 42) / max(1,8)) + (((bounds.width - 42) / max(1,8)) - (max(4,min(48,((bounds.width - 42) / max(1,8)) - 12)))) * 0.5"
+              },
+              "y": {
+                "$expr": "72"
+              },
+              "width": {
+                "$expr": "max(4,min(48,((bounds.width - 42) / max(1,8)) - 12))"
+              },
+              "height": {
+                "$expr": "max(28,(bounds.height - 220) / 2)"
+              }
+            },
+            "fill": {
+              "$ref": "colors.studio.background"
+            },
+            "visible": {
+              "$expr": "item.index >= 0 and item.index < 8"
+            }
+          },
+          {
+            "id": "upper-peak",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 0) * ((bounds.width - 42) / max(1,8)) + (((bounds.width - 42) / max(1,8)) - (max(4,min(48,((bounds.width - 42) / max(1,8)) - 12)))) * 0.5"
+              },
+              "y": {
+                "$expr": "((72) + (max(28,(bounds.height - 220) / 2))) - (max(28,(bounds.height - 220) / 2)) * clamp((item.peakDb + 60) / 60,0,1)"
+              },
+              "width": {
+                "$expr": "max(4,min(48,((bounds.width - 42) / max(1,8)) - 12))"
+              },
+              "height": {
+                "$expr": "(max(28,(bounds.height - 220) / 2)) * clamp((item.peakDb + 60) / 60,0,1)"
+              }
+            },
+            "fill": {
+              "$ref": "colors.studio.active"
+            },
+            "visible": {
+              "$expr": "(item.index >= 0 and item.index < 8) and meter.mode != 'rms'"
+            }
+          },
+          {
+            "id": "upper-rms-fill",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 0) * ((bounds.width - 42) / max(1,8)) + (((bounds.width - 42) / max(1,8)) - (max(4,min(48,((bounds.width - 42) / max(1,8)) - 12)))) * 0.5"
+              },
+              "y": {
+                "$expr": "((72) + (max(28,(bounds.height - 220) / 2))) - (max(28,(bounds.height - 220) / 2)) * clamp((item.rmsSineDb + 60) / 60,0,1)"
+              },
+              "width": {
+                "$expr": "max(4,min(48,((bounds.width - 42) / max(1,8)) - 12))"
+              },
+              "height": {
+                "$expr": "(max(28,(bounds.height - 220) / 2)) * clamp((item.rmsSineDb + 60) / 60,0,1)"
+              }
+            },
+            "fill": {
+              "$ref": "colors.studio.active"
+            },
+            "visible": {
+              "$expr": "(item.index >= 0 and item.index < 8) and meter.mode == 'rms'"
+            }
+          },
+          {
+            "id": "upper-rms",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 0) * ((bounds.width - 42) / max(1,8)) + (((bounds.width - 42) / max(1,8)) - (max(4,min(48,((bounds.width - 42) / max(1,8)) - 12)))) * 0.5"
+              },
+              "y": {
+                "$expr": "((72) + (max(28,(bounds.height - 220) / 2))) - (max(28,(bounds.height - 220) / 2)) * clamp((item.truePeakDb + 60) / 60,0,1)"
+              },
+              "width": {
+                "$expr": "max(4,min(48,((bounds.width - 42) / max(1,8)) - 12))"
+              },
+              "height": 1.5
+            },
+            "fill": {
+              "$ref": "colors.studio.text"
+            },
+            "visible": {
+              "$expr": "item.index >= 0 and item.index < 8 and meter.mode == 'rms' and item.truePeakDb > -60"
+            }
+          },
+          {
+            "id": "upper-channel",
+            "type": "text",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 0) * ((bounds.width - 42) / max(1,8))"
+              },
+              "y": {
+                "$expr": "(72) + (max(28,(bounds.height - 220) / 2)) + 4"
+              },
+              "width": {
+                "$expr": "(bounds.width - 42) / max(1,8)"
+              },
+              "height": 22
+            },
+            "text": {
+              "$context": "item.label"
+            },
+            "font": {
+              "$ref": "fonts.workspaceBody"
+            },
+            "fontSize": 16,
+            "color": {
+              "$ref": "colors.studio.text"
+            },
+            "align": "center",
+            "maxLines": 1,
+            "overflow": "ellipsis",
+            "visible": {
+              "$expr": "item.index >= 0 and item.index < 8"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "lower-scale-0",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(72 + max(28,(bounds.height - 220) / 2) + 32) + (max(28,(bounds.height - 220) / 2)) * 0 / 3 - 10"
+        },
+        "width": 32,
+        "height": 20
+      },
+      "text": "0",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "lower-grid-0",
+      "type": "rect",
+      "frame": {
+        "x": 42,
+        "y": {
+          "$expr": "(72 + max(28,(bounds.height - 220) / 2) + 32) + (max(28,(bounds.height - 220) / 2)) * 0 / 3"
+        },
+        "width": {
+          "$expr": "max(0,bounds.width - 42)"
+        },
+        "height": 1
+      },
+      "fill": {
+        "$ref": "colors.studio.border"
+      },
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "lower-scale-1",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(72 + max(28,(bounds.height - 220) / 2) + 32) + (max(28,(bounds.height - 220) / 2)) * 1 / 3 - 10"
+        },
+        "width": 32,
+        "height": 20
+      },
+      "text": "-20",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "lower-grid-1",
+      "type": "rect",
+      "frame": {
+        "x": 42,
+        "y": {
+          "$expr": "(72 + max(28,(bounds.height - 220) / 2) + 32) + (max(28,(bounds.height - 220) / 2)) * 1 / 3"
+        },
+        "width": {
+          "$expr": "max(0,bounds.width - 42)"
+        },
+        "height": 1
+      },
+      "fill": {
+        "$ref": "colors.studio.border"
+      },
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "lower-scale-2",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(72 + max(28,(bounds.height - 220) / 2) + 32) + (max(28,(bounds.height - 220) / 2)) * 2 / 3 - 10"
+        },
+        "width": 32,
+        "height": 20
+      },
+      "text": "-40",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "lower-grid-2",
+      "type": "rect",
+      "frame": {
+        "x": 42,
+        "y": {
+          "$expr": "(72 + max(28,(bounds.height - 220) / 2) + 32) + (max(28,(bounds.height - 220) / 2)) * 2 / 3"
+        },
+        "width": {
+          "$expr": "max(0,bounds.width - 42)"
+        },
+        "height": 1
+      },
+      "fill": {
+        "$ref": "colors.studio.border"
+      },
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "lower-scale-3",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(72 + max(28,(bounds.height - 220) / 2) + 32) + (max(28,(bounds.height - 220) / 2)) * 3 / 3 - 10"
+        },
+        "width": 32,
+        "height": 20
+      },
+      "text": "-60",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "lower-grid-3",
+      "type": "rect",
+      "frame": {
+        "x": 42,
+        "y": {
+          "$expr": "(72 + max(28,(bounds.height - 220) / 2) + 32) + (max(28,(bounds.height - 220) / 2)) * 3 / 3"
+        },
+        "width": {
+          "$expr": "max(0,bounds.width - 42)"
+        },
+        "height": 1
+      },
+      "fill": {
+        "$ref": "colors.studio.border"
+      },
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      }
+    },
+    {
+      "id": "lower-meters",
+      "type": "repeat",
+      "source": "meter.channels",
+      "limit": 16,
+      "visible": {
+        "$expr": "meter.mode != 'loudness' and (meter.channelCount > 8)"
+      },
+      "template": {
+        "id": "lower-meter",
+        "type": "group",
+        "children": [
+          {
+            "id": "lower-track",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 8) * ((bounds.width - 42) / max(1,meter.channelCount - 8)) + (((bounds.width - 42) / max(1,meter.channelCount - 8)) - (max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount - 8)) - 12)))) * 0.5"
+              },
+              "y": {
+                "$expr": "72 + max(28,(bounds.height - 220) / 2) + 32"
+              },
+              "width": {
+                "$expr": "max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount - 8)) - 12))"
+              },
+              "height": {
+                "$expr": "max(28,(bounds.height - 220) / 2)"
+              }
+            },
+            "fill": {
+              "$ref": "colors.studio.background"
+            },
+            "visible": {
+              "$expr": "item.index >= 8 and item.index < 16"
+            }
+          },
+          {
+            "id": "lower-peak",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 8) * ((bounds.width - 42) / max(1,meter.channelCount - 8)) + (((bounds.width - 42) / max(1,meter.channelCount - 8)) - (max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount - 8)) - 12)))) * 0.5"
+              },
+              "y": {
+                "$expr": "((72 + max(28,(bounds.height - 220) / 2) + 32) + (max(28,(bounds.height - 220) / 2))) - (max(28,(bounds.height - 220) / 2)) * clamp((item.peakDb + 60) / 60,0,1)"
+              },
+              "width": {
+                "$expr": "max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount - 8)) - 12))"
+              },
+              "height": {
+                "$expr": "(max(28,(bounds.height - 220) / 2)) * clamp((item.peakDb + 60) / 60,0,1)"
+              }
+            },
+            "fill": {
+              "$ref": "colors.studio.active"
+            },
+            "visible": {
+              "$expr": "(item.index >= 8 and item.index < 16) and meter.mode != 'rms'"
+            }
+          },
+          {
+            "id": "lower-rms-fill",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 8) * ((bounds.width - 42) / max(1,meter.channelCount - 8)) + (((bounds.width - 42) / max(1,meter.channelCount - 8)) - (max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount - 8)) - 12)))) * 0.5"
+              },
+              "y": {
+                "$expr": "((72 + max(28,(bounds.height - 220) / 2) + 32) + (max(28,(bounds.height - 220) / 2))) - (max(28,(bounds.height - 220) / 2)) * clamp((item.rmsSineDb + 60) / 60,0,1)"
+              },
+              "width": {
+                "$expr": "max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount - 8)) - 12))"
+              },
+              "height": {
+                "$expr": "(max(28,(bounds.height - 220) / 2)) * clamp((item.rmsSineDb + 60) / 60,0,1)"
+              }
+            },
+            "fill": {
+              "$ref": "colors.studio.active"
+            },
+            "visible": {
+              "$expr": "(item.index >= 8 and item.index < 16) and meter.mode == 'rms'"
+            }
+          },
+          {
+            "id": "lower-rms",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 8) * ((bounds.width - 42) / max(1,meter.channelCount - 8)) + (((bounds.width - 42) / max(1,meter.channelCount - 8)) - (max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount - 8)) - 12)))) * 0.5"
+              },
+              "y": {
+                "$expr": "((72 + max(28,(bounds.height - 220) / 2) + 32) + (max(28,(bounds.height - 220) / 2))) - (max(28,(bounds.height - 220) / 2)) * clamp((item.truePeakDb + 60) / 60,0,1)"
+              },
+              "width": {
+                "$expr": "max(4,min(48,((bounds.width - 42) / max(1,meter.channelCount - 8)) - 12))"
+              },
+              "height": 1.5
+            },
+            "fill": {
+              "$ref": "colors.studio.text"
+            },
+            "visible": {
+              "$expr": "item.index >= 8 and item.index < 16 and meter.mode == 'rms' and item.truePeakDb > -60"
+            }
+          },
+          {
+            "id": "lower-channel",
+            "type": "text",
+            "frame": {
+              "x": {
+                "$expr": "42 + (item.index - 8) * ((bounds.width - 42) / max(1,meter.channelCount - 8))"
+              },
+              "y": {
+                "$expr": "(72 + max(28,(bounds.height - 220) / 2) + 32) + (max(28,(bounds.height - 220) / 2)) + 4"
+              },
+              "width": {
+                "$expr": "(bounds.width - 42) / max(1,meter.channelCount - 8)"
+              },
+              "height": 22
+            },
+            "text": {
+              "$context": "item.label"
+            },
+            "font": {
+              "$ref": "fonts.workspaceBody"
+            },
+            "fontSize": 16,
+            "color": {
+              "$ref": "colors.studio.text"
+            },
+            "align": "center",
+            "maxLines": 1,
+            "overflow": "ellipsis",
+            "visible": {
+              "$expr": "item.index >= 8 and item.index < 16"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "metrics-divider",
+      "type": "rect",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "bounds.height - 77"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": 1
+      },
+      "fill": {
+        "$ref": "colors.studio.border"
+      },
+      "visible": {
+        "$expr": "meter.mode != 'loudness'"
+      }
+    },
+    {
+      "id": "summary-peak-label",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "bounds.height - 67"
+        },
+        "width": {
+          "$expr": "bounds.width * 0.48"
+        },
+        "height": 22
+      },
+      "text": "Max true peak \u00b7 dBTP",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness'"
+      }
+    },
+    {
+      "id": "summary-peak-value",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "bounds.height - 43"
+        },
+        "width": {
+          "$expr": "bounds.width * 0.48"
+        },
+        "height": 36
+      },
+      "text": {
+        "$context": "meter.truePeakText"
+      },
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 30,
+      "color": {
+        "$ref": "colors.studio.text"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness'"
+      }
+    },
+    {
+      "id": "summary-integrated-label",
+      "type": "text",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width * 0.52"
+        },
+        "y": {
+          "$expr": "bounds.height - 67"
+        },
+        "width": {
+          "$expr": "bounds.width * 0.48"
+        },
+        "height": 22
+      },
+      "text": "Integrated \u00b7 LUFS",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 15,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness'"
+      }
+    },
+    {
+      "id": "summary-integrated-value",
+      "type": "text",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width * 0.52"
+        },
+        "y": {
+          "$expr": "bounds.height - 43"
+        },
+        "width": {
+          "$expr": "bounds.width * 0.48"
+        },
+        "height": 36
+      },
+      "text": {
+        "$context": "meter.integratedText"
+      },
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 30,
+      "color": {
+        "$ref": "colors.studio.text"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode != 'loudness'"
+      }
+    },
+    {
+      "id": "loudness-integrated-label",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "82"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": 22
+      },
+      "text": "Integrated",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 17,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode == 'loudness'"
+      }
+    },
+    {
+      "id": "loudness-integrated-value",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(82) + 26"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": 56
+      },
+      "text": {
+        "$context": "meter.integratedText"
+      },
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 48,
+      "color": {
+        "$ref": "colors.studio.text"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode == 'loudness'"
+      }
+    },
+    {
+      "id": "loudness-momentary-label",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "bounds.height * 0.53"
+        },
+        "width": {
+          "$expr": "bounds.width * 0.48"
+        },
+        "height": 22
+      },
+      "text": "Momentary",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 17,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode == 'loudness'"
+      }
+    },
+    {
+      "id": "loudness-momentary-value",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(bounds.height * 0.53) + 26"
+        },
+        "width": {
+          "$expr": "bounds.width * 0.48"
+        },
+        "height": 36
+      },
+      "text": {
+        "$context": "meter.momentaryText"
+      },
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 28,
+      "color": {
+        "$ref": "colors.studio.text"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode == 'loudness'"
+      }
+    },
+    {
+      "id": "loudness-short-label",
+      "type": "text",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width * 0.52"
+        },
+        "y": {
+          "$expr": "bounds.height * 0.53"
+        },
+        "width": {
+          "$expr": "bounds.width * 0.48"
+        },
+        "height": 22
+      },
+      "text": "Short-term",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 17,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode == 'loudness'"
+      }
+    },
+    {
+      "id": "loudness-short-value",
+      "type": "text",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width * 0.52"
+        },
+        "y": {
+          "$expr": "(bounds.height * 0.53) + 26"
+        },
+        "width": {
+          "$expr": "bounds.width * 0.48"
+        },
+        "height": 36
+      },
+      "text": {
+        "$context": "meter.shortTermText"
+      },
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 28,
+      "color": {
+        "$ref": "colors.studio.text"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode == 'loudness'"
+      }
+    },
+    {
+      "id": "loudness-truepeak-label",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "bounds.height - 72"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": 22
+      },
+      "text": "Max true peak \u00b7 dBTP",
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 17,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode == 'loudness'"
+      }
+    },
+    {
+      "id": "loudness-truepeak-value",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "(bounds.height - 72) + 26"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": 36
+      },
+      "text": {
+        "$context": "meter.truePeakText"
+      },
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 28,
+      "color": {
+        "$ref": "colors.studio.text"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$expr": "meter.mode == 'loudness'"
+      }
+    }
+  ]
+}

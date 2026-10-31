@@ -1,8 +1,13 @@
 #include "SkinComponentBindings.h"
 
 const juce::Identifier SkinComponentBindings::componentIdProperty { "skinComponentId" };
+const juce::Identifier SkinComponentBindings::motionIdentityProperty { "skinMotionIdentity" };
 const juce::Identifier SkinComponentBindings::iconNameProperty { "skinIconName" };
+const juce::Identifier SkinComponentBindings::iconGlyphProperty { "skinIconGlyph" };
 const juce::Identifier SkinComponentBindings::iconPresentationProperty { "skinIconPresentation" };
+
+const juce::Identifier SkinComponentBindings::elapsedTimeProperty { "skinElapsedTime" };
+const juce::Identifier SkinComponentBindings::totalTimeProperty { "skinTotalTime" };
 
 namespace
 {

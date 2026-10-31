@@ -16,9 +16,7 @@
         "$ref": "colors.listening.surface"
       },
       "stroke": {
-        "color": {
-          "$ref": "colors.listening.border"
-        },
+        "color": "#00000000",
         "width": 1,
         "placement": "inside"
       }
@@ -52,8 +50,8 @@
   ],
   "variants": {
     "focused": {
-      "body.fill": {
-        "$expr": "mix(token.colors.listening.surface, token.colors.listening.focus, token.metrics.focusOverlayOpacity)"
+      "body.stroke.color": {
+        "$context": "appearance.accentLight"
       }
     },
     "disabled": {
@@ -62,7 +60,9 @@
     }
   },
   "controlStyle": {
-    "selectionColour": "#31576633",
+    "selectionColour": {
+      "$expr": "alpha(appearance.accentLight, 0.18)"
+    },
     "selectedTextColour": {
       "$ref": "colors.listening.text"
     },

@@ -27,12 +27,14 @@
     },
     "focused": {
       "body.fill": {
-        "$expr": "alpha(token.colors.listening.focus,0.05)"
+        "$expr": "alpha(appearance.accentLight,0.05)"
       }
     }
   },
   "rowLayout": {
-    "rowHeight": 88,
+    "rowHeight": {
+      "$ref": "metrics.rackNarrowHeaderHeight"
+    },
     "rowGap": 8,
     "slots": {
       "slot.surface": {
@@ -46,22 +48,22 @@
         }
       },
       "slot.dragIndicator": {
-        "x": 2,
-        "y": 14,
-        "width": 4,
-        "height": 16
+        "x": 0,
+        "y": 4,
+        "width": 20,
+        "height": 32
       },
       "slot.bypass": {
-        "x": 10,
-        "y": 8,
+        "x": 20,
+        "y": 4,
         "width": 32,
         "height": 32
       },
       "slot.name": {
-        "x": 50,
-        "y": 8,
+        "x": 57,
+        "y": 4,
         "width": {
-          "$expr": "bounds.width - 92"
+          "$expr": "bounds.width - 102"
         },
         "height": 32
       },
@@ -69,13 +71,13 @@
         "x": {
           "$expr": "bounds.width - 40"
         },
-        "y": 8,
+        "y": 4,
         "width": 32,
         "height": 32
       },
       "slot.scope": {
         "x": 10,
-        "y": 48,
+        "y": 36,
         "width": {
           "$expr": "bounds.width - 100"
         },
@@ -85,7 +87,7 @@
         "x": {
           "$expr": "bounds.width - 80"
         },
-        "y": 48,
+        "y": 36,
         "width": 32,
         "height": 32
       },
@@ -93,8 +95,16 @@
         "x": {
           "$expr": "bounds.width - 40"
         },
-        "y": 48,
+        "y": 36,
         "width": 32,
+        "height": 32
+      },
+      "chain.add": {
+        "x": 0,
+        "y": 8,
+        "width": {
+          "$context": "bounds.width"
+        },
         "height": 32
       }
     },
@@ -103,19 +113,27 @@
         "when": {
           "minWidth": 480
         },
-        "rowHeight": 56,
+        "rowHeight": {
+          "$ref": "metrics.rackHeaderHeight"
+        },
         "slots": {
+          "slot.dragIndicator": {
+            "x": 0,
+            "y": 4,
+            "width": 20,
+            "height": 32
+          },
           "slot.bypass": {
-            "x": 10,
-            "y": 12,
+            "x": 20,
+            "y": 4,
             "width": 32,
             "height": 32
           },
           "slot.name": {
-            "x": 50,
-            "y": 12,
+            "x": 57,
+            "y": 4,
             "width": {
-              "$expr": "bounds.width - 292"
+              "$expr": "bounds.width - 302"
             },
             "height": 32
           },
@@ -123,7 +141,7 @@
             "x": {
               "$expr": "bounds.width - 234"
             },
-            "y": 12,
+            "y": 4,
             "width": 118,
             "height": 32
           },
@@ -131,7 +149,7 @@
             "x": {
               "$expr": "bounds.width - 110"
             },
-            "y": 12,
+            "y": 4,
             "width": 32,
             "height": 32
           },
@@ -139,7 +157,7 @@
             "x": {
               "$expr": "bounds.width - 74"
             },
-            "y": 12,
+            "y": 4,
             "width": 32,
             "height": 32
           },
@@ -147,7 +165,7 @@
             "x": {
               "$expr": "bounds.width - 38"
             },
-            "y": 12,
+            "y": 4,
             "width": 32,
             "height": 32
           }

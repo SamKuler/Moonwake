@@ -21,7 +21,7 @@
           "$context": "bounds.x"
         },
         "y": {
-          "$expr": "bounds.height - 1"
+          "$expr": "bounds.y + bounds.height - 1"
         },
         "width": {
           "$context": "bounds.width"

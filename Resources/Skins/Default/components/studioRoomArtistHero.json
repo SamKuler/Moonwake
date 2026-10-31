@@ -14,7 +14,7 @@
       "font": {
         "$ref": "fonts.workspaceBody"
       },
-      "fontSize": 18,
+      "fontSize": 15,
       "color": {
         "$ref": "colors.studio.text"
       },

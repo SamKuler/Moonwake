@@ -21,7 +21,7 @@
         "pivotX": 0,
         "pivotY": 0,
         "translateX": {
-          "$context": "bounds.x"
+          "$expr": "bounds.x + (bounds.width - 4) * 0.5"
         },
         "translateY": {
           "$expr": "bounds.y + (bounds.height - 16) * 0.5"

@@ -1,0 +1,24 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "rule",
+      "type": "line",
+      "start": {
+        "x": 0,
+        "y": 0.5
+      },
+      "end": {
+        "x": {
+          "$context": "bounds.width"
+        },
+        "y": 0.5
+      },
+      "color": {
+        "$ref": "colors.studio.border"
+      },
+      "width": 0.7
+    }
+  ]
+}

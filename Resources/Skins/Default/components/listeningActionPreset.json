@@ -33,7 +33,7 @@
       },
       "radius": 5,
       "fill": {
-        "$expr": "alpha(token.colors.listening.focus, token.metrics.focusOverlayOpacity)"
+        "$expr": "alpha(appearance.accentLight, token.metrics.focusOverlayOpacity)"
       }
     },
     {
@@ -124,10 +124,10 @@
   "variants": {
     "selected": {
       "body.fill": {
-        "$expr": "alpha(token.colors.listening.active,0.10)"
+        "$expr": "alpha(appearance.accentLight,0.10)"
       },
       "glyph.stroke.color": {
-        "$ref": "colors.listening.active"
+        "$context": "appearance.accentLight"
       }
     },
     "hover": {

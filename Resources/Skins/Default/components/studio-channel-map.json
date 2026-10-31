@@ -89,7 +89,7 @@
   "variants": {
     "focused": {
       "body.fill": {
-        "$expr": "alpha(token.colors.studio.focus, token.metrics.focusSurfaceOpacity)"
+        "$expr": "alpha(appearance.accentDark, token.metrics.focusSurfaceOpacity)"
       }
     }
   }

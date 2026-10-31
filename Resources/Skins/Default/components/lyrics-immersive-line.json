@@ -12,7 +12,7 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceMedium"
+        "$ref": "fonts.workspaceLyricsBody"
       },
       "fontSize": {
         "$ref": "metrics.lyricsImmersiveText"
@@ -28,7 +28,7 @@
   "variants": {
     "selected": {
       "label.font": {
-        "$ref": "fonts.workspaceTitle"
+        "$ref": "fonts.workspaceLyricsCurrent"
       },
       "label.fontSize": {
         "$ref": "metrics.lyricsImmersiveCurrentText"
@@ -39,12 +39,12 @@
     },
     "hover": {
       "label.color": {
-        "$ref": "colors.listening.focus"
+        "$context": "appearance.accentLight"
       }
     },
     "focused": {
       "label.color": {
-        "$ref": "colors.listening.focus"
+        "$context": "appearance.accentLight"
       }
     }
   }

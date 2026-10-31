@@ -12,7 +12,7 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceMedium"
+        "$ref": "fonts.workspaceSection"
       },
       "fontSize": {
         "$ref": "metrics.textSection"

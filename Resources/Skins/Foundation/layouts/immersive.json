@@ -262,5 +262,250 @@
     "tooltip": "tooltip.default",
     "scrollBar": "scrollBar.default",
     "smartPlaylistEditor": "smartPlaylistEditor.default"
-  }
+  },
+  "breakpoints": [
+    {
+      "when": {
+        "state": "view.liveInput"
+      },
+      "root": {
+        "id": "live-branch-00--immersive-root",
+        "type": "stack",
+        "style": "surface.canvas",
+        "minWidth": 1040,
+        "minHeight": 700,
+        "children": [
+          {
+            "id": "live-branch-00--immersive-shell",
+            "type": "column",
+            "padding": {
+              "top": 16,
+              "right": 48,
+              "bottom": 28,
+              "left": 48
+            },
+            "gap": 20,
+            "children": [
+              {
+                "id": "live-branch-00--immersive-header",
+                "type": "row",
+                "height": 40,
+                "gap": 8,
+                "shrink": 0,
+                "children": [
+                  {
+                    "id": "live-branch-00--immersive-header-space",
+                    "type": "column",
+                    "grow": 1,
+                    "children": []
+                  },
+                  {
+                    "id": "live-branch-00--player-mini",
+                    "type": "component",
+                    "component": "player.mini",
+                    "style": "textButton.iconNeutral",
+                    "width": 36,
+                    "height": 36,
+                    "shrink": 0,
+                    "focusOrder": 1
+                  },
+                  {
+                    "id": "live-branch-00--player-restore",
+                    "type": "component",
+                    "component": "player.restore",
+                    "style": "textButton.iconNeutral",
+                    "width": 36,
+                    "height": 36,
+                    "shrink": 0,
+                    "focusOrder": 2
+                  }
+                ]
+              },
+              {
+                "id": "live-branch-00--immersive-body",
+                "type": "row",
+                "grow": 1,
+                "gap": 56,
+                "minHeight": 240,
+                "children": [
+                  {
+                    "id": "live-branch-00--immersive-cover-column",
+                    "type": "column",
+                    "width": "44%",
+                    "shrink": 0,
+                    "gap": 8,
+                    "children": [
+                      {
+                        "id": "live-branch-00--artwork-cover",
+                        "type": "component",
+                        "component": "artwork.cover",
+                        "style": "artwork.default",
+                        "grow": 1
+                      },
+                      {
+                        "id": "live-branch-00--nowPlaying-title",
+                        "type": "component",
+                        "component": "nowPlaying.title",
+                        "style": "label.title",
+                        "height": 38,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--nowPlaying-artist",
+                        "type": "component",
+                        "component": "nowPlaying.artist",
+                        "style": "label.data",
+                        "height": 28,
+                        "shrink": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "live-branch-00--lyrics-column",
+                    "type": "column",
+                    "grow": 1,
+                    "gap": 12,
+                    "children": [
+                      {
+                        "id": "live-branch-00--lyrics-tools",
+                        "type": "row",
+                        "height": 36,
+                        "align": "center",
+                        "gap": 8,
+                        "children": [
+                          {
+                            "id": "live-branch-00--lyrics-follow",
+                            "type": "component",
+                            "component": "lyrics.follow",
+                            "style": "textButton.default",
+                            "width": 150,
+                            "height": 32,
+                            "focusOrder": 3
+                          },
+                          {
+                            "id": "live-branch-00--lyrics-tools-space",
+                            "type": "column",
+                            "grow": 1,
+                            "children": []
+                          },
+                          {
+                            "id": "live-branch-00--lyrics-actions",
+                            "type": "component",
+                            "component": "lyrics.actions",
+                            "style": "textButton.iconNeutral",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 4
+                          }
+                        ]
+                      },
+                      {
+                        "id": "live-branch-00--lyrics-view",
+                        "type": "component",
+                        "component": "lyrics.view",
+                        "style": "lyrics.immersive",
+                        "presentation": "document",
+                        "grow": 1,
+                        "minHeight": 100,
+                        "focusOrder": 5
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "live-branch-00--immersive-shell-live",
+                "type": "row",
+                "gap": 12,
+                "align": "center",
+                "children": [
+                  {
+                    "component": "transport.playPause",
+                    "style": "textButton.iconPrimary",
+                    "id": "live-branch-00--immersive-shell-live-toggle",
+                    "type": "component",
+                    "width": 40,
+                    "height": 32,
+                    "shrink": 0,
+                    "focusOrder": 1000
+                  },
+                  {
+                    "id": "live-branch-00--immersive-shell-live-source",
+                    "type": "component",
+                    "component": "transport.liveSignal",
+                    "style": "label.default",
+                    "height": 24,
+                    "shrink": 1,
+                    "grow": 1,
+                    "minWidth": 0
+                  },
+                  {
+                    "id": "live-branch-00--immersive-shell-live-processing",
+                    "type": "component",
+                    "component": "transport.liveStatus",
+                    "style": "label.default",
+                    "height": 24,
+                    "shrink": 0,
+                    "width": 196
+                  },
+                  {
+                    "id": "live-branch-00--immersive-shell-live-output",
+                    "type": "component",
+                    "component": "transport.liveOutput",
+                    "style": "label.default",
+                    "height": 24,
+                    "shrink": 1,
+                    "grow": 1,
+                    "minWidth": 0
+                  },
+                  {
+                    "id": "live-branch-00--immersive-shell-live-meter",
+                    "type": "component",
+                    "component": "transport.liveLevel",
+                    "style": "outputStage.liveLevel",
+                    "width": 60,
+                    "height": 16,
+                    "shrink": 0
+                  },
+                  {
+                    "component": "transport.volume",
+                    "style": "linearSlider.default",
+                    "presentation": "linearHorizontal",
+                    "id": "live-branch-00--immersive-shell-live-volume",
+                    "type": "component",
+                    "width": 100,
+                    "height": 32,
+                    "shrink": 0,
+                    "focusOrder": 1001
+                  }
+                ],
+                "height": 56,
+                "shrink": 0
+              }
+            ],
+            "anchors": {
+              "left": 0,
+              "right": 0,
+              "top": 0,
+              "bottom": 0
+            }
+          },
+          {
+            "id": "live-branch-00--immersive-status",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.playerNotice",
+            "height": 64,
+            "zIndex": 100,
+            "width": 360,
+            "anchors": {
+              "right": 48,
+              "top": 64
+            }
+          }
+        ]
+      }
+    }
+  ]
 }

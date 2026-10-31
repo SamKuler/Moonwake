@@ -44,7 +44,7 @@
   "variants": {
     "focused": {
       "body.fill": {
-        "$expr": "mix(token.colors.studio.surface, token.colors.studio.focus, 0.06)"
+        "$expr": "mix(token.colors.studio.surface, appearance.accentDark, 0.06)"
       }
     }
   },

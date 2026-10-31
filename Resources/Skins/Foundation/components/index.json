@@ -49,7 +49,8 @@
         "icon.mini": "surface.icon",
         "icon.restore": "surface.icon",
         "icon.pin": "surface.icon",
-        "icon.more": "surface.icon"
+        "icon.more": "surface.icon",
+        "icon.stop": "surface.icon"
       }
     },
     "iconPrimary": {
@@ -78,7 +79,8 @@
         "icon.mini": "surface.onPrimaryIcon",
         "icon.restore": "surface.onPrimaryIcon",
         "icon.pin": "surface.onPrimaryIcon",
-        "icon.more": "surface.onPrimaryIcon"
+        "icon.more": "surface.onPrimaryIcon",
+        "icon.stop": "surface.onPrimaryIcon"
       }
     },
     "leadingNeutral": {
@@ -107,7 +109,8 @@
         "icon.mini": "surface.icon",
         "icon.restore": "surface.icon",
         "icon.pin": "surface.icon",
-        "icon.more": "surface.icon"
+        "icon.more": "surface.icon",
+        "icon.stop": "surface.icon"
       }
     },
     "leadingPrimary": {
@@ -136,7 +139,8 @@
         "icon.mini": "surface.onPrimaryIcon",
         "icon.restore": "surface.onPrimaryIcon",
         "icon.pin": "surface.onPrimaryIcon",
-        "icon.more": "surface.onPrimaryIcon"
+        "icon.more": "surface.onPrimaryIcon",
+        "icon.stop": "surface.onPrimaryIcon"
       }
     },
     "mode": "components/mode-button.json"
@@ -236,7 +240,8 @@
     }
   },
   "outputStage": {
-    "default": "components/output-stage.json"
+    "default": "components/output-stage.json",
+    "liveLevel": "components/live-level.json"
   },
   "channelMap": {
     "default": {

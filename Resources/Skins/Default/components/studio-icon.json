@@ -13,7 +13,7 @@
         "color": {
           "$ref": "colors.studio.text"
         },
-        "width": 2.4,
+        "width": 2,
         "cap": "round"
       },
       "transform": {
@@ -37,7 +37,7 @@
   "variants": {
     "selected": {
       "icon.stroke.color": {
-        "$ref": "colors.studio.onActive"
+        "$context": "appearance.onAccentDark"
       }
     },
     "pressed": {

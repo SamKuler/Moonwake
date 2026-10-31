@@ -52,7 +52,7 @@
               {
                 "id": "room-mini-5",
                 "type": "component",
-                "component": "player.pin",
+                "component": "player.mini.options",
                 "style": "textButton.default",
                 "focusOrder": 10,
                 "width": 30,
@@ -96,14 +96,123 @@
                 "focusOrder": 40,
                 "width": 38,
                 "height": 36,
-                "shrink": 0
+                "shrink": 0,
+                "visibleWhen": "not view.liveInput"
+              },
+              {
+                "id": "room-mini-10-system-media",
+                "type": "column",
+                "width": 180,
+                "height": 64,
+                "shrink": 0,
+                "gap": 4,
+                "align": "center",
+                "visibleWhen": "view.systemMediaAvailable",
+                "children": [
+                  {
+                    "id": "room-mini-10-system-media-buttons",
+                    "type": "row",
+                    "height": 32,
+                    "gap": 4,
+                    "align": "center",
+                    "justify": "center",
+                    "children": [
+                      {
+                        "id": "room-mini-10-system-media-shuffle",
+                        "type": "component",
+                        "component": "transport.systemShuffle",
+                        "style": "toggleButton.default",
+                        "width": 28,
+                        "height": 28,
+                        "shrink": 0,
+                        "focusOrder": 93
+                      },
+                      {
+                        "id": "room-mini-10-system-media-0",
+                        "type": "component",
+                        "component": "transport.systemPrevious",
+                        "style": "textButton.default",
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 94
+                      },
+                      {
+                        "id": "room-mini-10-system-media-1",
+                        "type": "component",
+                        "component": "transport.systemPlayPause",
+                        "style": "textButton.default",
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 95
+                      },
+                      {
+                        "id": "room-mini-10-system-media-2",
+                        "type": "component",
+                        "component": "transport.systemNext",
+                        "style": "textButton.default",
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 96
+                      },
+                      {
+                        "id": "room-mini-10-system-media-repeat",
+                        "type": "component",
+                        "component": "transport.systemRepeat",
+                        "style": "textButton.default",
+                        "width": 28,
+                        "height": 28,
+                        "shrink": 0,
+                        "focusOrder": 97
+                      }
+                    ]
+                  },
+                  {
+                    "id": "room-mini-10-system-media-timeline",
+                    "type": "stack",
+                    "height": 28,
+                    "children": [
+                      {
+                        "id": "room-mini-10-system-media-time",
+                        "type": "component",
+                        "component": "transport.systemTime",
+                        "style": "label.default",
+                        "shrink": 0,
+                        "presentation": "split",
+                        "anchors": {
+                          "left": 0,
+                          "right": 0,
+                          "top": 0,
+                          "bottom": 0
+                        }
+                      },
+                      {
+                        "id": "room-mini-10-system-media-seek",
+                        "type": "component",
+                        "component": "transport.systemSeek",
+                        "style": "linearSlider.default",
+                        "presentation": "linearHorizontal",
+                        "focusOrder": 98,
+                        "anchors": {
+                          "left": 48,
+                          "right": 48,
+                          "top": 0,
+                          "bottom": 0
+                        },
+                        "zIndex": 1
+                      }
+                    ]
+                  }
+                ]
               },
               {
                 "id": "room-mini-10",
                 "type": "component",
                 "component": "transport.playPause",
                 "style": "textButton.default",
-                "focusOrder": 50,
+                "focusOrder": 53,
                 "width": 42,
                 "height": 40,
                 "shrink": 0
@@ -113,10 +222,11 @@
                 "type": "component",
                 "component": "transport.next",
                 "style": "textButton.default",
-                "focusOrder": 60,
+                "focusOrder": 63,
                 "width": 38,
                 "height": 36,
-                "shrink": 0
+                "shrink": 0,
+                "visibleWhen": "not view.liveInput"
               },
               {
                 "id": "room-mini-12",
@@ -125,9 +235,10 @@
                 "style": "linearSlider.default",
                 "grow": 1,
                 "presentation": "linearHorizontal",
-                "focusOrder": 70,
+                "focusOrder": 73,
                 "height": 28,
-                "shrink": 0
+                "shrink": 0,
+                "visibleWhen": "not view.liveInput"
               },
               {
                 "id": "room-mini-13",
@@ -135,14 +246,14 @@
                 "component": "transport.volume",
                 "style": "rotarySlider.default",
                 "presentation": "rotary",
-                "focusOrder": 80,
+                "focusOrder": 83,
                 "width": 48,
                 "height": 48,
                 "shrink": 0
               }
             ],
             "gap": 6,
-            "height": 48,
+            "height": 64,
             "align": "center"
           },
           {
@@ -151,7 +262,8 @@
             "component": "transport.time",
             "style": "label.default",
             "height": 20,
-            "shrink": 0
+            "shrink": 0,
+            "visibleWhen": "not view.liveInput"
           }
         ],
         "gap": 6,
@@ -188,6 +300,272 @@
     "height": 560
   },
   "breakpoints": [
+    {
+      "when": {
+        "state": "(view.miniExpanded) and view.liveInput"
+      },
+      "root": {
+        "id": "live-branch-00--room-mini-36",
+        "type": "stack",
+        "minWidth": 380,
+        "minHeight": 170,
+        "style": "surface.default",
+        "children": [
+          {
+            "id": "live-branch-00--room-mini-36-live-content",
+            "type": "column",
+            "anchors": {
+              "left": 0,
+              "right": 0,
+              "top": 0,
+              "bottom": 0
+            },
+            "padding": 12,
+            "gap": 6,
+            "justify": "center",
+            "children": [
+              {
+                "id": "live-branch-00--room-mini-36-live-input-row",
+                "type": "row",
+                "height": 64,
+                "gap": 8,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "live-branch-00--room-mini-36-live-source",
+                    "type": "component",
+                    "component": "transport.liveSignal",
+                    "style": "label.live",
+                    "height": 24,
+                    "shrink": 1,
+                    "grow": 1,
+                    "minWidth": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-mini-36-live-toggle-system-media",
+                    "type": "column",
+                    "width": 180,
+                    "height": 64,
+                    "shrink": 0,
+                    "gap": 4,
+                    "align": "center",
+                    "visibleWhen": "view.systemMediaAvailable",
+                    "children": [
+                      {
+                        "id": "live-branch-00--room-mini-36-live-toggle-system-media-buttons",
+                        "type": "row",
+                        "height": 32,
+                        "gap": 4,
+                        "align": "center",
+                        "justify": "center",
+                        "children": [
+                          {
+                            "id": "live-branch-00--room-mini-36-live-toggle-system-media-shuffle",
+                            "type": "component",
+                            "component": "transport.systemShuffle",
+                            "style": "toggleButton.default",
+                            "width": 28,
+                            "height": 28,
+                            "shrink": 0,
+                            "focusOrder": 1017
+                          },
+                          {
+                            "id": "live-branch-00--room-mini-36-live-toggle-system-media-0",
+                            "type": "component",
+                            "component": "transport.systemPrevious",
+                            "style": "textButton.default",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 1018
+                          },
+                          {
+                            "id": "live-branch-00--room-mini-36-live-toggle-system-media-1",
+                            "type": "component",
+                            "component": "transport.systemPlayPause",
+                            "style": "textButton.default",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 1019
+                          },
+                          {
+                            "id": "live-branch-00--room-mini-36-live-toggle-system-media-2",
+                            "type": "component",
+                            "component": "transport.systemNext",
+                            "style": "textButton.default",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 1020
+                          },
+                          {
+                            "id": "live-branch-00--room-mini-36-live-toggle-system-media-repeat",
+                            "type": "component",
+                            "component": "transport.systemRepeat",
+                            "style": "textButton.default",
+                            "width": 28,
+                            "height": 28,
+                            "shrink": 0,
+                            "focusOrder": 1021
+                          }
+                        ]
+                      },
+                      {
+                        "id": "live-branch-00--room-mini-36-live-toggle-system-media-timeline",
+                        "type": "stack",
+                        "height": 28,
+                        "children": [
+                          {
+                            "type": "component",
+                            "style": "label.default",
+                            "id": "live-branch-00--room-mini-36-live-toggle-system-media-time",
+                            "component": "transport.systemTime",
+                            "presentation": "split",
+                            "anchors": {
+                              "left": 0,
+                              "right": 0,
+                              "top": 0,
+                              "bottom": 0
+                            }
+                          },
+                          {
+                            "id": "live-branch-00--room-mini-36-live-toggle-system-media-seek",
+                            "type": "component",
+                            "component": "transport.systemSeek",
+                            "style": "linearSlider.default",
+                            "presentation": "linearHorizontal",
+                            "focusOrder": 1022,
+                            "anchors": {
+                              "left": 48,
+                              "right": 48,
+                              "top": 0,
+                              "bottom": 0
+                            },
+                            "zIndex": 1
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "component": "transport.playPause",
+                    "style": "textButton.default",
+                    "id": "live-branch-00--room-mini-36-live-toggle",
+                    "type": "component",
+                    "width": 32,
+                    "height": 32,
+                    "shrink": 0,
+                    "focusOrder": 1003
+                  }
+                ]
+              },
+              {
+                "id": "live-branch-00--room-mini-36-live-status-row",
+                "type": "row",
+                "height": 24,
+                "gap": 8,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "live-branch-00--room-mini-36-live-processing",
+                    "type": "component",
+                    "component": "transport.liveStatus",
+                    "style": "label.live",
+                    "height": 24,
+                    "shrink": 0,
+                    "width": 196
+                  },
+                  {
+                    "id": "live-branch-00--room-mini-36-live-meter",
+                    "type": "component",
+                    "component": "transport.liveLevel",
+                    "style": "outputStage.liveLevel",
+                    "width": 60,
+                    "height": 16,
+                    "shrink": 0
+                  }
+                ]
+              },
+              {
+                "id": "live-branch-00--room-mini-36-live-output-row",
+                "type": "row",
+                "height": 28,
+                "gap": 8,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "live-branch-00--room-mini-36-live-output",
+                    "type": "component",
+                    "component": "transport.liveOutput",
+                    "style": "label.live",
+                    "height": 24,
+                    "shrink": 1,
+                    "grow": 1,
+                    "minWidth": 0
+                  },
+                  {
+                    "component": "player.restore",
+                    "style": "textButton.default",
+                    "id": "live-branch-00--room-mini-36-live-player-restore",
+                    "type": "component",
+                    "width": 28,
+                    "height": 28,
+                    "shrink": 0,
+                    "focusOrder": 1005
+                  },
+                  {
+                    "component": "player.mini.options",
+                    "style": "textButton.default",
+                    "id": "live-branch-00--room-mini-36-live-player-mini-options",
+                    "type": "component",
+                    "width": 28,
+                    "height": 28,
+                    "shrink": 0,
+                    "focusOrder": 1006
+                  },
+                  {
+                    "component": "player.mini.expand",
+                    "style": "textButton.default",
+                    "id": "live-branch-00--room-mini-36-live-player-mini-expand",
+                    "type": "component",
+                    "width": 28,
+                    "height": 28,
+                    "shrink": 0,
+                    "focusOrder": 1007
+                  },
+                  {
+                    "component": "transport.volume",
+                    "style": "linearSlider.seek",
+                    "presentation": "linearHorizontal",
+                    "id": "live-branch-00--room-mini-36-live-volume",
+                    "type": "component",
+                    "width": 68,
+                    "height": 28,
+                    "shrink": 0,
+                    "focusOrder": 1004
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "live-branch-00--room-mini-35",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.default",
+            "anchors": {
+              "left": 12,
+              "right": 112,
+              "top": 12
+            },
+            "zIndex": 50,
+            "height": 48,
+            "shrink": 0
+          }
+        ]
+      }
+    },
     {
       "when": {
         "state": "view.miniExpanded"
@@ -234,7 +612,7 @@
                   {
                     "id": "room-mini-22",
                     "type": "component",
-                    "component": "player.pin",
+                    "component": "player.mini.options",
                     "style": "textButton.default",
                     "focusOrder": 10,
                     "width": 30,
@@ -286,14 +664,123 @@
                     "focusOrder": 40,
                     "width": 38,
                     "height": 36,
-                    "shrink": 0
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "room-mini-28-system-media",
+                    "type": "column",
+                    "width": 180,
+                    "height": 64,
+                    "shrink": 0,
+                    "gap": 4,
+                    "align": "center",
+                    "visibleWhen": "view.systemMediaAvailable",
+                    "children": [
+                      {
+                        "id": "room-mini-28-system-media-buttons",
+                        "type": "row",
+                        "height": 32,
+                        "gap": 4,
+                        "align": "center",
+                        "justify": "center",
+                        "children": [
+                          {
+                            "id": "room-mini-28-system-media-shuffle",
+                            "type": "component",
+                            "component": "transport.systemShuffle",
+                            "style": "toggleButton.default",
+                            "width": 28,
+                            "height": 28,
+                            "shrink": 0,
+                            "focusOrder": 93
+                          },
+                          {
+                            "id": "room-mini-28-system-media-0",
+                            "type": "component",
+                            "component": "transport.systemPrevious",
+                            "style": "textButton.default",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 94
+                          },
+                          {
+                            "id": "room-mini-28-system-media-1",
+                            "type": "component",
+                            "component": "transport.systemPlayPause",
+                            "style": "textButton.default",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 95
+                          },
+                          {
+                            "id": "room-mini-28-system-media-2",
+                            "type": "component",
+                            "component": "transport.systemNext",
+                            "style": "textButton.default",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 96
+                          },
+                          {
+                            "id": "room-mini-28-system-media-repeat",
+                            "type": "component",
+                            "component": "transport.systemRepeat",
+                            "style": "textButton.default",
+                            "width": 28,
+                            "height": 28,
+                            "shrink": 0,
+                            "focusOrder": 97
+                          }
+                        ]
+                      },
+                      {
+                        "id": "room-mini-28-system-media-timeline",
+                        "type": "stack",
+                        "height": 28,
+                        "children": [
+                          {
+                            "id": "room-mini-28-system-media-time",
+                            "type": "component",
+                            "component": "transport.systemTime",
+                            "style": "label.default",
+                            "shrink": 0,
+                            "presentation": "split",
+                            "anchors": {
+                              "left": 0,
+                              "right": 0,
+                              "top": 0,
+                              "bottom": 0
+                            }
+                          },
+                          {
+                            "id": "room-mini-28-system-media-seek",
+                            "type": "component",
+                            "component": "transport.systemSeek",
+                            "style": "linearSlider.default",
+                            "presentation": "linearHorizontal",
+                            "focusOrder": 98,
+                            "anchors": {
+                              "left": 48,
+                              "right": 48,
+                              "top": 0,
+                              "bottom": 0
+                            },
+                            "zIndex": 1
+                          }
+                        ]
+                      }
+                    ]
                   },
                   {
                     "id": "room-mini-28",
                     "type": "component",
                     "component": "transport.playPause",
                     "style": "textButton.default",
-                    "focusOrder": 50,
+                    "focusOrder": 53,
                     "width": 42,
                     "height": 40,
                     "shrink": 0
@@ -303,10 +790,11 @@
                     "type": "component",
                     "component": "transport.next",
                     "style": "textButton.default",
-                    "focusOrder": 60,
+                    "focusOrder": 63,
                     "width": 38,
                     "height": 36,
-                    "shrink": 0
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
                   },
                   {
                     "id": "room-mini-30",
@@ -315,9 +803,10 @@
                     "style": "linearSlider.default",
                     "grow": 1,
                     "presentation": "linearHorizontal",
-                    "focusOrder": 70,
+                    "focusOrder": 73,
                     "height": 28,
-                    "shrink": 0
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
                   },
                   {
                     "id": "room-mini-31",
@@ -325,14 +814,14 @@
                     "component": "transport.volume",
                     "style": "rotarySlider.default",
                     "presentation": "rotary",
-                    "focusOrder": 80,
+                    "focusOrder": 83,
                     "width": 48,
                     "height": 48,
                     "shrink": 0
                   }
                 ],
                 "gap": 6,
-                "height": 48,
+                "height": 64,
                 "align": "center"
               },
               {
@@ -341,7 +830,8 @@
                 "component": "transport.time",
                 "style": "label.default",
                 "height": 20,
-                "shrink": 0
+                "shrink": 0,
+                "visibleWhen": "not view.liveInput"
               }
             ],
             "gap": 6,
@@ -355,6 +845,272 @@
           },
           {
             "id": "room-mini-35",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.default",
+            "anchors": {
+              "left": 12,
+              "right": 112,
+              "top": 12
+            },
+            "zIndex": 50,
+            "height": 48,
+            "shrink": 0
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "state": "view.liveInput"
+      },
+      "root": {
+        "id": "live-branch-02--room-mini-18",
+        "type": "stack",
+        "minWidth": 380,
+        "minHeight": 170,
+        "style": "surface.default",
+        "children": [
+          {
+            "id": "live-branch-02--room-mini-18-live-content",
+            "type": "column",
+            "anchors": {
+              "left": 0,
+              "right": 0,
+              "top": 0,
+              "bottom": 0
+            },
+            "padding": 12,
+            "gap": 6,
+            "justify": "center",
+            "children": [
+              {
+                "id": "live-branch-02--room-mini-18-live-input-row",
+                "type": "row",
+                "height": 64,
+                "gap": 8,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "live-branch-02--room-mini-18-live-source",
+                    "type": "component",
+                    "component": "transport.liveSignal",
+                    "style": "label.live",
+                    "height": 24,
+                    "shrink": 1,
+                    "grow": 1,
+                    "minWidth": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-mini-18-live-toggle-system-media",
+                    "type": "column",
+                    "width": 180,
+                    "height": 64,
+                    "shrink": 0,
+                    "gap": 4,
+                    "align": "center",
+                    "visibleWhen": "view.systemMediaAvailable",
+                    "children": [
+                      {
+                        "id": "live-branch-02--room-mini-18-live-toggle-system-media-buttons",
+                        "type": "row",
+                        "height": 32,
+                        "gap": 4,
+                        "align": "center",
+                        "justify": "center",
+                        "children": [
+                          {
+                            "id": "live-branch-02--room-mini-18-live-toggle-system-media-shuffle",
+                            "type": "component",
+                            "component": "transport.systemShuffle",
+                            "style": "toggleButton.default",
+                            "width": 28,
+                            "height": 28,
+                            "shrink": 0,
+                            "focusOrder": 1022
+                          },
+                          {
+                            "id": "live-branch-02--room-mini-18-live-toggle-system-media-0",
+                            "type": "component",
+                            "component": "transport.systemPrevious",
+                            "style": "textButton.default",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 1023
+                          },
+                          {
+                            "id": "live-branch-02--room-mini-18-live-toggle-system-media-1",
+                            "type": "component",
+                            "component": "transport.systemPlayPause",
+                            "style": "textButton.default",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 1024
+                          },
+                          {
+                            "id": "live-branch-02--room-mini-18-live-toggle-system-media-2",
+                            "type": "component",
+                            "component": "transport.systemNext",
+                            "style": "textButton.default",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 1025
+                          },
+                          {
+                            "id": "live-branch-02--room-mini-18-live-toggle-system-media-repeat",
+                            "type": "component",
+                            "component": "transport.systemRepeat",
+                            "style": "textButton.default",
+                            "width": 28,
+                            "height": 28,
+                            "shrink": 0,
+                            "focusOrder": 1026
+                          }
+                        ]
+                      },
+                      {
+                        "id": "live-branch-02--room-mini-18-live-toggle-system-media-timeline",
+                        "type": "stack",
+                        "height": 28,
+                        "children": [
+                          {
+                            "type": "component",
+                            "style": "label.default",
+                            "id": "live-branch-02--room-mini-18-live-toggle-system-media-time",
+                            "component": "transport.systemTime",
+                            "presentation": "split",
+                            "anchors": {
+                              "left": 0,
+                              "right": 0,
+                              "top": 0,
+                              "bottom": 0
+                            }
+                          },
+                          {
+                            "id": "live-branch-02--room-mini-18-live-toggle-system-media-seek",
+                            "type": "component",
+                            "component": "transport.systemSeek",
+                            "style": "linearSlider.default",
+                            "presentation": "linearHorizontal",
+                            "focusOrder": 1027,
+                            "anchors": {
+                              "left": 48,
+                              "right": 48,
+                              "top": 0,
+                              "bottom": 0
+                            },
+                            "zIndex": 1
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "component": "transport.playPause",
+                    "style": "textButton.default",
+                    "id": "live-branch-02--room-mini-18-live-toggle",
+                    "type": "component",
+                    "width": 32,
+                    "height": 32,
+                    "shrink": 0,
+                    "focusOrder": 1008
+                  }
+                ]
+              },
+              {
+                "id": "live-branch-02--room-mini-18-live-status-row",
+                "type": "row",
+                "height": 24,
+                "gap": 8,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "live-branch-02--room-mini-18-live-processing",
+                    "type": "component",
+                    "component": "transport.liveStatus",
+                    "style": "label.live",
+                    "height": 24,
+                    "shrink": 0,
+                    "width": 196
+                  },
+                  {
+                    "id": "live-branch-02--room-mini-18-live-meter",
+                    "type": "component",
+                    "component": "transport.liveLevel",
+                    "style": "outputStage.liveLevel",
+                    "width": 60,
+                    "height": 16,
+                    "shrink": 0
+                  }
+                ]
+              },
+              {
+                "id": "live-branch-02--room-mini-18-live-output-row",
+                "type": "row",
+                "height": 28,
+                "gap": 8,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "live-branch-02--room-mini-18-live-output",
+                    "type": "component",
+                    "component": "transport.liveOutput",
+                    "style": "label.live",
+                    "height": 24,
+                    "shrink": 1,
+                    "grow": 1,
+                    "minWidth": 0
+                  },
+                  {
+                    "component": "player.restore",
+                    "style": "textButton.default",
+                    "id": "live-branch-02--room-mini-18-live-player-restore",
+                    "type": "component",
+                    "width": 28,
+                    "height": 28,
+                    "shrink": 0,
+                    "focusOrder": 1010
+                  },
+                  {
+                    "component": "player.mini.options",
+                    "style": "textButton.default",
+                    "id": "live-branch-02--room-mini-18-live-player-mini-options",
+                    "type": "component",
+                    "width": 28,
+                    "height": 28,
+                    "shrink": 0,
+                    "focusOrder": 1011
+                  },
+                  {
+                    "component": "player.mini.expand",
+                    "style": "textButton.default",
+                    "id": "live-branch-02--room-mini-18-live-player-mini-expand",
+                    "type": "component",
+                    "width": 28,
+                    "height": 28,
+                    "shrink": 0,
+                    "focusOrder": 1012
+                  },
+                  {
+                    "component": "transport.volume",
+                    "style": "linearSlider.seek",
+                    "presentation": "linearHorizontal",
+                    "id": "live-branch-02--room-mini-18-live-volume",
+                    "type": "component",
+                    "width": 68,
+                    "height": 28,
+                    "shrink": 0,
+                    "focusOrder": 1009
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "live-branch-02--room-mini-17",
             "type": "component",
             "component": "app.status",
             "style": "label.default",

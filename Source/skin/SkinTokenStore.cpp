@@ -209,6 +209,10 @@ private:
     {
         SkinFontValue result;
         result.source = declaration.value.getProperty ("source", {}).toString();
+        result.sizeUnit = declaration.value.getProperty ("sizeUnit", "height").toString() == "em"
+            ? SkinFontValue::SizeUnit::em : SkinFontValue::SizeUnit::height;
+        if (declaration.value.hasProperty ("lineHeight"))
+            result.lineHeight = static_cast<float> (static_cast<double> (declaration.value["lineHeight"]));
         result.weight = static_cast<int> (declaration.value.getProperty ("weight", 400));
         result.italic = static_cast<bool> (declaration.value.getProperty ("italic", false));
         result.tracking = static_cast<float> (

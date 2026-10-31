@@ -41,7 +41,7 @@ public:
     [[nodiscard]] bool isReduceMotionEnabled() const noexcept;
     void cancelAll();
     [[nodiscard]] size_t activeTransitionCount() const noexcept;
-    [[nodiscard]] bool isTimerNeeded() const noexcept;
+    [[nodiscard]] bool isTimerNeeded() const;
     [[nodiscard]] bool isTimerNeededFor (const juce::String& key) const;
 
     [[nodiscard]] static double applyEasing (SkinAnimationEasing, double progress);

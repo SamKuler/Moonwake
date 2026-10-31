@@ -91,6 +91,10 @@ SkinExpressionContext expressionContextFor (const SkinRenderContext& context,
         if (path == "container.width") return static_cast<double> (containerBounds.getWidth());
         if (path == "container.height") return static_cast<double> (containerBounds.getHeight());
         if (path == "scaleFactor") return static_cast<double> (context.scaleFactor);
+        if (path == "appearance.accentLight") return context.accentLight;
+        if (path == "appearance.onAccentLight") return context.onAccentLight;
+        if (path == "appearance.accentDark") return context.accentDark;
+        if (path == "appearance.onAccentDark") return context.onAccentDark;
         if (path == "table.rowCount") return static_cast<double> (context.tableRowCount);
         if (path == "table.columnCount") return static_cast<double> (context.tableColumnCount);
         if (path == "chain.slotCount")
@@ -219,7 +223,10 @@ std::optional<SkinResolvedRowLayout> resolveSkinRowLayout (
                                  "Interactive row slot is smaller than its catalog minimum size.");
                 return std::nullopt;
             }
-            if (! rowContext.bounds.toNearestInt().contains (slotBounds.getSmallestIntegerContainer()))
+            const auto nativeBounds = program.target == SkinRenderTarget::effectChain && name == "chain.add"
+                ? rowContext.bounds.withHeight (juce::jmax (result.rowHeight, slotBounds.getBottom()))
+                : rowContext.bounds;
+            if (! nativeBounds.toNearestInt().contains (slotBounds.getSmallestIntegerContainer()))
             {
                 report.addError ("RENDER004", "rowLayout", pointer,
                                  "Interactive row slot must fit inside its row's native bounds.");

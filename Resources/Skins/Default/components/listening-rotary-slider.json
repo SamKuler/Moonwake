@@ -7,51 +7,16 @@
       "type": "ellipse",
       "frame": {
         "anchor": "bounds",
-        "inset": 7
+        "inset": 2
       },
       "fill": {
-        "$ref": "gradients.knob.metal"
+        "$ref": "colors.listening.control"
       },
       "stroke": {
         "color": {
           "$ref": "colors.listening.border"
         },
-        "width": 1
-      },
-      "shadow": {
-        "color": "#17211930",
-        "radius": 3,
-        "offsetX": 0,
-        "offsetY": 2
-      }
-    },
-    {
-      "id": "arc",
-      "type": "arc",
-      "center": {
-        "x": {
-          "$expr": "bounds.width * 0.5"
-        },
-        "y": {
-          "$expr": "bounds.height * 0.5"
-        }
-      },
-      "radiusX": {
-        "$expr": "min(bounds.width, bounds.height) * 0.42"
-      },
-      "radiusY": {
-        "$expr": "min(bounds.width, bounds.height) * 0.42"
-      },
-      "startAngle": 135,
-      "endAngle": {
-        "$expr": "135 + value.normalized * 270"
-      },
-      "stroke": {
-        "color": {
-          "$ref": "colors.listening.active"
-        },
-        "width": 2,
-        "cap": "round"
+        "width": 0.7
       }
     },
     {
@@ -61,16 +26,22 @@
         "x": {
           "$expr": "bounds.width*0.5"
         },
-        "y": 12
+        "y": {
+          "$expr": "bounds.height*0.23"
+        }
       },
       "end": {
         "x": {
           "$expr": "bounds.width*0.5"
         },
-        "y": 21
+        "y": {
+          "$expr": "bounds.height*0.43"
+        }
       },
-      "color": "#354A39FF",
-      "width": 2,
+      "color": {
+        "$ref": "colors.listening.text"
+      },
+      "width": 1.6,
       "cap": "round",
       "transform": {
         "rotation": {
@@ -87,12 +58,11 @@
   ],
   "variants": {
     "disabled": {
-      "dial.opacity": 0.4,
-      "arc.opacity": 0.4
+      "dial.opacity": 0.4
     },
     "focused": {
       "dial.fill": {
-        "$expr": "mix(token.colors.listening.control, token.colors.listening.focus, token.metrics.focusOverlayOpacity)"
+        "$expr": "mix(token.colors.listening.control, appearance.accentLight, token.metrics.focusOverlayOpacity)"
       }
     }
   },

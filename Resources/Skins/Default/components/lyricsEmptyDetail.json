@@ -10,25 +10,25 @@
           "$context": "bounds.x"
         },
         "y": {
-          "$expr": "bounds.y + bounds.height * 0.36 + 42"
+          "$expr": "bounds.y+bounds.height*0.36+38"
         },
         "width": {
           "$context": "bounds.width"
         },
-        "height": 100
+        "height": 46
       },
       "text": {
         "$context": "text.secondary"
       },
       "font": {
-        "$ref": "fonts.workspaceMedium"
+        "$ref": "fonts.workspaceBody"
       },
-      "fontSize": 17,
+      "fontSize": 12,
       "color": {
         "$ref": "colors.listening.muted"
       },
       "align": "left",
-      "maxLines": 4,
+      "maxLines": 3,
       "overflow": "ellipsis"
     }
   ]

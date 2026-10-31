@@ -20,6 +20,8 @@ public:
     [[nodiscard]] bool isPreview() const noexcept;
     SkinAnimationEngine& animations() noexcept;
     bool refreshMotionPreference();
+    void setAccentColour (juce::Colour);
+    void applyAppearance (SkinRenderContext&) const;
     SkinAssetCache& assets() const;
 
     void commitPreview() noexcept;
@@ -30,6 +32,8 @@ private:
     std::shared_ptr<const CompiledSkin> skin;
     SkinAnimationEngine animationEngine;
     SkinValidationReport report;
+    juce::Colour accentColour;
+    juce::Colour accentLight, onAccentLight, accentDark, onAccentDark;
     SkinSessionHealth currentHealth = SkinSessionHealth::healthy;
     bool previewSession = false;
     bool fatalCallbackSent = false;

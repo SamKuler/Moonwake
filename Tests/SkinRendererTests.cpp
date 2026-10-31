@@ -178,6 +178,41 @@ public:
 
     void runTest() override
     {
+        beginTest ("every renderer target exposes live theme accent colour contexts");
+        {
+            SkinRenderContext context;
+            context.accentLight = juce::Colour (0xff126398);
+            context.onAccentLight = juce::Colours::white;
+            context.accentDark = juce::Colour (0xff6aabdc);
+            context.onAccentDark = juce::Colours::black;
+            SkinTokenStore tokens;
+            SkinRenderer renderer;
+            for (const auto& targetName : skinRenderTargetNames())
+            {
+                const auto target = *skinRenderTargetFromName (targetName);
+                const auto fields = skinRenderContextForTarget (target);
+                for (const auto& [name, colour] : std::initializer_list<std::pair<const char*, juce::Colour>> {
+                         { "appearance.accentLight", context.accentLight },
+                         { "appearance.onAccentLight", context.onAccentLight },
+                         { "appearance.accentDark", context.accentDark },
+                         { "appearance.onAccentDark", context.onAccentDark } })
+                {
+                    expect (fields.at (name) == SkinExpressionType::colour);
+                    SkinValidationReport report;
+                    const auto expression = SkinExpression::compile (name, fields, tokens, report, "accent", "/fill");
+                    expect (expression.has_value(), report.toText());
+                    if (! expression) continue;
+                    expect (expression->resultType() == SkinExpressionType::colour);
+                    auto rect = rectangleLayer ("accent", { 0, 0, 200, 120 }, juce::Colours::red);
+                    rect.properties["fill"].value = *expression;
+                    FaultRecorder sink;
+                    const auto image = render (simpleProgram (target, std::move (rect)), context, renderer, sink);
+                    expect (image.getPixelAt (100, 60) == colour, targetName + ": " + name);
+                    expect (sink.status == SkinRenderStatus::ok);
+                }
+            }
+        }
+
         beginTest ("renders deterministic primitive fixtures with clipping, opacity and stroke placement");
         {
             FaultRecorder sink;
@@ -204,6 +239,68 @@ public:
                           juce::String ("1d08f82368912257dfe27d4fe2844d2b559f4497478da98513d42e0f28778c7e"));
            #endif
             expect (sink.status == SkinRenderStatus::ok);
+        }
+
+        beginTest ("dashed borders retain gaps and respect the stroke expansion budget");
+        for (const auto radius : { 0.0, 4.0 })
+        {
+            auto rect = rectangleLayer ("border", { 10, 10, 80, 50 }, juce::Colours::transparentBlack, radius);
+            rect.properties["stroke.color"] = literalBinding (rect.primitive, "stroke.color", juce::Colours::white);
+            rect.properties["stroke.width"] = literalBinding (rect.primitive, "stroke.width", 2.0);
+            SkinRenderer renderer;
+            SkinRenderContext context;
+            FaultRecorder solidSink;
+            const auto solid = render (simpleProgram (SkinRenderTarget::surface, rect), context, renderer, solidSink);
+            rect.properties["stroke.dashLength"] = literalBinding (rect.primitive, "stroke.dashLength", 4.0);
+            FaultRecorder dashSink;
+            const auto dashed = render (simpleProgram (SkinRenderTarget::surface, rect), context, renderer, dashSink);
+            int solidPixels = 0, dashPixels = 0;
+            for (int x = 16; x < 84; ++x)
+            {
+                if (solid.getPixelAt (x, 10).getAlpha() > 127) ++solidPixels;
+                if (dashed.getPixelAt (x, 10).getAlpha() > 127) ++dashPixels;
+            }
+            expect (solidPixels > 60);
+            expect (dashPixels > 20 && dashPixels < 50);
+            expect (dashed.getPixelAt (40, 30).isTransparent());
+            expect (solidSink.status == SkinRenderStatus::ok && dashSink.status == SkinRenderStatus::ok);
+            setExplicitFrame (rect, { 0, 0, 1000000, 1000000 });
+            FaultRecorder budgetSink;
+            static_cast<void> (render (simpleProgram (SkinRenderTarget::surface, rect), context, renderer, budgetSink));
+            expect (budgetSink.status == SkinRenderStatus::fatalFault);
+        }
+
+        beginTest ("dashed open SVG subpaths never connect across move commands");
+        {
+            auto line = rectangleLayer ("segments", {}, juce::Colours::transparentBlack);
+            line.primitive = SkinPrimitive::path;
+            line.properties["stroke.color"] = literalBinding (line.primitive, "stroke.color", juce::Colours::white);
+            line.properties["stroke.width"] = literalBinding (line.primitive, "stroke.width", 2.0);
+            line.properties["stroke.dashLength"] = literalBinding (line.primitive, "stroke.dashLength", 3.0);
+            const juce::String data ("M10 20 L11 20 M100 20 L101 20");
+            line.properties["data"] = literalBinding (line.primitive, "data", data);
+            const auto compiled = skinCompileSvgPathData (data, 10);
+            expect (compiled.has_value());
+            if (compiled)
+            {
+                line.compiledPath = compiled->path;
+                SkinRenderer renderer;
+                SkinRenderContext context;
+                FaultRecorder sink;
+                const auto image = render (simpleProgram (SkinRenderTarget::surface, line), context, renderer, sink);
+                expect (sink.status == SkinRenderStatus::ok);
+                expect (image.getPixelAt (10, 20).getAlpha() > 127);
+                expect (image.getPixelAt (100, 20).getAlpha() > 127);
+                expect (image.getPixelAt (50, 20).isTransparent());
+                const juce::String cross ("M10 20 L30 20 M20 10 L20 30");
+                line.properties["data"] = literalBinding (line.primitive, "data", cross);
+                line.compiledPath = skinCompileSvgPathData (cross, 10)->path;
+                line.properties["stroke.dashLength"] = literalBinding (line.primitive, "stroke.dashLength", 64.0);
+                line.properties["stroke.color"] = literalBinding (line.primitive, "stroke.color", juce::Colours::white.withAlpha (0.5f));
+                const auto intersection = render (simpleProgram (SkinRenderTarget::surface, line), context, renderer, sink);
+                expectEquals (static_cast<int> (intersection.getPixelAt (20, 20).getAlpha()), 128,
+                              "A single stroke layer must composite its alpha once");
+            }
         }
 
         beginTest ("static renderers skip hidden geometry and repeat children with an animation engine attached");
@@ -1108,6 +1205,39 @@ public:
             expectEquals (std::get<double> (displayed.at ("layer.value128")), 1.0);
             engine.cancelAll();
             expectEquals (static_cast<int> (engine.activeTransitionCount()), 0);
+        }
+
+        beginTest ("image layers isolate inherited paint opacity and preserve layer opacity");
+        {
+            SkinValidationReport report;
+            const auto package = packageFrom ("asset-opacity", solidPngPackage (juce::Colours::red), report);
+            expect (package.has_value(), report.toText());
+            if (! package) return;
+            const auto cache = SkinAssetCache::create (
+                *package, "asset-opacity", "1.0.0", { "assets/pixels.png" }, {}, report);
+            expect (cache.has_value(), report.toText());
+            if (! cache) return;
+            SkinRenderLayer layer;
+            layer.id = "image";
+            layer.primitive = SkinPrimitive::image;
+            setCommon (layer);
+            setExplicitFrame (layer, { 0, 0, 20, 20 });
+            layer.properties["source"] = literalBinding (layer.primitive, "source", juce::String ("assets/pixels.png"));
+            layer.properties["opacity"] = literalBinding (layer.primitive, "opacity", 0.5);
+            const auto program = simpleProgram (SkinRenderTarget::rotarySlider, std::move (layer));
+            SkinRenderer renderer (*cache);
+            for (const auto inheritedOpacity : { 0.0f, 0.2f, 1.0f })
+            {
+                juce::Image pixels (juce::Image::ARGB, 20, 20, true);
+                juce::Graphics graphics (pixels);
+                graphics.setOpacity (inheritedOpacity);
+                SkinRenderContext context;
+                context.bounds = context.contentBounds = pixels.getBounds().toFloat();
+                FaultRecorder sink;
+                renderer.draw (graphics, program, context, true, sink);
+                expectWithinAbsoluteError (static_cast<int> (pixels.getPixelAt (10, 10).getAlpha()), 128, 1,
+                                           "Incoming opacity: " + juce::String (inheritedOpacity));
+            }
         }
 
         beginTest ("discrete resource transitions retain the displayed package cache");
@@ -2048,6 +2178,57 @@ public:
             slider.setLookAndFeel (nullptr);
         }
 
+        beginTest ("popup padding clips scrolling items and only suppresses the prepared window frame");
+        {
+            SkinRenderStyleEntry entry;
+            entry.renderer.target = SkinRenderTarget::popupMenu;
+            FaultRecorder sink;
+            SkinRenderer renderer;
+            JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget, const juce::String&)
+            { return JuceSkinAdapter::RuntimeBinding { &entry, nullptr, &sink, true }; }, renderer);
+            expectEquals (adapter.getPopupMenuBorderSize(), 6);
+            setControlStyle (entry.renderer, { { "padding", 6.25 } });
+            expectEquals (adapter.getPopupMenuBorderSize(), 7);
+            struct Menu final : juce::Component
+            {
+                void paintOverChildren (juce::Graphics& graphics) override
+                { getLookAndFeel().drawResizableFrame (graphics, getWidth(), getHeight(), juce::BorderSize<int> (7)); }
+            } menu;
+            struct Item final : juce::Component
+            {
+                void paint (juce::Graphics& graphics) override { graphics.fillAll (juce::Colours::red); }
+            } item;
+            menu.setBounds (0, 0, 100, 80);
+            menu.setLookAndFeel (&adapter);
+            menu.addAndMakeVisible (item);
+            item.setBounds (0, -10, 100, 30);
+            adapter.preparePopupMenuWindow (menu);
+            const auto renderMenu = [&]
+            {
+                juce::Image image (juce::Image::ARGB, 100, 80, true);
+                juce::Graphics graphics (image);
+                menu.getCachedComponentImage()->paint (graphics);
+                return image;
+            };
+            auto image = renderMenu();
+            expect (image.getPixelAt (7, 7) == juce::Colours::red);
+            expect (image.getPixelAt (6, 7).isTransparent());
+            expect (image.getPixelAt (7, 6).isTransparent());
+            expect (image.getPixelAt (0, 0).isTransparent());
+            item.setTopLeftPosition (0, 65);
+            image = renderMenu();
+            expect (image.getPixelAt (7, 72) == juce::Colours::red);
+            expect (image.getPixelAt (7, 73).isTransparent());
+            menu.setSize (100, 90);
+            image = renderMenu();
+            expect (image.getPixelAt (7, 79) == juce::Colours::red);
+            juce::Image frame (juce::Image::ARGB, 100, 80, true);
+            { juce::Graphics graphics (frame); adapter.drawResizableFrame (graphics, 100, 80, juce::BorderSize<int> (7)); }
+            expect (! frame.getPixelAt (0, 0).isTransparent());
+            menu.setLookAndFeel (nullptr);
+            expect (sink.diagnostics.empty());
+        }
+
         beginTest ("native slider hit geometry and scrollbar metrics follow their resolved control profiles");
         {
             SkinRenderStyleEntry sliderEntry, ownerEntry, scrollEntry;
@@ -2122,6 +2303,12 @@ public:
             expect (painted.getPixelAt (15, 19) == juce::Colours::red);
             expect (painted.getPixelAt (16, 19).isTransparent());
             expect (painted.getPixelAt (4, 20).isTransparent());
+            // Legacy icon-only packages keep their play material while drawing stop geometry.
+            button.getProperties().set (SkinComponentBindings::iconNameProperty, "stop");
+            juce::Image stopped (juce::Image::ARGB, 80, 40, true);
+            { juce::Graphics graphics (stopped); adapter.drawButtonBackground (graphics, button, {}, false, false); }
+            expect (stopped.getPixelAt (4, 6) == juce::Colours::red);
+            expect (stopped.getPixelAt (15, 19) == juce::Colours::red);
         }
 
         beginTest ("adapter row geometry inherits the default profile and reports invalid active metrics");
@@ -2805,6 +2992,7 @@ public:
                     juce::String (slot) == "row.surface" ? SkinRenderTarget::surface : SkinRenderTarget::label);
                 expect (fields.contains ("row.playing") && fields.at ("row.playing") == SkinExpressionType::boolean);
                 expect (fields.contains ("row.animating") && fields.at ("row.animating") == SkinExpressionType::boolean);
+                expect (fields.contains ("value.normalized") && fields.at ("value.normalized") == SkinExpressionType::number);
                 expect (fields.contains ("row.playbackSeconds") && fields.at ("row.playbackSeconds") == SkinExpressionType::number);
                 expect (fields.contains ("row.favourite") && fields.at ("row.favourite") == SkinExpressionType::boolean);
                 expect (fields.contains ("row.dropEdge") && fields.at ("row.dropEdge") == SkinExpressionType::number);

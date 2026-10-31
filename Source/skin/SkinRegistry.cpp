@@ -190,9 +190,9 @@ bool SkinRegistry::initialise (const juce::File& installRoot,
 bool SkinRegistry::refresh (SkinValidationReport& report)
 {
     registered.clear();
-    for (const auto kind : { SkinBuiltInPackages::Package::foundation, SkinBuiltInPackages::Package::defaultSkin })
+    for (const auto& descriptor : SkinBuiltInPackages::descriptors())
     {
-        const auto package = SkinBuiltInPackages::create (kind, report);
+        const auto package = SkinBuiltInPackages::create (descriptor.package, report);
         if (! package) return false;
         const auto document = SkinSchemaValidator::validate (SkinSchemaDocument::manifest,
             juce::JSON::parse (package->readText ("manifest.json", report)), "manifest.json", report);
@@ -272,12 +272,9 @@ std::optional<SkinPackage> SkinRegistry::packageFor (
                          "Requested skin version is not installed.");
         return std::nullopt;
     }
-    if (selection->id == "builtin.foundation")
-        return SkinBuiltInPackages::create (
-            SkinBuiltInPackages::Package::foundation, report);
-    if (selection->id == "builtin.default")
-        return SkinBuiltInPackages::create (
-            SkinBuiltInPackages::Package::defaultSkin, report);
+    for (const auto& descriptor : SkinBuiltInPackages::descriptors())
+        if (selection->id == descriptor.id)
+            return SkinBuiltInPackages::create (descriptor.package, report);
 
     const auto found = std::find_if (registered.begin(), registered.end(),
                                      [&] (const auto& entry)

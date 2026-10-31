@@ -69,34 +69,8 @@
                 "width": 84,
                 "height": 32,
                 "focusOrder": 3
-              },
-              {
-                "id": "comparison-effects-1-effects-compare-match",
-                "type": "component",
-                "component": "effects.compare.match",
-                "style": "textButton.default",
-                "width": 132,
-                "height": 32,
-                "focusOrder": 4
-              },
-              {
-                "id": "comparison-effects-1-effects-compare-reset",
-                "type": "component",
-                "component": "effects.compare.reset",
-                "style": "textButton.default",
-                "width": 104,
-                "height": 32,
-                "focusOrder": 5
               }
             ]
-          },
-          {
-            "id": "comparison-effects-1-effects-compare-status",
-            "type": "component",
-            "component": "effects.compare.status",
-            "style": "label.default",
-            "height": 24,
-            "shrink": 0
           }
         ]
       },

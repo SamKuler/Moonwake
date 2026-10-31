@@ -12,12 +12,12 @@
     }
   ],
   "controlStyle": {
-    "minItemWidth": 192,
+    "minItemWidth": 164,
     "itemGap": 24
   },
   "rowLayout": {
     "rowHeight": {
-      "$expr": "bounds.width + 114"
+      "$expr": "bounds.width + 100"
     },
     "rowGap": 0,
     "slots": {
@@ -42,34 +42,34 @@
         }
       },
       "card.title": {
-        "x": 2,
+        "x": 12,
         "y": {
-          "$expr": "bounds.width + 10"
+          "$expr": "bounds.width+10"
         },
         "width": {
-          "$expr": "bounds.width - 4"
+          "$expr": "max(0, bounds.width - 24)"
         },
-        "height": 46
+        "height": 40
       },
       "card.summary": {
-        "x": 2,
+        "x": 12,
         "y": {
-          "$expr": "bounds.width + 60"
+          "$expr": "bounds.width + 54"
         },
         "width": {
-          "$expr": "bounds.width - 4"
+          "$expr": "max(0, bounds.width - 24)"
         },
-        "height": 24
+        "height": 18
       },
       "card.date": {
-        "x": 2,
+        "x": 12,
         "y": {
-          "$expr": "bounds.width + 88"
+          "$expr": "bounds.width + 76"
         },
         "width": {
-          "$expr": "bounds.width - 4"
+          "$expr": "max(0, bounds.width - 24)"
         },
-        "height": 20
+        "height": 16
       }
     }
   }

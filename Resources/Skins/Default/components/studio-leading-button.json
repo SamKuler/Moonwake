@@ -36,7 +36,7 @@
         "$ref": "metrics.studioControlRadius"
       },
       "fill": {
-        "$expr": "alpha(token.colors.studio.focus, token.metrics.focusOverlayOpacity)"
+        "$expr": "alpha(appearance.accentDark, token.metrics.focusOverlayOpacity)"
       }
     },
     {
@@ -53,7 +53,7 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceMedium"
+        "$ref": "fonts.workspaceBody"
       },
       "fontSize": {
         "$ref": "metrics.textControl"
@@ -69,13 +69,13 @@
   "variants": {
     "selected": {
       "body.fill": {
-        "$ref": "colors.studio.active"
+        "$context": "appearance.accentDark"
       },
       "label.color": {
-        "$ref": "colors.studio.onActive"
+        "$context": "appearance.onAccentDark"
       },
       "focus.fill": {
-        "$expr": "alpha(token.colors.studio.onActive, token.metrics.focusOverlayOpacity)"
+        "$expr": "alpha(appearance.onAccentDark, token.metrics.focusOverlayOpacity)"
       }
     },
     "hover": {

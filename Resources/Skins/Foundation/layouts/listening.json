@@ -495,5 +495,398 @@
     "tooltip": "tooltip.default",
     "scrollBar": "scrollBar.default",
     "smartPlaylistEditor": "smartPlaylistEditor.default"
-  }
+  },
+  "breakpoints": [
+    {
+      "when": {
+        "state": "view.liveInput"
+      },
+      "root": {
+        "id": "live-branch-00--listening-listening-root",
+        "type": "stack",
+        "style": "surface.canvas",
+        "children": [
+          {
+            "id": "live-branch-00--listening-listening-root-shell",
+            "type": "column",
+            "padding": {
+              "top": 8,
+              "right": 24,
+              "bottom": 24,
+              "left": 24
+            },
+            "gap": 16,
+            "anchors": {
+              "top": 0,
+              "right": 0,
+              "bottom": 0,
+              "left": 0
+            },
+            "children": [
+              {
+                "id": "live-branch-00--listening-listening-root-navigation",
+                "type": "row",
+                "height": 44,
+                "shrink": 0,
+                "gap": 12,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "live-branch-00--listening-app-brand-title",
+                    "type": "component",
+                    "component": "app.brand.title",
+                    "style": "label.title",
+                    "grow": 1,
+                    "height": 40
+                  },
+                  {
+                    "id": "live-branch-00--listening-listening-modes",
+                    "type": "row",
+                    "width": 248,
+                    "height": 44,
+                    "shrink": 0,
+                    "padding": 4,
+                    "gap": 4,
+                    "align": "center",
+                    "children": [
+                      {
+                        "id": "live-branch-00--listening-workspace-studio",
+                        "type": "component",
+                        "component": "workspace.studio",
+                        "style": "textButton.mode",
+                        "width": 118,
+                        "height": 36,
+                        "focusOrder": 10
+                      },
+                      {
+                        "id": "live-branch-00--listening-workspace-listening",
+                        "type": "component",
+                        "component": "workspace.listening",
+                        "style": "textButton.mode",
+                        "width": 118,
+                        "height": 36,
+                        "focusOrder": 20
+                      }
+                    ]
+                  },
+                  {
+                    "id": "live-branch-00--listening-settings-open",
+                    "type": "component",
+                    "component": "settings.open",
+                    "style": "textButton.iconNeutral",
+                    "width": 44,
+                    "height": 44,
+                    "focusOrder": 40
+                  }
+                ]
+              },
+              {
+                "id": "live-branch-00--listening-body",
+                "type": "row",
+                "gap": 16,
+                "grow": 1,
+                "children": [
+                  {
+                    "id": "live-branch-00--listening-cover-panel",
+                    "type": "column",
+                    "width": "62%",
+                    "padding": {
+                      "top": 0,
+                      "right": 16,
+                      "bottom": 16,
+                      "left": 16
+                    },
+                    "children": [
+                      {
+                        "id": "live-branch-00--listening-player-tools",
+                        "type": "row",
+                        "height": 36,
+                        "shrink": 0,
+                        "align": "center",
+                        "gap": 8,
+                        "children": [
+                          {
+                            "id": "live-branch-00--lyrics-toggle",
+                            "type": "component",
+                            "component": "lyrics.toggle",
+                            "style": "textButton.iconNeutral",
+                            "width": 36,
+                            "height": 36,
+                            "shrink": 0,
+                            "focusOrder": 241
+                          },
+                          {
+                            "id": "live-branch-00--player-fullscreen",
+                            "type": "component",
+                            "component": "player.fullscreen",
+                            "style": "textButton.iconNeutral",
+                            "width": 36,
+                            "height": 36,
+                            "shrink": 0,
+                            "focusOrder": 242
+                          },
+                          {
+                            "id": "live-branch-00--player-mini",
+                            "type": "component",
+                            "component": "player.mini",
+                            "style": "textButton.iconNeutral",
+                            "width": 36,
+                            "height": 36,
+                            "shrink": 0,
+                            "focusOrder": 243
+                          },
+                          {
+                            "id": "live-branch-00--listening-player-tools-space",
+                            "type": "column",
+                            "grow": 1,
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "id": "live-branch-00--listening-artwork-cover",
+                        "type": "component",
+                        "component": "artwork.cover",
+                        "style": "artwork.default",
+                        "grow": 1
+                      }
+                    ],
+                    "shrink": 1,
+                    "minWidth": 172,
+                    "gap": 12
+                  },
+                  {
+                    "id": "live-branch-00--listening-listening-queue-panel",
+                    "type": "column",
+                    "gap": 12,
+                    "padding": 16,
+                    "style": "surface.default",
+                    "children": [
+                      {
+                        "id": "live-branch-00--listening-listening-queue-heading",
+                        "type": "row",
+                        "height": 40,
+                        "gap": 8,
+                        "align": "center",
+                        "children": [
+                          {
+                            "id": "live-branch-00--listening-listening-queue-title",
+                            "type": "component",
+                            "component": "queue.title",
+                            "style": "label.default",
+                            "grow": 1,
+                            "height": 28
+                          },
+                          {
+                            "id": "live-branch-00--listening-listening-queue-count",
+                            "type": "component",
+                            "component": "queue.count",
+                            "style": "label.data",
+                            "width": 72,
+                            "height": 24
+                          },
+                          {
+                            "id": "live-branch-00--listening-listening-add",
+                            "type": "component",
+                            "component": "library.add",
+                            "style": "textButton.iconNeutral",
+                            "width": 36,
+                            "height": 36,
+                            "focusOrder": 110
+                          }
+                        ],
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--listening-listening-search",
+                        "type": "component",
+                        "component": "library.search",
+                        "style": "textEditor.default",
+                        "height": 40,
+                        "focusOrder": 100,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--listening-listening-queue-body",
+                        "type": "stack",
+                        "grow": 1,
+                        "children": [
+                          {
+                            "id": "live-branch-00--listening-listening-queue",
+                            "type": "component",
+                            "component": "queue.table",
+                            "style": "table.default",
+                            "presentation": "list",
+                            "anchors": {
+                              "top": 0,
+                              "right": 0,
+                              "bottom": 0,
+                              "left": 0
+                            },
+                            "focusOrder": 120
+                          },
+                          {
+                            "id": "live-branch-00--listening-listening-empty",
+                            "type": "component",
+                            "component": "queue.empty",
+                            "style": "label.muted",
+                            "anchors": {
+                              "top": 0,
+                              "right": 0,
+                              "bottom": 0,
+                              "left": 0
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "grow": 1
+                  },
+                  {
+                    "id": "live-branch-00--lyrics-column",
+                    "type": "column",
+                    "grow": 1,
+                    "gap": 12,
+                    "children": [
+                      {
+                        "id": "live-branch-00--lyrics-tools",
+                        "type": "row",
+                        "height": 36,
+                        "align": "center",
+                        "gap": 8,
+                        "children": [
+                          {
+                            "id": "live-branch-00--lyrics-follow",
+                            "type": "component",
+                            "component": "lyrics.follow",
+                            "style": "textButton.default",
+                            "width": 150,
+                            "height": 32,
+                            "focusOrder": 244
+                          },
+                          {
+                            "id": "live-branch-00--lyrics-tools-space",
+                            "type": "column",
+                            "grow": 1,
+                            "children": []
+                          },
+                          {
+                            "id": "live-branch-00--lyrics-actions",
+                            "type": "component",
+                            "component": "lyrics.actions",
+                            "style": "textButton.iconNeutral",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 245
+                          }
+                        ]
+                      },
+                      {
+                        "id": "live-branch-00--lyrics-view",
+                        "type": "component",
+                        "component": "lyrics.view",
+                        "style": "lyrics.document",
+                        "presentation": "document",
+                        "grow": 1,
+                        "minHeight": 100,
+                        "focusOrder": 246
+                      }
+                    ],
+                    "visibleWhen": "view.lyricsOpen",
+                    "width": "50%",
+                    "shrink": 0
+                  }
+                ]
+              },
+              {
+                "id": "live-branch-00--listening-listening-transport-live",
+                "height": 112,
+                "shrink": 0,
+                "padding": 12,
+                "style": "surface.default",
+                "type": "row",
+                "gap": 12,
+                "align": "center",
+                "children": [
+                  {
+                    "component": "transport.playPause",
+                    "style": "textButton.iconPrimary",
+                    "id": "live-branch-00--listening-listening-transport-live-toggle",
+                    "type": "component",
+                    "width": 40,
+                    "height": 32,
+                    "shrink": 0,
+                    "focusOrder": 1000
+                  },
+                  {
+                    "id": "live-branch-00--listening-listening-transport-live-source",
+                    "type": "component",
+                    "component": "transport.liveSignal",
+                    "style": "label.default",
+                    "height": 24,
+                    "shrink": 1,
+                    "grow": 1,
+                    "minWidth": 0
+                  },
+                  {
+                    "id": "live-branch-00--listening-listening-transport-live-processing",
+                    "type": "component",
+                    "component": "transport.liveStatus",
+                    "style": "label.default",
+                    "height": 24,
+                    "shrink": 0,
+                    "width": 196
+                  },
+                  {
+                    "id": "live-branch-00--listening-listening-transport-live-output",
+                    "type": "component",
+                    "component": "transport.liveOutput",
+                    "style": "label.default",
+                    "height": 24,
+                    "shrink": 1,
+                    "grow": 1,
+                    "minWidth": 0
+                  },
+                  {
+                    "id": "live-branch-00--listening-listening-transport-live-meter",
+                    "type": "component",
+                    "component": "transport.liveLevel",
+                    "style": "outputStage.liveLevel",
+                    "width": 60,
+                    "height": 16,
+                    "shrink": 0
+                  },
+                  {
+                    "component": "transport.volume",
+                    "style": "linearSlider.default",
+                    "presentation": "linearHorizontal",
+                    "id": "live-branch-00--listening-listening-transport-live-volume",
+                    "type": "component",
+                    "width": 100,
+                    "height": 32,
+                    "shrink": 0,
+                    "focusOrder": 1001
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "live-branch-00--listening-app-status",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.default",
+            "width": 360,
+            "height": 56,
+            "zIndex": 100,
+            "anchors": {
+              "top": 60,
+              "right": 24
+            }
+          }
+        ]
+      }
+    }
+  ]
 }

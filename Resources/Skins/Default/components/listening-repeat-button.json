@@ -18,7 +18,7 @@
         "width": 0
       },
       "visible": {
-        "$expr": "state.selected or state.hover or state.pressed"
+        "$expr": "state.hover or state.pressed"
       }
     },
     {
@@ -33,17 +33,14 @@
       },
       "radius": 5,
       "fill": {
-        "$expr": "alpha(token.colors.listening.focus, token.metrics.focusOverlayOpacity)"
+        "$expr": "alpha(appearance.accentLight, token.metrics.focusOverlayOpacity)"
       }
     }
   ],
   "variants": {
     "selected": {
-      "body.fill": {
-        "$expr": "alpha(token.colors.listening.active,0.10)"
-      },
       "focus.fill": {
-        "$expr": "alpha(token.colors.listening.focus,token.metrics.focusOverlayOpacity)"
+        "$expr": "alpha(appearance.accentLight,token.metrics.focusOverlayOpacity)"
       }
     },
     "hover": {
@@ -70,13 +67,13 @@
   "controlStyle": {
     "iconBounds": {
       "x": {
-        "$expr": "(bounds.width - 20) * 0.5"
+        "$expr": "(bounds.width-16)*0.5"
       },
       "y": {
-        "$expr": "(bounds.height - 20) * 0.5"
+        "$expr": "(bounds.height-16)*0.5"
       },
-      "width": 20,
-      "height": 20
+      "width": 16,
+      "height": 16
     }
   }
 }

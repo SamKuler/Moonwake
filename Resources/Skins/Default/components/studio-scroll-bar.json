@@ -80,10 +80,10 @@
     },
     "pressed": {
       "thumb-vertical.fill": {
-        "$ref": "colors.studio.active"
+        "$context": "appearance.accentDark"
       },
       "thumb-horizontal.fill": {
-        "$ref": "colors.studio.active"
+        "$context": "appearance.accentDark"
       }
     },
     "disabled": {

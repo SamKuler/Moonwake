@@ -8,6 +8,7 @@
 #include <juce_core/juce_core.h>
 
 #include <barrier>
+#include <cmath>
 #include <thread>
 
 namespace
@@ -77,6 +78,52 @@ public:
 
     void runTest() override
     {
+        beginTest ("session derives readable accent pairs while retaining its compiled skin");
+        {
+            SkinValidationReport report;
+            const auto foundation = foundationSkin (report);
+            expect (foundation != nullptr, report.toText());
+            if (! foundation) return;
+            SkinSession session (foundation, false);
+            const auto luminance = [] (juce::Colour colour)
+            {
+                const auto linear = [] (double channel)
+                {
+                    return channel <= 0.04045 ? channel / 12.92
+                        : std::pow ((channel + 0.055) / 1.055, 2.4);
+                };
+                return 0.2126 * linear (colour.getFloatRed())
+                     + 0.7152 * linear (colour.getFloatGreen())
+                     + 0.0722 * linear (colour.getFloatBlue());
+            };
+            const auto contrast = [&] (juce::Colour a, juce::Colour b)
+            {
+                const auto first = luminance (a), second = luminance (b);
+                return (juce::jmax (first, second) + 0.05) / (juce::jmin (first, second) + 0.05);
+            };
+            SkinRenderContext initial;
+            session.applyAppearance (initial);
+            expect (initial.accentLight == juce::Colour (0xff60646a));
+            for (const auto colour : { juce::Colour (0xff60646a), juce::Colours::black,
+                                       juce::Colours::white, juce::Colours::yellow,
+                                       juce::Colours::blue, juce::Colours::red, juce::Colours::lime })
+            {
+                session.setAccentColour (colour.withAlpha (0.3f));
+                SkinRenderContext context;
+                session.applyAppearance (context);
+                expect (contrast (context.accentLight, juce::Colour (0xffe8e8e8)) >= 4.5);
+                expect (contrast (context.accentDark, juce::Colour (0xff303030)) >= 4.5);
+                expect (contrast (context.accentLight, context.onAccentLight) >= 4.5);
+                expect (contrast (context.accentDark, context.onAccentDark) >= 4.5);
+                expect (context.accentLight.isOpaque() && context.accentDark.isOpaque());
+                expect (session.compiledSkin() == foundation);
+                session.setAccentColour (colour);
+                SkinRenderContext opaque;
+                session.applyAppearance (opaque);
+                expect (opaque.accentLight == context.accentLight && opaque.accentDark == context.accentDark);
+            }
+        }
+
         beginTest ("registry exposes built-ins and atomically installed versions");
         {
             const auto root = freshDirectory ("registry");
@@ -127,6 +174,7 @@ public:
             const auto entries = registry.entries();
             expectEquals (countSelection (entries, "builtin.foundation"), 1);
             expectEquals (countSelection (entries, "builtin.default"), 1);
+            expectEquals (countSelection (entries, "builtin.classic"), 1);
             expectEquals (countSelection (entries, "com.example.manager"), 2);
             expect (registry.contains ({ "com.example.manager", "2.0.0" }));
             const auto metadata = std::find_if (
@@ -412,8 +460,13 @@ public:
                     != installed.end());
 
             const auto choices = manager.selectableSkinDescriptions();
-            expectEquals (static_cast<int> (choices.size()), 1);
-            expect (choices.front().selection == defaultSkin);
+            expectEquals (static_cast<int> (choices.size()), 2);
+            expect (std::any_of (choices.begin(), choices.end(), [&] (const auto& choice)
+                { return choice.selection == defaultSkin; }));
+            expect (std::any_of (choices.begin(), choices.end(), [] (const auto& choice)
+                { return choice.selection.id == "builtin.classic" && choice.name == "Classic" && choice.builtIn; }));
+            expect (std::none_of (choices.begin(), choices.end(), [&] (const auto& choice)
+                { return choice.selection == foundation; }));
             expect (manager.activate ({ "builtin.default", "1.0.0" }, false, report), report.toText());
             expect (manager.activeSelection() == defaultSkin, "Saved built-in selections follow the bundled version");
             expect (manager.activate (foundation, false, report), report.toText());
@@ -424,8 +477,9 @@ public:
             expect (manager.activeSelection() == foundation);
             expect (manager.activeSession()->health() == SkinSessionHealth::healthy);
             const auto fallbackChoices = manager.selectableSkinDescriptions();
-            expectEquals (static_cast<int> (fallbackChoices.size()), 1);
-            expect (fallbackChoices.front().selection == defaultSkin);
+            expectEquals (static_cast<int> (fallbackChoices.size()), 2);
+            expect (std::none_of (fallbackChoices.begin(), fallbackChoices.end(), [&] (const auto& choice)
+                { return choice.selection == foundation; }));
             expect (manager.preview (defaultSkin, report), report.toText());
             manager.cancelPreview();
             expect (manager.activeSelection() == foundation);

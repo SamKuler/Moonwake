@@ -120,7 +120,10 @@ SkinComponentDescriptor makeIconDescriptor (
     if (result.iconName == "repeat")
         result.slots.push_back ({ "icon.repeatOne", "surface" });
     if (result.iconName == "play")
+    {
         result.slots.push_back ({ "icon.pause", "surface" });
+        result.slots.push_back ({ "icon.stop", "surface", false });
+    }
     return result;
 }
 
@@ -139,6 +142,26 @@ SkinComponentDescriptor makeSectionDescriptor (SkinComponentDescriptor descripto
     return descriptor;
 }
 
+SkinComponentDescriptor makePluginListDescriptor (juce::String id, juce::String minimumVersion = {})
+{
+    using Slot = SkinComponentDescriptor::Slot;
+    auto result = makeDescriptor (std::move (id), SkinComponentKind::pluginList, {}, {}, {}, {
+        Slot { "row.surface", "surface" }, Slot { "row.name", "label" },
+        Slot { "row.manufacturer", "label" }, Slot { "row.format", "label" },
+        Slot { "row.status", "label" }, Slot { "header.label", "label" },
+        Slot { "empty.message", "label" }
+    });
+    result.minimumAppVersion = std::move (minimumVersion);
+    return result;
+}
+
+SkinComponentDescriptor makeEffectCatalogDescriptor()
+{
+    auto result = makeDescriptor ("effects.catalog", SkinComponentKind::comboBox, { SkinLayoutEntry::effects });
+    result.requiredAlternatives.add ("effects.browser.list");
+    return result;
+}
+
 std::set<SkinLayoutEntry> workspaces()
 {
     return { SkinLayoutEntry::studio, SkinLayoutEntry::listening };
@@ -148,6 +171,14 @@ std::set<SkinLayoutEntry> playbackPages()
 {
     return { SkinLayoutEntry::studio, SkinLayoutEntry::listening,
              SkinLayoutEntry::library, SkinLayoutEntry::collection };
+}
+
+SkinComponentDescriptor makeTimeDescriptor()
+{
+    auto result = makeLabelDescriptor ("transport.time", "center", playbackPages());
+    result.presentations = { "split" };
+    result.rendererTargetByPresentation.emplace ("split", "label");
+    return result;
 }
 
 std::set<SkinLayoutEntry> transportPresentations()
@@ -190,6 +221,7 @@ const std::map<juce::String, juce::String>& iconPathData()
     static const std::map<juce::String, juce::String> paths {
         { "lyrics", "M4 5 L20 5 M4 10 L15 10 M4 15 L20 15 M4 20 L13 20" },
         { "fullscreen", "M9 4 L4 4 L4 9 M15 4 L20 4 L20 9 M4 15 L4 20 L9 20 M20 15 L20 20 L15 20" },
+        { "exitFullscreen", "M4 9 L9 9 L9 4 M15 4 L15 9 L20 9 M4 15 L9 15 L9 20 M15 20 L15 15 L20 15" },
         { "mini", "M3 5 L21 5 L21 19 L3 19 Z M12 12 L18 12 L18 16 L12 16 Z" },
         { "restore", "M9 4 L4 4 L4 9 M4 4 L11 11 M15 20 L20 20 L20 15 M20 20 L13 13" },
         { "pin", "M8 4 L16 4 M9 4 L9 10 L6 14 L18 14 L15 10 L15 4 M12 14 L12 21" },
@@ -200,6 +232,7 @@ const std::map<juce::String, juce::String>& iconPathData()
         { "close", "M5 5 L19 19 M19 5 L5 19" },
         { "previous", "M18 4 L9 12 L18 20 L18 4 M7 4 L7 20" },
         { "play", "M8 5 L19 12 L8 19 L8 5" },
+        { "stop", "M6 6 L18 6 L18 18 L6 18 Z" },
         { "pause", "M9 5 L9 19 M15 5 L15 19" },
         { "repeat", "M4 9 L4 7 L19 7 M16 4 L19 7 L16 10 M20 15 L20 17 L5 17 M8 14 L5 17 L8 20" },
         { "repeatOne", "M4 9 L4 7 L19 7 M16 4 L19 7 L16 10 M20 15 L20 17 L5 17 M8 14 L5 17 L8 20 M10 11 L12 9 L12 15" },
@@ -227,8 +260,8 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeLabelDescriptor ("app.brand.title"),
         makeLabelDescriptor ("app.deviceStatus", "right"),
         makeLabelDescriptor ("app.status", "left", transportPresentations()),
-        makeDescriptor ("workspace.studio", Kind::textButton, playbackPages()),
-        makeDescriptor ("workspace.listening", Kind::textButton, playbackPages()),
+        makeDescriptor ("workspace.studio", Kind::textButton, workspaces()),
+        makeDescriptor ("workspace.listening", Kind::textButton, workspaces()),
         makeIconDescriptor ("settings.open", "settings", playbackPages()),
 
         makeImportDescriptor(),
@@ -262,6 +295,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeLabelDescriptor ("library.empty", "center"),
         makeTrackTable ("library.tracks", { Entry::collection }),
         makeIconDescriptor ("queue.toggle", "queue"),
+        makeViewDescriptor ("queue.open", Kind::textButton, "queue"),
         makeDescriptor ("queue.actions", Kind::textButton),
         makeDescriptor ("library.changeArtwork", Kind::textButton),
         makeLabelDescriptor ("queue.title"),
@@ -306,14 +340,38 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeViewDescriptor ("player.view.deck"),
         makeViewDescriptor ("player.view.artwork"),
         makeViewDescriptor ("player.view.lyrics"),
+        makeViewDescriptor ("player.appearance"),
         makeViewDescriptor ("player.mini.expand", Kind::textButton, "mini"),
+        makeViewDescriptor ("player.mini.options", Kind::textButton, "more"),
 
         makeIconDescriptor ("transport.previous", "previous", transportPresentations()),
         makeIconDescriptor ("transport.playPause", "play", transportPresentations()),
         makeIconDescriptor ("transport.next", "next", transportPresentations()),
+        [] { auto button = makeViewDescriptor ("transport.systemPrevious", Kind::textButton, "previous");
+             button.dimensions = SkinComponentDimensions { 28, 28, 32, 32 }; return button; }(),
+        [] { auto button = makeViewDescriptor ("transport.systemPlayPause", Kind::textButton, "play");
+             button.dimensions = SkinComponentDimensions { 28, 28, 32, 32 }; return button; }(),
+        [] { auto button = makeViewDescriptor ("transport.systemNext", Kind::textButton, "next");
+             button.dimensions = SkinComponentDimensions { 28, 28, 32, 32 }; return button; }(),
+        [] { auto slider = makeDescriptor ("transport.systemSeek", Kind::linearSlider, {},
+                 { "linearHorizontal" }, { { "linearHorizontal", "linearSlider" } });
+             slider.minimumAppVersion = "0.12.0"; return slider; }(),
+        [] { auto label = makeTimeDescriptor(); label.id = "transport.systemTime";
+             label.requiredIn.clear(); label.minimumAppVersion = "0.12.0"; return label; }(),
+        makeViewDescriptor ("transport.systemShuffle", Kind::toggleButton),
+        makeViewDescriptor ("transport.systemRepeat", Kind::textButton, "repeat"),
         makeDescriptor ("transport.seek", Kind::linearSlider, playbackPages(),
                         { "linearHorizontal" }, { { "linearHorizontal", "linearSlider" } }),
-        makeLabelDescriptor ("transport.time", "center", playbackPages()),
+        [] { auto meter = makeDescriptor ("transport.liveLevel", Kind::outputStage);
+             meter.dimensions = SkinComponentDimensions { 60, 16, 72, 20 };
+             meter.minimumAppVersion = "0.12.0"; return meter; }(),
+        makeTimeDescriptor(),
+        [] { auto label = makeLabelDescriptor ("transport.liveStatus", "center");
+             label.minimumAppVersion = "0.12.0"; return label; }(),
+        [] { auto label = makeLabelDescriptor ("transport.liveOutput", "left");
+             label.minimumAppVersion = "0.12.0"; return label; }(),
+        [] { auto label = makeLabelDescriptor ("transport.liveSignal", "left");
+             label.minimumAppVersion = "0.12.0"; return label; }(),
         makeDescriptor ("transport.shuffle", Kind::toggleButton),
         makeDescriptor ("transport.repeat", Kind::comboBox),
         makeIconDescriptor ("transport.repeatCycle", "repeat"),
@@ -339,7 +397,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeDescriptor ("effects.typeFilter", Kind::comboBox),
         makeDescriptor ("effects.manufacturerFilter", Kind::comboBox),
         makeDescriptor ("effects.formatFilter", Kind::comboBox),
-        makeDescriptor ("effects.catalog", Kind::comboBox, { Entry::effects }),
+        makeEffectCatalogDescriptor(),
         makeDescriptor ("effects.scope", Kind::comboBox),
         makeLabelDescriptor ("effects.scopeLabel"),
         makeIconDescriptor ("effects.add", "add", { Entry::effects }),
@@ -350,12 +408,12 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeDescriptor ("effects.compare.match", Kind::textButton),
         makeDescriptor ("effects.compare.reset", Kind::textButton),
         makeLabelDescriptor ("effects.compare.status"),
-        makeDescriptor ("effects.chain", Kind::effectChain, { Entry::effects }, {}, {}, {
+        makeDescriptor ("effects.chain", Kind::effectChain, { Entry::effects }, { "rack" }, { { "rack", "effectChain" } }, {
             Slot { "slot.surface", "surface" }, Slot { "slot.name", "label" },
             Slot { "slot.bypass", "textButton" }, Slot { "slot.editor", "textButton" },
             Slot { "slot.expand", "textButton", false },
             Slot { "slot.remove", "textButton" }, Slot { "slot.scope", "textButton" },
-            Slot { "slot.dragIndicator", "surface" }
+            Slot { "slot.dragIndicator", "surface" }, Slot { "chain.add", "textButton", false }
         }),
         makeLabelDescriptor ("effects.empty", "center"),
         makeDescriptor ("effects.outputLayout", Kind::comboBox),
@@ -377,9 +435,15 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot { "calibration.frequency", "textEditor" }, Slot { "calibration.startStop", "textButton" },
             Slot { "calibration.status", "label" }
         }), SettingsSection::calibration),
+        makeViewDescriptor ("output.title", Kind::label),
         makeDescriptor ("output.mode", Kind::comboBox),
         makeDescriptor ("output.reset", Kind::textButton),
 
+        makeViewDescriptor ("settings.appearance.modeLabel", Kind::label),
+        makeViewDescriptor ("settings.appearance.mode", Kind::comboBox),
+        makeViewDescriptor ("settings.appearance.accentLabel", Kind::label),
+        makeViewDescriptor ("settings.appearance.accent", Kind::comboBox),
+        makeViewDescriptor ("settings.appearance.accentCustom", Kind::textButton),
         makeLabelDescriptor ("settings.title"),
         makeViewDescriptor ("settings.section.audio"),
         makeViewDescriptor ("settings.section.calibration"),
@@ -389,6 +453,14 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeViewDescriptor ("settings.section.appearance"),
         makeIconDescriptor ("settings.close", "close"),
         makeLabelDescriptor ("settings.audio.heading"),
+        makeViewDescriptor ("settings.audio.inputLabel", Kind::label),
+        makeViewDescriptor ("settings.audio.input", Kind::comboBox),
+        makeViewDescriptor ("settings.audio.inputToggle", Kind::textButton),
+        makeViewDescriptor ("settings.audio.inputStatus", Kind::label),
+        makeViewDescriptor ("settings.audio.deviceLabel", Kind::label),
+        makeViewDescriptor ("settings.audio.sampleRateLabel", Kind::label),
+        makeViewDescriptor ("settings.audio.bufferSizeLabel", Kind::label),
+        makeViewDescriptor ("settings.audio.channelLayoutLabel", Kind::label),
         makeLabelDescriptor ("settings.loudness.heading"),
         makeLabelDescriptor ("settings.loudness.modeLabel"),
         makeLabelDescriptor ("settings.loudness.targetLabel"),
@@ -421,12 +493,8 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeDescriptor ("settings.plugins.typeFilter", Kind::comboBox),
         makeDescriptor ("settings.plugins.manufacturerFilter", Kind::comboBox),
         makeDescriptor ("settings.plugins.formatFilter", Kind::comboBox),
-        makeDescriptor ("settings.plugins.knownList", Kind::pluginList, {}, {}, {}, {
-            Slot { "row.surface", "surface" }, Slot { "row.name", "label" },
-            Slot { "row.manufacturer", "label" }, Slot { "row.format", "label" },
-            Slot { "row.status", "label" }, Slot { "header.label", "label" },
-            Slot { "empty.message", "label" }
-        }),
+        makePluginListDescriptor ("effects.browser.list", "0.12.0"),
+        makePluginListDescriptor ("settings.plugins.knownList"),
         makeIconDescriptor ("settings.plugins.scanAll", "scan", { Entry::settings }, "leading"),
         makeIconDescriptor ("settings.plugins.scanFolder", "folderSearch", { Entry::settings }, "leading"),
         makeDescriptor ("settings.plugins.cancel", Kind::textButton, { Entry::settings }),

@@ -10,9 +10,12 @@
 #include "SkinSchemaValidator.h"
 #include "app/ProductIdentity.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <set>
+#include <utility>
 
 namespace
 {
@@ -96,7 +99,8 @@ void collectBindingAssets (const SkinRenderPropertyBinding& binding,
     {
         const auto duplicate = std::find_if (fonts.begin(), fonts.end(), [&] (const auto& value)
         {
-            return value.source == font->source && value.families == font->families
+            return value.lineHeight == font->lineHeight && value.sizeUnit == font->sizeUnit
+                && value.source == font->source && value.families == font->families
                 && value.weight == font->weight && value.italic == font->italic
                 && std::abs (value.tracking - font->tracking) <= 0.000001f;
         });
@@ -297,7 +301,7 @@ std::optional<SkinExpressionValue> syntheticContextValue (
 
 std::optional<juce::Image> renderFocusProbe (
     const SkinRenderStyleEntry& style, juce::Rectangle<float> bounds, bool focused,
-    const std::map<juce::String, SkinExpressionType>& allowedContext)
+    const std::map<juce::String, SkinExpressionType>& allowedContext, bool selected)
 {
    #if JUCE_WINDOWS
     // These images are only used for validation-time pixel comparisons. Native
@@ -313,6 +317,7 @@ std::optional<juce::Image> renderFocusProbe (
     context.bounds = bounds;
     context.contentBounds = bounds.reduced (2.0f);
     context.state.focused = focused;
+    context.state.selected = selected;
     context.normalisedValue = 0.5;
     context.minimum = 0.0;
     context.maximum = 1.0;
@@ -350,7 +355,7 @@ std::optional<juce::Image> renderFocusProbe (
 
 bool rendersVisibleFocus (
     const SkinRenderStyleEntry& style,
-    const std::map<juce::String, SkinExpressionType>& allowedContext)
+    const std::map<juce::String, SkinExpressionType>& allowedContext, bool selected = false)
 {
     if (! exposesFocus (style.renderer)) return false;
     for (const auto size : { juce::Point<int> (160, 48),
@@ -359,20 +364,77 @@ bool rendersVisibleFocus (
         const juce::Rectangle<float> bounds (
             0.0f, 0.0f, static_cast<float> (size.x), static_cast<float> (size.y));
         const auto unfocused = renderFocusProbe (
-            style, bounds, false, allowedContext);
+            style, bounds, false, allowedContext, selected);
         const auto focused = renderFocusProbe (
-            style, bounds, true, allowedContext);
+            style, bounds, true, allowedContext, selected);
         if (! unfocused || ! focused || ! imagesDiffer (*unfocused, *focused))
             return false;
     }
     return true;
 }
 
-bool rendersVisibleFocus (const SkinRenderStyleEntry& style)
+class StyleValidationContext final
 {
-    return rendersVisibleFocus (
-        style, skinRenderContextForTarget (style.renderer.target));
-}
+public:
+    const std::map<juce::String, SkinExpressionType>& directContextFor (SkinRenderTarget target)
+    {
+        return contextsFor (target).direct;
+    }
+
+    std::optional<juce::String> unavailableCompositeContext (
+        const SkinRenderProgram& program,
+        const std::map<juce::String, SkinExpressionType>& allowedContext)
+    {
+        const auto& contexts = contextsFor (program.target);
+        for (const auto& path : program.contextPaths)
+            if (! contexts.direct.contains (path)
+                && contexts.candidateSlots.contains (path)
+                && ! allowedContext.contains (path))
+                return path;
+        return std::nullopt;
+    }
+
+    bool hasVisibleFocus (const SkinRenderStyleEntry& style,
+                          const std::map<juce::String, SkinExpressionType>& allowedContext,
+                          bool selected = false)
+    {
+        auto& contexts = focusResults[&style];
+        const auto key = std::make_pair (allowedContext, selected);
+        if (const auto found = contexts.find (key); found != contexts.end())
+            return found->second;
+
+        const auto visible = rendersVisibleFocus (style, allowedContext, selected);
+        contexts.emplace (key, visible);
+        return visible;
+    }
+
+    bool hasVisibleFocus (const SkinRenderStyleEntry& style)
+    {
+        return hasVisibleFocus (style, directContextFor (style.renderer.target));
+    }
+
+private:
+    using ContextTypes = std::map<juce::String, SkinExpressionType>;
+    struct TargetContexts
+    {
+        ContextTypes direct;
+        ContextTypes candidateSlots;
+    };
+
+    const TargetContexts& contextsFor (SkinRenderTarget target)
+    {
+        if (const auto found = targetContexts.find (target); found != targetContexts.end())
+            return found->second;
+        return targetContexts.emplace (target, TargetContexts {
+            skinRenderContextForTarget (target),
+            skinRenderContextForAnyCompositeSlot (target) }).first->second;
+    }
+
+    using FocusContext = std::pair<ContextTypes, bool>;
+    // Compiled styles retain their programs and assets throughout this validation pass.
+    std::map<const SkinRenderStyleEntry*, std::map<FocusContext, bool>> focusResults;
+    std::map<SkinRenderTarget, TargetContexts> targetContexts;
+};
 
 bool isInteractiveRendererTarget (SkinRenderTarget target)
 {
@@ -438,30 +500,16 @@ void visitLayoutNode (const SkinLayoutNode& node, Callback&& callback)
     }
 }
 
-std::optional<juce::String> unavailableCompositeContext (
-    const SkinRenderProgram& program,
-    const std::map<juce::String, SkinExpressionType>& allowedContext)
-{
-    const auto directContext = skinRenderContextForTarget (program.target);
-    const auto candidateSlotContext = skinRenderContextForAnyCompositeSlot (
-        program.target);
-    for (const auto& path : program.contextPaths)
-        if (! directContext.contains (path)
-            && candidateSlotContext.contains (path)
-            && ! allowedContext.contains (path))
-            return path;
-    return std::nullopt;
-}
-
-bool validateLayoutStyles (const CompiledSkin& skin, SkinValidationReport& report)
+bool validateLayoutStyles (const CompiledSkin& skin, SkinValidationReport& report,
+                           StyleValidationContext& styleValidation)
 {
     bool ok = true;
     const auto validateDirectContext = [&] (
         const SkinRenderStyleEntry& style, const juce::String& nodeId)
     {
-        if (const auto path = unavailableCompositeContext (
+        if (const auto path = styleValidation.unavailableCompositeContext (
                 style.renderer,
-                skinRenderContextForTarget (style.renderer.target)))
+                styleValidation.directContextFor (style.renderer.target)))
         {
             report.addError (
                 "RENDER005", "layout.json", nodeId,
@@ -556,10 +604,24 @@ bool validateLayoutStyles (const CompiledSkin& skin, SkinValidationReport& repor
                                 return slotTarget && slotOwnsKeyboardFocus (
                                     style->renderer.target, slot.name, *slotTarget);
                             })
-                         && ! rendersVisibleFocus (*style))
+                         && ! styleValidation.hasVisibleFocus (*style))
                 {
-                    report.addError ("RENDER004", "layout.json", node.common.id,
-                                     "Interactive component style has no visible focus state.");
+                    const auto* row = component->componentId == "effects.browser.list"
+                        ? skin.resolveSlotStyle (*style, "row.surface", SkinRenderTarget::surface) : nullptr;
+                    const auto rowHasFocus = row != nullptr && styleValidation.hasVisibleFocus (*row,
+                        skinRenderContextForCompositeSlot (SkinRenderTarget::pluginList, "row.surface", SkinRenderTarget::surface), true);
+                    if (! rowHasFocus)
+                    {
+                        report.addError ("RENDER004", "layout.json", node.common.id,
+                                         "Interactive component style has no visible focus state.");
+                        ok = false;
+                    }
+                }
+                if (style != nullptr && component->componentId == "effects.chain" && component->presentation == "rack"
+                    && (! style->renderer.rowLayout || ! style->renderer.rowLayout->base.slots.contains ("chain.add")))
+                {
+                    report.addError ("COMPONENT005", "layout.json", node.common.id,
+                                     "Rack presentation requires a chain.add footer slot.");
                     ok = false;
                 }
                 if (style != nullptr)
@@ -572,7 +634,8 @@ bool validateLayoutStyles (const CompiledSkin& skin, SkinValidationReport& repor
     return ok;
 }
 
-bool validateSlotStyles (const CompiledSkin& skin, SkinValidationReport& report)
+bool validateSlotStyles (const CompiledSkin& skin, SkinValidationReport& report,
+                         StyleValidationContext& styleValidation)
 {
     bool ok = true;
     for (const auto& [styleName, style] : skin.renderers)
@@ -616,7 +679,7 @@ bool validateSlotStyles (const CompiledSkin& skin, SkinValidationReport& report)
                 }
                 const auto allowed = skinRenderContextForCompositeSlot (
                     style.renderer.target, slotName, expected);
-                if (const auto path = unavailableCompositeContext (
+                if (const auto path = styleValidation.unavailableCompositeContext (
                         resolved->renderer, allowed))
                 {
                     report.addError (
@@ -627,7 +690,7 @@ bool validateSlotStyles (const CompiledSkin& skin, SkinValidationReport& report)
                     ok = false;
                 }
                 else if (slotOwnsKeyboardFocus (style.renderer.target, slotName, expected)
-                         && ! rendersVisibleFocus (*resolved, allowed))
+                         && ! styleValidation.hasVisibleFocus (*resolved, allowed))
                 {
                     report.addError (
                         "RENDER004", "components/index.json",
@@ -660,6 +723,15 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
     const auto manifest = manifestDocument
         ? SkinManifest::parse (*manifestDocument, report) : std::nullopt;
     if (! manifest || report.hasErrors()) return {};
+
+    const auto declaredAppVersion = *SkinSemVersion::parse (manifest->minAppVersion);
+    const auto extendedFeatureVersion = *SkinSemVersion::parse ("0.12.0");
+    const auto requireFeatureVersion = [&] (const juce::String& feature)
+    {
+        if (declaredAppVersion < extendedFeatureVersion)
+            report.addError ("COMPAT005", "manifest.json", "/minAppVersion",
+                             feature + " requires minAppVersion 0.12.0 or later.");
+    };
 
     std::shared_ptr<const CompiledSkin> parent;
     if (manifest->extends == "builtin.foundation")
@@ -705,6 +777,10 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
 
     if (tokenDocument)
     {
+        if (const auto* fonts = tokenDocument->value()["fonts"].getDynamicObject())
+            for (const auto& property : fonts->getProperties())
+                if (property.value.hasProperty ("sizeUnit") || property.value.hasProperty ("lineHeight"))
+                    requireFeatureVersion ("Font sizing");
         const auto tokens = SkinTokenStore::compile (
             *tokenDocument, parent != nullptr ? &parent->tokens : nullptr,
             report, currentOrigin);
@@ -735,6 +811,14 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
         if (report.hasErrors()) return {};
         for (auto& [name, renderer] : localRenderers)
         {
+            // Version requirements belong to declarations in this package; Foundation supplies its own defaults.
+            for (const auto& path : renderer.renderer.contextPaths)
+                if (path.startsWith ("appearance.") || path == "slot.byline")
+                    requireFeatureVersion ("Renderer context " + path);
+            if (renderer.renderer.target == SkinRenderTarget::popupMenu
+                && renderer.renderer.controlStyle
+                && renderer.renderer.controlStyle->properties.contains ("padding"))
+                requireFeatureVersion ("Popup-menu padding");
             if (const auto inherited = compiled->renderers.find (name); inherited != compiled->renderers.end())
             {
                 if (! renderer.renderer.rowLayout) renderer.renderer.rowLayout = inherited->second.renderer.rowLayout;
@@ -749,27 +833,29 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                          "A standalone skin must provide a renderer entrypoint.");
         return {};
     }
+    if (report.hasErrors()) return {};
 
     for (auto& [entry, document] : layoutDocuments)
     {
         auto layout = SkinLayoutCompiler::compile (document, entry, report);
         if (layout)
         {
-            bool requiresViews = layout->usesViewStates;
-            const auto inspect = [&] (auto&& self, const juce::var& node) -> void
+            bool requiresViews = layout->usesViewStates || layout->ancillaryStyles.contains ("textEditor")
+                || layout->breakpoints.size() > 16;
+            for (const auto& breakpoint : layout->breakpoints)
+                requiresViews |= breakpoint.ancillaryStyles.contains ("textEditor");
+            const auto inspect = [&] (const SkinLayoutNode& node)
             {
-                if (const auto* descriptor = PlayerComponentCatalog::find (node.getProperty ("component", {}).toString()))
-                    requiresViews |= descriptor->minimumAppVersion == "0.12.0";
-                if (const auto* children = node.getProperty ("children", {}).getArray())
-                    for (const auto& child : *children) self (self, child);
-                if (node.hasProperty ("child")) self (self, node["child"]);
+                requiresViews |= node.common.selectedBy.isNotEmpty() || node.common.animationId.isNotEmpty();
+                if (const auto* component = std::get_if<SkinComponentLayout> (&node.payload))
+                    if (const auto* descriptor = PlayerComponentCatalog::find (component->componentId))
+                        requiresViews |= descriptor->minimumAppVersion == "0.12.0"
+                            || (descriptor->id == "effects.chain" && component->presentation == "rack")
+                            || (descriptor->id == "transport.time" && component->presentation == "split");
             };
-            inspect (inspect, document.value()["root"]);
-            if (const auto* branches = document.value()["breakpoints"].getArray())
-                for (const auto& branch : *branches) inspect (inspect, branch["root"]);
-            if (requiresViews && *SkinSemVersion::parse (manifest->minAppVersion) < *SkinSemVersion::parse ("0.12.0"))
-                report.addError ("COMPAT005", "manifest.json", "/minAppVersion",
-                                 "Player view layouts and components require minAppVersion 0.12.0 or later.");
+            visitLayoutNode (layout->base, inspect);
+            for (const auto& breakpoint : layout->breakpoints) visitLayoutNode (breakpoint.root, inspect);
+            if (requiresViews) requireFeatureVersion ("Player layout features");
             compiled->layouts.insert_or_assign (entry, std::move (*layout));
         }
     }
@@ -885,8 +971,9 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
             return {};
     }
 
-    if (! validateSlotStyles (*compiled, report)
-        || ! validateLayoutStyles (*compiled, report))
+    StyleValidationContext styleValidation;
+    if (! validateSlotStyles (*compiled, report, styleValidation)
+        || ! validateLayoutStyles (*compiled, report, styleValidation))
         return {};
 
     if (! package.verifySnapshotDigest (report)) return {};

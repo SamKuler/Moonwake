@@ -9,7 +9,7 @@
         "anchor": "bounds"
       },
       "fill": {
-        "$ref": "gradients.studio.metal"
+        "$ref": "colors.studio.sidebar"
       }
     },
     {
@@ -28,7 +28,7 @@
       "color": {
         "$ref": "colors.studio.border"
       },
-      "width": 1
+      "width": 0.5
     }
   ]
 }

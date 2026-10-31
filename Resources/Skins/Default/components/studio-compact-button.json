@@ -15,11 +15,8 @@
       "fill": {
         "$ref": "colors.studio.control"
       },
-      "stroke": {
-        "color": {
-          "$ref": "colors.studio.border"
-        },
-        "width": 1
+      "visible": {
+        "$expr": "state.hover or state.pressed or state.selected"
       }
     },
     {
@@ -36,7 +33,7 @@
         "$ref": "metrics.studioControlRadius"
       },
       "fill": {
-        "$expr": "alpha(token.colors.studio.focus, token.metrics.focusOverlayOpacity)"
+        "$expr": "alpha(appearance.accentDark, token.metrics.focusOverlayOpacity)"
       }
     },
     {
@@ -50,7 +47,7 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceMedium"
+        "$ref": "fonts.workspaceBody"
       },
       "fontSize": {
         "$ref": "metrics.textControl"
@@ -66,13 +63,13 @@
   "variants": {
     "selected": {
       "body.fill": {
-        "$ref": "colors.studio.active"
+        "$context": "appearance.accentDark"
       },
       "label.color": {
-        "$ref": "colors.studio.onActive"
+        "$context": "appearance.onAccentDark"
       },
       "focus.fill": {
-        "$expr": "alpha(token.colors.studio.onActive, token.metrics.focusOverlayOpacity)"
+        "$expr": "alpha(appearance.onAccentDark, token.metrics.focusOverlayOpacity)"
       }
     },
     "hover": {
@@ -101,13 +98,13 @@
   "controlStyle": {
     "iconBounds": {
       "x": {
-        "$expr": "(bounds.width - 20) * 0.5"
+        "$expr": "(bounds.width-16)*0.5"
       },
       "y": {
-        "$expr": "(bounds.height - 20) * 0.5"
+        "$expr": "(bounds.height-16)*0.5"
       },
-      "width": 20,
-      "height": 20
+      "width": 16,
+      "height": 16
     }
   }
 }

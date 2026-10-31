@@ -1,0 +1,2609 @@
+{
+  "apiVersion": 1,
+  "target": "outputStage",
+  "layers": [
+    {
+      "id": "meter-1",
+      "type": "repeat",
+      "source": "meter.channels",
+      "limit": 16,
+      "visible": {
+        "$expr": "meter.channelCount <= 2 and meter.mode != 'loudness' and not meter.interrupted and bounds.width >= 400"
+      },
+      "template": {
+        "id": "meter-2",
+        "type": "group",
+        "children": [
+          {
+            "id": "meter-3",
+            "type": "roundedRect",
+            "frame": {
+              "x": 1,
+              "y": 1,
+              "width": 258,
+              "height": 120
+            },
+            "radius": 1.2,
+            "fill": {
+              "$ref": "gradients.meter.light.rim"
+            },
+            "stroke": {
+              "color": {
+                "$ref": "colors.meter.light.edge"
+              },
+              "width": 0.8,
+              "placement": "inside"
+            }
+          },
+          {
+            "id": "meter-1-inset",
+            "type": "roundedRect",
+            "frame": {
+              "x": {
+                "$expr": "1+258*14/258"
+              },
+              "y": {
+                "$expr": "1+120*12/120"
+              },
+              "width": {
+                "$expr": "258*230/258"
+              },
+              "height": {
+                "$expr": "120*94/120"
+              }
+            },
+            "radius": 0.6,
+            "fill": {
+              "$ref": "gradients.meter.light.face"
+            }
+          },
+          {
+            "id": "meter-1-inset-recess",
+            "type": "roundedRect",
+            "frame": {
+              "x": {
+                "$expr": "1+258*14/258"
+              },
+              "y": {
+                "$expr": "1+120*12/120"
+              },
+              "width": {
+                "$expr": "258*230/258"
+              },
+              "height": {
+                "$expr": "120*94/120"
+              }
+            },
+            "radius": 0.6,
+            "fill": {
+              "$ref": "gradients.meter.light.recess"
+            }
+          },
+          {
+            "id": "meter-1-side-recess",
+            "type": "roundedRect",
+            "frame": {
+              "x": {
+                "$expr": "1+258*14/258"
+              },
+              "y": {
+                "$expr": "1+120*12/120"
+              },
+              "width": {
+                "$expr": "258*230/258"
+              },
+              "height": {
+                "$expr": "120*94/120"
+              }
+            },
+            "radius": 0.6,
+            "fill": {
+              "$ref": "gradients.meter.light.sideRecess"
+            }
+          },
+          {
+            "id": "meter-1-printed-dial",
+            "type": "group",
+            "transform": {
+              "pivotX": 0,
+              "pivotY": 0,
+              "scaleX": {
+                "$expr": "min((258-12)/260,(120-14)/122)"
+              },
+              "scaleY": {
+                "$expr": "min((258-12)/260,(120-14)/122)"
+              },
+              "translateX": {
+                "$expr": "1+258*0.5-130*(min((258-12)/260,(120-14)/122))"
+              },
+              "translateY": {
+                "$expr": "1+9"
+              }
+            },
+            "children": [
+              {
+                "id": "meter-4",
+                "type": "path",
+                "data": "M58.8 67.5 A84 84 0 0 1 200.5 66.2",
+                "stroke": {
+                  "color": {
+                    "$ref": "colors.meter.light.minorInk"
+                  },
+                  "width": 0.9
+                }
+              },
+              {
+                "id": "meter-5",
+                "type": "line",
+                "start": {
+                  "x": 66.39639278826806,
+                  "y": 72.25605518250964
+                },
+                "end": {
+                  "x": 58.763959922860224,
+                  "y": 67.48678180441078
+                },
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "width": 1.5
+              },
+              {
+                "id": "meter-6",
+                "type": "line",
+                "start": {
+                  "x": 66.57741945990195,
+                  "y": 64.89823487771635
+                },
+                "end": {
+                  "x": 62.56333208394638,
+                  "y": 61.91711050288827
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-7",
+                "type": "line",
+                "start": {
+                  "x": 70.55922219723777,
+                  "y": 59.96353265062424
+                },
+                "end": {
+                  "x": 66.79714765275915,
+                  "y": 56.67008535003083
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-8",
+                "type": "line",
+                "start": {
+                  "x": 74.92395687448939,
+                  "y": 55.36406199561186
+                },
+                "end": {
+                  "x": 71.43813136021657,
+                  "y": 51.77950895735945
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-9",
+                "type": "line",
+                "start": {
+                  "x": 79.64350480985351,
+                  "y": 51.129453820712655
+                },
+                "end": {
+                  "x": 76.45638486111005,
+                  "y": 47.27688760683371
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-10",
+                "type": "line",
+                "start": {
+                  "x": 86.98176727367155,
+                  "y": 50.56359667832562
+                },
+                "end": {
+                  "x": 81.81957934651213,
+                  "y": 43.19122827972468
+                },
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "width": 1.5
+              },
+              {
+                "id": "meter-11",
+                "type": "line",
+                "start": {
+                  "x": 90.02333263442807,
+                  "y": 43.86142013262666
+                },
+                "end": {
+                  "x": 87.49316381382224,
+                  "y": 39.548851786590376
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-12",
+                "type": "line",
+                "start": {
+                  "x": 95.61674314958613,
+                  "y": 40.874817059226714
+                },
+                "end": {
+                  "x": 93.4405876527245,
+                  "y": 36.37322320221574
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-13",
+                "type": "line",
+                "start": {
+                  "x": 101.4316589635147,
+                  "y": 38.34641970397453
+                },
+                "end": {
+                  "x": 99.62353611310424,
+                  "y": 33.684800697896975
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-14",
+                "type": "line",
+                "start": {
+                  "x": 107.43061897500709,
+                  "y": 36.29251661725448
+                },
+                "end": {
+                  "x": 106.00217713798222,
+                  "y": 31.500903744928806
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-15",
+                "type": "line",
+                "start": {
+                  "x": 114.40662318866805,
+                  "y": 38.63892994496457
+                },
+                "end": {
+                  "x": 112.53541797130822,
+                  "y": 29.835601538360322
+                },
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "width": 1.5
+              },
+              {
+                "id": "meter-16",
+                "type": "line",
+                "start": {
+                  "x": 119.82514787037255,
+                  "y": 33.65797817173586
+                },
+                "end": {
+                  "x": 119.18116988748473,
+                  "y": 28.69962235982041
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-17",
+                "type": "line",
+                "start": {
+                  "x": 126.14086818614656,
+                  "y": 33.0943151500267
+                },
+                "end": {
+                  "x": 125.89661933716849,
+                  "y": 28.10028446331954
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-18",
+                "type": "line",
+                "start": {
+                  "x": 132.48144996717213,
+                  "y": 33.0389817311072
+                },
+                "end": {
+                  "x": 132.63850376256278,
+                  "y": 28.041448929278545
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-19",
+                "type": "line",
+                "start": {
+                  "x": 138.80604564429973,
+                  "y": 33.49233438631289
+                },
+                "end": {
+                  "x": 139.36339030533134,
+                  "y": 28.5234947905099
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-20",
+                "type": "line",
+                "start": {
+                  "x": 144.31067465324085,
+                  "y": 38.3779612414252
+                },
+                "end": {
+                  "x": 146.02795561162975,
+                  "y": 29.54331659039623
+                },
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "width": 1.5
+              },
+              {
+                "id": "meter-21",
+                "type": "line",
+                "start": {
+                  "x": 151.24466582860597,
+                  "y": 35.910157222985006
+                },
+                "end": {
+                  "x": 152.5892649316823,
+                  "y": 31.094344388996717
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-22",
+                "type": "line",
+                "start": {
+                  "x": 157.27855772088424,
+                  "y": 37.859051201995086
+                },
+                "end": {
+                  "x": 159.0050487158769,
+                  "y": 33.166586088197306
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-23",
+                "type": "line",
+                "start": {
+                  "x": 163.136714513248,
+                  "y": 40.28557919590021
+                },
+                "end": {
+                  "x": 165.23397492547886,
+                  "y": 35.74669180323568
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-24",
+                "type": "line",
+                "start": {
+                  "x": 168.78139653559612,
+                  "y": 43.17410892150504
+                },
+                "end": {
+                  "x": 171.23591530367185,
+                  "y": 38.8180398659041
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-25",
+                "type": "line",
+                "start": {
+                  "x": 171.939467760306,
+                  "y": 49.82218205837187
+                },
+                "end": {
+                  "x": 176.97220389154273,
+                  "y": 42.3608439053765
+                },
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "width": 1.5
+              },
+              {
+                "id": "meter-26",
+                "type": "line",
+                "start": {
+                  "x": 179.2864881400415,
+                  "y": 50.259882678913314
+                },
+                "end": {
+                  "x": 182.40588612358843,
+                  "y": 46.35228031681922
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-27",
+                "type": "line",
+                "start": {
+                  "x": 184.0792213683664,
+                  "y": 54.41147843370849
+                },
+                "end": {
+                  "x": 187.50195689800984,
+                  "y": 50.76663529660143
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-28",
+                "type": "line",
+                "start": {
+                  "x": 188.52356310665326,
+                  "y": 58.93407344348377
+                },
+                "end": {
+                  "x": 192.227586088087,
+                  "y": 55.57547049686882
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-29",
+                "type": "line",
+                "start": {
+                  "x": 192.59088182506008,
+                  "y": 63.79853205179986
+                },
+                "end": {
+                  "x": 196.552330041836,
+                  "y": 60.74780623229352
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-30",
+                "type": "line",
+                "start": {
+                  "x": 192.90029259590682,
+                  "y": 71.15207237387297
+                },
+                "end": {
+                  "x": 200.44832770741561,
+                  "y": 66.25032105873773
+                },
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "width": 1.5
+              },
+              {
+                "id": "meter-31",
+                "type": "text",
+                "frame": {
+                  "x": 29.195190384357403,
+                  "y": 52.00807357667951,
+                  "width": 32,
+                  "height": 14
+                },
+                "text": "−60",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 13.5,
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis"
+              },
+              {
+                "id": "meter-32",
+                "type": "text",
+                "frame": {
+                  "x": 56.64235636489539,
+                  "y": 23.084795571100827,
+                  "width": 32,
+                  "height": 14
+                },
+                "text": "−40",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 13.5,
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis"
+              },
+              {
+                "id": "meter-33",
+                "type": "text",
+                "frame": {
+                  "x": 93.20883091822407,
+                  "y": 7.185239926619431,
+                  "width": 32,
+                  "height": 14
+                },
+                "text": "−20",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 13.5,
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis"
+              },
+              {
+                "id": "meter-34",
+                "type": "text",
+                "frame": {
+                  "x": 133.0808995376545,
+                  "y": 6.837281655233596,
+                  "width": 32,
+                  "height": 14
+                },
+                "text": "−12",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 13.5,
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis"
+              },
+              {
+                "id": "meter-35",
+                "type": "text",
+                "frame": {
+                  "x": 169.9192903470747,
+                  "y": 22.096242744495825,
+                  "width": 32,
+                  "height": 14
+                },
+                "text": "−6",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 13.5,
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis"
+              },
+              {
+                "id": "meter-36",
+                "type": "text",
+                "frame": {
+                  "x": 197.8670567945424,
+                  "y": 50.536096498497294,
+                  "width": 32,
+                  "height": 14
+                },
+                "text": "0",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 13.5,
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis"
+              },
+              {
+                "id": "meter-37",
+                "type": "text",
+                "frame": {
+                  "x": 100,
+                  "y": 60,
+                  "width": 60,
+                  "height": 22
+                },
+                "text": {
+                  "$context": "item.label"
+                },
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 14,
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis"
+              },
+              {
+                "id": "meter-38",
+                "type": "text",
+                "frame": {
+                  "x": 50,
+                  "y": 80,
+                  "width": 160,
+                  "height": 18
+                },
+                "text": "RMS · dBFS",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 12.5,
+                "color": {
+                  "$ref": "colors.meter.light.secondaryInk"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis",
+                "visible": {
+                  "$expr": "meter.mode == 'rms'"
+                }
+              },
+              {
+                "id": "meter-39",
+                "type": "text",
+                "frame": {
+                  "x": 50,
+                  "y": 80,
+                  "width": 160,
+                  "height": 18
+                },
+                "text": "PEAK · dBFS",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 12.5,
+                "color": {
+                  "$ref": "colors.meter.light.secondaryInk"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis",
+                "visible": {
+                  "$expr": "meter.mode == 'peak'"
+                }
+              },
+              {
+                "id": "meter-40-shadow",
+                "type": "path",
+                "visible": {
+                  "$expr": "meter.mode == 'rms'"
+                },
+                "transform": {
+                  "rotation": {
+                    "$expr": "-58+23*clamp((item.rmsSineDb+60)/20,0,1)+23*clamp((item.rmsSineDb+40)/20,0,1)+23*clamp((item.rmsSineDb+20)/8,0,1)+23*clamp((item.rmsSineDb+12)/6,0,1)+23*clamp((item.rmsSineDb+6)/6,0,1)"
+                  },
+                  "pivotX": 130,
+                  "pivotY": 112,
+                  "translateX": 1.2,
+                  "translateY": 1.5
+                },
+                "data": "M129.1 112 L129.5 28 L130 27 L130.5 28 L130.9 112 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.needleShadow"
+                }
+              },
+              {
+                "id": "meter-40",
+                "type": "path",
+                "visible": {
+                  "$expr": "meter.mode == 'rms'"
+                },
+                "transform": {
+                  "rotation": {
+                    "$expr": "-58+23*clamp((item.rmsSineDb+60)/20,0,1)+23*clamp((item.rmsSineDb+40)/20,0,1)+23*clamp((item.rmsSineDb+20)/8,0,1)+23*clamp((item.rmsSineDb+12)/6,0,1)+23*clamp((item.rmsSineDb+6)/6,0,1)"
+                  },
+                  "pivotX": 130,
+                  "pivotY": 112
+                },
+                "data": "M129.35 112 L129.65 28 L130 27 L130.35 28 L130.65 112 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.dialNeedle"
+                }
+              },
+              {
+                "id": "meter-41-shadow",
+                "type": "path",
+                "visible": {
+                  "$expr": "meter.mode == 'peak'"
+                },
+                "transform": {
+                  "rotation": {
+                    "$expr": "-58+23*clamp((item.peakDb+60)/20,0,1)+23*clamp((item.peakDb+40)/20,0,1)+23*clamp((item.peakDb+20)/8,0,1)+23*clamp((item.peakDb+12)/6,0,1)+23*clamp((item.peakDb+6)/6,0,1)"
+                  },
+                  "pivotX": 130,
+                  "pivotY": 112,
+                  "translateX": 1.2,
+                  "translateY": 1.5
+                },
+                "data": "M129.1 112 L129.5 28 L130 27 L130.5 28 L130.9 112 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.needleShadow"
+                }
+              },
+              {
+                "id": "meter-41",
+                "type": "path",
+                "visible": {
+                  "$expr": "meter.mode == 'peak'"
+                },
+                "transform": {
+                  "rotation": {
+                    "$expr": "-58+23*clamp((item.peakDb+60)/20,0,1)+23*clamp((item.peakDb+40)/20,0,1)+23*clamp((item.peakDb+20)/8,0,1)+23*clamp((item.peakDb+12)/6,0,1)+23*clamp((item.peakDb+6)/6,0,1)"
+                  },
+                  "pivotX": 130,
+                  "pivotY": 112
+                },
+                "data": "M129.35 112 L129.65 28 L130 27 L130.35 28 L130.65 112 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.dialNeedle"
+                }
+              }
+            ]
+          },
+          {
+            "id": "meter-1-window-reflection",
+            "type": "roundedRect",
+            "frame": {
+              "x": {
+                "$expr": "1+258*14/258"
+              },
+              "y": {
+                "$expr": "1+120*12/120"
+              },
+              "width": {
+                "$expr": "258*230/258"
+              },
+              "height": {
+                "$expr": "120*94/120"
+              }
+            },
+            "radius": 0.6,
+            "fill": {
+              "$ref": "gradients.meter.light.glassReflection"
+            }
+          },
+          {
+            "id": "meter-1-window-edge",
+            "type": "roundedRect",
+            "frame": {
+              "x": {
+                "$expr": "1+258*14/258"
+              },
+              "y": {
+                "$expr": "1+120*12/120"
+              },
+              "width": {
+                "$expr": "258*230/258"
+              },
+              "height": {
+                "$expr": "120*94/120"
+              }
+            },
+            "radius": 0.6,
+            "fill": "#00000000",
+            "stroke": {
+              "color": {
+                "$ref": "colors.meter.light.innerEdge"
+              },
+              "width": 0.8,
+              "placement": "inside"
+            }
+          },
+          {
+            "id": "meter-1-metal-bezel",
+            "type": "group",
+            "transform": {
+              "pivotX": 0,
+              "pivotY": 0,
+              "scaleX": {
+                "$expr": "258/258"
+              },
+              "scaleY": {
+                "$expr": "120/120"
+              },
+              "translateX": 1,
+              "translateY": 1
+            },
+            "children": [
+              {
+                "id": "meter-1-bevel-top",
+                "type": "path",
+                "data": "M0 0 L258 0 L244 12 L14 12 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.bevelTop"
+                }
+              },
+              {
+                "id": "meter-1-bevel-left",
+                "type": "path",
+                "data": "M0 0 L14 12 L14 106 L0 120 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.bevelLeft"
+                }
+              },
+              {
+                "id": "meter-1-bevel-right",
+                "type": "path",
+                "data": "M258 0 L258 120 L244 106 L244 12 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.bevelRight"
+                }
+              },
+              {
+                "id": "meter-1-bevel-bottom",
+                "type": "path",
+                "data": "M0 120 L14 106 L244 106 L258 120 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.bevelBottom"
+                }
+              },
+              {
+                "id": "meter-1-bezel-edge-light",
+                "type": "path",
+                "data": "M0.7 119 L0.7 0.7 L257.3 0.7",
+                "stroke": {
+                  "color": {
+                    "$ref": "colors.meter.light.bevelLight"
+                  },
+                  "width": 0.6
+                }
+              },
+              {
+                "id": "meter-1-window-lip",
+                "type": "path",
+                "data": "M14.5 12.5 L14.5 105.5 L243.5 105.5",
+                "stroke": {
+                  "color": {
+                    "$ref": "colors.meter.light.innerLip"
+                  },
+                  "width": 0.65
+                }
+              }
+            ]
+          }
+        ],
+        "transform": {
+          "pivotX": 0,
+          "pivotY": 0,
+          "scaleX": {
+            "$expr": "min(0.82,min((bounds.width-160)/532,(bounds.height-8)/122))"
+          },
+          "scaleY": {
+            "$expr": "min(0.82,min((bounds.width-160)/532,(bounds.height-8)/122))"
+          },
+          "translateX": {
+            "$expr": "item.index*(260*(min(0.82,min((bounds.width-160)/532,(bounds.height-8)/122)))+12)"
+          },
+          "translateY": {
+            "$expr": "0"
+          }
+        }
+      }
+    },
+    {
+      "id": "meter-43",
+      "type": "repeat",
+      "source": "meter.channels",
+      "limit": 16,
+      "visible": {
+        "$expr": "meter.channelCount <= 2 and meter.mode != 'loudness' and not meter.interrupted and bounds.width < 400"
+      },
+      "template": {
+        "id": "meter-44",
+        "type": "group",
+        "children": [
+          {
+            "id": "meter-45",
+            "type": "roundedRect",
+            "frame": {
+              "x": 1,
+              "y": 1,
+              "width": 258,
+              "height": 120
+            },
+            "radius": 1.2,
+            "fill": {
+              "$ref": "gradients.meter.light.rim"
+            },
+            "stroke": {
+              "color": {
+                "$ref": "colors.meter.light.edge"
+              },
+              "width": 0.8,
+              "placement": "inside"
+            }
+          },
+          {
+            "id": "meter-43-inset",
+            "type": "roundedRect",
+            "frame": {
+              "x": {
+                "$expr": "1+258*14/258"
+              },
+              "y": {
+                "$expr": "1+120*12/120"
+              },
+              "width": {
+                "$expr": "258*230/258"
+              },
+              "height": {
+                "$expr": "120*94/120"
+              }
+            },
+            "radius": 0.6,
+            "fill": {
+              "$ref": "gradients.meter.light.face"
+            }
+          },
+          {
+            "id": "meter-43-inset-recess",
+            "type": "roundedRect",
+            "frame": {
+              "x": {
+                "$expr": "1+258*14/258"
+              },
+              "y": {
+                "$expr": "1+120*12/120"
+              },
+              "width": {
+                "$expr": "258*230/258"
+              },
+              "height": {
+                "$expr": "120*94/120"
+              }
+            },
+            "radius": 0.6,
+            "fill": {
+              "$ref": "gradients.meter.light.recess"
+            }
+          },
+          {
+            "id": "meter-43-side-recess",
+            "type": "roundedRect",
+            "frame": {
+              "x": {
+                "$expr": "1+258*14/258"
+              },
+              "y": {
+                "$expr": "1+120*12/120"
+              },
+              "width": {
+                "$expr": "258*230/258"
+              },
+              "height": {
+                "$expr": "120*94/120"
+              }
+            },
+            "radius": 0.6,
+            "fill": {
+              "$ref": "gradients.meter.light.sideRecess"
+            }
+          },
+          {
+            "id": "meter-43-printed-dial",
+            "type": "group",
+            "transform": {
+              "pivotX": 0,
+              "pivotY": 0,
+              "scaleX": {
+                "$expr": "min((258-12)/260,(120-14)/122)"
+              },
+              "scaleY": {
+                "$expr": "min((258-12)/260,(120-14)/122)"
+              },
+              "translateX": {
+                "$expr": "1+258*0.5-130*(min((258-12)/260,(120-14)/122))"
+              },
+              "translateY": {
+                "$expr": "1+9"
+              }
+            },
+            "children": [
+              {
+                "id": "meter-46",
+                "type": "path",
+                "data": "M58.8 67.5 A84 84 0 0 1 200.5 66.2",
+                "stroke": {
+                  "color": {
+                    "$ref": "colors.meter.light.minorInk"
+                  },
+                  "width": 0.9
+                }
+              },
+              {
+                "id": "meter-47",
+                "type": "line",
+                "start": {
+                  "x": 66.39639278826806,
+                  "y": 72.25605518250964
+                },
+                "end": {
+                  "x": 58.763959922860224,
+                  "y": 67.48678180441078
+                },
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "width": 1.5
+              },
+              {
+                "id": "meter-48",
+                "type": "line",
+                "start": {
+                  "x": 66.57741945990195,
+                  "y": 64.89823487771635
+                },
+                "end": {
+                  "x": 62.56333208394638,
+                  "y": 61.91711050288827
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-49",
+                "type": "line",
+                "start": {
+                  "x": 70.55922219723777,
+                  "y": 59.96353265062424
+                },
+                "end": {
+                  "x": 66.79714765275915,
+                  "y": 56.67008535003083
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-50",
+                "type": "line",
+                "start": {
+                  "x": 74.92395687448939,
+                  "y": 55.36406199561186
+                },
+                "end": {
+                  "x": 71.43813136021657,
+                  "y": 51.77950895735945
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-51",
+                "type": "line",
+                "start": {
+                  "x": 79.64350480985351,
+                  "y": 51.129453820712655
+                },
+                "end": {
+                  "x": 76.45638486111005,
+                  "y": 47.27688760683371
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-52",
+                "type": "line",
+                "start": {
+                  "x": 86.98176727367155,
+                  "y": 50.56359667832562
+                },
+                "end": {
+                  "x": 81.81957934651213,
+                  "y": 43.19122827972468
+                },
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "width": 1.5
+              },
+              {
+                "id": "meter-53",
+                "type": "line",
+                "start": {
+                  "x": 90.02333263442807,
+                  "y": 43.86142013262666
+                },
+                "end": {
+                  "x": 87.49316381382224,
+                  "y": 39.548851786590376
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-54",
+                "type": "line",
+                "start": {
+                  "x": 95.61674314958613,
+                  "y": 40.874817059226714
+                },
+                "end": {
+                  "x": 93.4405876527245,
+                  "y": 36.37322320221574
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-55",
+                "type": "line",
+                "start": {
+                  "x": 101.4316589635147,
+                  "y": 38.34641970397453
+                },
+                "end": {
+                  "x": 99.62353611310424,
+                  "y": 33.684800697896975
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-56",
+                "type": "line",
+                "start": {
+                  "x": 107.43061897500709,
+                  "y": 36.29251661725448
+                },
+                "end": {
+                  "x": 106.00217713798222,
+                  "y": 31.500903744928806
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-57",
+                "type": "line",
+                "start": {
+                  "x": 114.40662318866805,
+                  "y": 38.63892994496457
+                },
+                "end": {
+                  "x": 112.53541797130822,
+                  "y": 29.835601538360322
+                },
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "width": 1.5
+              },
+              {
+                "id": "meter-58",
+                "type": "line",
+                "start": {
+                  "x": 119.82514787037255,
+                  "y": 33.65797817173586
+                },
+                "end": {
+                  "x": 119.18116988748473,
+                  "y": 28.69962235982041
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-59",
+                "type": "line",
+                "start": {
+                  "x": 126.14086818614656,
+                  "y": 33.0943151500267
+                },
+                "end": {
+                  "x": 125.89661933716849,
+                  "y": 28.10028446331954
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-60",
+                "type": "line",
+                "start": {
+                  "x": 132.48144996717213,
+                  "y": 33.0389817311072
+                },
+                "end": {
+                  "x": 132.63850376256278,
+                  "y": 28.041448929278545
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-61",
+                "type": "line",
+                "start": {
+                  "x": 138.80604564429973,
+                  "y": 33.49233438631289
+                },
+                "end": {
+                  "x": 139.36339030533134,
+                  "y": 28.5234947905099
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-62",
+                "type": "line",
+                "start": {
+                  "x": 144.31067465324085,
+                  "y": 38.3779612414252
+                },
+                "end": {
+                  "x": 146.02795561162975,
+                  "y": 29.54331659039623
+                },
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "width": 1.5
+              },
+              {
+                "id": "meter-63",
+                "type": "line",
+                "start": {
+                  "x": 151.24466582860597,
+                  "y": 35.910157222985006
+                },
+                "end": {
+                  "x": 152.5892649316823,
+                  "y": 31.094344388996717
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-64",
+                "type": "line",
+                "start": {
+                  "x": 157.27855772088424,
+                  "y": 37.859051201995086
+                },
+                "end": {
+                  "x": 159.0050487158769,
+                  "y": 33.166586088197306
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-65",
+                "type": "line",
+                "start": {
+                  "x": 163.136714513248,
+                  "y": 40.28557919590021
+                },
+                "end": {
+                  "x": 165.23397492547886,
+                  "y": 35.74669180323568
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-66",
+                "type": "line",
+                "start": {
+                  "x": 168.78139653559612,
+                  "y": 43.17410892150504
+                },
+                "end": {
+                  "x": 171.23591530367185,
+                  "y": 38.8180398659041
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-67",
+                "type": "line",
+                "start": {
+                  "x": 171.939467760306,
+                  "y": 49.82218205837187
+                },
+                "end": {
+                  "x": 176.97220389154273,
+                  "y": 42.3608439053765
+                },
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "width": 1.5
+              },
+              {
+                "id": "meter-68",
+                "type": "line",
+                "start": {
+                  "x": 179.2864881400415,
+                  "y": 50.259882678913314
+                },
+                "end": {
+                  "x": 182.40588612358843,
+                  "y": 46.35228031681922
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-69",
+                "type": "line",
+                "start": {
+                  "x": 184.0792213683664,
+                  "y": 54.41147843370849
+                },
+                "end": {
+                  "x": 187.50195689800984,
+                  "y": 50.76663529660143
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-70",
+                "type": "line",
+                "start": {
+                  "x": 188.52356310665326,
+                  "y": 58.93407344348377
+                },
+                "end": {
+                  "x": 192.227586088087,
+                  "y": 55.57547049686882
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-71",
+                "type": "line",
+                "start": {
+                  "x": 192.59088182506008,
+                  "y": 63.79853205179986
+                },
+                "end": {
+                  "x": 196.552330041836,
+                  "y": 60.74780623229352
+                },
+                "color": {
+                  "$ref": "colors.meter.light.minorInk"
+                },
+                "width": 0.9
+              },
+              {
+                "id": "meter-72",
+                "type": "line",
+                "start": {
+                  "x": 192.90029259590682,
+                  "y": 71.15207237387297
+                },
+                "end": {
+                  "x": 200.44832770741561,
+                  "y": 66.25032105873773
+                },
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "width": 1.5
+              },
+              {
+                "id": "meter-73",
+                "type": "text",
+                "frame": {
+                  "x": 29.195190384357403,
+                  "y": 52.00807357667951,
+                  "width": 32,
+                  "height": 14
+                },
+                "text": "−60",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 13.5,
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis"
+              },
+              {
+                "id": "meter-74",
+                "type": "text",
+                "frame": {
+                  "x": 56.64235636489539,
+                  "y": 23.084795571100827,
+                  "width": 32,
+                  "height": 14
+                },
+                "text": "−40",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 13.5,
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis"
+              },
+              {
+                "id": "meter-75",
+                "type": "text",
+                "frame": {
+                  "x": 93.20883091822407,
+                  "y": 7.185239926619431,
+                  "width": 32,
+                  "height": 14
+                },
+                "text": "−20",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 13.5,
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis"
+              },
+              {
+                "id": "meter-76",
+                "type": "text",
+                "frame": {
+                  "x": 133.0808995376545,
+                  "y": 6.837281655233596,
+                  "width": 32,
+                  "height": 14
+                },
+                "text": "−12",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 13.5,
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis"
+              },
+              {
+                "id": "meter-77",
+                "type": "text",
+                "frame": {
+                  "x": 169.9192903470747,
+                  "y": 22.096242744495825,
+                  "width": 32,
+                  "height": 14
+                },
+                "text": "−6",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 13.5,
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis"
+              },
+              {
+                "id": "meter-78",
+                "type": "text",
+                "frame": {
+                  "x": 197.8670567945424,
+                  "y": 50.536096498497294,
+                  "width": 32,
+                  "height": 14
+                },
+                "text": "0",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 13.5,
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis"
+              },
+              {
+                "id": "meter-79",
+                "type": "text",
+                "frame": {
+                  "x": 100,
+                  "y": 60,
+                  "width": 60,
+                  "height": 22
+                },
+                "text": {
+                  "$context": "item.label"
+                },
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 14,
+                "color": {
+                  "$ref": "colors.meter.light.ink"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis"
+              },
+              {
+                "id": "meter-80",
+                "type": "text",
+                "frame": {
+                  "x": 50,
+                  "y": 80,
+                  "width": 160,
+                  "height": 18
+                },
+                "text": "RMS · dBFS",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 12.5,
+                "color": {
+                  "$ref": "colors.meter.light.secondaryInk"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis",
+                "visible": {
+                  "$expr": "meter.mode == 'rms'"
+                }
+              },
+              {
+                "id": "meter-81",
+                "type": "text",
+                "frame": {
+                  "x": 50,
+                  "y": 80,
+                  "width": 160,
+                  "height": 18
+                },
+                "text": "PEAK · dBFS",
+                "font": {
+                  "$ref": "fonts.workspaceData"
+                },
+                "fontSize": 12.5,
+                "color": {
+                  "$ref": "colors.meter.light.secondaryInk"
+                },
+                "align": "center",
+                "maxLines": 1,
+                "overflow": "ellipsis",
+                "visible": {
+                  "$expr": "meter.mode == 'peak'"
+                }
+              },
+              {
+                "id": "meter-82-shadow",
+                "type": "path",
+                "visible": {
+                  "$expr": "meter.mode == 'rms'"
+                },
+                "transform": {
+                  "rotation": {
+                    "$expr": "-58+23*clamp((item.rmsSineDb+60)/20,0,1)+23*clamp((item.rmsSineDb+40)/20,0,1)+23*clamp((item.rmsSineDb+20)/8,0,1)+23*clamp((item.rmsSineDb+12)/6,0,1)+23*clamp((item.rmsSineDb+6)/6,0,1)"
+                  },
+                  "pivotX": 130,
+                  "pivotY": 112,
+                  "translateX": 1.2,
+                  "translateY": 1.5
+                },
+                "data": "M129.1 112 L129.5 28 L130 27 L130.5 28 L130.9 112 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.needleShadow"
+                }
+              },
+              {
+                "id": "meter-82",
+                "type": "path",
+                "visible": {
+                  "$expr": "meter.mode == 'rms'"
+                },
+                "transform": {
+                  "rotation": {
+                    "$expr": "-58+23*clamp((item.rmsSineDb+60)/20,0,1)+23*clamp((item.rmsSineDb+40)/20,0,1)+23*clamp((item.rmsSineDb+20)/8,0,1)+23*clamp((item.rmsSineDb+12)/6,0,1)+23*clamp((item.rmsSineDb+6)/6,0,1)"
+                  },
+                  "pivotX": 130,
+                  "pivotY": 112
+                },
+                "data": "M129.35 112 L129.65 28 L130 27 L130.35 28 L130.65 112 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.dialNeedle"
+                }
+              },
+              {
+                "id": "meter-83-shadow",
+                "type": "path",
+                "visible": {
+                  "$expr": "meter.mode == 'peak'"
+                },
+                "transform": {
+                  "rotation": {
+                    "$expr": "-58+23*clamp((item.peakDb+60)/20,0,1)+23*clamp((item.peakDb+40)/20,0,1)+23*clamp((item.peakDb+20)/8,0,1)+23*clamp((item.peakDb+12)/6,0,1)+23*clamp((item.peakDb+6)/6,0,1)"
+                  },
+                  "pivotX": 130,
+                  "pivotY": 112,
+                  "translateX": 1.2,
+                  "translateY": 1.5
+                },
+                "data": "M129.1 112 L129.5 28 L130 27 L130.5 28 L130.9 112 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.needleShadow"
+                }
+              },
+              {
+                "id": "meter-83",
+                "type": "path",
+                "visible": {
+                  "$expr": "meter.mode == 'peak'"
+                },
+                "transform": {
+                  "rotation": {
+                    "$expr": "-58+23*clamp((item.peakDb+60)/20,0,1)+23*clamp((item.peakDb+40)/20,0,1)+23*clamp((item.peakDb+20)/8,0,1)+23*clamp((item.peakDb+12)/6,0,1)+23*clamp((item.peakDb+6)/6,0,1)"
+                  },
+                  "pivotX": 130,
+                  "pivotY": 112
+                },
+                "data": "M129.35 112 L129.65 28 L130 27 L130.35 28 L130.65 112 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.dialNeedle"
+                }
+              }
+            ]
+          },
+          {
+            "id": "meter-43-window-reflection",
+            "type": "roundedRect",
+            "frame": {
+              "x": {
+                "$expr": "1+258*14/258"
+              },
+              "y": {
+                "$expr": "1+120*12/120"
+              },
+              "width": {
+                "$expr": "258*230/258"
+              },
+              "height": {
+                "$expr": "120*94/120"
+              }
+            },
+            "radius": 0.6,
+            "fill": {
+              "$ref": "gradients.meter.light.glassReflection"
+            }
+          },
+          {
+            "id": "meter-43-window-edge",
+            "type": "roundedRect",
+            "frame": {
+              "x": {
+                "$expr": "1+258*14/258"
+              },
+              "y": {
+                "$expr": "1+120*12/120"
+              },
+              "width": {
+                "$expr": "258*230/258"
+              },
+              "height": {
+                "$expr": "120*94/120"
+              }
+            },
+            "radius": 0.6,
+            "fill": "#00000000",
+            "stroke": {
+              "color": {
+                "$ref": "colors.meter.light.innerEdge"
+              },
+              "width": 0.8,
+              "placement": "inside"
+            }
+          },
+          {
+            "id": "meter-43-metal-bezel",
+            "type": "group",
+            "transform": {
+              "pivotX": 0,
+              "pivotY": 0,
+              "scaleX": {
+                "$expr": "258/258"
+              },
+              "scaleY": {
+                "$expr": "120/120"
+              },
+              "translateX": 1,
+              "translateY": 1
+            },
+            "children": [
+              {
+                "id": "meter-43-bevel-top",
+                "type": "path",
+                "data": "M0 0 L258 0 L244 12 L14 12 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.bevelTop"
+                }
+              },
+              {
+                "id": "meter-43-bevel-left",
+                "type": "path",
+                "data": "M0 0 L14 12 L14 106 L0 120 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.bevelLeft"
+                }
+              },
+              {
+                "id": "meter-43-bevel-right",
+                "type": "path",
+                "data": "M258 0 L258 120 L244 106 L244 12 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.bevelRight"
+                }
+              },
+              {
+                "id": "meter-43-bevel-bottom",
+                "type": "path",
+                "data": "M0 120 L14 106 L244 106 L258 120 Z",
+                "fill": {
+                  "$ref": "colors.meter.light.bevelBottom"
+                }
+              },
+              {
+                "id": "meter-43-bezel-edge-light",
+                "type": "path",
+                "data": "M0.7 119 L0.7 0.7 L257.3 0.7",
+                "stroke": {
+                  "color": {
+                    "$ref": "colors.meter.light.bevelLight"
+                  },
+                  "width": 0.6
+                }
+              },
+              {
+                "id": "meter-43-window-lip",
+                "type": "path",
+                "data": "M14.5 12.5 L14.5 105.5 L243.5 105.5",
+                "stroke": {
+                  "color": {
+                    "$ref": "colors.meter.light.innerLip"
+                  },
+                  "width": 0.65
+                }
+              }
+            ]
+          }
+        ],
+        "transform": {
+          "pivotX": 0,
+          "pivotY": 0,
+          "scaleX": {
+            "$expr": "min(1,(bounds.width-4)/260)"
+          },
+          "scaleY": {
+            "$expr": "min(1,(bounds.width-4)/260)"
+          },
+          "translateX": {
+            "$expr": "0"
+          },
+          "translateY": {
+            "$expr": "item.index*(122*(min(1,(bounds.width-4)/260))+12)"
+          }
+        }
+      }
+    },
+    {
+      "id": "meter-85",
+      "type": "group",
+      "visible": {
+        "$expr": "meter.channelCount <= 2 and meter.mode != 'loudness' and not meter.interrupted and bounds.width >= 400"
+      },
+      "transform": {
+        "translateX": {
+          "$expr": "meter.channelCount*(260*(min(0.82,min((bounds.width-160)/532,(bounds.height-8)/122)))+12)+20"
+        },
+        "translateY": 10
+      },
+      "children": [
+        {
+          "id": "meter-86",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 0,
+            "width": 140,
+            "height": 18
+          },
+          "text": "True peak · dBTP",
+          "font": {
+            "$ref": "fonts.workspaceBody"
+          },
+          "fontSize": 11,
+          "color": {
+            "$ref": "colors.listening.muted"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-87",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 18,
+            "width": 140,
+            "height": 30
+          },
+          "text": {
+            "$context": "meter.truePeakText"
+          },
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 25,
+          "color": {
+            "$ref": "colors.listening.text"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-88",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 55,
+            "width": 140,
+            "height": 18
+          },
+          "text": "Integrated · LUFS",
+          "font": {
+            "$ref": "fonts.workspaceBody"
+          },
+          "fontSize": 11,
+          "color": {
+            "$ref": "colors.listening.muted"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-89",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 73,
+            "width": 140,
+            "height": 26
+          },
+          "text": {
+            "$context": "meter.integratedText"
+          },
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 21,
+          "color": {
+            "$ref": "colors.listening.text"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        }
+      ]
+    },
+    {
+      "id": "meter-90",
+      "type": "group",
+      "visible": {
+        "$expr": "meter.channelCount <= 2 and meter.mode != 'loudness' and not meter.interrupted and bounds.width < 400"
+      },
+      "transform": {
+        "translateX": 0,
+        "translateY": {
+          "$expr": "meter.channelCount*(122*(min(1,(bounds.width-4)/260))+12)+12"
+        }
+      },
+      "children": [
+        {
+          "id": "meter-91",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 0,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 18
+          },
+          "text": "True peak · dBTP",
+          "font": {
+            "$ref": "fonts.workspaceBody"
+          },
+          "fontSize": 11,
+          "color": {
+            "$ref": "colors.listening.muted"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-92",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 18,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 28
+          },
+          "text": {
+            "$context": "meter.truePeakText"
+          },
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 23,
+          "color": {
+            "$ref": "colors.listening.text"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-93",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 54,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 18
+          },
+          "text": "Integrated · LUFS",
+          "font": {
+            "$ref": "fonts.workspaceBody"
+          },
+          "fontSize": 11,
+          "color": {
+            "$ref": "colors.listening.muted"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-94",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 72,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 28
+          },
+          "text": {
+            "$context": "meter.integratedText"
+          },
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 23,
+          "color": {
+            "$ref": "colors.listening.text"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        }
+      ]
+    },
+    {
+      "id": "meter-95",
+      "type": "repeat",
+      "source": "meter.channels",
+      "limit": 16,
+      "visible": {
+        "$expr": "meter.channelCount > 2 and meter.mode != 'loudness' and not meter.interrupted"
+      },
+      "template": {
+        "id": "meter-96",
+        "type": "group",
+        "children": [
+          {
+            "id": "meter-97",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "4+item.index*((bounds.width-8)/max(1,meter.channelCount))"
+              },
+              "y": 4,
+              "width": {
+                "$expr": "max(4,((bounds.width-8)/max(1,meter.channelCount))-6)"
+              },
+              "height": {
+                "$expr": "max(20,bounds.height-150)"
+              }
+            },
+            "fill": {
+              "$ref": "colors.listening.control"
+            }
+          },
+          {
+            "id": "meter-98",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "4+item.index*((bounds.width-8)/max(1,meter.channelCount))"
+              },
+              "y": {
+                "$expr": "4+(max(20,bounds.height-150))*(1-clamp((item.rmsSineDb+60)/60,0,1))"
+              },
+              "width": {
+                "$expr": "max(4,((bounds.width-8)/max(1,meter.channelCount))-6)"
+              },
+              "height": {
+                "$expr": "(max(20,bounds.height-150))*clamp((item.rmsSineDb+60)/60,0,1)"
+              }
+            },
+            "fill": {
+              "$ref": "colors.meter.light.level"
+            },
+            "visible": {
+              "$expr": "meter.mode == 'rms'"
+            }
+          },
+          {
+            "id": "meter-99",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "4+item.index*((bounds.width-8)/max(1,meter.channelCount))"
+              },
+              "y": {
+                "$expr": "4+(max(20,bounds.height-150))*(1-clamp((item.peakDb+60)/60,0,1))"
+              },
+              "width": {
+                "$expr": "max(4,((bounds.width-8)/max(1,meter.channelCount))-6)"
+              },
+              "height": {
+                "$expr": "(max(20,bounds.height-150))*clamp((item.peakDb+60)/60,0,1)"
+              }
+            },
+            "fill": {
+              "$ref": "colors.meter.light.level"
+            },
+            "visible": {
+              "$expr": "meter.mode == 'peak'"
+            }
+          },
+          {
+            "id": "meter-100",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "4+item.index*((bounds.width-8)/max(1,meter.channelCount))"
+              },
+              "y": {
+                "$expr": "4+(max(20,bounds.height-150))*(1-clamp((item.truePeakDb+60)/60,0,1))"
+              },
+              "width": {
+                "$expr": "max(4,((bounds.width-8)/max(1,meter.channelCount))-6)"
+              },
+              "height": 2
+            },
+            "fill": {
+              "$ref": "colors.meter.light.needle"
+            }
+          },
+          {
+            "id": "meter-101",
+            "type": "text",
+            "frame": {
+              "x": {
+                "$expr": "4+item.index*((bounds.width-8)/max(1,meter.channelCount))"
+              },
+              "y": {
+                "$expr": "10+(max(20,bounds.height-150))"
+              },
+              "width": {
+                "$expr": "max(4,((bounds.width-8)/max(1,meter.channelCount))-6)"
+              },
+              "height": 18
+            },
+            "text": {
+              "$context": "item.label"
+            },
+            "font": {
+              "$ref": "fonts.workspaceData"
+            },
+            "fontSize": 13,
+            "color": {
+              "$ref": "colors.listening.muted"
+            },
+            "align": "center",
+            "maxLines": 1,
+            "overflow": "ellipsis"
+          }
+        ]
+      }
+    },
+    {
+      "id": "meter-102",
+      "type": "group",
+      "visible": {
+        "$expr": "meter.channelCount > 2 and meter.mode != 'loudness'"
+      },
+      "transform": {
+        "translateY": {
+          "$expr": "bounds.height-110"
+        }
+      },
+      "children": [
+        {
+          "id": "meter-103",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 0,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 18
+          },
+          "text": "True peak · dBTP",
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 11,
+          "color": {
+            "$ref": "colors.listening.muted"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-104",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 18,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 28
+          },
+          "text": {
+            "$context": "meter.truePeakText"
+          },
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 23,
+          "color": {
+            "$ref": "colors.listening.text"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-105",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 54,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 18
+          },
+          "text": "Integrated · LUFS",
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 11,
+          "color": {
+            "$ref": "colors.listening.muted"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-106",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 72,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 28
+          },
+          "text": {
+            "$context": "meter.integratedText"
+          },
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 23,
+          "color": {
+            "$ref": "colors.listening.text"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        }
+      ]
+    },
+    {
+      "id": "meter-107",
+      "type": "group",
+      "visible": {
+        "$expr": "meter.mode == 'loudness' and not meter.interrupted"
+      },
+      "children": [
+        {
+          "id": "meter-108",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 0,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 18
+          },
+          "text": "Momentary · LUFS",
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 12,
+          "color": {
+            "$ref": "colors.listening.muted"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-109",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 20,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 28
+          },
+          "text": {
+            "$context": "meter.momentaryText"
+          },
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 22,
+          "color": {
+            "$ref": "colors.listening.text"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-110",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 64,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 18
+          },
+          "text": "Short term · LUFS",
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 12,
+          "color": {
+            "$ref": "colors.listening.muted"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-111",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 84,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 28
+          },
+          "text": {
+            "$context": "meter.shortTermText"
+          },
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 22,
+          "color": {
+            "$ref": "colors.listening.text"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-112",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 128,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 18
+          },
+          "text": "Integrated · LUFS",
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 12,
+          "color": {
+            "$ref": "colors.listening.muted"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-113",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 148,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 28
+          },
+          "text": {
+            "$context": "meter.integratedText"
+          },
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 22,
+          "color": {
+            "$ref": "colors.listening.text"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-114",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 192,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 18
+          },
+          "text": "True peak · dBTP",
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 12,
+          "color": {
+            "$ref": "colors.listening.muted"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        },
+        {
+          "id": "meter-115",
+          "type": "text",
+          "frame": {
+            "x": 0,
+            "y": 212,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 28
+          },
+          "text": {
+            "$context": "meter.truePeakText"
+          },
+          "font": {
+            "$ref": "fonts.workspaceData"
+          },
+          "fontSize": 22,
+          "color": {
+            "$ref": "colors.listening.text"
+          },
+          "align": "left",
+          "maxLines": 1,
+          "overflow": "ellipsis"
+        }
+      ]
+    },
+    {
+      "id": "meter-116",
+      "type": "text",
+      "frame": {
+        "x": 0,
+        "y": 24,
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": 28
+      },
+      "text": "Metering interrupted",
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": 14,
+      "color": {
+        "$ref": "colors.listening.muted"
+      },
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "visible": {
+        "$context": "meter.interrupted"
+      }
+    }
+  ]
+}

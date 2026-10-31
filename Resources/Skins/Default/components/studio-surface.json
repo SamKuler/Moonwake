@@ -11,7 +11,7 @@
       },
       "radius": 5,
       "fill": {
-        "$ref": "gradients.studio.metal"
+        "$ref": "colors.studio.surface"
       },
       "stroke": {
         "color": {

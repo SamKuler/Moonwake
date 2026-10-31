@@ -27,6 +27,12 @@ enum class SkinLayoutEntry { studio, listening, effects, settings, library, coll
 [[nodiscard]] juce::String skinLayoutEntryName (SkinLayoutEntry);
 [[nodiscard]] const std::set<SkinLayoutEntry>& requiredSkinLayoutEntries();
 
+struct SkinComponentDimensions
+{
+    float minimumWidth = 0.0f, minimumHeight = 0.0f;
+    float preferredWidth = 0.0f, preferredHeight = 0.0f;
+};
+
 struct SkinComponentDescriptor
 {
     struct Slot
@@ -49,14 +55,10 @@ struct SkinComponentDescriptor
     juce::String iconPresentation;
     juce::StringArray requiredAlternatives;
     juce::String minimumAppVersion;
+    std::optional<SkinComponentDimensions> dimensions;
     std::optional<SettingsSection> requiredSettingsSection;
 };
 
-struct SkinComponentDimensions
-{
-    float minimumWidth = 0.0f, minimumHeight = 0.0f;
-    float preferredWidth = 0.0f, preferredHeight = 0.0f;
-};
 
 class PlayerComponentCatalog
 {

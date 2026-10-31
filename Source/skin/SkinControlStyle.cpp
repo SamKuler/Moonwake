@@ -30,6 +30,8 @@ skinControlStylePropertyDescriptors (SkinRenderTarget target)
             frame (owner, "trackBounds");
             number (owner, "thumbRadius", 0.0);
         }
+        number (SkinRenderTarget::popupMenu, "padding", 0.0);
+        result[SkinRenderTarget::popupMenu].back().maximum = 64.0;
         number (SkinRenderTarget::tooltip, "maxWidth", 1.0);
         number (SkinRenderTarget::tooltip, "offsetX", 0.0);
         number (SkinRenderTarget::tooltip, "offsetY", 0.0);
@@ -80,6 +82,10 @@ std::optional<SkinResolvedControlStyle> resolveSkinControlStyle (
         if (const auto value = rectangleValue ("bounds.", context.bounds)) return value;
         if (const auto value = rectangleValue ("contentBounds.", context.contentBounds)) return value;
         if (path == "scaleFactor") return static_cast<double> (context.scaleFactor);
+        if (path == "appearance.accentLight") return context.accentLight;
+        if (path == "appearance.onAccentLight") return context.onAccentLight;
+        if (path == "appearance.accentDark") return context.accentDark;
+        if (path == "appearance.onAccentDark") return context.onAccentDark;
         if (path == "state.enabled") return context.state.enabled;
         if (path == "state.hover") return context.state.hover;
         if (path == "state.pressed") return context.state.pressed;

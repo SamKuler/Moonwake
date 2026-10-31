@@ -1,4 +1,5 @@
 #include "skin/SkinTokenStore.h"
+#include "skin/SkinFontResolver.h"
 
 #include "skin/SkinSchemaRegistry.h"
 #include "skin/SkinSchemaValidator.h"
@@ -45,6 +46,52 @@ public:
 
     void runTest() override
     {
+        beginTest ("font em sizing preserves CSS size while legacy heights stay unchanged");
+        for (const auto* unit : { "em", "height" })
+        {
+            SkinValidationReport report;
+            const auto store = compileTokens (
+                "{\"fonts\":{\"body\":{\"families\":[\"Avenir Next\",\"sans-serif\"],"
+                "\"weight\":500,\"sizeUnit\":\"" + juce::String (unit) + "\"}}}",
+                nullptr, report);
+            expect (store.has_value(), report.toText());
+            if (store)
+                if (const auto* value = store->find<SkinFontValue> ("fonts.body"))
+                {
+                    const auto font = SkinFontResolver::makeFallbackFont (*value, 34.0f);
+                    expectWithinAbsoluteError (juce::String (unit) == "em" ? font.getHeightInPoints() : font.getHeight(),
+                                               34.0f, 0.001f);
+                }
+        }
+
+        beginTest ("explicit line height preserves em size and glyph advances");
+        {
+            SkinValidationReport report;
+            const auto store = compileTokens (
+                R"({"fonts":{"body":{"families":["Avenir Next","sans-serif"],"weight":500,"sizeUnit":"em","lineHeight":1.12}}})", nullptr, report);
+            expect (store.has_value(), report.toText());
+            if (store)
+            {
+                const auto* value = store->find<SkinFontValue> ("fonts.body");
+                const auto font = SkinFontResolver::makeFallbackFont (*value, 34.0f);
+                expectWithinAbsoluteError (font.getHeight(), 34.0f * 1.12f, 0.001f);
+                expectWithinAbsoluteError (font.getHeightInPoints(), 34.0f, 0.001f);
+            }
+        }
+
+        beginTest ("font sizing defaults to legacy height and rejects unknown units");
+        {
+            SkinValidationReport report;
+            const auto store = compileTokens (
+                R"({"fonts":{"body":{"families":["sans-serif"],"weight":400}}})", nullptr, report);
+            expect (store.has_value(), report.toText());
+            if (store)
+                expect (store->find<SkinFontValue> ("fonts.body")->sizeUnit == SkinFontValue::SizeUnit::height);
+            SkinValidationReport invalid;
+            expect (! compileTokens (
+                R"({"fonts":{"body":{"families":["sans-serif"],"weight":400,"sizeUnit":"pixels"}}})", nullptr, invalid));
+        }
+
         beginTest ("compiles every supported token type and CSS alpha-last colours");
         {
             SkinValidationReport report;

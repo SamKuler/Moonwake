@@ -39,12 +39,12 @@
     },
     "hover": {
       "label.color": {
-        "$ref": "colors.listening.focus"
+        "$context": "appearance.accentLight"
       }
     },
     "focused": {
       "label.color": {
-        "$ref": "colors.listening.focus"
+        "$context": "appearance.accentLight"
       }
     }
   }

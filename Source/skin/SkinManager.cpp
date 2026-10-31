@@ -36,10 +36,12 @@ bool SkinManager::initialise (const juce::File& installRoot,
         ? SkinCompiler::compile (*foundationPackage, {}, report) : nullptr;
     const auto defaultPackage = SkinBuiltInPackages::create (
         SkinBuiltInPackages::Package::defaultSkin, report);
-    defaultSkin = defaultPackage && foundationSkin
+    const auto defaultSkin = defaultPackage && foundationSkin
         ? SkinCompiler::compile (*defaultPackage, foundationSkin, report) : nullptr;
     if (! foundationSkin || ! defaultSkin || report.hasErrors()) return false;
 
+    compiledBuiltIns.clear();
+    compiledBuiltIns.emplace (defaultSkin->manifest.id, defaultSkin);
     activeSelectionValue = { defaultSkin->manifest.id, defaultSkin->manifest.version };
     committedSelectionValue = activeSelectionValue;
     active = makeSession (defaultSkin, activeSelectionValue, false);
@@ -93,8 +95,9 @@ std::optional<SkinManager::ResolvedSkin> SkinManager::compileSelection (
                          "Skin preview selection is not installed.");
         return std::nullopt;
     }
-    if (resolved->id == "builtin.default")
-        return ResolvedSkin { *resolved, defaultSkin };
+    if (const auto cached = compiledBuiltIns.find (resolved->id);
+        cached != compiledBuiltIns.end())
+        return ResolvedSkin { *resolved, cached->second };
 
     const auto package = registry.packageFor (*resolved, snapshotDirectory, report);
     const auto compiled = package
@@ -107,6 +110,9 @@ std::optional<SkinManager::ResolvedSkin> SkinManager::compileSelection (
                          "Installed skin manifest does not match its registry path.");
         return std::nullopt;
     }
+    // Bundled packages are immutable for the lifetime of the application.
+    if (resolved->id.startsWith ("builtin."))
+        compiledBuiltIns.emplace (resolved->id, compiled);
     return ResolvedSkin { *resolved, compiled };
 }
 
@@ -241,7 +247,20 @@ bool SkinManager::setDeveloperDirectory (
 bool SkinManager::restoreDeveloperDirectory (
     const juce::File& directory, SkinValidationReport& report)
 {
-    return setDeveloperDirectory (directory, report);
+    if (directory.isSymbolicLink())
+    {
+        report.addError ("PKG002", directory.getFullPathName(), {},
+                         "Skin source may not be a symbolic link.");
+        return false;
+    }
+    if (! directory.isDirectory())
+    {
+        report.addError ("PKG007", directory.getFullPathName(), {},
+                         "Saved developer skin directory is unavailable.");
+        return false;
+    }
+    developmentDirectory = directory;
+    return true;
 }
 
 bool SkinManager::reloadDeveloperSkin (SkinValidationReport& report)
@@ -370,8 +389,9 @@ std::vector<InstalledSkinDescription> SkinManager::selectableSkinDescriptions() 
         description.builtIn = entry.builtIn;
 
         const CompiledSkin* compiled = nullptr;
-        if (entry.selection.id == "builtin.default")
-            compiled = defaultSkin.get();
+        if (const auto cached = compiledBuiltIns.find (entry.selection.id);
+            cached != compiledBuiltIns.end())
+            compiled = cached->second.get();
         else if (entry.selection == activeSelectionValue && active != nullptr)
             compiled = active->compiledSkin().get();
 

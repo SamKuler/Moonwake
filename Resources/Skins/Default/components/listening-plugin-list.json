@@ -25,7 +25,7 @@
   "variants": {
     "focused": {
       "body.fill": {
-        "$expr": "alpha(token.colors.listening.focus, token.metrics.focusSurfaceOpacity)"
+        "$expr": "alpha(appearance.accentLight, token.metrics.focusSurfaceOpacity)"
       }
     }
   },
@@ -57,13 +57,13 @@
         }
       },
       "row.surface": {
-        "x": 10,
-        "y": 0,
+        "x": 2,
+        "y": 2,
         "width": {
-          "$expr": "max(0, bounds.width - 20)"
+          "$expr": "max(0, bounds.width - 4)"
         },
         "height": {
-          "$expr": "layout.rowHeight"
+          "$expr": "max(0, layout.rowHeight - 4)"
         }
       },
       "row.name": {

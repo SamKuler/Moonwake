@@ -18,7 +18,7 @@
         "width": 0
       },
       "visible": {
-        "$expr": "state.selected or state.hover or state.pressed"
+        "$expr": "state.hover or state.pressed"
       }
     },
     {
@@ -33,7 +33,7 @@
       },
       "radius": 5,
       "fill": {
-        "$expr": "alpha(token.colors.studio.focus, token.metrics.focusOverlayOpacity)"
+        "$expr": "alpha(appearance.accentDark, token.metrics.focusOverlayOpacity)"
       }
     },
     {
@@ -45,33 +45,30 @@
         "color": {
           "$ref": "colors.studio.text"
         },
-        "width": 2.4,
+        "width": 2,
         "cap": "round"
       },
       "transform": {
         "pivotX": 0,
         "pivotY": 0,
-        "scaleX": 0.8333333333333334,
-        "scaleY": 0.8333333333333334,
+        "scaleX": 0.75,
+        "scaleY": 0.75,
         "translateX": {
-          "$expr": "(bounds.width - 20) * 0.5"
+          "$expr": "(bounds.width-18)*0.5"
         },
         "translateY": {
-          "$expr": "(bounds.height - 20) * 0.5"
+          "$expr": "(bounds.height-18)*0.5"
         }
       }
     }
   ],
   "variants": {
     "selected": {
-      "body.fill": {
-        "$expr": "alpha(token.colors.studio.active,0.10)"
-      },
       "shuffle.stroke.color": {
-        "$ref": "colors.studio.active"
+        "$context": "appearance.accentDark"
       },
       "focus.fill": {
-        "$expr": "alpha(token.colors.studio.focus,token.metrics.focusOverlayOpacity)"
+        "$expr": "alpha(appearance.accentDark,token.metrics.focusOverlayOpacity)"
       }
     },
     "hover": {

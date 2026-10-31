@@ -47,7 +47,7 @@
         "height": 2
       },
       "fill": {
-        "$ref": "colors.listening.active"
+        "$context": "appearance.accentLight"
       }
     },
     {
@@ -67,7 +67,7 @@
         "height": 2
       },
       "fill": {
-        "$ref": "colors.listening.active"
+        "$context": "appearance.accentLight"
       }
     }
   ],

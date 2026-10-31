@@ -1,0 +1,26 @@
+{
+  "apiVersion": 1,
+  "target": "label",
+  "layers": [
+    {
+      "id": "label",
+      "type": "text",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceTitle"
+      },
+      "fontSize": 28,
+      "color": {
+        "$ref": "colors.studio.text"
+      },
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    }
+  ]
+}

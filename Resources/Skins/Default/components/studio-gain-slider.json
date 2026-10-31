@@ -39,7 +39,7 @@
       },
       "radius": 2,
       "fill": {
-        "$ref": "colors.studio.active"
+        "$context": "appearance.accentDark"
       }
     },
     {
@@ -56,12 +56,12 @@
         "height": 18
       },
       "fill": {
-        "$ref": "colors.studio.active"
+        "$context": "appearance.accentDark"
       },
       "radius": 2,
       "stroke": {
         "color": {
-          "$ref": "colors.studio.onActive"
+          "$context": "appearance.onAccentDark"
         },
         "width": 1
       }
@@ -86,7 +86,7 @@
         }
       },
       "color": {
-        "$ref": "colors.studio.onActive"
+        "$context": "appearance.onAccentDark"
       },
       "width": 1
     }

@@ -1,0 +1,52 @@
+{
+  "apiVersion": 1,
+  "target": "label",
+  "layers": [
+    {
+      "id": "symbol",
+      "type": "path",
+      "data": "M2 9 V7 C2 0 14 0 14 7 V9 M2 8 H4 V14 H2 Z M12 8 H14 V14 H12 Z",
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.muted"
+        },
+        "width": 1.3,
+        "cap": "round"
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "translateX": 0,
+        "translateY": {
+          "$expr": "(bounds.height-16)*0.5"
+        }
+      }
+    },
+    {
+      "id": "label",
+      "type": "text",
+      "frame": {
+        "anchor": "bounds",
+        "inset": {
+          "left": 24
+        }
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": {
+        "$ref": "metrics.textCaption"
+      },
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    }
+  ]
+}

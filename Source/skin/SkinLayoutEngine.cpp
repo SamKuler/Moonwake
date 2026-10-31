@@ -170,8 +170,11 @@ private:
         Measured result;
         if (node.type() == SkinLayoutNodeType::component)
         {
-            const auto dimensions = PlayerComponentCatalog::dimensionsForTarget (
-                componentTarget (node));
+            const auto& component = std::get<SkinComponentLayout> (node.payload);
+            const auto* descriptor = PlayerComponentCatalog::find (component.componentId);
+            const auto dimensions = descriptor != nullptr && descriptor->dimensions
+                ? *descriptor->dimensions
+                : PlayerComponentCatalog::dimensionsForTarget (componentTarget (node));
             result = { dimensions.minimumWidth, dimensions.minimumHeight,
                        dimensions.preferredWidth, dimensions.preferredHeight };
         }
@@ -303,6 +306,8 @@ private:
         result.type = node.type();
         result.nodeId = node.common.id;
         result.style = node.common.style;
+        result.selectedBy = node.common.selectedBy;
+        result.animationId = node.common.animationId;
         result.bounds = bounds;
         result.clipBounds = node.common.clip ? inheritedClip.getIntersection (bounds)
                                              : inheritedClip;
@@ -310,6 +315,7 @@ private:
         result.zIndex = node.common.zIndex;
         result.visible = node.common.visible;
         result.blocksPointer = node.common.blocksPointer;
+        result.autoHideControls = node.common.visibleWhen && node.common.visibleWhen->referencesContext ("view.controlsVisible");
         if (node.type() == SkinLayoutNodeType::component)
         {
             const auto& component = std::get<SkinComponentLayout> (node.payload);

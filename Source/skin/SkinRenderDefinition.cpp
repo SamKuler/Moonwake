@@ -119,6 +119,7 @@ void appendStroke (std::vector<SkinRenderPropertyDescriptor>& result)
         descriptor ("stroke.color", SkinRenderValueType::colour,
                     juce::Colour::fromRGBA (0, 0, 0, 0)),
         descriptor ("stroke.width", SkinRenderValueType::number, 0.0),
+        boundedIntegerDescriptor ("stroke.dashLength", 0.0, 0.0, 64.0),
         enumDescriptor ("stroke.placement", "center", { "inside", "center", "outside" }),
         enumDescriptor ("stroke.cap", "butt", { "butt", "square", "round" })
     });
@@ -335,7 +336,11 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForTarget (
         { "scaleFactor", Type::number }, { "state.enabled", Type::boolean },
         { "state.hover", Type::boolean }, { "state.pressed", Type::boolean },
         { "state.focused", Type::boolean }, { "state.selected", Type::boolean },
-        { "state.dragging", Type::boolean }
+        { "state.dragging", Type::boolean },
+        { "appearance.accentLight", Type::colour },
+        { "appearance.onAccentLight", Type::colour },
+        { "appearance.accentDark", Type::colour },
+        { "appearance.onAccentDark", Type::colour }
     });
 
     const auto addPrimaryText = [&]
@@ -489,6 +494,7 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForCompositeSlot (
                     { "row.selected", Type::boolean },
                     { "row.playing", Type::boolean },
                     { "row.animating", Type::boolean },
+                    { "value.normalized", Type::number },
                     { "row.playbackSeconds", Type::number },
                     { "row.favourite", Type::boolean },
                     { "row.dropEdge", Type::number },
@@ -510,13 +516,14 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForCompositeSlot (
             });
             break;
         case SkinRenderTarget::effectChain:
-            addContext (result, {
-                { "chain.slotCount", Type::number },
+            addContext (result, { { "chain.slotCount", Type::number } });
+            if (slotName.startsWith ("slot.")) addContext (result, {
                 { "slot.index", Type::number },
                 { "slot.bypassed", Type::boolean },
                 { "slot.expanded", Type::boolean },
                 { "slot.hasError", Type::boolean },
-                { "slot.name", Type::string }
+                { "slot.name", Type::string },
+                { "slot.byline", Type::string }
             });
             break;
         case SkinRenderTarget::channelMixer:
@@ -647,7 +654,8 @@ std::optional<juce::String> skinRenderSlotTarget (
 bool skinRenderIsAncillaryTarget (SkinRenderTarget target)
 {
     return target == SkinRenderTarget::scrollBar || target == SkinRenderTarget::popupMenu
-        || target == SkinRenderTarget::tooltip || target == SkinRenderTarget::smartPlaylistEditor;
+        || target == SkinRenderTarget::tooltip || target == SkinRenderTarget::smartPlaylistEditor
+        || target == SkinRenderTarget::textEditor;
 }
 
 bool skinRenderPropertyTypesCompatible (SkinRenderValueType expected,

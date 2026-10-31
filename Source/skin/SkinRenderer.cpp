@@ -240,6 +240,42 @@ public:
             drawLayer (layer, std::nullopt, false);
     }
 
+    juce::Rectangle<float> surfaceOcclusionBounds()
+    {
+        validateContext();
+        juce::Rectangle<float> result;
+        const auto visit = [&] (auto&& self, const SkinRenderLayer& layer,
+                                juce::AffineTransform parent, double parentOpacity) -> void
+        {
+            const auto frame = resolveFrame (layer, std::nullopt, false);
+            if (! valueOr<bool> (property (layer, "visible", frame, std::nullopt, false), true)) return;
+            const auto opacity = parentOpacity * numberValue (property (layer, "opacity", frame, std::nullopt, false), 1.0);
+            if (opacity < 1.0) return;
+            const auto transform = layerTransform (layer, frame, std::nullopt, false).followedBy (parent);
+            if (transform.isSingularity()) return;
+            // Native editor occlusion consumes full-height, right-aligned rectangular panel fills.
+            if (layer.primitive == SkinPrimitive::rectangle
+                && juce::approximatelyEqual (transform.mat01, 0.0f)
+                && juce::approximatelyEqual (transform.mat10, 0.0f))
+            {
+                const auto fill = property (layer, "fill", frame, std::nullopt, false);
+                bool opaque = false;
+                if (const auto* colour = std::get_if<juce::Colour> (&fill)) opaque = colour->isOpaque();
+                if (const auto* gradient = std::get_if<SkinGradientValue> (&fill))
+                    opaque = ! gradient->stops.empty() && std::all_of (gradient->stops.begin(), gradient->stops.end(),
+                        [] (const auto& stop) { return stop.colour.isOpaque(); });
+                const auto area = frame.transformedBy (transform);
+                if (opaque && area.getY() <= context.bounds.getY() && area.getBottom() >= context.bounds.getBottom()
+                    && area.getRight() >= context.bounds.getRight())
+                    result = result.getUnion (area);
+            }
+            if (layer.primitive == SkinPrimitive::group)
+                for (const auto& child : layer.children) self (self, child, transform, opacity);
+        };
+        for (const auto& layer : program.baseLayers) visit (visit, layer, {}, 1.0);
+        return result.isEmpty() ? context.bounds : result.getIntersection (context.bounds);
+    }
+
     void clipContent (const juce::AffineTransform& ownerToChild)
     {
         if (program.contentClip.isEmpty()) return;
@@ -276,7 +312,9 @@ public:
                 shape = shapePath (layer, interior, std::nullopt, false);
             }
         }
-        graphics.reduceClipRegion (shape, layerTransform (layer, frame, std::nullopt, false).followedBy (ownerToChild));
+        const auto transform = layerTransform (layer, frame, std::nullopt, false).followedBy (ownerToChild);
+        if (transform.isSingularity()) graphics.reduceClipRegion (juce::Rectangle<int>());
+        else graphics.reduceClipRegion (shape, transform);
     }
 
     [[nodiscard]] const SkinValidationReport& warnings() const noexcept
@@ -334,6 +372,10 @@ private:
             if (path == "contentBounds.width") return number (context.contentBounds.getWidth());
             if (path == "contentBounds.height") return number (context.contentBounds.getHeight());
             if (path == "scaleFactor") return number (context.scaleFactor);
+            if (path == "appearance.accentLight") return SkinExpressionValue (context.accentLight);
+            if (path == "appearance.onAccentLight") return SkinExpressionValue (context.onAccentLight);
+            if (path == "appearance.accentDark") return SkinExpressionValue (context.accentDark);
+            if (path == "appearance.onAccentDark") return SkinExpressionValue (context.onAccentDark);
             if (path == "state.enabled") return boolean (context.state.enabled);
             if (path == "state.hover") return boolean (context.state.hover);
             if (path == "state.pressed") return boolean (context.state.pressed);
@@ -806,8 +848,46 @@ private:
             path = shapePath (layer, strokeFrame, item, insideRepeat);
         }
         graphics.setColour (strokeColour);
-        graphics.strokePath (path, juce::PathStrokeType (
-            strokeWidth, juce::PathStrokeType::curved, capFrom (cap)));
+        const juce::PathStrokeType stroke (strokeWidth, juce::PathStrokeType::curved, capFrom (cap));
+        const auto dashLength = layer.primitive == SkinPrimitive::line ? 0.0f
+            : numberValue (property (layer, "stroke.dashLength", frame, item, insideRepeat));
+        if (dashLength > 0.0f)
+        {
+            const float lengths[] { dashLength, dashLength };
+            juce::Path subpath, combined;
+            const auto drawSubpath = [&]
+            {
+                if (subpath.isEmpty()) return;
+                const auto segments = std::ceil (subpath.getLength() / (2.0f * dashLength));
+                if (! std::isfinite (segments)
+                    || segments > static_cast<float> (SkinRenderLimits::maximumExpandedOperations - dashSegments))
+                    throw RenderFailure (layer.id + ".stroke.dashLength",
+                                         "Renderer exceeds the per-frame dash segment budget.");
+                dashSegments += static_cast<int> (segments);
+                juce::Path dashed;
+                stroke.createDashedStroke (dashed, subpath, lengths, 2);
+                combined.addPath (dashed);
+            };
+            // JUCE 8 joins consecutive open subpaths when dashing a compound path.
+            // Stroke each subpath independently so SVG move commands remain gaps.
+            for (juce::Path::Iterator it (path); it.next();)
+                switch (it.elementType)
+                {
+                    case juce::Path::Iterator::startNewSubPath:
+                        drawSubpath();
+                        subpath.clear();
+                        subpath.startNewSubPath (it.x1, it.y1);
+                        break;
+                    case juce::Path::Iterator::lineTo: subpath.lineTo (it.x1, it.y1); break;
+                    case juce::Path::Iterator::quadraticTo: subpath.quadraticTo (it.x1, it.y1, it.x2, it.y2); break;
+                    case juce::Path::Iterator::cubicTo: subpath.cubicTo (it.x1, it.y1, it.x2, it.y2, it.x3, it.y3); break;
+                    case juce::Path::Iterator::closePath: subpath.closeSubPath(); break;
+                }
+            drawSubpath();
+            graphics.fillPath (combined);
+        }
+        else
+            graphics.strokePath (path, stroke);
     }
 
     void drawText (const SkinRenderLayer& layer, juce::Rectangle<float> frame,
@@ -892,6 +972,7 @@ private:
 
         juce::Graphics::ScopedSaveState state (graphics);
         graphics.reduceClipRegion (frame.toNearestInt());
+        graphics.setOpacity (1.0f);
         if (layer.primitive == SkinPrimitive::image)
         {
             const auto* image = sourceAssets->findImage (source);
@@ -983,6 +1064,7 @@ private:
 
         juce::Graphics::ScopedSaveState state (graphics);
         const auto localTransform = layerTransform (layer, frame, item, insideRepeat);
+        if (localTransform.isSingularity()) return;
         const auto cumulativeTransform = transformStack.empty()
             ? localTransform : localTransform.followedBy (transformStack.back());
         transformStack.push_back (cumulativeTransform);
@@ -1102,6 +1184,7 @@ private:
     mutable SkinValidationReport runtimeWarnings;
     std::set<juce::String> shadowLayerIds;
     int64_t shadowPixels = 0;
+    int dashSegments = 0;
     std::vector<juce::AffineTransform> transformStack;
     const SkinAnimationPropertyMap* repeatDisplayedValues = nullptr;
     const SkinAnimationResourceMap* repeatDisplayedResources = nullptr;
@@ -1124,6 +1207,24 @@ SkinRenderStatus SkinRenderer::draw (
     SkinRuntimeFaultSink& sink) const
 {
     return draw (graphics, program, context, requiredComponent, sink, nullptr, {});
+}
+
+juce::Rectangle<float> SkinRenderer::surfaceOcclusionBounds (
+    const SkinRenderProgram& program, const SkinRenderContext& context, SkinRuntimeFaultSink& sink) const
+{
+    try
+    {
+        juce::Image scratch (juce::Image::ARGB, 1, 1, true);
+        juce::Graphics graphics (scratch);
+        RenderPass pass (graphics, program, context, assetCache, nullptr, {});
+        return pass.surfaceOcclusionBounds();
+    }
+    catch (...)
+    {
+        sink.reportRenderFault ({ SkinDiagnosticSeverity::warning, "RUNTIME001", skinRenderTargetName (program.target), {},
+            "Surface occlusion bounds could not be resolved.", {} }, SkinRenderStatus::recoverableFault);
+        return context.bounds;
+    }
 }
 
 SkinRenderStatus SkinRenderer::clipContent (

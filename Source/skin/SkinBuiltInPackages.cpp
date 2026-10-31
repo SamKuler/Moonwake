@@ -2,6 +2,8 @@
 
 #include <MoonwakeSkinResources.h>
 
+#include <algorithm>
+
 namespace
 {
 std::optional<std::vector<juce::String>> embeddedPaths (SkinValidationReport& report)
@@ -35,14 +37,28 @@ std::optional<std::vector<juce::String>> embeddedPaths (SkinValidationReport& re
 }
 } // namespace
 
+std::span<const SkinBuiltInPackages::Descriptor> SkinBuiltInPackages::descriptors()
+{
+    static constexpr Descriptor packages[] {
+        { Package::foundation, "builtin.foundation", "Foundation/" },
+        { Package::defaultSkin, "builtin.default", "Default/" },
+        { Package::classic, "builtin.classic", "Classic/" }
+    };
+    return packages;
+}
+
 std::optional<SkinPackage> SkinBuiltInPackages::create (
     Package requested, SkinValidationReport& report)
 {
     const auto paths = embeddedPaths (report);
     if (! paths) return std::nullopt;
 
-    const auto prefix = requested == Package::foundation ? juce::String ("Foundation/")
-                                                         : juce::String ("Default/");
+    const auto packages = descriptors();
+    const auto descriptor = std::find_if (packages.begin(), packages.end(),
+        [requested] (const auto& entry) { return entry.package == requested; });
+    jassert (descriptor != packages.end());
+    if (descriptor == packages.end()) return std::nullopt;
+    const juce::String prefix (descriptor->directory);
     std::vector<SkinPackage::EmbeddedFile> files;
     for (int i = 0; i < static_cast<int> (paths->size()); ++i)
     {
@@ -68,6 +84,6 @@ std::optional<SkinPackage> SkinBuiltInPackages::create (
         return std::nullopt;
     }
     return SkinPackage::fromEmbedded (
-        requested == Package::foundation ? "builtin.foundation" : "builtin.default",
+        descriptor->id,
         std::move (files), report);
 }

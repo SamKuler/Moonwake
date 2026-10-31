@@ -5,6 +5,9 @@
 const std::map<juce::String, SkinExpressionType>& skinLayoutContextTypes()
 {
     static const std::map<juce::String, SkinExpressionType> types {
+        { "view.liveInput", SkinExpressionType::boolean },
+        { "view.systemAudio", SkinExpressionType::boolean },
+        { "view.systemMediaAvailable", SkinExpressionType::boolean },
         { "view.queueOpen", SkinExpressionType::boolean },
         { "view.lyricsOpen", SkinExpressionType::boolean },
         { "view.listeningView", SkinExpressionType::string },
@@ -12,13 +15,17 @@ const std::map<juce::String, SkinExpressionType>& skinLayoutContextTypes()
         { "view.effectsBrowserOpen", SkinExpressionType::boolean },
         { "view.miniExpanded", SkinExpressionType::boolean },
         { "window.fullscreen", SkinExpressionType::boolean },
-        { "view.controlsVisible", SkinExpressionType::boolean }
+        { "view.controlsVisible", SkinExpressionType::boolean },
+        { "view.darkAppearance", SkinExpressionType::boolean }
     };
     return types;
 }
 
 std::optional<SkinExpressionValue> SkinLayoutState::lookup (std::string_view path) const
 {
+    if (path == "view.liveInput") return liveInput;
+    if (path == "view.systemAudio") return systemAudio;
+    if (path == "view.systemMediaAvailable") return systemMediaAvailable;
     if (path == "view.queueOpen") return queueOpen;
     if (path == "view.lyricsOpen") return lyricsOpen;
     if (path == "view.listeningView") return juce::String (listeningViewName (listeningView).data());
@@ -27,6 +34,7 @@ std::optional<SkinExpressionValue> SkinLayoutState::lookup (std::string_view pat
     if (path == "view.miniExpanded") return miniExpanded;
     if (path == "window.fullscreen") return fullscreen;
     if (path == "view.controlsVisible") return controlsVisible;
+    if (path == "view.darkAppearance") return darkAppearance;
     return std::nullopt;
 }
 
@@ -53,6 +61,14 @@ std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String
                 states.push_back (next);
             }
     };
+    const auto mediaState = paths.contains ("view.systemMediaAvailable");
+    if (paths.contains ("view.liveInput") || paths.contains ("view.systemAudio") || mediaState)
+        expand (&SkinLayoutState::liveInput, std::array { false, true });
+    if (paths.contains ("view.systemAudio") || mediaState)
+        expand (&SkinLayoutState::systemAudio, std::array { false, true });
+    if (mediaState) expand (&SkinLayoutState::systemMediaAvailable, std::array { false, true });
+    if (paths.contains ("view.darkAppearance"))
+        expand (&SkinLayoutState::darkAppearance, std::array { false, true });
     // Queue and lyrics controls have reachability contracts even without expressions.
     expand (&SkinLayoutState::queueOpen, std::array { false, true });
     expand (&SkinLayoutState::lyricsOpen, std::array { false, true });
@@ -73,8 +89,11 @@ std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String
         expand (&SkinLayoutState::controlsVisible, std::array { true, false });
     std::erase_if (states, [] (const auto& state)
     {
-        return ! state.controlsVisible && (! state.fullscreen || state.listeningView == ListeningView::deck
-            || state.queueOpen || state.effectsBrowserOpen);
+        return (state.systemAudio && ! state.liveInput)
+            || (state.systemMediaAvailable && ! state.systemAudio)
+            || (state.liveInput && state.queueOpen)
+            || (! state.controlsVisible && (! state.fullscreen || state.listeningView == ListeningView::deck
+                || state.queueOpen || state.effectsBrowserOpen));
     });
     return states;
 }

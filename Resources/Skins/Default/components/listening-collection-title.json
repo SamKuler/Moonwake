@@ -14,7 +14,7 @@
       "font": {
         "$ref": "fonts.workspaceMedium"
       },
-      "fontSize": 18,
+      "fontSize": 13,
       "color": {
         "$ref": "colors.listening.text"
       },

@@ -18,7 +18,8 @@
       "stroke": {
         "color": "#00000018",
         "width": 1,
-        "placement": "inside"
+        "placement": "inside",
+        "dashLength": 3
       }
     },
     {

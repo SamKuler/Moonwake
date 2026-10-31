@@ -96,6 +96,14 @@
         "y": 80,
         "width": 84,
         "height": 28
+      },
+      "chain.add": {
+        "x": 0,
+        "y": 14,
+        "width": {
+          "$context": "bounds.width"
+        },
+        "height": 34
       }
     },
     "breakpoints": [

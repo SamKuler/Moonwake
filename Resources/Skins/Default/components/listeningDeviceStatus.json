@@ -1,0 +1,44 @@
+{
+  "apiVersion": 1,
+  "target": "label",
+  "layers": [
+    {
+      "id": "text",
+      "type": "text",
+      "frame": {
+        "x": 22,
+        "y": 0,
+        "width": {
+          "$expr": "bounds.width-26"
+        },
+        "height": 34
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 11,
+      "color": {
+        "$ref": "colors.listening.muted"
+      },
+      "align": "left",
+      "maxLines": 2,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "status-dot",
+      "type": "ellipse",
+      "frame": {
+        "x": 9,
+        "y": 6,
+        "width": 4,
+        "height": 4
+      },
+      "fill": {
+        "$ref": "colors.listening.signal"
+      }
+    }
+  ]
+}

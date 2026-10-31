@@ -1,0 +1,869 @@
+{
+  "label": {
+    "studio": "components/studio-label.json",
+    "studioBrand": "components/studio-brand-label.json",
+    "studioTitle": "components/studio-title-label.json",
+    "studioData": "components/studio-data-label.json",
+    "studioTable": "components/studio-table-label.json",
+    "studioTableMetadata": "components/studio-table-metadata-label.json",
+    "listening": "components/listening-label.json",
+    "listeningBrand": "components/listening-brand-label.json",
+    "listeningTitle": "components/listening-title-label.json",
+    "listeningMuted": "components/listening-muted-label.json",
+    "listeningData": "components/listening-data-label.json",
+    "listeningSection": "components/listening-section-label.json",
+    "listeningSkinStatus": "components/listening-skin-status.json",
+    "listeningTable": "components/listening-table-label.json",
+    "listeningTableMetadata": "components/listening-table-metadata-label.json",
+    "studioSection": "components/studio-section-label.json",
+    "studioMuted": "components/studio-muted-label.json",
+    "studioSkinStatus": "components/studio-skin-status.json",
+    "listeningQueueTitle": "components/listening-queue-title.json",
+    "studioPageTitle": "components/studio-page-title.json",
+    "listeningPageTitle": "components/listening-page-title.json",
+    "studioNotice": "components/studio-notice.json",
+    "listeningNotice": "components/listening-notice.json",
+    "studioMixerName": "components/studio-mixer-name.json",
+    "studioMixerData": "components/studio-mixer-data.json",
+    "studioRoutingDestination": "components/studio-routing-destination.json",
+    "listeningRoutingDestination": "components/listening-routing-destination.json",
+    "studioCollectionTitle": "components/studio-collection-title.json",
+    "studioCollectionSummary": "components/studio-collection-summary.json",
+    "studioCollectionDate": "components/studio-collection-date.json",
+    "studioCollectionHeading": "components/studio-collection-heading.json",
+    "studioCollectionDescription": "components/studio-collection-description.json",
+    "listeningCollectionTitle": "components/listening-collection-title.json",
+    "listeningCollectionSummary": "components/listening-collection-summary.json",
+    "listeningCollectionDate": "components/listening-collection-date.json",
+    "listeningCollectionHeading": "components/listening-collection-heading.json",
+    "listeningCollectionDescription": "components/listening-collection-description.json",
+    "studioQueueTitle": "components/studio-queue-title.json",
+    "studioCalibrationStatus": "components/studio-calibration-status.json",
+    "listeningCalibrationStatus": "components/listening-calibration-status.json",
+    "lyricsDocumentLine": "components/lyrics-document-line.json",
+    "lyricsImmersiveLine": "components/lyrics-immersive-line.json",
+    "lyricsLineLine": "components/lyrics-line-line.json",
+    "lyricsEmptyTitle": "components/lyricsEmptyTitle.json",
+    "lyricsEmptyDetail": "components/lyricsEmptyDetail.json",
+    "lyricsMiniStatus": "components/lyricsMiniStatus.json",
+    "miniTitle": "components/miniTitle.json",
+    "miniArtist": "components/miniArtist.json",
+    "playerNotice": "components/playerNotice.json",
+    "miniNotice": "components/miniNotice.json",
+    "studioTrackTitle": "components/studio-track-title.json",
+    "listeningTrackTitle": "components/listening-track-title.json"
+  },
+  "textButton": {
+    "studio": "components/studio-button.json",
+    "studioNeutral": "components/studio-button.json",
+    "studioPrimary": "components/studio-primary-button.json",
+    "studioIconNeutral": {
+      "renderer": "components/studio-icon-button.json",
+      "slots": {
+        "icon.add": "surface.studioIcon",
+        "icon.settings": "surface.studioIcon",
+        "icon.effects": "surface.studioIcon",
+        "icon.close": "surface.studioIcon",
+        "icon.previous": "surface.studioIcon",
+        "icon.play": "surface.studioIcon",
+        "icon.pause": "surface.studioIcon",
+        "icon.next": "surface.studioIcon",
+        "icon.remove": "surface.studioIcon",
+        "icon.moveUp": "surface.studioIcon",
+        "icon.moveDown": "surface.studioIcon",
+        "icon.scan": "surface.studioIcon",
+        "icon.folderSearch": "surface.studioIcon",
+        "icon.import": "surface.studioIcon",
+        "icon.reload": "surface.studioIcon",
+        "icon.preview": "surface.studioIcon",
+        "icon.repeat": "surface.studioIcon",
+        "icon.repeatOne": "surface.studioIcon",
+        "icon.queue": "surface.studioIcon",
+        "icon.lyrics": "surface.studioIcon",
+        "icon.fullscreen": "surface.studioIcon",
+        "icon.mini": "surface.studioIcon",
+        "icon.restore": "surface.studioIcon",
+        "icon.pin": "surface.studioIcon",
+        "icon.more": "surface.studioIcon",
+        "icon.stop": "surface.studioIcon"
+      }
+    },
+    "studioIconPrimary": {
+      "renderer": "components/studio-primary-icon-button.json",
+      "slots": {
+        "icon.add": "surface.studioOnPrimaryIcon",
+        "icon.settings": "surface.studioOnPrimaryIcon",
+        "icon.effects": "surface.studioOnPrimaryIcon",
+        "icon.close": "surface.studioOnPrimaryIcon",
+        "icon.previous": "surface.studioOnPrimaryIcon",
+        "icon.play": "surface.studioOnPrimaryIcon",
+        "icon.pause": "surface.studioOnPrimaryIcon",
+        "icon.next": "surface.studioOnPrimaryIcon",
+        "icon.remove": "surface.studioOnPrimaryIcon",
+        "icon.moveUp": "surface.studioOnPrimaryIcon",
+        "icon.moveDown": "surface.studioOnPrimaryIcon",
+        "icon.scan": "surface.studioOnPrimaryIcon",
+        "icon.folderSearch": "surface.studioOnPrimaryIcon",
+        "icon.import": "surface.studioOnPrimaryIcon",
+        "icon.reload": "surface.studioOnPrimaryIcon",
+        "icon.preview": "surface.studioOnPrimaryIcon",
+        "icon.repeat": "surface.studioOnPrimaryIcon",
+        "icon.repeatOne": "surface.studioOnPrimaryIcon",
+        "icon.queue": "surface.studioOnPrimaryIcon",
+        "icon.lyrics": "surface.studioOnPrimaryIcon",
+        "icon.fullscreen": "surface.studioOnPrimaryIcon",
+        "icon.mini": "surface.studioOnPrimaryIcon",
+        "icon.restore": "surface.studioOnPrimaryIcon",
+        "icon.pin": "surface.studioOnPrimaryIcon",
+        "icon.more": "surface.studioOnPrimaryIcon",
+        "icon.stop": "surface.studioOnPrimaryIcon"
+      }
+    },
+    "listening": "components/listening-button.json",
+    "listeningNeutral": "components/listening-button.json",
+    "listeningPrimary": "components/listening-primary-button.json",
+    "listeningIconNeutral": {
+      "renderer": "components/listening-icon-button.json",
+      "slots": {
+        "icon.add": "surface.listeningIcon",
+        "icon.settings": "surface.listeningIcon",
+        "icon.effects": "surface.listeningIcon",
+        "icon.close": "surface.listeningIcon",
+        "icon.previous": "surface.listeningIcon",
+        "icon.play": "surface.listeningIcon",
+        "icon.pause": "surface.listeningIcon",
+        "icon.next": "surface.listeningIcon",
+        "icon.remove": "surface.listeningIcon",
+        "icon.moveUp": "surface.listeningIcon",
+        "icon.moveDown": "surface.listeningIcon",
+        "icon.scan": "surface.listeningIcon",
+        "icon.folderSearch": "surface.listeningIcon",
+        "icon.import": "surface.listeningIcon",
+        "icon.reload": "surface.listeningIcon",
+        "icon.preview": "surface.listeningIcon",
+        "icon.repeat": "surface.listeningIcon",
+        "icon.repeatOne": "surface.listeningIcon",
+        "icon.queue": "surface.listeningIcon",
+        "icon.lyrics": "surface.listeningIcon",
+        "icon.fullscreen": "surface.listeningIcon",
+        "icon.mini": "surface.listeningIcon",
+        "icon.restore": "surface.listeningIcon",
+        "icon.pin": "surface.listeningIcon",
+        "icon.more": "surface.listeningIcon",
+        "icon.stop": "surface.listeningIcon"
+      }
+    },
+    "listeningIconPrimary": {
+      "renderer": "components/listening-primary-icon-button.json",
+      "slots": {
+        "icon.add": "surface.listeningOnPrimaryIcon",
+        "icon.settings": "surface.listeningOnPrimaryIcon",
+        "icon.effects": "surface.listeningOnPrimaryIcon",
+        "icon.close": "surface.listeningOnPrimaryIcon",
+        "icon.previous": "surface.listeningOnPrimaryIcon",
+        "icon.play": "surface.listeningOnPrimaryIcon",
+        "icon.pause": "surface.listeningOnPrimaryIcon",
+        "icon.next": "surface.listeningOnPrimaryIcon",
+        "icon.remove": "surface.listeningOnPrimaryIcon",
+        "icon.moveUp": "surface.listeningOnPrimaryIcon",
+        "icon.moveDown": "surface.listeningOnPrimaryIcon",
+        "icon.scan": "surface.listeningOnPrimaryIcon",
+        "icon.folderSearch": "surface.listeningOnPrimaryIcon",
+        "icon.import": "surface.listeningOnPrimaryIcon",
+        "icon.reload": "surface.listeningOnPrimaryIcon",
+        "icon.preview": "surface.listeningOnPrimaryIcon",
+        "icon.repeat": "surface.listeningOnPrimaryIcon",
+        "icon.repeatOne": "surface.listeningOnPrimaryIcon",
+        "icon.queue": "surface.listeningOnPrimaryIcon",
+        "icon.lyrics": "surface.listeningOnPrimaryIcon",
+        "icon.fullscreen": "surface.listeningOnPrimaryIcon",
+        "icon.mini": "surface.listeningOnPrimaryIcon",
+        "icon.restore": "surface.listeningOnPrimaryIcon",
+        "icon.pin": "surface.listeningOnPrimaryIcon",
+        "icon.more": "surface.listeningOnPrimaryIcon",
+        "icon.stop": "surface.listeningOnPrimaryIcon"
+      }
+    },
+    "listeningLeadingNeutral": {
+      "renderer": "components/listening-leading-button.json",
+      "slots": {
+        "icon.add": "surface.listeningIcon",
+        "icon.settings": "surface.listeningIcon",
+        "icon.effects": "surface.listeningIcon",
+        "icon.close": "surface.listeningIcon",
+        "icon.previous": "surface.listeningIcon",
+        "icon.play": "surface.listeningIcon",
+        "icon.pause": "surface.listeningIcon",
+        "icon.next": "surface.listeningIcon",
+        "icon.remove": "surface.listeningIcon",
+        "icon.moveUp": "surface.listeningIcon",
+        "icon.moveDown": "surface.listeningIcon",
+        "icon.scan": "surface.listeningIcon",
+        "icon.folderSearch": "surface.listeningIcon",
+        "icon.import": "surface.listeningIcon",
+        "icon.reload": "surface.listeningIcon",
+        "icon.preview": "surface.listeningIcon",
+        "icon.repeat": "surface.listeningIcon",
+        "icon.repeatOne": "surface.listeningIcon",
+        "icon.queue": "surface.listeningIcon",
+        "icon.lyrics": "surface.listeningIcon",
+        "icon.fullscreen": "surface.listeningIcon",
+        "icon.mini": "surface.listeningIcon",
+        "icon.restore": "surface.listeningIcon",
+        "icon.pin": "surface.listeningIcon",
+        "icon.more": "surface.listeningIcon",
+        "icon.stop": "surface.listeningIcon"
+      }
+    },
+    "listeningLeadingPrimary": {
+      "renderer": "components/listening-primary-leading-button.json",
+      "slots": {
+        "icon.add": "surface.listeningOnPrimaryIcon",
+        "icon.settings": "surface.listeningOnPrimaryIcon",
+        "icon.effects": "surface.listeningOnPrimaryIcon",
+        "icon.close": "surface.listeningOnPrimaryIcon",
+        "icon.previous": "surface.listeningOnPrimaryIcon",
+        "icon.play": "surface.listeningOnPrimaryIcon",
+        "icon.pause": "surface.listeningOnPrimaryIcon",
+        "icon.next": "surface.listeningOnPrimaryIcon",
+        "icon.remove": "surface.listeningOnPrimaryIcon",
+        "icon.moveUp": "surface.listeningOnPrimaryIcon",
+        "icon.moveDown": "surface.listeningOnPrimaryIcon",
+        "icon.scan": "surface.listeningOnPrimaryIcon",
+        "icon.folderSearch": "surface.listeningOnPrimaryIcon",
+        "icon.import": "surface.listeningOnPrimaryIcon",
+        "icon.reload": "surface.listeningOnPrimaryIcon",
+        "icon.preview": "surface.listeningOnPrimaryIcon",
+        "icon.repeat": "surface.listeningOnPrimaryIcon",
+        "icon.repeatOne": "surface.listeningOnPrimaryIcon",
+        "icon.queue": "surface.listeningOnPrimaryIcon",
+        "icon.lyrics": "surface.listeningOnPrimaryIcon",
+        "icon.fullscreen": "surface.listeningOnPrimaryIcon",
+        "icon.mini": "surface.listeningOnPrimaryIcon",
+        "icon.restore": "surface.listeningOnPrimaryIcon",
+        "icon.pin": "surface.listeningOnPrimaryIcon",
+        "icon.more": "surface.listeningOnPrimaryIcon",
+        "icon.stop": "surface.listeningOnPrimaryIcon"
+      }
+    },
+    "studioMode": "components/studio-mode-button.json",
+    "listeningMode": "components/listening-mode-button.json",
+    "studioLeadingNeutral": {
+      "renderer": "components/studio-leading-button.json",
+      "slots": {
+        "icon.add": "surface.studioIcon",
+        "icon.settings": "surface.studioIcon",
+        "icon.effects": "surface.studioIcon",
+        "icon.close": "surface.studioIcon",
+        "icon.previous": "surface.studioIcon",
+        "icon.play": "surface.studioIcon",
+        "icon.pause": "surface.studioIcon",
+        "icon.next": "surface.studioIcon",
+        "icon.remove": "surface.studioIcon",
+        "icon.moveUp": "surface.studioIcon",
+        "icon.moveDown": "surface.studioIcon",
+        "icon.scan": "surface.studioIcon",
+        "icon.folderSearch": "surface.studioIcon",
+        "icon.import": "surface.studioIcon",
+        "icon.reload": "surface.studioIcon",
+        "icon.preview": "surface.studioIcon",
+        "icon.repeat": "surface.studioIcon",
+        "icon.repeatOne": "surface.studioIcon",
+        "icon.queue": "surface.studioIcon",
+        "icon.lyrics": "surface.studioIcon",
+        "icon.fullscreen": "surface.studioIcon",
+        "icon.mini": "surface.studioIcon",
+        "icon.restore": "surface.studioIcon",
+        "icon.pin": "surface.studioIcon",
+        "icon.more": "surface.studioIcon",
+        "icon.stop": "surface.studioIcon"
+      }
+    },
+    "studioLeadingPrimary": {
+      "renderer": "components/studio-primary-leading-button.json",
+      "slots": {
+        "icon.add": "surface.studioOnPrimaryIcon",
+        "icon.settings": "surface.studioOnPrimaryIcon",
+        "icon.effects": "surface.studioOnPrimaryIcon",
+        "icon.close": "surface.studioOnPrimaryIcon",
+        "icon.previous": "surface.studioOnPrimaryIcon",
+        "icon.play": "surface.studioOnPrimaryIcon",
+        "icon.pause": "surface.studioOnPrimaryIcon",
+        "icon.next": "surface.studioOnPrimaryIcon",
+        "icon.remove": "surface.studioOnPrimaryIcon",
+        "icon.moveUp": "surface.studioOnPrimaryIcon",
+        "icon.moveDown": "surface.studioOnPrimaryIcon",
+        "icon.scan": "surface.studioOnPrimaryIcon",
+        "icon.folderSearch": "surface.studioOnPrimaryIcon",
+        "icon.import": "surface.studioOnPrimaryIcon",
+        "icon.reload": "surface.studioOnPrimaryIcon",
+        "icon.preview": "surface.studioOnPrimaryIcon",
+        "icon.repeat": "surface.studioOnPrimaryIcon",
+        "icon.repeatOne": "surface.studioOnPrimaryIcon",
+        "icon.queue": "surface.studioOnPrimaryIcon",
+        "icon.lyrics": "surface.studioOnPrimaryIcon",
+        "icon.fullscreen": "surface.studioOnPrimaryIcon",
+        "icon.mini": "surface.studioOnPrimaryIcon",
+        "icon.restore": "surface.studioOnPrimaryIcon",
+        "icon.pin": "surface.studioOnPrimaryIcon",
+        "icon.more": "surface.studioOnPrimaryIcon",
+        "icon.stop": "surface.studioOnPrimaryIcon"
+      }
+    },
+    "studioCompact": "components/studio-compact-button.json",
+    "listeningCompact": "components/listening-compact-button.json",
+    "studioRepeat": {
+      "renderer": "components/studio-repeat-button.json",
+      "slots": {
+        "icon.repeat": "surface.studioRepeatIcon",
+        "icon.repeatOne": "surface.studioRepeatIcon"
+      }
+    },
+    "listeningRepeat": {
+      "renderer": "components/listening-repeat-button.json",
+      "slots": {
+        "icon.repeat": "surface.listeningRepeatIcon",
+        "icon.repeatOne": "surface.listeningRepeatIcon"
+      }
+    },
+    "studioPage": "components/studio-page-button.json",
+    "listeningPage": "components/listening-page-button.json",
+    "listeningFollow": "components/listening-follow-button.json"
+  },
+  "toggleButton": {
+    "listening": "components/listening-toggle-button.json",
+    "studio": "components/studio-toggle-button.json",
+    "studioMixerMute": "components/studio-mixer-mute.json",
+    "studioMixerSolo": "components/studio-mixer-solo.json",
+    "studioShuffle": "components/studio-shuffle-button.json",
+    "listeningShuffle": "components/listening-shuffle-button.json"
+  },
+  "comboBox": {
+    "listening": "components/listening-combo-box.json",
+    "studio": "components/studio-combo-box.json",
+    "studioCollectionName": "components/studio-collection-name.json",
+    "listeningCollectionName": "components/listening-collection-name.json"
+  },
+  "textEditor": {
+    "studio": "components/studio-text-editor.json",
+    "listening": "components/listening-text-editor.json"
+  },
+  "linearSlider": {
+    "studio": "components/studio-linear-slider.json",
+    "listening": "components/listening-linear-slider.json",
+    "studioGain": "components/studio-gain-slider.json",
+    "listeningGain": "components/listening-gain-slider.json"
+  },
+  "rotarySlider": {
+    "listening": "components/listening-rotary-slider.json"
+  },
+  "progressBar": {
+    "listening": "components/listening-progress-bar.json",
+    "studio": "components/studio-progress-bar.json"
+  },
+  "scrollBar": {
+    "default": "components/listening-scroll-bar.json",
+    "listening": "components/listening-scroll-bar.json",
+    "studio": "components/studio-scroll-bar.json"
+  },
+  "popupMenu": {
+    "default": "components/listening-popup-menu.json",
+    "listening": "components/listening-popup-menu.json",
+    "studio": "components/studio-popup-menu.json"
+  },
+  "tooltip": {
+    "default": "components/listening-tooltip.json",
+    "listening": "components/listening-tooltip.json",
+    "studio": "components/studio-tooltip.json"
+  },
+  "table": {
+    "studio": {
+      "renderer": "components/studio-table.json",
+      "slots": {
+        "header.surface": "surface.studioListRow",
+        "header.text": "label.studioTable",
+        "row.surface": "surface.studioTrackRow",
+        "cell.title": "label.studioTrackTitle",
+        "cell.location": "label.studioTableMetadata",
+        "cell.duration": "label.studioTable"
+      }
+    },
+    "listening": {
+      "renderer": "components/listening-table.json",
+      "slots": {
+        "header.surface": "surface.listeningListRow",
+        "header.text": "label.listeningTable",
+        "row.surface": "surface.listeningTrackRow",
+        "cell.title": "label.listeningQueueTitle",
+        "cell.location": "label.listeningTableMetadata",
+        "cell.duration": "label.listeningTable"
+      }
+    },
+    "studioCollection": {
+      "renderer": "components/studio-collection-table.json",
+      "slots": {
+        "header.surface": "surface.studioListRow",
+        "header.text": "label.studioTable",
+        "row.surface": "surface.studioTrackRow",
+        "cell.title": "label.studioTrackTitle",
+        "cell.location": "label.studioTableMetadata",
+        "cell.duration": "label.studioTable",
+        "cell.artist": "label.studioTable",
+        "cell.album": "label.studioTable"
+      }
+    },
+    "listeningCollection": {
+      "renderer": "components/listening-collection-table.json",
+      "slots": {
+        "header.surface": "surface.listeningListRow",
+        "header.text": "label.listeningTable",
+        "row.surface": "surface.listeningTrackRow",
+        "cell.title": "label.listeningTrackTitle",
+        "cell.location": "label.listeningTableMetadata",
+        "cell.duration": "label.listeningTable",
+        "cell.artist": "label.listeningTable",
+        "cell.album": "label.listeningTable"
+      }
+    },
+    "studioQueue": {
+      "renderer": "components/studio-queue-table.json",
+      "slots": {
+        "header.surface": "surface.studioListRow",
+        "header.text": "label.studioTable",
+        "row.surface": "surface.studioTrackRow",
+        "cell.title": "label.studioQueueTitle",
+        "cell.location": "label.studioTableMetadata",
+        "cell.duration": "label.studioTable"
+      }
+    }
+  },
+  "surface": {
+    "studio": "components/studio-surface.json",
+    "studioCanvas": "components/studio-canvas.json",
+    "studioListRow": "components/studio-list-row.json",
+    "listening": "components/listening-surface.json",
+    "listeningListRow": "components/listening-list-row.json",
+    "listeningSkinCard": "components/listening-skin-card.json",
+    "listeningReadOnlyRow": "components/listening-read-only-row.json",
+    "listeningCanvas": "components/listening-canvas.json",
+    "studioIcon": "components/studio-icon.json",
+    "studioOnPrimaryIcon": "components/studio-on-primary-icon.json",
+    "listeningIcon": "components/listening-icon.json",
+    "listeningOnPrimaryIcon": "components/listening-on-primary-icon.json",
+    "artworkOverlay": "components/artwork-overlay.json",
+    "studioPlain": "components/studio-plain.json",
+    "studioSwitcher": "components/studio-switcher.json",
+    "listeningPlain": "components/listening-plain.json",
+    "listeningSwitcher": "components/listening-switcher.json",
+    "studioSkinCard": "components/studio-skin-card.json",
+    "studioReadOnlyRow": "components/studio-read-only-row.json",
+    "studioRepeatIcon": "components/studio-repeat-icon.json",
+    "listeningRepeatIcon": "components/listening-repeat-icon.json",
+    "studioDragHandle": "components/studio-drag-handle.json",
+    "listeningDragHandle": "components/listening-drag-handle.json",
+    "studioTrackRow": "components/studio-track-row.json",
+    "listeningTrackRow": "components/listening-track-row.json",
+    "studioCollectionCard": "components/studio-collection-surface.json",
+    "listeningCollectionCard": "components/listening-collection-surface.json",
+    "studioQueueOverlay": "components/studio-queue-overlay.json",
+    "listeningQueueOverlay": "components/listening-queue-overlay.json"
+  },
+  "artwork": {
+    "listening": {
+      "renderer": "components/listening-artwork.json",
+      "slots": {
+        "frame.background": "surface.listeningPlain",
+        "frame.overlay": "surface.artworkOverlay"
+      }
+    },
+    "studioCollection": {
+      "renderer": "components/studio-collection-cover.json",
+      "slots": {
+        "frame.background": "surface.artworkOverlay",
+        "frame.overlay": "surface.artworkOverlay"
+      }
+    },
+    "listeningCollection": {
+      "renderer": "components/listening-collection-cover.json",
+      "slots": {
+        "frame.background": "surface.artworkOverlay",
+        "frame.overlay": "surface.artworkOverlay"
+      }
+    },
+    "mini": {
+      "renderer": "components/lyrics-mini-artwork.json",
+      "slots": {
+        "frame.background": "surface.artworkOverlay",
+        "frame.overlay": "surface.artworkOverlay"
+      }
+    }
+  },
+  "effectChain": {
+    "listening": {
+      "renderer": "components/listening-effect-chain.json",
+      "slots": {
+        "slot.surface": "surface.listeningListRow",
+        "slot.name": "label.listening",
+        "slot.bypass": "textButton.listeningNeutral",
+        "slot.editor": "textButton.listeningNeutral",
+        "slot.remove": "textButton.listeningCompact",
+        "slot.dragIndicator": "surface.listeningDragHandle",
+        "slot.scope": "textButton.listeningNeutral",
+        "slot.expand": "textButton.listeningNeutral"
+      }
+    },
+    "studio": {
+      "renderer": "components/studio-effect-chain.json",
+      "slots": {
+        "slot.surface": "surface.studioListRow",
+        "slot.name": "label.studio",
+        "slot.bypass": "textButton.studioNeutral",
+        "slot.editor": "textButton.studioNeutral",
+        "slot.remove": "textButton.studioCompact",
+        "slot.dragIndicator": "surface.studioDragHandle",
+        "slot.scope": "textButton.studioNeutral",
+        "slot.expand": "textButton.studioNeutral"
+      }
+    }
+  },
+  "outputStage": {
+    "studio": "components/studio-output-stage.json",
+    "liveLevel": "components/live-level.json"
+  },
+  "channelMap": {
+    "listening": {
+      "renderer": "components/listening-channel-map.json",
+      "slots": {
+        "row.surface": "surface.listeningReadOnlyRow",
+        "row.source": "label.listeningData",
+        "row.destination": "label.listeningData",
+        "header.label": "label.listeningData",
+        "empty.message": "label.listeningData"
+      }
+    },
+    "studio": {
+      "renderer": "components/studio-channel-map.json",
+      "slots": {
+        "row.surface": "surface.studioReadOnlyRow",
+        "row.source": "label.studioData",
+        "row.destination": "label.studioData",
+        "header.label": "label.studioData",
+        "empty.message": "label.studioData"
+      }
+    },
+    "studioRouting": {
+      "renderer": "components/routing-list.json",
+      "slots": {
+        "row.surface": "surface.studioListRow",
+        "row.source": "label.studio",
+        "row.destination": "label.studioRoutingDestination",
+        "header.label": "label.studioData",
+        "empty.message": "label.studioData",
+        "row.output": "comboBox.studio"
+      }
+    },
+    "listeningRouting": {
+      "renderer": "components/routing-list.json",
+      "slots": {
+        "row.surface": "surface.listeningListRow",
+        "row.source": "label.listening",
+        "row.destination": "label.listeningRoutingDestination",
+        "header.label": "label.listeningData",
+        "empty.message": "label.listeningData",
+        "row.output": "comboBox.listening"
+      }
+    }
+  },
+  "pluginList": {
+    "listening": {
+      "renderer": "components/listening-plugin-list.json",
+      "slots": {
+        "row.surface": "surface.listeningListRow",
+        "row.name": "label.listening",
+        "row.manufacturer": "label.listeningData",
+        "row.format": "label.listeningData",
+        "row.status": "label.listeningMuted",
+        "header.label": "label.listening",
+        "empty.message": "label.listeningMuted"
+      }
+    },
+    "studio": {
+      "renderer": "components/studio-plugin-list.json",
+      "slots": {
+        "row.surface": "surface.studioListRow",
+        "row.name": "label.studio",
+        "row.manufacturer": "label.studioData",
+        "row.format": "label.studioData",
+        "row.status": "label.studioMuted",
+        "header.label": "label.studio",
+        "empty.message": "label.studioMuted"
+      }
+    }
+  },
+  "skinList": {
+    "listening": {
+      "renderer": "components/listening-skin-list.json",
+      "slots": {
+        "row.surface": "surface.listeningSkinCard",
+        "row.name": "label.listening",
+        "row.author": "label.listeningData",
+        "row.version": "label.listeningData",
+        "row.status": "label.listeningSkinStatus",
+        "empty.message": "label.listeningSkinStatus"
+      }
+    },
+    "studio": {
+      "renderer": "components/studio-skin-list.json",
+      "slots": {
+        "row.surface": "surface.studioSkinCard",
+        "row.name": "label.studio",
+        "row.author": "label.studioData",
+        "row.version": "label.studioData",
+        "row.status": "label.studioSkinStatus",
+        "empty.message": "label.studioSkinStatus"
+      }
+    }
+  },
+  "channelMixer": {
+    "studio": {
+      "renderer": "components/studio-mixer.json",
+      "slots": {
+        "row.surface": "surface.studioReadOnlyRow",
+        "row.source": "label.studioMixerName",
+        "row.destination": "label.studioMixerData",
+        "row.peak": "label.studioMixerData",
+        "row.gain": "linearSlider.studioGain",
+        "row.mute": "toggleButton.studioMixerMute",
+        "row.solo": "toggleButton.studioMixerSolo"
+      }
+    }
+  },
+  "playlistGrid": {
+    "studio": {
+      "renderer": "components/studio-collection-grid.json",
+      "slots": {
+        "card.surface": "surface.studioCollectionCard",
+        "card.cover": "artwork.studioCollection",
+        "card.title": "label.studioCollectionTitle",
+        "card.summary": "label.studioCollectionSummary",
+        "card.date": "label.studioCollectionDate"
+      }
+    },
+    "listening": {
+      "renderer": "components/listening-collection-grid.json",
+      "slots": {
+        "card.surface": "surface.listeningCollectionCard",
+        "card.cover": "artwork.listeningCollection",
+        "card.title": "label.listeningCollectionTitle",
+        "card.summary": "label.listeningCollectionSummary",
+        "card.date": "label.listeningCollectionDate"
+      }
+    },
+    "default": {
+      "renderer": "components/listening-collection-grid.json",
+      "slots": {
+        "card.surface": "surface.listeningCollectionCard",
+        "card.cover": "artwork.listeningCollection",
+        "card.title": "label.listeningCollectionTitle",
+        "card.summary": "label.listeningCollectionSummary",
+        "card.date": "label.listeningCollectionDate"
+      }
+    }
+  },
+  "directoryList": {
+    "listening": {
+      "renderer": "components/listening-directory-list.json",
+      "slots": {
+        "row.surface": "surface.listeningSkinCard",
+        "row.name": "label.listening",
+        "row.path": "label.listeningData",
+        "row.status": "label.listeningData",
+        "empty.message": "label.listeningData"
+      }
+    },
+    "studio": {
+      "renderer": "components/studio-directory-list.json",
+      "slots": {
+        "row.surface": "surface.studioSkinCard",
+        "row.name": "label.studio",
+        "row.path": "label.studioData",
+        "row.status": "label.studioData",
+        "empty.message": "label.studioData"
+      }
+    },
+    "default": {
+      "renderer": "components/listening-directory-list.json",
+      "slots": {
+        "row.surface": "surface.listeningSkinCard",
+        "row.name": "label.listening",
+        "row.path": "label.listeningData",
+        "row.status": "label.listeningData",
+        "empty.message": "label.listeningData"
+      }
+    }
+  },
+  "smartPlaylistEditor": {
+    "listening": {
+      "renderer": "components/listening-smart-playlist-editor.json",
+      "slots": {
+        "editor.heading": "label.listeningSection",
+        "editor.nameLabel": "label.listeningData",
+        "editor.name": "textEditor.listening",
+        "editor.match": "comboBox.listening",
+        "editor.rules": "smartPlaylistRuleList.listening",
+        "editor.add": "textButton.listeningNeutral",
+        "editor.preview": "label.listeningData",
+        "editor.save": "textButton.listeningPrimary",
+        "editor.cancel": "textButton.listeningNeutral"
+      }
+    },
+    "studio": {
+      "renderer": "components/studio-smart-playlist-editor.json",
+      "slots": {
+        "editor.heading": "label.studioSection",
+        "editor.nameLabel": "label.studioData",
+        "editor.name": "textEditor.studio",
+        "editor.match": "comboBox.studio",
+        "editor.rules": "smartPlaylistRuleList.studio",
+        "editor.add": "textButton.studioNeutral",
+        "editor.preview": "label.studioData",
+        "editor.save": "textButton.studioPrimary",
+        "editor.cancel": "textButton.studioNeutral"
+      }
+    },
+    "default": {
+      "renderer": "components/listening-smart-playlist-editor.json",
+      "slots": {
+        "editor.heading": "label.listeningSection",
+        "editor.nameLabel": "label.listeningData",
+        "editor.name": "textEditor.listening",
+        "editor.match": "comboBox.listening",
+        "editor.rules": "smartPlaylistRuleList.listening",
+        "editor.add": "textButton.listeningNeutral",
+        "editor.preview": "label.listeningData",
+        "editor.save": "textButton.listeningPrimary",
+        "editor.cancel": "textButton.listeningNeutral"
+      }
+    }
+  },
+  "smartPlaylistRuleList": {
+    "listening": {
+      "renderer": "components/listening-smart-playlist-rules.json",
+      "slots": {
+        "rule.field": "comboBox.listening",
+        "rule.operator": "comboBox.listening",
+        "rule.value": "textEditor.listening",
+        "rule.boolean": "comboBox.listening",
+        "rule.remove": "textButton.listeningNeutral"
+      }
+    },
+    "studio": {
+      "renderer": "components/studio-smart-playlist-rules.json",
+      "slots": {
+        "rule.field": "comboBox.studio",
+        "rule.operator": "comboBox.studio",
+        "rule.value": "textEditor.studio",
+        "rule.boolean": "comboBox.studio",
+        "rule.remove": "textButton.studioNeutral"
+      }
+    },
+    "default": {
+      "renderer": "components/listening-smart-playlist-rules.json",
+      "slots": {
+        "rule.field": "comboBox.listening",
+        "rule.operator": "comboBox.listening",
+        "rule.value": "textEditor.listening",
+        "rule.boolean": "comboBox.listening",
+        "rule.remove": "textButton.listeningNeutral"
+      }
+    }
+  },
+  "outputCalibration": {
+    "studio": {
+      "renderer": "components/studio-output-calibration.json",
+      "slots": {
+        "calibration.channelLabel": "label.studioData",
+        "calibration.channel": "comboBox.studio",
+        "calibration.trimLabel": "label.studioData",
+        "calibration.trim": "textEditor.studio",
+        "calibration.delayLabel": "label.studioData",
+        "calibration.delay": "textEditor.studio",
+        "calibration.polarity": "textButton.studioNeutral",
+        "calibration.signalLabel": "label.studioData",
+        "calibration.signal": "comboBox.studio",
+        "calibration.levelLabel": "label.studioData",
+        "calibration.level": "textEditor.studio",
+        "calibration.frequencyLabel": "label.studioData",
+        "calibration.frequency": "textEditor.studio",
+        "calibration.startStop": "textButton.studioPrimary",
+        "calibration.status": "label.studioCalibrationStatus"
+      }
+    },
+    "listening": {
+      "renderer": "components/listening-output-calibration.json",
+      "slots": {
+        "calibration.channelLabel": "label.listeningData",
+        "calibration.channel": "comboBox.listening",
+        "calibration.trimLabel": "label.listeningData",
+        "calibration.trim": "textEditor.listening",
+        "calibration.delayLabel": "label.listeningData",
+        "calibration.delay": "textEditor.listening",
+        "calibration.polarity": "textButton.listeningNeutral",
+        "calibration.signalLabel": "label.listeningData",
+        "calibration.signal": "comboBox.listening",
+        "calibration.levelLabel": "label.listeningData",
+        "calibration.level": "textEditor.listening",
+        "calibration.frequencyLabel": "label.listeningData",
+        "calibration.frequency": "textEditor.listening",
+        "calibration.startStop": "textButton.listeningPrimary",
+        "calibration.status": "label.listeningCalibrationStatus"
+      }
+    },
+    "default": {
+      "renderer": "components/listening-output-calibration.json",
+      "slots": {
+        "calibration.channelLabel": "label.listeningData",
+        "calibration.channel": "comboBox.listening",
+        "calibration.trimLabel": "label.listeningData",
+        "calibration.trim": "textEditor.listening",
+        "calibration.delayLabel": "label.listeningData",
+        "calibration.delay": "textEditor.listening",
+        "calibration.polarity": "textButton.listeningNeutral",
+        "calibration.signalLabel": "label.listeningData",
+        "calibration.signal": "comboBox.listening",
+        "calibration.levelLabel": "label.listeningData",
+        "calibration.level": "textEditor.listening",
+        "calibration.frequencyLabel": "label.listeningData",
+        "calibration.frequency": "textEditor.listening",
+        "calibration.startStop": "textButton.listeningPrimary",
+        "calibration.status": "label.listeningCalibrationStatus"
+      }
+    }
+  },
+  "lyrics": {
+    "document": {
+      "renderer": "components/lyrics-document.json",
+      "slots": {
+        "line.text": "label.lyricsDocumentLine",
+        "empty.title": "label.lyricsEmptyTitle",
+        "empty.detail": "label.lyricsEmptyDetail"
+      }
+    },
+    "immersive": {
+      "renderer": "components/lyrics-immersive.json",
+      "slots": {
+        "line.text": "label.lyricsImmersiveLine",
+        "empty.title": "label.lyricsEmptyTitle",
+        "empty.detail": "label.lyricsEmptyDetail"
+      }
+    },
+    "line": {
+      "renderer": "components/lyrics-line.json",
+      "slots": {
+        "line.text": "label.lyricsLineLine",
+        "empty.title": "label.lyricsMiniStatus",
+        "empty.detail": "label.lyricsEmptyDetail"
+      }
+    }
+  }
+}

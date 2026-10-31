@@ -6,7 +6,8 @@
   "surface": {
     "card": "components/surface-card.json",
     "studio": "components/surface-studio.json",
-    "collectionCard": "components/collection-card.json"
+    "collectionCard": "components/collection-card.json",
+    "workspaceSelection": "components/workspace-selection.json"
   },
   "linearSlider": {
     "seek": "components/seek-slider.json"
@@ -40,7 +41,8 @@
     "studio": "components/scroll-bar-studio.json"
   },
   "outputStage": {
-    "default": "components/output-stage.json"
+    "default": "components/output-stage.json",
+    "liveLevel": "components/live-level.json"
   },
   "channelMixer": {
     "mixer": {
@@ -61,12 +63,13 @@
       "renderer": "components/effect-chain.json",
       "slots": {
         "slot.surface": "surface.card",
-        "slot.name": "label.default",
+        "slot.name": "label.effectSlot",
         "slot.scope": "textButton.neutral",
         "slot.bypass": "textButton.neutral",
         "slot.editor": "textButton.neutral",
         "slot.remove": "textButton.defaultCompact",
-        "slot.expand": "textButton.neutral"
+        "slot.expand": "textButton.neutral",
+        "chain.add": "textButton.neutral"
       }
     }
   },
@@ -165,7 +168,10 @@
     "miniArtist": "components/miniArtist.json",
     "playerNotice": "components/playerNotice.json",
     "miniNotice": "components/miniNotice.json",
-    "playbackTitle": "components/playback-title.json"
+    "playbackTitle": "components/playback-title.json",
+    "effectSlot": "components/effect-slot.json",
+    "timeSplit": "components/time-split.json",
+    "live": "components/live-label.json"
   },
   "lyrics": {
     "document": {

@@ -28,7 +28,7 @@
       },
       "radius": 3,
       "fill": {
-        "$ref": "colors.studio.active"
+        "$context": "appearance.accentDark"
       }
     }
   ]

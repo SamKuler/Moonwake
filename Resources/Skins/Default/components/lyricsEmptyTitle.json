@@ -15,7 +15,7 @@
         "width": {
           "$context": "bounds.width"
         },
-        "height": 36
+        "height": 30
       },
       "text": {
         "$context": "text.primary"
@@ -23,7 +23,7 @@
       "font": {
         "$ref": "fonts.workspaceTitle"
       },
-      "fontSize": 24,
+      "fontSize": 22,
       "color": {
         "$ref": "colors.listening.text"
       },
@@ -35,7 +35,7 @@
   "variants": {
     "focused": {
       "label.color": {
-        "$ref": "colors.listening.focus"
+        "$context": "appearance.accentLight"
       }
     }
   }

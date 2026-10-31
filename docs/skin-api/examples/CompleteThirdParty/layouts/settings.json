@@ -18,7 +18,7 @@
                 "type": "component",
                 "component": "player.open",
                 "style": "textButton.default",
-                "focusOrder": 10,
+                "focusOrder": 1,
                 "height": 36,
                 "shrink": 0
               },
@@ -27,7 +27,7 @@
                 "type": "component",
                 "component": "library.open",
                 "style": "textButton.default",
-                "focusOrder": 20,
+                "focusOrder": 2,
                 "height": 36,
                 "shrink": 0
               },
@@ -36,7 +36,7 @@
                 "type": "component",
                 "component": "library.browseFavourites",
                 "style": "textButton.default",
-                "focusOrder": 30,
+                "focusOrder": 3,
                 "height": 36,
                 "shrink": 0
               },
@@ -51,7 +51,7 @@
                 "type": "component",
                 "component": "effects.open",
                 "style": "textButton.default",
-                "focusOrder": 40,
+                "focusOrder": 4,
                 "height": 36,
                 "shrink": 0
               },
@@ -68,7 +68,7 @@
                 "type": "component",
                 "component": "settings.open",
                 "style": "textButton.default",
-                "focusOrder": 50,
+                "focusOrder": 5,
                 "height": 36,
                 "shrink": 0
               }
@@ -106,7 +106,7 @@
                     "type": "component",
                     "component": "workspace.listening",
                     "style": "textButton.default",
-                    "focusOrder": 60,
+                    "focusOrder": 6,
                     "width": 112,
                     "height": 32,
                     "shrink": 0
@@ -116,7 +116,7 @@
                     "type": "component",
                     "component": "workspace.studio",
                     "style": "textButton.default",
-                    "focusOrder": 70,
+                    "focusOrder": 7,
                     "width": 98,
                     "height": 32,
                     "shrink": 0
@@ -133,7 +133,7 @@
                     "component": "player.restore",
                     "style": "textButton.default",
                     "visibleWhen": "window.fullscreen",
-                    "focusOrder": 80,
+                    "focusOrder": 8,
                     "width": 32,
                     "height": 32,
                     "shrink": 0
@@ -144,7 +144,7 @@
                     "component": "player.fullscreen",
                     "style": "textButton.default",
                     "visibleWhen": "not window.fullscreen",
-                    "focusOrder": 90,
+                    "focusOrder": 9,
                     "width": 32,
                     "height": 32,
                     "shrink": 0
@@ -154,7 +154,7 @@
                     "type": "component",
                     "component": "player.mini",
                     "style": "textButton.default",
-                    "focusOrder": 100,
+                    "focusOrder": 10,
                     "width": 32,
                     "height": 32,
                     "shrink": 0
@@ -179,7 +179,7 @@
                         "type": "component",
                         "component": "settings.section.audio",
                         "style": "textButton.default",
-                        "focusOrder": 110,
+                        "focusOrder": 11,
                         "height": 36,
                         "shrink": 0
                       },
@@ -188,7 +188,7 @@
                         "type": "component",
                         "component": "settings.section.calibration",
                         "style": "textButton.default",
-                        "focusOrder": 120,
+                        "focusOrder": 12,
                         "height": 36,
                         "shrink": 0
                       },
@@ -197,7 +197,7 @@
                         "type": "component",
                         "component": "settings.section.loudness",
                         "style": "textButton.default",
-                        "focusOrder": 130,
+                        "focusOrder": 13,
                         "height": 36,
                         "shrink": 0
                       },
@@ -206,7 +206,7 @@
                         "type": "component",
                         "component": "settings.section.music",
                         "style": "textButton.default",
-                        "focusOrder": 140,
+                        "focusOrder": 14,
                         "height": 36,
                         "shrink": 0
                       },
@@ -215,7 +215,7 @@
                         "type": "component",
                         "component": "settings.section.plugins",
                         "style": "textButton.default",
-                        "focusOrder": 150,
+                        "focusOrder": 15,
                         "height": 36,
                         "shrink": 0
                       },
@@ -224,7 +224,7 @@
                         "type": "component",
                         "component": "settings.section.appearance",
                         "style": "textButton.default",
-                        "focusOrder": 160,
+                        "focusOrder": 16,
                         "height": 36,
                         "shrink": 0
                       },
@@ -239,7 +239,7 @@
                         "type": "component",
                         "component": "settings.close",
                         "style": "textButton.default",
-                        "focusOrder": 170,
+                        "focusOrder": 17,
                         "height": 36,
                         "shrink": 0
                       }
@@ -286,7 +286,7 @@
                                   "style": "comboBox.default",
                                   "grow": 1,
                                   "height": 32,
-                                  "focusOrder": 180
+                                  "focusOrder": 18
                                 },
                                 {
                                   "id": "room-settings-14",
@@ -296,33 +296,101 @@
                                   "width": 92,
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 190
+                                  "focusOrder": 19
+                                }
+                              ]
+                            },
+                            {
+                              "id": "room-settings-15-input",
+                              "type": "column",
+                              "gap": 6,
+                              "height": 88,
+                              "shrink": 0,
+                              "children": [
+                                {
+                                  "id": "room-settings-15-input-label",
+                                  "type": "component",
+                                  "component": "settings.audio.inputLabel",
+                                  "height": 20,
+                                  "shrink": 0,
+                                  "style": "label.default"
+                                },
+                                {
+                                  "id": "room-settings-15-input-row",
+                                  "type": "row",
+                                  "height": 32,
+                                  "gap": 12,
+                                  "shrink": 0,
+                                  "children": [
+                                    {
+                                      "id": "room-settings-15-input-select",
+                                      "type": "component",
+                                      "component": "settings.audio.input",
+                                      "style": "comboBox.default",
+                                      "focusOrder": 20,
+                                      "height": 32
+                                    },
+                                    {
+                                      "id": "room-settings-15-input-toggle",
+                                      "type": "component",
+                                      "component": "settings.audio.inputToggle",
+                                      "style": "textButton.default",
+                                      "focusOrder": 22,
+                                      "width": 200,
+                                      "shrink": 0,
+                                      "height": 36
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "room-settings-15-input-status",
+                                  "type": "component",
+                                  "component": "settings.audio.inputStatus",
+                                  "height": 24,
+                                  "shrink": 0,
+                                  "style": "label.default"
                                 }
                               ]
                             },
                             {
                               "id": "room-settings-15",
                               "type": "row",
-                              "height": 36,
+                              "height": 54,
                               "shrink": 0,
                               "gap": 12,
                               "align": "center",
                               "children": [
                                 {
-                                  "id": "room-settings-16",
-                                  "type": "component",
-                                  "component": "settings.audio.device",
-                                  "style": "comboBox.default",
-                                  "focusOrder": 200,
-                                  "grow": 1,
-                                  "height": 36
+                                  "id": "room-settings-16-field",
+                                  "type": "column",
+                                  "height": 54,
+                                  "gap": 6,
+                                  "children": [
+                                    {
+                                      "id": "room-settings-16-label",
+                                      "type": "component",
+                                      "component": "settings.audio.deviceLabel",
+                                      "style": "label.default",
+                                      "height": 16,
+                                      "shrink": 0
+                                    },
+                                    {
+                                      "id": "room-settings-16",
+                                      "type": "component",
+                                      "component": "settings.audio.device",
+                                      "style": "comboBox.default",
+                                      "focusOrder": 21,
+                                      "height": 32
+                                    }
+                                  ],
+                                  "grow": 1
                                 },
                                 {
                                   "id": "room-settings-17",
                                   "type": "component",
                                   "component": "settings.audio.deviceConfiguration",
                                   "style": "textButton.default",
-                                  "focusOrder": 210,
+                                  "focusOrder": 23,
                                   "width": 200,
                                   "shrink": 0,
                                   "height": 36
@@ -332,39 +400,87 @@
                             {
                               "id": "room-settings-18",
                               "type": "row",
-                              "height": 36,
+                              "height": 54,
                               "shrink": 0,
                               "gap": 12,
                               "align": "center",
                               "children": [
                                 {
-                                  "id": "room-settings-19",
-                                  "type": "component",
-                                  "component": "settings.audio.sampleRate",
-                                  "style": "comboBox.default",
-                                  "focusOrder": 220,
+                                  "id": "room-settings-19-field",
+                                  "type": "column",
+                                  "height": 54,
+                                  "gap": 6,
+                                  "children": [
+                                    {
+                                      "id": "room-settings-19-label",
+                                      "type": "component",
+                                      "component": "settings.audio.sampleRateLabel",
+                                      "style": "label.default",
+                                      "height": 16,
+                                      "shrink": 0
+                                    },
+                                    {
+                                      "id": "room-settings-19",
+                                      "type": "component",
+                                      "component": "settings.audio.sampleRate",
+                                      "style": "comboBox.default",
+                                      "focusOrder": 24,
+                                      "height": 32
+                                    }
+                                  ],
                                   "width": 200,
-                                  "shrink": 0,
-                                  "height": 36
+                                  "shrink": 0
                                 },
                                 {
-                                  "id": "room-settings-20",
-                                  "type": "component",
-                                  "component": "settings.audio.bufferSize",
-                                  "style": "comboBox.default",
-                                  "focusOrder": 230,
+                                  "id": "room-settings-20-field",
+                                  "type": "column",
+                                  "height": 54,
+                                  "gap": 6,
+                                  "children": [
+                                    {
+                                      "id": "room-settings-20-label",
+                                      "type": "component",
+                                      "component": "settings.audio.bufferSizeLabel",
+                                      "style": "label.default",
+                                      "height": 16,
+                                      "shrink": 0
+                                    },
+                                    {
+                                      "id": "room-settings-20",
+                                      "type": "component",
+                                      "component": "settings.audio.bufferSize",
+                                      "style": "comboBox.default",
+                                      "focusOrder": 25,
+                                      "height": 32
+                                    }
+                                  ],
                                   "width": 200,
-                                  "shrink": 0,
-                                  "height": 36
+                                  "shrink": 0
                                 },
                                 {
-                                  "id": "room-settings-21",
-                                  "type": "component",
-                                  "component": "settings.audio.channelLayout",
-                                  "style": "comboBox.default",
-                                  "focusOrder": 240,
-                                  "grow": 1,
-                                  "height": 36
+                                  "id": "room-settings-21-field",
+                                  "type": "column",
+                                  "height": 54,
+                                  "gap": 6,
+                                  "children": [
+                                    {
+                                      "id": "room-settings-21-label",
+                                      "type": "component",
+                                      "component": "settings.audio.channelLayoutLabel",
+                                      "style": "label.default",
+                                      "height": 16,
+                                      "shrink": 0
+                                    },
+                                    {
+                                      "id": "room-settings-21",
+                                      "type": "component",
+                                      "component": "settings.audio.channelLayout",
+                                      "style": "comboBox.default",
+                                      "focusOrder": 26,
+                                      "height": 32
+                                    }
+                                  ],
+                                  "grow": 1
                                 }
                               ]
                             },
@@ -373,7 +489,7 @@
                               "type": "component",
                               "component": "settings.audio.routing",
                               "style": "channelMap.default",
-                              "focusOrder": 250,
+                              "focusOrder": 27,
                               "height": 164,
                               "shrink": 0
                             }
@@ -413,7 +529,7 @@
                                   "width": 92,
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 260
+                                  "focusOrder": 28
                                 }
                               ]
                             },
@@ -424,7 +540,7 @@
                               "style": "outputCalibration.default",
                               "height": 400,
                               "shrink": 0,
-                              "focusOrder": 270
+                              "focusOrder": 29
                             }
                           ],
                           "visibleWhen": "view.settingsSection == 'calibration'"
@@ -476,7 +592,7 @@
                                       "style": "comboBox.default",
                                       "width": 144,
                                       "height": 36,
-                                      "focusOrder": 280
+                                      "focusOrder": 30
                                     },
                                     {
                                       "id": "room-settings-34",
@@ -493,7 +609,7 @@
                                       "style": "comboBox.default",
                                       "width": 132,
                                       "height": 36,
-                                      "focusOrder": 290
+                                      "focusOrder": 31
                                     }
                                   ]
                                 },
@@ -503,7 +619,7 @@
                                   "component": "settings.loudness.preventClipping",
                                   "style": "toggleButton.default",
                                   "height": 36,
-                                  "focusOrder": 300,
+                                  "focusOrder": 32,
                                   "width": 212,
                                   "shrink": 0
                                 }
@@ -532,7 +648,7 @@
                                   "style": "textButton.default",
                                   "width": 136,
                                   "height": 36,
-                                  "focusOrder": 310
+                                  "focusOrder": 33
                                 },
                                 {
                                   "id": "room-settings-40",
@@ -541,7 +657,7 @@
                                   "style": "textButton.default",
                                   "width": 88,
                                   "height": 36,
-                                  "focusOrder": 320
+                                  "focusOrder": 34
                                 }
                               ]
                             }
@@ -571,7 +687,7 @@
                               "style": "directoryList.default",
                               "height": 168,
                               "shrink": 0,
-                              "focusOrder": 330
+                              "focusOrder": 35
                             },
                             {
                               "id": "room-settings-44",
@@ -592,7 +708,7 @@
                                       "height": 36,
                                       "shrink": 0,
                                       "width": 132,
-                                      "focusOrder": 340
+                                      "focusOrder": 36
                                     },
                                     {
                                       "id": "room-settings-46",
@@ -602,7 +718,7 @@
                                       "height": 36,
                                       "shrink": 0,
                                       "width": 120,
-                                      "focusOrder": 350
+                                      "focusOrder": 37
                                     },
                                     {
                                       "id": "room-settings-47",
@@ -612,7 +728,7 @@
                                       "height": 36,
                                       "shrink": 0,
                                       "width": 120,
-                                      "focusOrder": 360
+                                      "focusOrder": 38
                                     }
                                   ],
                                   "gap": 10,
@@ -630,7 +746,7 @@
                                       "height": 36,
                                       "shrink": 0,
                                       "width": 148,
-                                      "focusOrder": 370
+                                      "focusOrder": 39
                                     },
                                     {
                                       "id": "room-settings-49",
@@ -640,7 +756,7 @@
                                       "height": 36,
                                       "shrink": 0,
                                       "grow": 1,
-                                      "focusOrder": 380
+                                      "focusOrder": 40
                                     }
                                   ],
                                   "gap": 10,
@@ -687,7 +803,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.enableVst3",
                                   "style": "toggleButton.default",
-                                  "focusOrder": 390,
+                                  "focusOrder": 41,
                                   "width": 80,
                                   "shrink": 0,
                                   "height": 32
@@ -697,7 +813,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.enableAu",
                                   "style": "toggleButton.default",
-                                  "focusOrder": 400,
+                                  "focusOrder": 42,
                                   "width": 68,
                                   "shrink": 0,
                                   "height": 32
@@ -717,7 +833,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.filter",
                                   "style": "textEditor.default",
-                                  "focusOrder": 410,
+                                  "focusOrder": 43,
                                   "grow": 1,
                                   "height": 36
                                 },
@@ -726,7 +842,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.typeFilter",
                                   "style": "comboBox.default",
-                                  "focusOrder": 420,
+                                  "focusOrder": 44,
                                   "width": 132,
                                   "shrink": 0,
                                   "height": 36
@@ -736,7 +852,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.manufacturerFilter",
                                   "style": "comboBox.default",
-                                  "focusOrder": 430,
+                                  "focusOrder": 45,
                                   "width": 200,
                                   "shrink": 0,
                                   "height": 36
@@ -746,7 +862,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.formatFilter",
                                   "style": "comboBox.default",
-                                  "focusOrder": 440,
+                                  "focusOrder": 46,
                                   "width": 132,
                                   "shrink": 0,
                                   "height": 36
@@ -758,7 +874,7 @@
                               "type": "component",
                               "component": "settings.plugins.knownList",
                               "style": "pluginList.default",
-                              "focusOrder": 450,
+                              "focusOrder": 47,
                               "height": 220,
                               "shrink": 0
                             },
@@ -775,7 +891,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.scanScope",
                                   "style": "comboBox.default",
-                                  "focusOrder": 460,
+                                  "focusOrder": 48,
                                   "width": 176,
                                   "shrink": 0,
                                   "height": 36
@@ -785,7 +901,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.scanAll",
                                   "style": "textButton.default",
-                                  "focusOrder": 470,
+                                  "focusOrder": 49,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -795,7 +911,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.cancel",
                                   "style": "textButton.default",
-                                  "focusOrder": 480,
+                                  "focusOrder": 50,
                                   "width": 112,
                                   "shrink": 0,
                                   "height": 36
@@ -823,7 +939,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.customDirectories",
                                   "style": "comboBox.default",
-                                  "focusOrder": 490,
+                                  "focusOrder": 51,
                                   "grow": 1,
                                   "height": 36
                                 },
@@ -832,7 +948,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.scanFolder",
                                   "style": "textButton.default",
-                                  "focusOrder": 500,
+                                  "focusOrder": 52,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -842,7 +958,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.removeDirectory",
                                   "style": "textButton.default",
-                                  "focusOrder": 510,
+                                  "focusOrder": 53,
                                   "width": 36,
                                   "shrink": 0,
                                   "height": 36
@@ -869,6 +985,68 @@
                           "gap": 12,
                           "children": [
                             {
+                              "id": "room-settings-74-appearance",
+                              "type": "component",
+                              "component": "player.appearance",
+                              "style": "textButton.default",
+                              "height": 32,
+                              "shrink": 0,
+                              "focusOrder": 54
+                            },
+                            {
+                              "id": "room-settings-75-appearance-label",
+                              "type": "component",
+                              "component": "settings.appearance.modeLabel",
+                              "style": "label.default",
+                              "height": 16,
+                              "shrink": 0
+                            },
+                            {
+                              "id": "room-settings-75-appearance",
+                              "type": "component",
+                              "component": "settings.appearance.mode",
+                              "style": "comboBox.default",
+                              "width": 240,
+                              "height": 32,
+                              "shrink": 0,
+                              "focusOrder": 55
+                            },
+                            {
+                              "id": "room-settings-75-appearance-accent-label",
+                              "type": "component",
+                              "component": "settings.appearance.accentLabel",
+                              "style": "label.default",
+                              "height": 16,
+                              "shrink": 0
+                            },
+                            {
+                              "id": "room-settings-75-appearance-accent",
+                              "type": "row",
+                              "height": 32,
+                              "gap": 8,
+                              "shrink": 0,
+                              "children": [
+                                {
+                                  "id": "room-settings-75-appearance-accent-select",
+                                  "type": "component",
+                                  "component": "settings.appearance.accent",
+                                  "style": "comboBox.default",
+                                  "width": 240,
+                                  "height": 32,
+                                  "focusOrder": 56
+                                },
+                                {
+                                  "id": "room-settings-75-appearance-accent-custom",
+                                  "type": "component",
+                                  "component": "settings.appearance.accentCustom",
+                                  "style": "textButton.default",
+                                  "width": 104,
+                                  "height": 32,
+                                  "focusOrder": 57
+                                }
+                              ]
+                            },
+                            {
                               "id": "room-settings-75",
                               "type": "component",
                               "component": "settings.skins.heading",
@@ -881,7 +1059,7 @@
                               "type": "component",
                               "component": "settings.skins.library",
                               "style": "skinList.default",
-                              "focusOrder": 520,
+                              "focusOrder": 58,
                               "height": 112,
                               "shrink": 0
                             },
@@ -898,7 +1076,7 @@
                                   "type": "component",
                                   "component": "settings.skins.import",
                                   "style": "textButton.default",
-                                  "focusOrder": 530,
+                                  "focusOrder": 59,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -908,7 +1086,7 @@
                                   "type": "component",
                                   "component": "settings.skins.reload",
                                   "style": "textButton.default",
-                                  "focusOrder": 540,
+                                  "focusOrder": 60,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -918,7 +1096,7 @@
                                   "type": "component",
                                   "component": "settings.skins.remove",
                                   "style": "textButton.default",
-                                  "focusOrder": 550,
+                                  "focusOrder": 61,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -938,7 +1116,7 @@
                                   "type": "component",
                                   "component": "settings.skins.preview",
                                   "style": "textButton.default",
-                                  "focusOrder": 560,
+                                  "focusOrder": 62,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -948,7 +1126,7 @@
                                   "type": "component",
                                   "component": "settings.skins.apply",
                                   "style": "textButton.default",
-                                  "focusOrder": 570,
+                                  "focusOrder": 63,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -958,7 +1136,7 @@
                                   "type": "component",
                                   "component": "settings.skins.cancelPreview",
                                   "style": "textButton.default",
-                                  "focusOrder": 580,
+                                  "focusOrder": 64,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -1045,7 +1223,7 @@
                     "type": "component",
                     "component": "player.open",
                     "style": "textButton.default",
-                    "focusOrder": 10,
+                    "focusOrder": 1,
                     "height": 36,
                     "shrink": 0
                   },
@@ -1054,7 +1232,7 @@
                     "type": "component",
                     "component": "library.open",
                     "style": "textButton.default",
-                    "focusOrder": 20,
+                    "focusOrder": 2,
                     "height": 36,
                     "shrink": 0
                   },
@@ -1063,7 +1241,7 @@
                     "type": "component",
                     "component": "library.browseFavourites",
                     "style": "textButton.default",
-                    "focusOrder": 30,
+                    "focusOrder": 3,
                     "height": 36,
                     "shrink": 0
                   },
@@ -1078,7 +1256,7 @@
                     "type": "component",
                     "component": "effects.open",
                     "style": "textButton.default",
-                    "focusOrder": 40,
+                    "focusOrder": 4,
                     "height": 36,
                     "shrink": 0
                   },
@@ -1095,7 +1273,7 @@
                     "type": "component",
                     "component": "settings.open",
                     "style": "textButton.default",
-                    "focusOrder": 50,
+                    "focusOrder": 5,
                     "height": 36,
                     "shrink": 0
                   }
@@ -1133,7 +1311,7 @@
                         "type": "component",
                         "component": "workspace.listening",
                         "style": "textButton.default",
-                        "focusOrder": 60,
+                        "focusOrder": 6,
                         "width": 112,
                         "height": 32,
                         "shrink": 0
@@ -1143,7 +1321,7 @@
                         "type": "component",
                         "component": "workspace.studio",
                         "style": "textButton.default",
-                        "focusOrder": 70,
+                        "focusOrder": 7,
                         "width": 98,
                         "height": 32,
                         "shrink": 0
@@ -1160,7 +1338,7 @@
                         "component": "player.restore",
                         "style": "textButton.default",
                         "visibleWhen": "window.fullscreen",
-                        "focusOrder": 80,
+                        "focusOrder": 8,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -1171,7 +1349,7 @@
                         "component": "player.fullscreen",
                         "style": "textButton.default",
                         "visibleWhen": "not window.fullscreen",
-                        "focusOrder": 90,
+                        "focusOrder": 9,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -1181,7 +1359,7 @@
                         "type": "component",
                         "component": "player.mini",
                         "style": "textButton.default",
-                        "focusOrder": 100,
+                        "focusOrder": 10,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -1206,7 +1384,7 @@
                             "type": "component",
                             "component": "settings.section.audio",
                             "style": "textButton.default",
-                            "focusOrder": 110,
+                            "focusOrder": 11,
                             "height": 36,
                             "shrink": 0
                           },
@@ -1215,7 +1393,7 @@
                             "type": "component",
                             "component": "settings.section.calibration",
                             "style": "textButton.default",
-                            "focusOrder": 120,
+                            "focusOrder": 12,
                             "height": 36,
                             "shrink": 0
                           },
@@ -1224,7 +1402,7 @@
                             "type": "component",
                             "component": "settings.section.loudness",
                             "style": "textButton.default",
-                            "focusOrder": 130,
+                            "focusOrder": 13,
                             "height": 36,
                             "shrink": 0
                           },
@@ -1233,7 +1411,7 @@
                             "type": "component",
                             "component": "settings.section.music",
                             "style": "textButton.default",
-                            "focusOrder": 140,
+                            "focusOrder": 14,
                             "height": 36,
                             "shrink": 0
                           },
@@ -1242,7 +1420,7 @@
                             "type": "component",
                             "component": "settings.section.plugins",
                             "style": "textButton.default",
-                            "focusOrder": 150,
+                            "focusOrder": 15,
                             "height": 36,
                             "shrink": 0
                           },
@@ -1251,7 +1429,7 @@
                             "type": "component",
                             "component": "settings.section.appearance",
                             "style": "textButton.default",
-                            "focusOrder": 160,
+                            "focusOrder": 16,
                             "height": 36,
                             "shrink": 0
                           },
@@ -1266,7 +1444,7 @@
                             "type": "component",
                             "component": "settings.close",
                             "style": "textButton.default",
-                            "focusOrder": 170,
+                            "focusOrder": 17,
                             "height": 36,
                             "shrink": 0
                           }
@@ -1313,7 +1491,7 @@
                                       "style": "comboBox.default",
                                       "grow": 1,
                                       "height": 32,
-                                      "focusOrder": 180
+                                      "focusOrder": 18
                                     },
                                     {
                                       "id": "room-settings-121",
@@ -1323,33 +1501,101 @@
                                       "width": 92,
                                       "height": 32,
                                       "shrink": 0,
-                                      "focusOrder": 190
+                                      "focusOrder": 19
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "room-settings-122-input",
+                                  "type": "column",
+                                  "gap": 6,
+                                  "height": 88,
+                                  "shrink": 0,
+                                  "children": [
+                                    {
+                                      "id": "room-settings-122-input-label",
+                                      "type": "component",
+                                      "component": "settings.audio.inputLabel",
+                                      "height": 20,
+                                      "shrink": 0,
+                                      "style": "label.default"
+                                    },
+                                    {
+                                      "id": "room-settings-122-input-row",
+                                      "type": "row",
+                                      "height": 32,
+                                      "gap": 12,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "room-settings-122-input-select",
+                                          "type": "component",
+                                          "component": "settings.audio.input",
+                                          "style": "comboBox.default",
+                                          "focusOrder": 20,
+                                          "height": 32
+                                        },
+                                        {
+                                          "id": "room-settings-122-input-toggle",
+                                          "type": "component",
+                                          "component": "settings.audio.inputToggle",
+                                          "style": "textButton.default",
+                                          "focusOrder": 22,
+                                          "width": 200,
+                                          "shrink": 0,
+                                          "height": 36
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "room-settings-122-input-status",
+                                      "type": "component",
+                                      "component": "settings.audio.inputStatus",
+                                      "height": 24,
+                                      "shrink": 0,
+                                      "style": "label.default"
                                     }
                                   ]
                                 },
                                 {
                                   "id": "room-settings-122",
                                   "type": "row",
-                                  "height": 36,
+                                  "height": 54,
                                   "shrink": 0,
                                   "gap": 12,
                                   "align": "center",
                                   "children": [
                                     {
-                                      "id": "room-settings-123",
-                                      "type": "component",
-                                      "component": "settings.audio.device",
-                                      "style": "comboBox.default",
-                                      "focusOrder": 200,
-                                      "grow": 1,
-                                      "height": 36
+                                      "id": "room-settings-123-field",
+                                      "type": "column",
+                                      "height": 54,
+                                      "gap": 6,
+                                      "children": [
+                                        {
+                                          "id": "room-settings-123-label",
+                                          "type": "component",
+                                          "component": "settings.audio.deviceLabel",
+                                          "style": "label.default",
+                                          "height": 16,
+                                          "shrink": 0
+                                        },
+                                        {
+                                          "id": "room-settings-123",
+                                          "type": "component",
+                                          "component": "settings.audio.device",
+                                          "style": "comboBox.default",
+                                          "focusOrder": 21,
+                                          "height": 32
+                                        }
+                                      ],
+                                      "grow": 1
                                     },
                                     {
                                       "id": "room-settings-124",
                                       "type": "component",
                                       "component": "settings.audio.deviceConfiguration",
                                       "style": "textButton.default",
-                                      "focusOrder": 210,
+                                      "focusOrder": 23,
                                       "width": 200,
                                       "shrink": 0,
                                       "height": 36
@@ -1359,39 +1605,87 @@
                                 {
                                   "id": "room-settings-125",
                                   "type": "row",
-                                  "height": 36,
+                                  "height": 54,
                                   "shrink": 0,
                                   "gap": 12,
                                   "align": "center",
                                   "children": [
                                     {
-                                      "id": "room-settings-126",
-                                      "type": "component",
-                                      "component": "settings.audio.sampleRate",
-                                      "style": "comboBox.default",
-                                      "focusOrder": 220,
+                                      "id": "room-settings-126-field",
+                                      "type": "column",
+                                      "height": 54,
+                                      "gap": 6,
+                                      "children": [
+                                        {
+                                          "id": "room-settings-126-label",
+                                          "type": "component",
+                                          "component": "settings.audio.sampleRateLabel",
+                                          "style": "label.default",
+                                          "height": 16,
+                                          "shrink": 0
+                                        },
+                                        {
+                                          "id": "room-settings-126",
+                                          "type": "component",
+                                          "component": "settings.audio.sampleRate",
+                                          "style": "comboBox.default",
+                                          "focusOrder": 24,
+                                          "height": 32
+                                        }
+                                      ],
                                       "width": 200,
-                                      "shrink": 0,
-                                      "height": 36
+                                      "shrink": 0
                                     },
                                     {
-                                      "id": "room-settings-127",
-                                      "type": "component",
-                                      "component": "settings.audio.bufferSize",
-                                      "style": "comboBox.default",
-                                      "focusOrder": 230,
+                                      "id": "room-settings-127-field",
+                                      "type": "column",
+                                      "height": 54,
+                                      "gap": 6,
+                                      "children": [
+                                        {
+                                          "id": "room-settings-127-label",
+                                          "type": "component",
+                                          "component": "settings.audio.bufferSizeLabel",
+                                          "style": "label.default",
+                                          "height": 16,
+                                          "shrink": 0
+                                        },
+                                        {
+                                          "id": "room-settings-127",
+                                          "type": "component",
+                                          "component": "settings.audio.bufferSize",
+                                          "style": "comboBox.default",
+                                          "focusOrder": 25,
+                                          "height": 32
+                                        }
+                                      ],
                                       "width": 200,
-                                      "shrink": 0,
-                                      "height": 36
+                                      "shrink": 0
                                     },
                                     {
-                                      "id": "room-settings-128",
-                                      "type": "component",
-                                      "component": "settings.audio.channelLayout",
-                                      "style": "comboBox.default",
-                                      "focusOrder": 240,
-                                      "grow": 1,
-                                      "height": 36
+                                      "id": "room-settings-128-field",
+                                      "type": "column",
+                                      "height": 54,
+                                      "gap": 6,
+                                      "children": [
+                                        {
+                                          "id": "room-settings-128-label",
+                                          "type": "component",
+                                          "component": "settings.audio.channelLayoutLabel",
+                                          "style": "label.default",
+                                          "height": 16,
+                                          "shrink": 0
+                                        },
+                                        {
+                                          "id": "room-settings-128",
+                                          "type": "component",
+                                          "component": "settings.audio.channelLayout",
+                                          "style": "comboBox.default",
+                                          "focusOrder": 26,
+                                          "height": 32
+                                        }
+                                      ],
+                                      "grow": 1
                                     }
                                   ]
                                 },
@@ -1400,7 +1694,7 @@
                                   "type": "component",
                                   "component": "settings.audio.routing",
                                   "style": "channelMap.default",
-                                  "focusOrder": 250,
+                                  "focusOrder": 27,
                                   "height": 164,
                                   "shrink": 0
                                 }
@@ -1440,7 +1734,7 @@
                                       "width": 92,
                                       "height": 32,
                                       "shrink": 0,
-                                      "focusOrder": 260
+                                      "focusOrder": 28
                                     }
                                   ]
                                 },
@@ -1451,7 +1745,7 @@
                                   "style": "outputCalibration.default",
                                   "height": 400,
                                   "shrink": 0,
-                                  "focusOrder": 270
+                                  "focusOrder": 29
                                 }
                               ],
                               "visibleWhen": "view.settingsSection == 'calibration'"
@@ -1503,7 +1797,7 @@
                                           "style": "comboBox.default",
                                           "width": 144,
                                           "height": 36,
-                                          "focusOrder": 280
+                                          "focusOrder": 30
                                         },
                                         {
                                           "id": "room-settings-141",
@@ -1520,7 +1814,7 @@
                                           "style": "comboBox.default",
                                           "width": 132,
                                           "height": 36,
-                                          "focusOrder": 290
+                                          "focusOrder": 31
                                         }
                                       ]
                                     },
@@ -1530,7 +1824,7 @@
                                       "component": "settings.loudness.preventClipping",
                                       "style": "toggleButton.default",
                                       "height": 36,
-                                      "focusOrder": 300,
+                                      "focusOrder": 32,
                                       "width": 212,
                                       "shrink": 0
                                     }
@@ -1559,7 +1853,7 @@
                                       "style": "textButton.default",
                                       "width": 136,
                                       "height": 36,
-                                      "focusOrder": 310
+                                      "focusOrder": 33
                                     },
                                     {
                                       "id": "room-settings-147",
@@ -1568,7 +1862,7 @@
                                       "style": "textButton.default",
                                       "width": 88,
                                       "height": 36,
-                                      "focusOrder": 320
+                                      "focusOrder": 34
                                     }
                                   ]
                                 }
@@ -1598,7 +1892,7 @@
                                   "style": "directoryList.default",
                                   "height": 168,
                                   "shrink": 0,
-                                  "focusOrder": 330
+                                  "focusOrder": 35
                                 },
                                 {
                                   "id": "room-settings-151",
@@ -1619,7 +1913,7 @@
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 132,
-                                          "focusOrder": 340
+                                          "focusOrder": 36
                                         },
                                         {
                                           "id": "room-settings-153",
@@ -1629,7 +1923,7 @@
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 120,
-                                          "focusOrder": 350
+                                          "focusOrder": 37
                                         },
                                         {
                                           "id": "room-settings-154",
@@ -1639,7 +1933,7 @@
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 120,
-                                          "focusOrder": 360
+                                          "focusOrder": 38
                                         }
                                       ],
                                       "gap": 10,
@@ -1657,7 +1951,7 @@
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 148,
-                                          "focusOrder": 370
+                                          "focusOrder": 39
                                         },
                                         {
                                           "id": "room-settings-156",
@@ -1667,7 +1961,7 @@
                                           "height": 36,
                                           "shrink": 0,
                                           "grow": 1,
-                                          "focusOrder": 380
+                                          "focusOrder": 40
                                         }
                                       ],
                                       "gap": 10,
@@ -1714,7 +2008,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.enableVst3",
                                       "style": "toggleButton.default",
-                                      "focusOrder": 390,
+                                      "focusOrder": 41,
                                       "width": 80,
                                       "shrink": 0,
                                       "height": 32
@@ -1724,7 +2018,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.enableAu",
                                       "style": "toggleButton.default",
-                                      "focusOrder": 400,
+                                      "focusOrder": 42,
                                       "width": 68,
                                       "shrink": 0,
                                       "height": 32
@@ -1744,7 +2038,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.filter",
                                       "style": "textEditor.default",
-                                      "focusOrder": 410,
+                                      "focusOrder": 43,
                                       "grow": 1,
                                       "height": 36
                                     },
@@ -1753,7 +2047,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.typeFilter",
                                       "style": "comboBox.default",
-                                      "focusOrder": 420,
+                                      "focusOrder": 44,
                                       "width": 132,
                                       "shrink": 0,
                                       "height": 36
@@ -1763,7 +2057,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.manufacturerFilter",
                                       "style": "comboBox.default",
-                                      "focusOrder": 430,
+                                      "focusOrder": 45,
                                       "width": 200,
                                       "shrink": 0,
                                       "height": 36
@@ -1773,7 +2067,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.formatFilter",
                                       "style": "comboBox.default",
-                                      "focusOrder": 440,
+                                      "focusOrder": 46,
                                       "width": 132,
                                       "shrink": 0,
                                       "height": 36
@@ -1785,7 +2079,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.knownList",
                                   "style": "pluginList.default",
-                                  "focusOrder": 450,
+                                  "focusOrder": 47,
                                   "height": 220,
                                   "shrink": 0
                                 },
@@ -1802,7 +2096,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.scanScope",
                                       "style": "comboBox.default",
-                                      "focusOrder": 460,
+                                      "focusOrder": 48,
                                       "width": 176,
                                       "shrink": 0,
                                       "height": 36
@@ -1812,7 +2106,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.scanAll",
                                       "style": "textButton.default",
-                                      "focusOrder": 470,
+                                      "focusOrder": 49,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36
@@ -1822,7 +2116,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.cancel",
                                       "style": "textButton.default",
-                                      "focusOrder": 480,
+                                      "focusOrder": 50,
                                       "width": 112,
                                       "shrink": 0,
                                       "height": 36
@@ -1850,7 +2144,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.customDirectories",
                                       "style": "comboBox.default",
-                                      "focusOrder": 490,
+                                      "focusOrder": 51,
                                       "grow": 1,
                                       "height": 36
                                     },
@@ -1859,7 +2153,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.scanFolder",
                                       "style": "textButton.default",
-                                      "focusOrder": 500,
+                                      "focusOrder": 52,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36
@@ -1869,7 +2163,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.removeDirectory",
                                       "style": "textButton.default",
-                                      "focusOrder": 510,
+                                      "focusOrder": 53,
                                       "width": 36,
                                       "shrink": 0,
                                       "height": 36
@@ -1896,6 +2190,68 @@
                               "gap": 12,
                               "children": [
                                 {
+                                  "id": "room-settings-181-appearance",
+                                  "type": "component",
+                                  "component": "player.appearance",
+                                  "style": "textButton.default",
+                                  "height": 32,
+                                  "shrink": 0,
+                                  "focusOrder": 54
+                                },
+                                {
+                                  "id": "room-settings-182-appearance-label",
+                                  "type": "component",
+                                  "component": "settings.appearance.modeLabel",
+                                  "style": "label.default",
+                                  "height": 16,
+                                  "shrink": 0
+                                },
+                                {
+                                  "id": "room-settings-182-appearance",
+                                  "type": "component",
+                                  "component": "settings.appearance.mode",
+                                  "style": "comboBox.default",
+                                  "width": 240,
+                                  "height": 32,
+                                  "shrink": 0,
+                                  "focusOrder": 55
+                                },
+                                {
+                                  "id": "room-settings-182-appearance-accent-label",
+                                  "type": "component",
+                                  "component": "settings.appearance.accentLabel",
+                                  "style": "label.default",
+                                  "height": 16,
+                                  "shrink": 0
+                                },
+                                {
+                                  "id": "room-settings-182-appearance-accent",
+                                  "type": "row",
+                                  "height": 32,
+                                  "gap": 8,
+                                  "shrink": 0,
+                                  "children": [
+                                    {
+                                      "id": "room-settings-182-appearance-accent-select",
+                                      "type": "component",
+                                      "component": "settings.appearance.accent",
+                                      "style": "comboBox.default",
+                                      "width": 240,
+                                      "height": 32,
+                                      "focusOrder": 56
+                                    },
+                                    {
+                                      "id": "room-settings-182-appearance-accent-custom",
+                                      "type": "component",
+                                      "component": "settings.appearance.accentCustom",
+                                      "style": "textButton.default",
+                                      "width": 104,
+                                      "height": 32,
+                                      "focusOrder": 57
+                                    }
+                                  ]
+                                },
+                                {
                                   "id": "room-settings-182",
                                   "type": "component",
                                   "component": "settings.skins.heading",
@@ -1908,7 +2264,7 @@
                                   "type": "component",
                                   "component": "settings.skins.library",
                                   "style": "skinList.default",
-                                  "focusOrder": 520,
+                                  "focusOrder": 58,
                                   "height": 112,
                                   "shrink": 0
                                 },
@@ -1925,7 +2281,7 @@
                                       "type": "component",
                                       "component": "settings.skins.import",
                                       "style": "textButton.default",
-                                      "focusOrder": 530,
+                                      "focusOrder": 59,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36
@@ -1935,7 +2291,7 @@
                                       "type": "component",
                                       "component": "settings.skins.reload",
                                       "style": "textButton.default",
-                                      "focusOrder": 540,
+                                      "focusOrder": 60,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36
@@ -1945,7 +2301,7 @@
                                       "type": "component",
                                       "component": "settings.skins.remove",
                                       "style": "textButton.default",
-                                      "focusOrder": 550,
+                                      "focusOrder": 61,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36
@@ -1965,7 +2321,7 @@
                                       "type": "component",
                                       "component": "settings.skins.preview",
                                       "style": "textButton.default",
-                                      "focusOrder": 560,
+                                      "focusOrder": 62,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36
@@ -1975,7 +2331,7 @@
                                       "type": "component",
                                       "component": "settings.skins.apply",
                                       "style": "textButton.default",
-                                      "focusOrder": 570,
+                                      "focusOrder": 63,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36
@@ -1985,7 +2341,7 @@
                                       "type": "component",
                                       "component": "settings.skins.cancelPreview",
                                       "style": "textButton.default",
-                                      "focusOrder": 580,
+                                      "focusOrder": 64,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36
@@ -2053,6 +2409,7 @@
     "popupMenu": "popupMenu.default",
     "tooltip": "tooltip.default",
     "scrollBar": "scrollBar.default",
-    "smartPlaylistEditor": "smartPlaylistEditor.default"
+    "smartPlaylistEditor": "smartPlaylistEditor.default",
+    "textEditor": "textEditor.default"
   }
 }

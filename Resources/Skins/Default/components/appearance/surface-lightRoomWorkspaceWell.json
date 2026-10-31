@@ -1,0 +1,50 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "body",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 6,
+      "fill": {
+        "$ref": "colors.listening.selection"
+      }
+    },
+    {
+      "id": "active",
+      "type": "roundedRect",
+      "frame": {
+        "x": 15,
+        "y": {
+          "$expr": "bounds.height - 3"
+        },
+        "width": 74,
+        "height": 2
+      },
+      "radius": 1,
+      "fill": {
+        "$context": "appearance.accentLight"
+      }
+    }
+  ],
+  "variants": {
+    "selected": {
+      "active.frame.x": 116,
+      "active.frame.width": 58
+    }
+  },
+  "transitions": {
+    "selected": {
+      "durationMs": 180,
+      "easing": "easeOut",
+      "properties": [
+        "active.frame.x",
+        "active.frame.width"
+      ]
+    }
+  }
+}

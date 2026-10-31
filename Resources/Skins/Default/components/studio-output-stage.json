@@ -34,7 +34,7 @@
         },
         "height": 24
       },
-      "text": "Sample peak · dBFS",
+      "text": "Sample peak \u00b7 dBFS",
       "font": {
         "$ref": "fonts.workspaceBody"
       },
@@ -60,7 +60,7 @@
         },
         "height": 24
       },
-      "text": "RMS bars · sine ref / True peak line",
+      "text": "RMS bars \u00b7 sine ref / True peak line",
       "font": {
         "$ref": "fonts.workspaceBody"
       },
@@ -86,7 +86,7 @@
         },
         "height": 24
       },
-      "text": "Loudness · LUFS",
+      "text": "Loudness \u00b7 LUFS",
       "font": {
         "$ref": "fonts.workspaceBody"
       },
@@ -365,7 +365,7 @@
               }
             },
             "fill": {
-              "$ref": "colors.studio.active"
+              "$context": "appearance.accentDark"
             },
             "visible": {
               "$expr": "(item.index >= 0 and item.index < 8) and meter.mode != 'rms'"
@@ -389,7 +389,7 @@
               }
             },
             "fill": {
-              "$ref": "colors.studio.active"
+              "$context": "appearance.accentDark"
             },
             "visible": {
               "$expr": "(item.index >= 0 and item.index < 8) and meter.mode == 'rms'"
@@ -690,7 +690,7 @@
               }
             },
             "fill": {
-              "$ref": "colors.studio.active"
+              "$context": "appearance.accentDark"
             },
             "visible": {
               "$expr": "(item.index >= 0 and item.index < 8) and meter.mode != 'rms'"
@@ -714,7 +714,7 @@
               }
             },
             "fill": {
-              "$ref": "colors.studio.active"
+              "$context": "appearance.accentDark"
             },
             "visible": {
               "$expr": "(item.index >= 0 and item.index < 8) and meter.mode == 'rms'"
@@ -1015,7 +1015,7 @@
               }
             },
             "fill": {
-              "$ref": "colors.studio.active"
+              "$context": "appearance.accentDark"
             },
             "visible": {
               "$expr": "(item.index >= 8 and item.index < 16) and meter.mode != 'rms'"
@@ -1039,7 +1039,7 @@
               }
             },
             "fill": {
-              "$ref": "colors.studio.active"
+              "$context": "appearance.accentDark"
             },
             "visible": {
               "$expr": "(item.index >= 8 and item.index < 16) and meter.mode == 'rms'"
@@ -1135,7 +1135,7 @@
         },
         "height": 22
       },
-      "text": "Max true peak · dBTP",
+      "text": "Max true peak \u00b7 dBTP",
       "font": {
         "$ref": "fonts.workspaceBody"
       },
@@ -1195,7 +1195,7 @@
         },
         "height": 22
       },
-      "text": "Integrated · LUFS",
+      "text": "Integrated \u00b7 LUFS",
       "font": {
         "$ref": "fonts.workspaceBody"
       },
@@ -1433,7 +1433,7 @@
         },
         "height": 22
       },
-      "text": "Max true peak · dBTP",
+      "text": "Max true peak \u00b7 dBTP",
       "font": {
         "$ref": "fonts.workspaceBody"
       },

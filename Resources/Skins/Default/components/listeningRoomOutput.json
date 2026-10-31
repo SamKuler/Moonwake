@@ -9,22 +9,18 @@
         "anchor": "bounds"
       },
       "fill": {
-        "$ref": "gradients.listening.metal"
+        "$ref": "gradients.listening.panel"
       }
     },
     {
       "id": "rule",
       "type": "line",
       "start": {
-        "x": {
-          "$expr": "bounds.width-0.5"
-        },
+        "x": 0.5,
         "y": 0
       },
       "end": {
-        "x": {
-          "$expr": "bounds.width-0.5"
-        },
+        "x": 0.5,
         "y": {
           "$expr": "bounds.height"
         }
@@ -32,7 +28,7 @@
       "color": {
         "$ref": "colors.listening.border"
       },
-      "width": 1
+      "width": 0.6
     }
   ]
 }

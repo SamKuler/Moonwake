@@ -36,6 +36,7 @@ public:
         expect (unique.contains ("PKG001"));
         expect (unique.contains ("COMPAT004"));
         expect (unique.contains ("LAYOUT017"));
+        expect (unique.contains ("LAYOUT021"));
         expect (unique.contains ("RUNTIME007"));
         expect (unique.contains ("TOOL004"));
         expect (unique.contains ("TOOL005"));

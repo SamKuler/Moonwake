@@ -25,7 +25,7 @@
     },
     "slots": {
       "header.label": {
-        "x": 10,
+        "x": 0,
         "y": 0,
         "width": {
           "$expr": "max(0, bounds.width - 20)"
@@ -47,44 +47,38 @@
         }
       },
       "row.surface": {
-        "x": 2,
+        "x": 0,
         "y": 0,
         "width": {
-          "$expr": "max(0, bounds.width - 4)"
+          "$expr": "bounds.width"
         },
         "height": {
           "$expr": "layout.rowHeight"
         }
       },
       "row.source": {
-        "x": 10,
+        "x": 0,
         "y": 0,
-        "width": {
-          "$expr": "max(52, (bounds.width - 20) / 3)"
-        },
+        "width": 80,
         "height": {
           "$expr": "layout.rowHeight"
         }
       },
       "row.destination": {
-        "x": {
-          "$expr": "22 + max(52, (bounds.width - 20) / 3)"
-        },
+        "x": 96,
         "y": 0,
         "width": {
-          "$expr": "max(0, bounds.width - 32 - max(52, (bounds.width - 20) / 3))"
+          "$expr": "max(0, bounds.width - 96)"
         },
         "height": {
           "$expr": "layout.rowHeight"
         }
       },
       "row.output": {
-        "x": {
-          "$expr": "22 + max(52, (bounds.width - 20) / 3)"
-        },
+        "x": 96,
         "y": 4,
         "width": {
-          "$expr": "max(0, bounds.width - 32 - max(52, (bounds.width - 20) / 3))"
+          "$expr": "max(0, bounds.width - 96)"
         },
         "height": {
           "$expr": "max(0, layout.rowHeight - 8)"

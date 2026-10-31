@@ -26,7 +26,7 @@
       },
       "radius": 8,
       "fill": {
-        "$expr": "alpha(token.colors.listening.focus, token.metrics.focusOverlayOpacity)"
+        "$expr": "alpha(appearance.accentLight, token.metrics.focusOverlayOpacity)"
       },
       "visible": {
         "$context": "state.focused"
@@ -39,7 +39,7 @@
       "fill": "#00000000",
       "stroke": {
         "color": {
-          "$ref": "colors.listening.active"
+          "$context": "appearance.accentLight"
         },
         "width": 1.7,
         "cap": "round"
@@ -65,13 +65,13 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceMedium"
+        "$ref": "fonts.workspaceBody"
       },
       "fontSize": {
         "$ref": "metrics.textControl"
       },
       "color": {
-        "$ref": "colors.listening.active"
+        "$context": "appearance.accentLight"
       },
       "align": "left",
       "maxLines": 1,

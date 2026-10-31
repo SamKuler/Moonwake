@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <memory>
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -94,7 +95,7 @@ private:
     juce::File snapshotDirectory;
     juce::File developmentDirectory;
     std::shared_ptr<const CompiledSkin> foundationSkin;
-    std::shared_ptr<const CompiledSkin> defaultSkin;
+    std::map<juce::String, std::shared_ptr<const CompiledSkin>> compiledBuiltIns;
     std::shared_ptr<SkinSession> active;
     std::shared_ptr<SkinSession> beforePreview;
     SkinSelection activeSelectionValue;

@@ -1,0 +1,118 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "body",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 4,
+      "fill": {
+        "$ref": "colors.studio.control"
+      },
+      "stroke": {
+        "color": "#00000000",
+        "width": 0
+      },
+      "visible": {
+        "$expr": "state.hover or state.pressed"
+      }
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "visible": {
+        "$context": "state.focused"
+      },
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 4,
+      "fill": {
+        "$expr": "alpha(appearance.accentDark, token.metrics.focusOverlayOpacity)"
+      }
+    },
+    {
+      "id": "label",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds",
+        "inset": {
+          "left": 27,
+          "right": 4
+        }
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceBody"
+      },
+      "fontSize": 12,
+      "color": {
+        "$ref": "colors.studio.muted"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "back",
+      "type": "path",
+      "data": "M15 5 L8 12 L15 19 M8 12 L21 12",
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.text"
+        },
+        "width": 1.6,
+        "cap": "round"
+      },
+      "transform": {
+        "scaleX": 0.75,
+        "scaleY": 0.75,
+        "translateX": 1,
+        "translateY": {
+          "$expr": "(bounds.height-18)*0.5"
+        },
+        "pivotX": 0,
+        "pivotY": 0
+      }
+    }
+  ],
+  "variants": {
+    "selected": {
+      "body.fill": {
+        "$ref": "colors.studio.control"
+      },
+      "label.color": {
+        "$ref": "colors.studio.text"
+      }
+    },
+    "hover": {
+      "body.opacity": 0.9
+    },
+    "pressed": {
+      "body.opacity": 0.76
+    },
+    "disabled": {
+      "body.opacity": 0.4,
+      "label.opacity": 0.55
+    }
+  },
+  "transitions": {
+    "hover": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.opacity"
+      ]
+    }
+  }
+}

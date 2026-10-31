@@ -20,12 +20,12 @@
     },
     "focused": {
       "card.fill": {
-        "$expr": "alpha(token.colors.listening.focus, 0.12)"
+        "$expr": "alpha(appearance.accentLight, 0.12)"
       }
     },
     "pressed": {
       "card.fill": {
-        "$expr": "alpha(token.colors.listening.focus, 0.18)"
+        "$expr": "alpha(appearance.accentLight, 0.18)"
       }
     }
   }

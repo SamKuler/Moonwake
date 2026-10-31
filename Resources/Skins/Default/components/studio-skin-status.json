@@ -3,87 +3,48 @@
   "target": "label",
   "layers": [
     {
-      "id": "body",
-      "type": "roundedRect",
-      "frame": {
-        "anchor": "bounds"
-      },
-      "radius": 9,
-      "fill": {
-        "$ref": "colors.studio.control"
-      }
-    },
-    {
-      "id": "active-body",
-      "type": "roundedRect",
-      "visible": {
-        "$context": "skin.active"
-      },
-      "frame": {
-        "anchor": "bounds"
-      },
-      "radius": 9,
-      "fill": {
-        "$ref": "colors.studio.active"
-      }
-    },
-    {
       "id": "label",
       "type": "text",
-      "visible": {
-        "$expr": "not skin.active"
-      },
       "frame": {
         "anchor": "contentBounds",
         "inset": {
-          "left": 8,
-          "right": 8
+          "left": 18,
+          "right": 4
         }
       },
       "text": {
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceMedium"
+        "$ref": "fonts.workspaceBody"
       },
-      "fontSize": {
-        "$ref": "metrics.textCaption"
-      },
+      "fontSize": 11,
       "color": {
         "$ref": "colors.studio.muted"
       },
-      "align": "center",
+      "align": "left",
       "maxLines": 1,
       "overflow": "ellipsis"
     },
     {
-      "id": "active-label",
-      "type": "text",
+      "id": "active-dot",
+      "type": "ellipse",
       "visible": {
         "$context": "skin.active"
       },
       "frame": {
-        "anchor": "contentBounds",
-        "inset": {
-          "left": 8,
-          "right": 8
-        }
+        "x": {
+          "$expr": "contentBounds.x+6"
+        },
+        "y": {
+          "$expr": "contentBounds.y+contentBounds.height*0.5-2"
+        },
+        "width": 4,
+        "height": 4
       },
-      "text": {
-        "$context": "text.primary"
-      },
-      "font": {
-        "$ref": "fonts.workspaceMedium"
-      },
-      "fontSize": {
-        "$ref": "metrics.textCaption"
-      },
-      "color": {
-        "$ref": "colors.studio.onActive"
-      },
-      "align": "center",
-      "maxLines": 1,
-      "overflow": "ellipsis"
+      "fill": {
+        "$ref": "colors.studio.signal"
+      }
     }
   ]
 }

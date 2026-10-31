@@ -169,15 +169,28 @@ public:
         beginTest ("preview arguments expose typed player views and reject unknown values");
         {
             const auto parsed = SkinTool::parse ({ "layout", "skin", "--workspace", "listening", "--size", "1240x800",
-                "--listening-view", "lyrics", "--settings-section", "appearance", "--fullscreen", "--controls-hidden", "--mini-expanded" });
+                "--listening-view", "lyrics", "--settings-section", "appearance", "--fullscreen", "--controls-hidden", "--mini-expanded", "--live-input" });
             expect (parsed.options.has_value(), parsed.error);
             if (parsed.options)
             {
                 expect (parsed.options->viewState.listeningView == ListeningView::lyrics);
                 expect (parsed.options->viewState.settingsSection == SettingsSection::appearance);
+                expect (parsed.options->viewState.liveInput);
                 expect (parsed.options->viewState.fullscreen && ! parsed.options->viewState.controlsVisible && parsed.options->viewState.miniExpanded);
             }
             expect (! SkinTool::parse ({ "layout", "skin", "--workspace", "listening", "--size", "1240x800", "--listening-view", "invalid" }).options);
+        }
+
+        beginTest ("system audio preview implies Live input");
+        {
+            const auto parsed = SkinTool::parse ({ "layout", "skin", "--workspace", "mini", "--size", "380x120", "--system-audio" });
+            expect (parsed.options.has_value(), parsed.error);
+            if (parsed.options) expect (parsed.options->viewState.liveInput && parsed.options->viewState.systemAudio
+                                        && ! parsed.options->viewState.systemMediaAvailable);
+            const auto media = SkinTool::parse ({ "layout", "skin", "--workspace", "mini", "--size", "380x120", "--system-media" });
+            expect (media.options.has_value());
+            if (media.options) expect (media.options->viewState.liveInput && media.options->viewState.systemAudio
+                                       && media.options->viewState.systemMediaAvailable);
         }
 
         beginTest ("parser rejects incomplete and unknown commands deterministically");

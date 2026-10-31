@@ -31,6 +31,10 @@ struct SkinRenderContext
     juce::Rectangle<float> contentBounds;
     float scaleFactor = 1.0f;
     SkinControlState state;
+    juce::Colour accentLight { 0xff60646a };
+    juce::Colour onAccentLight { juce::Colours::white };
+    juce::Colour accentDark { 0xff95989c };
+    juce::Colour onAccentDark { juce::Colours::black };
     double normalisedValue = 0.0;
     double minimum = 0.0;
     double maximum = 1.0;
@@ -89,6 +93,9 @@ public:
     SkinRenderStatus clipContent (juce::Graphics&, const SkinRenderProgram&,
                                   const SkinRenderContext&, const juce::AffineTransform&,
                                   bool requiredComponent, SkinRuntimeFaultSink&) const;
+
+    [[nodiscard]] juce::Rectangle<float> surfaceOcclusionBounds (
+        const SkinRenderProgram&, const SkinRenderContext&, SkinRuntimeFaultSink&) const;
 
 private:
     std::shared_ptr<const SkinAssetCache> assetCache;

@@ -13,11 +13,11 @@
         "$ref": "metrics.studioControlRadius"
       },
       "fill": {
-        "$ref": "colors.studio.active"
+        "$context": "appearance.accentDark"
       },
       "stroke": {
         "color": {
-          "$ref": "colors.studio.focus"
+          "$context": "appearance.accentDark"
         },
         "width": 1
       }
@@ -36,7 +36,7 @@
         "$ref": "metrics.studioControlRadius"
       },
       "fill": {
-        "$expr": "alpha(token.colors.studio.onActive, token.metrics.focusOverlayOpacity)"
+        "$expr": "alpha(appearance.onAccentDark, token.metrics.focusOverlayOpacity)"
       }
     },
     {
@@ -53,13 +53,13 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceMedium"
+        "$ref": "fonts.workspaceBody"
       },
       "fontSize": {
         "$ref": "metrics.textControl"
       },
       "color": {
-        "$ref": "colors.studio.onActive"
+        "$context": "appearance.onAccentDark"
       },
       "align": "center",
       "maxLines": 1,
@@ -96,13 +96,13 @@
   "controlStyle": {
     "iconBounds": {
       "x": {
-        "$expr": "(bounds.width - 20) * 0.5"
+        "$expr": "(bounds.width-16)*0.5"
       },
       "y": {
-        "$expr": "(bounds.height - 20) * 0.5"
+        "$expr": "(bounds.height-16)*0.5"
       },
-      "width": 20,
-      "height": 20
+      "width": 16,
+      "height": 16
     }
   }
 }

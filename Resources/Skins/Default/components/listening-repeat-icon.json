@@ -37,7 +37,7 @@
   "variants": {
     "selected": {
       "icon.stroke.color": {
-        "$ref": "colors.listening.active"
+        "$context": "appearance.accentLight"
       }
     },
     "pressed": {

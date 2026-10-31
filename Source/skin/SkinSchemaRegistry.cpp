@@ -250,6 +250,10 @@ juce::var tokensSchema()
     fontProperties.getDynamicObject()->setProperty ("weight", weight);
     fontProperties.getDynamicObject()->setProperty ("italic", italic);
     fontProperties.getDynamicObject()->setProperty ("tracking", tracking);
+    auto sizeUnit = enumSchema ({ "height", "em" });
+    sizeUnit.getDynamicObject()->setProperty ("default", "height");
+    fontProperties.getDynamicObject()->setProperty ("sizeUnit", sizeUnit);
+    fontProperties.getDynamicObject()->setProperty ("lineHeight", boundedNumber ("number", 1, 3));
     auto font = closedObject (fontProperties, { "families", "weight" });
 
     auto stopProperties = object();
@@ -400,6 +404,16 @@ juce::var layoutSchema()
                                  std::initializer_list<juce::var> extraRequired)
     {
         auto properties = common.clone();
+        if (type != "component")
+        {
+            std::vector<juce::String> selectedSources;
+            for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+                if (descriptor.kind == SkinComponentKind::textButton || descriptor.kind == SkinComponentKind::toggleButton)
+                    selectedSources.push_back (descriptor.id);
+            properties.getDynamicObject()->setProperty ("selectedBy", enumSchema (selectedSources));
+            properties.getDynamicObject()->setProperty ("animationId",
+                stringSchema (1, 128, R"(^[A-Za-z][A-Za-z0-9_.-]*$)"));
+        }
         properties.getDynamicObject()->setProperty ("type", [&]
         {
             auto exact = object();
@@ -531,7 +545,7 @@ juce::var layoutSchema()
     properties.getDynamicObject()->setProperty ("settingsSections", settingsSections);
     properties.getDynamicObject()->setProperty ("root", reference ("#/$defs/node"));
     properties.getDynamicObject()->setProperty (
-        "breakpoints", arraySchema (reference ("#/$defs/breakpoint"), -1, 16));
+        "breakpoints", arraySchema (reference ("#/$defs/breakpoint"), -1, 32));
 
     auto definitions = object();
     definitions.getDynamicObject()->setProperty ("finiteNumber", finiteNumber);
@@ -658,6 +672,9 @@ juce::var renderSchema()
         "placement", propertyEnum (SkinPrimitive::rectangle, "stroke.placement"));
     strokeProperties.getDynamicObject()->setProperty (
         "cap", propertyEnum (SkinPrimitive::rectangle, "stroke.cap"));
+    const auto* dash = skinRenderPropertyDescriptor (SkinPrimitive::rectangle, "stroke.dashLength");
+    strokeProperties.getDynamicObject()->setProperty ("dashLength",
+        oneOf ({ boundedNumber ("integer", *dash->minimum, *dash->maximum), reference ("#/$defs/reference") }));
     auto stroke = closedObject (strokeProperties, { "color", "width" });
 
     auto shadowProperties = object();

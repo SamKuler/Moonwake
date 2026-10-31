@@ -19,6 +19,7 @@ struct TreeState
     std::set<juce::String> components;
     std::set<juce::String> visibleComponents;
     std::set<int> focusOrders;
+    bool inlineEffectBrowser = false;
 };
 
 bool hasProperty (const juce::var& object, const char* name)
@@ -233,6 +234,8 @@ private:
     bool validateRootState (const SkinLayoutNode& root)
     {
         TreeState state;
+        std::set<juce::String> animationIds;
+        std::vector<const SkinLayoutCommon*> selectedSurfaces;
         const auto visit = [&] (auto&& self, const SkinLayoutNode& node, bool ancestorVisible,
                                float ancestorOpacity, bool ancestorZero) -> void
         {
@@ -240,10 +243,17 @@ private:
             const auto visible = ancestorVisible && common.visible && viewState.matches (common.visibleWhen);
             const auto opacity = ancestorOpacity * common.opacity;
             const auto zero = ancestorZero || isExplicitZero (common.width) || isExplicitZero (common.height)
-                || common.maxWidth == 0 || common.maxHeight == 0;
+                || common.maxWidth <= 0 || common.maxHeight <= 0;
+            if (visible && opacity > 0 && ! zero)
+            {
+                if (common.animationId.isNotEmpty() && ! animationIds.insert (common.animationId).second)
+                    fail ("LAYOUT021", common.id, "Visible surfaces must have distinct animationId values.");
+                if (common.selectedBy.isNotEmpty()) selectedSurfaces.push_back (&common);
+            }
             if (const auto* component = std::get_if<SkinComponentLayout> (&node.payload))
             {
                 state.components.insert (component->componentId);
+                state.inlineEffectBrowser |= component->componentId == "effects.chain" && component->presentation == "rack";
                 if (visible && opacity > 0 && ! zero) state.visibleComponents.insert (component->componentId);
             }
             const auto children = [&] (const auto& values)
@@ -255,6 +265,10 @@ private:
                 if (scroll->child) self (self, *scroll->child, visible, opacity, zero);
         };
         visit (visit, root, true, 1.0f, false);
+        for (const auto* surface : selectedSurfaces)
+            if (! state.components.contains (surface->selectedBy))
+                fail ("LAYOUT021", surface->id, "selectedBy must reference a button in the same layout root.");
+        if (report.hasErrors()) return false;
         return validateRequired (state);
     }
 
@@ -273,8 +287,10 @@ private:
                 || (std::find (declaredViews.begin(), declaredViews.end(), state.listeningView) == declaredViews.end()
                     && (entry == SkinLayoutEntry::listening || entry == SkinLayoutEntry::immersive));
         });
-        definition.usesViewStates = std::any_of (explicitPaths.begin(), explicitPaths.end(), [] (const auto& path)
-        { return path != "view.queueOpen" && path != "view.lyricsOpen"; });
+        definition.usesViewStates = std::any_of (definition.breakpoints.begin(), definition.breakpoints.end(),
+            [] (const auto& breakpoint) { return breakpoint.stateCondition.has_value(); })
+            || std::any_of (explicitPaths.begin(), explicitPaths.end(), [] (const auto& path)
+                { return path != "view.queueOpen" && path != "view.lyricsOpen"; });
         for (const auto& state : skinLayoutStateSamples (statePaths))
             for (const auto& [expression, pointer] : conditions)
                 if (const auto value = expression.evaluate ({ [&state] (auto path) { return state.lookup (path); } });
@@ -283,6 +299,18 @@ private:
                     fail ("LAYOUT018", pointer, "Condition cannot be evaluated in every supported view state.");
                     return false;
                 }
+        const auto coveredByEarlier = [&] (size_t index, const SkinLayoutState& state, WorkspaceMode workspace)
+        {
+            const auto& branch = definition.breakpoints[index];
+            for (size_t earlierIndex = 0; earlierIndex < index; ++earlierIndex)
+            {
+                const auto& earlier = definition.breakpoints[earlierIndex];
+                if ((! earlier.workspace || *earlier.workspace == workspace) && state.matches (earlier.stateCondition)
+                    && containsRange (earlier.widths, branch.widths) && containsRange (earlier.heights, branch.heights)
+                    && containsRange (earlier.scaleFactors, branch.scaleFactors)) return true;
+            }
+            return false;
+        };
         for (size_t index = 0; index < definition.breakpoints.size(); ++index)
         {
             const auto& branch = definition.breakpoints[index];
@@ -291,15 +319,7 @@ private:
                 for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
                 {
                     if ((branch.workspace && *branch.workspace != workspace) || ! state.matches (branch.stateCondition)) continue;
-                    bool covered = false;
-                    for (size_t earlierIndex = 0; earlierIndex < index; ++earlierIndex)
-                    {
-                        const auto& earlier = definition.breakpoints[earlierIndex];
-                        if ((! earlier.workspace || *earlier.workspace == workspace) && state.matches (earlier.stateCondition)
-                            && containsRange (earlier.widths, branch.widths) && containsRange (earlier.heights, branch.heights)
-                            && containsRange (earlier.scaleFactors, branch.scaleFactors)) { covered = true; break; }
-                    }
-                    reachable |= ! covered;
+                    reachable |= ! coveredByEarlier (index, state, workspace);
                 }
             if (! reachable)
             {
@@ -314,9 +334,11 @@ private:
                 viewState = state;
                 currentWorkspace = workspace;
                 bool baseReachable = true;
-                for (const auto& branch : definition.breakpoints)
+                for (size_t index = 0; index < definition.breakpoints.size(); ++index)
                 {
-                    if ((branch.workspace && *branch.workspace != workspace) || ! state.matches (branch.stateCondition)) continue;
+                    const auto& branch = definition.breakpoints[index];
+                    if ((branch.workspace && *branch.workspace != workspace) || ! state.matches (branch.stateCondition)
+                        || coveredByEarlier (index, state, workspace)) continue;
                     if (! validateRootState (branch.root)) return false;
                     if (! branch.widths.minimum && ! branch.widths.maximum
                         && ! branch.heights.minimum && ! branch.heights.maximum
@@ -454,7 +476,9 @@ private:
             node.nodeType = SkinLayoutNodeType::component;
             SkinComponentLayout layout;
             layout.componentId = value.getProperty ("component", {}).toString();
-            if (layout.componentId.startsWith ("effects.browser.")) statePaths.insert ("view.effectsBrowserOpen");
+            if (layout.componentId.startsWith ("effects.browser.")
+                || (layout.componentId == "effects.chain" && value.getProperty ("presentation", {}).toString() == "rack"))
+                statePaths.insert ("view.effectsBrowserOpen");
             layout.presentation = value.getProperty ("presentation", {}).toString();
             layout.focusOrder = static_cast<int> (value.getProperty ("focusOrder", 0));
             if (! validateComponent (node.common, layout, state, visible, opacity, zero))
@@ -480,6 +504,24 @@ private:
                   "Container styles must use a surface renderer target.");
             return std::nullopt;
         }
+        if (node.common.selectedBy.isNotEmpty() || node.common.animationId.isNotEmpty())
+        {
+            if (type == "component" || ! node.common.style.startsWith ("surface."))
+            {
+                fail ("LAYOUT021", node.common.id, "Surface state and animation bindings require a surface style.");
+                return std::nullopt;
+            }
+            if (node.common.selectedBy.isNotEmpty())
+            {
+                const auto* source = PlayerComponentCatalog::find (node.common.selectedBy);
+                if (source == nullptr || (source->kind != SkinComponentKind::textButton
+                                         && source->kind != SkinComponentKind::toggleButton))
+                {
+                    fail ("LAYOUT021", node.common.id, "selectedBy must name a public button component.");
+                    return std::nullopt;
+                }
+            }
+        }
         return node;
     }
 
@@ -487,6 +529,8 @@ private:
     {
         common.id = value.getProperty ("id", {}).toString();
         common.style = value.getProperty ("style", {}).toString();
+        common.selectedBy = value.getProperty ("selectedBy", {}).toString();
+        common.animationId = value.getProperty ("animationId", {}).toString();
         common.width = parseLength (value.getProperty ("width", {}));
         common.height = parseLength (value.getProperty ("height", {}));
         common.minWidth = number (value, "minWidth", 0.0f);
@@ -637,35 +681,43 @@ private:
         const auto chromeHidden = focus && viewState.fullscreen && ! viewState.controlsVisible;
         const auto require = [&] (const juce::String& id, bool chrome = false)
         {
-            if (! state.components.contains (id))
+            juce::StringArray alternatives { id };
+            if (const auto* descriptor = PlayerComponentCatalog::find (id))
+                alternatives.addArray (descriptor->requiredAlternatives);
+            const auto containsAny = [&alternatives] (const auto& components)
+            {
+                return std::any_of (alternatives.begin(), alternatives.end(),
+                                    [&components] (const auto& candidate) { return components.contains (candidate); });
+            };
+            if (! containsAny (state.components))
             {
                 fail ("COMPONENT004", id, "View layout is missing a required component.");
                 return false;
             }
-            if (! state.visibleComponents.contains (id) && ! (chrome && chromeHidden))
+            if (! containsAny (state.visibleComponents) && ! (chrome && chromeHidden))
             {
                 fail ("LAYOUT011", id, "Required view component is not reachable.");
                 return false;
             }
             return true;
         };
-        if (! chromeHidden && state.components.contains ("queue.toggle") && ! state.visibleComponents.contains ("queue.toggle"))
+        if (! viewState.liveInput && ! chromeHidden && state.components.contains ("queue.toggle") && ! state.visibleComponents.contains ("queue.toggle"))
         {
             fail ("LAYOUT011", "queue.toggle", "The queue toggle must remain reachable in both view states.");
             return false;
         }
-        if (viewState.queueOpen && (state.components.contains ("queue.toggle")
-                          || state.components.contains ("library.browseQueue"))
+        if (! viewState.liveInput && viewState.queueOpen && (state.components.contains ("queue.toggle")
+                          || state.components.contains ("library.browseQueue") || state.components.contains ("queue.open"))
             && ! state.visibleComponents.contains ("queue.table"))
         {
             fail ("LAYOUT011", "queue.table", "A queue opener requires a visible queue table when view.queueOpen is true.");
             return false;
         }
-        if (! viewState.queueOpen && state.components.contains ("library.browseQueue")
+        if (! viewState.liveInput && ! viewState.queueOpen && (state.components.contains ("library.browseQueue") || state.components.contains ("queue.open"))
             && ! state.visibleComponents.contains ("queue.table")
             && ! state.visibleComponents.contains ("queue.toggle"))
         {
-            fail ("LAYOUT011", "queue.toggle", "A collapsible queue opened by library.browseQueue requires a visible queue toggle.");
+            fail ("LAYOUT011", "queue.toggle", "A collapsible queue opener requires a visible queue toggle.");
             return false;
         }
         if (! chromeHidden && state.components.contains ("lyrics.toggle")
@@ -675,9 +727,11 @@ private:
             fail ("LAYOUT011", "lyrics.view", "The lyrics toggle must stay reachable and reveal lyrics.view when view.lyricsOpen is true.");
             return false;
         }
-        if (state.components.contains ("effects.browser.open"))
+        const auto hasEffectBrowser = state.inlineEffectBrowser || state.components.contains ("effects.browser.open");
+        if (hasEffectBrowser)
         {
-            if (! require (viewState.effectsBrowserOpen ? "effects.browser.close" : "effects.browser.open")) return false;
+            const auto opener = state.inlineEffectBrowser ? "effects.chain" : "effects.browser.open";
+            if (! require (viewState.effectsBrowserOpen ? "effects.browser.close" : opener)) return false;
             if (viewState.effectsBrowserOpen)
                 for (const auto* id : { "effects.filter", "effects.catalog", "effects.add" })
                     if (! require (id)) return false;
@@ -686,11 +740,13 @@ private:
             || (entry == SkinLayoutEntry::immersive && currentWorkspace == WorkspaceMode::listening))
             && declaredViews.size() > 1)
             for (const auto view : declaredViews)
-                if (! require ("player.view." + juce::String (listeningViewName (view).data()))) return false;
+                if (view != viewState.listeningView
+                    && ! require ("player.view." + juce::String (listeningViewName (view).data()))) return false;
         if (focus)
         {
             for (const auto* id : { "player.view.deck", "transport.previous", "transport.playPause", "transport.next" })
-                if (! require (id, true)) return false;
+                if (! (viewState.liveInput && (juce::String (id) == "transport.previous" || juce::String (id) == "transport.next"))
+                    && ! require (id, true)) return false;
             if (! require ("app.status")
                 || ! require (viewState.listeningView == ListeningView::lyrics ? "lyrics.view" : "artwork.cover")) return false;
             return entry != SkinLayoutEntry::immersive || require ("player.restore", true);
@@ -710,8 +766,11 @@ private:
                     ? *descriptor.requiredSettingsSection == viewState.settingsSection
                     : descriptor.requiredIn.contains (entry))
             {
-                if (state.components.contains ("effects.browser.open") && ! viewState.effectsBrowserOpen
+                if (hasEffectBrowser && ! viewState.effectsBrowserOpen
                     && (descriptor.id == "effects.filter" || descriptor.id == "effects.catalog" || descriptor.id == "effects.add")) continue;
+                if (viewState.liveInput && (descriptor.id == "transport.previous"
+                    || descriptor.id == "transport.next" || descriptor.id == "transport.seek"
+                    || descriptor.id == "transport.time" || descriptor.id == "queue.table")) continue;
                 auto alternatives = descriptor.requiredAlternatives;
                 alternatives.add (descriptor.id);
                 const auto containsAny = [&alternatives] (const auto& components)

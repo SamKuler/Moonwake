@@ -274,38 +274,10 @@
                             "width": 92,
                             "height": 32,
                             "shrink": 0
-                          },
-                          {
-                            "id": "room-effects-19",
-                            "type": "component",
-                            "component": "effects.compare.match",
-                            "style": "textButton.default",
-                            "focusOrder": 200,
-                            "width": 134,
-                            "height": 32,
-                            "shrink": 0
-                          },
-                          {
-                            "id": "room-effects-20",
-                            "type": "component",
-                            "component": "effects.compare.reset",
-                            "style": "textButton.default",
-                            "focusOrder": 210,
-                            "width": 60,
-                            "height": 32,
-                            "shrink": 0
                           }
                         ],
                         "gap": 10,
                         "height": 32
-                      },
-                      {
-                        "id": "room-effects-22",
-                        "type": "component",
-                        "component": "effects.compare.status",
-                        "style": "label.default",
-                        "height": 20,
-                        "shrink": 0
                       },
                       {
                         "id": "room-effects-23",
@@ -313,22 +285,13 @@
                         "component": "effects.chain",
                         "style": "effectChain.default",
                         "grow": 1,
-                        "focusOrder": 220
+                        "focusOrder": 220,
+                        "presentation": "rack"
                       },
                       {
                         "id": "room-effects-28",
                         "type": "row",
                         "children": [
-                          {
-                            "id": "room-effects-24",
-                            "type": "component",
-                            "component": "effects.browser.open",
-                            "style": "textButton.default",
-                            "focusOrder": 230,
-                            "width": 112,
-                            "height": 32,
-                            "shrink": 0
-                          },
                           {
                             "id": "room-effects-25",
                             "type": "visual",
@@ -452,7 +415,8 @@
                         "focusOrder": 300,
                         "width": 100,
                         "height": 32,
-                        "shrink": 0
+                        "shrink": 0,
+                        "visibleWhen": "not view.liveInput"
                       }
                     ],
                     "gap": 10,
@@ -474,7 +438,8 @@
                             "focusOrder": 310,
                             "width": 34,
                             "height": 32,
-                            "shrink": 0
+                            "shrink": 0,
+                            "visibleWhen": "not view.liveInput"
                           },
                           {
                             "id": "room-effects-52",
@@ -484,14 +449,123 @@
                             "focusOrder": 320,
                             "width": 40,
                             "height": 40,
-                            "shrink": 0
+                            "shrink": 0,
+                            "visibleWhen": "not view.liveInput"
+                          },
+                          {
+                            "id": "room-effects-53-system-media",
+                            "type": "column",
+                            "width": 180,
+                            "height": 64,
+                            "shrink": 0,
+                            "gap": 4,
+                            "align": "center",
+                            "visibleWhen": "view.systemMediaAvailable",
+                            "children": [
+                              {
+                                "id": "room-effects-53-system-media-buttons",
+                                "type": "row",
+                                "height": 32,
+                                "gap": 4,
+                                "align": "center",
+                                "justify": "center",
+                                "children": [
+                                  {
+                                    "id": "room-effects-53-system-media-shuffle",
+                                    "type": "component",
+                                    "component": "transport.systemShuffle",
+                                    "style": "toggleButton.default",
+                                    "width": 28,
+                                    "height": 28,
+                                    "shrink": 0,
+                                    "focusOrder": 483
+                                  },
+                                  {
+                                    "id": "room-effects-53-system-media-0",
+                                    "type": "component",
+                                    "component": "transport.systemPrevious",
+                                    "style": "textButton.default",
+                                    "width": 32,
+                                    "height": 32,
+                                    "shrink": 0,
+                                    "focusOrder": 484
+                                  },
+                                  {
+                                    "id": "room-effects-53-system-media-1",
+                                    "type": "component",
+                                    "component": "transport.systemPlayPause",
+                                    "style": "textButton.default",
+                                    "width": 32,
+                                    "height": 32,
+                                    "shrink": 0,
+                                    "focusOrder": 485
+                                  },
+                                  {
+                                    "id": "room-effects-53-system-media-2",
+                                    "type": "component",
+                                    "component": "transport.systemNext",
+                                    "style": "textButton.default",
+                                    "width": 32,
+                                    "height": 32,
+                                    "shrink": 0,
+                                    "focusOrder": 486
+                                  },
+                                  {
+                                    "id": "room-effects-53-system-media-repeat",
+                                    "type": "component",
+                                    "component": "transport.systemRepeat",
+                                    "style": "textButton.default",
+                                    "width": 28,
+                                    "height": 28,
+                                    "shrink": 0,
+                                    "focusOrder": 487
+                                  }
+                                ]
+                              },
+                              {
+                                "id": "room-effects-53-system-media-timeline",
+                                "type": "stack",
+                                "height": 28,
+                                "children": [
+                                  {
+                                    "id": "room-effects-53-system-media-time",
+                                    "type": "component",
+                                    "component": "transport.systemTime",
+                                    "style": "label.default",
+                                    "shrink": 0,
+                                    "presentation": "split",
+                                    "anchors": {
+                                      "left": 0,
+                                      "right": 0,
+                                      "top": 0,
+                                      "bottom": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "room-effects-53-system-media-seek",
+                                    "type": "component",
+                                    "component": "transport.systemSeek",
+                                    "style": "linearSlider.default",
+                                    "presentation": "linearHorizontal",
+                                    "focusOrder": 488,
+                                    "anchors": {
+                                      "left": 48,
+                                      "right": 48,
+                                      "top": 0,
+                                      "bottom": 0
+                                    },
+                                    "zIndex": 1
+                                  }
+                                ]
+                              }
+                            ]
                           },
                           {
                             "id": "room-effects-53",
                             "type": "component",
                             "component": "transport.playPause",
                             "style": "textButton.default",
-                            "focusOrder": 330,
+                            "focusOrder": 333,
                             "width": 48,
                             "height": 48,
                             "shrink": 0
@@ -501,26 +575,28 @@
                             "type": "component",
                             "component": "transport.next",
                             "style": "textButton.default",
-                            "focusOrder": 340,
+                            "focusOrder": 343,
                             "width": 40,
                             "height": 40,
-                            "shrink": 0
+                            "shrink": 0,
+                            "visibleWhen": "not view.liveInput"
                           },
                           {
                             "id": "room-effects-55",
                             "type": "component",
                             "component": "transport.repeatCycle",
                             "style": "textButton.default",
-                            "focusOrder": 350,
+                            "focusOrder": 353,
                             "width": 34,
                             "height": 32,
-                            "shrink": 0
+                            "shrink": 0,
+                            "visibleWhen": "not view.liveInput"
                           }
                         ],
                         "gap": 10,
                         "justify": "center",
                         "align": "center",
-                        "height": 48
+                        "height": 64
                       },
                       {
                         "id": "room-effects-59",
@@ -533,9 +609,10 @@
                             "style": "linearSlider.default",
                             "grow": 1,
                             "presentation": "linearHorizontal",
-                            "focusOrder": 360,
+                            "focusOrder": 363,
                             "height": 28,
-                            "shrink": 0
+                            "shrink": 0,
+                            "visibleWhen": "not view.liveInput"
                           },
                           {
                             "id": "room-effects-58",
@@ -544,7 +621,8 @@
                             "style": "label.default",
                             "width": 108,
                             "height": 28,
-                            "shrink": 0
+                            "shrink": 0,
+                            "visibleWhen": "not view.liveInput"
                           }
                         ],
                         "gap": 10
@@ -563,7 +641,7 @@
                         "component": "transport.volume",
                         "style": "rotarySlider.default",
                         "presentation": "rotary",
-                        "focusOrder": 370,
+                        "focusOrder": 373,
                         "width": 62,
                         "height": 62,
                         "shrink": 0
@@ -659,7 +737,8 @@
                 "style": "label.default",
                 "grow": 1,
                 "height": 30,
-                "shrink": 0
+                "shrink": 0,
+                "visibleWhen": "not view.liveInput"
               },
               {
                 "id": "room-effects-81",
@@ -668,17 +747,19 @@
                 "style": "label.default",
                 "width": 50,
                 "height": 30,
-                "shrink": 0
+                "shrink": 0,
+                "visibleWhen": "not view.liveInput"
               },
               {
                 "id": "room-effects-82",
                 "type": "component",
                 "component": "queue.actions",
                 "style": "textButton.default",
-                "focusOrder": 380,
+                "focusOrder": 383,
                 "width": 70,
                 "height": 30,
-                "shrink": 0
+                "shrink": 0,
+                "visibleWhen": "not view.liveInput"
               }
             ],
             "gap": 10,
@@ -701,7 +782,8 @@
                   "top": 0,
                   "bottom": 0
                 },
-                "focusOrder": 390
+                "focusOrder": 393,
+                "visibleWhen": "not view.liveInput"
               },
               {
                 "id": "room-effects-85",
@@ -713,7 +795,8 @@
                   "right": 0,
                   "top": 0,
                   "bottom": 0
-                }
+                },
+                "visibleWhen": "not view.liveInput"
               }
             ]
           }
@@ -745,7 +828,7 @@
                 "component": "effects.filter",
                 "style": "textEditor.default",
                 "grow": 1,
-                "focusOrder": 400,
+                "focusOrder": 403,
                 "height": 32,
                 "shrink": 0
               },
@@ -754,7 +837,7 @@
                 "type": "component",
                 "component": "effects.browser.close",
                 "style": "textButton.default",
-                "focusOrder": 410,
+                "focusOrder": 413,
                 "width": 60,
                 "height": 32,
                 "shrink": 0
@@ -772,7 +855,7 @@
                 "component": "effects.typeFilter",
                 "style": "comboBox.default",
                 "grow": 1,
-                "focusOrder": 420,
+                "focusOrder": 423,
                 "height": 32,
                 "shrink": 0
               },
@@ -782,7 +865,7 @@
                 "component": "effects.manufacturerFilter",
                 "style": "comboBox.default",
                 "grow": 1,
-                "focusOrder": 430,
+                "focusOrder": 433,
                 "height": 32,
                 "shrink": 0
               },
@@ -791,7 +874,7 @@
                 "type": "component",
                 "component": "effects.formatFilter",
                 "style": "comboBox.default",
-                "focusOrder": 440,
+                "focusOrder": 443,
                 "width": 90,
                 "height": 32,
                 "shrink": 0
@@ -800,25 +883,24 @@
             "gap": 10
           },
           {
+            "id": "room-effects-8",
+            "type": "component",
+            "component": "effects.browser.list",
+            "style": "pluginList.default",
+            "focusOrder": 453,
+            "height": 180,
+            "shrink": 0
+          },
+          {
             "id": "room-effects-11",
             "type": "row",
             "children": [
-              {
-                "id": "room-effects-8",
-                "type": "component",
-                "component": "effects.catalog",
-                "style": "comboBox.default",
-                "grow": 1,
-                "focusOrder": 450,
-                "height": 32,
-                "shrink": 0
-              },
               {
                 "id": "room-effects-9",
                 "type": "component",
                 "component": "effects.scope",
                 "style": "comboBox.default",
-                "focusOrder": 460,
+                "focusOrder": 463,
                 "width": 130,
                 "height": 32,
                 "shrink": 0
@@ -828,7 +910,7 @@
                 "type": "component",
                 "component": "effects.add",
                 "style": "textButton.default",
-                "focusOrder": 470,
+                "focusOrder": 473,
                 "width": 32,
                 "height": 32,
                 "shrink": 0
@@ -839,7 +921,7 @@
         ],
         "gap": 8,
         "visibleWhen": "view.effectsBrowserOpen",
-        "height": 144,
+        "height": 340,
         "shrink": 0,
         "style": "surface.default",
         "padding": 16,
@@ -854,6 +936,820 @@
     ]
   },
   "breakpoints": [
+    {
+      "when": {
+        "workspace": "studio",
+        "state": "view.liveInput"
+      },
+      "root": {
+        "id": "live-branch-00--room-effects-177",
+        "type": "stack",
+        "style": "surface.default",
+        "children": [
+          {
+            "id": "live-branch-00--room-effects-167",
+            "type": "row",
+            "children": [
+              {
+                "id": "live-branch-00--room-effects-166",
+                "type": "column",
+                "children": [
+                  {
+                    "id": "live-branch-00--room-effects-159",
+                    "type": "component",
+                    "component": "player.open",
+                    "style": "textButton.default",
+                    "focusOrder": 10,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-160",
+                    "type": "component",
+                    "component": "library.open",
+                    "style": "textButton.default",
+                    "focusOrder": 20,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-161",
+                    "type": "component",
+                    "component": "library.browseFavourites",
+                    "style": "textButton.default",
+                    "focusOrder": 30,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-162",
+                    "type": "visual",
+                    "style": "surface.default",
+                    "grow": 1
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-163",
+                    "type": "component",
+                    "component": "effects.open",
+                    "style": "textButton.default",
+                    "focusOrder": 40,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-164",
+                    "type": "component",
+                    "component": "app.deviceStatus",
+                    "style": "label.default",
+                    "height": 54,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-165",
+                    "type": "component",
+                    "component": "settings.open",
+                    "style": "textButton.default",
+                    "focusOrder": 50,
+                    "height": 36,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10,
+                "width": 154,
+                "padding": {
+                  "top": 28,
+                  "left": 14,
+                  "right": 10,
+                  "bottom": 18
+                },
+                "style": "surface.default",
+                "shrink": 0
+              },
+              {
+                "id": "live-branch-00--room-effects-155",
+                "type": "column",
+                "children": [
+                  {
+                    "id": "live-branch-00--room-effects-135",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "live-branch-00--room-effects-129",
+                        "type": "component",
+                        "component": "workspace.listening",
+                        "style": "textButton.default",
+                        "focusOrder": 60,
+                        "width": 126,
+                        "height": 34,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-effects-130",
+                        "type": "component",
+                        "component": "workspace.studio",
+                        "style": "textButton.default",
+                        "focusOrder": 70,
+                        "width": 112,
+                        "height": 34,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-effects-178",
+                        "type": "component",
+                        "component": "library.add",
+                        "style": "textButton.default",
+                        "focusOrder": 80,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-effects-179",
+                        "type": "component",
+                        "component": "effects.close",
+                        "style": "textButton.default",
+                        "focusOrder": 90,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-effects-131",
+                        "type": "visual",
+                        "style": "surface.default",
+                        "grow": 1
+                      },
+                      {
+                        "id": "live-branch-00--room-effects-132",
+                        "type": "component",
+                        "component": "player.restore",
+                        "style": "textButton.default",
+                        "visibleWhen": "window.fullscreen",
+                        "focusOrder": 100,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-effects-133",
+                        "type": "component",
+                        "component": "player.fullscreen",
+                        "style": "textButton.default",
+                        "visibleWhen": "not window.fullscreen",
+                        "focusOrder": 110,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-effects-134",
+                        "type": "component",
+                        "component": "player.mini",
+                        "style": "textButton.default",
+                        "focusOrder": 120,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      }
+                    ],
+                    "gap": 10,
+                    "height": 44,
+                    "shrink": 0,
+                    "align": "center",
+                    "visibleWhen": "true"
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-128",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "live-branch-00--room-effects-120",
+                        "type": "column",
+                        "children": [
+                          {
+                            "id": "live-branch-00--room-effects-107",
+                            "type": "row",
+                            "children": [
+                              {
+                                "id": "live-branch-00--room-effects-104",
+                                "type": "component",
+                                "component": "effects.title",
+                                "style": "label.default",
+                                "grow": 1,
+                                "height": 30,
+                                "shrink": 0
+                              },
+                              {
+                                "id": "live-branch-00--room-effects-105",
+                                "type": "component",
+                                "component": "effects.preset.select",
+                                "style": "comboBox.default",
+                                "focusOrder": 130,
+                                "width": 170,
+                                "height": 32,
+                                "shrink": 0
+                              },
+                              {
+                                "id": "live-branch-00--room-effects-106",
+                                "type": "component",
+                                "component": "effects.preset.actions",
+                                "style": "textButton.default",
+                                "focusOrder": 140,
+                                "width": 40,
+                                "height": 32,
+                                "shrink": 0
+                              }
+                            ],
+                            "gap": 10
+                          },
+                          {
+                            "id": "live-branch-00--room-effects-112",
+                            "type": "row",
+                            "children": [
+                              {
+                                "id": "live-branch-00--room-effects-108",
+                                "type": "component",
+                                "component": "effects.compare.original",
+                                "style": "textButton.default",
+                                "focusOrder": 150,
+                                "width": 92,
+                                "height": 32,
+                                "shrink": 0
+                              },
+                              {
+                                "id": "live-branch-00--room-effects-109",
+                                "type": "component",
+                                "component": "effects.compare.processed",
+                                "style": "textButton.default",
+                                "focusOrder": 160,
+                                "width": 92,
+                                "height": 32,
+                                "shrink": 0
+                              }
+                            ],
+                            "gap": 10,
+                            "height": 32
+                          },
+                          {
+                            "id": "live-branch-00--room-effects-114",
+                            "type": "component",
+                            "component": "effects.chain",
+                            "style": "effectChain.default",
+                            "grow": 1,
+                            "focusOrder": 190,
+                            "presentation": "rack"
+                          },
+                          {
+                            "id": "live-branch-00--room-effects-119",
+                            "type": "row",
+                            "children": [
+                              {
+                                "id": "live-branch-00--room-effects-116",
+                                "type": "visual",
+                                "style": "surface.default",
+                                "grow": 1
+                              },
+                              {
+                                "id": "live-branch-00--room-effects-117",
+                                "type": "component",
+                                "component": "effects.clearTails",
+                                "style": "textButton.default",
+                                "focusOrder": 210,
+                                "width": 90,
+                                "height": 32,
+                                "shrink": 0
+                              },
+                              {
+                                "id": "live-branch-00--room-effects-118",
+                                "type": "component",
+                                "component": "effects.bypassAll",
+                                "style": "textButton.default",
+                                "focusOrder": 220,
+                                "width": 90,
+                                "height": 32,
+                                "shrink": 0
+                              }
+                            ],
+                            "gap": 10,
+                            "height": 32
+                          }
+                        ],
+                        "gap": 10,
+                        "grow": 1
+                      },
+                      {
+                        "id": "live-branch-00--room-effects-127",
+                        "type": "column",
+                        "children": [
+                          {
+                            "id": "live-branch-00--room-effects-121",
+                            "type": "component",
+                            "component": "effects.outputLayout",
+                            "style": "comboBox.default",
+                            "focusOrder": 230,
+                            "height": 32,
+                            "shrink": 0
+                          },
+                          {
+                            "id": "live-branch-00--room-effects-122",
+                            "type": "component",
+                            "component": "output.stage",
+                            "style": "outputStage.default",
+                            "grow": 1
+                          },
+                          {
+                            "id": "live-branch-00--room-effects-125",
+                            "type": "row",
+                            "children": [
+                              {
+                                "id": "live-branch-00--room-effects-123",
+                                "type": "component",
+                                "component": "output.mode",
+                                "style": "comboBox.default",
+                                "grow": 1,
+                                "focusOrder": 240,
+                                "height": 32,
+                                "shrink": 0
+                              },
+                              {
+                                "id": "live-branch-00--room-effects-124",
+                                "type": "component",
+                                "component": "output.reset",
+                                "style": "textButton.default",
+                                "focusOrder": 250,
+                                "width": 60,
+                                "height": 32,
+                                "shrink": 0
+                              }
+                            ],
+                            "gap": 10,
+                            "height": 32
+                          },
+                          {
+                            "id": "live-branch-00--room-effects-126",
+                            "type": "component",
+                            "component": "output.mixer",
+                            "style": "channelMixer.default",
+                            "focusOrder": 260,
+                            "height": 154,
+                            "shrink": 0
+                          }
+                        ],
+                        "gap": 10,
+                        "width": 252
+                      }
+                    ],
+                    "gap": 22,
+                    "grow": 1
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-154-live",
+                    "height": 100,
+                    "padding": {
+                      "top": 10,
+                      "bottom": 10,
+                      "left": 0,
+                      "right": 0
+                    },
+                    "shrink": 0,
+                    "visibleWhen": "true",
+                    "type": "row",
+                    "gap": 12,
+                    "align": "center",
+                    "children": [
+                      {
+                        "id": "live-branch-00--room-effects-154-live-toggle-system-media",
+                        "type": "column",
+                        "width": 180,
+                        "height": 64,
+                        "shrink": 0,
+                        "gap": 4,
+                        "align": "center",
+                        "visibleWhen": "view.systemMediaAvailable",
+                        "children": [
+                          {
+                            "id": "live-branch-00--room-effects-154-live-toggle-system-media-buttons",
+                            "type": "row",
+                            "height": 32,
+                            "gap": 4,
+                            "align": "center",
+                            "justify": "center",
+                            "children": [
+                              {
+                                "id": "live-branch-00--room-effects-154-live-toggle-system-media-shuffle",
+                                "type": "component",
+                                "component": "transport.systemShuffle",
+                                "style": "toggleButton.default",
+                                "width": 28,
+                                "height": 28,
+                                "shrink": 0,
+                                "focusOrder": 1015
+                              },
+                              {
+                                "id": "live-branch-00--room-effects-154-live-toggle-system-media-0",
+                                "type": "component",
+                                "component": "transport.systemPrevious",
+                                "style": "textButton.default",
+                                "width": 32,
+                                "height": 32,
+                                "shrink": 0,
+                                "focusOrder": 1016
+                              },
+                              {
+                                "id": "live-branch-00--room-effects-154-live-toggle-system-media-1",
+                                "type": "component",
+                                "component": "transport.systemPlayPause",
+                                "style": "textButton.default",
+                                "width": 32,
+                                "height": 32,
+                                "shrink": 0,
+                                "focusOrder": 1017
+                              },
+                              {
+                                "id": "live-branch-00--room-effects-154-live-toggle-system-media-2",
+                                "type": "component",
+                                "component": "transport.systemNext",
+                                "style": "textButton.default",
+                                "width": 32,
+                                "height": 32,
+                                "shrink": 0,
+                                "focusOrder": 1018
+                              },
+                              {
+                                "id": "live-branch-00--room-effects-154-live-toggle-system-media-repeat",
+                                "type": "component",
+                                "component": "transport.systemRepeat",
+                                "style": "textButton.default",
+                                "width": 28,
+                                "height": 28,
+                                "shrink": 0,
+                                "focusOrder": 1019
+                              }
+                            ]
+                          },
+                          {
+                            "id": "live-branch-00--room-effects-154-live-toggle-system-media-timeline",
+                            "type": "stack",
+                            "height": 28,
+                            "children": [
+                              {
+                                "type": "component",
+                                "style": "label.default",
+                                "id": "live-branch-00--room-effects-154-live-toggle-system-media-time",
+                                "component": "transport.systemTime",
+                                "presentation": "split",
+                                "anchors": {
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 0,
+                                  "bottom": 0
+                                }
+                              },
+                              {
+                                "id": "live-branch-00--room-effects-154-live-toggle-system-media-seek",
+                                "type": "component",
+                                "component": "transport.systemSeek",
+                                "style": "linearSlider.default",
+                                "presentation": "linearHorizontal",
+                                "focusOrder": 1020,
+                                "anchors": {
+                                  "left": 48,
+                                  "right": 48,
+                                  "top": 0,
+                                  "bottom": 0
+                                },
+                                "zIndex": 1
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "component": "transport.playPause",
+                        "style": "textButton.default",
+                        "id": "live-branch-00--room-effects-154-live-toggle",
+                        "type": "component",
+                        "width": 40,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 1003
+                      },
+                      {
+                        "id": "live-branch-00--room-effects-154-live-source",
+                        "type": "component",
+                        "component": "transport.liveSignal",
+                        "style": "label.live",
+                        "height": 24,
+                        "shrink": 1,
+                        "grow": 1,
+                        "minWidth": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-effects-154-live-processing",
+                        "type": "component",
+                        "component": "transport.liveStatus",
+                        "style": "label.live",
+                        "height": 24,
+                        "shrink": 0,
+                        "width": 196
+                      },
+                      {
+                        "id": "live-branch-00--room-effects-154-live-output",
+                        "type": "component",
+                        "component": "transport.liveOutput",
+                        "style": "label.live",
+                        "height": 24,
+                        "shrink": 1,
+                        "grow": 1,
+                        "minWidth": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-effects-154-live-meter",
+                        "type": "component",
+                        "component": "transport.liveLevel",
+                        "style": "outputStage.liveLevel",
+                        "width": 60,
+                        "height": 16,
+                        "shrink": 0
+                      },
+                      {
+                        "component": "transport.volume",
+                        "style": "rotarySlider.default",
+                        "presentation": "rotary",
+                        "id": "live-branch-00--room-effects-154-live-volume",
+                        "type": "component",
+                        "width": 48,
+                        "height": 48,
+                        "shrink": 0,
+                        "focusOrder": 1004
+                      },
+                      {
+                        "component": "queue.toggle",
+                        "style": "textButton.default",
+                        "id": "live-branch-00--room-effects-154-live-queue",
+                        "type": "component",
+                        "width": 28,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 1005,
+                        "visibleWhen": "not view.liveInput"
+                      }
+                    ]
+                  }
+                ],
+                "gap": 16,
+                "grow": 1,
+                "padding": {
+                  "top": 12,
+                  "right": 24,
+                  "bottom": 10,
+                  "left": 24
+                }
+              }
+            ],
+            "gap": 0,
+            "grow": 1,
+            "anchors": {
+              "left": 0,
+              "right": 0,
+              "top": 0,
+              "bottom": 0
+            }
+          },
+          {
+            "id": "live-branch-00--room-effects-176",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.default",
+            "anchors": {
+              "left": 180,
+              "right": 24,
+              "bottom": 112
+            },
+            "zIndex": 50,
+            "height": 48,
+            "shrink": 0
+          },
+          {
+            "id": "live-branch-00--room-effects-175",
+            "type": "column",
+            "children": [
+              {
+                "id": "live-branch-00--room-effects-171",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "live-branch-00--room-effects-168",
+                    "type": "component",
+                    "component": "queue.title",
+                    "style": "label.default",
+                    "grow": 1,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-169",
+                    "type": "component",
+                    "component": "queue.count",
+                    "style": "label.default",
+                    "width": 50,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-170",
+                    "type": "component",
+                    "component": "queue.actions",
+                    "style": "textButton.default",
+                    "focusOrder": 350,
+                    "width": 70,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  }
+                ],
+                "gap": 10,
+                "height": 30
+              },
+              {
+                "id": "live-branch-00--room-effects-174",
+                "type": "stack",
+                "grow": 1,
+                "children": [
+                  {
+                    "id": "live-branch-00--room-effects-172",
+                    "type": "component",
+                    "component": "queue.table",
+                    "style": "table.default",
+                    "presentation": "list",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "focusOrder": 360,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-173",
+                    "type": "component",
+                    "component": "queue.empty",
+                    "style": "label.default",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "visibleWhen": "not view.liveInput"
+                  }
+                ]
+              }
+            ],
+            "gap": 10,
+            "width": 330,
+            "padding": 14,
+            "style": "surface.studio",
+            "visibleWhen": "view.queueOpen",
+            "pointerEvents": "block",
+            "anchors": {
+              "right": 24,
+              "top": 70,
+              "bottom": 120
+            },
+            "zIndex": 30
+          },
+          {
+            "id": "live-branch-00--room-effects-103",
+            "type": "column",
+            "children": [
+              {
+                "id": "live-branch-00--room-effects-94",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "live-branch-00--room-effects-92",
+                    "type": "component",
+                    "component": "effects.filter",
+                    "style": "textEditor.default",
+                    "grow": 1,
+                    "focusOrder": 370,
+                    "height": 32,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-93",
+                    "type": "component",
+                    "component": "effects.browser.close",
+                    "style": "textButton.default",
+                    "focusOrder": 380,
+                    "width": 60,
+                    "height": 32,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10
+              },
+              {
+                "id": "live-branch-00--room-effects-98",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "live-branch-00--room-effects-95",
+                    "type": "component",
+                    "component": "effects.typeFilter",
+                    "style": "comboBox.default",
+                    "grow": 1,
+                    "focusOrder": 390,
+                    "height": 32,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-96",
+                    "type": "component",
+                    "component": "effects.manufacturerFilter",
+                    "style": "comboBox.default",
+                    "grow": 1,
+                    "focusOrder": 400,
+                    "height": 32,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-97",
+                    "type": "component",
+                    "component": "effects.formatFilter",
+                    "style": "comboBox.default",
+                    "focusOrder": 410,
+                    "width": 90,
+                    "height": 32,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10
+              },
+              {
+                "id": "live-branch-00--room-effects-99",
+                "type": "component",
+                "component": "effects.browser.list",
+                "style": "pluginList.default",
+                "focusOrder": 420,
+                "height": 180,
+                "shrink": 0
+              },
+              {
+                "id": "live-branch-00--room-effects-102",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "live-branch-00--room-effects-100",
+                    "type": "component",
+                    "component": "effects.scope",
+                    "style": "comboBox.default",
+                    "focusOrder": 430,
+                    "width": 130,
+                    "height": 32,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-effects-101",
+                    "type": "component",
+                    "component": "effects.add",
+                    "style": "textButton.default",
+                    "focusOrder": 440,
+                    "width": 32,
+                    "height": 32,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10
+              }
+            ],
+            "gap": 8,
+            "visibleWhen": "view.effectsBrowserOpen",
+            "height": 340,
+            "shrink": 0,
+            "style": "surface.studio",
+            "padding": 16,
+            "anchors": {
+              "left": 186,
+              "right": 294,
+              "top": 132
+            },
+            "zIndex": 20,
+            "pointerEvents": "block"
+          }
+        ]
+      },
+      "ancillaryStyles": {
+        "popupMenu": "popupMenu.default",
+        "tooltip": "tooltip.default",
+        "scrollBar": "scrollBar.default",
+        "smartPlaylistEditor": "smartPlaylistEditor.default"
+      }
+    },
     {
       "when": {
         "workspace": "studio"
@@ -1102,38 +1998,10 @@
                                 "width": 92,
                                 "height": 32,
                                 "shrink": 0
-                              },
-                              {
-                                "id": "room-effects-110",
-                                "type": "component",
-                                "component": "effects.compare.match",
-                                "style": "textButton.default",
-                                "focusOrder": 170,
-                                "width": 134,
-                                "height": 32,
-                                "shrink": 0
-                              },
-                              {
-                                "id": "room-effects-111",
-                                "type": "component",
-                                "component": "effects.compare.reset",
-                                "style": "textButton.default",
-                                "focusOrder": 180,
-                                "width": 60,
-                                "height": 32,
-                                "shrink": 0
                               }
                             ],
                             "gap": 10,
                             "height": 32
-                          },
-                          {
-                            "id": "room-effects-113",
-                            "type": "component",
-                            "component": "effects.compare.status",
-                            "style": "label.default",
-                            "height": 20,
-                            "shrink": 0
                           },
                           {
                             "id": "room-effects-114",
@@ -1141,22 +2009,13 @@
                             "component": "effects.chain",
                             "style": "effectChain.default",
                             "grow": 1,
-                            "focusOrder": 190
+                            "focusOrder": 190,
+                            "presentation": "rack"
                           },
                           {
                             "id": "room-effects-119",
                             "type": "row",
                             "children": [
-                              {
-                                "id": "room-effects-115",
-                                "type": "component",
-                                "component": "effects.browser.open",
-                                "style": "textButton.default",
-                                "focusOrder": 200,
-                                "width": 112,
-                                "height": 32,
-                                "shrink": 0
-                              },
                               {
                                 "id": "room-effects-116",
                                 "type": "visual",
@@ -1280,7 +2139,8 @@
                             "focusOrder": 270,
                             "width": 100,
                             "height": 32,
-                            "shrink": 0
+                            "shrink": 0,
+                            "visibleWhen": "not view.liveInput"
                           }
                         ],
                         "gap": 10,
@@ -1302,7 +2162,8 @@
                                 "focusOrder": 280,
                                 "width": 34,
                                 "height": 32,
-                                "shrink": 0
+                                "shrink": 0,
+                                "visibleWhen": "not view.liveInput"
                               },
                               {
                                 "id": "room-effects-140",
@@ -1312,14 +2173,123 @@
                                 "focusOrder": 290,
                                 "width": 40,
                                 "height": 40,
-                                "shrink": 0
+                                "shrink": 0,
+                                "visibleWhen": "not view.liveInput"
+                              },
+                              {
+                                "id": "room-effects-141-system-media",
+                                "type": "column",
+                                "width": 180,
+                                "height": 64,
+                                "shrink": 0,
+                                "gap": 4,
+                                "align": "center",
+                                "visibleWhen": "view.systemMediaAvailable",
+                                "children": [
+                                  {
+                                    "id": "room-effects-141-system-media-buttons",
+                                    "type": "row",
+                                    "height": 32,
+                                    "gap": 4,
+                                    "align": "center",
+                                    "justify": "center",
+                                    "children": [
+                                      {
+                                        "id": "room-effects-141-system-media-shuffle",
+                                        "type": "component",
+                                        "component": "transport.systemShuffle",
+                                        "style": "toggleButton.default",
+                                        "width": 28,
+                                        "height": 28,
+                                        "shrink": 0,
+                                        "focusOrder": 453
+                                      },
+                                      {
+                                        "id": "room-effects-141-system-media-0",
+                                        "type": "component",
+                                        "component": "transport.systemPrevious",
+                                        "style": "textButton.default",
+                                        "width": 32,
+                                        "height": 32,
+                                        "shrink": 0,
+                                        "focusOrder": 454
+                                      },
+                                      {
+                                        "id": "room-effects-141-system-media-1",
+                                        "type": "component",
+                                        "component": "transport.systemPlayPause",
+                                        "style": "textButton.default",
+                                        "width": 32,
+                                        "height": 32,
+                                        "shrink": 0,
+                                        "focusOrder": 455
+                                      },
+                                      {
+                                        "id": "room-effects-141-system-media-2",
+                                        "type": "component",
+                                        "component": "transport.systemNext",
+                                        "style": "textButton.default",
+                                        "width": 32,
+                                        "height": 32,
+                                        "shrink": 0,
+                                        "focusOrder": 456
+                                      },
+                                      {
+                                        "id": "room-effects-141-system-media-repeat",
+                                        "type": "component",
+                                        "component": "transport.systemRepeat",
+                                        "style": "textButton.default",
+                                        "width": 28,
+                                        "height": 28,
+                                        "shrink": 0,
+                                        "focusOrder": 457
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "id": "room-effects-141-system-media-timeline",
+                                    "type": "stack",
+                                    "height": 28,
+                                    "children": [
+                                      {
+                                        "id": "room-effects-141-system-media-time",
+                                        "type": "component",
+                                        "component": "transport.systemTime",
+                                        "style": "label.default",
+                                        "shrink": 0,
+                                        "presentation": "split",
+                                        "anchors": {
+                                          "left": 0,
+                                          "right": 0,
+                                          "top": 0,
+                                          "bottom": 0
+                                        }
+                                      },
+                                      {
+                                        "id": "room-effects-141-system-media-seek",
+                                        "type": "component",
+                                        "component": "transport.systemSeek",
+                                        "style": "linearSlider.default",
+                                        "presentation": "linearHorizontal",
+                                        "focusOrder": 458,
+                                        "anchors": {
+                                          "left": 48,
+                                          "right": 48,
+                                          "top": 0,
+                                          "bottom": 0
+                                        },
+                                        "zIndex": 1
+                                      }
+                                    ]
+                                  }
+                                ]
                               },
                               {
                                 "id": "room-effects-141",
                                 "type": "component",
                                 "component": "transport.playPause",
                                 "style": "textButton.default",
-                                "focusOrder": 300,
+                                "focusOrder": 303,
                                 "width": 48,
                                 "height": 48,
                                 "shrink": 0
@@ -1329,26 +2299,28 @@
                                 "type": "component",
                                 "component": "transport.next",
                                 "style": "textButton.default",
-                                "focusOrder": 310,
+                                "focusOrder": 313,
                                 "width": 40,
                                 "height": 40,
-                                "shrink": 0
+                                "shrink": 0,
+                                "visibleWhen": "not view.liveInput"
                               },
                               {
                                 "id": "room-effects-143",
                                 "type": "component",
                                 "component": "transport.repeatCycle",
                                 "style": "textButton.default",
-                                "focusOrder": 320,
+                                "focusOrder": 323,
                                 "width": 34,
                                 "height": 32,
-                                "shrink": 0
+                                "shrink": 0,
+                                "visibleWhen": "not view.liveInput"
                               }
                             ],
                             "gap": 10,
                             "justify": "center",
                             "align": "center",
-                            "height": 48
+                            "height": 64
                           },
                           {
                             "id": "room-effects-147",
@@ -1361,9 +2333,10 @@
                                 "style": "linearSlider.default",
                                 "grow": 1,
                                 "presentation": "linearHorizontal",
-                                "focusOrder": 330,
+                                "focusOrder": 333,
                                 "height": 28,
-                                "shrink": 0
+                                "shrink": 0,
+                                "visibleWhen": "not view.liveInput"
                               },
                               {
                                 "id": "room-effects-146",
@@ -1372,7 +2345,8 @@
                                 "style": "label.default",
                                 "width": 108,
                                 "height": 28,
-                                "shrink": 0
+                                "shrink": 0,
+                                "visibleWhen": "not view.liveInput"
                               }
                             ],
                             "gap": 10
@@ -1391,7 +2365,7 @@
                             "component": "transport.volume",
                             "style": "rotarySlider.default",
                             "presentation": "rotary",
-                            "focusOrder": 340,
+                            "focusOrder": 343,
                             "width": 62,
                             "height": 62,
                             "shrink": 0
@@ -1487,7 +2461,8 @@
                     "style": "label.default",
                     "grow": 1,
                     "height": 30,
-                    "shrink": 0
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
                   },
                   {
                     "id": "room-effects-169",
@@ -1496,17 +2471,19 @@
                     "style": "label.default",
                     "width": 50,
                     "height": 30,
-                    "shrink": 0
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
                   },
                   {
                     "id": "room-effects-170",
                     "type": "component",
                     "component": "queue.actions",
                     "style": "textButton.default",
-                    "focusOrder": 350,
+                    "focusOrder": 353,
                     "width": 70,
                     "height": 30,
-                    "shrink": 0
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
                   }
                 ],
                 "gap": 10,
@@ -1529,7 +2506,8 @@
                       "top": 0,
                       "bottom": 0
                     },
-                    "focusOrder": 360
+                    "focusOrder": 363,
+                    "visibleWhen": "not view.liveInput"
                   },
                   {
                     "id": "room-effects-173",
@@ -1541,7 +2519,8 @@
                       "right": 0,
                       "top": 0,
                       "bottom": 0
-                    }
+                    },
+                    "visibleWhen": "not view.liveInput"
                   }
                 ]
               }
@@ -1573,7 +2552,7 @@
                     "component": "effects.filter",
                     "style": "textEditor.default",
                     "grow": 1,
-                    "focusOrder": 370,
+                    "focusOrder": 373,
                     "height": 32,
                     "shrink": 0
                   },
@@ -1582,7 +2561,7 @@
                     "type": "component",
                     "component": "effects.browser.close",
                     "style": "textButton.default",
-                    "focusOrder": 380,
+                    "focusOrder": 383,
                     "width": 60,
                     "height": 32,
                     "shrink": 0
@@ -1600,7 +2579,7 @@
                     "component": "effects.typeFilter",
                     "style": "comboBox.default",
                     "grow": 1,
-                    "focusOrder": 390,
+                    "focusOrder": 393,
                     "height": 32,
                     "shrink": 0
                   },
@@ -1610,7 +2589,7 @@
                     "component": "effects.manufacturerFilter",
                     "style": "comboBox.default",
                     "grow": 1,
-                    "focusOrder": 400,
+                    "focusOrder": 403,
                     "height": 32,
                     "shrink": 0
                   },
@@ -1619,7 +2598,7 @@
                     "type": "component",
                     "component": "effects.formatFilter",
                     "style": "comboBox.default",
-                    "focusOrder": 410,
+                    "focusOrder": 413,
                     "width": 90,
                     "height": 32,
                     "shrink": 0
@@ -1628,25 +2607,24 @@
                 "gap": 10
               },
               {
+                "id": "room-effects-99",
+                "type": "component",
+                "component": "effects.browser.list",
+                "style": "pluginList.default",
+                "focusOrder": 423,
+                "height": 180,
+                "shrink": 0
+              },
+              {
                 "id": "room-effects-102",
                 "type": "row",
                 "children": [
-                  {
-                    "id": "room-effects-99",
-                    "type": "component",
-                    "component": "effects.catalog",
-                    "style": "comboBox.default",
-                    "grow": 1,
-                    "focusOrder": 420,
-                    "height": 32,
-                    "shrink": 0
-                  },
                   {
                     "id": "room-effects-100",
                     "type": "component",
                     "component": "effects.scope",
                     "style": "comboBox.default",
-                    "focusOrder": 430,
+                    "focusOrder": 433,
                     "width": 130,
                     "height": 32,
                     "shrink": 0
@@ -1656,7 +2634,7 @@
                     "type": "component",
                     "component": "effects.add",
                     "style": "textButton.default",
-                    "focusOrder": 440,
+                    "focusOrder": 443,
                     "width": 32,
                     "height": 32,
                     "shrink": 0
@@ -1667,7 +2645,7 @@
             ],
             "gap": 8,
             "visibleWhen": "view.effectsBrowserOpen",
-            "height": 144,
+            "height": 340,
             "shrink": 0,
             "style": "surface.studio",
             "padding": 16,
@@ -1686,6 +2664,843 @@
         "tooltip": "tooltip.default",
         "scrollBar": "scrollBar.default",
         "smartPlaylistEditor": "smartPlaylistEditor.default"
+      }
+    },
+    {
+      "when": {
+        "state": "view.liveInput"
+      },
+      "root": {
+        "id": "live-branch-02--room-effects-89",
+        "type": "stack",
+        "style": "surface.default",
+        "children": [
+          {
+            "id": "live-branch-02--room-effects-79",
+            "type": "row",
+            "children": [
+              {
+                "id": "live-branch-02--room-effects-78",
+                "type": "column",
+                "children": [
+                  {
+                    "id": "live-branch-02--room-effects-71",
+                    "type": "component",
+                    "component": "player.open",
+                    "style": "textButton.default",
+                    "focusOrder": 10,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-72",
+                    "type": "component",
+                    "component": "library.open",
+                    "style": "textButton.default",
+                    "focusOrder": 20,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-73",
+                    "type": "component",
+                    "component": "library.browseFavourites",
+                    "style": "textButton.default",
+                    "focusOrder": 30,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-74",
+                    "type": "visual",
+                    "style": "surface.default",
+                    "grow": 1
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-75",
+                    "type": "component",
+                    "component": "effects.open",
+                    "style": "textButton.default",
+                    "focusOrder": 40,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-76",
+                    "type": "component",
+                    "component": "app.deviceStatus",
+                    "style": "label.default",
+                    "height": 54,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-77",
+                    "type": "component",
+                    "component": "settings.open",
+                    "style": "textButton.default",
+                    "focusOrder": 50,
+                    "height": 36,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10,
+                "width": 154,
+                "padding": {
+                  "top": 28,
+                  "left": 14,
+                  "right": 10,
+                  "bottom": 18
+                },
+                "style": "surface.default",
+                "shrink": 0
+              },
+              {
+                "id": "live-branch-02--room-effects-67",
+                "type": "column",
+                "children": [
+                  {
+                    "id": "live-branch-02--room-effects-47",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "live-branch-02--room-effects-38",
+                        "type": "component",
+                        "component": "workspace.listening",
+                        "style": "textButton.default",
+                        "focusOrder": 60,
+                        "width": 126,
+                        "height": 34,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-39",
+                        "type": "component",
+                        "component": "workspace.studio",
+                        "style": "textButton.default",
+                        "focusOrder": 70,
+                        "width": 112,
+                        "height": 34,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-90",
+                        "type": "component",
+                        "component": "library.add",
+                        "style": "textButton.default",
+                        "focusOrder": 80,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-91",
+                        "type": "component",
+                        "component": "effects.close",
+                        "style": "textButton.default",
+                        "focusOrder": 90,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-40",
+                        "type": "visual",
+                        "style": "surface.default",
+                        "grow": 1
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-41",
+                        "type": "component",
+                        "component": "player.view.deck",
+                        "style": "textButton.default",
+                        "focusOrder": 100,
+                        "width": 72,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-42",
+                        "type": "component",
+                        "component": "player.view.artwork",
+                        "style": "textButton.default",
+                        "focusOrder": 110,
+                        "width": 72,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-43",
+                        "type": "component",
+                        "component": "player.view.lyrics",
+                        "style": "textButton.default",
+                        "focusOrder": 120,
+                        "width": 72,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-44",
+                        "type": "component",
+                        "component": "player.restore",
+                        "style": "textButton.default",
+                        "visibleWhen": "window.fullscreen",
+                        "focusOrder": 130,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-45",
+                        "type": "component",
+                        "component": "player.fullscreen",
+                        "style": "textButton.default",
+                        "visibleWhen": "not window.fullscreen",
+                        "focusOrder": 140,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-46",
+                        "type": "component",
+                        "component": "player.mini",
+                        "style": "textButton.default",
+                        "focusOrder": 150,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      }
+                    ],
+                    "gap": 10,
+                    "height": 44,
+                    "shrink": 0,
+                    "align": "center",
+                    "visibleWhen": "true"
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-37",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "live-branch-02--room-effects-29",
+                        "type": "column",
+                        "children": [
+                          {
+                            "id": "live-branch-02--room-effects-16",
+                            "type": "row",
+                            "children": [
+                              {
+                                "id": "live-branch-02--room-effects-13",
+                                "type": "component",
+                                "component": "effects.title",
+                                "style": "label.default",
+                                "grow": 1,
+                                "height": 30,
+                                "shrink": 0
+                              },
+                              {
+                                "id": "live-branch-02--room-effects-14",
+                                "type": "component",
+                                "component": "effects.preset.select",
+                                "style": "comboBox.default",
+                                "focusOrder": 160,
+                                "width": 170,
+                                "height": 32,
+                                "shrink": 0
+                              },
+                              {
+                                "id": "live-branch-02--room-effects-15",
+                                "type": "component",
+                                "component": "effects.preset.actions",
+                                "style": "textButton.default",
+                                "focusOrder": 170,
+                                "width": 40,
+                                "height": 32,
+                                "shrink": 0
+                              }
+                            ],
+                            "gap": 10
+                          },
+                          {
+                            "id": "live-branch-02--room-effects-21",
+                            "type": "row",
+                            "children": [
+                              {
+                                "id": "live-branch-02--room-effects-17",
+                                "type": "component",
+                                "component": "effects.compare.original",
+                                "style": "textButton.default",
+                                "focusOrder": 180,
+                                "width": 92,
+                                "height": 32,
+                                "shrink": 0
+                              },
+                              {
+                                "id": "live-branch-02--room-effects-18",
+                                "type": "component",
+                                "component": "effects.compare.processed",
+                                "style": "textButton.default",
+                                "focusOrder": 190,
+                                "width": 92,
+                                "height": 32,
+                                "shrink": 0
+                              }
+                            ],
+                            "gap": 10,
+                            "height": 32
+                          },
+                          {
+                            "id": "live-branch-02--room-effects-23",
+                            "type": "component",
+                            "component": "effects.chain",
+                            "style": "effectChain.default",
+                            "grow": 1,
+                            "focusOrder": 220,
+                            "presentation": "rack"
+                          },
+                          {
+                            "id": "live-branch-02--room-effects-28",
+                            "type": "row",
+                            "children": [
+                              {
+                                "id": "live-branch-02--room-effects-25",
+                                "type": "visual",
+                                "style": "surface.default",
+                                "grow": 1
+                              },
+                              {
+                                "id": "live-branch-02--room-effects-26",
+                                "type": "component",
+                                "component": "effects.clearTails",
+                                "style": "textButton.default",
+                                "focusOrder": 240,
+                                "width": 90,
+                                "height": 32,
+                                "shrink": 0
+                              },
+                              {
+                                "id": "live-branch-02--room-effects-27",
+                                "type": "component",
+                                "component": "effects.bypassAll",
+                                "style": "textButton.default",
+                                "focusOrder": 250,
+                                "width": 90,
+                                "height": 32,
+                                "shrink": 0
+                              }
+                            ],
+                            "gap": 10,
+                            "height": 32
+                          }
+                        ],
+                        "gap": 10,
+                        "grow": 1
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-36",
+                        "type": "column",
+                        "children": [
+                          {
+                            "id": "live-branch-02--room-effects-30",
+                            "type": "component",
+                            "component": "effects.outputLayout",
+                            "style": "comboBox.default",
+                            "focusOrder": 260,
+                            "height": 32,
+                            "shrink": 0
+                          },
+                          {
+                            "id": "live-branch-02--room-effects-31",
+                            "type": "component",
+                            "component": "output.stage",
+                            "style": "outputStage.default",
+                            "grow": 1
+                          },
+                          {
+                            "id": "live-branch-02--room-effects-34",
+                            "type": "row",
+                            "children": [
+                              {
+                                "id": "live-branch-02--room-effects-32",
+                                "type": "component",
+                                "component": "output.mode",
+                                "style": "comboBox.default",
+                                "grow": 1,
+                                "focusOrder": 270,
+                                "height": 32,
+                                "shrink": 0
+                              },
+                              {
+                                "id": "live-branch-02--room-effects-33",
+                                "type": "component",
+                                "component": "output.reset",
+                                "style": "textButton.default",
+                                "focusOrder": 280,
+                                "width": 60,
+                                "height": 32,
+                                "shrink": 0
+                              }
+                            ],
+                            "gap": 10,
+                            "height": 32
+                          },
+                          {
+                            "id": "live-branch-02--room-effects-35",
+                            "type": "component",
+                            "component": "output.mixer",
+                            "style": "channelMixer.default",
+                            "focusOrder": 290,
+                            "height": 154,
+                            "shrink": 0
+                          }
+                        ],
+                        "gap": 10,
+                        "width": 252
+                      }
+                    ],
+                    "gap": 22,
+                    "grow": 1
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-66-live",
+                    "height": 100,
+                    "padding": {
+                      "top": 10,
+                      "bottom": 10,
+                      "left": 0,
+                      "right": 0
+                    },
+                    "shrink": 0,
+                    "visibleWhen": "true",
+                    "type": "row",
+                    "gap": 12,
+                    "align": "center",
+                    "children": [
+                      {
+                        "id": "live-branch-02--room-effects-66-live-toggle-system-media",
+                        "type": "column",
+                        "width": 180,
+                        "height": 64,
+                        "shrink": 0,
+                        "gap": 4,
+                        "align": "center",
+                        "visibleWhen": "view.systemMediaAvailable",
+                        "children": [
+                          {
+                            "id": "live-branch-02--room-effects-66-live-toggle-system-media-buttons",
+                            "type": "row",
+                            "height": 32,
+                            "gap": 4,
+                            "align": "center",
+                            "justify": "center",
+                            "children": [
+                              {
+                                "id": "live-branch-02--room-effects-66-live-toggle-system-media-shuffle",
+                                "type": "component",
+                                "component": "transport.systemShuffle",
+                                "style": "toggleButton.default",
+                                "width": 28,
+                                "height": 28,
+                                "shrink": 0,
+                                "focusOrder": 1018
+                              },
+                              {
+                                "id": "live-branch-02--room-effects-66-live-toggle-system-media-0",
+                                "type": "component",
+                                "component": "transport.systemPrevious",
+                                "style": "textButton.default",
+                                "width": 32,
+                                "height": 32,
+                                "shrink": 0,
+                                "focusOrder": 1019
+                              },
+                              {
+                                "id": "live-branch-02--room-effects-66-live-toggle-system-media-1",
+                                "type": "component",
+                                "component": "transport.systemPlayPause",
+                                "style": "textButton.default",
+                                "width": 32,
+                                "height": 32,
+                                "shrink": 0,
+                                "focusOrder": 1020
+                              },
+                              {
+                                "id": "live-branch-02--room-effects-66-live-toggle-system-media-2",
+                                "type": "component",
+                                "component": "transport.systemNext",
+                                "style": "textButton.default",
+                                "width": 32,
+                                "height": 32,
+                                "shrink": 0,
+                                "focusOrder": 1021
+                              },
+                              {
+                                "id": "live-branch-02--room-effects-66-live-toggle-system-media-repeat",
+                                "type": "component",
+                                "component": "transport.systemRepeat",
+                                "style": "textButton.default",
+                                "width": 28,
+                                "height": 28,
+                                "shrink": 0,
+                                "focusOrder": 1022
+                              }
+                            ]
+                          },
+                          {
+                            "id": "live-branch-02--room-effects-66-live-toggle-system-media-timeline",
+                            "type": "stack",
+                            "height": 28,
+                            "children": [
+                              {
+                                "type": "component",
+                                "style": "label.default",
+                                "id": "live-branch-02--room-effects-66-live-toggle-system-media-time",
+                                "component": "transport.systemTime",
+                                "presentation": "split",
+                                "anchors": {
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 0,
+                                  "bottom": 0
+                                }
+                              },
+                              {
+                                "id": "live-branch-02--room-effects-66-live-toggle-system-media-seek",
+                                "type": "component",
+                                "component": "transport.systemSeek",
+                                "style": "linearSlider.default",
+                                "presentation": "linearHorizontal",
+                                "focusOrder": 1023,
+                                "anchors": {
+                                  "left": 48,
+                                  "right": 48,
+                                  "top": 0,
+                                  "bottom": 0
+                                },
+                                "zIndex": 1
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "component": "transport.playPause",
+                        "style": "textButton.default",
+                        "id": "live-branch-02--room-effects-66-live-toggle",
+                        "type": "component",
+                        "width": 40,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 1006
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-66-live-source",
+                        "type": "component",
+                        "component": "transport.liveSignal",
+                        "style": "label.live",
+                        "height": 24,
+                        "shrink": 1,
+                        "grow": 1,
+                        "minWidth": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-66-live-processing",
+                        "type": "component",
+                        "component": "transport.liveStatus",
+                        "style": "label.live",
+                        "height": 24,
+                        "shrink": 0,
+                        "width": 196
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-66-live-output",
+                        "type": "component",
+                        "component": "transport.liveOutput",
+                        "style": "label.live",
+                        "height": 24,
+                        "shrink": 1,
+                        "grow": 1,
+                        "minWidth": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-effects-66-live-meter",
+                        "type": "component",
+                        "component": "transport.liveLevel",
+                        "style": "outputStage.liveLevel",
+                        "width": 60,
+                        "height": 16,
+                        "shrink": 0
+                      },
+                      {
+                        "component": "transport.volume",
+                        "style": "rotarySlider.default",
+                        "presentation": "rotary",
+                        "id": "live-branch-02--room-effects-66-live-volume",
+                        "type": "component",
+                        "width": 48,
+                        "height": 48,
+                        "shrink": 0,
+                        "focusOrder": 1007
+                      },
+                      {
+                        "component": "queue.toggle",
+                        "style": "textButton.default",
+                        "id": "live-branch-02--room-effects-66-live-queue",
+                        "type": "component",
+                        "width": 28,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 1008,
+                        "visibleWhen": "not view.liveInput"
+                      }
+                    ]
+                  }
+                ],
+                "gap": 16,
+                "grow": 1,
+                "padding": {
+                  "top": 12,
+                  "right": 24,
+                  "bottom": 10,
+                  "left": 24
+                }
+              }
+            ],
+            "gap": 0,
+            "grow": 1,
+            "anchors": {
+              "left": 0,
+              "right": 0,
+              "top": 0,
+              "bottom": 0
+            }
+          },
+          {
+            "id": "live-branch-02--room-effects-88",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.default",
+            "anchors": {
+              "left": 180,
+              "right": 24,
+              "bottom": 112
+            },
+            "zIndex": 50,
+            "height": 48,
+            "shrink": 0
+          },
+          {
+            "id": "live-branch-02--room-effects-87",
+            "type": "column",
+            "children": [
+              {
+                "id": "live-branch-02--room-effects-83",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "live-branch-02--room-effects-80",
+                    "type": "component",
+                    "component": "queue.title",
+                    "style": "label.default",
+                    "grow": 1,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-81",
+                    "type": "component",
+                    "component": "queue.count",
+                    "style": "label.default",
+                    "width": 50,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-82",
+                    "type": "component",
+                    "component": "queue.actions",
+                    "style": "textButton.default",
+                    "focusOrder": 380,
+                    "width": 70,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  }
+                ],
+                "gap": 10,
+                "height": 30
+              },
+              {
+                "id": "live-branch-02--room-effects-86",
+                "type": "stack",
+                "grow": 1,
+                "children": [
+                  {
+                    "id": "live-branch-02--room-effects-84",
+                    "type": "component",
+                    "component": "queue.table",
+                    "style": "table.default",
+                    "presentation": "list",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "focusOrder": 390,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-85",
+                    "type": "component",
+                    "component": "queue.empty",
+                    "style": "label.default",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "visibleWhen": "not view.liveInput"
+                  }
+                ]
+              }
+            ],
+            "gap": 10,
+            "width": 330,
+            "padding": 14,
+            "style": "surface.default",
+            "visibleWhen": "view.queueOpen",
+            "pointerEvents": "block",
+            "anchors": {
+              "right": 24,
+              "top": 70,
+              "bottom": 120
+            },
+            "zIndex": 30
+          },
+          {
+            "id": "live-branch-02--room-effects-12",
+            "type": "column",
+            "children": [
+              {
+                "id": "live-branch-02--room-effects-3",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "live-branch-02--room-effects-1",
+                    "type": "component",
+                    "component": "effects.filter",
+                    "style": "textEditor.default",
+                    "grow": 1,
+                    "focusOrder": 400,
+                    "height": 32,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-2",
+                    "type": "component",
+                    "component": "effects.browser.close",
+                    "style": "textButton.default",
+                    "focusOrder": 410,
+                    "width": 60,
+                    "height": 32,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10
+              },
+              {
+                "id": "live-branch-02--room-effects-7",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "live-branch-02--room-effects-4",
+                    "type": "component",
+                    "component": "effects.typeFilter",
+                    "style": "comboBox.default",
+                    "grow": 1,
+                    "focusOrder": 420,
+                    "height": 32,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-5",
+                    "type": "component",
+                    "component": "effects.manufacturerFilter",
+                    "style": "comboBox.default",
+                    "grow": 1,
+                    "focusOrder": 430,
+                    "height": 32,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-6",
+                    "type": "component",
+                    "component": "effects.formatFilter",
+                    "style": "comboBox.default",
+                    "focusOrder": 440,
+                    "width": 90,
+                    "height": 32,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10
+              },
+              {
+                "id": "live-branch-02--room-effects-8",
+                "type": "component",
+                "component": "effects.browser.list",
+                "style": "pluginList.default",
+                "focusOrder": 450,
+                "height": 180,
+                "shrink": 0
+              },
+              {
+                "id": "live-branch-02--room-effects-11",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "live-branch-02--room-effects-9",
+                    "type": "component",
+                    "component": "effects.scope",
+                    "style": "comboBox.default",
+                    "focusOrder": 460,
+                    "width": 130,
+                    "height": 32,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-effects-10",
+                    "type": "component",
+                    "component": "effects.add",
+                    "style": "textButton.default",
+                    "focusOrder": 470,
+                    "width": 32,
+                    "height": 32,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10
+              }
+            ],
+            "gap": 8,
+            "visibleWhen": "view.effectsBrowserOpen",
+            "height": 340,
+            "shrink": 0,
+            "style": "surface.default",
+            "padding": 16,
+            "anchors": {
+              "left": 186,
+              "right": 294,
+              "top": 132
+            },
+            "zIndex": 20,
+            "pointerEvents": "block"
+          }
+        ]
       }
     }
   ],

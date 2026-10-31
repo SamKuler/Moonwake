@@ -9,7 +9,7 @@
         "anchor": "bounds"
       },
       "fill": {
-        "$ref": "gradients.listening.metal"
+        "$ref": "colors.listening.sidebar"
       }
     },
     {
@@ -28,7 +28,7 @@
       "color": {
         "$ref": "colors.listening.border"
       },
-      "width": 1
+      "width": 0.5
     }
   ]
 }

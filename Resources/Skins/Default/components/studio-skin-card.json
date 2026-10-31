@@ -11,7 +11,9 @@
       "frame": {
         "anchor": "bounds"
       },
-      "fill": "#9CCBD818"
+      "fill": {
+        "$ref": "colors.studio.selection"
+      }
     },
     {
       "id": "divider",
@@ -35,7 +37,9 @@
   ],
   "variants": {
     "focused": {
-      "selection.fill": "#9CCBD82C"
+      "selection.fill": {
+        "$expr": "alpha(appearance.accentDark, token.metrics.focusOverlayOpacity)"
+      }
     }
   }
 }

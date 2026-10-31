@@ -1,0 +1,66 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "body",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 4,
+      "fill": {
+        "$ref": "colors.listening.surface"
+      },
+      "stroke": {
+        "color": {
+          "$ref": "colors.listening.border"
+        },
+        "width": 0.5
+      }
+    },
+    {
+      "id": "header-wide",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "bounds.width >= token.metrics.rackWideThreshold"
+      },
+      "frame": {
+        "x": 0.5,
+        "y": 0.5,
+        "width": {
+          "$expr": "bounds.width-1"
+        },
+        "height": {
+          "$expr": "min(bounds.height-1,token.metrics.rackHeaderHeight - 1)"
+        }
+      },
+      "radius": 4,
+      "fill": {
+        "$ref": "gradients.listening.metal"
+      }
+    },
+    {
+      "id": "header-narrow",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "bounds.width < token.metrics.rackWideThreshold"
+      },
+      "frame": {
+        "x": 0.5,
+        "y": 0.5,
+        "width": {
+          "$expr": "bounds.width-1"
+        },
+        "height": {
+          "$expr": "min(bounds.height-1,token.metrics.rackNarrowHeaderHeight - 1)"
+        }
+      },
+      "radius": 4,
+      "fill": {
+        "$ref": "gradients.listening.metal"
+      }
+    }
+  ]
+}
