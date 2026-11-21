@@ -95,6 +95,16 @@ macOS 的 UI 回归需要已解锁的桌面。测试会打开原生测试窗口�
 
 macOS 默认配置会对本地构建的应用包及其内嵌扫描器 helper 执行 ad-hoc 签名；关闭 `MOONWAKE_ADHOC_SIGN_LOCAL_BUILDS` 后不执行。正式分发仍需要使用开发者证书完成签名、公证与发布流程。
 
+生成可拖入 Applications 的本地 macOS 安装镜像：
+
+```sh
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
+cmake --build build-release --target Moonwake -j 8
+./scripts/package-macos.sh build-release
+```
+
+镜像与 SHA256 文件位于 `build-release/packages/`。脚本检查应用签名，完整保留内嵌 helper、framework 和许可证，再校验生成的 DMG。镜像中的应用保留现有签名；ad-hoc 构建用于本机开发验收。应用图标由 `Resources/AppIcon.svg` 通过 JUCE 生成。
+
 ### Windows 适配
 
 macOS 是优先验证平台。Windows 已加入平台格式选择、扫描 helper 部署、文件读取及系统媒体控制适配。设备播放和第三方 VST3 插件兼容性仍需在目标机器上验证。

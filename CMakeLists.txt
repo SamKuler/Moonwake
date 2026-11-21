@@ -275,6 +275,7 @@ juce_add_gui_app(Moonwake
     COMPANY_COPYRIGHT "Moonwake — by Sam Kuler"
     BUNDLE_ID "com.samkuler.moonwake"
     PRODUCT_NAME "Moonwake"
+    ICON_BIG "Resources/AppIcon.svg"
     VERSION "${PROJECT_VERSION}"
     BUILD_VERSION "${PROJECT_VERSION}"
     PLIST_TO_MERGE [=[<plist><dict>
@@ -296,6 +297,15 @@ juce_add_gui_app(Moonwake
         </dict></array>
     </dict></plist>]=]
 )
+
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AppIcon.svg")
+if (APPLE)
+    # Copy updated artwork into the bundle before the link step signs it.
+    set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AppIcon.svg"
+        "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/Icon.icns")
+endif()
 
 target_sources(Moonwake
     PRIVATE
