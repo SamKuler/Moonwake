@@ -197,6 +197,16 @@ public:
     }
 
 private:
+    const std::map<juce::String, SkinExpressionType>& bindingContextsFor (
+        const std::optional<juce::String>& repeatSource)
+    {
+        if (const auto found = bindingContexts.find (repeatSource); found != bindingContexts.end())
+            return found->second;
+        return bindingContexts.emplace (repeatSource, compositeSlotContexts
+            ? skinRenderContextForAnyCompositeSlot (target, repeatSource)
+            : skinRenderContextForTarget (target, repeatSource)).first->second;
+    }
+
     std::optional<SkinControlStyleDefinition> compileControlStyle (const juce::var& raw)
     {
         const auto& descriptors = skinControlStylePropertyDescriptors (target);
@@ -810,9 +820,7 @@ private:
             fail ("RENDER004", pointer, "Property is unavailable for this primitive.");
             return false;
         }
-        const auto contexts = compositeSlotContexts
-            ? skinRenderContextForAnyCompositeSlot (target, repeatSource)
-            : skinRenderContextForTarget (target, repeatSource);
+        const auto& contexts = bindingContextsFor (repeatSource);
         const auto binding = compileValue (raw, *property, pointer, contexts);
         if (! binding) return false;
         layer.properties.insert_or_assign (propertyPath, *binding);
@@ -1085,11 +1093,7 @@ private:
             const auto* property = SkinSchemaRegistry::renderPropertyDescriptor (
                 indexed->second.primitive, propertyPath);
             jassert (property != nullptr);
-            const auto contexts = compositeSlotContexts
-                ? skinRenderContextForAnyCompositeSlot (
-                    target, indexed->second.repeatSource)
-                : skinRenderContextForTarget (
-                    target, indexed->second.repeatSource);
+            const auto& contexts = bindingContextsFor (indexed->second.repeatSource);
             const auto binding = compileValue (
                 values.getValueAt (i), *property,
                 pointer + "/" + escapePointer (fullPath),
@@ -1299,6 +1303,8 @@ private:
     juce::String file;
     bool compositeSlotContexts = false;
     SkinRenderTarget target = SkinRenderTarget::surface;
+    // Target and slot mode are fixed for this compiler; repeat scopes keep distinct item fields.
+    std::map<std::optional<juce::String>, std::map<juce::String, SkinExpressionType>> bindingContexts;
     std::set<juce::String> layerIds;
     std::map<juce::String, IndexedLayer> layerIndex;
     std::map<juce::String, SkinRenderValueType> propertyTypes;
