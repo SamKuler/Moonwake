@@ -11,37 +11,38 @@
       },
       "radius": 4,
       "fill": {
-        "$ref": "colors.listening.surface"
+        "$ref": "colors.listening.muted"
       },
       "visible": {
         "$expr": "scroll.part == 'bar'"
       },
-      "opacity": 0.35
+      "opacity": 0
     },
     {
       "id": "thumb-vertical",
       "type": "roundedRect",
       "frame": {
         "x": {
-          "$expr": "bounds.x + 3"
+          "$expr": "bounds.x + 4"
         },
         "y": {
           "$context": "scroll.thumbStart"
         },
         "width": {
-          "$expr": "max(0, bounds.width - 6)"
+          "$expr": "max(0, bounds.width - 8)"
         },
         "height": {
           "$context": "scroll.thumbSize"
         }
       },
-      "radius": 3,
+      "radius": 2,
       "fill": {
         "$ref": "colors.listening.muted"
       },
       "visible": {
         "$expr": "scroll.part == 'bar' and scroll.orientation == 'vertical' and scroll.thumbSize > 0"
-      }
+      },
+      "opacity": 0.78
     },
     {
       "id": "thumb-horizontal",
@@ -51,22 +52,23 @@
           "$context": "scroll.thumbStart"
         },
         "y": {
-          "$expr": "bounds.y + 3"
+          "$expr": "bounds.y + 4"
         },
         "width": {
           "$context": "scroll.thumbSize"
         },
         "height": {
-          "$expr": "max(0, bounds.height - 6)"
+          "$expr": "max(0, bounds.height - 8)"
         }
       },
-      "radius": 3,
+      "radius": 2,
       "fill": {
         "$ref": "colors.listening.muted"
       },
       "visible": {
         "$expr": "scroll.part == 'bar' and scroll.orientation == 'horizontal' and scroll.thumbSize > 0"
-      }
+      },
+      "opacity": 0.78
     }
   ],
   "variants": {
@@ -76,7 +78,10 @@
       },
       "thumb-horizontal.fill": {
         "$ref": "colors.listening.text"
-      }
+      },
+      "track.opacity": 0.12,
+      "thumb-vertical.opacity": 0.9,
+      "thumb-horizontal.opacity": 0.9
     },
     "pressed": {
       "thumb-vertical.fill": {
@@ -84,7 +89,10 @@
       },
       "thumb-horizontal.fill": {
         "$context": "appearance.accentLight"
-      }
+      },
+      "track.opacity": 0.18,
+      "thumb-vertical.opacity": 1,
+      "thumb-horizontal.opacity": 1
     },
     "disabled": {
       "thumb-vertical.opacity": 0.35,

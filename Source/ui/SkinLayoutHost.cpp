@@ -1696,6 +1696,13 @@ bool SkinLayoutHost::attachRuntime (Runtime& value,
             if (previousPresentation != properties[JuceSkinAdapter::presentationProperty])
                 placement.component->invalidateAccessibilityHandler();
             if (table != nullptr) table->setPresentation (presentation);
+            auto* viewport = dynamic_cast<juce::Viewport*> (placement.component);
+            if (auto* list = dynamic_cast<juce::ListBox*> (placement.component))
+                viewport = list->getViewport();
+            // Reparenting can leave a viewport's cached width from its previous look and feel.
+            // Use the resolved layout metrics before content measures its available width.
+            if (viewport != nullptr)
+                viewport->setScrollBarThickness (juce::roundToInt (value.layout.scrollBarWidth));
             placement.component->setBounds (placement.wrapper->getLocalBounds());
             if (auto* slider = dynamic_cast<juce::Slider*> (placement.component))
             {

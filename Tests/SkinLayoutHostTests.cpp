@@ -634,6 +634,20 @@ public:
         {
             const auto storage = freshHostDirectory();
             const auto source = writeScrollableHostSkin (storage);
+            const auto manifestFile = source.getChildFile ("manifest.json");
+            auto manifest = juce::JSON::parse (manifestFile);
+            manifest.getDynamicObject()->setProperty ("minAppVersion", "0.12.0");
+            expect (manifestFile.replaceWithText (juce::JSON::toString (manifest, true)));
+            const auto indexFile = source.getChildFile ("components/index.json");
+            auto index = juce::JSON::parse (indexFile);
+            index.getDynamicObject()->setProperty ("scrollBar", juce::JSON::parse (
+                R"json({"wide":"components/wide-scroll.json"})json"));
+            expect (indexFile.replaceWithText (juce::JSON::toString (index, true)));
+            expect (source.getChildFile ("components/wide-scroll.json").replaceWithText (R"json({
+              "apiVersion":1,"target":"scrollBar",
+              "layers":[{"id":"thumb","type":"rect","frame":{"anchor":"bounds"},"fill":"#808080FF"}],
+              "controlStyle":{"thickness":20,"minThumbLength":24}
+            })json"));
             const auto file = source.getChildFile ("layouts/listening.json");
             auto document = juce::JSON::parse (file);
             auto baseStyles = juce::var (new juce::DynamicObject());
@@ -649,6 +663,7 @@ public:
             breakpoint.getDynamicObject()->setProperty ("root", themedRoot);
             auto themedStyles = juce::var (new juce::DynamicObject());
             themedStyles.getDynamicObject()->setProperty ("tooltip", "tooltip.default");
+            themedStyles.getDynamicObject()->setProperty ("scrollBar", "scrollBar.wide");
             breakpoint.getDynamicObject()->setProperty ("ancillaryStyles", themedStyles);
             document.getDynamicObject()->setProperty ("breakpoints", juce::Array<juce::var> { breakpoint });
             expect (file.replaceWithText (juce::JSON::toString (document, true)));
@@ -674,16 +689,26 @@ public:
             auto* queue = bindings.find ("queue.table");
             expect (queue != nullptr);
             expect (host.apply (SkinLayoutEntry::listening, root.getLocalBounds(), 1.0f, report), report.toText());
+            auto* queueList = dynamic_cast<juce::ListBox*> (queue);
+            expect (queueList != nullptr);
+            if (queueList == nullptr) return;
             const auto original = rootBoundsFor (root, *queue);
+            expectEquals (queueList->getViewport()->getScrollBarThickness(), 12);
             expectEquals (host.ancillaryStyleFor (SkinRenderTarget::popupMenu), juce::String ("popupMenu.default"));
             expect (host.ancillaryStyleFor (SkinRenderTarget::tooltip).isEmpty());
             expect (host.apply (SkinLayoutEntry::listening, root.getLocalBounds(), 1.0f,
                                 report, WorkspaceMode::studio), report.toText());
             expect (rootBoundsFor (root, *queue) != original);
+            expectEquals (queueList->getViewport()->getScrollBarThickness(), 20);
+            expectEquals (ancestorViewport (*queue)->getScrollBarThickness(), 20);
+            expect (host.apply (SkinLayoutEntry::listening, { 0, 0, 1100, 740 }, 1.0f,
+                                report, WorkspaceMode::studio), report.toText());
+            expectEquals (queueList->getViewport()->getScrollBarThickness(), 20);
             expectEquals (host.ancillaryStyleFor (SkinRenderTarget::popupMenu), juce::String ("popupMenu.default"));
             expectEquals (host.ancillaryStyleFor (SkinRenderTarget::tooltip), juce::String ("tooltip.default"));
             expect (host.apply (SkinLayoutEntry::listening, root.getLocalBounds(), 1.0f, report), report.toText());
             expect (rootBoundsFor (root, *queue) == original);
+            expectEquals (queueList->getViewport()->getScrollBarThickness(), 12);
             expect (host.ancillaryStyleFor (SkinRenderTarget::tooltip).isEmpty());
             host.clear();
             expect (host.ancillaryStyleFor (SkinRenderTarget::popupMenu).isEmpty());

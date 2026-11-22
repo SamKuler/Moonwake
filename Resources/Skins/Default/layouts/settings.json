@@ -1199,7 +1199,13 @@
                               "visibleWhen": "view.settingsSection == 'appearance'"
                             }
                           ],
-                          "gap": 0
+                          "gap": 0,
+                          "padding": {
+                            "left": 0,
+                            "top": 0,
+                            "right": 8,
+                            "bottom": 0
+                          }
                         },
                         "grow": 1,
                         "maxWidth": 620
@@ -2787,7 +2793,13 @@
                                   "visibleWhen": "view.settingsSection == 'appearance'"
                                 }
                               ],
-                              "gap": 0
+                              "gap": 0,
+                              "padding": {
+                                "left": 0,
+                                "top": 0,
+                                "right": 8,
+                                "bottom": 0
+                              }
                             },
                             "grow": 1,
                             "maxWidth": 620
@@ -4383,7 +4395,13 @@
                                   "visibleWhen": "view.settingsSection == 'appearance'"
                                 }
                               ],
-                              "gap": 0
+                              "gap": 0,
+                              "padding": {
+                                "left": 0,
+                                "top": 0,
+                                "right": 8,
+                                "bottom": 0
+                              }
                             },
                             "grow": 1,
                             "maxWidth": 620
@@ -5847,7 +5865,13 @@
                                   "visibleWhen": "view.settingsSection == 'appearance'"
                                 }
                               ],
-                              "gap": 0
+                              "gap": 0,
+                              "padding": {
+                                "left": 0,
+                                "top": 0,
+                                "right": 8,
+                                "bottom": 0
+                              }
                             },
                             "grow": 1,
                             "maxWidth": 620
@@ -7434,7 +7458,13 @@
                                   "visibleWhen": "view.settingsSection == 'appearance'"
                                 }
                               ],
-                              "gap": 0
+                              "gap": 0,
+                              "padding": {
+                                "left": 0,
+                                "top": 0,
+                                "right": 8,
+                                "bottom": 0
+                              }
                             },
                             "grow": 1,
                             "maxWidth": 620
@@ -9030,7 +9060,13 @@
                                   "visibleWhen": "view.settingsSection == 'appearance'"
                                 }
                               ],
-                              "gap": 0
+                              "gap": 0,
+                              "padding": {
+                                "left": 0,
+                                "top": 0,
+                                "right": 8,
+                                "bottom": 0
+                              }
                             },
                             "grow": 1,
                             "maxWidth": 620
@@ -10494,7 +10530,13 @@
                                   "visibleWhen": "view.settingsSection == 'appearance'"
                                 }
                               ],
-                              "gap": 0
+                              "gap": 0,
+                              "padding": {
+                                "left": 0,
+                                "top": 0,
+                                "right": 8,
+                                "bottom": 0
+                              }
                             },
                             "grow": 1,
                             "maxWidth": 620
@@ -12080,7 +12122,13 @@
                                   "visibleWhen": "view.settingsSection == 'appearance'"
                                 }
                               ],
-                              "gap": 0
+                              "gap": 0,
+                              "padding": {
+                                "left": 0,
+                                "top": 0,
+                                "right": 8,
+                                "bottom": 0
+                              }
                             },
                             "grow": 1,
                             "maxWidth": 620
@@ -13675,7 +13723,13 @@
                                   "visibleWhen": "view.settingsSection == 'appearance'"
                                 }
                               ],
-                              "gap": 0
+                              "gap": 0,
+                              "padding": {
+                                "left": 0,
+                                "top": 0,
+                                "right": 8,
+                                "bottom": 0
+                              }
                             },
                             "grow": 1,
                             "maxWidth": 620
@@ -15138,7 +15192,13 @@
                                   "visibleWhen": "view.settingsSection == 'appearance'"
                                 }
                               ],
-                              "gap": 0
+                              "gap": 0,
+                              "padding": {
+                                "left": 0,
+                                "top": 0,
+                                "right": 8,
+                                "bottom": 0
+                              }
                             },
                             "grow": 1,
                             "maxWidth": 620
@@ -16724,7 +16784,13 @@
                                   "visibleWhen": "view.settingsSection == 'appearance'"
                                 }
                               ],
-                              "gap": 0
+                              "gap": 0,
+                              "padding": {
+                                "left": 0,
+                                "top": 0,
+                                "right": 8,
+                                "bottom": 0
+                              }
                             },
                             "grow": 1,
                             "maxWidth": 620
@@ -18312,7 +18378,13 @@
                                   "visibleWhen": "view.settingsSection == 'appearance'"
                                 }
                               ],
-                              "gap": 0
+                              "gap": 0,
+                              "padding": {
+                                "left": 0,
+                                "top": 0,
+                                "right": 8,
+                                "bottom": 0
+                              }
                             },
                             "grow": 1,
                             "maxWidth": 620
