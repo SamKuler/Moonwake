@@ -14,6 +14,7 @@
 
 class SkinPopupExit;
 class SkinSession;
+class ScrollBarAutoFade;
 
 class JuceSkinAdapter final : public juce::LookAndFeel_V4,
                               private juce::Timer
@@ -32,16 +33,14 @@ public:
         const juce::Component&, SkinRenderTarget, const juce::String& style)>;
 
     JuceSkinAdapter (StyleProvider, SkinRenderer&);
+    ~JuceSkinAdapter() override;
 
     static const juce::Identifier styleProperty;
     static const juce::Identifier scaleFactorProperty;
     static const juce::Identifier presentationProperty;
     static const juce::Identifier focusVisibleProperty;
     [[nodiscard]] static bool hasVisibleKeyboardFocus (const juce::Component&, bool includeChildren = false);
-    [[nodiscard]] bool isAnimationDriveActive() const noexcept
-    {
-        return isTimerRunning();
-    }
+    [[nodiscard]] bool isAnimationDriveActive() const noexcept;
 
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&,
                                bool highlighted, bool down) override;
@@ -215,6 +214,7 @@ private:
                           const juce::String& style,
                           const juce::String& instanceKey);
     void timerCallback() override;
+    void watchScrollBar (juce::ScrollBar&);
     void drawPopupMenuPart (juce::Graphics&, const juce::Rectangle<int>&,
                             bool separator, bool active, bool highlighted,
                             bool ticked, bool hasSubMenu, const juce::String& text,
@@ -233,6 +233,7 @@ private:
     SkinRenderer& renderer;
     juce::Component ancillaryProxy;
     std::vector<AnimationWatch> animationWatches;
+    std::vector<std::unique_ptr<ScrollBarAutoFade>> scrollBarFades;
     std::map<const juce::PopupMenu::Item*, int> popupItemIndices;
     int nextPopupItemIndex = 0;
     std::shared_ptr<SkinPopupExit> popupExit;

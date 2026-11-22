@@ -564,6 +564,7 @@ add_executable(MoonwakeTests
         Tests/PlaylistGridTests.cpp
         Tests/PlayerEffectControllerTests.cpp
         Tests/SkinEffectChainViewportTests.cpp
+        Tests/ScrollBarAutoFadeTests.cpp
         Tests/LibraryProjectionTests.cpp
         Tests/SkinEditableComboTests.cpp
         Tests/MusicLibraryTests.cpp

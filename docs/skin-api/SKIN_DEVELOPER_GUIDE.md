@@ -658,6 +658,8 @@ scroll.orientation 为 `horizontal` 或 `vertical`；scroll.thumbStart 与 scrol
 
 scrollBar 的 bounds 与 contentBounds 表示轨道绘制区域。滑块沿对应轴使用 scroll.thumbStart 与 scroll.thumbSize 定位，主轴尺寸与原生拖动命中区域一致；视觉留白放在交叉轴，thumbSize 为 0 时隐藏滑块。内置样式的 thickness 为 12、minThumbLength 为 24，水平与垂直滚动条遵循同一规则。
 
+宿主在滚动、鼠标进入或键盘聚焦滚动条时显示完整控件，短暂空闲后淡出轨道、滑块及箭头。淡出只改变绘制透明度，布局预留宽度和原生命中区域保持稳定。鼠标悬停、拖动或键盘焦点停留期间保持显示；减少动态效果开启时，空闲等待结束后直接切换透明度。
+
 `combo.popupOpen` 表示菜单已打开，`combo.hasSelection` 表示控件存在选中值；两者不表示菜单在屏幕上是否覆盖触发控件。菜单位置会根据可用空间调整，内置皮肤在菜单打开期间保持按钮、文字与箭头可见。
 
 原生 textEditor 的编辑内容、选区和光标由应用拥有。renderer 中 ID 为 `label` 的 text 层提供它们的 `font`、`fontSize`、`color`、`opacity`、`visible`、`frame` 和 `align`；这些值按当前状态 variants 和控件 bounds 解析。原生编辑区域采用该 frame 的控件坐标矩形及对齐方式，窗口改变尺寸或皮肤预览切换后会重新同步。`label` 应使用未变换的控件坐标；layer/group 的 transform 仍只影响声明式绘制，不改变原生编辑坐标。`maxLines`、`overflow` 不会更改应用决定的单行、多行、编辑或滚动行为。

@@ -3,6 +3,7 @@
 #include "SkinTableListBox.h"
 #include "UiMotionImage.h"
 #include "UiValueAnimation.h"
+#include "ScrollBarAutoFade.h"
 
 #include "skin/SkinAssetCache.h"
 #include "skin/SkinFontResolver.h"
@@ -525,6 +526,28 @@ JuceSkinAdapter::JuceSkinAdapter (StyleProvider provider, SkinRenderer& renderer
     setColour (juce::PopupMenu::backgroundColourId, juce::Colours::transparentBlack);
 }
 
+JuceSkinAdapter::~JuceSkinAdapter() { stopTimer(); }
+
+bool JuceSkinAdapter::isAnimationDriveActive() const noexcept
+{
+    return isTimerRunning() || std::any_of (scrollBarFades.begin(), scrollBarFades.end(),
+        [] (const auto& fade) { return fade->isActive(); });
+}
+
+void JuceSkinAdapter::watchScrollBar (juce::ScrollBar& bar)
+{
+    std::erase_if (scrollBarFades, [this] (const auto& fade)
+    {
+        const auto* component = fade->component();
+        return component == nullptr || &component->getLookAndFeel() != this;
+    });
+    if (! bar.isShowing() || std::any_of (scrollBarFades.begin(), scrollBarFades.end(),
+            [&bar] (const auto& fade) { return fade->component() == &bar; }))
+        return;
+    scrollBarFades.push_back (std::make_unique<ScrollBarAutoFade> (bar,
+        [this, &bar] { return reduceMotionFor (bar, SkinRenderTarget::scrollBar); }));
+}
+
 JuceSkinAdapter::RuntimeBinding JuceSkinAdapter::bindingFor (
     const juce::Component& component, SkinRenderTarget target,
     const juce::String& forcedStyle) const
@@ -1025,6 +1048,7 @@ void JuceSkinAdapter::drawScrollbar (
     int width, int height, bool vertical, int thumbStart, int thumbSize,
     bool over, bool down)
 {
+    watchScrollBar (scrollBar);
     SkinRenderContext context;
     context.bounds = { static_cast<float> (x), static_cast<float> (y),
                        static_cast<float> (width), static_cast<float> (height) };
@@ -1042,6 +1066,7 @@ void JuceSkinAdapter::drawScrollbarButton (
     juce::Graphics& graphics, juce::ScrollBar& scrollBar, int width, int height,
     int buttonDirection, bool vertical, bool over, bool down)
 {
+    watchScrollBar (scrollBar);
     SkinRenderContext context;
     context.bounds = { 0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height) };
     context.contentBounds = context.bounds;
