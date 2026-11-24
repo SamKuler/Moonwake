@@ -11,6 +11,7 @@ public:
     void closeButtonPressed() override;
     void resized() override;
     void moved() override;
+    void mouseDown (const juce::MouseEvent&) override;
     void importCommandLine (const juce::String&);
     void showStatus (const juce::String&, bool isError = false);
     void present (PlayerPresentation);
@@ -29,6 +30,7 @@ private:
     void installFullScreenObserver();
     void applyAppearance (bool dark);
     void applyWindowChrome();
+    void beginNativeWindowDrag();
     std::function<void()> removeFullScreenObserver;
    #endif
     MainComponent* content = nullptr;

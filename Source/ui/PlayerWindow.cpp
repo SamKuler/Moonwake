@@ -10,6 +10,9 @@ PlayerWindow::PlayerWindow (juce::String name)
     applyWindowChrome();
    #endif
     content = new MainComponent();
+   #if JUCE_MAC
+    content->addMouseListener (this, false);
+   #endif
     content->onPresentationRequested = [this] (auto mode) { present (mode); };
     content->presentationIntent = [this]
     {
@@ -57,6 +60,9 @@ PlayerWindow::~PlayerWindow()
     stopTimer();
     if (content)
     {
+       #if JUCE_MAC
+        content->removeMouseListener (this);
+       #endif
         content->onPresentationRequested = {};
         content->presentationIntent = {};
         content->onPinRequested = {};
@@ -86,6 +92,20 @@ void PlayerWindow::rememberNormalBounds()
 }
 
 void PlayerWindow::moved() { rememberNormalBounds(); }
+
+void PlayerWindow::mouseDown (const juce::MouseEvent& event)
+{
+   #if JUCE_MAC
+    if (content != nullptr && content->usesIntegratedTitleBar() && ! isFullScreen()
+        && event.mods.isLeftButtonDown()
+        && (event.eventComponent == this || event.eventComponent == content))
+    {
+        beginNativeWindowDrag();
+        return;
+    }
+   #endif
+    if (event.eventComponent == this) DocumentWindow::mouseDown (event);
+}
 
 juce::BorderSize<int> PlayerWindow::getContentComponentBorder() const
 {

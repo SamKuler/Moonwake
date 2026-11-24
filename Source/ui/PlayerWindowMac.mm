@@ -83,3 +83,14 @@ void PlayerWindow::applyAppearance (bool dark)
         if (! [[window backgroundColor] isEqual:background]) [window setBackgroundColor:background];
     }
 }
+
+void PlayerWindow::beginNativeWindowDrag()
+{
+    if (auto* peer = getPeer())
+    {
+        auto* window = [(__bridge NSView*) peer->getNativeHandle() window];
+        auto* event = [NSApp currentEvent];
+        if ([event type] == NSEventTypeLeftMouseDown && [event window] == window)
+            [window performWindowDragWithEvent:event];
+    }
+}
