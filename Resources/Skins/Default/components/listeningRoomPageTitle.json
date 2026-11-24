@@ -12,9 +12,11 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceMedium"
+        "$ref": "fonts.workspaceSemibold"
       },
-      "fontSize": 13,
+      "fontSize": {
+        "$ref": "metrics.textPageTitle"
+      },
       "color": {
         "$ref": "colors.listening.text"
       },

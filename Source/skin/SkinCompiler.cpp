@@ -732,6 +732,8 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
             report.addError ("COMPAT005", "manifest.json", "/minAppVersion",
                              feature + " requires minAppVersion 0.12.0 or later.");
     };
+    if (rawManifest->hasProperty ("integratedTitleBar"))
+        requireFeatureVersion ("Integrated title bar");
 
     std::shared_ptr<const CompiledSkin> parent;
     if (manifest->extends == "builtin.foundation")
@@ -819,6 +821,10 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                 && renderer.renderer.controlStyle
                 && renderer.renderer.controlStyle->properties.contains ("padding"))
                 requireFeatureVersion ("Popup-menu padding");
+            if (renderer.renderer.target == SkinRenderTarget::lyrics
+                && renderer.renderer.controlStyle
+                && renderer.renderer.controlStyle->properties.contains ("edgeFadeHeight"))
+                requireFeatureVersion ("Lyrics edge fade");
             if (const auto inherited = compiled->renderers.find (name); inherited != compiled->renderers.end())
             {
                 if (! renderer.renderer.rowLayout) renderer.renderer.rowLayout = inherited->second.renderer.rowLayout;

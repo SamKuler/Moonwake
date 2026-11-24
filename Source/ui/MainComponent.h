@@ -61,6 +61,7 @@ public:
     void showStatus (const juce::String&, bool isError = false);
     [[nodiscard]] bool supportsPresentation (PlayerPresentation) const;
     [[nodiscard]] PlayerWindowSizing windowSizing (PlayerPresentation) const;
+    [[nodiscard]] bool usesIntegratedTitleBar() const;
     [[nodiscard]] bool canChangePresentation() const;
     void setPlayerPresentation (PlayerPresentation, juce::Rectangle<int> contentBounds);
     [[nodiscard]] PlayerPresentation getPlayerPresentation() const noexcept { return playerPresentation; }
@@ -79,6 +80,10 @@ private:
     void darkModeSettingChanged() override;
     void refreshLyricsTrack();
     void updateLyricsControls();
+    [[nodiscard]] bool canSeekLyrics() const;
+    double lyricsPlaybackPosition();
+    double systemPlaybackPosition (const SystemNowPlayingSnapshot&);
+    bool seekSystemPlayback (double seconds, const juce::String& expectedIdentity);
     void requestPresentation (PlayerPresentation);
     void setLyricsOpen (bool);
     void setListeningView (ListeningView);

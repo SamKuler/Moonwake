@@ -23,7 +23,9 @@
       "font": {
         "$ref": "fonts.workspaceTitle"
       },
-      "fontSize": 22,
+      "fontSize": {
+        "$ref": "metrics.textEmptyTitle"
+      },
       "color": {
         "$ref": "colors.studio.text"
       },

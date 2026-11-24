@@ -140,7 +140,7 @@
                         "id": "room-effects-13",
                         "type": "component",
                         "component": "effects.title",
-                        "style": "label.listeningSection",
+                        "style": "label.listeningRoomPageTitle",
                         "height": 32,
                         "shrink": 0,
                         "width": 104
@@ -962,7 +962,7 @@
                             "id": "system-live-branch-00--room-effects-104",
                             "type": "component",
                             "component": "effects.title",
-                            "style": "label.listeningSection",
+                            "style": "label.listeningRoomPageTitle",
                             "height": 32,
                             "shrink": 0,
                             "width": 104
@@ -1800,7 +1800,7 @@
                             "id": "live-branch-00--room-effects-104",
                             "type": "component",
                             "component": "effects.title",
-                            "style": "label.listeningSection",
+                            "style": "label.listeningRoomPageTitle",
                             "height": 32,
                             "shrink": 0,
                             "width": 104
@@ -2506,7 +2506,7 @@
                             "id": "room-effects-104",
                             "type": "component",
                             "component": "effects.title",
-                            "style": "label.listeningSection",
+                            "style": "label.listeningRoomPageTitle",
                             "height": 32,
                             "shrink": 0,
                             "width": 104
@@ -3335,7 +3335,7 @@
                             "id": "system-live-branch-02--room-effects-104-dark",
                             "type": "component",
                             "component": "effects.title",
-                            "style": "label.studioSection",
+                            "style": "label.studioRoomPageTitle",
                             "height": 32,
                             "shrink": 0,
                             "width": 104
@@ -4173,7 +4173,7 @@
                             "id": "live-branch-02--room-effects-104-dark",
                             "type": "component",
                             "component": "effects.title",
-                            "style": "label.studioSection",
+                            "style": "label.studioRoomPageTitle",
                             "height": 32,
                             "shrink": 0,
                             "width": 104
@@ -4879,7 +4879,7 @@
                             "id": "room-effects-104-dark",
                             "type": "component",
                             "component": "effects.title",
-                            "style": "label.studioSection",
+                            "style": "label.studioRoomPageTitle",
                             "height": 32,
                             "shrink": 0,
                             "width": 104
@@ -5707,7 +5707,7 @@
                             "id": "system-live-branch-04--room-effects-13-dark",
                             "type": "component",
                             "component": "effects.title",
-                            "style": "label.studioSection",
+                            "style": "label.studioRoomPageTitle",
                             "height": 32,
                             "shrink": 0,
                             "width": 104
@@ -6544,7 +6544,7 @@
                             "id": "live-branch-04--room-effects-13-dark",
                             "type": "component",
                             "component": "effects.title",
-                            "style": "label.studioSection",
+                            "style": "label.studioRoomPageTitle",
                             "height": 32,
                             "shrink": 0,
                             "width": 104
@@ -7249,7 +7249,7 @@
                             "id": "room-effects-13-dark",
                             "type": "component",
                             "component": "effects.title",
-                            "style": "label.studioSection",
+                            "style": "label.studioRoomPageTitle",
                             "height": 32,
                             "shrink": 0,
                             "width": 104
@@ -8077,7 +8077,7 @@
                             "id": "system-live-branch-06--room-effects-13",
                             "type": "component",
                             "component": "effects.title",
-                            "style": "label.listeningSection",
+                            "style": "label.listeningRoomPageTitle",
                             "height": 32,
                             "shrink": 0,
                             "width": 104
@@ -8907,7 +8907,7 @@
                             "id": "live-branch-06--room-effects-13",
                             "type": "component",
                             "component": "effects.title",
-                            "style": "label.listeningSection",
+                            "style": "label.listeningRoomPageTitle",
                             "height": 32,
                             "shrink": 0,
                             "width": 104

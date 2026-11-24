@@ -12,9 +12,11 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceMedium"
+        "$ref": "fonts.workspaceSongTitle"
       },
-      "fontSize": 20,
+      "fontSize": {
+        "$ref": "metrics.textMiniTitle"
+      },
       "color": {
         "$ref": "colors.studio.muted"
       },

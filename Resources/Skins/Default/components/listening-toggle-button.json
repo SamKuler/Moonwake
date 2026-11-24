@@ -45,15 +45,19 @@
       "frame": {
         "anchor": "contentBounds",
         "inset": {
-          "left": 10,
-          "right": 10
+          "left": {
+            "$ref": "metrics.controlPaddingX"
+          },
+          "right": {
+            "$ref": "metrics.controlPaddingX"
+          }
         }
       },
       "text": {
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceBody"
+        "$ref": "fonts.workspaceControl"
       },
       "fontSize": {
         "$ref": "metrics.textControl"
@@ -85,7 +89,9 @@
     },
     "disabled": {
       "body.opacity": 0.4,
-      "label.opacity": 0.55
+      "label.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      }
     }
   }
 }

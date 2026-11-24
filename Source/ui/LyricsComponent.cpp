@@ -64,6 +64,15 @@ void LyricsComponent::setFollowing (bool next)
     if (onFollowingChanged) onFollowingChanged (following);
 }
 
+void LyricsComponent::setSeekEnabled (bool enabled)
+{
+    if (seekEnabled == enabled) return;
+    seekEnabled = enabled;
+    hoveredLine = -1;
+    setMouseCursor (juce::MouseCursor::NormalCursor);
+    repaint();
+}
+
 SkinRenderContext LyricsComponent::contextFor (int index, juce::Rectangle<float> bounds) const
 {
     SkinRenderContext context;
@@ -104,6 +113,7 @@ void LyricsComponent::rebuildRows()
     lineGap = *controls->lineGap;
     followAnchor = *controls->followAnchor;
     followDurationMs = *controls->followDurationMs;
+    rebuildEdgeMasks (controls->edgeFadeHeight.value_or (0.0f));
     if (! document) return;
     if (document->isSynced())
         for (const auto& line : document->lines) rows.push_back ({ line.text, 0, 0 });
@@ -141,6 +151,27 @@ void LyricsComponent::rebuildRows()
         ? static_cast<float> (getHeight()) * (1.0f - followAnchor) : padding);
     scrollPosition = juce::jlimit (0.0f, maximumScroll(), scrollPosition);
     updateFollowPosition (false);
+}
+
+void LyricsComponent::rebuildEdgeMasks (float requestedHeight)
+{
+    const auto height = compact() ? 0.0f : juce::jmin (requestedHeight, getHeight() * 0.25f);
+    if (juce::approximatelyEqual (height, edgeFadeHeight)
+        && (height <= 0 || topEdgeMask.getHeight() == getHeight())) return;
+    edgeFadeHeight = height;
+    topEdgeMask = bottomEdgeMask = {};
+    if (height <= 0) return;
+
+    // One alpha column per edge is stretched across the viewport and reused while scrolling.
+    topEdgeMask = juce::Image (juce::Image::SingleChannel, 1, getHeight(), true);
+    bottomEdgeMask = juce::Image (juce::Image::SingleChannel, 1, getHeight(), true);
+    juce::Graphics top (topEdgeMask), bottom (bottomEdgeMask);
+    top.setGradientFill ({ juce::Colours::transparentWhite, 0, 0,
+                          juce::Colours::white, 0, height, false });
+    top.fillAll();
+    bottom.setGradientFill ({ juce::Colours::white, 0, getHeight() - height,
+                             juce::Colours::transparentWhite, 0, static_cast<float> (getHeight()), false });
+    bottom.fillAll();
 }
 
 float LyricsComponent::maximumScroll() const
@@ -249,6 +280,11 @@ void LyricsComponent::paint (juce::Graphics& graphics)
     }
     juce::Graphics::ScopedSaveState saved (graphics);
     graphics.reduceClipRegion (getLocalBounds());
+    const auto maskTransform = juce::AffineTransform::scale (static_cast<float> (getWidth()), 1.0f);
+    if (scrollPosition > 0.5f && topEdgeMask.isValid())
+        graphics.reduceClipRegion (topEdgeMask, maskTransform);
+    if (scrollPosition < maximumScroll() - 0.5f && bottomEdgeMask.isValid())
+        graphics.reduceClipRegion (bottomEdgeMask, maskTransform);
     const auto width = juce::jmax (0.0f, static_cast<float> (getWidth()) - 2 * padding);
     for (size_t i = 0; i < rows.size(); ++i)
     {
@@ -257,6 +293,17 @@ void LyricsComponent::paint (juce::Graphics& graphics)
         if (bounds.getBottom() >= 0 && bounds.getY() < static_cast<float> (getHeight()))
             drawRow (static_cast<int> (i), bounds);
     }
+}
+
+bool LyricsComponent::seekToLine (int index)
+{
+    if (! seekEnabled || ! document || ! document->isSynced() || ! onSeek
+        || index < 0 || index >= static_cast<int> (document->lines.size())) return false;
+    const auto time = document->lines[static_cast<size_t> (index)].timeSeconds;
+    if (! onSeek (time)) return false;
+    setPlaybackPosition (time);
+    setFollowing (true);
+    return true;
 }
 
 int LyricsComponent::rowAt (juce::Point<float> position) const
@@ -292,16 +339,12 @@ void LyricsComponent::mouseDown (const juce::MouseEvent& event)
 {
     if (! event.mods.isLeftButtonDown()) return;
     if (compact() && onOpenDocument && onOpenDocument()) return;
-    if (! document || ! document->isSynced()) return;
-    const auto index = rowAt (event.position);
-    if (index < 0 || index >= static_cast<int> (document->lines.size())) return;
-    if (onSeek) onSeek (document->lines[static_cast<size_t> (index)].timeSeconds);
-    setFollowing (true);
+    seekToLine (rowAt (event.position));
 }
 
 void LyricsComponent::mouseMove (const juce::MouseEvent& event)
 {
-    const auto next = document && document->isSynced() ? rowAt (event.position) : -1;
+    const auto next = seekEnabled && onSeek && document && document->isSynced() ? rowAt (event.position) : -1;
     if (next == hoveredLine) return;
     hoveredLine = next;
     setMouseCursor (next >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
@@ -318,11 +361,10 @@ bool LyricsComponent::keyPressed (const juce::KeyPress& key)
 {
     if (compact() && key == juce::KeyPress::returnKey && onOpenDocument && onOpenDocument()) return true;
     if (rows.empty()) return false;
-    if (key == juce::KeyPress::returnKey && document && document->isSynced())
+    if (key == juce::KeyPress::returnKey && seekEnabled && document && document->isSynced())
     {
         const auto index = keyboardLine >= 0 ? keyboardLine : activeLine;
-        if (index >= 0 && onSeek) onSeek (document->lines[static_cast<size_t> (index)].timeSeconds);
-        setFollowing (true);
+        seekToLine (index);
         return true;
     }
     if (compact()) return false;

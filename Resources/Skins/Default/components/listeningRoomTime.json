@@ -19,7 +19,9 @@
       "font": {
         "$ref": "fonts.workspaceData"
       },
-      "fontSize": 11,
+      "fontSize": {
+        "$ref": "metrics.textSecondary"
+      },
       "color": {
         "$ref": "colors.listening.muted"
       },
@@ -44,7 +46,9 @@
       "font": {
         "$ref": "fonts.workspaceData"
       },
-      "fontSize": 11,
+      "fontSize": {
+        "$ref": "metrics.textSecondary"
+      },
       "color": {
         "$ref": "colors.listening.muted"
       },

@@ -29,5 +29,6 @@
       "immersive": "layouts/immersive.json",
       "mini": "layouts/mini.json"
     }
-  }
+  },
+  "integratedTitleBar": false
 }

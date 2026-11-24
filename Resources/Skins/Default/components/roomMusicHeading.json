@@ -13,7 +13,9 @@
       "font": {
         "$ref": "fonts.workspaceEyebrow"
       },
-      "fontSize": 11,
+      "fontSize": {
+        "$ref": "metrics.textSecondary"
+      },
       "color": {
         "$ref": "colors.listening.muted"
       },

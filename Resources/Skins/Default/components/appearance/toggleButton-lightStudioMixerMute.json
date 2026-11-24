@@ -10,7 +10,7 @@
         "inset": 0.5
       },
       "radius": {
-        "$ref": "metrics.studioControlRadius"
+        "$ref": "metrics.controlRadius"
       },
       "fill": {
         "$ref": "colors.listening.control"
@@ -33,7 +33,7 @@
         "inset": 0.5
       },
       "radius": {
-        "$ref": "metrics.studioControlRadius"
+        "$ref": "metrics.controlRadius"
       },
       "fill": {
         "$expr": "alpha(appearance.accentLight, token.metrics.focusOverlayOpacity)"
@@ -53,7 +53,7 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceBody"
+        "$ref": "fonts.workspaceControl"
       },
       "fontSize": {
         "$ref": "metrics.textControl"
@@ -78,7 +78,9 @@
     },
     "disabled": {
       "body.opacity": 0.4,
-      "label.opacity": 0.55
+      "label.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      }
     }
   }
 }

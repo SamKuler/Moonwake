@@ -14,7 +14,9 @@
       "font": {
         "$ref": "fonts.workspaceSignature"
       },
-      "fontSize": 11,
+      "fontSize": {
+        "$ref": "metrics.textSecondary"
+      },
       "color": {
         "$ref": "colors.studio.muted"
       },

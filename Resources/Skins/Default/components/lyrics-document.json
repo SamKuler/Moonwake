@@ -12,6 +12,9 @@
     "followAnchor": 0.36,
     "followDurationMs": {
       "$ref": "durations.lyricsFollow"
+    },
+    "edgeFadeHeight": {
+      "$ref": "metrics.lyricsEdgeFadeHeight"
     }
   }
 }

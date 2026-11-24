@@ -19,7 +19,9 @@
       "font": {
         "$ref": "fonts.workspaceSemibold"
       },
-      "fontSize": 12,
+      "fontSize": {
+        "$ref": "metrics.textBody"
+      },
       "color": {
         "$ref": "colors.listening.text"
       },
@@ -47,7 +49,9 @@
       "font": {
         "$ref": "fonts.workspaceSemibold"
       },
-      "fontSize": 12,
+      "fontSize": {
+        "$ref": "metrics.textBody"
+      },
       "color": {
         "$ref": "colors.listening.text"
       },
@@ -75,7 +79,9 @@
       "font": {
         "$ref": "fonts.workspaceBody"
       },
-      "fontSize": 11,
+      "fontSize": {
+        "$ref": "metrics.textSecondary"
+      },
       "color": {
         "$ref": "colors.listening.muted"
       },

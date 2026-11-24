@@ -242,14 +242,18 @@ void MainComponent::initialiseListeningControls()
     lyricsView.onFollowingChanged = [this] (bool) { updateLyricsControls(); };
     lyricsView.onSeek = [this] (double lyricTime)
     {
-        if (! lyricsTrack || ! lyricsDocument || ! lyricsDocument->isSynced()) return;
-        if (! controller.seekToSeconds (juce::jmax (0.0, lyricTime - lyricsOffsetSeconds)))
+        if (! canSeekLyrics()) return false;
+        const auto position = juce::jmax (0.0, lyricTime - lyricsOffsetSeconds);
+        const auto accepted = controller.isLiveInputSelected()
+            ? seekSystemPlayback (position, lyricsTrack->fileIdentity.substring (7))
+            : controller.seekToSeconds (position, lyricsTrack->id);
+        if (! accepted)
         {
-            showStatus (controller.getLastStatusMessage(), true);
-            return;
+            if (! controller.isLiveInputSelected()) showStatus (controller.getLastStatusMessage(), true);
+            return false;
         }
-        lyricsView.setFollowing (true);
         updateTransportState();
+        return true;
     };
     lyricsView.setStatus ("Lyrics", "Choose a song to get started.");
     updateLyricsControls();
@@ -295,6 +299,12 @@ PlayerWindowSizing MainComponent::windowSizing (PlayerPresentation mode) const
     sizing.width = juce::jlimit (sizing.minimumWidth, sizing.maximumWidth, sizing.width);
     sizing.height = juce::jlimit (sizing.minimumHeight, sizing.maximumHeight, sizing.height);
     return sizing;
+}
+
+bool MainComponent::usesIntegratedTitleBar() const
+{
+    const auto session = skinManager.activeSession();
+    return session && session->compiledSkin()->manifest.integratedTitleBar;
 }
 
 void MainComponent::requestPresentation (PlayerPresentation mode)
@@ -431,6 +441,7 @@ void MainComponent::setLyricsOpen (bool open)
 void MainComponent::updateLyricsControls()
 {
     const auto ready = restoreStatus != RestoreStatus::loading;
+    lyricsView.setSeekEnabled (canSeekLyrics());
     lyricsView.setDescription (playerPresentation == PlayerPresentation::mini
         ? "Open the full lyrics view."
         : "Use arrow keys to browse lyrics, Enter to seek, and Home to follow playback.");
@@ -467,40 +478,121 @@ void MainComponent::updateLyricsControls()
     miniOptionsButton.setEnabled (ready && playerPresentation == PlayerPresentation::mini);
 }
 
+bool MainComponent::canSeekLyrics() const
+{
+    if (restoreStatus == RestoreStatus::loading || ! lyricsTrack || ! lyricsDocument || ! lyricsDocument->isSynced()) return false;
+    if (! controller.isLiveInputSelected())
+        return controller.getLengthInSeconds() > 0 && lyricsTrack->id == controller.getLoadedTrackId();
+    const auto media = systemNowPlayingService.snapshot();
+    return controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID
+        && media->availabilityResolved && media->hasMedia() && media->canSeek
+        && lyricsTrack->fileIdentity == "system:" + media->identity;
+}
+
+double MainComponent::systemPlaybackPosition (const SystemNowPlayingSnapshot& media)
+{
+    const auto now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+    const auto position = media.positionAt (now);
+    const auto seekAge = now - pendingSystemSeekStarted;
+    const auto pendingPosition = pendingSystemSeekPosition + seekAge * media.playbackRate;
+    if (pendingSystemSeekIdentity != media.identity || media.error.isNotEmpty()
+        || seekAge >= 2.5 || std::abs (position - pendingPosition) < 1.0)
+        pendingSystemSeekIdentity.clear();
+    return pendingSystemSeekIdentity.isNotEmpty()
+        ? juce::jlimit (0.0, media.durationSeconds, pendingPosition) : position;
+}
+
+bool MainComponent::seekSystemPlayback (double seconds, const juce::String& expectedIdentity)
+{
+    const auto media = systemNowPlayingService.snapshot();
+    if (! controller.isLiveInputSelected()
+        || controller.getSelectedAudioInputId() != moonwake::live::systemAudioDeviceID
+        || ! media->availabilityResolved || ! media->hasMedia() || ! media->canSeek
+        || media->identity != expectedIdentity) return false;
+    if (! systemNowPlayingService.seekTo (seconds, expectedIdentity))
+    {
+        showStatus ("System player seeking is unavailable.", true);
+        return false;
+    }
+    pendingSystemSeekIdentity = media->identity;
+    pendingSystemSeekPosition = juce::jlimit (0.0, media->durationSeconds, seconds);
+    pendingSystemSeekStarted = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+    return true;
+}
+
+double MainComponent::lyricsPlaybackPosition()
+{
+    if (! controller.isLiveInputSelected()) return controller.getCurrentPositionSeconds();
+    const auto media = systemNowPlayingService.snapshot();
+    return lyricsTrack && controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID
+        && media->availabilityResolved && media->hasMedia()
+        && lyricsTrack->fileIdentity == "system:" + media->identity
+        ? systemPlaybackPosition (*media) : 0.0;
+}
+
 void MainComponent::refreshLyricsTrack()
 {
     if (! lyricsService) return;
     const auto* track = controller.isLiveInputSelected() ? nullptr : controller.getPlaylist().getSelectedTrack();
     const auto systemMedia = systemNowPlayingService.snapshot();
-    const auto hasSystemMedia = controller.isLiveInputSelected() && systemMedia->hasMedia();
-    nowPlayingArtistLabel.setText (hasSystemMedia ? systemMedia->artist : track ? (track->artistNames().isEmpty() ? juce::String ("Unknown artist") : track->artistNames().joinIntoString (", ")) : controller.isLiveInputSelected() ? juce::String ("Live input") : juce::String {},
-                                   juce::dontSendNotification);
-    nowPlayingAlbumLabel.setText (hasSystemMedia ? systemMedia->album : track ? (track->album.isEmpty() ? juce::String ("Unknown album") : track->album)
-        + (track->year > 0 ? juce::String::fromUTF8 (" · ") + juce::String (track->year) : juce::String {})
-        : juce::String {}, juce::dontSendNotification);
+    const auto systemAudio = controller.isLiveInputSelected()
+        && controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID;
+    const auto pending = systemAudio && ! systemMedia->availabilityResolved;
+    const auto hasSystemMedia = systemAudio && ! pending && systemMedia->hasMedia();
+    if (! pending)
+    {
+        nowPlayingArtistLabel.setText (hasSystemMedia ? systemMedia->artist : track ? (track->artistNames().isEmpty() ? juce::String ("Unknown artist") : track->artistNames().joinIntoString (", ")) : controller.isLiveInputSelected() ? juce::String ("Live input") : juce::String {},
+                                       juce::dontSendNotification);
+        nowPlayingAlbumLabel.setText (hasSystemMedia ? systemMedia->album : track ? (track->album.isEmpty() ? juce::String ("Unknown album") : track->album)
+            + (track->year > 0 ? juce::String::fromUTF8 (" · ") + juce::String (track->year) : juce::String {})
+            : juce::String {}, juce::dontSendNotification);
+    }
 
     nowPlayingFavourite.setEnabled (track && track->libraryId.isNotEmpty());
     nowPlayingFavourite.setToggleState (track && controller.getLibrary().isFavourite (track->libraryId), juce::dontSendNotification);
     nowPlayingFavourite.setTooltip (nowPlayingFavourite.getToggleState() ? "Remove from favourites" : "Add to favourites");
-    const auto signature = track ? LyricsService::trackKey (*track) + "|" + track->file.getFullPathName()
-        + "|" + track->title + "|" + track->artist + "|" + track->album
-        + "|" + juce::String (track->durationSeconds, 3) + "|" + juce::String (track->fileModifiedAtMs) : juce::String {};
-    if (signature == lyricsTrackSignature) return;
+    std::optional<TrackItem> systemTrack;
+    const auto* sourceTrack = track;
+    if (hasSystemMedia)
+    {
+        systemTrack.emplace();
+        systemTrack->id = systemTrack->fileIdentity = "system:" + systemMedia->identity;
+        systemTrack->title = systemMedia->title;
+        systemTrack->artist = systemMedia->artist;
+        systemTrack->album = systemMedia->album;
+        systemTrack->durationSeconds = systemMedia->durationSeconds;
+        sourceTrack = &*systemTrack;
+    }
+    if (sourceTrack == nullptr)
+        lyricsView.setStatus (pending ? "Finding source player" : "Lyrics",
+            pending ? "Waiting for the current song." : systemAudio ? "Play a song in your source player."
+            : controller.isLiveInputSelected() ? "This input does not provide song information."
+            : "Choose a song to get started.");
+    const auto signature = sourceTrack ? LyricsService::trackKey (*sourceTrack) + "|" + sourceTrack->file.getFullPathName()
+        + "|" + sourceTrack->title + "|" + sourceTrack->artist + "|" + sourceTrack->album
+        + "|" + juce::String (sourceTrack->durationSeconds, 3) + "|" + juce::String (sourceTrack->fileModifiedAtMs) : juce::String {};
+    if (signature == lyricsTrackSignature)
+    {
+        // A cached song can move into a new queue entry while retaining the same lyric identity.
+        if (sourceTrack != nullptr) lyricsTrack = *sourceTrack;
+        lyricsView.setSeekEnabled (canSeekLyrics());
+        return;
+    }
     lyricsTrackSignature = signature;
     lyricsService->cancel();
+    lyricsLoading = false;
     ++lyricsOffsetRevision;
     lyricsOffsetSeconds = 0;
     lyricsDocument.reset();
     lyricsView.setDocument ({});
-    if (track)
+    if (sourceTrack)
     {
-        lyricsTrack = *track;
+        lyricsTrack = *sourceTrack;
         reloadLyrics();
     }
     else
     {
         lyricsTrack.reset();
-        lyricsView.setStatus ("Lyrics", "Choose a song to get started.");
     }
     updateLyricsControls();
 }
@@ -529,7 +621,7 @@ void MainComponent::applyLyricsResult (const juce::String& key, LyricsLoadResult
         lyricsView.setStatus (lyricsDocument->instrumental ? "Instrumental" : "Lyrics",
             lyricsDocument->instrumental ? "This recording has no vocals." : juce::String {});
         lyricsView.setDocument (lyricsDocument);
-        lyricsView.setPlaybackPosition (controller.getCurrentPositionSeconds() + lyricsOffsetSeconds);
+        lyricsView.setPlaybackPosition (lyricsPlaybackPosition() + lyricsOffsetSeconds);
     }
     else
     {
@@ -627,7 +719,7 @@ void MainComponent::changeLyricsOffset (TrackItem track, double seconds)
     if (current)
     {
         lyricsOffsetSeconds = seconds;
-        lyricsView.setPlaybackPosition (controller.getCurrentPositionSeconds() + seconds);
+        lyricsView.setPlaybackPosition (lyricsPlaybackPosition() + seconds);
     }
     lyricsService->setTimingOffset (track, seconds,
         [safe = juce::Component::SafePointer<MainComponent> (this), key, previous, revision] (juce::Result result)

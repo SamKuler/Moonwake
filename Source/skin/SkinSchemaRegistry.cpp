@@ -194,6 +194,7 @@ juce::var manifestSchema()
     properties.getDynamicObject()->setProperty ("license", stringSchema (1, 80));
     properties.getDynamicObject()->setProperty ("minAppVersion", reference ("#/$defs/semver"));
     properties.getDynamicObject()->setProperty ("extends", extends);
+    properties.getDynamicObject()->setProperty ("integratedTitleBar", typedSchema ("boolean"));
     properties.getDynamicObject()->setProperty ("capabilities", capabilities);
     properties.getDynamicObject()->setProperty ("entrypoints", entrypoints);
 
@@ -923,7 +924,7 @@ juce::var renderSchema()
             if (fields.hasProperty (name)) continue;
             fields.getDynamicObject()->setProperty (name, descriptor.path.containsChar ('.')
                 ? explicitFrame : reference ("#/$defs/dynamicValue"));
-            requiredFields.add (name);
+            if (! descriptor.optional) requiredFields.add (name);
         }
         auto styleSchema = closedObject (fields);
         styleSchema.getDynamicObject()->setProperty ("minProperties", 1);

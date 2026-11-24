@@ -207,8 +207,18 @@ public:
                 R"({"padding":12,"lineGap":24,"followAnchor":0.36,"followDurationMs":260})"));
             SkinValidationReport valid;
             expect (compile (raw, tokens, valid).has_value(), valid.toText());
+            raw.getProperty ("controlStyle", {}).getDynamicObject()->setProperty ("edgeFadeHeight", 48);
+            SkinValidationReport fadeReport;
+            const auto faded = compile (raw, tokens, fadeReport);
+            expect (faded.has_value(), fadeReport.toText());
+            if (faded)
+            {
+                const auto controls = resolveSkinControlStyle (*faded, {}, fadeReport);
+                expect (controls && controls->edgeFadeHeight == 48.0f, fadeReport.toText());
+            }
             for (const auto& [field, value] : std::map<juce::String, double> {
-                     { "padding", -1 }, { "lineGap", -1 }, { "followAnchor", 1.1 }, { "followDurationMs", 2001 } })
+                     { "padding", -1 }, { "lineGap", -1 }, { "followAnchor", 1.1 }, { "followDurationMs", 2001 },
+                     { "edgeFadeHeight", 257 } })
             {
                 auto invalid = raw.clone();
                 invalid.getProperty ("controlStyle", {}).getDynamicObject()->setProperty (field, value);

@@ -199,7 +199,23 @@ public:
             if (focusedStyle && unfocusedStyle)
             {
                 expect (focusedStyle->font == unfocusedStyle->font, "Focus must preserve wrapping metrics");
-                expect (focusedStyle->colour != unfocusedStyle->colour, "Focus must visibly emphasize the lyric text");
+                expect (focusedStyle->colour == unfocusedStyle->colour, "Keyboard focus preserves the current lyric colour");
+                auto hovered = unfocused;
+                hovered.state.hover = true;
+                const auto hoveredStyle = adapter.slotTextStyleFor (component, SkinRenderTarget::lyrics, "line.text", hovered);
+                expect (hoveredStyle && hoveredStyle->colour == unfocusedStyle->colour,
+                        "Hover preserves the current lyric colour");
+                const auto renderLine = [&] (SkinRenderContext context)
+                {
+                    juce::Image image (juce::Image::ARGB, 320, 400, true);
+                    juce::Graphics graphics (image);
+                    adapter.drawCustomSlot (graphics, component, SkinRenderTarget::lyrics,
+                                            "line.text", SkinRenderTarget::label, std::move (context));
+                    return image;
+                };
+                expect (renderLine (focused).getPixelAt (12, 399)
+                    != renderLine (unfocused).getPixelAt (12, 399),
+                    "Keyboard focus remains visible through its underline");
             }
             component.setPlaybackPosition (0);
             expect (component.contextFor (0, bounds).state.focused, "Before playback, focus starts on the first lyric");
@@ -218,7 +234,7 @@ public:
         int followingChanges = 0;
         double seek = -1;
         component.onFollowingChanged = [&] (bool) { ++followingChanges; };
-        component.onSeek = [&] (double time) { seek = time; };
+        component.onSeek = [&] (double time) { seek = time; return true; };
         expect (component.keyPressed (juce::KeyPress (juce::KeyPress::upKey)));
         expect (! component.isFollowing());
         expectEquals (component.keyboardLine, 1);
@@ -249,6 +265,31 @@ public:
         component.mouseDown (pointer ({ 20, component.rows[1].height / 2 }, juce::ModifierKeys::leftButtonModifier));
         expectWithinAbsoluteError (seek, 4.0, 0.001);
         expect (component.isFollowing());
+
+        beginTest ("rejected lyric seeking preserves browsing and accepted seeking highlights immediately");
+        component.scrollTo (component.rows[0].y);
+        const auto rejectedScroll = component.scrollPosition;
+        component.onSeek = [] (double) { return false; };
+        expect (! component.seekToLine (2));
+        expect (! component.isFollowing());
+        expectWithinAbsoluteError (component.scrollPosition, rejectedScroll, 0.01f);
+        int seekRequests = 0;
+        component.onSeek = [&] (double time) { ++seekRequests; seek = time; return true; };
+        component.setSeekEnabled (false);
+        expect (! component.seekToLine (2));
+        expectEquals (seekRequests, 0);
+        component.setSeekEnabled (true);
+        expect (component.seekToLine (2));
+        expectEquals (component.activeLine, 2);
+        expect (component.isFollowing());
+
+        beginTest ("lyric viewport edges fade through alpha while its middle remains opaque");
+        expect (component.topEdgeMask.isValid() && component.bottomEdgeMask.isValid());
+        expect (component.topEdgeMask.getPixelAt (0, 0).getAlpha()
+            < component.topEdgeMask.getPixelAt (0, 48).getAlpha());
+        expectEquals (static_cast<int> (component.topEdgeMask.getPixelAt (0, 200).getAlpha()), 255);
+        expect (component.bottomEdgeMask.getPixelAt (0, 399).getAlpha()
+            < component.bottomEdgeMask.getPixelAt (0, 350).getAlpha());
 
         beginTest ("browsing returns to the current lyric after an idle interval");
         component.mouseWheelMove (pointer ({ 20, 20 }, {}), wheel);

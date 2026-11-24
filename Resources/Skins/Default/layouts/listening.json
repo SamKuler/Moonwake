@@ -377,7 +377,7 @@
                                 "id": "room-listening-14-actions",
                                 "type": "row",
                                 "height": 28,
-                                "gap": 20,
+                                "gap": 12,
                                 "shrink": 0,
                                 "children": [
                                   {
@@ -386,7 +386,7 @@
                                     "component": "player.view.lyrics",
                                     "style": "textButton.listeningRoomLyricsAction",
                                     "focusOrder": 150,
-                                    "width": 57,
+                                    "width": 68,
                                     "height": 28,
                                     "shrink": 0
                                   },
@@ -395,7 +395,7 @@
                                     "type": "component",
                                     "component": "queue.open",
                                     "style": "textButton.listeningRoomQueueAction",
-                                    "width": 68,
+                                    "width": 80,
                                     "height": 28,
                                     "shrink": 0,
                                     "focusOrder": 160
@@ -406,7 +406,7 @@
                                     "component": "player.view.artwork",
                                     "style": "textButton.listeningRoomArtworkAction",
                                     "focusOrder": 170,
-                                    "width": 72,
+                                    "width": 80,
                                     "height": 28,
                                     "shrink": 0
                                   }
@@ -1016,7 +1016,7 @@
                         "align": "center",
                         "visibleWhen": "view.controlsVisible",
                         "padding": {
-                          "left": 28,
+                          "left": 96,
                           "right": 28,
                           "top": 0,
                           "bottom": 0
@@ -1602,7 +1602,7 @@
                         "align": "center",
                         "visibleWhen": "view.controlsVisible",
                         "padding": {
-                          "left": 28,
+                          "left": 96,
                           "right": 28,
                           "top": 0,
                           "bottom": 0
@@ -2057,7 +2057,7 @@
                         "align": "center",
                         "visibleWhen": "view.controlsVisible",
                         "padding": {
-                          "left": 28,
+                          "left": 96,
                           "right": 28,
                           "top": 0,
                           "bottom": 0
@@ -2554,7 +2554,7 @@
                         "align": "center",
                         "visibleWhen": "view.controlsVisible",
                         "padding": {
-                          "left": 28,
+                          "left": 96,
                           "right": 28,
                           "top": 0,
                           "bottom": 0
@@ -3140,7 +3140,7 @@
                         "align": "center",
                         "visibleWhen": "view.controlsVisible",
                         "padding": {
-                          "left": 28,
+                          "left": 96,
                           "right": 28,
                           "top": 0,
                           "bottom": 0
@@ -3595,7 +3595,7 @@
                         "align": "center",
                         "visibleWhen": "view.controlsVisible",
                         "padding": {
-                          "left": 28,
+                          "left": 96,
                           "right": 28,
                           "top": 0,
                           "bottom": 0
@@ -4102,7 +4102,7 @@
                         "align": "center",
                         "visibleWhen": "view.controlsVisible",
                         "padding": {
-                          "left": 28,
+                          "left": 96,
                           "right": 28,
                           "top": 0,
                           "bottom": 0
@@ -4719,7 +4719,7 @@
                         "align": "center",
                         "visibleWhen": "view.controlsVisible",
                         "padding": {
-                          "left": 28,
+                          "left": 96,
                           "right": 28,
                           "top": 0,
                           "bottom": 0
@@ -5205,7 +5205,7 @@
                         "align": "center",
                         "visibleWhen": "view.controlsVisible",
                         "padding": {
-                          "left": 28,
+                          "left": 96,
                           "right": 28,
                           "top": 0,
                           "bottom": 0
@@ -5733,7 +5733,7 @@
                         "align": "center",
                         "visibleWhen": "view.controlsVisible",
                         "padding": {
-                          "left": 28,
+                          "left": 96,
                           "right": 28,
                           "top": 0,
                           "bottom": 0
@@ -6350,7 +6350,7 @@
                         "align": "center",
                         "visibleWhen": "view.controlsVisible",
                         "padding": {
-                          "left": 28,
+                          "left": 96,
                           "right": 28,
                           "top": 0,
                           "bottom": 0
@@ -6836,7 +6836,7 @@
                         "align": "center",
                         "visibleWhen": "view.controlsVisible",
                         "padding": {
-                          "left": 28,
+                          "left": 96,
                           "right": 28,
                           "top": 0,
                           "bottom": 0
@@ -7623,7 +7623,7 @@
                                     "id": "system-live-branch-08--room-listening-14-dark-actions",
                                     "type": "row",
                                     "height": 28,
-                                    "gap": 20,
+                                    "gap": 12,
                                     "shrink": 0,
                                     "children": [
                                       {
@@ -7632,7 +7632,7 @@
                                         "component": "player.view.lyrics",
                                         "style": "textButton.studioRoomLyricsAction",
                                         "focusOrder": 150,
-                                        "width": 57,
+                                        "width": 68,
                                         "height": 28,
                                         "shrink": 0
                                       },
@@ -7642,7 +7642,7 @@
                                         "component": "player.view.artwork",
                                         "style": "textButton.studioRoomArtworkAction",
                                         "focusOrder": 170,
-                                        "width": 72,
+                                        "width": 80,
                                         "height": 28,
                                         "shrink": 0
                                       }
@@ -8532,7 +8532,7 @@
                                     "id": "live-branch-08--room-listening-14-dark-actions",
                                     "type": "row",
                                     "height": 28,
-                                    "gap": 20,
+                                    "gap": 12,
                                     "shrink": 0,
                                     "children": [
                                       {
@@ -8541,7 +8541,7 @@
                                         "component": "player.view.lyrics",
                                         "style": "textButton.studioRoomLyricsAction",
                                         "focusOrder": 150,
-                                        "width": 57,
+                                        "width": 68,
                                         "height": 28,
                                         "shrink": 0
                                       },
@@ -8551,7 +8551,7 @@
                                         "component": "player.view.artwork",
                                         "style": "textButton.studioRoomArtworkAction",
                                         "focusOrder": 170,
-                                        "width": 72,
+                                        "width": 80,
                                         "height": 28,
                                         "shrink": 0
                                       }
@@ -9309,7 +9309,7 @@
                                     "id": "room-listening-14-dark-actions",
                                     "type": "row",
                                     "height": 28,
-                                    "gap": 20,
+                                    "gap": 12,
                                     "shrink": 0,
                                     "children": [
                                       {
@@ -9318,7 +9318,7 @@
                                         "component": "player.view.lyrics",
                                         "style": "textButton.studioRoomLyricsAction",
                                         "focusOrder": 150,
-                                        "width": 57,
+                                        "width": 68,
                                         "height": 28,
                                         "shrink": 0
                                       },
@@ -9327,7 +9327,7 @@
                                         "type": "component",
                                         "component": "queue.open",
                                         "style": "textButton.studioRoomQueueAction",
-                                        "width": 68,
+                                        "width": 80,
                                         "height": 28,
                                         "shrink": 0,
                                         "focusOrder": 160
@@ -9338,7 +9338,7 @@
                                         "component": "player.view.artwork",
                                         "style": "textButton.studioRoomArtworkAction",
                                         "focusOrder": 170,
-                                        "width": 72,
+                                        "width": 80,
                                         "height": 28,
                                         "shrink": 0
                                       }
@@ -10219,7 +10219,7 @@
                                     "id": "system-live-branch-10--room-listening-14-actions",
                                     "type": "row",
                                     "height": 28,
-                                    "gap": 20,
+                                    "gap": 12,
                                     "shrink": 0,
                                     "children": [
                                       {
@@ -10228,7 +10228,7 @@
                                         "component": "player.view.lyrics",
                                         "style": "textButton.listeningRoomLyricsAction",
                                         "focusOrder": 150,
-                                        "width": 57,
+                                        "width": 68,
                                         "height": 28,
                                         "shrink": 0
                                       },
@@ -10238,7 +10238,7 @@
                                         "component": "player.view.artwork",
                                         "style": "textButton.listeningRoomArtworkAction",
                                         "focusOrder": 170,
-                                        "width": 72,
+                                        "width": 80,
                                         "height": 28,
                                         "shrink": 0
                                       }
@@ -11121,7 +11121,7 @@
                                     "id": "live-branch-10--room-listening-14-actions",
                                     "type": "row",
                                     "height": 28,
-                                    "gap": 20,
+                                    "gap": 12,
                                     "shrink": 0,
                                     "children": [
                                       {
@@ -11130,7 +11130,7 @@
                                         "component": "player.view.lyrics",
                                         "style": "textButton.listeningRoomLyricsAction",
                                         "focusOrder": 150,
-                                        "width": 57,
+                                        "width": 68,
                                         "height": 28,
                                         "shrink": 0
                                       },
@@ -11140,7 +11140,7 @@
                                         "component": "player.view.artwork",
                                         "style": "textButton.listeningRoomArtworkAction",
                                         "focusOrder": 170,
-                                        "width": 72,
+                                        "width": 80,
                                         "height": 28,
                                         "shrink": 0
                                       }

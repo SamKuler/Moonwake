@@ -273,18 +273,19 @@ bool SystemNowPlayingService::sendCommand (SystemMediaCommand command)
    #endif
 }
 
-bool SystemNowPlayingService::seekTo (double seconds)
+bool SystemNowPlayingService::seekTo (double seconds, const juce::String& expectedIdentity)
 {
    #if JUCE_MAC
     const auto media = snapshot();
-    if (! media->hasMedia() || ! media->canSeek || ! std::isfinite (seconds)) return false;
+    if (! media->hasMedia() || ! media->canSeek || media->identity != expectedIdentity
+        || ! std::isfinite (seconds)) return false;
     const auto position = juce::jlimit (0.0, media->durationSeconds, seconds);
     const auto micros = static_cast<long double> (position) * 1000000.0L;
     if (micros >= static_cast<long double> (std::numeric_limits<juce::int64>::max())) return false;
     return queueCommand ({ Operation::seek, juce::String (static_cast<juce::int64> (micros)),
                            media->selectionGeneration, media->source, media->identity });
    #else
-    juce::ignoreUnused (seconds);
+    juce::ignoreUnused (seconds, expectedIdentity);
     return false;
    #endif
 }

@@ -221,6 +221,7 @@ private:
         for (const auto& descriptor : descriptors)
         {
             const auto group = descriptor.path.upToFirstOccurrenceOf (".", false, false);
+            if (descriptor.optional && ! raw.hasProperty (group)) continue;
             auto value = raw.getProperty (group, {});
             if (descriptor.path.containsChar ('.'))
                 value = value.getProperty (descriptor.path.fromFirstOccurrenceOf (".", false, false), {});

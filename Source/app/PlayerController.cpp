@@ -599,10 +599,16 @@ bool PlayerController::seekToRatio (double ratio)
                           * audioEngine.getLengthInSeconds());
 }
 
-bool PlayerController::seekToSeconds (double seconds)
+bool PlayerController::seekToSeconds (double seconds, const juce::String& expectedTrackId)
 {
     if (isLiveInputSelected()) return false;
+    const AudioEngine::ScopedPlaybackEdit edit (audioEngine);
     synchronizePlayback();
+    if (expectedTrackId.isNotEmpty() && playbackCoordinator.getLoadedTrackId() != expectedTrackId)
+    {
+        lastStatusMessage = "The playing song changed before seeking.";
+        return false;
+    }
     const auto length = audioEngine.getLengthInSeconds();
     if (! std::isfinite (seconds) || length <= 0.0)
     {

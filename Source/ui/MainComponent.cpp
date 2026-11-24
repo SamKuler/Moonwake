@@ -781,17 +781,8 @@ MainComponent::MainComponent()
     const auto commitSystemSeek = [this]
     {
         const auto media = systemNowPlayingService.snapshot();
-        if (media->canSeek && (systemSeekIdentity.isEmpty() || systemSeekIdentity == media->identity))
-        {
-            const auto position = systemSeekSlider.getValue() * media->durationSeconds;
-            if (systemNowPlayingService.seekTo (position))
-            {
-                pendingSystemSeekIdentity = media->identity;
-                pendingSystemSeekPosition = position;
-                pendingSystemSeekStarted = juce::Time::getMillisecondCounterHiRes() / 1000.0;
-            }
-            else showStatus ("System player seeking is unavailable.", true);
-        }
+        seekSystemPlayback (systemSeekSlider.getValue() * media->durationSeconds,
+                            systemSeekIdentity.isEmpty() ? media->identity : systemSeekIdentity);
     };
     systemSeekSlider.onDragStart = [this]
     {
@@ -1894,7 +1885,7 @@ void MainComponent::timerCallback (int timerID)
             musicLibraryPanel.repaintPlaybackIndicators();
         }
         if (lyricsView.isShowing() && ! isSystemMediaPending())
-            lyricsView.setPlaybackPosition (controller.getCurrentPositionSeconds() + lyricsOffsetSeconds);
+            lyricsView.setPlaybackPosition (lyricsPlaybackPosition() + lyricsOffsetSeconds);
         const auto showLiveMeter = activeLayoutState.liveInput && liveLevelMeter.isShowing();
         if (outputStage.isShowing() || outputMixer.isShowing() || showLiveMeter)
         {
@@ -2962,15 +2953,7 @@ void MainComponent::updateTransportState()
             : "Source player does not provide repeat control");
         systemRepeatButton.getProperties().set (SkinComponentBindings::iconNameProperty,
             systemMedia->repeatMode == 2 ? "repeatOne" : "repeat");
-        const auto systemNow = juce::Time::getMillisecondCounterHiRes() / 1000.0;
-        const auto systemPosition = systemMedia->positionAt (systemNow);
-        const auto seekAge = systemNow - pendingSystemSeekStarted;
-        const auto pendingPosition = pendingSystemSeekPosition + seekAge * systemMedia->playbackRate;
-        if (pendingSystemSeekIdentity != systemMedia->identity || systemMedia->error.isNotEmpty()
-            || seekAge >= 2.5 || std::abs (systemPosition - pendingPosition) < 1.0)
-            pendingSystemSeekIdentity.clear();
-        const auto displayedSystemPosition = pendingSystemSeekIdentity.isNotEmpty()
-            ? juce::jlimit (0.0, systemMedia->durationSeconds, pendingPosition) : systemPosition;
+        const auto displayedSystemPosition = systemPlaybackPosition (*systemMedia);
         if (! systemSeekGestureInProgress)
             systemSeekSlider.setValue (systemMedia->durationSeconds > 0.0
                 ? displayedSystemPosition / systemMedia->durationSeconds : 0.0, juce::dontSendNotification);
@@ -3227,9 +3210,9 @@ void MainComponent::updateTransportState()
     outputMixer.setState (state.outputLayout, controller.getOutputChannelMix(), meterReadings.samplePeak);
     if (! outputCalibration.isShowing()) controller.stopCalibrationTestSignal();
     outputCalibration.setState (state.outputLayout, controller.getOutputCalibration(), controller.getCalibrationTestSignal());
+    refreshLyricsTrack();
     if (! mediaPending)
     {
-        refreshLyricsTrack();
         transportArtistLabel.setText (nowPlayingArtistLabel.getText(), juce::dontSendNotification);
     }
     refreshPresetControls();

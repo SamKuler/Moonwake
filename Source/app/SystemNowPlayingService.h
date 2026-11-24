@@ -37,7 +37,7 @@ public:
     void setEnabled (bool);
     // Returns immediately; false means the command could not be queued.
     [[nodiscard]] bool sendCommand (SystemMediaCommand);
-    [[nodiscard]] bool seekTo (double seconds);
+    [[nodiscard]] bool seekTo (double seconds, const juce::String& expectedIdentity);
     [[nodiscard]] std::shared_ptr<const SystemNowPlayingSnapshot> snapshot() const noexcept;
 
 private:

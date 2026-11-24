@@ -10,14 +10,18 @@
         "inset": 0.5
       },
       "radius": {
-        "$ref": "metrics.studioControlRadius"
+        "$ref": "metrics.controlRadius"
       },
       "fill": {
         "$ref": "colors.studio.control"
       },
       "stroke": {
-        "color": "#00000000",
-        "width": 1,
+        "color": {
+          "$ref": "colors.studio.border"
+        },
+        "width": {
+          "$ref": "metrics.controlBorderWidth"
+        },
         "placement": "inside"
       }
     },
@@ -27,18 +31,22 @@
       "frame": {
         "anchor": "contentBounds",
         "inset": {
-          "left": 10,
-          "right": 10
+          "left": {
+            "$ref": "metrics.controlPaddingX"
+          },
+          "right": {
+            "$ref": "metrics.controlPaddingX"
+          }
         }
       },
       "text": {
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceBody"
+        "$ref": "fonts.workspaceControl"
       },
       "fontSize": {
-        "$ref": "metrics.textBody"
+        "$ref": "metrics.textControl"
       },
       "color": {
         "$ref": "colors.studio.text"
@@ -56,7 +64,9 @@
     },
     "disabled": {
       "body.opacity": 0.4,
-      "label.opacity": 0.55
+      "label.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      }
     }
   },
   "controlStyle": {

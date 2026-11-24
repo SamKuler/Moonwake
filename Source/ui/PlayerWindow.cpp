@@ -6,6 +6,9 @@ PlayerWindow::PlayerWindow (juce::String name)
           .findColour (juce::ResizableWindow::backgroundColourId), allButtons)
 {
     setUsingNativeTitleBar (true);
+   #if JUCE_MAC
+    applyWindowChrome();
+   #endif
     content = new MainComponent();
     content->onPresentationRequested = [this] (auto mode) { present (mode); };
     content->presentationIntent = [this]
@@ -38,7 +41,9 @@ PlayerWindow::PlayerWindow (juce::String name)
     setVisible (true);
    #if JUCE_MAC
     installFullScreenObserver();
+    applyWindowChrome();
     applyAppearance (false);
+    normalBounds = getBounds();
    #endif
 }
 
@@ -81,6 +86,16 @@ void PlayerWindow::rememberNormalBounds()
 }
 
 void PlayerWindow::moved() { rememberNormalBounds(); }
+
+juce::BorderSize<int> PlayerWindow::getContentComponentBorder() const
+{
+    auto border = DocumentWindow::getContentComponentBorder();
+   #if JUCE_MAC
+    if (presentation == PlayerPresentation::mini && content != nullptr && content->usesIntegratedTitleBar())
+        border.setTop (border.getTop() + 28);
+   #endif
+    return border;
+}
 
 void PlayerWindow::resized()
 {
@@ -163,6 +178,9 @@ void PlayerWindow::reconcilePresentation()
             windowedPropertiesDirty = true;
             setAlwaysOnTop (false);
             setTitleBarButtonsRequired (allButtons, false);
+           #if JUCE_MAC
+            applyWindowChrome();
+           #endif
             auto sizing = content->windowSizing (PlayerPresentation::immersive);
             sizing.maximumWidth = sizing.maximumHeight = 16384;
             setContentResizeLimits (sizing);
@@ -195,6 +213,9 @@ void PlayerWindow::applyWindowedPresentation (PlayerPresentation mode)
     presentation = mode;
     const auto sizing = content->windowSizing (mode);
     setTitleBarButtonsRequired (mode == PlayerPresentation::mini ? closeButton | minimiseButton : allButtons, false);
+   #if JUCE_MAC
+    applyWindowChrome();
+   #endif
     setContentResizeLimits (sizing);
     setAlwaysOnTop (mode == PlayerPresentation::mini && miniPinned);
     if (mode == PlayerPresentation::mini)

@@ -34,7 +34,9 @@
           "frame": {
             "anchor": "contentBounds",
             "inset": {
-              "left": 12,
+              "left": {
+                "$ref": "metrics.controlPaddingX"
+              },
               "right": 34
             }
           },
@@ -42,9 +44,11 @@
             "$context": "text.primary"
           },
           "font": {
-            "$ref": "fonts.workspaceBody"
+            "$ref": "fonts.workspaceControl"
           },
-          "fontSize": 11,
+          "fontSize": {
+            "$ref": "metrics.textCompact"
+          },
           "color": {
             "$ref": "colors.listening.muted"
           },
@@ -90,8 +94,12 @@
     },
     "disabled": {
       "body.opacity": 0.4,
-      "label.opacity": 0.7,
-      "chevron.opacity": 0.55
+      "label.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      },
+      "chevron.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      }
     }
   }
 }

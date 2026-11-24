@@ -10,9 +10,11 @@
       },
       "text": "Add effect",
       "font": {
-        "$ref": "fonts.workspaceMedium"
+        "$ref": "fonts.workspaceSection"
       },
-      "fontSize": 16,
+      "fontSize": {
+        "$ref": "metrics.textSection"
+      },
       "color": {
         "$ref": "colors.studio.text"
       },

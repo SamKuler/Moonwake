@@ -1474,8 +1474,12 @@ public:
             expect (controller.seekToRatio (0.5));
             expectWithinAbsoluteError (controller.getCurrentPositionSeconds(), 0.05, 0.00001);
             expect (controller.seekToSeconds (0.05));
-            expect (! controller.seekToSeconds (std::numeric_limits<double>::quiet_NaN()));
+            expect (! controller.seekToSeconds (0.08, "a-previous-queue-entry"));
             expectWithinAbsoluteError (controller.getCurrentPositionSeconds(), 0.05, 0.00001);
+            expect (controller.seekToSeconds (0.08, controller.getLoadedTrackId()));
+            expectWithinAbsoluteError (controller.getCurrentPositionSeconds(), 0.08, 0.00001);
+            expect (! controller.seekToSeconds (std::numeric_limits<double>::quiet_NaN()));
+            expectWithinAbsoluteError (controller.getCurrentPositionSeconds(), 0.08, 0.00001);
             controller.clearPlaylist();
             expect (! controller.seekToRatio (0.5));
         }

@@ -14,7 +14,9 @@
       "font": {
         "$ref": "fonts.workspaceSongTitle"
       },
-      "fontSize": 34,
+      "fontSize": {
+        "$ref": "metrics.textDisplay"
+      },
       "color": {
         "$ref": "colors.studio.text"
       },

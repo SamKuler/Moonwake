@@ -23,7 +23,9 @@
       "font": {
         "$ref": "fonts.workspaceBody"
       },
-      "fontSize": 12,
+      "fontSize": {
+        "$ref": "metrics.textCompact"
+      },
       "color": {
         "$ref": "colors.listening.muted"
       },

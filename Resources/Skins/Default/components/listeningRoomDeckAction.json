@@ -9,7 +9,9 @@
         "anchor": "bounds",
         "inset": 0.5
       },
-      "radius": 4,
+      "radius": {
+        "$ref": "metrics.controlRadius"
+      },
       "fill": {
         "$ref": "colors.listening.control"
       },
@@ -31,7 +33,9 @@
         "anchor": "bounds",
         "inset": 0.5
       },
-      "radius": 4,
+      "radius": {
+        "$ref": "metrics.controlRadius"
+      },
       "fill": {
         "$expr": "alpha(appearance.accentLight, token.metrics.focusOverlayOpacity)"
       }

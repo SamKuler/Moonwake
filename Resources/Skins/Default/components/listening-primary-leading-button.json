@@ -46,14 +46,16 @@
         "anchor": "contentBounds",
         "inset": {
           "left": 34,
-          "right": 10
+          "right": {
+            "$ref": "metrics.controlPaddingX"
+          }
         }
       },
       "text": {
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceBody"
+        "$ref": "fonts.workspaceControl"
       },
       "fontSize": {
         "$ref": "metrics.textControl"
@@ -87,7 +89,9 @@
       "label.color": {
         "$ref": "colors.listening.muted"
       },
-      "label.opacity": 0.62
+      "label.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      }
     }
   },
   "transitions": {

@@ -89,6 +89,7 @@ struct SkinRenderPropertyDescriptor
     std::optional<double> minimum;
     std::optional<double> maximum;
     int maximumUtf8Bytes = 0;
+    bool optional = false;
 };
 
 struct SkinRenderLimits

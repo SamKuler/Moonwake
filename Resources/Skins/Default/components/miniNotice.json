@@ -38,7 +38,9 @@
       "font": {
         "$ref": "fonts.workspaceBody"
       },
-      "fontSize": 14,
+      "fontSize": {
+        "$ref": "metrics.textBody"
+      },
       "color": {
         "$ref": "colors.listening.text"
       },

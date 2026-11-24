@@ -21,6 +21,7 @@ std::optional<SkinManifest> SkinManifest::parse (const SkinValidatedDocument& do
     result.license = root.getProperty ("license", {}).toString();
     result.minAppVersion = root.getProperty ("minAppVersion", {}).toString();
     result.extends = root.getProperty ("extends", {}).toString();
+    result.integratedTitleBar = static_cast<bool> (root.getProperty ("integratedTitleBar", false));
 
     const auto author = root.getProperty ("author", {});
     result.authorName = author.getProperty ("name", {}).toString();

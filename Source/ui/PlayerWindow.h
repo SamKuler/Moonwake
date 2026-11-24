@@ -22,11 +22,13 @@ private:
     void timerCallback() override;
     void reconcilePresentation();
     void rememberNormalBounds();
+    juce::BorderSize<int> getContentComponentBorder() const override;
     void setContentResizeLimits (const PlayerWindowSizing&);
     void updateContentPresentation();
    #if JUCE_MAC
     void installFullScreenObserver();
     void applyAppearance (bool dark);
+    void applyWindowChrome();
     std::function<void()> removeFullScreenObserver;
    #endif
     MainComponent* content = nullptr;

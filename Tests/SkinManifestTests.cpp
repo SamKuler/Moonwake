@@ -57,6 +57,21 @@ public:
             expectEquals (manifest->authorName, juce::String ("Example"));
             expectEquals (manifest->layouts.size(), static_cast<size_t> (4));
             expectEquals (manifest->layouts.at ("effects"), juce::String ("layouts/effects.json"));
+            expect (! manifest->integratedTitleBar);
+        }
+
+        beginTest ("integrated title chrome is explicit while legacy skins retain their content boundary");
+        {
+            auto raw = parseJson (validManifest());
+            raw.getDynamicObject()->setProperty ("integratedTitleBar", true);
+            SkinValidationReport chromeReport;
+            const auto chromeDocument = SkinSchemaValidator::validate (
+                SkinSchemaDocument::manifest, raw, "manifest.json", chromeReport);
+            const auto chrome = chromeDocument ? SkinManifest::parse (*chromeDocument, chromeReport) : std::nullopt;
+            expect (chrome && chrome->integratedTitleBar, chromeReport.toText());
+            raw.getDynamicObject()->setProperty ("integratedTitleBar", "true");
+            SkinValidationReport invalidChrome;
+            expect (! SkinSchemaValidator::validate (SkinSchemaDocument::manifest, raw, "manifest.json", invalidChrome));
         }
 
         beginTest ("optional library routes parse without changing the legacy manifest shape");

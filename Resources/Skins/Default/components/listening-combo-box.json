@@ -13,15 +13,19 @@
             "anchor": "bounds",
             "inset": 0.5
           },
-          "radius": 3,
+          "radius": {
+            "$ref": "metrics.controlRadius"
+          },
           "fill": {
-            "$ref": "colors.listening.background"
+            "$ref": "colors.listening.control"
           },
           "stroke": {
             "color": {
               "$ref": "colors.listening.border"
             },
-            "width": 0.8,
+            "width": {
+              "$ref": "metrics.controlBorderWidth"
+            },
             "placement": "inside"
           }
         },
@@ -31,7 +35,9 @@
           "frame": {
             "anchor": "contentBounds",
             "inset": {
-              "left": 12,
+              "left": {
+                "$ref": "metrics.controlPaddingX"
+              },
               "right": 34
             }
           },
@@ -39,7 +45,7 @@
             "$context": "text.primary"
           },
           "font": {
-            "$ref": "fonts.workspaceBody"
+            "$ref": "fonts.workspaceControl"
           },
           "fontSize": {
             "$ref": "metrics.textControl"
@@ -83,14 +89,18 @@
       "body.opacity": 0.76
     },
     "focused": {
-      "body.fill": {
-        "$expr": "mix(token.colors.listening.control, appearance.accentLight, 0.22)"
+      "body.stroke.color": {
+        "$context": "appearance.accentLight"
       }
     },
     "disabled": {
       "body.opacity": 0.4,
-      "label.opacity": 0.7,
-      "chevron.opacity": 0.55
+      "label.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      },
+      "chevron.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      }
     }
   }
 }

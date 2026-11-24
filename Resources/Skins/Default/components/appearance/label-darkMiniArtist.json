@@ -14,7 +14,9 @@
       "font": {
         "$ref": "fonts.workspaceMedium"
       },
-      "fontSize": 14,
+      "fontSize": {
+        "$ref": "metrics.textPageTitle"
+      },
       "color": {
         "$ref": "colors.studio.muted"
       },

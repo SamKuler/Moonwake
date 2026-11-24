@@ -9,7 +9,9 @@
         "anchor": "bounds",
         "inset": 0.5
       },
-      "radius": 5,
+      "radius": {
+        "$ref": "metrics.controlRadius"
+      },
       "fill": {
         "$ref": "colors.listening.control"
       },
@@ -24,7 +26,9 @@
         "anchor": "bounds",
         "inset": 0.5
       },
-      "radius": 5,
+      "radius": {
+        "$ref": "metrics.controlRadius"
+      },
       "fill": {
         "$expr": "alpha(appearance.accentLight,0.16)"
       },
@@ -70,9 +74,11 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceBody"
+        "$ref": "fonts.workspaceControl"
       },
-      "fontSize": 12,
+      "fontSize": {
+        "$ref": "metrics.textControl"
+      },
       "color": {
         "$ref": "colors.listening.text"
       },

@@ -17,6 +17,7 @@ struct SkinManifest
     juce::String license;
     juce::String minAppVersion;
     juce::String extends;
+    bool integratedTitleBar = false;
     juce::StringArray capabilities;
     juce::String tokensPath;
     juce::String componentsPath;

@@ -201,6 +201,7 @@ SVG 解析器禁用 DTD 与 entity。允许元素仅为 svg、g、path、rect、
 | minAppVersion | string | 是 | SemVer |
 | extends | string | 否 | Skin API 1 只允许 builtin.foundation |
 | capabilities | string[] | 是 | 去重、按字典序不是必需 |
+| integratedTitleBar | boolean | 否 | 默认 false；macOS 原生窗口按钮与皮肤顶栏融合 |
 | entrypoints.tokens | path | 否 | 省略时继承基础 tokens |
 | entrypoints.components | path | 否 | 省略时继承基础 renderers |
 | entrypoints.layouts | object | 否 | 四个基础入口可继承 Foundation；library、collection、immersive、mini 为可选入口 |
@@ -218,6 +219,8 @@ Skin API 1 已知 capability：
 - layouts
 - assets
 - animations
+
+`integratedTitleBar` 从应用 0.12.0 起可用。设为 true 时，macOS 将内容延伸至窗口顶部，隐藏独立窗口标题并保留原生窗口按钮。普通窗口各视图需为左上角 96 × 28 逻辑像素的窗口按钮区留白，或将工具栏操作放在该区域右侧；Mini 的顶部按钮区由宿主预留。声明作用于整个皮肤，保持工作区切换时窗口边界稳定。省略或设为 false 时沿用原生标题栏和原有可用内容边界，Foundation 与既有第三方皮肤继续保持原布局。其他平台保持原生窗口装饰。声明该字段需将 minAppVersion 设为 0.12.0 或更高。
 
 manifest 声明了某项 capability，但未提供相应入口或内容时产生错误。播放器不认识的 capability 产生 COMPAT003 错误。
 
@@ -668,7 +671,7 @@ textEditor 的占位文字仍由应用设置。空内容且未聚焦时，该文
 
 ### 7.3 原生控件度量（应用 0.5.0）
 
-renderer 可声明 `controlStyle`，为宿主的原生命中区域和附属窗口提供与绘制一致的度量。省略整个对象时继承 target.default；声明时须包含该 target 的完整字段，不能出现其他 target 的字段。
+renderer 可声明 `controlStyle`，为宿主的原生命中区域和附属窗口提供与绘制一致的度量。省略整个对象时继承 target.default；声明时须包含该 target 的必需字段，可选字段采用其约定的缺省行为，字段范围限定于当前 target。
 
 | target | controlStyle 字段 |
 |---|---|
@@ -680,7 +683,7 @@ renderer 可声明 `controlStyle`，为宿主的原生命中区域和附属窗�
 | playlistGrid | minItemWidth（至少 120）、itemGap（至少 0） |
 | channelMixer | minItemWidth（至少 120）、itemGap（至少 0）；可选，省略时继承 target.default；默认值也未声明时为单列 |
 | popupMenu | padding（0–64） |
-| lyrics | padding、lineGap（至少 0）、followAnchor（0–1）、followDurationMs（0–2000） |
+| lyrics | padding、lineGap（至少 0）、followAnchor（0–1）、followDurationMs（0–2000）；可选 edgeFadeHeight（0–256，缺省为 0） |
 
 `popupMenu.controlStyle.padding` 从应用 0.12.0 起表示菜单内容相对外边界的统一内边距，单位为逻辑像素，范围为 0–64。宿主向上取整后映射到 JUCE 菜单边距：上下预留同等空间，每一列中的条目绘制在左右各内缩同等空间的区域；滚动中的条目按实际菜单 bounds 内缩该距离裁剪。绘制 renderer 的背景和边框继续使用完整菜单 bounds。建议令 padding 覆盖背景描边和圆角处需要保留的空间，内置值为 6。该值在菜单测量前解析，支持数值与 number token，以及仅使用全局常量的表达式；bounds、状态与其他运行时 context 留给绘制属性。省略 controlStyle 时继承 popupMenu.default；默认 renderer 也省略时使用 6，兼容既有 Skin API 1 包。显式声明时须提供 padding，越界沿用 RENDER004，缺失字段沿用 SCHEMA004，context／token 类型错误沿用 RENDER005／RENDER006。使用此字段的包应将 minAppVersion 设为 0.12.0 或更高。
 
@@ -1505,6 +1508,8 @@ artwork renderer 还可声明一个顶层 `roundedRect` layer，ID 为 `image-am
 
 `lyrics` renderer 必须提供 `controlStyle`：`padding` 为正文左右内边距，`lineGap` 为歌词段落之间的逻辑像素间距，`followAnchor` 为当前歌词顶边在视口高度中的比例，`followDurationMs` 为跟随滚动时间；0 表示立即定位。应用的减少动态效果设置会关闭跟随动画。超出单次 renderer 的 maxLines 时，应用分段绘制完整正文并保留原时间戳。当前行变化不重新压缩字体，换行按对应 label slot 的字体、字号与宽度计算；行高预留普通和 selected 样式中的较大值，避免逐行跳动。
 
+应用 0.12.0 起可声明 `edgeFadeHeight`，表示正文视口上下边缘的透明渐隐高度，单位为逻辑像素，范围为 0–256。宿主将实际渐隐高度限制为视口高度的四分之一；只有对应方向仍有正文内容时才渐隐该边缘。渐隐作用于歌词文字，透出其后的皮肤背景；空态与 `line` 呈现保持完整显示。省略或设为 0 时保留直接裁切行为，兼容既有 Skin API 1 包。使用该字段的包需声明 `minAppVersion: "0.12.0"` 或更高，越界沿用 `RENDER004`，类型错误沿用 `RENDER005`／`RENDER006`。
+
 | slot | target | 内容 |
 |---|---|---|
 | line.text | label | `text.primary` 为单段歌词；同时间的多语文本可以包含换行 |
@@ -1515,7 +1520,7 @@ artwork renderer 还可声明一个顶层 `roundedRect` layer，ID 为 `image-am
 
 主体和 slots 均可访问 `lyrics.synced`、`lyrics.following`、`lyrics.hasText`（boolean），以及 `lyrics.presentation`（`document` / `line`）。行 slot 另提供 `line.index`、`line.timeSeconds`（number）、`line.active`、`line.past`（boolean）；主体与空态中的 line.index 为 -1、timeSeconds 为 0、active/past 为 false。行的 `state.selected` 表示当前播放行，hover 表示可跳转的鼠标指向行，focused 表示键盘浏览行；尚未浏览时对应当前播放行或首行。键盘焦点由 `line.text` 的文字颜色变化表现，空态由 `empty.title` 表现；这两个 slot 必须通过可见焦点验证。主体不绘制焦点框或整块背景高亮，文字字形度量在获得焦点时保持稳定。
 
-同步正文跟随当前时间；滚轮、上下方向键与 Page Up / Page Down 暂停跟随，连续 5 秒没有新的浏览操作后自动恢复。Home 或 `lyrics.follow` 可立即恢复跟随。默认皮肤使用自动恢复行为；第三方皮肤可继续绑定 `lyrics.follow`。点击同步行或在键盘浏览后按 Enter 跳到原始时间戳，应用统一处理用户保存的时间偏移。纯文本可滚动阅读，不提供时间跳转。`line` 呈现只显示当前同步行；纯文本显示首段，尚未到第一条时间戳时不伪造活动行。
+同步正文跟随当前时间；滚轮、上下方向键与 Page Up / Page Down 暂停跟随，连续 5 秒没有新的浏览操作后自动恢复。Home 或 `lyrics.follow` 可立即恢复跟随。默认皮肤使用自动恢复行为；第三方皮肤可继续绑定 `lyrics.follow`。点击同步行或在键盘浏览后按 Enter 请求跳到原始时间戳，应用统一处理用户保存的时间偏移。请求被接受后立即高亮目标行并恢复跟随；请求失败时保留浏览位置。纯文本提供滚动阅读，时间跳转要求同步歌词与可跳转的播放来源。System audio 使用当前外部播放器的歌曲信息、时间和跳转能力；来源改变或等待媒体信息时清除旧歌词，硬件输入显示对应空态。暂停状态下跳转保持暂停。`line` 呈现只显示当前同步行；纯文本显示首段，尚未到第一条时间戳时不伪造活动行。
 
 布局状态 `view.lyricsOpen` 默认关闭，与 `view.queueOpen` 独立。可将 `visibleWhen: "view.lyricsOpen"` 放在歌词列容器上以回收隐藏后的空间。每个声明 lyrics.toggle 的完整 root 都必须让该按钮在所有状态可达，并在歌词展开时提供可见的 lyrics.view；违反时报 `LAYOUT011`。
 

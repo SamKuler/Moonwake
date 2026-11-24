@@ -138,7 +138,7 @@ public:
     bool moveTrack (int fromIndex, int toIndex);
     void clearPlaylist();
     bool seekToRatio (double ratio);
-    bool seekToSeconds (double seconds);
+    bool seekToSeconds (double seconds, const juce::String& expectedTrackId = {});
     void checkpointPlaybackPosition();
     void setShuffleEnabled (bool shouldShuffle);
     void setRepeatMode (RepeatMode mode);
