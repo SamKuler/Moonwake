@@ -366,8 +366,8 @@ void PlaylistGridComponent::parentHierarchyChanged() { scheduleVisibleArtwork();
 
 void PlaylistGridComponent::scheduleVisibleArtwork()
 {
-    for (const auto& card : cards)
-        if (! artworkIsVisible (*card)) card->releaseCover();
+    // Layout changes can hide and reparent the grid within one message-thread turn.
+    // Reconcile cover residency once the final visibility and bounds are available.
     needsArtwork = true;
     triggerAsyncUpdate();
 }
@@ -382,15 +382,12 @@ bool PlaylistGridComponent::artworkIsVisible (const Card& card) const
 void PlaylistGridComponent::handleAsyncUpdate()
 {
     updateVisibleCards();
-    for (auto* component = static_cast<juce::Component*> (this); component != nullptr; component = component->getParentComponent())
-        if (! component->isVisible()) return;
     needsArtwork = false;
-    const auto view = viewport->getViewArea();
     const auto generation = artworkGeneration;
     const auto version = generation->load();
     for (const auto& card : cards)
     {
-        if (! card->getBounds().intersects (view))
+        if (! artworkIsVisible (*card))
         {
             card->releaseCover();
             continue;

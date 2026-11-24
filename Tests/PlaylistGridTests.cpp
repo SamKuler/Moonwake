@@ -237,6 +237,87 @@ public:
             host.removeChildComponent (&grid);
             grid.setLookAndFeel (nullptr);
 
+            beginTest ("layout reparenting retains covers while settled visibility and artwork changes invalidate them");
+            {
+                juce::Component firstParent, secondParent;
+                firstParent.setVisible (true);
+                secondParent.setVisible (true);
+                juce::WaitableEvent releaseFirst;
+                std::atomic<int> loads { 0 };
+                PlaylistGridComponent retainedGrid ([&] (const std::vector<juce::File>& requested)
+                {
+                    if (++loads == 1) releaseFirst.wait (2000);
+                    juce::Image result (juce::Image::ARGB, 16, 16, true);
+                    juce::Graphics (result).fillAll (requested.front().getFileNameWithoutExtension() == "original"
+                        ? juce::Colours::red : juce::Colours::blue);
+                    return result;
+                });
+                retainedGrid.setLookAndFeel (&adapter);
+                firstParent.addAndMakeVisible (retainedGrid);
+                retainedGrid.setBounds (0, 0, 200, 240);
+                LibraryCollectionSummary collection;
+                collection.id = "retained";
+                collection.name = "Retained collection";
+                collection.artworkKeys.add ("original");
+                const auto resolve = [&] (const juce::String& key) { return directory.getChildFile (key + ".png"); };
+                retainedGrid.setCollections ({ collection }, resolve);
+                expect (dispatchGridUntil ([&] { return loads.load() == 1; }));
+                auto* retainedViewport = dynamic_cast<juce::Viewport*> (retainedGrid.getChildComponent (0));
+                expect (retainedViewport != nullptr);
+                if (retainedViewport != nullptr)
+                {
+                    const juce::Component::SafePointer<juce::Component> retainedCard (
+                        retainedViewport->getViewedComponent()->findChildWithID (collection.id));
+                    const auto reparent = [&] (juce::Component& destination)
+                    {
+                        retainedGrid.setVisible (false);
+                        retainedGrid.getParentComponent()->removeChildComponent (&retainedGrid);
+                        retainedGrid.setBounds ({});
+                        destination.addAndMakeVisible (retainedGrid);
+                        retainedGrid.setBounds (0, 0, 200, 240);
+                    };
+                    const auto drainUpdates = [&]
+                    {
+                        auto drained = std::make_shared<bool> (false);
+                        juce::MessageManager::callAsync ([drained] { *drained = true; });
+                        expect (dispatchGridUntil ([&] { return *drained; }));
+                    };
+                    const auto coverColour = [&]
+                    {
+                        if (retainedCard == nullptr) return juce::Colour {};
+                        auto* cover = retainedCard->getChildComponent (0);
+                        const auto image = cover->createComponentSnapshot (cover->getLocalBounds());
+                        return image.getPixelAt (image.getWidth() / 2, image.getHeight() / 2);
+                    };
+
+                    reparent (secondParent);
+                    drainUpdates();
+                    releaseFirst.signal();
+                    expect (dispatchGridUntil ([&] { return coverColour() == juce::Colours::red; }));
+                    expectEquals (loads.load(), 1, "A temporary layout visibility change retains the pending cover request.");
+
+                    reparent (firstParent);
+                    expect (retainedCard != nullptr);
+                    expect (coverColour() == juce::Colours::red, "Reparenting retains the decoded cover throughout layout.");
+                    drainUpdates();
+                    expectEquals (loads.load(), 1);
+
+                    retainedGrid.setVisible (false);
+                    drainUpdates();
+                    expect (coverColour() != juce::Colours::red, "A grid that remains hidden releases its decoded covers.");
+                    retainedGrid.setVisible (true);
+                    expect (dispatchGridUntil ([&] { return coverColour() == juce::Colours::red; }));
+                    expectEquals (loads.load(), 2);
+
+                    collection.artworkKeys = { "replacement" };
+                    retainedGrid.setCollections ({ collection }, resolve);
+                    expect (dispatchGridUntil ([&] { return coverColour() == juce::Colours::blue; }));
+                    expectEquals (loads.load(), 3);
+                }
+                releaseFirst.signal();
+                retainedGrid.setLookAndFeel (nullptr);
+            }
+
             beginTest ("scroll cancellation skips queued covers and stale results cannot reset a replacement request");
             {
                 juce::WaitableEvent releaseFirst, releaseReplacement;
