@@ -904,3 +904,14 @@ int MainComponent::panelTransitionDuration (bool entering) const
         return static_cast<int> (*duration);
     return entering ? 220 : 140;
 }
+
+
+void MainComponent::showVisualizerWindow()
+{
+    const auto session = skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer);
+    if (! session) return;
+    if (! visualizerWindow) visualizerWindow = std::make_unique<AudioVisualiserWindow> (visualizerDisplay, skinRenderer);
+    visualizerWindow->applySkin (session, layoutState(), windowBackgroundColour());
+    visualizerWindow->showTrack (visualizerDisplay.trackCaption());
+    visualizerWindow->show();
+}

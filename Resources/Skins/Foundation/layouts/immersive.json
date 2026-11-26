@@ -307,18 +307,10 @@
                 "focusOrder": 10
               },
               {
-                "id": "vis-nowPlaying-title",
-                "type": "component",
-                "component": "nowPlaying.title",
-                "style": "label.title",
-                "grow": 1
-              },
-              {
-                "id": "vis-nowPlaying-artist",
-                "type": "component",
-                "component": "nowPlaying.artist",
-                "style": "label.muted",
-                "width": "22%"
+                "id": "vis-header-space",
+                "type": "column",
+                "grow": 1,
+                "children": []
               },
               {
                 "id": "vis-player-restore",

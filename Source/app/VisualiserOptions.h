@@ -1,0 +1,37 @@
+#pragma once
+
+#include "audio/VisualiserFrequencyScale.h"
+
+enum class SignalPalette { theme, monochrome, ice, ember, violet };
+enum class SpectrogramMode { flat, waterfall };
+enum class SpectrumMode { curve, bars };
+enum class WaveformMode { overview, scope };
+enum class StereoMode { midSide, lissajous, fan, trail };
+
+struct PlotCamera
+{
+    float yaw = -0.5f, pitch = 0.42f, zoom = 1;
+    bool operator== (const PlotCamera&) const = default;
+};
+
+struct FrequencyOptions
+{
+    VisualiserScale scale = VisualiserScale::logarithmic;
+    int maximumHz = 20000, levelRange = 90;
+    bool operator== (const FrequencyOptions&) const = default;
+};
+
+struct VisualiserOptions
+{
+    SpectrogramMode spectrogram = SpectrogramMode::flat;
+    SpectrumMode spectrum = SpectrumMode::curve;
+    WaveformMode waveform = WaveformMode::overview;
+    StereoMode stereo = StereoMode::midSide;
+    FrequencyOptions historyFrequency, spectrumFrequency;
+    std::array<SignalPalette, 4> palettes {};
+    PlotCamera waterfallCamera, stereoCamera;
+    int historySeconds = 15, bands = 64, overviewSeconds = 15, scopeMs = 20, trailMs = 500;
+    float amplitude = 1.0f; // zero selects automatic scaling.
+    bool peakHold = false, overlay = false;
+    bool operator== (const VisualiserOptions&) const = default;
+};

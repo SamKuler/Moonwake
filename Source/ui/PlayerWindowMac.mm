@@ -1,4 +1,5 @@
 #include "PlayerWindow.h"
+#include "NativeWindowAppearance.h"
 
 #import <AppKit/AppKit.h>
 
@@ -72,16 +73,7 @@ void PlayerWindow::applyWindowChrome()
 void PlayerWindow::applyAppearance (bool dark)
 {
     applyWindowChrome();
-    if (auto* peer = getPeer())
-    {
-        auto* window = [(__bridge NSView*) peer->getNativeHandle() window];
-        auto* appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
-        if ([window appearance] != appearance) [window setAppearance:appearance];
-        const auto colour = getBackgroundColour();
-        auto* background = [NSColor colorWithSRGBRed:colour.getFloatRed() green:colour.getFloatGreen()
-                                              blue:colour.getFloatBlue() alpha:1.0];
-        if (! [[window backgroundColor] isEqual:background]) [window setBackgroundColor:background];
-    }
+    applyNativeWindowAppearance (*this, dark);
 }
 
 void PlayerWindow::beginNativeWindowDrag()

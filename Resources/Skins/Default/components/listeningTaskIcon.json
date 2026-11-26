@@ -57,13 +57,13 @@
       "transform": {
         "pivotX": 0,
         "pivotY": 0,
-        "scaleX": 0.8333333333,
-        "scaleY": 0.8333333333,
+        "scaleX": 0.6666666667,
+        "scaleY": 0.6666666667,
         "translateX": {
-          "$expr": "(bounds.width - 20) * 0.5"
+          "$expr": "(bounds.width - 16) * 0.5"
         },
         "translateY": {
-          "$expr": "(bounds.height - 20) * 0.5"
+          "$expr": "(bounds.height - 16) * 0.5"
         }
       }
     }

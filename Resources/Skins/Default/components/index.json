@@ -1288,7 +1288,11 @@
         "toolbar.clear": "textButton.listening",
         "toolbar.selector": "comboBox.listening",
         "toolbar.status": "label.listeningMuted",
-        "plot.icon": "textButton.listeningTaskIcon"
+        "plot.icon": "textButton.listeningTaskIcon",
+        "plot.options": "textButton.listeningTaskIcon",
+        "toolbar.window": "textButton.listening",
+        "toolbar.actionIcon": "textButton.listeningTaskIcon",
+        "toolbar.track": "label.listeningRoomTitle"
       }
     },
     "studio": {
@@ -1302,7 +1306,11 @@
         "toolbar.clear": "textButton.studio",
         "toolbar.selector": "comboBox.studio",
         "toolbar.status": "label.studioMuted",
-        "plot.icon": "textButton.studioTaskIcon"
+        "plot.icon": "textButton.studioTaskIcon",
+        "plot.options": "textButton.studioTaskIcon",
+        "toolbar.window": "textButton.studio",
+        "toolbar.actionIcon": "textButton.studioTaskIcon",
+        "toolbar.track": "label.studioRoomTitle"
       }
     }
   },

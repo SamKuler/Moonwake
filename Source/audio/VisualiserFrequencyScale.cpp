@@ -1,0 +1,82 @@
+#include "VisualiserFrequencyScale.h"
+
+namespace
+{
+double melCoordinate (double hz) { return 2595.0 * std::log10 (1.0 + hz / 700.0); }
+constexpr int fftSize = AudioVisualiserSnapshot::fftSize;
+}
+
+double visualiserFrequency (double position, double maximum, VisualiserScale scale)
+{
+    position = std::clamp (position, 0.0, 1.0);
+    if (scale == VisualiserScale::mel) return 700.0 * std::expm1 (position * std::log1p (maximum / 700.0));
+    if (scale == VisualiserScale::logarithmic && maximum > 20) return 20.0 * std::pow (maximum / 20.0, position);
+    return maximum * position;
+}
+
+double visualiserPosition (double hz, double maximum, VisualiserScale scale)
+{
+    if (maximum <= 0) return 0;
+    hz = std::clamp (hz, 0.0, maximum);
+    if (scale == VisualiserScale::mel) return melCoordinate (hz) / melCoordinate (maximum);
+    if (scale == VisualiserScale::logarithmic && maximum > 20) return std::log (std::max (20.0, hz) / 20.0) / std::log (maximum / 20.0);
+    return hz / maximum;
+}
+
+void VisualiserFilterBank::prepare (double rate, double maximum, VisualiserScale scale, int count)
+{
+    bands.clear();
+    weights.clear();
+    mel = scale == VisualiserScale::mel;
+    if (rate <= 0 || count <= 0) return;
+    maximum = std::min (maximum, rate / 2);
+    const auto binAt = [=] (double position) { return visualiserFrequency (position, maximum, scale) * fftSize / rate; };
+    for (int i = 0; i < count; ++i)
+    {
+        const double divisor = mel ? count + 1 : count;
+        const double low = binAt (i / divisor), high = binAt ((i + (mel ? 2 : 1)) / divisor);
+        const double centre = binAt ((i + (mel ? 1.0 : 0.5)) / divisor);
+        const int first = static_cast<int> (std::ceil (low));
+        const int last = std::min (fftSize / 2 + 1, i == count - 1 ? static_cast<int> (std::floor (high)) + 1 : static_cast<int> (std::ceil (high)));
+        bands.push_back ({ first, last, static_cast<float> (centre), weights.size() });
+        if (mel)
+            for (int k = first; k < last; ++k)
+                weights.push_back (static_cast<float> (std::max (0.0, std::min ((k - low) / (centre - low), (high - k) / (high - centre))) * ((fftSize - 1.0) / (1.5 * fftSize))));
+    }
+}
+
+template<class Read> void VisualiserFilterBank::projectBins (Read read, std::span<float> output) const
+{
+    std::fill (output.begin(), output.end(), 0.0f);
+    for (size_t i = 0; i < std::min (bands.size(), output.size()); ++i)
+    {
+        const auto& band = bands[i];
+        float power = 0;
+        for (int k = band.first; k < band.last; ++k)
+            if (mel) power += read (k) * weights[band.weights + static_cast<size_t> (k - band.first)];
+            else power = std::max (power, read (k));
+        if (! mel && band.last == band.first)
+        {
+            const int k = static_cast<int> (band.fraction);
+            power = std::lerp (read (k), read (std::min (k + 1, fftSize / 2)), band.fraction - static_cast<float> (k));
+        }
+        output[i] = power;
+    }
+}
+
+void VisualiserFilterBank::project (std::span<const float> bins, std::span<float> output) const
+{
+    jassert (bins.size() == fftSize / 2 + 1);
+    projectBins ([&] (int k) { return bins[static_cast<size_t> (k)]; }, output);
+}
+
+void VisualiserFilterBank::project (const VisualiserHistoryRow& row, std::span<float> output) const
+{
+    static const auto power = []
+    {
+        std::array<float, 256> result {};
+        for (size_t i = 1; i < result.size(); ++i) result[i] = std::pow (10.0f, (static_cast<float> (i) * 120.0f / 255.0f - 120.0f) / 10.0f);
+        return result;
+    }();
+    projectBins ([&] (int k) { return power[row.spectrum[static_cast<size_t> (k)]]; }, output);
+}

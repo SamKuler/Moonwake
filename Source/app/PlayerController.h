@@ -161,6 +161,13 @@ public:
     [[nodiscard]] std::vector<OutputChannelMix> getOutputChannelMix() const { return audioEngine.getOutputChannelMix(); }
     bool setOutputChannelMix (juce::AudioChannelSet::ChannelType, float gain, bool muted, bool solo);
     void resetOutputChannelMix();
+    const VisualiserOptions& getVisualiserOptions() const { return visualiserOptions; }
+    void setVisualiserOptions (const VisualiserOptions& next)
+    {
+        if (visualiserOptions == next) return;
+        visualiserOptions = next;
+        ++stateRevision;
+    }
     void setSkinPersistenceState (SkinPersistenceState);
     juce::String setOutputLayout (OutputLayout layout);
     juce::String selectOutputDevice (const juce::String& deviceName);
@@ -337,6 +344,7 @@ private:
     bool systemDarkAppearance = false;
     AppearanceMode appearanceMode = AppearanceMode::light;
     juce::Colour themeAccentColour { 0xff60646a };
+    VisualiserOptions visualiserOptions;
     SkinPersistenceState skinPersistenceState;
     AudioDevicePreferences audioDevicePreferences;
     OutputLayout preferredOutputLayout = OutputLayout::stereo;

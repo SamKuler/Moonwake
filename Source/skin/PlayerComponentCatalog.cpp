@@ -235,6 +235,7 @@ const std::map<juce::String, juce::String>& iconPathData()
         { "previousPage", "M15 5 L8 12 L15 19" }, { "nextPage", "M9 5 L16 12 L9 19" },
         { "parentFolder", "M5 12 L12 5 L19 12 M12 5 V20" },
         { "expandPlot", "M14 4 H20 V10 M20 4 L13 11 M4 14 V20 H10 M4 20 L11 13" },
+        { "openWindow", "M13 4 H20 V11 M20 4 L10 14 M9 5 H4 V20 H19 V15" },
         { "restorePlot", "M20 4 L14 10 M14 4 V10 H20 M4 20 L10 14 M4 14 H10 V20" },
         { "globe", "M21 12 C21 17 17 21 12 21 C7 21 3 17 3 12 C3 7 7 3 12 3 C17 3 21 7 21 12 Z M3 12 H21 M12 3 C7 8 7 16 12 21 C17 16 17 8 12 3 Z" },
         { "lyrics", "M4 5 L20 5 M4 10 L15 10 M4 15 L20 15 M4 20 L13 20" },
@@ -243,7 +244,7 @@ const std::map<juce::String, juce::String>& iconPathData()
         { "mini", "M3 5 L21 5 L21 19 L3 19 Z M12 12 L18 12 L18 16 L12 16 Z" },
         { "restore", "M9 4 L4 4 L4 9 M4 4 L11 11 M15 20 L20 20 L20 15 M20 20 L13 13" },
         { "pin", "M8 4 L16 4 M9 4 L9 10 L6 14 L18 14 L15 10 L15 4 M12 14 L12 21" },
-        { "more", "M5 11 L5 13 M12 11 L12 13 M19 11 L19 13" },
+        { "more", "M4.3 12 A0.7 0.7 0 1 0 5.7 12 A0.7 0.7 0 1 0 4.3 12 Z M11.3 12 A0.7 0.7 0 1 0 12.7 12 A0.7 0.7 0 1 0 11.3 12 Z M18.3 12 A0.7 0.7 0 1 0 19.7 12 A0.7 0.7 0 1 0 18.3 12 Z" },
         { "add", "M12 4 L12 20 M4 12 L20 12" },
         { "settings", "M4 7 L9 7 M15 7 L20 7 M12 4 L12 10 M4 17 L13 17 M17 17 L20 17 M15 14 L15 20" },
         { "effects", "M4 9 L4 15 M8 5 L8 19 M12 8 L12 16 M16 4 L16 20 M20 9 L20 15" },
@@ -374,8 +375,9 @@ const std::vector<SkinComponentDescriptor>& catalog()
         version013Descriptor (makeDescriptor ("player.view.visualizer", Kind::textButton)),
         version013Descriptor (makeDescriptor ("visualizer.view", Kind::visualizer, {}, {}, {}, {
             { "plot.surface", "surface" }, { "plot.title", "label" }, { "plot.axis", "label" },
-            { "plot.focus", "textButton" }, { "plot.icon", "textButton", false }, { "toolbar.freeze", "toggleButton" }, { "toolbar.clear", "textButton" },
-            { "toolbar.selector", "comboBox" }, { "toolbar.status", "label" }
+            { "plot.focus", "textButton" }, { "plot.icon", "textButton", false }, { "plot.options", "textButton", false },
+            { "toolbar.window", "textButton", false }, { "toolbar.actionIcon", "textButton", false }, { "toolbar.freeze", "toggleButton" }, { "toolbar.clear", "textButton" },
+            { "toolbar.selector", "comboBox" }, { "toolbar.status", "label" }, { "toolbar.track", "label", false }
         })),
         makeViewDescriptor ("player.appearance"),
         makeViewDescriptor ("player.mini.expand", Kind::textButton, "mini"),

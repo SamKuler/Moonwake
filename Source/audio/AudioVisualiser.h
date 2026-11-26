@@ -15,8 +15,8 @@ struct VisualiserChannelPair
 
 struct VisualiserHistoryRow
 {
-    static constexpr int bands = 512;
-    // Logarithmic 20 Hz–Nyquist bands, quantised from -120 to 0 dBFS.
+    static constexpr int bands = 2049;
+    // One-sided FFT bins from DC to Nyquist, quantised from -120 to 0 dBFS.
     std::array<uint8_t, bands> spectrum {};
     std::array<float, 2> minimum {}, maximum {};
     double seconds = 0.0;
@@ -28,10 +28,15 @@ struct AudioVisualiserSnapshot
     double sampleRate = 0;
     juce::StringArray channelLabels;
     VisualiserChannelPair pair;
-    int historySeconds = 15;
+    int historySeconds = maxHistorySeconds;
     uint64_t epoch = 0, droppedFrames = 0;
     std::array<float, fftSize / 2 + 1> spectrumPower {};
     std::array<std::array<float, 2>, 256> xy {};
+    static constexpr int rawCapacity = 32768, trailCapacity = 16384;
+    using StereoSample = std::array<float, 2>;
+    std::vector<StereoSample> raw, trail; // Chronological, contiguous since the last packet gap.
+    int trailStride = 1;
+    double rawEndSeconds = 0, trailEndSeconds = 0;
     float correlation = 0.0f;
     std::vector<VisualiserHistoryRow> history; // Oldest first.
 };

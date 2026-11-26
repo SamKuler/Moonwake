@@ -499,6 +499,9 @@ MainComponent::MainComponent()
           { return ArtworkStore (ProductPaths::artworkCacheRoot()).loadImage (file, &invalid); }),
       skinLayoutHost (skinManager, skinBindings)
 {
+    visualizerView.setWindowAction ("Open window", "Open the visualizer in a separate window", "openWindow", [this] { showVisualizerWindow(); });
+    visualizerDisplay.onOptionsChanged = [this] (const VisualiserOptions& options) { controller.setVisualiserOptions (options); };
+
     workspaceMode = controller.getViewState().workspaceMode;
     SkinValidationReport skinReport;
     const auto skinReady = skinManager.initialise (
@@ -1279,6 +1282,7 @@ MainComponent::MainComponent()
 
 MainComponent::~MainComponent()
 {
+    visualizerWindow.reset();
     currentArtwork.onChange = {};
     currentArtwork.onReadFailure = {};
     themeColourWindow.reset();
@@ -1326,6 +1330,7 @@ void MainComponent::setRestoreControlsEnabled (bool enabled)
 void MainComponent::finishStateRestore (StateRestoreResult result)
 {
     const auto restoredState = controller.applyPreparedState (std::move (result));
+    if (restoredState) visualizerDisplay.setOptions (controller.getVisualiserOptions());
     restoreStatus = restoredState ? RestoreStatus::ready : RestoreStatus::failed;
     if (statusLabel.getText().startsWith ("Restoring library")) showStatus ({});
     setRestoreControlsEnabled (true);
@@ -1658,6 +1663,9 @@ void MainComponent::resized()
             || appliedWorkspaceMode != workspaceMode;
         activeSkinLayoutEntry = requestedEntry;
         activeLayoutState = effectiveState;
+        if (visualizerWindow)
+            visualizerWindow->applySkin (skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer),
+                                         effectiveState, windowBackgroundColour());
         appliedWorkspaceMode = workspaceMode;
         if (sessionChanged)
             for (const auto& id : skinBindings.ids())
@@ -1903,6 +1911,7 @@ void MainComponent::timerCallback (int timerID)
     if (timerID == 2)
     {
         visualizerView.refreshVisibility();
+        if (visualizerWindow) visualizerWindow->refreshVisibility();
         const auto focusedPresentation = playerPresentation == PlayerPresentation::immersive
             && activeSkinLayoutEntry == SkinLayoutEntry::immersive && workspaceMode == WorkspaceMode::listening
             && activeLayoutState.listeningView != ListeningView::deck;
@@ -3280,6 +3289,8 @@ void MainComponent::updateTransportState()
     {
         transportArtistLabel.setText (nowPlayingArtistLabel.getText(), juce::dontSendNotification);
     }
+    visualizerDisplay.setTrack (transportTitleLabel.getText(), transportArtistLabel.getText());
+    if (visualizerWindow) visualizerWindow->showTrack (visualizerDisplay.trackCaption());
     refreshPresetControls();
 
     const auto hasSelection = playlistTable.getSelectedRow() >= 0;

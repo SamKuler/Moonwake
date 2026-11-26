@@ -1,4 +1,5 @@
 #include "AppStateStore.h"
+#include "VisualiserPreferences.h"
 #include "EffectChainSerialization.h"
 
 #include "app/ProductIdentity.h"
@@ -542,6 +543,7 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     root.setProperty ("darkAppearance", state.darkAppearance, nullptr);
     root.setProperty ("appearanceMode", state.appearanceMode == AppearanceMode::system ? "system"
         : state.darkAppearance ? "dark" : "light", nullptr);
+    root.appendChild (storeVisualiserPreferences (state.visualiser), nullptr);
     root.setProperty ("themeAccent", state.themeAccent.toDisplayString (false), nullptr);
     root.setProperty (activeSkinIdProperty, state.activeSkinId, nullptr);
     root.setProperty (activeSkinVersionProperty, state.activeSkinVersion, nullptr);
@@ -682,6 +684,7 @@ PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
     state.appearanceMode = appearance == "system" ? AppearanceMode::system
         : appearance == "dark" ? AppearanceMode::dark : AppearanceMode::light;
     if (state.appearanceMode != AppearanceMode::system) state.darkAppearance = state.appearanceMode == AppearanceMode::dark;
+    state.visualiser = readVisualiserPreferences (tree.getChildWithName ("Visualiser"));
     const auto accent = tree.getProperty ("themeAccent").toString();
     if (accent.length() == 6 && accent.containsOnly ("0123456789abcdefABCDEF"))
         state.themeAccent = juce::Colour::fromString ("ff" + accent);

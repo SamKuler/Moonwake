@@ -18,7 +18,7 @@
 #include "PresetControls.h"
 #include "LoudnessControls.h"
 #include "LyricsComponent.h"
-#include "AudioVisualiserComponent.h"
+#include "AudioVisualiserWindow.h"
 #include "PlayerPresentation.h"
 #include "lyrics/LyricsService.h"
 #include "SkinFallbackDiagnostic.h"
@@ -63,6 +63,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void importFilesAndFolders (const juce::Array<juce::File>&);
     void showVisualizer();
+    void showVisualizerWindow();
     void showOnlineCatalogue();
     void showMusicSources();
     void showStatus (const juce::String&, bool isError = false);
@@ -321,7 +322,9 @@ private:
     OutputMixerComponent outputMixer;
     OutputCalibrationComponent outputCalibration;
     LyricsComponent lyricsView;
-    AudioVisualiserComponent visualizerView { controller.getVisualiser(), skinAdapter };
+    AudioVisualiserDisplay visualizerDisplay { controller.getVisualiser() };
+    AudioVisualiserComponent visualizerView { visualizerDisplay, skinAdapter };
+    std::unique_ptr<AudioVisualiserWindow> visualizerWindow;
     juce::TextButton lyricsToggleButton, lyricsActionsButton, lyricsFollowButton;
     juce::TextButton fullscreenButton, miniButton, restorePlayerButton, pinPlayerButton, appearanceButton;
     juce::Label nowPlayingArtistLabel, nowPlayingAlbumLabel, nowPlayingFormatLabel, nowPlayingPositionLabel;

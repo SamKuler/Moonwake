@@ -1,0 +1,111 @@
+#include "AudioVisualiserComponent.h"
+
+void AudioVisualiserComponent::settingsMenu (size_t panel)
+{
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&adapter);
+    auto safe = juce::Component::SafePointer<AudioVisualiserComponent> (this);
+    const auto choice = [safe] (juce::PopupMenu& group, juce::String label, bool checked, auto edit, bool enabled = true)
+    {
+        group.addItem (std::move (label), enabled, checked, [safe, edit]
+        {
+            if (safe == nullptr) return;
+            auto next = safe->opts;
+            edit (next);
+            safe->shared.setOptions (next);
+        });
+    };
+    const auto modes = [&] (auto member, std::initializer_list<const char*> names)
+    {
+        using Mode = std::remove_cvref_t<decltype (opts.*member)>;
+        int index = 0;
+        for (auto label : names)
+        {
+            const auto value = static_cast<Mode> (index++);
+            choice (menu, label, opts.*member == value, [=] (auto& next) { next.*member = value; });
+        }
+    };
+    const auto range = [&] (const char* name, int VisualiserOptions::* member, std::initializer_list<int> values, juce::String suffix)
+    {
+        juce::PopupMenu group;
+        for (int n : values)
+        {
+            const bool available = member != &VisualiserOptions::scopeMs || data.sampleRate <= 0
+                || data.sampleRate * n / 1000 <= AudioVisualiserSnapshot::rawCapacity;
+            const auto selected = member == &VisualiserOptions::scopeMs ? scopeDuration() : opts.*member;
+            choice (group, juce::String (n) + suffix, selected == n, [=] (auto& next) { next.*member = n; }, available);
+        }
+        menu.addSubMenu (name, group);
+    };
+    if (panel == 0)
+    {
+        modes (&VisualiserOptions::spectrogram, { "Spectrogram", "3D waterfall" });
+        range ("History", &VisualiserOptions::historySeconds, { 5, 15, 30, 60 }, " s");
+    }
+    if (panel == 1)
+    {
+        modes (&VisualiserOptions::spectrum, { "Continuous curve", "Discrete bands" });
+        range ("Frequency bands", &VisualiserOptions::bands, { 32, 64, 128 }, "");
+        choice (menu, "Peak hold", opts.peakHold, [] (auto& next) { next.peakHold = ! next.peakHold; });
+    }
+    if (panel <= 1)
+    {
+        auto member = panel == 0 ? &VisualiserOptions::historyFrequency : &VisualiserOptions::spectrumFrequency;
+        const auto& f = opts.*member;
+        juce::PopupMenu scales, limits, levels;
+        int i = 0;
+        for (auto label : { "Linear", "Logarithmic", "Mel" })
+        {
+            auto val = static_cast<VisualiserScale> (i++);
+            choice (scales, label, val == f.scale, [=] (auto& next) { (next.*member).scale = val; });
+        }
+        for (int hz : { 2000, 10000, 20000 })
+            choice (limits, juce::String (hz / 1000) + " kHz", hz == f.maximumHz, [=] (auto& next) { (next.*member).maximumHz = hz; });
+        for (int db : { 60, 90, 120 })
+            choice (levels, juce::String (-db) + " to 0 dBFS", db == f.levelRange, [=] (auto& next) { (next.*member).levelRange = db; });
+        menu.addSubMenu ("Frequency scale", scales);
+        menu.addSubMenu ("Frequency limit", limits);
+        menu.addSubMenu ("Level range", levels);
+    }
+    if (panel == 2)
+    {
+        modes (&VisualiserOptions::waveform, { "Peak envelope", "Sample scope" });
+        if (opts.waveform == WaveformMode::overview)
+            range ("Time range", &VisualiserOptions::overviewSeconds, { 1, 5, 15, 30, 60 }, " s");
+        else
+            range ("Time range", &VisualiserOptions::scopeMs, { 5, 10, 20, 50, 100 }, " ms");
+        juce::PopupMenu amplitude, channels;
+        for (float v : { 0.f, 1.f, 0.5f, 0.25f })
+            choice (amplitude, v == 0 ? juce::String ("Auto") : juce::String::fromUTF8 ("±") + juce::String (v),
+                    opts.amplitude == v, [=] (auto& next) { next.amplitude = v; });
+        choice (channels, "Separate channels", ! opts.overlay, [] (auto& n) { n.overlay = false; });
+        choice (channels, "Overlay channels", opts.overlay, [] (auto& n) { n.overlay = true; });
+        menu.addSubMenu ("Amplitude", amplitude);
+        menu.addSubMenu ("Channels", channels);
+    }
+    if (panel == 3)
+    {
+        modes (&VisualiserOptions::stereo, { "Mid / Side", "Lissajous (L / R)", "Relative energy fan", "3D time trail" });
+        if (opts.stereo == StereoMode::trail)
+            range ("Trail length", &VisualiserOptions::trailMs, { 100, 500, 1000, 2000 }, " ms");
+    }
+    if ((panel == 0 && opts.spectrogram == SpectrogramMode::waterfall) || (panel == 3 && opts.stereo == StereoMode::trail))
+    {
+        auto member = panel == 0 ? &VisualiserOptions::waterfallCamera : &VisualiserOptions::stereoCamera;
+        juce::PopupMenu camera;
+        for (auto [name, preset] : std::initializer_list<std::pair<const char*, PlotCamera>> {
+                { "Reset view", {} }, { "Front", { 0, 0, 1 } }, { "Top", { 0, 1.45f, 1 } },
+                { "Side", { 1.55f, 0.1f, 1 } } })
+            choice (camera, name, opts.*member == preset, [=] (auto& n) { n.*member = preset; });
+        menu.addSubMenu ("View angle", camera);
+    }
+    juce::PopupMenu palette;
+    int colour = 0;
+    for (auto name : { "Theme", "Monochrome", "Ice", "Ember", "Violet" })
+    {
+        const auto val = static_cast<SignalPalette> (colour++);
+        choice (palette, name, opts.palettes[panel] == val, [=] (auto& n) { n.palettes[panel] = val; });
+    }
+    menu.addSubMenu ("Signal colours", palette);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&settings[panel]));
+}

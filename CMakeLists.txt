@@ -13,10 +13,10 @@ if (APPLE)
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set_source_files_properties(Source/skin/SkinSession.cpp
         PROPERTIES LANGUAGE OBJCXX COMPILE_FLAGS "-fobjc-arc")
-    set(MOONWAKE_MAC_SOURCES Source/library/MacEmbeddedArtworkReader.mm Source/ui/PluginEditorNativeClip.mm Source/audio/LiveAudioCapture_mac.mm)
+    set(MOONWAKE_MAC_SOURCES Source/ui/NativeWindowAppearance.mm Source/library/MacEmbeddedArtworkReader.mm Source/ui/PluginEditorNativeClip.mm Source/audio/LiveAudioCapture_mac.mm)
     set(MOONWAKE_NOW_PLAYING_SOURCE Source/app/MacNowPlayingBridge.mm)
     set(MOONWAKE_MAC_APP_SOURCES Source/ui/PlayerWindowMac.mm)
-    set_source_files_properties(Source/app/MacNowPlayingBridge.mm Source/ui/PlayerWindowMac.mm Source/audio/LiveAudioCapture_mac.mm
+    set_source_files_properties(Source/app/MacNowPlayingBridge.mm Source/ui/PlayerWindowMac.mm Source/ui/NativeWindowAppearance.mm Source/audio/LiveAudioCapture_mac.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc"
     )
 elseif (WIN32)
@@ -224,6 +224,7 @@ set(MOONWAKE_SOURCES
     Source/audio/LiveAudioRoute_windows.cpp
     Source/audio/OutputMeter.cpp
     Source/audio/AudioVisualiser.cpp
+    Source/audio/VisualiserFrequencyScale.cpp
     Source/audio/LoudnessNormalization.cpp
     Source/audio/LoudnessComparison.cpp
     Source/audio/OutputCalibrationProcessor.cpp
@@ -255,6 +256,7 @@ set(MOONWAKE_SOURCES
     Source/plugins/PluginManager.cpp
     Source/plugins/PluginScanProcess.cpp
     Source/state/AppStateStore.cpp
+    Source/state/VisualiserPreferences.cpp
     Source/state/ListeningPresets.cpp
     Source/state/ListeningPresetStore.cpp
     Source/state/EffectChainSerialization.cpp
@@ -315,6 +317,10 @@ set(MOONWAKE_SOURCES
     Source/ui/LoudnessControls.cpp
     Source/ui/LyricsComponent.cpp
     Source/ui/AudioVisualiserComponent.cpp
+    Source/ui/AudioVisualiserDisplay.cpp
+    Source/ui/AudioVisualiserMenus.cpp
+    Source/ui/AudioVisualiserSpatial.cpp
+    Source/ui/AudioVisualiserWindow.cpp
     Source/ui/OutputStageComponent.cpp
     Source/ui/SkinFallbackDiagnostic.cpp
 )
@@ -510,6 +516,7 @@ add_executable(MoonwakeTests
         Source/audio/LiveAudioRoute_windows.cpp
         Source/audio/OutputMeter.cpp
         Source/audio/AudioVisualiser.cpp
+        Source/audio/VisualiserFrequencyScale.cpp
         Source/audio/LoudnessNormalization.cpp
         Source/audio/LoudnessComparison.cpp
         Source/audio/OutputCalibrationProcessor.cpp
@@ -543,6 +550,7 @@ add_executable(MoonwakeTests
         Source/app/NowPlayingCoordinator.cpp
         Source/audio/OutputLayout.cpp
         Source/state/AppStateStore.cpp
+        Source/state/VisualiserPreferences.cpp
         Source/state/ListeningPresets.cpp
         Source/state/ListeningPresetStore.cpp
         Source/state/EffectChainSerialization.cpp
@@ -601,6 +609,10 @@ add_executable(MoonwakeTests
         Source/ui/LoudnessControls.cpp
         Source/ui/LyricsComponent.cpp
         Source/ui/AudioVisualiserComponent.cpp
+        Source/ui/AudioVisualiserDisplay.cpp
+        Source/ui/AudioVisualiserMenus.cpp
+        Source/ui/AudioVisualiserSpatial.cpp
+        Source/ui/AudioVisualiserWindow.cpp
         Source/ui/OutputStageComponent.cpp
         Source/ui/SkinFallbackDiagnostic.cpp
         Tests/TestMain.cpp
@@ -757,6 +769,7 @@ if (WIN32)
 endif()
 
 if (APPLE)
+    target_sources(MoonwakeTests PRIVATE Tests/fixtures/VisualiserWindowMac.mm)
     # Native popup menus require an application bundle and an active GUI host.
     set_target_properties(MoonwakeTests PROPERTIES
         MACOSX_BUNDLE TRUE

@@ -28,34 +28,42 @@ struct FrameAnalysis
     std::array<float, 2> lo {}, hi {};
     int cursor = 0, warmup = 0;
     uint64_t samples = 0, nextFrame = 0, frameNumber = 0;
-    struct Band { int first = 0, end = 0, centre = 0; float fraction = 0; };
-    std::array<Band, VisualiserHistoryRow::bands> bands {};
+    std::array<Snapshot::StereoSample, Snapshot::rawCapacity> raw {};
+    std::array<Snapshot::StereoSample, Snapshot::trailCapacity> trail {};
+    uint64_t trailWritten = 0;
+    int trailStride = 1;
 
     void clear (double rate)
     {
         cursor = warmup = 0;
-        samples = frameNumber = nextFrame = 0;
+        samples = frameNumber = nextFrame = trailWritten = 0;
+        trailStride = std::max (1, static_cast<int> (std::ceil (2.0 * rate / Snapshot::trailCapacity)));
         lo.fill (std::numeric_limits<float>::infinity());
         hi.fill (-std::numeric_limits<float>::infinity());
-        if (rate <= 40) return;
-        const auto binAt = [rate] (double band)
-        {
-            return std::min (n * 0.5, n * 20.0 / rate * std::pow (rate / 40.0, band / VisualiserHistoryRow::bands));
-        };
-        for (size_t i = 0; i < bands.size(); ++i)
-        {
-            const double band = static_cast<double> (i);
-            const auto centre = binAt (band + 0.5);
-            const int index = static_cast<int> (centre);
-            bands[i] = { static_cast<int> (std::ceil (binAt (band))),
-                         i + 1 == bands.size() ? n / 2 + 1 : static_cast<int> (std::ceil (binAt (band + 1))),
-                         index, static_cast<float> (centre - index) };
-        }
+    }
+
+    template<class Ring> static void readRing (const Ring& source, uint64_t written, std::vector<Snapshot::StereoSample>& result)
+    {
+        const auto count = static_cast<size_t> (std::min<uint64_t> (written, source.size()));
+        result.resize (count);
+        const auto start = static_cast<size_t> ((written - count) % source.size());
+        const auto first = std::min (count, source.size() - start);
+        std::copy_n (source.begin() + static_cast<std::ptrdiff_t> (start), first, result.begin());
+        std::copy_n (source.begin(), count - first, result.begin() + static_cast<std::ptrdiff_t> (first));
     }
 
     bool append (float left, float right, double rate)
     {
-        const std::array values { left, right };
+        // Third-party effects may emit non-finite samples. Leave the audio output intact;
+        // bound only the analysis copy so the unscaled FFT and squared magnitudes stay finite.
+        const auto safeSample = [] (float sample)
+        {
+            static const auto limit = std::sqrt (std::numeric_limits<float>::max()) / (4 * n);
+            return std::isfinite (sample) ? std::clamp (sample, -limit, limit) : 0.0f;
+        };
+        const std::array values { safeSample (left), safeSample (right) };
+        raw[samples % raw.size()] = values;
+        if (samples % static_cast<unsigned> (trailStride) == 0) trail[trailWritten++ % trail.size()] = values;
         for (size_t ch = 0; ch < 2; ++ch)
         {
             ring[ch][static_cast<size_t> (cursor)] = values[ch];
@@ -92,17 +100,9 @@ struct FrameAnalysis
                 out.spectrumPower[index] += amplitude * amplitude * 0.5f;
             }
         }
-        for (size_t i = 0; i < bands.size(); ++i)
+        for (size_t i = 0; i < row.spectrum.size(); ++i)
         {
-            const auto band = bands[i];
-            float power;
-            if (band.end > band.first)
-                power = *std::max_element (out.spectrumPower.begin() + band.first, out.spectrumPower.begin() + band.end);
-            else
-            {
-                const auto k = static_cast<size_t> (band.centre);
-                power = std::lerp (out.spectrumPower[k], out.spectrumPower[std::min (k + 1, out.spectrumPower.size() - 1)], band.fraction);
-            }
+            const auto power = out.spectrumPower[i];
             const auto db = juce::Decibels::gainToDecibels (std::sqrt (power), -120.0f);
             row.spectrum[i] = static_cast<uint8_t> (std::lround (juce::jlimit (0.0f, 1.0f, (db + 120.0f) / 120.0f) * 255));
         }
@@ -124,10 +124,12 @@ struct FrameAnalysis
     }
 };
 
-// Worker history, UI history plus its incoming copy, four-byte spectrogram image,
-// FIFO, DSP scratch, three frame headers and FFT implementation workspace.
-constexpr auto retainedBytes = historyCapacity * (3 * sizeof (VisualiserHistoryRow) + 4 * VisualiserHistoryRow::bands)
-    + packetCount * sizeof (Packet) + sizeof (FrameAnalysis) + 3 * sizeof (Snapshot) + 1024 * 1024;
+// Mid-refresh retains the worker ring, previous and incoming snapshot. Each view
+// keeps an RGB texture (budgeted at four bytes/pixel) and its one-byte height map.
+constexpr size_t retainedBytes = historyCapacity * (3 * sizeof (VisualiserHistoryRow) + 2 * 5 * 256)
+    + packetCount * sizeof (Packet) + sizeof (FrameAnalysis) + 3 * sizeof (Snapshot)
+    + 2 * (Snapshot::rawCapacity + Snapshot::trailCapacity) * sizeof (Snapshot::StereoSample)
+    + 4 * 1024 * 1024; // Two view paths, projections, lookup tables, and FFT workspace.
 static_assert (retainedBytes < 32 * 1024 * 1024);
 }
 
@@ -286,6 +288,15 @@ AudioVisualiserSnapshot AudioVisualiser::snapshot() const
 {
     std::lock_guard lock (impl->mutex);
     auto result = impl->current;
+    FrameAnalysis::readRing (impl->dsp.raw, impl->dsp.samples, result.raw);
+    FrameAnalysis::readRing (impl->dsp.trail, impl->dsp.trailWritten, result.trail);
+    result.trailStride = impl->dsp.trailStride;
+    if (impl->received && impl->dsp.samples > 0)
+    {
+        result.rawEndSeconds = static_cast<double> (impl->expectedPosition - impl->firstPosition - 1) / result.sampleRate;
+        const auto tail = (impl->dsp.samples - 1) % static_cast<unsigned> (result.trailStride);
+        result.trailEndSeconds = result.rawEndSeconds - static_cast<double> (tail) / result.sampleRate;
+    }
     result.history.reserve (static_cast<size_t> (impl->valid));
     const auto start = (impl->written - impl->valid + historyCapacity) % historyCapacity;
     for (int i = 0; i < impl->valid; ++i)

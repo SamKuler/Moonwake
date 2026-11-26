@@ -210,7 +210,11 @@
         "toolbar.freeze": "toggleButton.default",
         "toolbar.clear": "textButton.default",
         "toolbar.selector": "comboBox.default",
-        "toolbar.status": "label.muted"
+        "toolbar.status": "label.muted",
+        "plot.options": "textButton.iconNeutral",
+        "toolbar.window": "textButton.default",
+        "toolbar.actionIcon": "textButton.iconNeutral",
+        "toolbar.track": "label.title"
       }
     }
   },
