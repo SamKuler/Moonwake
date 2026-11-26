@@ -24,7 +24,8 @@ private:
     void submit (bool playlist);
     void chooseProvider();
     void playSelection (CatalogTrackAction);
-    void updatePlaylist();
+    void updatePlaylist (juce::Button& anchor);
+    void showCompactActions();
 
     PlayerController& controller;
     PlayerMusicSources& sources;
@@ -33,7 +34,7 @@ private:
     juce::TextEditor query;
     juce::TextButton search { "Search" }, preview { "Preview playlist" }, import { "Import extension" },
         manage { "Music sources" }, previous { "Previous" }, next { "Next" }, play { "Play" },
-        enqueue { "Add to queue" }, link { "Open source link" }, save { "Save as new" }, update { "Update playlist" };
+        enqueue { "Add to queue" }, link { "Open source link" }, save { "Save as new" }, update { "Update playlist" }, more { "Actions" };
     juce::Label status;
     SourceItemTable results;
     std::vector<Provider> providers;

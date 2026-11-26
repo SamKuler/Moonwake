@@ -1810,6 +1810,7 @@ Studio 可直接绑定 effects.chain 及添加插件组件，和 Output／Mixer 
 | icon.name | Component ID | 默认呈现 |
 |---|---|---|
 | add | library.add、effects.add | icon-only |
+| globe | library.online | 0.13.0 起，leading icon + text。图形路径来自 icon.path，icon.globe slot 使用 surface renderer |
 | settings | settings.open | icon-only |
 | more / save / retry | listeningPreset.actions、effects.preset.actions | 0.12.0 起，普通菜单、名称编辑、保存失败分别提供这三个语义名；可在按钮主体按 icon.name 选择静态图形 |
 | effects | effects.open | icon-only |
@@ -2489,7 +2490,7 @@ Suggestion: add one visible component node with component "library.add".
 
 | 组件 | Kind | 最小尺寸 | 页面和行为 |
 | --- | --- | --- | --- |
-| `library.online` | textButton | 68 × 28 | 从曲库或播放器进入在线目录 |
+| `library.online` | textButton | 68 × 28 | 从曲库或播放器进入在线目录，支持前置 globe 图标 |
 | `library.online.panel` | onlineCatalog | 440 × 248 | online 必需，显示已启用目录的搜索、歌单及所选曲目操作 |
 | `settings.section.sources` | textButton | 104 × 28 | 声明 sources 后在每个 Settings 分类可达 |
 | `settings.sources.panel` | musicSources | 380 × 240 | sources 分类必需，包含 WebDAV、Extensions 与 Cache |

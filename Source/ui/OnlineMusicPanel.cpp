@@ -1,4 +1,5 @@
 #include "OnlineMusicPanel.h"
+#include "SourcePanelActions.h"
 #include "app/PlayerController.h"
 
 OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& skin)
@@ -6,7 +7,7 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
 {
     int order = 0;
     for (auto* c : std::initializer_list<juce::Component*> { &provider, &query, &search, &preview, &results,
-        &previous, &next, &play, &enqueue, &link, &save, &update, &import, &manage, &status })
+        &previous, &next, &play, &enqueue, &link, &save, &update, &more, &import, &manage, &status })
     {
         addAndMakeVisible (c);
         if (c != &status) c->setExplicitFocusOrder (++order);
@@ -47,7 +48,9 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
             juce::URL (track->externalUrl).launchInDefaultBrowser();
     };
     save.onClick = [this] { if (pageIsCurrent()) sources.importPlaylist(); };
-    update.onClick = [this] { updatePlaylist(); };
+    update.onClick = [this] { updatePlaylist (update); };
+    more.setTooltip ("Track and playlist actions");
+    more.onClick = [this] { showCompactActions(); };
     import.onClick = [this] { if (onManageSources) onManageSources (true); };
     manage.onClick = [this] { if (onManageSources) onManageSources (false); };
     refresh();
@@ -123,7 +126,6 @@ void OnlineMusicPanel::refresh()
             if (saved.catalogSourceId == p->sourceId && saved.catalogProvider == p->provider && saved.catalogPlaylistId == p->playlistId)
                 matchingPlaylists.add (saved.id);
     updateActions();
-    resized();
 }
 void OnlineMusicPanel::chooseProvider()
 {
@@ -148,7 +150,34 @@ void OnlineMusicPanel::playSelection (CatalogTrackAction action)
 {
     if (selectedTrack()) sources.useTracks ({ results.getSelectedRow() }, action);
 }
-void OnlineMusicPanel::updatePlaylist()
+void OnlineMusicPanel::showCompactActions()
+{
+    if (! pageIsCurrent()) return;
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&adapter);
+    menu.addItem (1, play.getButtonText(), play.isEnabled());
+    menu.addItem (2, enqueue.getButtonText(), enqueue.isEnabled());
+    menu.addItem (3, link.getButtonText(), link.isEnabled());
+    if (displayedPage->action == "playlist")
+    {
+        menu.addSeparator();
+        menu.addItem (4, save.getButtonText(), save.isEnabled());
+        if (! matchingPlaylists.isEmpty()) menu.addItem (5, update.getButtonText(), update.isEnabled());
+    }
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&more),
+        [safe = juce::Component::SafePointer<OnlineMusicPanel> (this), page = displayedPage,
+         resource = selectedResource, row = results.getSelectedRow()] (int id)
+        {
+            if (! safe || ! safe->pageIsCurrent() || safe->displayedPage != page) return;
+            if (id <= 3 && (safe->selectedResource != resource || safe->results.getSelectedRow() != row)) return;
+            if (id == 5) { safe->updatePlaylist (safe->more); return; }
+            const std::array<juce::Button*, 4> actions { &safe->play, &safe->enqueue, &safe->link, &safe->save };
+            if (id >= 1 && id <= static_cast<int> (actions.size()))
+                if (auto* action = actions[static_cast<size_t> (id - 1)]; action->isEnabled()) action->onClick();
+        });
+}
+
+void OnlineMusicPanel::updatePlaylist (juce::Button& anchor)
 {
     if (! pageIsCurrent()) return;
     if (matchingPlaylists.size() == 1) { sources.importPlaylist (matchingPlaylists[0]); return; }
@@ -157,7 +186,7 @@ void OnlineMusicPanel::updatePlaylist()
     for (int i = 0; i < matchingPlaylists.size(); ++i)
         if (const auto* p = controller.getLibrary().getPlaylist (matchingPlaylists[i])) menu.addItem (i + 1, p->name);
     const auto identity = displayedPage;
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&update),
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&anchor),
         [safe = juce::Component::SafePointer<OnlineMusicPanel> (this), ids = matchingPlaylists, identity] (int result)
         { if (safe && safe->displayedPage == identity && safe->pageIsCurrent() && result > 0) safe->sources.importPlaylist (ids[result - 1]); });
 }
@@ -171,7 +200,7 @@ void OnlineMusicPanel::updateActions()
     const auto allowed = [&] (const char* action)
     { return cat && cat->id == sourceId && OnlineMusicCatalog::supports (*cat, providerId, action); };
     const auto populated = ! providers.empty();
-    for (auto* c : std::initializer_list<juce::Component*> { &provider, &query, &search, &preview, &results, &previous, &next, &play, &enqueue, &link })
+    for (auto* c : std::initializer_list<juce::Component*> { &provider, &query, &search, &preview, &results, &previous, &next })
         c->setVisible (populated);
     import.setVisible (! populated);
     const auto ready = query.getText().trim().isNotEmpty() && ! v.busy;
@@ -182,20 +211,21 @@ void OnlineMusicPanel::updateActions()
     enqueue.setEnabled (selected && ! v.busy);
     link.setEnabled (selected && selected->externalUrl.isNotEmpty());
     previous.setEnabled (p && v.canGoBack && ! v.busy); next.setEnabled (p && p->nextCursor.isNotEmpty() && ! v.busy);
-    save.setVisible (p && p->action == "playlist"); update.setVisible (save.isVisible() && ! matchingPlaylists.isEmpty());
+    more.setEnabled (pageIsCurrent() && (selected || p->action == "playlist"));
     save.setEnabled (! v.busy); update.setEnabled (! v.busy);
-    auto message = v.error.isNotEmpty() ? v.error : v.busy ? juce::String ("Loading…") : juce::String {};
+    auto message = v.error.isNotEmpty() ? v.error : v.busy ? juce::String::fromUTF8 ("Loading…") : juce::String {};
     if (message.isEmpty())
     {
         if (! populated) message = "Import and enable an extension with search or playlist access.";
         else if (! cat) message = "Choose a catalogue provider.";
-        else if (p) message = (p->name.isEmpty() ? juce::String {} : p->name + " · ")
+        else if (p) message = (p->name.isEmpty() ? juce::String {} : p->name + juce::String::fromUTF8 (" · "))
             + juce::String (static_cast<int> (p->items.size())) + (p->items.size() == 1 ? " accessible track on this page" : " accessible tracks on this page")
-            + (p->total ? " · " + juce::String (*p->total) + " total" : juce::String {});
+            + (p->total ? juce::String::fromUTF8 (" · ") + juce::String (*p->total) + " total" : juce::String {});
         else message = "Enter search terms or a playlist link.";
-        if (selected && ! usablePlayback) message += " · Choose a compatible playback source.";
+        if (selected && ! usablePlayback) message += juce::String::fromUTF8 (" · Choose a compatible playback source.");
     }
     status.setText (message, juce::dontSendNotification); status.setTooltip (message);
+    resized();
 }
 void OnlineMusicPanel::focusSearch() { if (query.isShowing()) { query.grabKeyboardFocus(); query.selectAll(); } }
 void OnlineMusicPanel::lookAndFeelChanged() { resized(); }
@@ -210,29 +240,52 @@ void OnlineMusicPanel::applyStyles()
 }
 void OnlineMusicPanel::resized()
 {
+    if (getLocalBounds().isEmpty()) return;
     if (getParentComponent()) applyStyles();
     auto metrics = adapter.controlStyleFor (*this, SkinRenderTarget::onlineCatalog);
     const int gap = juce::roundToInt (metrics && metrics->itemGap ? *metrics->itemGap : 6);
     auto area = getLocalBounds().reduced (juce::roundToInt (metrics && metrics->padding ? *metrics->padding : 10));
-    const auto row = [&] (std::initializer_list<juce::Component*> controls, juce::Rectangle<int> line)
-    {
-        int count = 0;
-        for (auto* child : controls) if (child->isVisible()) ++count;
-        for (auto* child : controls) if (child->isVisible())
-        {
-            child->setBounds (line.removeFromLeft ((line.getWidth() - (count - 1) * gap) / count));
-            line.removeFromLeft (gap); --count;
-        }
-    };
+    const auto minTable = results.getHeaderHeight() + results.getRowHeight() + 2 * results.getOutlineThickness();
+    const auto playlist = displayedPage && displayedPage->action == "playlist";
+    const auto compact = area.getHeight() < 32 + 3 * 30 + (playlist ? 28 : 0) + 4 * gap + minTable;
+    const auto direct = ! providers.empty() && ! compact;
+    for (auto* button : { &play, &enqueue, &link }) button->setVisible (direct);
+    save.setVisible (direct && playlist); update.setVisible (save.isVisible() && ! matchingPlaylists.isEmpty());
+    more.setVisible (! providers.empty() && compact);
     if (providers.empty())
     {
-        status.setBounds (area.removeFromTop (48)); row ({ &import, &manage }, area.removeFromTop (32)); return;
+        status.setBounds (area.removeFromTop (48));
+        auto actions = area.removeFromTop (32);
+        placeSourceActions (adapter, actions, gap, { &import, &manage });
+        return;
     }
     auto top = area.removeFromTop (32);
     provider.setBounds (top.removeFromLeft (juce::jmin (220, top.getWidth() / 2))); top.removeFromLeft (gap);
     query.setBounds (top); area.removeFromTop (gap);
-    row ({ &search, &preview, &manage }, area.removeFromTop (30)); area.removeFromTop (gap);
-    row ({ &play, &enqueue, &link }, area.removeFromBottom (30)); area.removeFromBottom (gap);
-    row ({ &previous, &next, &save, &update }, area.removeFromBottom (30));
-    status.setBounds (area.removeFromBottom (28)); results.setBounds (area);
+    auto searchActions = area.removeFromTop (30);
+    placeSourceActions (adapter, searchActions, gap, { &manage }, true);
+    searchActions.removeFromRight (gap);
+    placeSourceActions (adapter, searchActions, gap, { &search, &preview });
+    area.removeFromTop (gap);
+
+    auto bottom = area.removeFromBottom (30);
+    if (compact)
+    {
+        placeSourceActions (adapter, bottom, gap, { &previous, &next, &more }, true);
+        bottom.removeFromRight (gap);
+        status.setBounds (bottom);
+    }
+    else
+    {
+        placeSourceActions (adapter, bottom, gap, { &play, &enqueue, &link });
+        area.removeFromBottom (gap);
+        auto pageActions = area.removeFromBottom (30);
+        placeSourceActions (adapter, pageActions, gap, { &previous, &next }, true);
+        if (update.isVisible()) placeSourceActions (adapter, pageActions, gap, { &save, &update });
+        else if (save.isVisible()) placeSourceActions (adapter, pageActions, gap, { &save });
+        if (playlist) status.setBounds (area.removeFromBottom (28));
+        else { pageActions.removeFromRight (gap); status.setBounds (pageActions); }
+    }
+    area.removeFromBottom (gap);
+    results.setBounds (area);
 }

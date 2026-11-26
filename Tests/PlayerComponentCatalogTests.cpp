@@ -306,7 +306,7 @@ public:
         beginTest ("freezes semantic icons for universally recognisable actions");
         {
             const std::map<juce::String, juce::String> expectedIcons {
-                { "settings.open", "settings" }, { "library.add", "add" },
+                { "settings.open", "settings" }, { "library.add", "add" }, { "library.online", "globe" },
                 { "lyrics.toggle", "lyrics" }, { "lyrics.actions", "more" },
                 { "player.fullscreen", "fullscreen" }, { "player.mini", "mini" },
                 { "player.restore", "restore" }, { "player.pin", "pin" },
@@ -338,7 +338,7 @@ public:
                 {
                     const auto expectedPresentation =
                         (descriptor.id.startsWith ("settings.plugins.") && descriptor.id != "settings.plugins.removeDirectory")
-                            || descriptor.id.startsWith ("settings.skins.")
+                            || descriptor.id.startsWith ("settings.skins.") || descriptor.id == "library.online"
                         ? juce::String ("leading") : juce::String ("only");
                     expectEquals (descriptor.iconPresentation,
                                   expectedPresentation, descriptor.id);

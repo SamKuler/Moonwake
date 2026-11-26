@@ -803,6 +803,7 @@ public:
                     auto index = juce::JSON::parse (foundationPackage.readText (path, legacyReport));
                     index.getDynamicObject()->removeProperty ("lyrics");
                     index.getDynamicObject()->removeProperty ("visualizer");
+                    index["textButton"].getDynamicObject()->removeProperty ("online");
                     index.getDynamicObject()->removeProperty ("onlineCatalog");
                     index.getDynamicObject()->removeProperty ("musicSources");
                     files.push_back ({ path, bytes (juce::JSON::toString (index)) });
@@ -1122,6 +1123,19 @@ public:
                 expect ((skin != nullptr) == (juce::String (version) == "0.12.0"), report.toText());
                 expect (report.hasCode ("COMPAT005") == (juce::String (version) == "0.11.0"), report.toText());
             }
+        }
+
+        beginTest ("the public globe material belongs to the 0.13 Online button contract");
+        for (const auto* version : { "0.12.0", "0.13.0" })
+        {
+            SkinValidationReport report;
+            const auto package = embedded ("online-icon", {
+                { "manifest.json", bytes (manifestFor ("test.online-icon", R"("components":"components/index.json")", 1, version, R"("renderers")")) },
+                { "components/index.json", bytes (R"({"textButton":{"catalogue":{"renderer":"components/button.json","slots":{"icon.globe":"surface.icon"}}}})") },
+                { "components/button.json", foundationPackage.readBinary ("components/leading-button.json", report) }
+            }, report);
+            expect ((package && SkinCompiler::compile (*package, foundation, report)) == (juce::String (version) == "0.13.0"), report.toText());
+            expect (report.hasCode ("COMPAT005") == (juce::String (version) == "0.12.0"), report.toText());
         }
 
         beginTest ("source section expressions declare app 0.13");

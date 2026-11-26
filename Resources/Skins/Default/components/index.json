@@ -542,7 +542,9 @@
     "listeningAmbientMode": "components/listeningAmbientMode.json",
     "listeningAmbientBack": "components/listeningAmbientBack.json",
     "studioAmbientMode": "components/studioAmbientMode.json",
-    "studioAmbientBack": "components/studioAmbientBack.json"
+    "studioAmbientBack": "components/studioAmbientBack.json",
+    "listeningNavOnline": "components/listeningNavOnline.json",
+    "studioNavOnline": "components/studioNavOnline.json"
   },
   "toggleButton": {
     "listening": "components/listening-toggle-button.json",
@@ -670,6 +672,32 @@
         "cell.title": "label.listeningQueueTitle",
         "cell.location": "label.listeningTableMetadata",
         "cell.duration": "label.listeningTable"
+      }
+    },
+    "listeningSourceItems": {
+      "renderer": "components/listening-collection-table.json",
+      "slots": {
+        "header.surface": "surface.listeningListRow",
+        "header.text": "label.listeningTable",
+        "row.surface": "surface.listeningTrackRow",
+        "cell.title": "label.listeningTable",
+        "cell.location": "label.listeningTable",
+        "cell.duration": "label.listeningTable",
+        "cell.artist": "label.listeningTable",
+        "cell.album": "label.listeningTable"
+      }
+    },
+    "studioSourceItems": {
+      "renderer": "components/studio-collection-table.json",
+      "slots": {
+        "header.surface": "surface.studioListRow",
+        "header.text": "label.studioTable",
+        "row.surface": "surface.studioTrackRow",
+        "cell.title": "label.studioTable",
+        "cell.location": "label.studioTable",
+        "cell.duration": "label.studioTable",
+        "cell.artist": "label.studioTable",
+        "cell.album": "label.studioTable"
       }
     }
   },
@@ -1277,7 +1305,7 @@
         "provider": "comboBox.listening",
         "query": "textEditor.listening",
         "action": "textButton.listeningNeutral",
-        "results": "table.listeningCollection",
+        "results": "table.listeningSourceItems",
         "status": "label.listeningMuted"
       }
     },
@@ -1287,7 +1315,7 @@
         "provider": "comboBox.studio",
         "query": "textEditor.studio",
         "action": "textButton.studioNeutral",
-        "results": "table.studioCollection",
+        "results": "table.studioSourceItems",
         "status": "label.studioMuted"
       }
     }
@@ -1301,7 +1329,7 @@
         "selector": "comboBox.listening",
         "action": "textButton.listeningNeutral",
         "enabled": "toggleButton.listening",
-        "items": "table.listeningCollection",
+        "items": "table.listeningSourceItems",
         "progress": "progressBar.listening",
         "status": "label.listeningMuted"
       }
@@ -1314,7 +1342,7 @@
         "selector": "comboBox.studio",
         "action": "textButton.studioNeutral",
         "enabled": "toggleButton.studio",
-        "items": "table.studioCollection",
+        "items": "table.studioSourceItems",
         "progress": "progressBar.studio",
         "status": "label.studioMuted"
       }

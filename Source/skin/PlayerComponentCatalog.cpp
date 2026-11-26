@@ -231,6 +231,7 @@ SkinComponentDescriptor makeTrackTable (juce::String id, std::set<SkinLayoutEntr
 const std::map<juce::String, juce::String>& iconPathData()
 {
     static const std::map<juce::String, juce::String> paths {
+        { "globe", "M21 12 C21 17 17 21 12 21 C7 21 3 17 3 12 C3 7 7 3 12 3 C17 3 21 7 21 12 Z M3 12 H21 M12 3 C7 8 7 16 12 21 C17 16 17 8 12 3 Z" },
         { "lyrics", "M4 5 L20 5 M4 10 L15 10 M4 15 L20 15 M4 20 L13 20" },
         { "fullscreen", "M9 4 L4 4 L4 9 M15 4 L20 4 L20 9 M4 15 L4 20 L9 20 M20 15 L20 20 L15 20" },
         { "exitFullscreen", "M4 9 L9 9 L9 4 M15 4 L15 9 L20 9 M4 15 L9 15 L9 20 M15 20 L15 15 L20 15" },
@@ -286,7 +287,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeDescriptor ("library.browseSongs", Kind::textButton),
         makeDescriptor ("library.browseFavourites", Kind::textButton),
         makeDescriptor ("library.browseQueue", Kind::textButton),
-        [] { auto button = version013Descriptor (makeDescriptor ("library.online", Kind::textButton));
+        [] { auto button = version013Descriptor (makeIconDescriptor ("library.online", "globe", {}, "leading"));
              button.dimensions = SkinComponentDimensions { 68, 28, 96, 32 }; return button; }(),
         version013Descriptor (makeDescriptor ("library.online.panel", Kind::onlineCatalog, { Entry::online }, {}, {}, {
             { "provider", "comboBox" }, { "query", "textEditor" }, { "action", "textButton" },

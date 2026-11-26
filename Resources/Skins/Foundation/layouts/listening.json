@@ -90,6 +90,7 @@
                 "id": "library-online-page0",
                 "type": "component",
                 "component": "library.online",
+                "style": "textButton.online",
                 "width": 86,
                 "height": 36,
                 "focusOrder": 43
@@ -737,6 +738,7 @@
                     "id": "library-online-page2",
                     "type": "component",
                     "component": "library.online",
+                    "style": "textButton.online",
                     "width": 86,
                     "height": 36,
                     "focusOrder": 43

@@ -8,6 +8,8 @@
 #include "fixtures/WavServer.h"
 #include "ui/OnlineMusicPanel.h"
 #include "ui/MusicLibraryPanel.h"
+#include "ui/PresetControls.h"
+#include "ui/settings/AudioSettingsPanel.h"
 #include "ui/settings/MusicSourcesPanel.h"
 #include "ui/SkinLayoutHost.h"
 
@@ -80,11 +82,16 @@ public:
         host.setLookAndFeel (&adapter);
         OnlineMusicPanel online (player, adapter);
         MusicSourcesPanel sources (service, adapter);
+        AudioSettingsPanel audioSettings (player, &adapter);
+        PresetControls presets ("Listening preset");
+        audioSettings.addTo (host); presets.addTo (host);
         MusicLibraryPanel library (player, adapter);
         library.addTo (host);
         double progress = 0;
         SkinComponentBindings bindings;
         library.bind (bindings, report);
+        audioSettings.bind (bindings, report);
+        presets.bind (bindings, "listeningPreset", report);
         std::vector<std::unique_ptr<juce::Component>> controls;
         for (const auto& desc : PlayerComponentCatalog::descriptors())
         {
@@ -114,9 +121,23 @@ public:
                 host.getLocalBounds(), 1, report, WorkspaceMode::listening, state, session), report.toText());
             bindings.find ("app.status")->setVisible (false);
             library.updateNavigation (true, ! settings);
+            for (size_t i = 0; i < settingsSectionNames.size(); ++i)
+                dynamic_cast<juce::Button*> (bindings.find ("settings.section." + juce::String (settingsSectionNames[i].data())))
+                    ->setToggleState (settings && i == static_cast<size_t> (section), juce::dontSendNotification);
             online.refresh(); sources.refresh();
         };
         page (false);
+        const auto checkTitleInset = [&] (SourceItemTable& table)
+        {
+            SkinRenderContext context;
+            context.bounds = { 0, 0, 160, 28 };
+            context.contentBounds = context.bounds;
+            context.primaryText = "Title";
+            const auto header = adapter.slotTextStyleFor (table, SkinRenderTarget::table, "header.text", context);
+            const auto title = adapter.slotTextStyleFor (table, SkinRenderTarget::table, "cell.title", context);
+            expect (header && title && juce::approximatelyEqual (header->bounds.getX(), title->bounds.getX()),
+                    "Plain source rows share the column heading inset");
+        };
         const auto completed = [&]
         {
             const auto deadline = juce::Time::getMillisecondCounterHiRes() + 10000;
@@ -139,14 +160,15 @@ public:
             if (b.isShowing() && b.isEnabled()) { b.triggerClick(); juce::MessageManager::getInstance()->runDispatchLoopUntil (110); }
             completed();
         };
-        const auto capture = [&] (juce::String name)
+        const auto capture = [&] (juce::String name, juce::Component* component = nullptr)
         {
             const auto output = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_SOURCE_CAPTURES", {});
             if (output.isEmpty()) return;
+            const auto bounds = component ? host.getLocalArea (component, component->getLocalBounds()) : host.getLocalBounds();
             auto file = juce::File (output).getChildFile (name + ".png");
             auto out = file.createOutputStream();
             expect (out && out->setPosition (0) && out->truncate().wasOk()
-                && juce::PNGImageFormat().writeImageToStream (host.createComponentSnapshot (host.getLocalBounds()), *out));
+                && juce::PNGImageFormat().writeImageToStream (host.createComponentSnapshot (bounds), *out));
         };
         for (auto mode : { WorkspaceMode::listening, WorkspaceMode::studio })
         {
@@ -201,12 +223,94 @@ public:
         expect (std::any_of (player.getLibrary().getTracks().begin(), player.getLibrary().getTracks().end(),
             [] (const auto& t) { return t.source.kind == TrackSource::Kind::webdav && t.source.path.endsWith ("music.wav"); }),
             "A selected audio file imports through its saved WebDAV binding: " + service.view().error);
+        beginTest ("The minimum directory fits a selectable row, completed status and cancellation at maximum skin spacing");
+        {
+            const auto originalSkin = manager.activeSelection();
+            const auto largeSpacing = root.getChildFile ("large-spacing");
+            expect (largeSpacing.getChildFile ("components").createDirectory().wasOk());
+            expect (largeSpacing.getChildFile ("manifest.json").replaceWithText (R"({
+                "skinApi":1,"id":"com.example.directory-spacing","name":"Directory spacing","version":"1.0.0",
+                "author":{"name":"Tests"},"minAppVersion":"0.13.0","extends":"builtin.foundation",
+                "capabilities":["renderers"],"entrypoints":{"components":"components/index.json"}})"));
+            expect (largeSpacing.getChildFile ("components/index.json").replaceWithText (
+                R"({"musicSources":{"default":"components/sources.json"},"onlineCatalog":{"default":"components/online.json"}})"));
+            expect (largeSpacing.getChildFile ("components/sources.json").replaceWithText (
+                R"({"apiVersion":1,"target":"musicSources","layers":[],"controlStyle":{"padding":24,"itemGap":12}})"));
+            expect (largeSpacing.getChildFile ("components/online.json").replaceWithText (
+                R"({"apiVersion":1,"target":"onlineCatalog","layers":[],"controlStyle":{"padding":24,"itemGap":12}})"));
+            const auto imported = manager.importSkin (largeSpacing);
+            expect (! imported.hasErrors(), imported.toText());
+            expect (manager.activate ({ "com.example.directory-spacing", "1.0.0" }, false, report), report.toText());
+            session = manager.activeSession();
+            session->animations().setReduceMotionEnabled (true);
+            page (true);
+            sources.setSize (380, 240);
+            const auto metrics = adapter.controlStyleFor (sources, SkinRenderTarget::musicSources);
+            expect (metrics && metrics->padding == 24.0f && metrics->itemGap == 12.0f);
+            auto* outer = dynamic_cast<juce::Viewport*> (sources.getChildComponent (0));
+            if (! outer || ! outer->getViewedComponent()) { expect (false); return; }
+            auto& form = *outer->getViewedComponent();
+            juce::Label* operationStatus = nullptr;
+            juce::ProgressBar* jobProgress = nullptr;
+            for (auto* c : form.getChildren())
+            {
+                if (auto* l = dynamic_cast<juce::Label*> (c); l && l->isShowing()
+                    && l->getText().trim() == service.view().message.trim()) operationStatus = l;
+                if (auto* progressBar = dynamic_cast<juce::ProgressBar*> (c)) jobProgress = progressBar;
+            }
+            expect (service.view().message.isNotEmpty() && operationStatus && jobProgress);
+            if (! operationStatus || ! jobProgress) return;
+            const auto checkDirectory = [&] (bool busy)
+            {
+                const auto padded = form.getLocalBounds().reduced (24);
+                expect (outer->getViewedComponent()->getHeight() == 240 && ! outer->getVerticalScrollBar().isVisible());
+                for (auto* child : form.getChildren())
+                    if (child->isVisible())
+                        expect (! child->getBounds().isEmpty() && padded.contains (child->getBounds()),
+                                "Control within padded form: " + child->getTitle());
+                expect (entries->rowCount() > 0 && entries->getHeader().isShowing());
+                expect (entries->getViewport()->getMaximumVisibleHeight() >= entries->getRowHeight(),
+                        "The visible table body contains a whole row");
+                const auto firstRow = entries->getRowPosition (0, true);
+                const auto* tableView = entries->getViewport();
+                expect (firstRow.getY() >= tableView->getY()
+                    && firstRow.getBottom() <= tableView->getY() + tableView->getMaximumVisibleHeight());
+                expectEquals (entries->getRowContainingPosition (entries->getWidth() / 2, firstRow.getCentreY()), 0);
+                expect (operationStatus->isShowing() && operationStatus->getText().trim().isNotEmpty());
+                expect (entries->getBottom() + 12 <= operationStatus->getY());
+                if (busy)
+                {
+                    auto& stop = button (sources, "Cancel");
+                    expect (stop.isShowing() && stop.isEnabled() && jobProgress->isShowing());
+                    expect (! stop.getBounds().intersects (operationStatus->getBounds())
+                        && ! jobProgress->getBounds().intersects (operationStatus->getBounds())
+                        && ! stop.getBounds().intersects (jobProgress->getBounds()));
+                }
+            };
+            checkDirectory (false); capture ("minimum-directory-complete", &sources);
+            entries->deselectAllRows();
+            dav.holdDav = true;
+            button (sources, "Import current folder").onClick();
+            expect (dav.davBlocked.wait (3000)); sources.refresh();
+            expect (service.view().busy); checkDirectory (true); capture ("minimum-directory-busy", &sources);
+            button (sources, "Cancel").triggerClick();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (120);
+            expect (! service.view().busy);
+            dav.holdDav = false;
+            expect (manager.activate (originalSkin, false, report), report.toText());
+            session = manager.activeSession(); session->animations().setReduceMotionEnabled (true);
+            page (true);
+            click (sources, "Browse");
+            entries->selectRow (0); click (sources, "Open folder");
+        }
         click (sources, "Up"); expect (service.view().directory.isEmpty(), "Up returns to the connection root");
         const auto normalBounds = sources.getBounds();
         sources.setSize (380, 240);
         click (sources, "Edit connection");
         dav.davFiles = 320;
+        const auto selectorBeforeScroll = area->getBounds();
         click (sources, "Browse");
+        expect (area->getBounds() == selectorBeforeScroll, "Switching scroll owners keeps the full-width area selector aligned");
         auto* viewport = dynamic_cast<juce::Viewport*> (sources.getChildComponent (0));
         auto* tableViewport = entries->getViewport();
         expect (viewport && viewport->getViewedComponent()->getHeight() == viewport->getHeight());
@@ -243,10 +347,28 @@ public:
         area->setSelectedId (1, juce::sendNotificationSync);
         for (int w : { 1040, 1240 }) for (bool dark : { false, true })
         {
-            host.setSize (w, w == 1040 ? 700 : 800); page (true, dark);
+            host.setSize (w, w == 1040 ? 700 : 800);
+            page (true, dark, SettingsSection::audio);
+            audioSettings.refresh();
+            auto& heading = audioSettings.headingControl();
+            const auto sectionOrigin = host.getLocalPoint (&heading, juce::Point<int>());
+            const auto suffix = juce::String (w) + (dark ? "-dark" : "-light");
+            capture ("audio-native-" + suffix);
+            page (true, dark);
+            expect (host.getLocalPoint (&sources, juce::Point<int>()) == sectionOrigin);
+            expectEquals (host.getLocalPoint (area, juce::Point<int>()).y, sectionOrigin.y);
+            if (server->isShowing())
+            {
+                bool aligned = false;
+                for (auto* c : server->getParentComponent()->getChildren())
+                    if (auto* l = dynamic_cast<juce::Label*> (c); l && l->getText() == server->getTitle())
+                        aligned = l->getBounds().getCentreY() == server->getBounds().getCentreY();
+                expect (aligned && server->getX() == name->getX());
+            }
             auto* view = dynamic_cast<juce::Viewport*> (sources.getChildComponent (0));
             expect (view && sources.isShowing() && entries->getViewport()->isVerticalScrollBarShown()
                 && ! view->getVerticalScrollBar().isVisible());
+            checkTitleInset (*entries);
             capture ("sources-" + juce::String (w) + (dark ? "-dark" : "-light"));
         }
         if (button (sources, "Edit connection").isShowing()) click (sources, "Edit connection");
@@ -304,10 +426,80 @@ public:
         expect (queue.size() == 2 && queue[0].id != queue[1].id && queue[0].source.identity() == queue[1].source.identity());
         for (int w : { 1040, 1240 }) for (bool dark : { false, true })
         {
-            host.setSize (w, w == 1040 ? 700 : 800); page (false, dark); query->grabKeyboardFocus();
+            host.setSize (w, w == 1040 ? 700 : 800);
+            library.showLibrary();
+            SkinLayoutState state; state.darkAppearance = dark;
+            expect (layout.apply (SkinLayoutEntry::library, host.getLocalBounds(), 1, report,
+                                  WorkspaceMode::listening, state, session), report.toText());
+            bindings.find ("app.status")->setVisible (false);
+            dynamic_cast<juce::Button*> (bindings.find ("library.browseAlbums"))->onClick();
+            library.updateNavigation (true, true);
+            const auto libraryOrigin = host.getLocalPoint (bindings.find ("library.grid"), juce::Point<int>());
+            capture ("library-native-" + juce::String (w) + (dark ? "-dark" : "-light"));
+            page (false, dark); query->grabKeyboardFocus();
+            auto* provider = named<juce::ComboBox> (online, "Catalogue provider and extension");
+            expect (provider && host.getLocalPoint (provider, juce::Point<int>()) == libraryOrigin);
+            expect (provider && provider->getBounds().getCentreY() == query->getBounds().getCentreY());
+            expectEquals (button (online, "Preview playlist").getX() - button (online, "Search").getRight(), 6);
+            expectEquals (button (online, "Music sources").getRight(), query->getRight());
             expect (query->hasKeyboardFocus (false) && results->getSelectedRow() == 0);
             expect (! button (online, "Open source link").isEnabled());
+            checkTitleInset (*results);
             capture ("online-" + juce::String (w) + (dark ? "-dark" : "-light"));
+        }
+        beginTest ("Compact catalogue actions retain the selected resource and the page that opened the menu");
+        {
+            const auto originalSkin = manager.activeSelection();
+            expect (manager.activate ({ "com.example.directory-spacing", "1.0.0" }, false, report), report.toText());
+            session = manager.activeSession(); session->animations().setReduceMotionEnabled (true);
+            page (false); online.setSize (440, 248);
+            const auto metrics = adapter.controlStyleFor (online, SkinRenderTarget::onlineCatalog);
+            expect (metrics && metrics->padding == 24.0f && metrics->itemGap == 12.0f);
+            auto& more = button (online, "Actions");
+            expect (more.isShowing() && ! button (online, "Play").isShowing());
+            const auto checkCompact = [&]
+            {
+                const auto padded = online.getLocalBounds().reduced (24);
+                for (auto* child : online.getChildren())
+                    if (child->isVisible()) expect (padded.contains (child->getBounds()) && ! child->getBounds().isEmpty(), child->getTitle());
+                expect (results->getViewport()->getMaximumVisibleHeight() >= results->getRowHeight());
+            };
+            checkCompact(); capture ("minimum-catalogue-selection", &online);
+            const auto dismiss = [&] (int id)
+            {
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
+                auto* menu = juce::Component::getCurrentlyModalComponent();
+                expect (menu != nullptr);
+                if (menu) menu->exitModalState (id);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
+            };
+            auto sizeBefore = player.getPlaylist().size();
+            more.grabKeyboardFocus();
+            expect (more.hasKeyboardFocus (false));
+            host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey));
+            dismiss (2);
+            expectEquals (player.getPlaylist().size(), sizeBefore + 1);
+            more.onClick();
+            service.nextPage();
+            waitForService();
+            dismiss (2);
+            expectEquals (player.getPlaylist().size(), sizeBefore + 1, "A compact-menu result from the old page cannot enqueue its successor");
+            online.refresh();
+            button (online, "Previous").onClick(); completed();
+            query->setText ("restricted"); click (online, "Preview playlist");
+            expect (service.view().error.isNotEmpty()); checkCompact(); capture ("minimum-catalogue-error", &online);
+            query->setText ("share/field"); click (online, "Preview playlist");
+            more.onClick(); dismiss (4); completed();
+            expect (service.view().error.isEmpty() && player.getLibrary().getPlaylists().size() == 1);
+            if (! player.getLibrary().getPlaylists().empty())
+            {
+                const auto savedId = player.getLibrary().getPlaylists().front().id;
+                expect (player.deleteSavedPlaylist (savedId));
+            }
+            expect (manager.activate (originalSkin, false, report), report.toText());
+            session = manager.activeSession(); session->animations().setReduceMotionEnabled (true);
+            page (false);
+            query->setText ("field"); click (online, "Search"); results->selectRow (0);
         }
         click (online, "Play");
         juce::AudioBuffer<float> output (2, 256);

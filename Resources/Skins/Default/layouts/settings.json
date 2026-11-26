@@ -87,7 +87,7 @@
                     "id": "room-library-49-settings-online",
                     "type": "component",
                     "component": "library.online",
-                    "style": "textButton.listeningSettingsCategory",
+                    "style": "textButton.listeningNavOnline",
                     "focusOrder": 3,
                     "height": 36,
                     "shrink": 0
@@ -1711,7 +1711,7 @@
                         "id": "system-live-branch-00--room-library-114-settings-online",
                         "type": "component",
                         "component": "library.online",
-                        "style": "textButton.listeningSettingsCategory",
+                        "style": "textButton.listeningNavOnline",
                         "focusOrder": 3,
                         "height": 36,
                         "shrink": 0
@@ -3342,7 +3342,7 @@
                         "id": "live-branch-00--room-library-114-settings-online",
                         "type": "component",
                         "component": "library.online",
-                        "style": "textButton.listeningSettingsCategory",
+                        "style": "textButton.listeningNavOnline",
                         "focusOrder": 3,
                         "height": 36,
                         "shrink": 0
@@ -4841,7 +4841,7 @@
                         "id": "room-library-114-settings-online",
                         "type": "component",
                         "component": "library.online",
-                        "style": "textButton.listeningSettingsCategory",
+                        "style": "textButton.listeningNavOnline",
                         "focusOrder": 3,
                         "height": 36,
                         "shrink": 0
@@ -6463,7 +6463,7 @@
                         "id": "system-live-branch-02--room-library-114-settings-dark-online",
                         "type": "component",
                         "component": "library.online",
-                        "style": "textButton.studioSettingsCategory",
+                        "style": "textButton.studioNavOnline",
                         "focusOrder": 3,
                         "height": 36,
                         "shrink": 0
@@ -8094,7 +8094,7 @@
                         "id": "live-branch-02--room-library-114-settings-dark-online",
                         "type": "component",
                         "component": "library.online",
-                        "style": "textButton.studioSettingsCategory",
+                        "style": "textButton.studioNavOnline",
                         "focusOrder": 3,
                         "height": 36,
                         "shrink": 0
@@ -9593,7 +9593,7 @@
                         "id": "room-library-114-settings-dark-online",
                         "type": "component",
                         "component": "library.online",
-                        "style": "textButton.studioSettingsCategory",
+                        "style": "textButton.studioNavOnline",
                         "focusOrder": 3,
                         "height": 36,
                         "shrink": 0
@@ -11214,7 +11214,7 @@
                         "id": "system-live-branch-04--room-library-49-settings-dark-online",
                         "type": "component",
                         "component": "library.online",
-                        "style": "textButton.studioSettingsCategory",
+                        "style": "textButton.studioNavOnline",
                         "focusOrder": 3,
                         "height": 36,
                         "shrink": 0
@@ -12844,7 +12844,7 @@
                         "id": "live-branch-04--room-library-49-settings-dark-online",
                         "type": "component",
                         "component": "library.online",
-                        "style": "textButton.studioSettingsCategory",
+                        "style": "textButton.studioNavOnline",
                         "focusOrder": 3,
                         "height": 36,
                         "shrink": 0
@@ -14342,7 +14342,7 @@
                         "id": "room-library-49-settings-dark-online",
                         "type": "component",
                         "component": "library.online",
-                        "style": "textButton.studioSettingsCategory",
+                        "style": "textButton.studioNavOnline",
                         "focusOrder": 3,
                         "height": 36,
                         "shrink": 0
@@ -15963,7 +15963,7 @@
                         "id": "system-live-branch-06--room-library-49-settings-online",
                         "type": "component",
                         "component": "library.online",
-                        "style": "textButton.listeningSettingsCategory",
+                        "style": "textButton.listeningNavOnline",
                         "focusOrder": 3,
                         "height": 36,
                         "shrink": 0
@@ -17586,7 +17586,7 @@
                         "id": "live-branch-06--room-library-49-settings-online",
                         "type": "component",
                         "component": "library.online",
-                        "style": "textButton.listeningSettingsCategory",
+                        "style": "textButton.listeningNavOnline",
                         "focusOrder": 3,
                         "height": 36,
                         "shrink": 0

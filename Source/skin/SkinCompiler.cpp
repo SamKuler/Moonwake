@@ -820,6 +820,8 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
             for (const auto& path : renderer.renderer.contextPaths)
                 if (path.startsWith ("appearance.") || path == "slot.byline")
                     requireFeatureVersion ("Renderer context " + path);
+            if (renderer.renderer.target == SkinRenderTarget::textButton && renderer.slotStyles.contains ("icon.globe"))
+                requireFeatureVersion ("Online navigation icon", "0.13.0");
             if (renderer.renderer.target == SkinRenderTarget::visualizer || renderer.renderer.target == SkinRenderTarget::onlineCatalog
                 || renderer.renderer.target == SkinRenderTarget::musicSources)
                 requireFeatureVersion (skinRenderTargetName (renderer.renderer.target), "0.13.0");

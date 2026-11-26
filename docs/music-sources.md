@@ -6,7 +6,7 @@
 
 每个提供方分别选择 Catalogue source 和 Playback source。音质来自所选播放扩展。Moonwake Source API 1 可声明搜索、歌单、详情、歌词、封面和播放地址解析。兼容脚本按其声明提供播放和内容动作；搜索及歌单来自 API 1 目录。两份扩展配对时须使用相同的提供方和稳定曲目 ID。兼容播放脚本需要目录声明 details 并提供相应曲目元数据。实际能否访问曲目取决于导入扩展和服务授予的权限。[扩展协议与数据格式](music-source-api.md)
 
-在 Library → Online 或 View → Online catalogue 选定目录，输入关键词后点 Search。选中结果后可播放、加入队尾，或打开来源提供的公开链接。输入歌单链接或标识后点 Preview playlist；上一页、下一页可查看各页条目。Save as new 导入全部可访问条目，保留顺序和重复曲目。再次预览同一歌单可选 Update playlist，曲库中的 Refresh from catalogue 也可按已保存的来源更新。Back 返回进入目录前的页面。
+在 Library → Online 或 View → Online catalogue 选定目录，输入关键词后点 Search。选中结果后可播放、加入队尾，或打开来源提供的公开链接。输入歌单链接或标识后点 Preview playlist；上一页、下一页可查看各页条目。Save as new 导入全部可访问条目，保留顺序和重复曲目。再次预览同一歌单可选 Update playlist，曲库中的 Refresh from catalogue 也可按已保存的来源更新。高度较小的面板在 Actions 菜单中提供曲目与歌单操作，翻页按钮仍位于表格下方。Back 返回进入目录前的页面。
 
 ## WebDAV 曲库
 

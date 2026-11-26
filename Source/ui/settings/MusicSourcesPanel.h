@@ -36,7 +36,8 @@ private:
     juce::Component form;
     juce::ComboBox area, connections, installed, provider, catalogue, playback, quality;
     juce::Label areaLabel, connectionLabel, extensionLabel, providerLabel, catalogueLabel, playbackLabel, qualityLabel,
-        metadata, status, directory, usage;
+        status, directory, usage;
+    juce::OwnedArray<juce::Label> metadata;
     std::array<juce::Label, 5> fieldLabels;
     std::array<juce::TextEditor, 5> fields;
     juce::TextButton test { "Test" }, save { "Save" }, list { "Browse" }, removeConnection { "Remove" },

@@ -143,7 +143,13 @@
         "icon.stop": "surface.onPrimaryIcon"
       }
     },
-    "mode": "components/mode-button.json"
+    "mode": "components/mode-button.json",
+    "online": {
+      "renderer": "components/leading-button.json",
+      "slots": {
+        "icon.globe": "surface.icon"
+      }
+    }
   },
   "toggleButton": {
     "default": "components/toggle-button.json",

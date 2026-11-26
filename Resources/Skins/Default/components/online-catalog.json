@@ -3,7 +3,7 @@
   "target": "onlineCatalog",
   "layers": [],
   "controlStyle": {
-    "padding": 10,
+    "padding": 0,
     "itemGap": 6
   }
 }

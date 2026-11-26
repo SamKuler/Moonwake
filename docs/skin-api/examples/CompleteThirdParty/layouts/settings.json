@@ -35,7 +35,7 @@
                 "id": "room-settings-99-online",
                 "type": "component",
                 "component": "library.online",
-                "style": "textButton.default",
+                "style": "textButton.online",
                 "focusOrder": 3,
                 "height": 36,
                 "shrink": 0
@@ -1269,7 +1269,7 @@
                     "id": "room-settings-206-online",
                     "type": "component",
                     "component": "library.online",
-                    "style": "textButton.default",
+                    "style": "textButton.online",
                     "focusOrder": 3,
                     "height": 36,
                     "shrink": 0

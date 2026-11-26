@@ -35,7 +35,7 @@
                 "id": "room-library-49-online-page0",
                 "type": "component",
                 "component": "library.online",
-                "style": "textButton.default",
+                "style": "textButton.online",
                 "focusOrder": 21,
                 "height": 36,
                 "shrink": 0
@@ -674,7 +674,7 @@
                     "id": "live-branch-00--room-library-114-online-page1",
                     "type": "component",
                     "component": "library.online",
-                    "style": "textButton.default",
+                    "style": "textButton.online",
                     "focusOrder": 21,
                     "height": 36,
                     "shrink": 0
@@ -1208,7 +1208,7 @@
                     "id": "room-library-114-online-page2",
                     "type": "component",
                     "component": "library.online",
-                    "style": "textButton.default",
+                    "style": "textButton.online",
                     "focusOrder": 21,
                     "height": 36,
                     "shrink": 0
@@ -1852,7 +1852,7 @@
                     "id": "live-branch-02--room-library-49-online-page3",
                     "type": "component",
                     "component": "library.online",
-                    "style": "textButton.default",
+                    "style": "textButton.online",
                     "focusOrder": 21,
                     "height": 36,
                     "shrink": 0

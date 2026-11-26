@@ -1,4 +1,5 @@
 #include "MusicSourcesPanel.h"
+#include "ui/SourcePanelActions.h"
 
 namespace
 {
@@ -20,14 +21,14 @@ void populate (juce::ComboBox& box, const juce::StringArray& names, int selected
     box.setSelectedItemIndex (selected, juce::dontSendNotification);
 }
 
-juce::String describe (const ImportedMusicSource& source)
+juce::StringArray describe (const ImportedMusicSource& source)
 {
     juce::StringArray lines { source.name + " " + source.version
-        + (source.author.isEmpty() ? juce::String {} : " · " + source.author) };
+        + (source.author.isEmpty() ? juce::String {} : juce::String::fromUTF8 (" · ") + source.author) };
     for (const auto& [id, p] : source.providers)
-        lines.add (p.name + " (" + id + ") · " + p.actions.joinIntoString (", ")
-            + (p.qualities.isEmpty() ? juce::String {} : " · " + p.qualities.joinIntoString (", ")));
-    return lines.joinIntoString ("\n");
+        lines.add (p.name + " (" + id + juce::String::fromUTF8 (") · ") + p.actions.joinIntoString (", ")
+            + (p.qualities.isEmpty() ? juce::String {} : juce::String::fromUTF8 (" · ") + p.qualities.joinIntoString (", ")));
+    return lines;
 }
 }
 
@@ -65,7 +66,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     fields[4].setTooltip ("Leave blank to keep the saved password for this server and user.");
     for (auto* c : std::initializer_list<juce::Component*> { &test, &save, &list, &removeConnection, &directory, &edit, &up, &items,
         &open, &add, &extensionLabel, &installed, &inspect, &accept, &enabled, &replace, &rollback, &remove,
-        &metadata, &providerLabel, &provider, &catalogueLabel, &catalogue, &playbackLabel, &playback,
+        &providerLabel, &provider, &catalogueLabel, &catalogue, &playbackLabel, &playback,
         &qualityLabel, &quality, &usage, &measure, &clear, &status, &progress, &cancel }) addControl (*c);
     for (const auto& [l, box, name] : { std::tuple { &extensionLabel, &installed, "Extension" },
         { &providerLabel, &provider, "Provider" }, { &catalogueLabel, &catalogue, "Catalogue source" },
@@ -170,6 +171,7 @@ void MusicSourcesPanel::importSelection()
 void MusicSourcesPanel::switchArea()
 {
     scroll.setViewPosition (0, 0);
+    tested = false;
     completedBeforeCache.clear();
     cacheReadPending = area.getSelectedId() == cache;
     if (cacheReadPending && ! sources.view().busy)
@@ -281,7 +283,13 @@ void MusicSourcesPanel::refresh()
     enabled.setToggleState (source && source->enabled, juce::dontSendNotification);
     for (juce::Component* c : std::initializer_list<juce::Component*> { &enabled, &replace, &remove }) c->setEnabled (source && ! v.busy);
     rollback.setEnabled (source && source->rollbackDigest.isNotEmpty() && ! v.busy);
-    label (metadata, v.inspected ? describe (*v.inspected) : source ? describe (*source) : juce::String {});
+    const auto lines = v.inspected ? describe (*v.inspected) : source ? describe (*source) : juce::StringArray {};
+    while (metadata.size() > lines.size()) metadata.removeLast();
+    for (int i = 0; i < lines.size(); ++i)
+    {
+        if (i == metadata.size()) form.addAndMakeVisible (metadata.add (std::make_unique<juce::Label>()));
+        label (*metadata[i], lines[i]);
+    }
     accept.setButtonText (replacementId.isEmpty() ? "Install" : "Install replacement");
     updatePreferences();
     updateDirectoryActions();
@@ -289,7 +297,7 @@ void MusicSourcesPanel::refresh()
     label (directory, fields[0].getText().trim() + "  /" + v.directory);
     label (status, (area.getSelectedId() == cache && completedBeforeCache.isNotEmpty() ? completedBeforeCache + " " : juce::String {})
         + (v.message.isEmpty() ? juce::String {} : v.message + " ") + (v.error.isNotEmpty() ? v.error
-        : v.busy ? (v.processed > 0 ? "Processed " + juce::String (v.processed) : juce::String ("Working…"))
+        : v.busy ? (v.processed > 0 ? "Processed " + juce::String (v.processed) : juce::String::fromUTF8 ("Working…"))
         : tested ? juce::String ("Connection successful.") : juce::String {}));
     if (v.cacheUsage)
         label (usage, juce::File::descriptionOfSizeInBytes (v.cacheUsage->used) + " used of "
@@ -323,6 +331,7 @@ void MusicSourcesPanel::resized()
 {
     if (getParentComponent()) applyStyles();
     scroll.setBounds (getLocalBounds());
+    if (getLocalBounds().isEmpty()) return;
     auto metrics = adapter.controlStyleFor (*this, SkinRenderTarget::musicSources);
     const auto pad = juce::roundToInt (metrics && metrics->padding ? *metrics->padding : 10);
     const auto gap = juce::roundToInt (metrics && metrics->itemGap ? *metrics->itemGap : 6);
@@ -335,32 +344,50 @@ void MusicSourcesPanel::resized()
     const auto pair = [&] (juce::Component& l, juce::Component& c)
     { const int labelWidth = juce::jmin (132, width / 3); place (l, 0, labelWidth, 32);
       place (c, labelWidth + gap, width - labelWidth - gap, 32); y += 32 + gap; };
-    const auto row = [&] (std::initializer_list<juce::Component*> controls)
+    const auto row = [&] (std::initializer_list<juce::Button*> buttons)
     {
-        const int count = static_cast<int> (controls.size()), w = (width - (count - 1) * gap) / count;
-        int x = 0;
-        for (auto* c : controls) { place (*c, x, w, 32); x += w + gap; }
+        juce::Rectangle<int> line (left, y, width, 32);
+        for (auto* button : buttons) shown.insert (button);
+        placeSourceActions (adapter, line, gap, buttons);
         y += 32 + gap;
     };
     const auto full = [&] (juce::Component& c, int h) { place (c, 0, width, h); y += h + gap; };
-    pair (areaLabel, area);
+    const bool directoryVisible = browsing && area.getSelectedId() == webDav;
+    const bool busy = sources.view().busy;
+    const bool hasStatus = status.getText().isNotEmpty();
+    const int footerHeight = busy ? juce::jmax (32, 18 + gap + 6) : hasStatus ? 28 : 0;
+    const int footerSpace = footerHeight > 0 ? footerHeight + gap : 0;
+    const int firstY = pad + 32 + gap;
+    const int tableMinimum = items.getHeaderHeight() + items.getRowHeight() + 2 * items.getOutlineThickness();
+    const int columnGap = 3 * gap;
+    const bool split = directoryVisible && width - columnGap >= 660
+        && firstY + 7 * (32 + gap) + footerSpace + pad <= getHeight();
+    const bool combinedHeader = directoryVisible && ! split
+        && firstY + 28 + gap + 32 + gap + tableMinimum + footerSpace + pad > getHeight();
+    if (combinedHeader)
+    {
+        const int selectorWidth = juce::jmin (112, width / 3);
+        const int editWidth = juce::jmin (128, width / 3);
+        place (area, 0, selectorWidth, 32);
+        place (directory, selectorWidth + gap, width - selectorWidth - editWidth - 2 * gap, 32);
+        place (edit, width - editWidth, editWidth, 32);
+        y = firstY;
+    }
+    else pair (areaLabel, area);
     if (area.getSelectedId() == webDav)
     {
-        const auto firstY = y;
-        const int footer = (sources.view().busy ? 40 + 2 * gap : 0) + (status.getText().isNotEmpty() ? 32 + gap : 0);
-        const auto split = browsing && availableWidth >= 660 && firstY + 7 * (32 + gap) + footer + pad <= getHeight();
         if (! browsing || split)
         {
-            if (split) width = availableWidth / 2 - gap;
+            if (split) width = (availableWidth - columnGap) / 2;
             pair (connectionLabel, connections);
             for (size_t i = 0; i < fields.size(); ++i) pair (fieldLabels[i], fields[i]);
             row ({ &test, &save, &list, &removeConnection });
         }
         if (browsing)
         {
-            if (split) { left += width + gap; width = availableWidth - width - gap; y = firstY; }
+            if (split) { left += width + columnGap; width = availableWidth - width - columnGap; y = firstY; }
             if (split) full (directory, 28);
-            else
+            else if (! combinedHeader)
             {
                 const int editWidth = juce::jmin (140, width / 2);
                 place (directory, 0, width - editWidth - gap, 28);
@@ -374,8 +401,20 @@ void MusicSourcesPanel::resized()
             place (open, upWidth + gap, openWidth, 32);
             place (add, importX, width - importX, 32);
             y += 32 + gap;
-            full (items, juce::jmax (0, getHeight() - y - pad - footer - gap));
+            const int bottom = getHeight() - pad;
+            place (items, 0, width, juce::jmax (0, bottom - footerSpace - y));
             left = pad; width = availableWidth;
+            y = bottom - footerHeight;
+            if (busy)
+            {
+                const int cancelWidth = juce::jmin (96, width / 3);
+                const int messageWidth = width - cancelWidth - gap;
+                place (cancel, width - cancelWidth, cancelWidth, 32);
+                place (status, 0, messageWidth, 18);
+                y += 18 + gap;
+                place (progress, 0, messageWidth, 6);
+            }
+            else if (hasStatus) place (status, 0, width, footerHeight);
         }
     }
     else if (area.getSelectedId() == extensions)
@@ -383,12 +422,15 @@ void MusicSourcesPanel::resized()
         pair (extensionLabel, installed);
         if (sources.view().inspected) row ({ &inspect, &accept }); else row ({ &inspect });
         if (extension()) { row ({ &enabled, &replace, &rollback, &remove }); }
-        if (metadata.getText().isNotEmpty()) full (metadata, 24 * (1 + juce::StringArray::fromLines (metadata.getText()).size()));
+        for (auto* detail : metadata) full (*detail, 22);
         if (! providerIds.isEmpty()) { pair (providerLabel, provider); pair (catalogueLabel, catalogue); pair (playbackLabel, playback); pair (qualityLabel, quality); }
     }
     else { full (usage, 42); row ({ &measure, &clear }); }
-    if (sources.view().busy) { full (progress, 8); row ({ &cancel }); }
-    if (status.getText().isNotEmpty()) full (status, browsing && area.getSelectedId() == webDav ? 32 : 48);
+    if (! directoryVisible)
+    {
+        if (busy) { full (progress, 8); row ({ &cancel }); }
+        if (hasStatus) full (status, 48);
+    }
     for (auto* c : form.getChildren()) c->setVisible (shown.contains (c));
-    form.setSize (width + 2 * pad, browsing && area.getSelectedId() == webDav ? getHeight() : juce::jmax (getHeight(), y + pad));
+    form.setSize (width + 2 * pad, directoryVisible ? getHeight() : juce::jmax (getHeight(), y + pad));
 }
