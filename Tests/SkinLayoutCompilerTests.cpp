@@ -183,7 +183,7 @@ public:
                 auto* children = root.getProperty ("children", {}).getArray();
                 children->add (first); children->add (second);
                 SkinValidationReport report;
-                expectEquals (compileLayout (layoutDocument (root), SkinLayoutEntry::listening, report).has_value(), mutuallyExclusive);
+                expect (compileLayout (layoutDocument (root), SkinLayoutEntry::listening, report).has_value() == mutuallyExclusive);
                 if (! mutuallyExclusive) expect (report.hasCode ("LAYOUT021"), report.toText());
             }
         }
