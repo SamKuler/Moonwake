@@ -33,11 +33,11 @@ moonwake.register({
 
 曲目条目包含 `id`、`title`、`artists` 字符串数组、`album`、非负 `durationSeconds`，可选 `artworkUrl`、`externalUrl` 和对象 `publicMusicInfo`。每页及每次详情查询最多 50 条，下一页游标最多 1024 个字符，末页返回 `nextCursor: null`。歌单 `id` 应支持再次作为 `playlist.input` 刷新。曲目 ID 使用稳定字符串，保留前导零和完整精度。提供方决定 ID 的语义。共享同一提供方的目录与播放扩展须使用一致的曲目标识。自定义服务使用自己的提供方命名空间；改用不兼容的 ID 语义时，须分配新的提供方 ID。
 
-播放地址接受 HTTP(S)。可选请求头由字符串组成，可选 `version` 标识内容版本，`sizeBytes` 为非负整数字节数。宿主根据请求的提供方和曲目标识确定缓存身份。播放地址与请求头仅供本次运行使用。`publicMusicInfo` 用于两份扩展间传递公开歌曲详情，目录作者须选择可公开共享的字段。
+播放地址接受 HTTP(S)。可选请求头由字符串组成，可选 `version` 标识内容版本，`sizeBytes` 为非负整数字节数。宿主根据请求的提供方和曲目标识确定缓存身份。播放地址与请求头仅供本次运行使用。对会过期的分段地址，服务器宜提供强 ETag 与稳定的同源 Content-Location，或由扩展提供随内容变化的非空 `version`。重新解析后，宿主校验强 ETag、实际长度、内容版本以及表示身份，再打开新的解码器。`publicMusicInfo` 用于两份扩展间传递公开歌曲详情，目录作者须选择可公开共享的字段。
 
 ## 兼容脚本协议
 
-`lx.env` 为 `desktop`，`lx.version` 为字符串 `2.0.0`。文件开头的 JSDoc 注释承载 `@name` 和可选 `@author`、`@version`、`@description`、`@homepage`。`lx.currentScriptInfo` 提供这些字段及 `rawScript`。通过 `lx.on(lx.EVENT_NAMES.request, handler)` 安装异步处理函数，以 `lx.send(lx.EVENT_NAMES.inited, { sources })` 声明能力。`lx.EVENT_NAMES.updateAlert` 接受一次 `{ log, updateUrl? }`，日志上限 1024 个字符，链接只作提示。
+`lx.env` 为 `desktop`，`lx.version` 为字符串 `2.0.0`。文件开头的 JSDoc 注释承载 `@name` 和可选 `@author`、`@version`、`@description`、`@homepage`。`lx.currentScriptInfo` 提供这些字段及 `rawScript`。通过 `lx.on(lx.EVENT_NAMES.request, handler)` 安装异步处理函数，以 `lx.send(lx.EVENT_NAMES.inited, { sources })` 声明能力。`lx.EVENT_NAMES.updateAlert` 接受一次 `{ log, updateUrl? }`，日志与更新链接各限 1024 个字符。来源详情保留当前脚本版本最新的一条提示，相同提示合并。用户可点击 HTTP(S) 更新链接或清单主页。
 
 `sources` 每个条目的 `type` 为 `music`，`name` 可选，`actions` 和 `qualitys` 为数组。在线提供方的音质可取 `128k`、`320k`、`flac`、`flac24bit`；local 使用空数组。回调收到 `{ source, action, info }`，其中 `info.musicInfo` 保持目录传入的 `publicMusicInfo` 对象以及字段类型。`musicUrl` 另含 `info.type`，在线来源取选定音质，local 取 `null`。`musicUrl` 和 `pic` 返回地址字符串，`lyric` 返回歌词对象。
 

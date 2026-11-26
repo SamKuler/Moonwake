@@ -230,6 +230,8 @@ MusicSourceJobResult<ImportedMusicSource> MusicSourceRuntime::inspect (const juc
     source.author = manifest["author"].toString();
     source.version = manifest["version"].toString();
     if (webUrl (manifest["homepage"])) source.homepage = manifest["homepage"].toString();
+    source.updateLog = result.updateLog;
+    source.updateUrl = result.updateUrl;
     source.digest = digest;
     source.scriptFile = file;
     auto* providers = manifest["providers"].getArray();

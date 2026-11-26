@@ -131,11 +131,7 @@ void OnlineMusicPanel::chooseProvider()
 {
     if (const auto* target = choice())
     {
-        const auto& prefs = sources.view().configuration.preferences;
-        const auto existing = prefs.find (target->provider);
-        auto pref = existing == prefs.end() ? MusicSourcePreference {} : existing->second;
-        pref.catalog = target->sourceId;
-        if (sources.selectSources (target->provider, pref).wasOk()) providerId = target->provider;
+        if (sources.selectCatalogue (target->provider, target->sourceId).wasOk()) providerId = target->provider;
     }
     refresh();
 }
@@ -222,7 +218,10 @@ void OnlineMusicPanel::updateActions()
             + juce::String (static_cast<int> (p->items.size())) + (p->items.size() == 1 ? " accessible track on this page" : " accessible tracks on this page")
             + (p->total ? juce::String::fromUTF8 (" · ") + juce::String (*p->total) + " total" : juce::String {});
         else message = "Enter search terms or a playlist link.";
-        if (selected && ! usablePlayback) message += juce::String::fromUTF8 (" · Choose a compatible playback source.");
+        if (selected && ! usablePlayback)
+            message += playback && playback->protocol == MusicSourceProtocol::lxDesktop
+                ? juce::String::fromUTF8 (" · LX playback requires a catalogue with details.")
+                : juce::String::fromUTF8 (" · Choose a playback source.");
     }
     status.setText (message, juce::dontSendNotification); status.setTooltip (message);
     resized();

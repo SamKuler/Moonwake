@@ -6,10 +6,19 @@ juce::String RemoteStreamStatus::getError() const
     const std::lock_guard lock (mutex);
     return error;
 }
-void RemoteStreamStatus::fail (juce::String reason)
+bool RemoteStreamStatus::authorizationExpired() const
 {
     const std::lock_guard lock (mutex);
-    if (error.isEmpty()) error = std::move (reason);
+    return statusCode == 401 || statusCode == 403;
+}
+void RemoteStreamStatus::fail (juce::String reason, int httpStatus)
+{
+    const std::lock_guard lock (mutex);
+    if (error.isEmpty())
+    {
+        error = std::move (reason);
+        statusCode = httpStatus;
+    }
 }
 
 RemoteAudioCache::Storage::Storage (juce::File directory, juce::int64 quota)
@@ -37,15 +46,25 @@ juce::Result RemoteAudioCache::Storage::initialise()
         entries[f] = { size, ++clock };
         used += size;
     }
+    reclaim (limit);
     initialised = true;
     return juce::Result::ok();
 }
 
-bool RemoteAudioCache::Storage::reserve (juce::int64 count)
+bool RemoteAudioCache::Storage::reserve (juce::int64 count, juce::int64 leaseBudget)
 {
     const std::lock_guard lock (mutex);
-    if (count < 0 || count > limit) return false;
-    while (used > limit - count)
+    const auto allowance = juce::jmax (limit.load(), leaseBudget);
+    if (count < 0 || count > allowance || ! reclaim (allowance - count)) return false;
+    used += count;
+    return true;
+}
+
+void RemoteAudioCache::setBudget (juce::int64 bytes) const { storage->limit.store (bytes); }
+
+bool RemoteAudioCache::Storage::reclaim (juce::int64 target)
+{
+    while (used > target)
     {
         auto oldest = entries.end();
         for (auto it = entries.begin(); it != entries.end(); ++it)
@@ -56,7 +75,6 @@ bool RemoteAudioCache::Storage::reserve (juce::int64 count)
         used -= oldest->second.size;
         entries.erase (oldest);
     }
-    used += count;
     return true;
 }
 void RemoteAudioCache::Storage::discard (const juce::File& temporary, juce::int64 reserved)
@@ -78,7 +96,11 @@ void RemoteAudioCache::Storage::pin (const juce::String& key)
 void RemoteAudioCache::Storage::unpin (const juce::String& key)
 {
     const std::lock_guard lock (mutex);
-    if (--pins.at (key) == 0) pins.erase (key);
+    if (--pins.at (key) == 0)
+    {
+        pins.erase (key);
+        reclaim (limit);
+    }
 }
 juce::File RemoteAudioCache::Storage::lookup (const juce::String& key, juce::int64 page)
 {
@@ -106,6 +128,12 @@ bool RemoteAudioCache::Storage::publish (const juce::File& temporary, const juce
     return true;
 }
 
+bool RemoteAudioCache::Representation::matches (const Representation& other) const
+{
+    return length > 0 && length == other.length && strongTag.isNotEmpty() && strongTag == other.strongTag
+        && sourceVersion == other.sourceVersion && (url == other.url || sourceVersion.isNotEmpty());
+}
+
 RemoteAudioCache::RemoteAudioCache (juce::File directory, juce::int64 limit)
     : storage (std::make_shared<Storage> (std::move (directory), limit)) {}
 
@@ -113,12 +141,13 @@ RemoteAudioCache::OpenResult RemoteAudioCache::open (ResolvedMusicResource resou
     std::shared_ptr<std::atomic_bool> cancel, Progress progress)
 {
     if (resource.identity.isEmpty() || ! SourceHttp::isHttpUrl (resource.url))
-        return { {}, {}, "Invalid remote audio resource." };
-    if (auto r = storage->initialise(); r.failed()) return { {}, {}, r.getErrorMessage() };
+        return { {}, {}, "Invalid remote audio resource.", {} };
+    if (auto r = storage->initialise(); r.failed()) return { {}, {}, r.getErrorMessage(), {} };
     auto input = std::make_unique<RemoteAudioInputStream> (storage, std::move (resource), std::move (cancel), std::move (progress));
     auto status = input->status;
-    if (! input->initialise()) return { {}, status, status->getError() };
-    return { std::move (input), status, {} };
+    if (! input->initialise()) return { {}, status, status->getError(), {} };
+    auto representation = input->representation();
+    return { std::move (input), status, {}, std::move (representation) };
 }
 
 juce::Result RemoteAudioCache::inspectUsage (bool clearUnused, const std::atomic_bool& cancelled, Usage& usage) const
@@ -131,7 +160,8 @@ juce::Result RemoteAudioCache::Storage::inspectUsage (bool clearUnused, const st
 {
     const std::lock_guard lock (mutex);
     auto status = juce::Result::ok();
-    usage = { used, limit, 0 };
+    if (! clearUnused) reclaim (limit);
+    usage = { used, limit.load(), 0 };
     if (clearUnused)
         for (auto it = entries.begin(); it != entries.end();)
         {

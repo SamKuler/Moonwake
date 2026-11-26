@@ -3,6 +3,8 @@
 
 namespace
 {
+constexpr std::array<int, 6> cacheBudgetsMiB { 256, 512, 1024, 2048, 4096, 8192 };
+
 void label (juce::Label& l, const juce::String& text)
 {
     l.setText (text, juce::dontSendNotification);
@@ -32,8 +34,8 @@ juce::StringArray describe (const ImportedMusicSource& source)
 }
 }
 
-MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& skin)
-    : sources (s), adapter (skin), items (skin, "Item", "Path", "Type")
+MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& skin, OpenLink opener)
+    : sources (s), adapter (skin), openLink (std::move (opener)), items (skin, "Item", "Path", "Type")
 {
     addAndMakeVisible (scroll);
     scroll.setViewedComponent (&form, false);
@@ -67,10 +69,11 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     for (auto* c : std::initializer_list<juce::Component*> { &test, &save, &list, &removeConnection, &directory, &edit, &up, &items,
         &open, &add, &extensionLabel, &installed, &inspect, &accept, &enabled, &replace, &rollback, &remove,
         &providerLabel, &provider, &catalogueLabel, &catalogue, &playbackLabel, &playback,
-        &qualityLabel, &quality, &usage, &measure, &clear, &status, &progress, &cancel }) addControl (*c);
+        &qualityLabel, &quality, &updateNotice, &homepage, &updateLink, &budgetLabel, &cacheBudget, &usage, &measure, &clear, &status, &progress, &cancel }) addControl (*c);
     for (const auto& [l, box, name] : { std::tuple { &extensionLabel, &installed, "Extension" },
         { &providerLabel, &provider, "Provider" }, { &catalogueLabel, &catalogue, "Catalogue source" },
-        { &playbackLabel, &playback, "Playback source" }, { &qualityLabel, &quality, "Audio quality" } })
+        { &playbackLabel, &playback, "Playback source" }, { &qualityLabel, &quality, "Audio quality" },
+        { &budgetLabel, &cacheBudget, "Audio cache budget" } })
     { label (*l, name); box->setTitle (name); }
     items.setTitle ("WebDAV directory");
     items.getViewport()->setScrollBarsShown (true, false);
@@ -116,10 +119,33 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     };
     enabled.onClick = [this] { sources.setEnabled (extensionId, enabled.getToggleState()); refresh(); };
     rollback.onClick = [this] { sources.rollback (extensionId); };
+    updateNotice.setTitle ("Source update");
+    updateNotice.setReadOnly (true);
+    updateNotice.setMultiLine (true, true);
+    updateNotice.setCaretVisible (false);
+    updateNotice.setScrollbarsShown (false);
+    homepage.onClick = [this] { openSourceLink (false); };
+    updateLink.onClick = [this] { openSourceLink (true); };
     remove.onClick = [this] { confirmRemoval (false); };
     provider.onChange = [this]
     { if (! updating) { providerId = providerIds[provider.getSelectedItemIndex()]; refresh(); } };
-    catalogue.onChange = playback.onChange = quality.onChange = [this] { if (! updating) preferencesChanged(); };
+    catalogue.onChange = [this]
+    {
+        if (! updating)
+        {
+            sources.selectCatalogue (providerId, catalogIds[catalogue.getSelectedItemIndex()]);
+            refresh();
+        }
+    };
+    playback.onChange = quality.onChange = [this] { if (! updating) preferencesChanged(); };
+    for (auto mib : cacheBudgetsMiB)
+        cacheBudget.addItem (mib < 1024 ? juce::String (mib) + " MiB" : juce::String (mib / 1024) + " GiB", mib);
+    cacheBudget.onChange = [this]
+    {
+        if (! updating && cacheBudget.getSelectedId() > 0)
+            sources.setAudioCacheBudget (static_cast<juce::int64> (cacheBudget.getSelectedId()) * 1024 * 1024);
+        refresh();
+    };
     measure.onClick = [this] { sources.inspectAudioCache(); };
     clear.onClick = [this] { sources.inspectAudioCache (true); };
     scroll.watchNestedViewports();
@@ -203,6 +229,13 @@ const ImportedMusicSource* MusicSourcesPanel::extension() const
     const auto it = std::find_if (installedSources.begin(), installedSources.end(), [this] (const auto& s) { return s.id == extensionId; });
     return it == installedSources.end() ? nullptr : &*it;
 }
+void MusicSourcesPanel::openSourceLink (bool update)
+{
+    auto* source = sources.view().inspected ? &*sources.view().inspected : extension();
+    if (! source) return;
+    auto url = juce::URL::createWithoutParsing (update ? source->updateUrl : source->homepage);
+    if (SourceHttp::isHttpUrl (url)) openLink (url);
+}
 void MusicSourcesPanel::confirmRemoval (bool connection)
 {
     juce::PopupMenu menu;
@@ -270,6 +303,9 @@ void MusicSourcesPanel::refresh()
     }
     clear.setEnabled (! v.busy); measure.setEnabled (! v.busy);
     const auto& config = v.configuration;
+    cacheBudget.setEnabled (! v.busy);
+    cacheBudget.setSelectedId (static_cast<int> (config.audioCacheBudget / (1024 * 1024)), juce::dontSendNotification);
+    cacheBudget.setTextWhenNothingSelected (juce::File::descriptionOfSizeInBytes (config.audioCacheBudget));
     connectionIds.clear(); connectionIds.add ({});
     juce::StringArray names { "New connection" };
     for (const auto& c : config.webDavConnections) { names.add (c.name); connectionIds.add (c.id); }
@@ -283,7 +319,12 @@ void MusicSourcesPanel::refresh()
     enabled.setToggleState (source && source->enabled, juce::dontSendNotification);
     for (juce::Component* c : std::initializer_list<juce::Component*> { &enabled, &replace, &remove }) c->setEnabled (source && ! v.busy);
     rollback.setEnabled (source && source->rollbackDigest.isNotEmpty() && ! v.busy);
-    const auto lines = v.inspected ? describe (*v.inspected) : source ? describe (*source) : juce::StringArray {};
+    auto* detail = v.inspected ? &*v.inspected : source;
+    const auto lines = detail ? describe (*detail) : juce::StringArray {};
+    const auto log = detail ? detail->updateLog : juce::String {};
+    if (updateNotice.getText() != log) updateNotice.setText (log, false);
+    homepage.setTooltip (detail ? detail->homepage : juce::String {});
+    updateLink.setTooltip (detail ? detail->updateUrl : juce::String {});
     while (metadata.size() > lines.size()) metadata.removeLast();
     for (int i = 0; i < lines.size(); ++i)
     {
@@ -423,9 +464,20 @@ void MusicSourcesPanel::resized()
         if (sources.view().inspected) row ({ &inspect, &accept }); else row ({ &inspect });
         if (extension()) { row ({ &enabled, &replace, &rollback, &remove }); }
         for (auto* detail : metadata) full (*detail, 22);
+        if (updateNotice.getText().isNotEmpty())
+        {
+            updateNotice.setSize (width, 32);
+            full (updateNotice, juce::jmax (32, updateNotice.getTextHeight() + updateNotice.getBorder().getTopAndBottom()
+                + 2 * updateNotice.getTopIndent()));
+        }
+        const bool hasHome = SourceHttp::isHttpUrl (juce::URL::createWithoutParsing (homepage.getTooltip()));
+        const bool hasUpdate = SourceHttp::isHttpUrl (juce::URL::createWithoutParsing (updateLink.getTooltip()));
+        if (hasHome && hasUpdate) row ({ &homepage, &updateLink });
+        else if (hasHome) row ({ &homepage });
+        else if (hasUpdate) row ({ &updateLink });
         if (! providerIds.isEmpty()) { pair (providerLabel, provider); pair (catalogueLabel, catalogue); pair (playbackLabel, playback); pair (qualityLabel, quality); }
     }
-    else { full (usage, 42); row ({ &measure, &clear }); }
+    else { pair (budgetLabel, cacheBudget); full (usage, 42); row ({ &measure, &clear }); }
     if (! directoryVisible)
     {
         if (busy) { full (progress, 8); row ({ &cancel }); }

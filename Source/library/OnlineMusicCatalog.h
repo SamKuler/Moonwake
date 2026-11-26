@@ -20,7 +20,8 @@ struct CatalogPage
 class OnlineMusicCatalog
 {
 public:
-    explicit OnlineMusicCatalog (MusicSourceRuntime r = {}) : runtime (std::move (r)) {}
+    using Notice = std::function<void (const ImportedMusicSource&, const juce::String&, const juce::String&)>;
+    explicit OnlineMusicCatalog (MusicSourceRuntime r = {}, Notice n = {}) : runtime (std::move (r)), notice (std::move (n)) {}
     static juce::Result parsePage (const juce::String& provider, const juce::String& action,
                                    const juce::var&, int limit, CatalogPage&);
     static bool validItemId (const juce::String&);
@@ -40,4 +41,5 @@ private:
     juce::Result prepareInfo (const MusicSourceConfiguration&, const ImportedMusicSource&, const TrackSource&,
                               juce::var&, const std::atomic_bool&) const;
     MusicSourceRuntime runtime;
+    Notice notice;
 };

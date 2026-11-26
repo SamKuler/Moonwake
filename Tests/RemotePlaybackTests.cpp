@@ -270,6 +270,10 @@ public:
             expect (pumpUntil ([&] { return lease->read (sample, frame, 1) == PreparedRead::ready; }));
             expectWithinAbsoluteError (sample.getSample (0, 0), (WavServer::sample (frame) + (alternate ? 333 : 0)) / 32768.0f, 0.00001f);
         }
+        testBudget (directory);
+        testExpiredAddress (directory, imported);
+        testInvalidRenewal (directory, imported);
+        testRenewalTransport (directory);
         testTransport (directory);
         testContinuous (directory);
         testPublication (directory);
@@ -288,6 +292,205 @@ public:
         expectEquals (static_cast<int> (child.getExitCode()), 0);
     }
 private:
+    void testBudget (const juce::File& directory)
+    {
+        beginTest ("Budget changes account for in-flight whole files and reclaim them after the last lease");
+        WavServer server (30000);
+        server.ignore = true;
+        const auto fileSize = static_cast<juce::int64> (server.wav.getDataSize());
+        RemoteAudioCache cache (directory.getChildFile ("budget"), fileSize - 1);
+        auto cancel = std::make_shared<std::atomic_bool> (false);
+        auto resource = server.resource ("leased");
+        expect (! cache.open (resource, cancel).stream);
+        cache.setBudget (fileSize);
+        juce::WaitableEvent hasBytes, proceed;
+        std::atomic_bool first { true };
+        auto downloading = std::async (std::launch::async, [&]
+        {
+            return cache.open (resource, cancel, [&] (auto, auto)
+            {
+                if (first.exchange (false)) { hasBytes.signal(); proceed.wait (3000); }
+            });
+        });
+        expect (hasBytes.wait (2000));
+        cache.setBudget (fileSize / 2);
+        RemoteAudioCache::Usage usage;
+        expect (cache.inspectUsage (true, *cancel, usage).wasOk());
+        expectEquals (usage.used, fileSize);
+        expectEquals (usage.limit, fileSize / 2);
+        proceed.signal();
+        auto lease = downloading.get();
+        expect (lease.stream != nullptr, lease.error);
+        if (lease.stream)
+        {
+            lease.stream->setPosition (44 + 1412 * 2);
+            expectEquals (static_cast<int> (lease.stream->readShort()), static_cast<int> (WavServer::sample (1412)));
+        }
+        expect (cache.inspectUsage (true, *cancel, usage).wasOk());
+        expectEquals (usage.used, fileSize);
+        lease.stream.reset();
+        expect (cache.inspectUsage (false, *cancel, usage).wasOk());
+        expectEquals (usage.used, juce::int64 {});
+
+        WavServer ranged;
+        cache.setBudget (2 * 1024 * 1024);
+        auto active = cache.open (ranged.resource(), cancel);
+        expect (active.stream != nullptr);
+        cache.setBudget (64 * 1024);
+        if (active.stream)
+        {
+            active.stream->setPosition (44 + 2 * 510000);
+            expectEquals (static_cast<int> (active.stream->readShort()), static_cast<int> (WavServer::sample (510000)));
+        }
+        expect (! cache.open (ranged.resource ("new-track"), cancel).stream);
+        active.stream.reset();
+        expect (cache.inspectUsage (false, *cancel, usage).wasOk());
+        expect (usage.used <= usage.limit);
+    }
+    void testExpiredAddress (const juce::File& directory, const TrackSource& track)
+    {
+        beginTest ("Later 401 and 403 Range responses renew the decoder at the requested sample");
+        for (const int code : { 401, 403 })
+        {
+            WavServer media;
+            media.expiredStatus = code;
+            media.canonical = code == 401;
+            RemotePlaybackService playback (directory.getChildFile (juce::Uuid().toString()));
+            std::atomic_int calls {};
+            playback.setResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& r)
+            {
+                r = media.resource();
+                if (code == 403) r.version = "recording-edition";
+                r.url = r.url.withParameter ("signature", ++calls == 1 ? "expired" : "renewed");
+                return juce::Result::ok();
+            });
+            auto lease = playback.reference (track)();
+            juce::AudioBuffer<float> sample (1, 1);
+            expect (pumpUntil ([&] { return lease->read (sample, 0, 1) == PreparedRead::ready; }));
+            constexpr int seek = 610125;
+            expect (pumpUntil ([&] { return lease->read (sample, seek, 1) == PreparedRead::ready; }), lease->error());
+            expectWithinAbsoluteError (sample.getSample (0, 0), WavServer::sample (seek) / 32768.0f, 0.00001f);
+            expectEquals (calls.load(), 2);
+        }
+    }
+
+    void testInvalidRenewal (const juce::File& directory, const TrackSource& track)
+    {
+        beginTest ("Unverified or changed representations and persistent denials terminate within the renewal budget");
+        enum Change { tag, weak, version, length, unrelatedUrl, alwaysExpired };
+        for (const auto change : { tag, weak, version, length, unrelatedUrl, alwaysExpired })
+        {
+            WavServer media, shorter (700000);
+            media.expiredStatus = 401;
+            media.canonical = change != unrelatedUrl;
+            std::atomic_int calls {};
+            RemotePlaybackService playback (directory.getChildFile (juce::Uuid().toString()));
+            playback.setResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& r)
+            {
+                bool renewed = ++calls > 1;
+                r = renewed && change == length ? shorter.resource() : media.resource();
+                r.version = change == unrelatedUrl ? "" : change == version && renewed ? "edition-two" : "edition-one";
+                r.url = r.url.withParameter ("signature", renewed && change != alwaysExpired ? "renewed" : "expired");
+                if (renewed && change == tag) media.changed = true;
+                if (renewed && change == weak) media.weak = true;
+                return juce::Result::ok();
+            });
+            auto lease = playback.reference (track)();
+            juce::AudioBuffer<float> pcm (1, 1);
+            expect (pumpUntil ([&] { return lease->read (pcm, 0, 1) == PreparedRead::ready; }));
+            bool delivered = false;
+            expect (pumpUntil ([&]
+            {
+                const auto state = lease->read (pcm, 530000, 1);
+                delivered |= state == PreparedRead::ready;
+                return state == PreparedRead::failed;
+            }));
+            expect (! delivered && lease->error().isNotEmpty());
+            expectEquals (calls.load(), change == alwaysExpired ? 3 : 2);
+        }
+    }
+
+    void testRenewalTransport (const juce::File& directory)
+    {
+        beginTest ("Buffering holds the rendered position and renewal respects pause and manual Next");
+        enum class Command { resume, next, clear };
+        for (const auto command : { Command::resume, Command::next, Command::clear })
+        {
+            WavServer media;
+            media.canonical = true;
+            media.expiredStatus = 403;
+            auto local = directory.getChildFile ("next.wav");
+            expect (local.replaceWithData (media.wav.getData(), media.wav.getDataSize()));
+            struct Gate { std::atomic_int calls {}; std::atomic_bool waiting {}, released {}, cancelled {}; };
+            auto gate = std::make_shared<Gate>();
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            OfflinePlayer player (std::move (backend), {}, directory.getChildFile ("renew-art"),
+                                  directory.getChildFile (juce::Uuid().toString()));
+            player.setRemotePlaybackResolver ([gate, resource = media.resource()] (const TrackSource&, const std::atomic_bool& cancel,
+                                                                                   ResolvedMusicResource& out)
+            {
+                const bool renew = ++gate->calls > 1;
+                if (renew)
+                {
+                    gate->waiting = true;
+                    while (! gate->released && ! cancel) juce::Thread::sleep (1);
+                    gate->cancelled = cancel.load();
+                }
+                out = resource;
+                out.url = resource.url.withParameter ("signature", renew ? "renewed" : "expired");
+                return juce::Result::ok();
+            });
+            auto remote = importedTrack();
+            player.importPreparedTracks ({ remote, TrackMetadataReader().read (local) }, "all");
+            auto localId = player.getLibrary().findTrackByFile (local)->id;
+            player.setVolume (1);
+            expect (player.playLibraryTracks ({ remote.track.id, localId }));
+            const auto occurrence = player.getLoadedTrackId();
+            juce::AudioBuffer<float> pcm (2, 256);
+            expect (pumpUntil ([&] { return ! player.getViewState().loading; }));
+            expect (pumpUntil ([&]
+            {
+                for (int n = 0; n < 16; ++n) device->render (pcm);
+                return gate->waiting && player.getViewState().loading && player.getCurrentPositionSeconds() > 0 && pcm.getMagnitude (0, 256) == 0.0f;
+            }));
+            const auto position = player.getCurrentPositionSeconds();
+            for (int n = 0; n < 48; ++n) device->render (pcm);
+            expectWithinAbsoluteError (player.getCurrentPositionSeconds(), position, 0.000001);
+            expectEquals (player.getLoadedTrackId(), occurrence);
+            if (command != Command::resume)
+            {
+                if (command == Command::next) expect (player.nextTrack());
+                else player.clearPlaylist();
+                expect (pumpUntil ([&] { return gate->cancelled.load(); }));
+                gate->released = true;
+                if (command == Command::next) expectEquals (player.getPlaylist().getSelectedTrack()->libraryId, localId);
+                else expect (player.getPlaylist().isEmpty() && ! player.isPlaying());
+                expect (player.getLoadedTrackId() != occurrence);
+            }
+            else
+            {
+                expect (player.setPlaying (false));
+                device->render (pcm); // Deliver the transport's final callback while the resolver is held.
+                gate->released = true;
+                expect (pumpUntil ([&] { return media.farRequests.load() > 0; }));
+                device->render (pcm);
+                expect (! player.isPlaying() && pcm.getMagnitude (0, 256) == 0.0f);
+                expectWithinAbsoluteError (player.getCurrentPositionSeconds(), position, 0.000001);
+                expect (player.setPlaying (true));
+                expect (pumpUntil ([&]
+                {
+                    if (player.getCurrentPositionSeconds() <= position) device->render (pcm);
+                    return player.getCurrentPositionSeconds() > position;
+                }));
+                expectEquals (player.getLoadedTrackId(), occurrence);
+                expectWithinAbsoluteError (player.getCurrentPositionSeconds(), position + 256.0 / 48000, 0.000001);
+                const auto frame = juce::roundToInt (position * 48000);
+                expectWithinAbsoluteError (pcm.getSample (0, 32), WavServer::sample (frame + 32) / 32768.0f * 0.70710678f, 0.00015f);
+            }
+        }
+    }
+
     void testPublication (const juce::File& directory)
     {
         beginTest ("Replacing a future decoder whose metadata is ready releases the old lookahead");

@@ -81,7 +81,8 @@ public:
         juce::Component host;
         host.setLookAndFeel (&adapter);
         OnlineMusicPanel online (player, adapter);
-        MusicSourcesPanel sources (service, adapter);
+        juce::StringArray openedLinks;
+        MusicSourcesPanel sources (service, adapter, [&] (const juce::URL& url) { openedLinks.add (url.toString (true)); });
         AudioSettingsPanel audioSettings (player, &adapter);
         PresetControls presets ("Listening preset");
         audioSettings.addTo (host); presets.addTo (host);
@@ -566,10 +567,64 @@ public:
         }
         query->setText ("restricted"); click (online, "Preview playlist");
         expect (service.view().error.isNotEmpty()); capture ("online-error");
-        page (true); area->setSelectedId (3, juce::sendNotificationSync); completed();
+        beginTest ("Search-only catalogues switch independently of an implicit LX resolver");
+        expect (service.setEnabled (firstId, false).wasOk());
+        expect (service.setEnabled (secondId, false).wasOk());
+        expect (service.selectSources ("performances", {}).wasOk());
+        const auto install = [&] (juce::String name, juce::String code)
+        {
+            auto file = root.getChildFile (name + ".js");
+            expect (file.replaceWithText (code)); service.inspect (file); completed();
+            expect (service.acceptInspected().wasOk());
+            const auto id = service.view().configuration.importedSources.back().id;
+            expect (service.setEnabled (id, true).wasOk());
+            return id;
+        };
+        for (auto title : { "East", "West" })
+            install (title, text.replace ("Field notes", title).replace ("'Field ' + id", juce::String ("'") + title + "'")
+                .replace ("'search','details','playlist','resolve','lyrics','artwork'", "'search'"));
+        install ("recording-lx", R"JS(/**
+ * @name Playback only
+ * @homepage https://example.test/home
+ */
+lx.on(lx.EVENT_NAMES.request, async () => '')
+lx.send(lx.EVENT_NAMES.updateAlert, {log:'A recording source update is available.',updateUrl:'https://example.test/release'})
+lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Recording',actions:['musicUrl'],qualitys:['320k']}}})
+)JS");
+        for (auto title : { "East", "West" })
+        {
+            online.refresh(); expect (selectProvider (juce::String (title) == "East" ? "Recordings / East" : "Recordings / West"));
+            query->setText ("field"); click (online, "Search");
+            if (const auto p = service.view().page; p && ! p->items.empty())
+                expectEquals (p->items.front().track.title, juce::String (title));
+            else expect (false, "The chosen catalogue returned no tracks");
+            if (results->rowCount()) results->selectRow (0);
+            expect (! button (online, "Play").isEnabled());
+        }
+        beginTest ("Source details expose the inspected revision's update notice and homepage");
+        page (true); area->setSelectedId (2, juce::sendNotificationSync); completed();
+        auto* installed = named<juce::ComboBox> (sources, "Extension");
+        if (installed) installed->setSelectedItemIndex (installed->getNumItems() - 1, juce::sendNotificationSync);
+        auto* updateLabel = named<juce::TextEditor> (sources, "Source update");
+        expect (updateLabel && updateLabel->isShowing() && updateLabel->getText().contains ("recording source update"));
+        expect (named<juce::Button> (sources, "Homepage") && named<juce::Button> (sources, "Update link"));
+        expect (openedLinks.isEmpty());
+        click (sources, "Homepage"); click (sources, "Update link");
+        expect (openedLinks == juce::StringArray { "https://example.test/home", "https://example.test/release" });
+        capture ("sources-update", &sources);
+        area->setSelectedId (3, juce::sendNotificationSync); completed();
         expect (service.view().cacheUsage && service.view().cacheUsage->limit > 0);
+        auto* budget = named<juce::ComboBox> (sources, "Audio cache budget");
+        expect (budget != nullptr);
+        if (budget)
+        {
+            budget->setSelectedItemIndex (0, juce::sendNotificationSync); completed();
+            expect (service.view().cacheUsage && service.view().cacheUsage->limit == 256LL * 1024 * 1024);
+            capture ("sources-cache-budget", &sources);
+        }
         click (sources, "Clear unused audio");
         expect (service.view().error.isEmpty(), service.view().error);
+        expect (service.setEnabled (firstId, true).wasOk());
         beginTest ("Library refresh reports an unavailable original source at its menu entry point");
         library.selectCollection ("playlist:" + original);
         expect (layout.apply (SkinLayoutEntry::collection, host.getLocalBounds(), 1, report, WorkspaceMode::listening, {}, session), report.toText());

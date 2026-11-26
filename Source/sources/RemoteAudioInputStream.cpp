@@ -22,6 +22,7 @@ juce::String cacheKey (const ResolvedMusicResource& resource, const juce::String
     fields.writeInt (resource.url.getPort());
     fields.writeString (representation);
     fields.writeString (version);
+    fields.writeString (resource.version);
     auto names = resource.headers.getAllKeys();
     names.sort (true);
     for (const auto& name : names)
@@ -39,7 +40,7 @@ bool strong (const juce::String& tag)
 }
 RemoteAudioInputStream::RemoteAudioInputStream (std::shared_ptr<Storage> disk, ResolvedMusicResource r,
     std::shared_ptr<std::atomic_bool> c, RemoteAudioCache::Progress p)
-    : storage (std::move (disk)), resource (std::move (r)), cancelled (std::move (c)), progress (std::move (p)) {}
+    : storage (std::move (disk)), leaseBudget (storage->limit.load()), resource (std::move (r)), cancelled (std::move (c)), progress (std::move (p)) {}
 RemoteAudioInputStream::~RemoteAudioInputStream()
 {
     file.reset();
@@ -60,7 +61,7 @@ bool RemoteAudioInputStream::fetch (juce::int64 page, bool fullRequest)
         req.headers.set ("Range", "bytes=" + juce::String (start) + "-" + juce::String (last));
         if (etag.isNotEmpty()) req.headers.set ("If-Range", etag);
     }
-    req.maxResponseBytes = static_cast<size_t> (storage->limit);
+    req.maxResponseBytes = static_cast<size_t> (juce::jmax (leaseBudget, storage->limit.load()));
     req.timeoutMs = 300000;
     const auto tmp = storage->root.getChildFile ("moonwake-audio-" + juce::Uuid().toString() + ".part");
     std::unique_ptr<juce::FileOutputStream> output;
@@ -133,7 +134,7 @@ bool RemoteAudioInputStream::fetch (juce::int64 page, bool fullRequest)
             cached = true;
             return "Using verified cached audio.";
         }
-        if (expected >= 0 && ! storage->reserve (expected)) return "Remote audio cache capacity exceeded.";
+        if (expected >= 0 && ! storage->reserve (expected, leaseBudget)) return "Remote audio cache capacity exceeded.";
         reserved = juce::jmax (juce::int64 {}, expected);
         output = tmp.createOutputStream();
         return output ? juce::String() : juce::String ("Could not write the remote audio cache.");
@@ -144,7 +145,7 @@ bool RemoteAudioInputStream::fetch (juce::int64 page, bool fullRequest)
         if (expected >= 0 && n > expected - received) return "Invalid audio response length.";
         if (expected < 0)
         {
-            if (! storage->reserve (n)) return "Remote audio cache capacity exceeded.";
+            if (! storage->reserve (n, leaseBudget)) return "Remote audio cache capacity exceeded.";
             reserved += n;
         }
         if (! output || ! output->write (data, count)) return "Could not write the remote audio cache.";
@@ -183,7 +184,7 @@ bool RemoteAudioInputStream::fetch (juce::int64 page, bool fullRequest)
         }
         response.error = "Could not publish the remote audio cache.";
     }
-    status->fail (response.error);
+    status->fail (response.error, response.status);
     return false;
 }
 bool RemoteAudioInputStream::openPage (juce::int64 page)

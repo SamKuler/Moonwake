@@ -7,7 +7,8 @@
 class MusicSourcesPanel final : public juce::Component
 {
 public:
-    MusicSourcesPanel (PlayerMusicSources&, JuceSkinAdapter&);
+    using OpenLink = std::function<void (const juce::URL&)>;
+    MusicSourcesPanel (PlayerMusicSources&, JuceSkinAdapter&, OpenLink = [] (const juce::URL& url) { url.launchInDefaultBrowser(); });
     ~MusicSourcesPanel() override;
     void refresh();
     void importExtension();
@@ -30,20 +31,23 @@ private:
     const ImportedMusicSource* extension() const;
     const WebDavEntry* entry() const;
 
+    void openSourceLink (bool update);
     PlayerMusicSources& sources;
     JuceSkinAdapter& adapter;
+    OpenLink openLink;
     SkinScrollViewport scroll { "Music source settings" };
     juce::Component form;
-    juce::ComboBox area, connections, installed, provider, catalogue, playback, quality;
+    juce::ComboBox area, connections, installed, provider, catalogue, playback, quality, cacheBudget;
     juce::Label areaLabel, connectionLabel, extensionLabel, providerLabel, catalogueLabel, playbackLabel, qualityLabel,
-        status, directory, usage;
+        status, directory, usage, budgetLabel;
+    juce::TextEditor updateNotice;
     juce::OwnedArray<juce::Label> metadata;
     std::array<juce::Label, 5> fieldLabels;
     std::array<juce::TextEditor, 5> fields;
     juce::TextButton test { "Test" }, save { "Save" }, list { "Browse" }, removeConnection { "Remove" },
         edit { "Edit connection" }, up { "Up" }, open { "Open folder" }, add { "Import selection" }, cancel { "Cancel" },
         inspect { "Import extension" }, accept { "Install" }, replace { "Replace" }, rollback { "Roll back" },
-        remove { "Remove" }, clear { "Clear unused audio" }, measure { "Refresh usage" };
+        remove { "Remove" }, homepage { "Homepage" }, updateLink { "Update link" }, clear { "Clear unused audio" }, measure { "Refresh usage" };
     juce::ToggleButton enabled { "Enabled" };
     SourceItemTable items;
     double progressValue = -1;

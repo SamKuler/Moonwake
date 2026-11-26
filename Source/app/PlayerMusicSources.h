@@ -36,12 +36,14 @@ public:
     ~PlayerMusicSources();
     const MusicSourceView& view() const noexcept;
     void cancel();
+    juce::Result setAudioCacheBudget (juce::int64 bytes);
     void inspectAudioCache (bool clearUnused = false);
     void inspect (juce::File script);
     juce::Result acceptInspected (juce::String replaceId = {});
     juce::Result setEnabled (const juce::String& id, bool enabled);
     void rollback (const juce::String& id);
     juce::Result removeSource (const juce::String& id);
+    juce::Result selectCatalogue (const juce::String& provider, const juce::String& sourceId);
     juce::Result selectSources (const juce::String& provider, const MusicSourcePreference&);
     juce::Result saveConnection (const WebDavDraft&);
     juce::Result removeConnection (const juce::String& id);

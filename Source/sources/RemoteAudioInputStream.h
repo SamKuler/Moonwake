@@ -8,7 +8,7 @@ struct RemoteAudioCache::Storage
     juce::Result initialise();
     juce::Result inspectUsage (bool clearUnused, const std::atomic_bool&, Usage&);
     // Reservations cover temporary files until publication or abandonment.
-    bool reserve (juce::int64 bytes);
+    bool reserve (juce::int64 bytes, juce::int64 leaseBudget);
     void discard (const juce::File& temporary, juce::int64 reserved);
     void pin (const juce::String&);
     void unpin (const juce::String&);
@@ -16,8 +16,9 @@ struct RemoteAudioCache::Storage
     juce::File lookup (const juce::String& key, juce::int64 page);
 
     juce::File root;
-    const juce::int64 limit;
+    std::atomic<juce::int64> limit;
 private:
+    bool reclaim (juce::int64 target);
     std::mutex mutex;
     std::map<juce::String, int> pins;
     struct Entry { juce::int64 size; uint64_t access; };
@@ -34,6 +35,7 @@ public:
     RemoteAudioInputStream (std::shared_ptr<Storage>, ResolvedMusicResource,
                             std::shared_ptr<std::atomic_bool>, RemoteAudioCache::Progress);
     ~RemoteAudioInputStream() override;
+    RemoteAudioCache::Representation representation() const { return { endpoint, etag, resource.version, length }; }
     bool initialise();
     bool isExhausted() override { return position >= length || status->getError().isNotEmpty(); }
     juce::int64 getTotalLength() override { return length; }
@@ -46,6 +48,7 @@ private:
     bool fetch (juce::int64 page, bool fullRequest = false);
     bool openPage (juce::int64 page);
     std::shared_ptr<Storage> storage;
+    const juce::int64 leaseBudget;
     ResolvedMusicResource resource;
     std::shared_ptr<std::atomic_bool> cancelled;
     RemoteAudioCache::Progress progress;

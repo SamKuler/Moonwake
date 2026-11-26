@@ -15,6 +15,7 @@ constexpr int maxConfigBytes = 2 * 1024 * 1024;
 
 juce::Result validate (const MusicSourceConfiguration& configuration)
 {
+    if (configuration.audioCacheBudget <= 0) return juce::Result::fail ("Choose a positive audio cache budget.");
     std::unordered_set<std::string> ids;
     for (const auto& connection : configuration.webDavConnections)
     {
@@ -65,6 +66,7 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
         return juce::Result::fail ("Unsupported music source configuration.");
 
     MusicSourceConfiguration restored;
+    if (root->hasAttribute ("audioCacheBytes")) restored.audioCacheBudget = root->getStringAttribute ("audioCacheBytes").getLargeIntValue();
     for (const auto* entry : root->getChildIterator())
     {
         if (entry->hasTagName ("Preference"))
@@ -103,6 +105,8 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
                 return juce::Result::fail ("Unsupported music source protocol.");
             source.protocol = legacy || protocol == "lxDesktop" ? MusicSourceProtocol::lxDesktop : MusicSourceProtocol::moonwake1;
             source.homepage = entry->getStringAttribute ("homepage");
+            source.updateLog = entry->getStringAttribute ("updateLog").substring (0, 1024);
+            source.updateUrl = entry->getStringAttribute ("updateUrl").substring (0, 1024);
             source.description = entry->getStringAttribute ("description");
             for (const auto* provider : entry->getChildIterator())
             {
@@ -146,6 +150,7 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
 
     juce::XmlElement root ("MusicSources");
     root.setAttribute ("version", schemaVersion);
+    root.setAttribute ("audioCacheBytes", juce::String (configuration.audioCacheBudget));
     for (const auto& [provider, preference] : configuration.preferences)
     {
         auto* entry = root.createNewChildElement ("Preference");
@@ -178,6 +183,8 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
         entry->setAttribute ("protocol", source.protocol == MusicSourceProtocol::lxDesktop ? "lxDesktop" : "moonwake1");
         entry->setAttribute ("description", source.description);
         entry->setAttribute ("homepage", source.homepage);
+        if (source.updateLog.isNotEmpty()) entry->setAttribute ("updateLog", source.updateLog);
+        if (source.updateUrl.isNotEmpty()) entry->setAttribute ("updateUrl", source.updateUrl);
         for (const auto& [provider, descriptor] : source.providers)
         {
             auto* node = entry->createNewChildElement ("Provider");

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "WebDavClient.h"
+#include "RemoteAudioCache.h"
 
 #include <map>
 
@@ -25,6 +26,7 @@ struct ImportedMusicSource
     MusicSourceProtocol protocol = MusicSourceProtocol::moonwake1;
     juce::String description, homepage, rollbackDigest;
     std::map<juce::String, MusicSourceProvider> providers;
+    juce::String updateLog, updateUrl;
 };
 
 struct MusicSourcePreference
@@ -37,6 +39,7 @@ struct MusicSourceConfiguration
     std::vector<WebDavConnection> webDavConnections;
     std::vector<ImportedMusicSource> importedSources;
     std::map<juce::String, MusicSourcePreference> preferences;
+    juce::int64 audioCacheBudget = RemoteAudioCache::defaultBudget;
 };
 
 class MusicSourceStore

@@ -188,9 +188,11 @@ juce::Result OnlineMusicCatalog::resolve (const MusicSourceConfiguration& config
     if (auto status = prepareInfo (config, *source, track, info, cancelled); status.failed()) return status;
     auto preference = config.preferences.find (track.provider);
     const auto& qualities = source->providers.at (track.provider).qualities;
-    const auto quality = preference != config.preferences.end() && preference->second.quality.isNotEmpty()
+    const auto quality = preference != config.preferences.end() && qualities.contains (preference->second.quality)
         ? preference->second.quality : qualities.isEmpty() ? juce::String {} : qualities[0];
     auto result = runtime.resolve (*source, track, quality, info, cancelled);
+    if (notice && ! cancelled && (result.updateLog.isNotEmpty() || result.updateUrl.isNotEmpty()))
+        notice (*source, result.updateLog, result.updateUrl);
     if (result.status.wasOk()) resource = std::move (result.value);
     return result.status;
 }
@@ -205,6 +207,8 @@ juce::Result OnlineMusicCatalog::content (const MusicSourceConfiguration& config
     params.getDynamicObject()->setProperty ("id", track.itemId);
     if (! info.isVoid()) params.getDynamicObject()->setProperty ("publicMusicInfo", info);
     auto result = runtime.invoke (*source, track.provider, action, params, cancelled);
+    if (notice && ! cancelled && (result.updateLog.isNotEmpty() || result.updateUrl.isNotEmpty()))
+        notice (*source, result.updateLog, result.updateUrl);
     if (result.status.failed()) return result.status;
     if (action == "artwork")
     {

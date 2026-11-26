@@ -253,18 +253,56 @@ juce::String contentIdentity (const MusicSourceConfiguration& config, const Trac
             id += "|" + catalog->id + "|" + catalog->digest;
     return juce::SHA256 (id.toRawUTF8(), id.getNumBytesAsUTF8()).toHexString();
 }
+
+bool reconcileQualities (MusicSourceConfiguration& config)
+{
+    bool changed = false;
+    for (auto& [provider, choice] : config.preferences)
+    {
+        if (choice.quality.isEmpty()) continue;
+        const auto source = byId (config.importedSources, choice.playback);
+        const auto* owner = source != config.importedSources.end() ? &*source : OnlineMusicCatalog::selected (config, provider, true);
+        if (! owner) continue;
+        const auto capabilities = owner->providers.find (provider);
+        if (capabilities == owner->providers.end() || ! capabilities->second.qualities.contains (choice.quality))
+        {
+            choice.quality.clear();
+            changed = true;
+        }
+    }
+    return changed;
+}
 }
 
 struct PlayerMusicSources::Impl
 {
     Impl (PlayerController& p, MusicSourceStore s, MusicSourceRuntime r, std::shared_ptr<SourceCredentials> c)
-        : player (p), store (std::move (s)), runtime (std::move (r)), catalog (runtime), credentials (c ? std::move (c) : std::make_shared<SourceCredentials>())
+        : player (p), store (std::move (s)), runtime (std::move (r)), catalog (runtime,
+            [this, cancelled = lifetime] (const ImportedMusicSource& source, const juce::String& log, const juce::String& url)
+            {
+                post (cancelled, [this, id = source.id, digest = source.digest, log, url]
+                {
+                    auto next = state.configuration;
+                    auto entry = byId (next.importedSources, id);
+                    if (entry == next.importedSources.end() || ! entry->enabled || entry->digest != digest
+                        || (entry->updateLog == log && entry->updateUrl == url)) return;
+                    entry->updateLog = log;
+                    entry->updateUrl = url;
+                    // A notification leaves catalogue, playback and foreground job bindings intact.
+                    if (auto result = store.save (next); result.failed()) report (result);
+                    else { state.configuration = std::move (next); ++state.revision; }
+                });
+            }), credentials (c ? std::move (c) : std::make_shared<SourceCredentials>())
     {
         state.error = store.load (state.configuration).getErrorMessage();
+        if (state.error.isEmpty() && reconcileQualities (state.configuration))
+            state.error = store.save (state.configuration).getErrorMessage();
+        player.remotePlayback.cacheForMaintenance().setBudget (state.configuration.audioCacheBudget);
         player.remotePlayback.setResolver (resolver());
     }
     ~Impl()
     {
+        *lifetime = true;
         if (lyricFlag) *lyricFlag = true;
         for (auto* slot : { &foreground, &artwork })
         {
@@ -311,6 +349,7 @@ struct PlayerMusicSources::Impl
     }
     Status save (MusicSourceConfiguration next, bool playbackChanged = true)
     {
+        reconcileQualities (next);
         if (auto result = store.save (next); result.failed()) return report (result);
         if (foregroundBinding && ! foregroundBinding (next)) cancel();
         if (artworkBinding && ! artworkBinding (next))
@@ -401,6 +440,7 @@ struct PlayerMusicSources::Impl
     PlayerController& player;
     MusicSourceStore store;
     MusicSourceRuntime runtime;
+    Flag lifetime = std::make_shared<std::atomic_bool> (false);
     OnlineMusicCatalog catalog;
     std::shared_ptr<SourceCredentials> credentials;
     MusicSourceView state;
@@ -532,6 +572,15 @@ juce::Result PlayerMusicSources::removeSource (const juce::String& id)
     return saved;
 }
 
+juce::Result PlayerMusicSources::selectCatalogue (const juce::String& provider, const juce::String& sourceId)
+{
+    auto next = impl->state.configuration;
+    next.preferences[provider].catalog = sourceId;
+    if (! OnlineMusicCatalog::selected (next, provider, false))
+        return impl->report (Status::fail ("Choose an enabled catalogue source."));
+    return impl->save (std::move (next));
+}
+
 juce::Result PlayerMusicSources::selectSources (const juce::String& provider, const MusicSourcePreference& choice)
 {
     auto next = impl->state.configuration;
@@ -542,8 +591,6 @@ juce::Result PlayerMusicSources::selectSources (const juce::String& provider, co
     if ((choice.catalog.isNotEmpty() && ! catalog) || (choice.playback.isNotEmpty() && ! playback)
         || (choice.quality.isNotEmpty() && (! playback || ! playback->providers.at (provider).qualities.contains (choice.quality))))
         return impl->report (Status::fail ("Choose an enabled source and a declared quality."));
-    if (playback && playback->protocol == MusicSourceProtocol::lxDesktop && (! catalog || ! OnlineMusicCatalog::supports (*catalog, provider, "details")))
-        return impl->report (Status::fail ("The LX playback source needs a catalogue with details."));
     return impl->save (std::move (next));
 }
 
@@ -836,6 +883,19 @@ void PlayerMusicSources::refreshPlaylist (juce::String saved, PlaylistCompletion
         return;
     }
     impl->collectPlaylist (p->catalogSourceId, p->catalogProvider, p->catalogPlaylistId, saved, p->catalogPlaylistId, std::move (completed));
+}
+
+juce::Result PlayerMusicSources::setAudioCacheBudget (juce::int64 bytes)
+{
+    auto next = impl->state.configuration;
+    next.audioCacheBudget = bytes;
+    auto result = impl->save (std::move (next), false);
+    if (result.wasOk())
+    {
+        impl->player.remotePlayback.cacheForMaintenance().setBudget (bytes);
+        inspectAudioCache();
+    }
+    return result;
 }
 
 void PlayerMusicSources::inspectAudioCache (bool clearUnused)

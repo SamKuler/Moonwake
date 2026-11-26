@@ -310,6 +310,7 @@ public:
 lx.on(lx.EVENT_NAMES.request, async ({source, action, info}) => {
     if (source !== 'performances' || action !== 'musicUrl' || info.musicInfo.songmid !== '01'
         || info.musicInfo.songid !== 11 || info.type !== '320k') throw Error('Wrong metadata')
+    lx.send(lx.EVENT_NAMES.updateAlert, {log:'Playback revision available', updateUrl:'https://example.test/releases'})
     return 'AUDIO_URL'
 })
 lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Recording',actions:['musicUrl'],qualitys:['320k']}}})
@@ -320,6 +321,11 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         expect (! OnlineMusicCatalog::supports (api.view().configuration.importedSources.back(), "performances", "search"));
         expect (api.selectSources ("performances", {native, lx, "320k"}).wasOk());
         play (track.id);
+        expect (await ([&] { return api.view().configuration.importedSources.back().updateLog == "Playback revision available"; }));
+        const auto revisionWithNotice = api.view().revision;
+        play (track.id);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        expect (api.view().revision == revisionWithNotice);
         MusicSourceConfiguration restarted;
         expect (store.load (restarted).wasOk());
         auto restored = std::async (std::launch::async, [&, restarted]
@@ -361,6 +367,62 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         MusicSourceConfiguration disk;
         expect (store.load (disk).wasOk());
         expectEquals (disk.preferences.at ("performances").playback, lx);
+        beginTest ("Replacing a resolver reconciles its selected quality in saved and effective playback");
+        expect (api.selectSources ("performances", {native, native, "original"}).wasOk());
+        auto defaultOnly = code.replace ("version: '1'", "version: '3'").replace ("qualities:['original']", "qualities:[]")
+            .replace ("params.quality !== 'original'", "params.quality !== undefined");
+        expect (script.replaceWithText (defaultOnly));
+        api.inspect (script); completed(); expect (api.acceptInspected (native).wasOk());
+        expect (store.load (disk).wasOk());
+        expect (disk.preferences.at ("performances").quality.isEmpty());
+        play (track.id);
+        {
+            OfflineSourcePlayer restartedPlayer (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("restart-art"),
+                root.getChildFile ("restart-audio"), store, runtime, credentials);
+            expect (restartedPlayer.musicSources().setAudioCacheBudget (786432).wasOk());
+            expect (await ([&] { return ! restartedPlayer.musicSources().view().busy; }));
+        }
+        {
+            auto restartDevice = std::make_unique<LibraryAudioBackend>();
+            auto* restartOutput = restartDevice.get();
+            OfflineSourcePlayer restartedPlayer (std::move (restartDevice), {}, root.getChildFile ("restart-art"),
+                root.getChildFile ("restart-audio"), store, runtime, credentials);
+            auto& restartedSources = restartedPlayer.musicSources();
+            restartedSources.inspectAudioCache();
+            expect (await ([&] { return ! restartedSources.view().busy; }));
+            expect (restartedSources.view().cacheUsage && restartedSources.view().cacheUsage->limit == 786432);
+            TrackMetadataResult originalTrack;
+            originalTrack.ok = true;
+            originalTrack.track = *recovered.library.getTrack (track.id);
+            restartedPlayer.importPreparedTracks ({ originalTrack }, "all");
+            expect (restartedPlayer.playLibraryTracks ({ originalTrack.track.id }));
+            juce::AudioBuffer<float> pcm (2, 256);
+            expect (await ([&]
+            {
+                restartOutput->render (pcm);
+                return ! restartedPlayer.getViewState().loading && pcm.getMagnitude (0, 256) > 0.001f;
+            }), restartedPlayer.getViewState().remotePlaybackError);
+        }
+        auto afterRestart = std::async (std::launch::async, [&, disk]
+        {
+            ResolvedMusicResource resource;
+            std::atomic_bool cancel {};
+            return OnlineMusicCatalog (runtime).resolve (disk, track.source, {}, cancel, resource);
+        });
+        expect (afterRestart.get().wasOk());
+        api.rollback (native); completed(); play (track.id);
+        const auto expanded = code.replace ("version: '1'", "version: '4'").replace ("qualities:['original']", "qualities:['original','live']");
+        for (auto preference : { "original", "live" })
+        {
+            expect (script.replaceWithText (expanded)); api.inspect (script); completed();
+            expect (api.acceptInspected (native).wasOk());
+            expect (api.selectSources ("performances", {native, native, preference}).wasOk());
+            api.rollback (native); completed();
+            expect (store.load (disk).wasOk());
+            expectEquals (disk.preferences.at ("performances").quality, juce::String (preference) == "original" ? juce::String ("original") : juce::String {});
+            play (track.id);
+        }
+
         beginTest ("WebDAV draft browse, selected-root import, stable library ID and seekable queue audio");
         WebDavDraft moved {"bound", "Bound", base, {}, "user", {}};
         api.browse (moved);

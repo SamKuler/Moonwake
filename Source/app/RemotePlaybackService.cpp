@@ -66,11 +66,18 @@ struct Operation
     Callback callback;
     double target = 0;
     bool ratio = false, started = false;
+    int renewals = 0;
+    std::optional<RemoteAudioCache::Representation> representation;
+    bool needsRenewal() const
+    {
+        return source.kind == TrackSource::Kind::catalog && representation && renewals < 2
+            && status->authorizationExpired();
+    }
     std::atomic_bool published { false };
 
     void post (Update update)
     {
-        if (! callback || *cancelled || (! update.finished && published)) return;
+        if (! callback || *cancelled || published) return;
         if (update.finished) published = true;
         juce::MessageManager::callAsync ([cancel = cancelled, cb = callback, snapshot = std::move (update)]
         {
@@ -80,10 +87,11 @@ struct Operation
     PreparedRead read (juce::AudioBuffer<float>& dest, juce::int64 frame, int count)
     {
         const std::lock_guard lock (mutex);
-        if (*cancelled || status->getError().isNotEmpty()) return PreparedRead::failed;
+        if (*cancelled) return PreparedRead::failed;
+        if (status->getError().isNotEmpty()) return needsRenewal() ? PreparedRead::pending : PreparedRead::failed;
         if (! pcm) return PreparedRead::pending;
         const bool ok = pcm->read (&dest, 0, count, frame, true, true);
-        if (status->getError().isNotEmpty()) return PreparedRead::failed;
+        if (status->getError().isNotEmpty()) return needsRenewal() ? PreparedRead::pending : PreparedRead::failed;
         return ok ? PreparedRead::ready : PreparedRead::pending;
     }
 };
@@ -100,7 +108,7 @@ public:
     juce::String error() const override
     {
         const std::lock_guard lock (operation->mutex);
-        return *operation->cancelled ? "Remote playback cancelled." : operation->status->getError();
+        return *operation->cancelled ? "Remote playback cancelled." : operation->needsRenewal() ? juce::String {} : operation->status->getError();
     }
     PreparedRead read (juce::AudioBuffer<float>& dest, juce::int64 frame, int count) override
     { return operation->read (dest, frame, count); }
@@ -206,6 +214,9 @@ struct RemotePlaybackService::Worker
                     job = *expired;
                     jobs.erase (expired);
                 }
+                else if (auto renew = std::find_if (jobs.begin(), jobs.end(), [] (const auto& op) { return op->needsRenewal(); });
+                         renew != jobs.end())
+                    job = *renew;
                 else if (std::count_if (jobs.begin(), jobs.end(), [] (const auto& op) { return op->pcm != nullptr; })
                          < maximumActiveReaders)
                 {
@@ -225,6 +236,16 @@ struct RemotePlaybackService::Worker
                 std::unique_ptr<juce::BufferingAudioReader> retired;
                 { const std::lock_guard lock (job->mutex); retired = std::move (job->pcm); }
                 continue;
+            }
+            if (job->needsRenewal())
+            {
+                std::unique_ptr<juce::BufferingAudioReader> retired;
+                {
+                    const std::lock_guard lock (job->mutex);
+                    ++job->renewals;
+                    retired = std::move (job->pcm);
+                    job->status = std::make_shared<RemoteStreamStatus>();
+                }
             }
             open (job, formats, decoding);
         }
@@ -258,6 +279,8 @@ struct RemotePlaybackService::Worker
                 }
             });
         if (! input.stream) { failure (input.error); return; }
+        if (job->representation && ! job->representation->matches (input.representation))
+        { failure ("The renewed address could not verify the original audio version and length."); return; }
         std::unique_ptr<juce::AudioFormatReader> raw (formats.createReaderFor (std::move (input.stream)));
         if (const auto e = input.status->getError(); e.isNotEmpty()) { failure (e); return; }
         if (! raw || raw->numChannels == 0 || raw->numChannels > maximumOutputChannels
@@ -279,11 +302,12 @@ struct RemotePlaybackService::Worker
         reader->setReadTimeout (0);
         {
             const std::lock_guard lock (job->mutex);
+            job->representation = std::move (input.representation);
             job->status = input.status;
             job->pcm = std::move (reader);
         }
         { const std::lock_guard lock (job->metadata->mutex); job->metadata->format = meta; }
-        if (! job->callback) return;
+        if (! job->callback || job->published) return;
         const auto length = static_cast<double> (meta.frames) / meta.sampleRate;
         const auto seconds = juce::jlimit (0.0, length, job->ratio ? job->target * length : job->target);
         const auto frame = juce::jlimit (juce::int64 {}, meta.frames - 1, static_cast<juce::int64> (std::llround (seconds * meta.sampleRate)));
@@ -291,6 +315,7 @@ struct RemotePlaybackService::Worker
         juce::AudioBuffer<float> scratch (meta.layout.size(), count);
         while (! *job->cancelled)
         {
+            if (job->needsRenewal()) break;
             const auto state = job->read (scratch, frame, count);
             if (state == PreparedRead::ready) { job->post ({ true, 1, seconds, {} }); break; }
             if (state == PreparedRead::failed) { failure (input.status->getError()); break; }
