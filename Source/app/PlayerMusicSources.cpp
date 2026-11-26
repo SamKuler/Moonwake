@@ -246,9 +246,10 @@ juce::String contentIdentity (const MusicSourceConfiguration& config, const Trac
     if (action == "artwork" && track.artworkUrl.isNotEmpty()) source = OnlineMusicCatalog::selected (config, track.source.provider, false);
     auto id = track.source.identity() + "|" + action + "|" + (source ? source->id + "|" + source->digest : juce::String {});
     if (action == "artwork") id += "|" + track.artworkUrl;
+    // Search, playlist and details can each supply publicMusicInfo to an independent action source.
     if (source && (action != "artwork" || track.artworkUrl.isEmpty()))
         if (const auto* catalog = OnlineMusicCatalog::selected (config, track.source.provider, false);
-            catalog && catalog != source && OnlineMusicCatalog::supports (*catalog, track.source.provider, "details"))
+            catalog && catalog != source)
             id += "|" + catalog->id + "|" + catalog->digest;
     return juce::SHA256 (id.toRawUTF8(), id.getNumBytesAsUTF8()).toHexString();
 }

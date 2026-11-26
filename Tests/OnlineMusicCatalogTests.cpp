@@ -80,6 +80,7 @@ public:
     SourceOperationsTests() : UnitTest ("OnlineMusicCatalog source operations") {}
     void runTest() override
     {
+        beginTest ("Inspect and enable a managed script, page forward/back and suppress superseded searches");
         const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
         expect (root.createDirectory().wasOk());
         juce::ScopeGuard remove ([&] { root.deleteRecursively(); });
@@ -138,7 +139,6 @@ public:
             expect (api.setEnabled (source.id, true).wasOk());
             return source.id;
         };
-        beginTest ("Inspect and enable a managed script, page forward/back and suppress superseded searches");
         auto native = install (script);
         if (native.isEmpty()) { expect (false, "Import failed"); return; }
         api.search (native, "performances", "pending");
@@ -426,6 +426,82 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
         juce::AudioBuffer<float> rebound (2, 256);
         expect (await ([&] { output->render (rebound); return rebound.getMagnitude (0, 0, 256) > 0.001f; }));
+        beginTest ("Content from a shared action source follows the selected search-only catalogue");
+        juce::WaitableEvent releaseOld;
+        LoopbackHttp oldLyric ([&] (auto& socket)
+        { releaseOld.wait (5000); LoopbackHttp::reply ("200 OK", "ready") (socket); });
+        LoopbackHttp oldArt ([&] (auto& socket) { releaseOld.wait (5000); sendImage (socket); });
+        LoopbackHttp firstArt (sendImage);
+        LoopbackHttp secondArt ([&] (auto& socket)
+        {
+            juce::Image blue (juce::Image::RGB, 4, 4, true);
+            blue.setPixelAt (0, 0, juce::Colours::blue);
+            juce::MemoryOutputStream data;
+            juce::PNGImageFormat().writeImageToStream (blue, data);
+            const auto header = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + juce::String (static_cast<int> (data.getDataSize())) + "\r\n\r\n";
+            socket.write (header.toRawUTF8(), static_cast<int> (header.getNumBytesAsUTF8()));
+            socket.write (data.getData(), static_cast<int> (data.getDataSize()));
+        });
+        auto addScript = [&] (const juce::String& name, const juce::String& body)
+        {
+            auto file = root.getChildFile (name + ".js");
+            expect (file.replaceWithText (body));
+            return install (file);
+        };
+        const juce::String directoryScript = R"JS(
+moonwake.register({name:'EDITION',providers:[{id:'editions',name:'Archive',actions:['search']}]},
+    async () => ({items:['warm','pending'].map(id => ({id, title:id, artists:[], album:'', durationSeconds:1,
+        publicMusicInfo:{edition:'EDITION'}})),nextCursor:null}))
+)JS";
+        const auto first = addScript ("first", directoryScript.replace ("EDITION", "first"));
+        const auto second = addScript ("second", directoryScript.replace ("EDITION", "second"));
+        const auto actions = addScript ("actions", juce::String (R"JS(
+moonwake.register({name:'Media',providers:[{id:'editions',name:'Archive',actions:['resolve','lyrics','artwork']}]},
+    async ({action, params}) => {
+        const edition = params.publicMusicInfo.edition;
+        if (action === 'lyrics') {
+            if (params.id === 'pending' && edition === 'first')
+                await new Promise((resolve,reject) => moonwake.request('WAIT_URL',{}, error => error ? reject(error) : resolve()))
+            return {lyric:'[00:00.00]' + edition}
+        }
+        return {url:edition === 'second' ? 'SECOND_ART' : params.id === 'pending' ? 'WAIT_ART' : 'FIRST_ART'}
+    })
+)JS").replace ("WAIT_URL", oldLyric.address()).replace ("WAIT_ART", oldArt.address())
+            .replace ("FIRST_ART", firstArt.address()).replace ("SECOND_ART", secondArt.address()));
+        const auto selectEdition = [&] (const juce::String& source)
+        {
+            expect (api.selectSources ("editions", {source, actions, {}}).wasOk());
+            api.search (source, "editions", "takes");
+            return completed() && api.view().page && api.view().page->items.size() == 2;
+        };
+        if (! selectEdition (first)) { expect (false, "Missing first edition"); return; }
+        const auto warm = api.view().page->items[0].track, pendingEdition = api.view().page->items[1].track;
+        expect (api.useTracks ({0}, CatalogTrackAction::library).wasOk());
+        juce::String coverKey;
+        const auto checkWarm = [&] (const juce::String& edition, juce::Colour expected)
+        {
+            loaded.reset(); coverKey.clear();
+            api.loadLyrics (lyrics, warm, done);
+            api.loadArtwork (warm, [&] (auto result, auto cachedKey) { expect (result.wasOk()); coverKey = cachedKey; });
+            expect (await ([&] { return loaded && coverKey.isNotEmpty(); }));
+            expect (loaded && loaded->document.lines.size() == 1 && loaded->document.lines.front().text == edition);
+            auto cached = juce::ImageFileFormat::loadFrom (player.resolveArtworkFile (coverKey));
+            expect (cached.isValid() && cached.getPixelAt (0, 0) == expected);
+        };
+        checkWarm ("first", juce::Colours::red);
+        const auto firstKey = coverKey;
+        int staleDeliveries = 0;
+        api.loadLyrics (lyrics, pendingEdition, [&] (auto) { ++staleDeliveries; });
+        api.loadArtwork (pendingEdition, [&] (auto, auto) { ++staleDeliveries; });
+        expect (oldLyric.waitForRequest().isNotEmpty() && oldArt.waitForRequest().isNotEmpty());
+        expect (api.selectSources ("editions", {second, actions, {}}).wasOk());
+        releaseOld.signal();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (350);
+        expectEquals (staleDeliveries, 0);
+        api.search (second, "editions", "takes");
+        if (! completed()) return;
+        checkWarm ("second", juce::Colours::blue);
+        expect (coverKey != firstKey);
         expect (api.removeConnection (connection).wasOk());
         expect (api.removeSource (native).wasOk());
     }
