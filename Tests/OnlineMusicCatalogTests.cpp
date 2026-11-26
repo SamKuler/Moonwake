@@ -63,6 +63,17 @@ public:
     std::vector<LiveInputDevice> getAudioInputDevices() const override { return {}; }
 };
 
+class UnavailableCredentialCleanup final : public SourceCredentials
+{
+public:
+    juce::Result remove (const juce::String& id) const override
+    {
+        ++calls;
+        return juce::Result::fail ("Fixture keychain is locked for " + id);
+    }
+    mutable int calls = 0;
+};
+
 class SourceOperationsTests final : public juce::UnitTest
 {
 public:
@@ -86,19 +97,27 @@ public:
             socket.write (png.getData(), static_cast<int> (png.getDataSize()));
         };
         LoopbackHttp image (sendImage);
+        juce::WaitableEvent lyricStarted, releaseLyric;
+        LoopbackHttp lyricGate ([&] (juce::StreamingSocket& socket)
+        {
+            lyricStarted.signal(); releaseLyric.wait (3000);
+            LoopbackHttp::reply ("200 OK", "ready") (socket);
+        });
         const auto fixtures = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/sources");
         auto script = root.getChildFile ("source.js");
         auto code = fixtures.getChildFile ("managed-catalogue.js").loadFileAsString()
-            .replace ("AUDIO_URL", base + "/music.wav").replace ("ART_URL", image.address());
+            .replace ("AUDIO_URL", base + "/music.wav").replace ("ART_URL", image.address()).replace ("LYRIC_URL", lyricGate.address());
         expect (script.replaceWithText (code));
         MusicSourceStore store (root.getChildFile ("sources.xml"));
         MusicSourceConfiguration savedConnections;
         savedConnections.webDavConnections.push_back ({"bound", "Bound", "https://original.invalid", {}, "user", "test-reference"});
+        savedConnections.webDavConnections.push_back ({"edit-auth", "Bound account", base, "album", "user", "test-other"});
         expect (store.save (savedConnections).wasOk());
         MusicSourceRuntime runtime (juce::File (MOONWAKE_RUNNER_PATH));
         auto device = std::make_unique<LibraryAudioBackend>();
         auto* output = device.get();
-        OfflineSourcePlayer player (std::move (device), {}, root.getChildFile ("covers"), root.getChildFile ("cache"), store, runtime);
+        auto credentials = std::make_shared<UnavailableCredentialCleanup>();
+        OfflineSourcePlayer player (std::move (device), {}, root.getChildFile ("covers"), root.getChildFile ("cache"), store, runtime, credentials);
         const int initialSetupChanges = output->setupChanges;
         auto& api = player.musicSources();
         const auto completed = [&]
@@ -131,6 +150,22 @@ public:
         expectEquals (api.view().page->items.front().track.source.itemId, juce::String ("02"));
         api.previousPage(); completed();
         expect (! api.view().canGoBack);
+        beginTest ("Rejected details supersede an in-flight search and keep its validation error");
+        {
+            juce::WaitableEvent entered, release;
+            LoopbackHttp delayed ([&] (juce::StreamingSocket& socket)
+            {
+                entered.signal(); release.wait (3000); LoopbackHttp::reply ("200 OK", "ready") (socket);
+            });
+            api.search (native, "performances", delayed.address());
+            expect (entered.wait (3000));
+            api.details ("missing-source", "performances", {"01"});
+            auto rejected = api.view().error;
+            expect (! api.view().busy && rejected.isNotEmpty());
+            release.signal();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (350);
+            expect (! api.view().page && api.view().error == rejected);
+        }
         beginTest ("Imported duplicate playlist entries refresh from the persisted stable playlist ID");
         api.playlist (native, "performances", "share/field"); completed();
         api.importPlaylist(); completed();
@@ -143,6 +178,14 @@ public:
         api.refreshPlaylist (original.id); completed();
         expect (player.getLibrary().getPlaylist (original.id)->entries == original.entries);
         const auto track = *player.getLibrary().getTrack (original.entries[0].trackId);
+        beginTest ("Playlist-only native sources receive the typed public metadata of later pages on play");
+        api.playlist (native, "recordings", "share/field"); completed();
+        api.importPlaylist(); completed();
+        const auto& later = player.getLibrary().getPlaylists().back().entries.back().trackId;
+        expect (player.playLibraryTracks ({later}));
+        expect (await ([&] { return ! player.getViewState().loading; }));
+        expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
+        player.clearPlaylist();
         beginTest ("Source lyrics and cover use caches while a manual lyrics import wins on refresh");
         LyricsService lyrics (root.getChildFile ("lyrics"));
         std::optional<LyricsLoadResult> loaded;
@@ -156,11 +199,59 @@ public:
         api.loadLyrics (lyrics, track, done);
         expect (await ([&] { return loaded.has_value(); }));
         expect (loaded && loaded->document.lines.size() == 1 && loaded->document.lines.front().text == "Source lyric");
+        beginTest ("Slow active content survives an unrelated saved WebDAV connection");
+        TrackItem slow = track;
+        slow.id = juce::Uuid().toString(); slow.source.itemId = "slow";
+        juce::WaitableEvent artStarted, releaseArt;
+        LoopbackHttp slowCover ([&] (juce::StreamingSocket& socket)
+        { artStarted.signal(); releaseArt.wait (3000); sendImage (socket); });
+        slow.artworkUrl = slowCover.address();
+        bool artworkArrived = false;
+        loaded.reset(); api.loadLyrics (lyrics, slow, done);
+        api.loadArtwork (slow, [&] (auto r, auto) { artworkArrived = r.wasOk(); });
+        expect (lyricStarted.wait (3000) && artStarted.wait (3000));
+        juce::WaitableEvent searchStarted, releaseSearch;
+        LoopbackHttp searchGate ([&] (juce::StreamingSocket& socket)
+        { searchStarted.signal(); releaseSearch.wait (3000); LoopbackHttp::reply ("200 OK", "ready") (socket); });
+        api.search (native, "performances", searchGate.address());
+        expect (searchStarted.wait (3000));
+        expect (api.saveConnection ({{}, "Independent connection", base, {}, {}, {}}).wasOk());
+        expect (api.selectSources ("performances", {native, native, "original"}).wasOk());
+        expect (api.view().busy);
+        releaseLyric.signal(); releaseArt.signal(); releaseSearch.signal();
+        completed();
+        expect (api.view().page && api.view().page->input == searchGate.address());
+        expect (await ([&] { return artworkArrived && loaded.has_value(); }), "Both original content requests must complete.");
+        expect (api.selectSources ("performances", {}).wasOk());
+        beginTest ("Remote canonical, queue and search representations share manual lyrics and artwork");
         auto manual = root.getChildFile ("manual.lrc");
         manual.replaceWithText ("[00:00.00]Hand-timed");
         loaded.reset(); lyrics.importFile (track, manual, done);
         expect (await ([&] { return loaded.has_value(); }));
         loaded.reset(); api.loadLyrics (lyrics, track, done, true);
+        expect (await ([&] { return loaded.has_value(); }));
+        expect (loaded && loaded->document.lines.size() == 1 && loaded->document.lines.front().text == "Hand-timed");
+        expect (player.enqueueLibraryTracks ({track.id}, false));
+        const auto occurrence = *player.getPlaylist().getTrack (0);
+        loaded.reset(); api.loadLyrics (lyrics, occurrence, done, true);
+        expect (await ([&] { return loaded.has_value(); }));
+        expect (loaded && loaded->document.lines.size() == 1 && loaded->document.lines.front().text == "Hand-timed");
+        beginTest ("Saved queue lyric overrides and offsets migrate to the stable remote resource");
+        auto legacy = track;
+        legacy.id = "legacy-library"; legacy.source.itemId = "legacy";
+        TrackItem oldQueue;
+        oldQueue.libraryId = legacy.id;
+        auto historic = root.getChildFile ("lyrics").getChildFile (LyricsService::trackKey (oldQueue) + ".override.json");
+        lyrics.importFile (oldQueue, manual, done);
+        bool offsetSaved = false;
+        lyrics.setTimingOffset (oldQueue, 1.25, [&] (auto status) { offsetSaved = status.wasOk(); });
+        expect (await ([&] { return offsetSaved; }) && historic.existsAsFile());
+        loaded.reset(); api.loadLyrics (lyrics, legacy, done);
+        expect (await ([&] { return loaded.has_value(); }));
+        expect (loaded && loaded->document.lines.size() == 1 && loaded->document.lines.front().text == "Hand-timed"
+            && juce::approximatelyEqual (loaded->offsetSeconds, 1.25) && ! historic.existsAsFile());
+        auto legacyRow = legacy; legacyRow.id = juce::Uuid().toString();
+        loaded.reset(); api.loadLyrics (lyrics, legacyRow, done);
         expect (await ([&] { return loaded.has_value(); }));
         expect (loaded && loaded->document.lines.size() == 1 && loaded->document.lines.front().text == "Hand-timed");
         juce::String key;
@@ -169,6 +260,24 @@ public:
         expect (await ([&] { return coverDone; }));
         const auto libraryCover = player.resolveArtworkFile (key);
         expect (libraryCover.existsAsFile());
+        api.search (native, "performances", "field"); completed();
+        TrackMetadataResult customCover;
+        customCover.ok = true;
+        customCover.track = track;
+        customCover.artworkData = png.getMemoryBlock();
+        player.importPreparedTracks ({customCover}, "all");
+        const auto customCoverFile = player.resolveArtworkFile (player.getLibrary().getTrack (track.id)->artworkCacheKey);
+        expect (customCoverFile.existsAsFile() && customCoverFile != libraryCover);
+        LoopbackHttp rowCover (sendImage);
+        auto row = api.view().page->items.front().track;
+        row.artworkUrl = rowCover.address();
+        loaded.reset(); api.loadLyrics (lyrics, row, done);
+        expect (await ([&] { return loaded.has_value(); }));
+        expect (loaded && loaded->document.lines.size() == 1 && loaded->document.lines.front().text == "Hand-timed");
+        bool searchCoverArrived = false;
+        api.loadArtwork (row, [&] (auto r, auto cached)
+        { expect (r.wasOk() && player.resolveArtworkFile (cached) == customCoverFile); searchCoverArrived = true; });
+        expect (await ([&] { return searchCoverArrived; }));
         juce::File previousPreview;
         for (const auto& id : {"uncatalogued1", "uncatalogued2"})
         {
@@ -182,7 +291,7 @@ public:
             expect (await ([&] { return coverDone; }));
             if (previousPreview != juce::File {}) expect (! previousPreview.existsAsFile());
             previousPreview = player.resolveArtworkFile (key);
-            expect (previousPreview.existsAsFile() && libraryCover.existsAsFile());
+            expect (previousPreview.existsAsFile() && customCoverFile.existsAsFile());
         }
         beginTest ("Native and LX resolutions deliver loopback audio through the original queue and cache");
         const auto play = [&] (const juce::String& id)
@@ -263,6 +372,29 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         expect (api.view().entries.size() == 1 && api.view().entries.front().directory);
         expect (api.saveConnection (draft).wasOk());
         auto connection = api.view().configuration.webDavConnections.back().id;
+        draft.id = connection;
+        beginTest ("Unsaved server, root, account and password changes can browse but cannot import their listing");
+        WavServer other;
+        other.davListings = true;
+        const auto changedBase = "http://127.0.0.1:" + juce::String (other.listener.getBoundPort());
+        for (auto changed : {WebDavDraft {connection, "Changed", changedBase, "album", {}, {}},
+                             WebDavDraft {connection, "Changed", base, "album", {}, {}},
+                             WebDavDraft {connection, "Changed", base, "album", "second", juce::String ("private")},
+                             WebDavDraft {"edit-auth", "Changed", base, "album", "user", juce::String ("private")}})
+        {
+            api.browse (changed); completed();
+            expect (api.view().browsedConnectionId.isEmpty() && ! api.view().entries.empty());
+            if (! api.view().entries.empty())
+            {
+                api.importFile (changed.id, api.view().entries.front());
+                expect (api.view().error.isNotEmpty());
+            }
+            api.importDirectory (changed.id, {});
+            expect (! api.view().busy && api.view().error.isNotEmpty());
+            api.cancel();
+        }
+        api.browse (draft); completed();
+        expectEquals (api.view().browsedConnectionId, connection);
         api.importDirectory (connection, {}); completed();
         const auto& last = player.getLibrary().getTracks().back();
         const auto davId = last.id;
@@ -279,6 +411,21 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         player.clearPlaylist();
         api.inspectAudioCache (true); completed();
         expect (api.view().cacheUsage && api.view().cacheUsage->cleared > 0);
+        beginTest ("Committed credential removal switches pending playback even if retiring the old secret fails");
+        TrackMetadataResult pending;
+        pending.ok = true; pending.track.title = "Rebound";
+        pending.track.source.kind = TrackSource::Kind::webdav;
+        pending.track.source.connectionId = "bound"; pending.track.source.path = "album/music.wav";
+        auto pendingId = pending.track.id;
+        player.importPreparedTracks ({pending}, "all");
+        expect (player.playLibraryTracks ({pendingId}));
+        const bool committed = api.saveConnection ({"bound", "Guest", base, {}, {}, {}}).wasOk();
+        expect (committed && credentials->calls == 1);
+        expect (api.view().message.isNotEmpty() && api.view().error.isNotEmpty());
+        expect (await ([&] { return ! player.getViewState().loading; }));
+        expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
+        juce::AudioBuffer<float> rebound (2, 256);
+        expect (await ([&] { output->render (rebound); return rebound.getMagnitude (0, 0, 256) > 0.001f; }));
         expect (api.removeConnection (connection).wasOk());
         expect (api.removeSource (native).wasOk());
     }

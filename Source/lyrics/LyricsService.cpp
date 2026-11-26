@@ -249,9 +249,25 @@ struct LyricsService::Impl final : private juce::Timer
         }
     }
 
+    juce::File previousQueueFile (const TrackItem& track, const juce::String& suffix) const
+    {
+        if (! track.source.isRemote()) return {};
+        const auto id = track.libraryId.isNotEmpty() ? track.libraryId : track.id;
+        if (id.isEmpty()) return {};
+        const auto oldIdentity = "library:" + id;
+        const auto key = juce::SHA256 (oldIdentity.toRawUTF8(), oldIdentity.getNumBytesAsUTF8()).toHexString();
+        return root.getChildFile (key + suffix);
+    }
+
     juce::File file (const TrackItem& track, const juce::String& suffix) const
     {
-        return root.getChildFile (LyricsService::trackKey (track) + suffix);
+        const auto target = root.getChildFile (LyricsService::trackKey (track) + suffix);
+        if (track.source.isRemote() && ! target.existsAsFile())
+        {
+            const auto legacy = previousQueueFile (track, suffix);
+            if (legacy.existsAsFile() && ! legacy.moveFileTo (target)) return legacy;
+        }
+        return target;
     }
 
     double offset (const TrackItem& track, juce::String* error = nullptr) const
@@ -605,8 +621,8 @@ void LyricsService::reset (TrackItem trackToUse, LoadCallback callbackToUse)
         juce::String error;
         for (const auto suffix : { ".override.json", ".cache.json" })
         {
-            const auto file = state->file (track, suffix);
-            if (file.exists() && ! file.deleteFile()) error = "Could not remove the saved lyrics file.";
+            for (const auto& file : { state->file (track, suffix), state->previousQueueFile (track, suffix) })
+                if (file.existsAsFile() && ! file.deleteFile()) error = "Could not remove the saved lyrics file.";
         }
         auto result = state->resolve (track, false, state->cancelled (generation));
         if (error.isNotEmpty()) result.error = error;
@@ -648,7 +664,7 @@ juce::Result LyricsService::setOnlineLookupEnabled (bool enabled)
 
 juce::String LyricsService::trackKey (const TrackItem& track)
 {
-    const auto identity = track.libraryId.isNotEmpty() ? "library:" + track.libraryId
-        : track.source.isRemote() ? track.source.identity() : track.fileIdentity.isNotEmpty() ? "file:" + track.fileIdentity : "path:" + track.file.getFullPathName();
+    const auto identity = track.source.isRemote() ? track.source.identity()
+        : track.libraryId.isNotEmpty() ? "library:" + track.libraryId : track.fileIdentity.isNotEmpty() ? "file:" + track.fileIdentity : "path:" + track.file.getFullPathName();
     return juce::SHA256 (identity.toRawUTF8(), identity.getNumBytesAsUTF8()).toHexString();
 }

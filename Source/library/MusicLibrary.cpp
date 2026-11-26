@@ -32,6 +32,12 @@ const TrackItem* MusicLibrary::getTrack (const juce::String& id) const
     return found != trackIndices.end() ? &tracks[found->second] : nullptr;
 }
 
+const TrackItem* MusicLibrary::findTrackBySource (const TrackSource& source) const
+{
+    const auto it = remoteIndices.find (source.identity().toStdString());
+    return it == remoteIndices.end() ? nullptr : &tracks[it->second];
+}
+
 const TrackItem* MusicLibrary::findTrackByFile (const juce::File& file) const
 {
     const auto path = filePathIndices.find (pathIndexKey (file));

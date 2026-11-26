@@ -48,13 +48,14 @@ PlayerController::PlayerController (std::unique_ptr<IAudioDeviceBackend> backend
 
 PlayerController::PlayerController (std::unique_ptr<IAudioDeviceBackend> backend,
                                     PluginScannerConfiguration scanner,
-                                    juce::File artworkCacheRoot, juce::File remoteCacheRoot, MusicSourceStore sourceStore, MusicSourceRuntime runtime)
+                                    juce::File artworkCacheRoot, juce::File remoteCacheRoot, MusicSourceStore sourceStore, MusicSourceRuntime runtime,
+                                    std::shared_ptr<SourceCredentials> credentials)
     : remotePlayback (std::move (remoteCacheRoot), sourceStore), audioEngine (std::move (backend)),
       pluginManager (std::move (scanner)),
       artworkStore (artworkCacheRoot == juce::File {} ? ProductPaths::artworkCacheRoot()
                                                     : std::move (artworkCacheRoot))
 {
-    sourceActions = std::make_unique<PlayerMusicSources> (*this, std::move (sourceStore), std::move (runtime));
+    sourceActions = std::make_unique<PlayerMusicSources> (*this, std::move (sourceStore), std::move (runtime), std::move (credentials));
     presetFile = ProductPaths::applicationDataRoot().getChildFile ("presets.xml");
     audioInitialisationError = audioEngine.initialise();
     rememberAudioDeviceSettings();

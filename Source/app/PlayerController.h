@@ -78,7 +78,8 @@ public:
     PlayerController();
     explicit PlayerController (std::unique_ptr<IAudioDeviceBackend>);
     PlayerController (std::unique_ptr<IAudioDeviceBackend>, PluginScannerConfiguration,
-                      juce::File artworkCacheRoot = {}, juce::File remoteCacheRoot = {}, MusicSourceStore = {}, MusicSourceRuntime = {});
+                      juce::File artworkCacheRoot = {}, juce::File remoteCacheRoot = {}, MusicSourceStore = {}, MusicSourceRuntime = {},
+                      std::shared_ptr<SourceCredentials> = {});
     ~PlayerController() override;
     PlayerMusicSources& musicSources() noexcept { return *sourceActions; }
 

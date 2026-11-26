@@ -31,7 +31,8 @@ enum class CatalogTrackAction { library, play, playNext, enqueue, favourite };
 class PlayerMusicSources
 {
 public:
-    PlayerMusicSources (PlayerController&, MusicSourceStore, MusicSourceRuntime = {});
+    PlayerMusicSources (PlayerController&, MusicSourceStore, MusicSourceRuntime = {},
+                        std::shared_ptr<SourceCredentials> = {});
     ~PlayerMusicSources();
     const MusicSourceView& view() const noexcept;
     void cancel();

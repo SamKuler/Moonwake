@@ -37,6 +37,7 @@ public:
     [[nodiscard]] const std::vector<TrackItem>& getTracks() const noexcept;
     [[nodiscard]] const std::vector<SavedPlaylist>& getPlaylists() const noexcept;
     [[nodiscard]] const TrackItem* getTrack (const juce::String& id) const;
+    [[nodiscard]] const TrackItem* findTrackBySource (const TrackSource&) const;
     [[nodiscard]] const TrackItem* findTrackByFile (const juce::File&) const;
     [[nodiscard]] const SavedPlaylist* getPlaylist (const juce::String& id) const;
     juce::String upsertTrack (TrackItem);
