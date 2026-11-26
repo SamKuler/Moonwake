@@ -57,6 +57,7 @@ struct Operation
 {
     TrackSource source;
     Resolver resolver;
+    juce::String resolverInstance;
     std::shared_ptr<Metadata> metadata;
     std::shared_ptr<std::atomic_bool> cancelled = std::make_shared<std::atomic_bool> (false);
     std::mutex mutex;
@@ -133,6 +134,7 @@ struct RemotePlaybackService::Worker
         {
             const std::lock_guard lock (mutex);
             job->resolver = resolver;
+            job->resolverInstance = resolverInstance;
             jobs.push_back (job);
             if (! thread.joinable()) thread = std::thread ([this] { run(); });
         }
@@ -195,6 +197,8 @@ struct RemotePlaybackService::Worker
         if (result.failed()) { failure (result.getErrorMessage()); return; }
         if (*job->cancelled) return;
         resource.identity = job->source.identity();
+        if (resource.identity.isNotEmpty() && job->source.kind == TrackSource::Kind::catalog)
+            resource.identity += "\n" + job->resolverInstance;
         // The compressed stream may outlive preparation and continues on the PCM thread.
         auto input = cache.open (std::move (resource), job->cancelled,
             [weak = std::weak_ptr (job), last = -1] (juce::int64 bytes, juce::int64 total) mutable
@@ -249,6 +253,7 @@ struct RemotePlaybackService::Worker
     std::condition_variable wake;
     std::vector<std::shared_ptr<Operation>> jobs;
     Resolver resolver;
+    juce::String resolverInstance;
     RemoteAudioCache cache;
     MusicSourceStore sources;
     bool stopping = false;
@@ -262,6 +267,7 @@ void RemotePlaybackService::setResolver (Resolver resolver)
 {
     const std::lock_guard lock (worker->mutex);
     worker->resolver = std::move (resolver);
+    worker->resolverInstance = juce::Uuid().toString();
 }
 void RemotePlaybackService::cancelAll()
 {

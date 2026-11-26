@@ -12,6 +12,25 @@ juce::int64 number (const juce::String& text)
     const auto [end, error] = std::from_chars (first, last, value);
     return error == std::errc {} && end == last && value >= 0 ? value : -1;
 }
+juce::String cacheKey (const ResolvedMusicResource& resource, const juce::String& representation, const juce::String& version)
+{
+    juce::MemoryOutputStream fields;
+    fields.writeString (resource.identity);
+    // A cross-origin redirect drops private headers even when its final URL matches a direct request.
+    fields.writeString (resource.url.getScheme().toLowerCase());
+    fields.writeString (resource.url.getDomain().toLowerCase());
+    fields.writeInt (resource.url.getPort());
+    fields.writeString (representation);
+    fields.writeString (version);
+    auto names = resource.headers.getAllKeys();
+    names.sort (true);
+    for (const auto& name : names)
+    {
+        fields.writeString (name.toLowerCase());
+        fields.writeString (resource.headers[name]);
+    }
+    return juce::SHA256 (fields.getData(), fields.getDataSize()).toHexString();
+}
 bool strong (const juce::String& tag)
 {
     return tag.length() >= 2 && tag.startsWithChar ('"') && tag.endsWithChar ('"')
@@ -59,6 +78,9 @@ bool RemoteAudioInputStream::fetch (juce::int64 page, bool fullRequest)
         const auto tag = h["ETag"];
         if (response.status != 206 && response.status != 200)
             return "The audio source returned HTTP " + juce::String (response.status) + ".";
+        const auto representation = response.representationUrl.toString (true);
+        if (representation.isEmpty() || (endpoint.isNotEmpty() && endpoint != representation))
+            return "The remote audio representation changed.";
         if ((etag.isNotEmpty() && etag != tag) || (strong (resource.version) && resource.version != tag))
             return "The remote audio version changed.";
         if (const auto encoding = h["Content-Encoding"]; encoding.isNotEmpty() && ! encoding.equalsIgnoreCase ("identity"))
@@ -101,8 +123,8 @@ bool RemoteAudioInputStream::fetch (juce::int64 page, bool fullRequest)
         {
             etag = strong (tag) ? tag : juce::String();
             const auto version = strong (tag) ? tag : juce::Uuid().toString();
-            const auto id = juce::String (resource.identity.getNumBytesAsUTF8()) + ":" + resource.identity + version;
-            key = juce::SHA256 (id.toRawUTF8(), id.getNumBytesAsUTF8()).toHexString();
+            endpoint = representation;
+            key = cacheKey (resource, endpoint, version);
             storage->pin (key);
         }
         const auto existing = storage->lookup (key, whole ? juce::int64 (-1) : page);

@@ -20,6 +20,8 @@ struct SourceHttpResponse
     juce::StringPairArray headers;
     juce::MemoryBlock bytes;
     juce::String error;
+    // Effective HTTP resource, or its explicitly declared same-origin representation URL.
+    juce::URL representationUrl;
 };
 
 struct SourceHttpSink

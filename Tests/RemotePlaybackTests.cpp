@@ -17,13 +17,21 @@ struct WavServer
     static constexpr int frames = 800000;
     static short sample (int frame) { return static_cast<short> (frame % 30001 - 15000); }
 
-    explicit WavServer (int sampleCount = frames, int rate = 48000)
+    explicit WavServer (int sampleCount = frames, int rate = 48000, short sampleOffset = 0)
     {
         wav.write ("RIFF", 4); wav.writeInt (36 + sampleCount * 2); wav.write ("WAVEfmt ", 8);
         wav.writeInt (16); wav.writeShort (1); wav.writeShort (1); wav.writeInt (rate);
         wav.writeInt (rate * 2); wav.writeShort (2); wav.writeShort (16);
         wav.write ("data", 4); wav.writeInt (sampleCount * 2);
-        for (int i = 0; i < sampleCount; ++i) wav.writeShort (sample (i));
+        for (int i = 0; i < sampleCount; ++i) wav.writeShort (static_cast<short> (sample (i) + sampleOffset));
+        alternate.append (wav.getData(), wav.getDataSize());
+        for (int i = 0; i < sampleCount; ++i)
+        {
+            const auto value = static_cast<juce::uint16> (sample (i) + 333);
+            auto* bytesOut = static_cast<juce::uint8*> (alternate.getData()) + 44 + i * 2;
+            bytesOut[0] = static_cast<juce::uint8> (value);
+            bytesOut[1] = static_cast<juce::uint8> (value >> 8);
+        }
         if (! listener.createListener (0, "127.0.0.1")) return;
         worker = std::thread ([this]
         {
@@ -41,6 +49,13 @@ struct WavServer
                     if (n <= 0) break;
                     headers += juce::String::fromUTF8 (chunk, n);
                 }
+                if (const auto port = redirectPort.load(); port > 0)
+                {
+                    const auto response = "HTTP/1.1 302 Found\r\nConnection: close\r\nContent-Length: 0\r\nLocation: http://127.0.0.1:"
+                        + juce::String (port) + "/media.wav\r\n\r\n";
+                    peer->write (response.toRawUTF8(), static_cast<int> (response.getNumBytesAsUTF8()));
+                    continue;
+                }
                 const auto range = headers.toLowerCase().fromFirstOccurrenceOf ("\r\nrange: bytes=", false, false)
                                           .upToFirstOccurrenceOf ("\r\n", false, false);
                 const int size = static_cast<int> (wav.getDataSize());
@@ -51,6 +66,8 @@ struct WavServer
                 auto head = juce::String ("HTTP/1.1 ") + (partial ? "206 Partial Content" : "200 OK")
                     + "\r\nConnection: close\r\nETag: " + (weak ? "W/" : "") + (changed ? "\"v2\"" : "\"v1\"")
                     + "\r\nContent-Length: " + juce::String (count) + "\r\n";
+                if (canonical) head += "Content-Location: /stable/recording.wav\r\n";
+                if (start > 0) ++farRequests;
                 if (partial) head += "Content-Range: bytes " + juce::String (start + (malformed ? 1 : 0)) + "-" + juce::String (end)
                                         + "/" + juce::String (size) + "\r\n";
                 head += "\r\n";
@@ -63,7 +80,8 @@ struct WavServer
                     for (int offset = 0; offset < limit;)
                     {
                         if (peer->waitUntilReady (false, 1000) != 1) break;
-                        const auto sent = peer->write (static_cast<const char*> (wav.getData()) + start + offset,
+                        const auto sent = peer->write (static_cast<const char*> (
+                            (alternateAudio || headers.contains ("variant=alternate") || headers.containsIgnoreCase ("X-Variant: alternate")) ? alternate.getData() : wav.getData()) + start + offset,
                                                        juce::jmin (8192, limit - offset));
                         if (sent <= 0) break;
                         bytes += sent;
@@ -84,9 +102,11 @@ struct WavServer
     }
     juce::StreamingSocket listener;
     juce::MemoryOutputStream wav;
+    juce::MemoryBlock alternate;
     juce::WaitableEvent arrived;
     std::atomic_bool stopping {}, ignore {}, changed {}, weak {}, malformed {}, truncated {}, hold {};
-    std::atomic_int bytes {};
+    std::atomic_bool canonical {}, alternateAudio {};
+    std::atomic_int bytes {}, farRequests {}, redirectPort {};
     std::thread worker;
 };
 
@@ -130,6 +150,80 @@ public:
         expectWithinAbsoluteError (sample.getSample (0, 0), WavServer::sample (frame) / 32768.0f, 0.00001f);
         expect (server.bytes < static_cast<int> (server.wav.getDataSize()) / 2);
 
+        beginTest ("Equal validators and lengths on different URLs keep their own audio samples");
+        {
+            WavServer another (WavServer::frames, 48000, 777);
+            auto distinct = cache.open (another.resource(), cancelled);
+            expect (distinct.stream != nullptr, distinct.error);
+            if (distinct.stream)
+            {
+                distinct.stream->setPosition (44 + frame * 2);
+                expectEquals (static_cast<int> (distinct.stream->readShort()), WavServer::sample (frame) + 777);
+            }
+            auto variant = server.resource();
+            variant.url = juce::URL::createWithoutParsing (variant.url.toString (true) + "?variant=alternate");
+            auto queried = cache.open (variant, cancelled);
+            expect (queried.stream != nullptr, queried.error);
+            if (queried.stream)
+            {
+                queried.stream->setPosition (44 + frame * 2);
+                expectEquals (static_cast<int> (queried.stream->readShort()), WavServer::sample (frame) + 333);
+            }
+        }
+        beginTest ("A redirect target change cannot splice equal-tag ranges from two origins");
+        {
+            WavServer gateway, other (WavServer::frames, 48000, 777);
+            gateway.redirectPort = server.listener.getBoundPort();
+            auto redirected = cache.open (gateway.resource ("redirected"), cancelled);
+            expect (redirected.stream != nullptr, redirected.error);
+            if (redirected.stream)
+            {
+                gateway.redirectPort = other.listener.getBoundPort();
+                redirected.stream->setPosition (44 + frame * 2);
+                char raw[2] {};
+                expectEquals (redirected.stream->read (raw, 2), 0);
+                expect (redirected.status->getError().isNotEmpty());
+            }
+        }
+        beginTest ("Request representation headers isolate otherwise identical resources");
+        {
+            auto resource = server.resource();
+            resource.headers.set ("X-Variant", "alternate");
+            auto alternate = cache.open (resource, cancelled);
+            expect (alternate.stream != nullptr, alternate.error);
+            if (alternate.stream)
+            {
+                alternate.stream->setPosition (44 + frame * 2);
+                expectEquals (static_cast<int> (alternate.stream->readShort()), WavServer::sample (frame) + 333);
+            }
+        }
+        beginTest ("A verified Content-Location reuses a distant page after signed query rotation");
+        {
+            server.canonical = true;
+            const auto signedResource = [&] (const juce::String& token)
+            {
+                auto r = server.resource ("signed");
+                r.url = juce::URL::createWithoutParsing (r.url.toString (true) + "?signature=" + token);
+                return r;
+            };
+            auto first = cache.open (signedResource ("first"), cancelled);
+            expect (first.stream != nullptr, first.error);
+            if (first.stream)
+            {
+                first.stream->setPosition (44 + frame * 2);
+                expectEquals (static_cast<int> (first.stream->readShort()), static_cast<int> (WavServer::sample (frame)));
+            }
+            const auto before = server.farRequests.load();
+            auto second = cache.open (signedResource ("second"), cancelled);
+            expect (second.stream != nullptr, second.error);
+            if (second.stream)
+            {
+                second.stream->setPosition (44 + frame * 2);
+                expectEquals (static_cast<int> (second.stream->readShort()), static_cast<int> (WavServer::sample (frame)));
+            }
+            expectEquals (server.farRequests.load(), before);
+            server.canonical = false;
+        }
         beginTest ("A changed validator leaves a sticky stream error at the missing page");
         server.changed = true;
         reader->read (&sample, 0, 1, 320000, true, true);
@@ -201,6 +295,24 @@ public:
         expect (pumpUntil ([&] { return leases.back()->read (sample, frame, 1) == PreparedRead::ready; }));
         expectWithinAbsoluteError (sample.getSample (0, 0), WavServer::sample (frame) / 32768.0f, 0.00001f);
         leases.clear();
+        beginTest ("Replacing an imported resolver isolates the same item, URL, headers and ETag");
+        TrackSource imported;
+        imported.kind = TrackSource::Kind::catalog;
+        imported.provider = "fixture";
+        imported.itemId = "recording";
+        const auto extension = [&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& r)
+        {
+            r = server.resource();
+            return juce::Result::ok();
+        };
+        for (bool alternate : { false, true })
+        {
+            server.alternateAudio = alternate;
+            service.setResolver (extension);
+            auto lease = service.reference (imported)();
+            expect (pumpUntil ([&] { return lease->read (sample, frame, 1) == PreparedRead::ready; }));
+            expectWithinAbsoluteError (sample.getSample (0, 0), (WavServer::sample (frame) + (alternate ? 333 : 0)) / 32768.0f, 0.00001f);
+        }
         testTransport (directory);
         testContinuous (directory);
     }

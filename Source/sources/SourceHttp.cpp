@@ -161,6 +161,15 @@ bool validToken (const juce::String& text)
         auto* value = [http.allHeaderFields[key] description];
         result.headers.set (juce::String (key.UTF8String), juce::String (value.UTF8String));
     }
+    auto* representation = http.URL;
+    if (const auto location = result.headers["Content-Location"]; location.isNotEmpty())
+    {
+        auto* declared = [NSURL URLWithString:nativeString (location) relativeToURL:http.URL].absoluteURL;
+        if (declared != nil && sameNativeOrigin (http.URL, declared)
+            && declared.user == nil && declared.password == nil && declared.fragment == nil)
+            representation = declared;
+    }
+    result.representationUrl = juce::URL::createWithoutParsing (juce::String (representation.absoluteString.UTF8String));
     if (sink.begin) result.error = sink.begin (result);
     handler (result.error.isEmpty() ? NSURLSessionResponseAllow : NSURLSessionResponseCancel);
 }

@@ -48,7 +48,7 @@ private:
     ResolvedMusicResource resource;
     std::shared_ptr<std::atomic_bool> cancelled;
     RemoteAudioCache::Progress progress;
-    juce::String key, etag;
+    juce::String key, etag, endpoint;
     juce::int64 length = -1, position = 0, currentPage = -2;
     bool complete = false;
     std::unique_ptr<juce::FileInputStream> file;
