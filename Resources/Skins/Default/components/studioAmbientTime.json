@@ -1,0 +1,60 @@
+{
+  "apiVersion": 1,
+  "target": "label",
+  "layers": [
+    {
+      "id": "elapsed",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds",
+        "inset": {
+          "right": {
+            "$expr": "max(0, contentBounds.width - 40)"
+          }
+        }
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": {
+        "$ref": "metrics.textSecondary"
+      },
+      "color": {
+        "$ref": "colors.studio.lyricsDetail"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "total",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds",
+        "inset": {
+          "left": {
+            "$expr": "max(0, contentBounds.width - 40)"
+          }
+        }
+      },
+      "text": {
+        "$context": "text.secondary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": {
+        "$ref": "metrics.textSecondary"
+      },
+      "color": {
+        "$ref": "colors.studio.lyricsDetail"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    }
+  ]
+}

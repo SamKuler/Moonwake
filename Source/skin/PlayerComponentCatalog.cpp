@@ -138,7 +138,7 @@ SkinComponentDescriptor makeViewDescriptor (juce::String id, SkinComponentKind k
     return result;
 }
 
-SkinComponentDescriptor visualizerDescriptor (SkinComponentDescriptor descriptor)
+SkinComponentDescriptor version013Descriptor (SkinComponentDescriptor descriptor)
 {
     descriptor.minimumAppVersion = "0.13.0";
     return descriptor;
@@ -320,6 +320,13 @@ const std::vector<SkinComponentDescriptor>& catalog()
                         { { "contain", "artwork" }, { "cover", "artwork" } }, {
             Slot { "frame.background", "surface" }, Slot { "frame.overlay", "surface" }
         }),
+        [] {
+            auto backdrop = version013Descriptor (makeDescriptor ("artwork.ambience", Kind::artwork, {},
+                { "ambience" }, { { "ambience", "artwork" } }, {
+                    Slot { "frame.background", "surface" }, Slot { "frame.overlay", "surface" } }));
+            backdrop.dimensions = SkinComponentDimensions {};
+            return backdrop;
+        }(),
         makeLabelDescriptor ("artwork.metadata", "center"),
         makeLabelDescriptor ("nowPlaying.eyebrow"),
         makeLabelDescriptor ("nowPlaying.title"),
@@ -348,8 +355,8 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeViewDescriptor ("player.view.deck"),
         makeViewDescriptor ("player.view.artwork"),
         makeViewDescriptor ("player.view.lyrics"),
-        visualizerDescriptor (makeDescriptor ("player.view.visualizer", Kind::textButton)),
-        visualizerDescriptor (makeDescriptor ("visualizer.view", Kind::visualizer, {}, {}, {}, {
+        version013Descriptor (makeDescriptor ("player.view.visualizer", Kind::textButton)),
+        version013Descriptor (makeDescriptor ("visualizer.view", Kind::visualizer, {}, {}, {}, {
             { "plot.surface", "surface" }, { "plot.title", "label" }, { "plot.axis", "label" },
             { "plot.focus", "textButton" }, { "toolbar.freeze", "toggleButton" }, { "toolbar.clear", "textButton" },
             { "toolbar.selector", "comboBox" }, { "toolbar.status", "label" }

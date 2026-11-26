@@ -23,7 +23,7 @@ juce::StringArray exactIds()
         "library.title", "library.count", "library.empty", "library.tracks",
         "queue.toggle", "queue.open", "queue.actions", "library.changeArtwork", "queue.title", "queue.count", "queue.table", "queue.empty",
         "queue.remove", "queue.clear", "queue.moveUp", "queue.moveDown",
-        "artwork.cover", "artwork.metadata", "nowPlaying.eyebrow", "nowPlaying.title",
+        "artwork.cover", "artwork.ambience", "artwork.metadata", "nowPlaying.eyebrow", "nowPlaying.title",
         "nowPlaying.metadata", "nowPlaying.artist", "transport.title", "transport.artist", "transport.artwork",
         "nowPlaying.album", "nowPlaying.format", "nowPlaying.position", "nowPlaying.favourite", "library.breadcrumb", "lyrics.view", "lyrics.toggle", "lyrics.actions", "lyrics.follow",
         "player.fullscreen", "player.mini", "player.restore", "player.pin", "player.view.deck", "player.view.artwork", "player.view.lyrics", "player.view.visualizer", "visualizer.view",

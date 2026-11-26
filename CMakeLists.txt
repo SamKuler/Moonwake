@@ -281,6 +281,7 @@ set(MOONWAKE_SOURCES
     Source/ui/settings/PluginSettingsPanel.cpp
     Source/ui/settings/SkinLibraryPanel.cpp
     Source/ui/AlbumArtworkComponent.cpp
+    Source/ui/CurrentArtwork.cpp
     Source/ui/MainComponent.cpp
     Source/ui/MainListening.cpp
     Source/ui/PlayerWindow.cpp
@@ -559,6 +560,7 @@ add_executable(MoonwakeTests
         Source/ui/settings/PluginSettingsPanel.cpp
         Source/ui/settings/SkinLibraryPanel.cpp
         Source/ui/AlbumArtworkComponent.cpp
+        Source/ui/CurrentArtwork.cpp
         Source/ui/OutputMixerComponent.cpp
         Source/ui/OutputCalibrationComponent.cpp
         Source/ui/PresetControls.cpp
@@ -638,6 +640,7 @@ add_executable(MoonwakeTests
         Tests/SkinTokenStoreTests.cpp
         Tests/SkinToolTests.cpp
         Tests/TrackMetadataReaderTests.cpp
+        Tests/ArtworkAmbienceTests.cpp
         Tests/ArtworkExtractorTests.cpp
         Tests/AutoSaveSchedulerTests.cpp
         Tests/StateSaveServiceTests.cpp

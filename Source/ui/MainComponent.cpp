@@ -8,6 +8,7 @@
 #include "UiValueAnimation.h"
 #include "app/ProductIdentity.h"
 #include "app/ProductPaths.h"
+#include "library/ArtworkStore.h"
 #include "audio/LiveAudioCapture.h"
 #include "playlist/PlaylistFile.h"
 
@@ -494,6 +495,8 @@ MainComponent::MainComponent()
       musicDirectoriesPanel (skinAdapter),
       skinLibraryPanel (skinManager, &skinAdapter),
       musicLibraryPanel (controller, skinAdapter),
+      currentArtwork ([] (const juce::File& file, bool& invalid)
+          { return ArtworkStore (ProductPaths::artworkCacheRoot()).loadImage (file, &invalid); }),
       skinLayoutHost (skinManager, skinBindings)
 {
     workspaceMode = controller.getViewState().workspaceMode;
@@ -875,7 +878,7 @@ MainComponent::MainComponent()
                                     &effectRackViewport,
                                     &emptyRackLabel,
                                     &statusLabel,
-                                    &albumArtwork,
+                                    &albumArtwork, &lyricsAmbience,
                                     &outputStage,
                                     &outputMixer,
                                     &outputCalibration,
@@ -928,8 +931,12 @@ MainComponent::MainComponent()
             });
         });
     };
-    albumArtwork.onArtworkReadFailure = repairArtwork;
-    transportArtwork.onArtworkReadFailure = repairArtwork;
+    currentArtwork.onReadFailure = repairArtwork;
+    currentArtwork.onChange = [this] (const juce::String& id, const juce::String& title, const PreparedArtwork& images)
+    {
+        for (auto* view : { &albumArtwork, &transportArtwork, &lyricsAmbience })
+            view->setImage (id, title, images.cover, images.ambience);
+    };
     musicLibraryPanel.onArtworkReadFailure = repairArtwork;
     musicLibraryPanel.onPageWillChange = [this] { skinLayoutHost.animateNextContentChange(); };
     musicLibraryPanel.onPageChanged = [this]
@@ -1260,6 +1267,8 @@ MainComponent::MainComponent()
 
 MainComponent::~MainComponent()
 {
+    currentArtwork.onChange = {};
+    currentArtwork.onReadFailure = {};
     themeColourWindow.reset();
     tooltipWindow.hideTip();
     tooltipWindow.setLookAndFeel (nullptr);
@@ -1393,6 +1402,7 @@ void MainComponent::bindSkinComponents()
         { "queue.moveUp", &moveTrackUpButton },
         { "queue.moveDown", &moveTrackDownButton },
         { "artwork.cover", &albumArtwork },
+        { "artwork.ambience", &lyricsAmbience },
         { "artwork.metadata", &artworkMetaLabel },
         { "nowPlaying.eyebrow", &nowPlayingEyebrowLabel },
         { "nowPlaying.title", &nowPlayingLabel },
@@ -3098,13 +3108,11 @@ void MainComponent::updateTransportState()
             nowPlayingFormatLabel.setText (technical, juce::dontSendNotification);
             if (hasSystemMedia)
             {
-                albumArtwork.setImage (systemMedia->identity, systemMedia->title, systemMedia->artwork);
-                transportArtwork.setImage (systemMedia->identity, systemMedia->title, systemMedia->artwork);
+                currentArtwork.setImage (systemMedia->identity, systemMedia->title, systemMedia->artwork);
             }
             else
             {
-                albumArtwork.setTrack ({}, {});
-                transportArtwork.setTrack ({}, {});
+                currentArtwork.setImage ({}, {}, {});
             }
         }
         else if (state.selectedIndex >= 0)
@@ -3138,9 +3146,7 @@ void MainComponent::updateTransportState()
                 nowPlayingFormatLabel.setText (technical, juce::dontSendNotification);
                 nowPlayingLabel.setTooltip (track->title);
                 trackMetaLabel.setTooltip (workByline + "\n" + technical);
-                albumArtwork.setTrack (track->id, track->title,
-                                       juce::File (state.selectedTrackArtworkPath));
-                transportArtwork.setTrack (track->id, track->title, juce::File (state.selectedTrackArtworkPath));
+                currentArtwork.setFile (track->id, track->title, juce::File (state.selectedTrackArtworkPath));
             }
         }
         else
@@ -3151,8 +3157,7 @@ void MainComponent::updateTransportState()
             auto formats = controller.getRegisteredPluginFormats();
             for (auto& format : formats) if (format == "AudioUnit") format = "AU";
             artworkMetaLabel.setText ("Local audio / " + formats.joinIntoString (" + "), juce::dontSendNotification);
-            albumArtwork.setTrack ({}, {});
-            transportArtwork.setTrack ({}, {});
+            currentArtwork.setImage ({}, {}, {});
             nowPlayingFormatLabel.setText ({}, juce::dontSendNotification);
         }
 

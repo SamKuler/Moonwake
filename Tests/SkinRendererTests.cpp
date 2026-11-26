@@ -5,6 +5,7 @@
 #include "skin/SkinComponentBindings.h"
 #include "skin/SkinRenderer.h"
 #include "ui/AlbumArtworkComponent.h"
+#include "ui/CurrentArtwork.h"
 #include "ui/JuceSkinAdapter.h"
 #include "ui/OutputStageComponent.h"
 #include "ui/SkinEffectChainViewport.h"
@@ -19,6 +20,30 @@
 
 namespace
 {
+class FileArtworkFeed
+{
+public:
+    explicit FileArtworkFeed (AlbumArtworkComponent& view) : artwork (view)
+    {
+        source.onChange = [this] (const juce::String& id, const juce::String& title, const PreparedArtwork& images)
+        {
+            loaded = images.cover.isValid();
+            artwork.setImage (id, title, images.cover, images.ambience);
+        };
+    }
+    void set (juce::String id, juce::String title, const juce::File& file = {})
+    {
+        source.setFile (std::move (id), std::move (title), file);
+        const auto until = juce::Time::getMillisecondCounterHiRes() + 2000.0;
+        while (file != juce::File() && ! loaded && juce::Time::getMillisecondCounterHiRes() < until)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+    }
+private:
+    AlbumArtworkComponent& artwork;
+    bool loaded = false;
+    CurrentArtwork source { [] (const juce::File& file, bool&) { return juce::ImageFileFormat::loadFrom (file); } };
+};
+
 SkinRenderPropertyBinding literalBinding (SkinPrimitive primitive,
                                           const juce::String& path,
                                           SkinCompiledRenderValue value)
@@ -3263,9 +3288,10 @@ public:
             expect (artworkFile.replaceWithData (
                 artworkBytes.getData(), artworkBytes.getDataSize()));
             AlbumArtworkComponent artwork;
+            FileArtworkFeed feed (artwork);
             artwork.setBounds (0, 0, 200, 120);
             artwork.setLookAndFeel (&adapter);
-            artwork.setTrack ("track-id", "Track", artworkFile);
+            feed.set ("track-id", "Track", artworkFile);
             {
                 juce::Graphics graphics (image);
                 artwork.paint (graphics);
@@ -3412,9 +3438,10 @@ public:
             };
             saveCover();
             AlbumArtworkComponent artwork;
+            FileArtworkFeed feed (artwork);
             artwork.setBounds (0, 0, 120, 80);
             artwork.setLookAndFeel (&adapter);
-            artwork.setTrack ("first", "First", artworkFile);
+            feed.set ("first", "First", artworkFile);
             const auto paintArtwork = [&]
             {
                 juce::Image image (juce::Image::ARGB, 120, 80, true);
@@ -3439,12 +3466,12 @@ public:
                     "the variant shadow must remain above the ambience and below the cover");
             artwork.setEnabled (true);
             expect (artworkFile.deleteFile());
-            artwork.setTrack ("first", "Renamed", artworkFile);
+            feed.set ("first", "Renamed", artworkFile);
             expectEquals (pixelHash (paintArtwork()), pixelHash (normal),
                           "title updates and paints must retain the cached cover and ambience");
             cover.clear (cover.getBounds(), juce::Colours::green);
             saveCover();
-            artwork.setTrack ("second", "Second", artworkFile);
+            feed.set ("second", "Second", artworkFile);
             const auto changed = paintArtwork();
             expect (changed.getPixelAt (50, 40) == juce::Colours::green);
             expect (changed.getPixelAt (60, 12).getGreen() > 80);
@@ -3452,7 +3479,7 @@ public:
             expect (paintArtwork().getPixelAt (25, 40).isTransparent(),
                     "styles without image-ambience must retain their original rendering");
             entry.renderer.baseLayers.insert (entry.renderer.baseLayers.begin() + 1, ambience);
-            artwork.setTrack ({}, {});
+            feed.set ({}, {});
             expect (paintArtwork().getPixelAt (60, 12) == juce::Colours::darkgrey,
                     "missing artwork must use the skin renderer fallback without stale ambience");
             expect (sink.diagnostics.empty());
@@ -3504,9 +3531,10 @@ public:
                 artworkBytes.getData(), artworkBytes.getDataSize()));
 
             AlbumArtworkComponent artwork;
+            FileArtworkFeed feed (artwork);
             artwork.setBounds (0, 0, 40, 40);
             artwork.setLookAndFeel (&adapter);
-            artwork.setTrack ("track-id", "Track", artworkFile);
+            feed.set ("track-id", "Track", artworkFile);
             juce::Image image (juce::Image::ARGB, 40, 40, true);
             {
                 juce::Graphics graphics (image);

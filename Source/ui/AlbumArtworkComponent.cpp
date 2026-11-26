@@ -1,56 +1,59 @@
 #include "AlbumArtworkComponent.h"
 
 #include "JuceSkinAdapter.h"
-#include "library/ArtworkStore.h"
-#include "app/ProductPaths.h"
 
-void AlbumArtworkComponent::setImage (juce::String stableIdToUse,
-                                     juce::String titleToUse, juce::Image image)
+AlbumArtworkComponent::AlbumArtworkComponent (Display mode) : display (mode)
 {
-    if (stableId == stableIdToUse && title == titleToUse && artwork == image
-        && artworkPath.isEmpty()) return;
-    stableId = std::move (stableIdToUse);
-    title = std::move (titleToUse);
-    artworkPath.clear();
-    artwork = std::move (image);
-    ambience = {};
-    repaint();
+    if (display == Display::ambience)
+    {
+        setInterceptsMouseClicks (false, false);
+        setAccessible (false);
+    }
 }
 
-void AlbumArtworkComponent::setTrack (juce::String stableIdToUse,
-                                      juce::String titleToUse,
-                                      const juce::File& artworkFile)
+void AlbumArtworkComponent::paintAmbience (juce::Graphics& g, juce::Rectangle<float> bounds, float layerOpacity) const
 {
-    const auto nextPath = artworkFile.getFullPathName();
-    if (stableId == stableIdToUse && title == titleToUse
-        && artworkPath == nextPath)
-        return;
-
-    const auto artworkChanged = stableId != stableIdToUse || artworkPath != nextPath;
-    stableId = std::move (stableIdToUse);
-    title = std::move (titleToUse);
-    artworkPath = nextPath;
-    if (artworkChanged)
+    const auto draw = [&] (const juce::Image& image, float opacity)
     {
-        bool invalid = false;
-        artwork = artworkFile != juce::File()
-            ? ArtworkStore (ProductPaths::artworkCacheRoot()).loadImage (artworkFile, &invalid) : juce::Image{};
-        if (invalid && onArtworkReadFailure) onArtworkReadFailure (artworkFile);
-        ambience = {};
-        if (artwork.isValid())
+        if (image.isNull() || opacity <= 0) return;
+        juce::Graphics::ScopedSaveState saved (g);
+        g.setOpacity (opacity * layerOpacity);
+        g.drawImageTransformed (image, juce::RectanglePlacement (juce::RectanglePlacement::fillDestination)
+            .getTransformToFit (image.getBounds().toFloat(), bounds), false);
+    };
+    draw (outgoing, ambience.isValid() ? 1.0f : 1.0f - blend);
+    draw (ambience, blend);
+}
+
+void AlbumArtworkComponent::setImage (juce::String id, juce::String name, juce::Image cover, juce::Image blur)
+{
+    if (display == Display::ambience) cover = {};
+    if (stableId == id && title == name && artwork == cover && ambience == blur) return;
+    stableId = std::move (id);
+    title = std::move (name);
+    artwork = std::move (cover);
+    if (ambience != blur)
+    {
+        auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
+        const int duration = display == Display::ambience && isShowing() && skin
+            ? skin->pageFadeDurationFor (*this, SkinRenderTarget::artwork) : 0;
+        if (duration > 0 && fade.isRunning())
         {
-            constexpr int maximumDimension = 64;
-            const auto scale = juce::jmin (1.0, static_cast<double> (maximumDimension)
-                / juce::jmax (artwork.getWidth(), artwork.getHeight()));
-            const auto source = artwork.rescaled (
-                juce::jmax (1, juce::roundToInt (artwork.getWidth() * scale)),
-                juce::jmax (1, juce::roundToInt (artwork.getHeight() * scale)),
-                juce::Graphics::highResamplingQuality).convertedToFormat (juce::Image::ARGB);
-            ambience = juce::Image (juce::Image::ARGB, source.getWidth(), source.getHeight(), true);
-            juce::ImageConvolutionKernel blur (33);
-            blur.createGaussianBlur (8.0f);
-            blur.applyToImage (ambience, source, source.getBounds());
+            // Flatten an interrupted fade at thumbnail resolution before releasing its images.
+            const auto scale = 64.0 / std::max ({ 1, getWidth(), getHeight() });
+            juce::Image mixed (juce::Image::ARGB, std::max (1, juce::roundToInt (getWidth() * scale)),
+                               std::max (1, juce::roundToInt (getHeight() * scale)), true, juce::SoftwareImageType());
+            juce::Graphics graphics (mixed);
+            paintAmbience (graphics, mixed.getBounds().toFloat());
+            outgoing = std::move (mixed);
         }
+        else outgoing = duration > 0 ? ambience : juce::Image {};
+        fade.cancel();
+        ambience = std::move (blur);
+        blend = duration > 0 ? 0.0f : 1.0f;
+        if (duration > 0)
+            fade.start (0, 1, duration, [this] (float t) { blend = t; repaint(); },
+                        [this] { outgoing = {}; });
     }
     repaint();
 }
@@ -72,7 +75,7 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
                                    / artwork.getHeight()
                                : 1.0;
     context.extraLookup = [hasTrack = stableId.isNotEmpty(),
-                           hasImage = artwork.isValid(), aspectRatio, additional = extraContext] (
+                           hasImage = artwork.isValid() || ambience.isValid() || outgoing.isValid(), aspectRatio, additional = extraContext] (
                               std::string_view path)
         -> std::optional<SkinExpressionValue>
     {
@@ -84,7 +87,7 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
     static_cast<void> (adapter->drawCustomSlot (
         graphics, *this, SkinRenderTarget::artwork, "frame.background",
         SkinRenderTarget::surface, context, "cover:background"));
-    if (ambience.isValid())
+    if (ambience.isValid() || outgoing.isValid())
     {
         if (const auto style = adapter->artworkAmbienceStyleFor (*this, context);
             style && style->visible && style->opacity > 0.0f)
@@ -93,16 +96,19 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
             juce::Path clipPath;
             clipPath.addRoundedRectangle (style->bounds, style->cornerRadius);
             graphics.reduceClipRegion (clipPath);
-            graphics.setOpacity (style->opacity);
-            graphics.drawImageTransformed (ambience,
-                juce::RectanglePlacement (juce::RectanglePlacement::fillDestination)
-                    .getTransformToFit (ambience.getBounds().toFloat(), style->bounds), false);
+            if (outgoing.isValid() && ambience.isValid())
+            {
+                graphics.beginTransparencyLayer (style->opacity);
+                paintAmbience (graphics, style->bounds);
+                graphics.endTransparencyLayer();
+            }
+            else paintAmbience (graphics, style->bounds, style->opacity);
         }
     }
     static_cast<void> (adapter->drawCustomComponent (
         graphics, *this, SkinRenderTarget::artwork, context, "cover"));
 
-    if (artwork.isValid())
+    if (display == Display::cover && artwork.isValid())
     {
         const auto presentation = getProperties().getWithDefault (
             JuceSkinAdapter::presentationProperty, "contain").toString();

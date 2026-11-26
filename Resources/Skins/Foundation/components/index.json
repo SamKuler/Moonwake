@@ -222,6 +222,20 @@
         "frame.background": "surface.artworkOverlay",
         "frame.overlay": "surface.artworkOverlay"
       }
+    },
+    "ambience": {
+      "renderer": "components/ambience.json",
+      "slots": {
+        "frame.background": "surface.canvas",
+        "frame.overlay": "surface.artworkOverlay"
+      }
+    },
+    "lyricsCover": {
+      "renderer": "components/lyricsCover.json",
+      "slots": {
+        "frame.background": "surface.artworkOverlay",
+        "frame.overlay": "surface.artworkOverlay"
+      }
     }
   },
   "effectChain": {

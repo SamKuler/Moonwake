@@ -37,7 +37,7 @@
 | COMPAT002 | error | minAppVersion 高于当前应用 |
 | COMPAT003 | error | capability 未被当前应用识别 |
 | COMPAT004 | error | 没有可用的显式 API 迁移路径 |
-| COMPAT005 | error | 包自身声明的 integratedTitleBar、视图状态、主题色上下文、slot.byline、布局扩展、transport.time 的 split 呈现、popupMenu.controlStyle.padding、lyrics.controlStyle.edgeFadeHeight、字体 sizeUnit / lineHeight 或新增组件要求 minAppVersion 0.12.0 及以上。visualizer renderer、player.view.visualizer 和 visualizer.view 要求 0.13.0 及以上 |
+| COMPAT005 | error | 包自身声明的 integratedTitleBar、视图状态、主题色上下文、slot.byline、布局扩展、transport.time 的 split 呈现、popupMenu.controlStyle.padding、lyrics.controlStyle.edgeFadeHeight、字体 sizeUnit / lineHeight 或新增组件要求 minAppVersion 0.12.0 及以上。visualizer renderer、player.view.visualizer、visualizer.view 和 artwork.ambience 要求 0.13.0 及以上 |
 
 ## Schema
 

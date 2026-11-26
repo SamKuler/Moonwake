@@ -1,0 +1,16 @@
+{
+  "apiVersion": 1,
+  "target": "artwork",
+  "layers": [
+    {
+      "id": "image-ambience",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "radius": 0,
+      "fill": "#00000000",
+      "opacity": 0.43
+    }
+  ]
+}

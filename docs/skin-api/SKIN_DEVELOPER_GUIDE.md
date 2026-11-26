@@ -1448,6 +1448,7 @@ workspace.studio 与 workspace.listening 由应用保持互斥 selected 状态�
 | ID | 类型 | 必需位置 | 行为或数据 |
 |---|---|---|---|
 | artwork.cover | artwork | 可选 | 应用生成或读取的封面 |
+| artwork.ambience | artwork | 0.13.0 起，可选 | 当前封面的柔化背景，presentation 为 `ambience` |
 | artwork.metadata | label | 可选 | 位深、采样率、声道摘要 |
 | nowPlaying.eyebrow | label | 可选 | NOW PLAYING 等提示 |
 | nowPlaying.title | label | 可选 | 当前曲目标题 |
@@ -2500,3 +2501,11 @@ Suggestion: add one visible component node with component "library.add".
 | toolbar.status | label | 设备、静音、单声道和中断状态 |
 
 `controlStyle.padding` 与 `itemGap` 取 0–24 逻辑像素，`traceWidth` 取 0.5–6 逻辑像素。`gridColour`、`leftColour`、`rightColour` 分别设置网格、左轨和右轨颜色，`energyLow`、`energyMid`、`energyHigh` 定义声谱图的三级连续渐变。所有颜色接受颜色 token。单位与采样含义由应用定义，皮肤通过只读图形显示分析结果。
+
+## 歌词页的封面背景
+
+`artwork.ambience` 是只读 artwork 组件。声明它的皮肤需设置 `minAppVersion: "0.13.0"` 或更高。它使用 `ambience` 呈现，最小尺寸为 0 × 0，布局通过节点的尺寸或 anchors 分配空间。组件接受鼠标穿透并跳过键盘焦点序列。
+
+在 Listening 和 immersive 的根 stack 中，将背景放在页面内容之前，四个 anchors 设为 0，`visibleWhen` 设为 `view.listeningView == 'lyrics'`。让标题栏与播放条所在的布局容器使用透明 surface，就能让同一张背景贯穿整个页面。Mini 可独立声明紧凑布局。完整第三方示例的两个歌词入口展示了此结构。
+
+`frame.background` 指定无封面时的底色。renderer 的 `image-ambience` 根圆角矩形指定模糊图像的边界、圆角和透明度；`frame.overlay` 可绘制随主题变化的半透明遮罩。应用提供已准备的小图，按 cover 填充边界，并按照 `durations.pageChange` 在换曲时淡化。减少动态效果时立即切换。皮肤可以复用 Foundation 提供的 `artwork.ambience` 样式。歌词页的清晰封面可使用 `artwork.lyricsCover` 和 `contain` 呈现：封面保留原始比例与四角，比例留白处透出整页背景。歌词行沿用 `line.text` 的选中与普通文字样式，边缘使用透明度遮罩与图像混合。

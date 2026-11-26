@@ -7,7 +7,7 @@
     "itemGap": 8,
     "traceWidth": 1.5,
     "gridColour": {
-      "$ref": "colors.studio.border"
+      "$ref": "colors.studio.analysis.grid"
     },
     "leftColour": {
       "$ref": "colors.studio.text"
@@ -16,13 +16,13 @@
       "$ref": "colors.studio.muted"
     },
     "energyLow": {
-      "$ref": "colors.visualizer.energyLow"
+      "$ref": "colors.studio.analysis.field"
     },
     "energyMid": {
-      "$ref": "colors.visualizer.energyMid"
+      "$ref": "colors.studio.analysis.energyMid"
     },
     "energyHigh": {
-      "$ref": "colors.visualizer.energyHigh"
+      "$ref": "colors.studio.analysis.energyHigh"
     }
   }
 }

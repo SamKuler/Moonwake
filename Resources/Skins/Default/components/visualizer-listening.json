@@ -7,7 +7,7 @@
     "itemGap": 8,
     "traceWidth": 1.5,
     "gridColour": {
-      "$ref": "colors.listening.border"
+      "$ref": "colors.listening.analysis.grid"
     },
     "leftColour": {
       "$ref": "colors.listening.text"
@@ -16,13 +16,13 @@
       "$ref": "colors.listening.muted"
     },
     "energyLow": {
-      "$ref": "colors.visualizer.energyLow"
+      "$ref": "colors.listening.analysis.field"
     },
     "energyMid": {
-      "$ref": "colors.visualizer.energyMid"
+      "$ref": "colors.listening.analysis.energyMid"
     },
     "energyHigh": {
-      "$ref": "colors.visualizer.energyHigh"
+      "$ref": "colors.listening.analysis.energyHigh"
     }
   }
 }

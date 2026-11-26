@@ -89,9 +89,10 @@ public:
         expect (layout.apply (SkinLayoutEntry::listening, host.getLocalBounds(), 1, report, WorkspaceMode::listening), report.toText());
         host.addToDesktop (0);
         host.setVisible (true);
+        for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
         for (const bool dark : { false, true })
         {
-            const juce::Rectangle<int> bounds (0, 0, dark ? 1040 : 1240, dark ? 700 : 800);
+            const juce::Rectangle<int> bounds (0, 0, size.x, size.y);
             SkinLayoutState state;
             state.listeningView = ListeningView::visualizer;
             state.darkAppearance = dark;
@@ -140,17 +141,21 @@ public:
             juce::MessageManager::getInstance()->runDispatchLoopUntil (150);
             const auto snapshot = analyser.snapshot();
             expect (snapshot.history.size() >= 400 && snapshot.droppedFrames == 0);
+            juce::Image image (juce::Image::RGB, panel.getWidth(), panel.getHeight(), true);
+            juce::Graphics graphics (image);
+            graphics.fillAll (*skin->tokens.find<juce::Colour> (dark ? "colors.studio.background" : "colors.listening.background"));
+            panel.paintEntireComponent (graphics, true);
+            const auto plotTop = controlAt<juce::Button> (panel, 5)->getBottom() + 9;
+            const auto quiet = image.getPixelAt (panel.getWidth() / 3, plotTop).getBrightness();
+            const auto field = image.getPixelAt (panel.getWidth() * 9 / 10, plotTop).getBrightness();
+            expect (dark ? quiet < 0.35f : quiet > 0.8f, "The spectrogram floor follows the page appearance");
+            expect (std::abs (field - quiet) < 0.12f, "Quiet energy and the adjacent spectrum share a canvas");
             const auto capture = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_CAPTURES", {});
             if (capture.isNotEmpty())
             {
-                auto file = juce::File (capture).getChildFile (dark ? "visualizer-dark-1040.png" : "visualizer-light-1240.png");
-                juce::Image image (juce::Image::RGB, panel.getWidth(), panel.getHeight(), true);
-                juce::Graphics graphics (image);
-                graphics.fillAll (*skin->tokens.find<juce::Colour> (dark ? "colors.studio.background" : "colors.listening.background"));
-                panel.paintEntireComponent (graphics, true);
-                expect (writePng (file, image));
-                auto pageFile = juce::File (capture).getChildFile (dark ? "visualizer-page-dark-1040.png" : "visualizer-page-light-1240.png");
-                expect (writePng (pageFile, host.createComponentSnapshot (bounds)));
+                const auto suffix = juce::String (dark ? "dark-" : "light-") + juce::String (size.x) + ".png";
+                expect (writePng (juce::File (capture).getChildFile ("visualizer-" + suffix), image));
+                expect (writePng (juce::File (capture).getChildFile ("visualizer-page-" + suffix), host.createComponentSnapshot (bounds)));
             }
             if (dark)
             {

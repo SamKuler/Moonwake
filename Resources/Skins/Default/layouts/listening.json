@@ -4055,6 +4055,20 @@
         "style": "surface.listeningRoomFocusCanvas",
         "children": [
           {
+            "id": "system-live-branch-04--room-listening-147-ambience",
+            "type": "component",
+            "component": "artwork.ambience",
+            "presentation": "ambience",
+            "style": "artwork.listeningLyricsAmbience",
+            "anchors": {
+              "left": 0,
+              "top": 0,
+              "right": 0,
+              "bottom": 0
+            },
+            "visibleWhen": "view.listeningView == 'lyrics'"
+          },
+          {
             "id": "system-live-branch-04--room-listening-145",
             "type": "row",
             "children": [
@@ -4076,7 +4090,7 @@
                             "id": "system-live-branch-04--room-listening-120",
                             "type": "component",
                             "component": "player.view.deck",
-                            "style": "textButton.listeningRoomBack",
+                            "style": "textButton.listeningAmbientBack",
                             "focusOrder": 10,
                             "width": 84,
                             "height": 32,
@@ -4092,7 +4106,7 @@
                             "id": "system-live-branch-04--room-listening-121",
                             "type": "component",
                             "component": "player.view.artwork",
-                            "style": "textButton.listeningRoomMode",
+                            "style": "textButton.listeningAmbientMode",
                             "focusOrder": 20,
                             "width": 76,
                             "height": 32,
@@ -4102,7 +4116,7 @@
                             "id": "system-live-branch-04--room-listening-122",
                             "type": "component",
                             "component": "player.view.lyrics",
-                            "style": "textButton.listeningRoomMode",
+                            "style": "textButton.listeningAmbientMode",
                             "focusOrder": 30,
                             "width": 76,
                             "height": 32,
@@ -4198,7 +4212,7 @@
                             "id": "system-live-branch-04--room-listening-107",
                             "type": "component",
                             "component": "artwork.cover",
-                            "style": "artwork.listening",
+                            "style": "artwork.lyricsCover",
                             "grow": 0,
                             "presentation": "contain",
                             "width": 255,
@@ -4219,7 +4233,7 @@
                             "id": "system-live-branch-04--room-listening-109",
                             "type": "component",
                             "component": "nowPlaying.artist",
-                            "style": "label.listeningRoomFocusArtist",
+                            "style": "label.listeningLyricsDetail",
                             "height": 18,
                             "shrink": 0
                           },
@@ -4234,7 +4248,7 @@
                                 "id": "system-live-branch-04--room-complete-134",
                                 "type": "component",
                                 "component": "nowPlaying.album",
-                                "style": "label.listeningRoomFocusArtist",
+                                "style": "label.listeningLyricsDetail",
                                 "height": 18,
                                 "shrink": 0,
                                 "grow": 1
@@ -4451,7 +4465,7 @@
                                         "id": "system-room-listening-135",
                                         "type": "component",
                                         "component": "transport.systemTime",
-                                        "style": "label.listeningRoomTime",
+                                        "style": "label.listeningAmbientTime",
                                         "presentation": "split",
                                         "anchors": {
                                           "left": 0,
@@ -4706,6 +4720,20 @@
         "style": "surface.listeningRoomFocusCanvas",
         "children": [
           {
+            "id": "live-branch-04--room-listening-147-ambience",
+            "type": "component",
+            "component": "artwork.ambience",
+            "presentation": "ambience",
+            "style": "artwork.listeningLyricsAmbience",
+            "anchors": {
+              "left": 0,
+              "top": 0,
+              "right": 0,
+              "bottom": 0
+            },
+            "visibleWhen": "view.listeningView == 'lyrics'"
+          },
+          {
             "id": "live-branch-04--room-listening-145",
             "type": "row",
             "children": [
@@ -4727,7 +4755,7 @@
                             "id": "live-branch-04--room-listening-120",
                             "type": "component",
                             "component": "player.view.deck",
-                            "style": "textButton.listeningRoomBack",
+                            "style": "textButton.listeningAmbientBack",
                             "focusOrder": 10,
                             "width": 84,
                             "height": 32,
@@ -4743,7 +4771,7 @@
                             "id": "live-branch-04--room-listening-121",
                             "type": "component",
                             "component": "player.view.artwork",
-                            "style": "textButton.listeningRoomMode",
+                            "style": "textButton.listeningAmbientMode",
                             "focusOrder": 20,
                             "width": 76,
                             "height": 32,
@@ -4753,7 +4781,7 @@
                             "id": "live-branch-04--room-listening-122",
                             "type": "component",
                             "component": "player.view.lyrics",
-                            "style": "textButton.listeningRoomMode",
+                            "style": "textButton.listeningAmbientMode",
                             "focusOrder": 30,
                             "width": 76,
                             "height": 32,
@@ -4849,7 +4877,7 @@
                             "id": "live-branch-04--room-listening-107",
                             "type": "component",
                             "component": "artwork.cover",
-                            "style": "artwork.listening",
+                            "style": "artwork.lyricsCover",
                             "grow": 0,
                             "presentation": "contain",
                             "width": 255,
@@ -4870,7 +4898,7 @@
                             "id": "live-branch-04--room-listening-109",
                             "type": "component",
                             "component": "nowPlaying.artist",
-                            "style": "label.listeningRoomFocusArtist",
+                            "style": "label.listeningLyricsDetail",
                             "height": 18,
                             "shrink": 0
                           },
@@ -4885,7 +4913,7 @@
                                 "id": "live-branch-04--room-complete-134",
                                 "type": "component",
                                 "component": "nowPlaying.album",
-                                "style": "label.listeningRoomFocusArtist",
+                                "style": "label.listeningLyricsDetail",
                                 "height": 18,
                                 "shrink": 0,
                                 "grow": 1
@@ -5250,6 +5278,20 @@
         "style": "surface.listeningRoomFocusCanvas",
         "children": [
           {
+            "id": "room-listening-147-ambience",
+            "type": "component",
+            "component": "artwork.ambience",
+            "presentation": "ambience",
+            "style": "artwork.listeningLyricsAmbience",
+            "anchors": {
+              "left": 0,
+              "top": 0,
+              "right": 0,
+              "bottom": 0
+            },
+            "visibleWhen": "view.listeningView == 'lyrics'"
+          },
+          {
             "id": "room-listening-145",
             "type": "row",
             "children": [
@@ -5271,7 +5313,7 @@
                             "id": "room-listening-120",
                             "type": "component",
                             "component": "player.view.deck",
-                            "style": "textButton.listeningRoomBack",
+                            "style": "textButton.listeningAmbientBack",
                             "focusOrder": 10,
                             "width": 84,
                             "height": 32,
@@ -5287,7 +5329,7 @@
                             "id": "room-listening-121",
                             "type": "component",
                             "component": "player.view.artwork",
-                            "style": "textButton.listeningRoomMode",
+                            "style": "textButton.listeningAmbientMode",
                             "focusOrder": 20,
                             "width": 76,
                             "height": 32,
@@ -5297,7 +5339,7 @@
                             "id": "room-listening-122",
                             "type": "component",
                             "component": "player.view.lyrics",
-                            "style": "textButton.listeningRoomMode",
+                            "style": "textButton.listeningAmbientMode",
                             "focusOrder": 30,
                             "width": 76,
                             "height": 32,
@@ -5393,7 +5435,7 @@
                             "id": "room-listening-107",
                             "type": "component",
                             "component": "artwork.cover",
-                            "style": "artwork.listening",
+                            "style": "artwork.lyricsCover",
                             "grow": 0,
                             "presentation": "contain",
                             "width": 255,
@@ -5414,7 +5456,7 @@
                             "id": "room-listening-109",
                             "type": "component",
                             "component": "nowPlaying.artist",
-                            "style": "label.listeningRoomFocusArtist",
+                            "style": "label.listeningLyricsDetail",
                             "height": 18,
                             "shrink": 0
                           },
@@ -5422,7 +5464,7 @@
                             "id": "room-complete-134",
                             "type": "component",
                             "component": "nowPlaying.album",
-                            "style": "label.listeningRoomFocusArtist",
+                            "style": "label.listeningLyricsDetail",
                             "height": 18,
                             "shrink": 0
                           }
@@ -5613,7 +5655,7 @@
                                         "id": "room-listening-135",
                                         "type": "component",
                                         "component": "transport.time",
-                                        "style": "label.listeningRoomTime",
+                                        "style": "label.listeningAmbientTime",
                                         "presentation": "split",
                                         "anchors": {
                                           "left": 0,
@@ -5836,6 +5878,20 @@
         "style": "surface.studioRoomFocusCanvas",
         "children": [
           {
+            "id": "system-live-branch-06--room-listening-147-dark-ambience",
+            "type": "component",
+            "component": "artwork.ambience",
+            "presentation": "ambience",
+            "style": "artwork.studioLyricsAmbience",
+            "anchors": {
+              "left": 0,
+              "top": 0,
+              "right": 0,
+              "bottom": 0
+            },
+            "visibleWhen": "view.listeningView == 'lyrics'"
+          },
+          {
             "id": "system-live-branch-06--room-listening-145-dark",
             "type": "row",
             "children": [
@@ -5857,7 +5913,7 @@
                             "id": "system-live-branch-06--room-listening-120-dark",
                             "type": "component",
                             "component": "player.view.deck",
-                            "style": "textButton.studioRoomBack",
+                            "style": "textButton.studioAmbientBack",
                             "focusOrder": 10,
                             "width": 84,
                             "height": 32,
@@ -5873,7 +5929,7 @@
                             "id": "system-live-branch-06--room-listening-121-dark",
                             "type": "component",
                             "component": "player.view.artwork",
-                            "style": "textButton.studioRoomMode",
+                            "style": "textButton.studioAmbientMode",
                             "focusOrder": 20,
                             "width": 76,
                             "height": 32,
@@ -5883,7 +5939,7 @@
                             "id": "system-live-branch-06--room-listening-122-dark",
                             "type": "component",
                             "component": "player.view.lyrics",
-                            "style": "textButton.studioRoomMode",
+                            "style": "textButton.studioAmbientMode",
                             "focusOrder": 30,
                             "width": 76,
                             "height": 32,
@@ -5979,7 +6035,7 @@
                             "id": "system-live-branch-06--room-listening-107-dark",
                             "type": "component",
                             "component": "artwork.cover",
-                            "style": "artwork.darkListening",
+                            "style": "artwork.lyricsCover",
                             "grow": 0,
                             "presentation": "contain",
                             "width": 255,
@@ -6000,7 +6056,7 @@
                             "id": "system-live-branch-06--room-listening-109-dark",
                             "type": "component",
                             "component": "nowPlaying.artist",
-                            "style": "label.studioRoomFocusArtist",
+                            "style": "label.studioLyricsDetail",
                             "height": 18,
                             "shrink": 0
                           },
@@ -6015,7 +6071,7 @@
                                 "id": "system-live-branch-06--room-complete-145",
                                 "type": "component",
                                 "component": "nowPlaying.album",
-                                "style": "label.studioRoomFocusArtist",
+                                "style": "label.studioLyricsDetail",
                                 "height": 18,
                                 "shrink": 0,
                                 "grow": 1
@@ -6232,7 +6288,7 @@
                                         "id": "system-room-listening-135-dark",
                                         "type": "component",
                                         "component": "transport.systemTime",
-                                        "style": "label.studioRoomTime",
+                                        "style": "label.studioAmbientTime",
                                         "presentation": "split",
                                         "anchors": {
                                           "left": 0,
@@ -6487,6 +6543,20 @@
         "style": "surface.studioRoomFocusCanvas",
         "children": [
           {
+            "id": "live-branch-06--room-listening-147-dark-ambience",
+            "type": "component",
+            "component": "artwork.ambience",
+            "presentation": "ambience",
+            "style": "artwork.studioLyricsAmbience",
+            "anchors": {
+              "left": 0,
+              "top": 0,
+              "right": 0,
+              "bottom": 0
+            },
+            "visibleWhen": "view.listeningView == 'lyrics'"
+          },
+          {
             "id": "live-branch-06--room-listening-145-dark",
             "type": "row",
             "children": [
@@ -6508,7 +6578,7 @@
                             "id": "live-branch-06--room-listening-120-dark",
                             "type": "component",
                             "component": "player.view.deck",
-                            "style": "textButton.studioRoomBack",
+                            "style": "textButton.studioAmbientBack",
                             "focusOrder": 10,
                             "width": 84,
                             "height": 32,
@@ -6524,7 +6594,7 @@
                             "id": "live-branch-06--room-listening-121-dark",
                             "type": "component",
                             "component": "player.view.artwork",
-                            "style": "textButton.studioRoomMode",
+                            "style": "textButton.studioAmbientMode",
                             "focusOrder": 20,
                             "width": 76,
                             "height": 32,
@@ -6534,7 +6604,7 @@
                             "id": "live-branch-06--room-listening-122-dark",
                             "type": "component",
                             "component": "player.view.lyrics",
-                            "style": "textButton.studioRoomMode",
+                            "style": "textButton.studioAmbientMode",
                             "focusOrder": 30,
                             "width": 76,
                             "height": 32,
@@ -6630,7 +6700,7 @@
                             "id": "live-branch-06--room-listening-107-dark",
                             "type": "component",
                             "component": "artwork.cover",
-                            "style": "artwork.darkListening",
+                            "style": "artwork.lyricsCover",
                             "grow": 0,
                             "presentation": "contain",
                             "width": 255,
@@ -6651,7 +6721,7 @@
                             "id": "live-branch-06--room-listening-109-dark",
                             "type": "component",
                             "component": "nowPlaying.artist",
-                            "style": "label.studioRoomFocusArtist",
+                            "style": "label.studioLyricsDetail",
                             "height": 18,
                             "shrink": 0
                           },
@@ -6666,7 +6736,7 @@
                                 "id": "live-branch-06--room-complete-145",
                                 "type": "component",
                                 "component": "nowPlaying.album",
-                                "style": "label.studioRoomFocusArtist",
+                                "style": "label.studioLyricsDetail",
                                 "height": 18,
                                 "shrink": 0,
                                 "grow": 1
@@ -7031,6 +7101,20 @@
         "style": "surface.studioRoomFocusCanvas",
         "children": [
           {
+            "id": "room-listening-147-dark-ambience",
+            "type": "component",
+            "component": "artwork.ambience",
+            "presentation": "ambience",
+            "style": "artwork.studioLyricsAmbience",
+            "anchors": {
+              "left": 0,
+              "top": 0,
+              "right": 0,
+              "bottom": 0
+            },
+            "visibleWhen": "view.listeningView == 'lyrics'"
+          },
+          {
             "id": "room-listening-145-dark",
             "type": "row",
             "children": [
@@ -7052,7 +7136,7 @@
                             "id": "room-listening-120-dark",
                             "type": "component",
                             "component": "player.view.deck",
-                            "style": "textButton.studioRoomBack",
+                            "style": "textButton.studioAmbientBack",
                             "focusOrder": 10,
                             "width": 84,
                             "height": 32,
@@ -7068,7 +7152,7 @@
                             "id": "room-listening-121-dark",
                             "type": "component",
                             "component": "player.view.artwork",
-                            "style": "textButton.studioRoomMode",
+                            "style": "textButton.studioAmbientMode",
                             "focusOrder": 20,
                             "width": 76,
                             "height": 32,
@@ -7078,7 +7162,7 @@
                             "id": "room-listening-122-dark",
                             "type": "component",
                             "component": "player.view.lyrics",
-                            "style": "textButton.studioRoomMode",
+                            "style": "textButton.studioAmbientMode",
                             "focusOrder": 30,
                             "width": 76,
                             "height": 32,
@@ -7174,7 +7258,7 @@
                             "id": "room-listening-107-dark",
                             "type": "component",
                             "component": "artwork.cover",
-                            "style": "artwork.darkListening",
+                            "style": "artwork.lyricsCover",
                             "grow": 0,
                             "presentation": "contain",
                             "width": 255,
@@ -7195,7 +7279,7 @@
                             "id": "room-listening-109-dark",
                             "type": "component",
                             "component": "nowPlaying.artist",
-                            "style": "label.studioRoomFocusArtist",
+                            "style": "label.studioLyricsDetail",
                             "height": 18,
                             "shrink": 0
                           },
@@ -7203,7 +7287,7 @@
                             "id": "room-complete-145",
                             "type": "component",
                             "component": "nowPlaying.album",
-                            "style": "label.studioRoomFocusArtist",
+                            "style": "label.studioLyricsDetail",
                             "height": 18,
                             "shrink": 0
                           }
@@ -7394,7 +7478,7 @@
                                         "id": "room-listening-135-dark",
                                         "type": "component",
                                         "component": "transport.time",
-                                        "style": "label.studioRoomTime",
+                                        "style": "label.studioAmbientTime",
                                         "presentation": "split",
                                         "anchors": {
                                           "left": 0,

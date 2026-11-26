@@ -11,6 +11,7 @@
 #include "state/StateSaveService.h"
 #include "state/StateRestoreService.h"
 #include "AlbumArtworkComponent.h"
+#include "CurrentArtwork.h"
 #include "OutputStageComponent.h"
 #include "OutputMixerComponent.h"
 #include "OutputCalibrationComponent.h"
@@ -303,6 +304,8 @@ private:
     juce::String systemSeekIdentity, pendingSystemSeekIdentity;
     double pendingSystemSeekPosition = 0.0, pendingSystemSeekStarted = 0.0;
     AlbumArtworkComponent albumArtwork, transportArtwork;
+    AlbumArtworkComponent lyricsAmbience { AlbumArtworkComponent::Display::ambience };
+    CurrentArtwork currentArtwork;
     juce::Label transportTitleLabel, transportArtistLabel;
     OutputStageComponent outputStage;
     OutputMixerComponent outputMixer;

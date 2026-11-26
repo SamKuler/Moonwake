@@ -169,6 +169,7 @@ public:
                          SkinRenderTarget slotTarget, SkinRenderContext,
                          const juce::String& instanceKey = {});
 
+    [[nodiscard]] int pageFadeDurationFor (const juce::Component&, SkinRenderTarget) const;
     [[nodiscard]] bool reduceMotionFor (const juce::Component&, SkinRenderTarget) const;
 
     struct TextStyle

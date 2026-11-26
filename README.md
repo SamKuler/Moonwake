@@ -7,7 +7,7 @@ Moonwake 是一款面向 macOS 的多声道音乐播放器与效果器宿主。�
 ## 功能
 
 - 内置 Moonwake Listening Room 与 Classic 两套皮肤，在 Settings → Appearance 中预览、应用并记住选择；切换保留播放进度、队列、音量和效果链。
-- Listening Room 提供 Listening 与 Studio 工作区，以及 Deck、封面、歌词和输出分析视图；亮暗外观与主题色独立设置，Classic 保留蓝灰配色、圆角面板与原版字号。
+- Listening Room 提供 Listening 与 Studio 工作区，以及 Deck、封面、歌词和输出分析视图；亮暗外观与主题色可独立设置。分析画布跟随页面外观，歌词页以当前封面的柔化色彩铺满导航与播放区。Classic 保留蓝灰配色、圆角面板与原版字号。
 - 原生全屏与可展开的 mini 播放器独立于页面状态，切换时延续播放、队列、效果链与曲库浏览位置。
 - 统一侧栏、曲库面包屑与设置分类；Skin API 1 的既有皮肤继续可用。
 

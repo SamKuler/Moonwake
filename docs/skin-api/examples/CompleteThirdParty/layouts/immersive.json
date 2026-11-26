@@ -1810,6 +1810,20 @@
         "style": "surface.default",
         "children": [
           {
+            "id": "live-branch-02--room-immersive-147-ambience",
+            "type": "component",
+            "component": "artwork.ambience",
+            "presentation": "ambience",
+            "style": "artwork.ambience",
+            "anchors": {
+              "left": 0,
+              "top": 0,
+              "right": 0,
+              "bottom": 0
+            },
+            "visibleWhen": "view.listeningView == 'lyrics'"
+          },
+          {
             "id": "live-branch-02--room-immersive-145",
             "type": "row",
             "children": [
@@ -1937,7 +1951,7 @@
                             "id": "live-branch-02--room-immersive-107",
                             "type": "component",
                             "component": "artwork.cover",
-                            "style": "artwork.default",
+                            "style": "artwork.lyricsCover",
                             "grow": 1,
                             "presentation": "contain"
                           },
@@ -2247,6 +2261,20 @@
         "style": "surface.default",
         "children": [
           {
+            "id": "room-immersive-147-ambience",
+            "type": "component",
+            "component": "artwork.ambience",
+            "presentation": "ambience",
+            "style": "artwork.ambience",
+            "anchors": {
+              "left": 0,
+              "top": 0,
+              "right": 0,
+              "bottom": 0
+            },
+            "visibleWhen": "view.listeningView == 'lyrics'"
+          },
+          {
             "id": "room-immersive-145",
             "type": "row",
             "children": [
@@ -2374,7 +2402,7 @@
                             "id": "room-immersive-107",
                             "type": "component",
                             "component": "artwork.cover",
-                            "style": "artwork.default",
+                            "style": "artwork.lyricsCover",
                             "grow": 1,
                             "presentation": "contain"
                           },
