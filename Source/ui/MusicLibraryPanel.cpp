@@ -791,7 +791,14 @@ void MusicLibraryPanel::performAction (int action, std::vector<juce::String> ids
         changed (edited);
         return;
     }
-    if (action == 45) { controller.musicSources().refreshPlaylist (origin.substring (9)); return; }
+    if (action == 45)
+    {
+        if (onStatus) onStatus ("Refreshing playlist…", false);
+        controller.musicSources().refreshPlaylist (origin.substring (9),
+            [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this] (const juce::String& message, bool error)
+            { if (safe && onStatus) onStatus (message, error); });
+        return;
+    }
     if (action == 8) { if (! ids.empty() && onRelocateTrack) onRelocateTrack (ids.front()); return; }
     if (action == 9)
     {

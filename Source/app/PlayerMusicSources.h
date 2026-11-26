@@ -17,7 +17,7 @@ struct MusicSourceView
 {
     MusicSourceConfiguration configuration;
     std::optional<ImportedMusicSource> inspected;
-    std::optional<CatalogPage> page;
+    std::shared_ptr<const CatalogPage> page;
     juce::String error, message, directory, browsedConnectionId;
     std::vector<WebDavEntry> entries;
     bool busy = false, canGoBack = false;
@@ -55,7 +55,8 @@ public:
     void details (juce::String sourceId, juce::String provider, juce::StringArray ids);
     juce::Result useTracks (const std::vector<int>& pageRows, CatalogTrackAction, juce::String targetPlaylist = {});
     void importPlaylist (juce::String updateSavedPlaylistId = {});
-    void refreshPlaylist (juce::String savedPlaylistId);
+    using PlaylistCompletion = std::function<void (const juce::String&, bool failed)>;
+    void refreshPlaylist (juce::String savedPlaylistId, PlaylistCompletion = {});
     juce::String locationDescription (const TrackItem&) const;
     juce::String contentKey (const TrackItem&, const juce::String& action) const;
     void loadArtwork (TrackItem, std::function<void (juce::Result, juce::String cacheKey)>);

@@ -11,5 +11,5 @@ public:
     static std::optional<SkinLayoutDefinition> compile (
         const SkinValidatedDocument&,
         SkinLayoutEntry,
-        SkinValidationReport&);
+        SkinValidationReport&, bool supportsSourcesSection = true);
 };

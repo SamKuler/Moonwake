@@ -16,7 +16,10 @@ public:
 private:
     struct Provider { juce::String sourceId, provider, name; };
     const Provider* choice() const;
-    const CatalogPage* page() const;
+    bool pageIsCurrent() const;
+    const TrackItem* selectedTrack() const;
+    void changePage (bool forward);
+    void applyStyles();
     void updateActions();
     void submit (bool playlist);
     void chooseProvider();
@@ -34,7 +37,8 @@ private:
     juce::Label status;
     SourceItemTable results;
     std::vector<Provider> providers;
-    juce::String sourceId, providerId, pageIdentity;
+    juce::String sourceId, providerId, selectedResource;
+    std::shared_ptr<const CatalogPage> displayedPage;
     juce::StringArray matchingPlaylists;
     bool selecting = false;
 };

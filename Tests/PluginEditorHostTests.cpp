@@ -192,9 +192,9 @@ public:
             if (! manager.activeSession()) return;
             manager.activeSession()->animations().setReduceMotionEnabled (false);
             juce::Component page;
-            EditorProbe processor (true, true);
-            PluginEditorHost dock (processor);
-            auto* editor = processor.getActiveEditor();
+            EditorProbe probe (true, true);
+            PluginEditorHost dock (probe);
+            auto* editor = probe.getActiveEditor();
             editor->setSize (1200, 320);
             double progress = 0;
             std::vector<std::unique_ptr<juce::Component>> controls;
@@ -218,7 +218,7 @@ public:
                 expect (layout.apply (SkinLayoutEntry::studio, page.getLocalBounds(), 1, report, WorkspaceMode::studio, state), report.toText());
                 dock.fitToRack (dock.getWidth()); dock.setOccludingOverlay (layout.occludingOverlay());
             };
-            auto check = [&] (juce::String stage)
+            auto check = [&] (juce::String stage, PluginEditorOcclusion* extra = nullptr)
             {
                 auto* view = static_cast<NSView*> (native->getView());
                 NSView* clip = view;
@@ -226,19 +226,20 @@ public:
                 expect (clip != nil, stage);
                 if (! clip) return;
                 auto visible = dock.getLocalArea (&page, page.getLocalBounds()).getIntersection (dock.getLocalBounds());
-                auto* overlay = layout.occludingOverlay();
+                auto* overlay = extra ? extra : layout.occludingOverlay();
                 auto* rootView = static_cast<NSView*> (window.getPeer()->getNativeHandle());
                 [clip displayIfNeeded];
                 [[clip layer] displayIfNeeded];
                 [CATransaction flush];
                 const int y = 64;
-                int insideHits = 0;
+                int insideHits = 0, excluded = 0;
                 for (int x = visible.getX() + 8; x < visible.getRight() - 2; x += 23)
                 {
                     const auto pt = juce::Point<int> (x, y);
                     const auto pagePoint = window.getLocalPoint (&dock, pt);
                     const auto local = [clip convertPoint:NSMakePoint (pagePoint.x + 0.5, pagePoint.y + 0.5) fromView:rootView];
                     const bool blocked = overlay->isShowing() && overlay->getRegions().containsPoint (overlay->getLocalPoint (&dock, pt));
+                    if (blocked && NSPointInRect (local, [clip bounds])) ++excluded;
                     const bool expected = ! blocked && NSPointInRect (local, [clip bounds]);
                     const auto hit = [clip hitTest:[clip convertPoint:local toView:[clip superview]]];
                     if (hit != nil) ++insideHits;
@@ -253,10 +254,20 @@ public:
                             + juce::String (dock.getLocalArea (overlay, overlay->getLocalBounds()).getX()));
                     }
                 }
+                if (excluded > 0) expect ([[clip layer] mask] != nil, stage + " partial occlusion requires a drawing mask");
+                if (extra) expect (excluded > 0, stage + " samples the excluded native region");
                 expect (insideHits > 0, stage + " editor remains interactive");
             };
             apply (false); layout.finishAnimations();
             const int closedWidth = dock.getWidth();
+            PluginEditorOcclusion partial;
+            page.addAndMakeVisible (partial);
+            auto area = page.getLocalArea (&dock, dock.getLocalBounds()).withTrimmedLeft (closedWidth / 2);
+            partial.setRegions (juce::RectangleList<int> (area));
+            dock.setOccludingOverlay (&partial);
+            check ("partial native coverage", &partial);
+            dock.setOccludingOverlay (layout.occludingOverlay());
+            partial.setVisible (false);
             apply (true); juce::MessageManager::getInstance()->runDispatchLoopUntil (30); check ("opening");
             layout.finishAnimations(); check ("open");
             expect (dock.getWidth() < closedWidth);

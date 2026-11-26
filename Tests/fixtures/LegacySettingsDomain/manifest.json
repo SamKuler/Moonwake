@@ -1,0 +1,22 @@
+{
+  "skinApi": 1,
+  "id": "com.example.compat-check",
+  "name": "Legacy effects",
+  "version": "1.1.0",
+  "author": {
+    "name": "Example Skin Studio"
+  },
+  "description": "A complete Skin API 1 package with typed player views, sectioned settings and window presentations.",
+  "license": "MIT",
+  "minAppVersion": "0.12.0",
+  "extends": "builtin.foundation",
+  "capabilities": [
+    "layouts"
+  ],
+  "entrypoints": {
+    "layouts": {
+      "effects": "effects.json"
+    }
+  },
+  "integratedTitleBar": false
+}

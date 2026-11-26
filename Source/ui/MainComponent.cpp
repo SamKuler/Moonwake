@@ -1615,6 +1615,7 @@ void MainComponent::resized()
     const auto& actualLayouts = session->compiledSkin()->layouts;
     if (const auto layout = actualLayouts.find (requestedEntry); layout != actualLayouts.end())
     {
+        effectiveState = layout->second.projectState (effectiveState);
         if ((requestedEntry == SkinLayoutEntry::listening || requestedEntry == SkinLayoutEntry::immersive)
             && std::find (layout->second.listeningViews.begin(), layout->second.listeningViews.end(), listeningView)
                 == layout->second.listeningViews.end()) effectiveState.listeningView = ListeningView::deck;

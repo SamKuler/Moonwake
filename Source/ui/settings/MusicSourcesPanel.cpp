@@ -63,8 +63,8 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     }
     fields[4].setPasswordCharacter (0x2022);
     fields[4].setTooltip ("Leave blank to keep the saved password for this server and user.");
-    for (auto* c : std::initializer_list<juce::Component*> { &test, &save, &list, &removeConnection, &directory, &items,
-        &up, &open, &add, &extensionLabel, &installed, &inspect, &accept, &enabled, &replace, &rollback, &remove,
+    for (auto* c : std::initializer_list<juce::Component*> { &test, &save, &list, &removeConnection, &directory, &edit, &up, &items,
+        &open, &add, &extensionLabel, &installed, &inspect, &accept, &enabled, &replace, &rollback, &remove,
         &metadata, &providerLabel, &provider, &catalogueLabel, &catalogue, &playbackLabel, &playback,
         &qualityLabel, &quality, &usage, &measure, &clear, &status, &progress, &cancel }) addControl (*c);
     for (const auto& [l, box, name] : { std::tuple { &extensionLabel, &installed, "Extension" },
@@ -72,14 +72,14 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         { &playbackLabel, &playback, "Playback source" }, { &qualityLabel, &quality, "Audio quality" } })
     { label (*l, name); box->setTitle (name); }
     items.setTitle ("WebDAV directory");
-    items.getViewport()->setScrollBarsShown (false, false);
+    items.getViewport()->setScrollBarsShown (true, false);
     items.rowCount = [this] { return browsing ? static_cast<int> (sources.view().entries.size()) : 0; };
     items.row = [this] (int i)
     {
         const auto& e = sources.view().entries[static_cast<size_t> (i)];
         return SourceItemTable::Row { e.displayName, e.path, e.directory ? "Folder" : "File", {}, {} };
     };
-    items.selectionChanged = [this] { if (! updating) refresh(); };
+    items.selectionChanged = [this] { if (! updating) updateDirectoryActions(); };
     items.activate = [this] { drill(); };
     area.onChange = [this] { switchArea(); };
     connections.onChange = [this] { if (! updating) selectConnection(); };
@@ -94,6 +94,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         else { browsing = tested = false; refresh(); }
     };
     removeConnection.onClick = [this] { confirmRemoval (true); };
+    edit.onClick = [this] { browsing = false; refresh(); fields[0].grabKeyboardFocus(); };
     up.onClick = [this]
     {
         const auto& path = sources.view().directory;
@@ -169,7 +170,13 @@ void MusicSourcesPanel::importSelection()
 void MusicSourcesPanel::switchArea()
 {
     scroll.setViewPosition (0, 0);
-    if (area.getSelectedId() == cache) sources.inspectAudioCache();
+    completedBeforeCache.clear();
+    cacheReadPending = area.getSelectedId() == cache;
+    if (cacheReadPending && ! sources.view().busy)
+    {
+        cacheReadPending = false;
+        sources.inspectAudioCache();
+    }
     refresh();
 }
 void MusicSourcesPanel::importExtension()
@@ -190,9 +197,9 @@ void MusicSourcesPanel::chooseScript (juce::String replaceId)
 }
 const ImportedMusicSource* MusicSourcesPanel::extension() const
 {
-    const auto& list = sources.view().configuration.importedSources;
-    const auto it = std::find_if (list.begin(), list.end(), [this] (const auto& s) { return s.id == extensionId; });
-    return it == list.end() ? nullptr : &*it;
+    const auto& installedSources = sources.view().configuration.importedSources;
+    const auto it = std::find_if (installedSources.begin(), installedSources.end(), [this] (const auto& s) { return s.id == extensionId; });
+    return it == installedSources.end() ? nullptr : &*it;
 }
 void MusicSourcesPanel::confirmRemoval (bool connection)
 {
@@ -253,6 +260,13 @@ void MusicSourcesPanel::refresh()
 {
     const juce::ScopedValueSetter<bool> guard (updating, true);
     const auto& v = sources.view();
+    if (cacheReadPending && ! v.busy)
+    {
+        cacheReadPending = false;
+        completedBeforeCache = v.error.isNotEmpty() ? v.error : v.message;
+        sources.inspectAudioCache();
+    }
+    clear.setEnabled (! v.busy); measure.setEnabled (! v.busy);
     const auto& config = v.configuration;
     connectionIds.clear(); connectionIds.add ({});
     juce::StringArray names { "New connection" };
@@ -270,13 +284,11 @@ void MusicSourcesPanel::refresh()
     label (metadata, v.inspected ? describe (*v.inspected) : source ? describe (*source) : juce::String {});
     accept.setButtonText (replacementId.isEmpty() ? "Install" : "Install replacement");
     updatePreferences();
-    open.setEnabled (! v.busy && entry() && entry()->directory);
-    add.setEnabled (! v.busy && connectionId.isNotEmpty() && v.browsedConnectionId == connectionId && browsing);
-    add.setButtonText (entry() ? "Import selection" : "Import current folder");
-    up.setEnabled (! v.busy && v.directory.isNotEmpty());
+    updateDirectoryActions();
     removeConnection.setEnabled (! v.busy && connectionId.isNotEmpty());
-    label (directory, v.directory.isEmpty() ? "/" : v.directory);
-    label (status, (v.message.isEmpty() ? juce::String {} : v.message + " ") + (v.error.isNotEmpty() ? v.error
+    label (directory, fields[0].getText().trim() + "  /" + v.directory);
+    label (status, (area.getSelectedId() == cache && completedBeforeCache.isNotEmpty() ? completedBeforeCache + " " : juce::String {})
+        + (v.message.isEmpty() ? juce::String {} : v.message + " ") + (v.error.isNotEmpty() ? v.error
         : v.busy ? (v.processed > 0 ? "Processed " + juce::String (v.processed) : juce::String ("Working…"))
         : tested ? juce::String ("Connection successful.") : juce::String {}));
     if (v.cacheUsage)
@@ -285,7 +297,17 @@ void MusicSourcesPanel::refresh()
             + juce::File::descriptionOfSizeInBytes (v.cacheUsage->cleared) + " cleared");
     items.updateContent(); items.repaint(); resized();
 }
-void MusicSourcesPanel::lookAndFeelChanged()
+void MusicSourcesPanel::updateDirectoryActions()
+{
+    const auto& v = sources.view();
+    open.setEnabled (! v.busy && entry() && entry()->directory);
+    add.setEnabled (! v.busy && connectionId.isNotEmpty() && v.browsedConnectionId == connectionId && browsing);
+    add.setButtonText (entry() ? "Import selection" : "Import current folder");
+    up.setEnabled (! v.busy && v.directory.isNotEmpty());
+}
+
+void MusicSourcesPanel::lookAndFeelChanged() { resized(); }
+void MusicSourcesPanel::applyStyles()
 {
     for (auto* c : form.getChildren())
     {
@@ -299,6 +321,7 @@ void MusicSourcesPanel::lookAndFeelChanged()
 }
 void MusicSourcesPanel::resized()
 {
+    if (getParentComponent()) applyStyles();
     scroll.setBounds (getLocalBounds());
     auto metrics = adapter.controlStyleFor (*this, SkinRenderTarget::musicSources);
     const auto pad = juce::roundToInt (metrics && metrics->padding ? *metrics->padding : 10);
@@ -323,20 +346,37 @@ void MusicSourcesPanel::resized()
     pair (areaLabel, area);
     if (area.getSelectedId() == webDav)
     {
-        const auto split = browsing && availableWidth >= 660;
         const auto firstY = y;
-        if (split) width = availableWidth / 2 - gap;
-        pair (connectionLabel, connections);
-        for (size_t i = 0; i < fields.size(); ++i) pair (fieldLabels[i], fields[i]);
-        row ({ &test, &save, &list, &removeConnection });
-        int formBottom = y;
+        const int footer = (sources.view().busy ? 40 + 2 * gap : 0) + (status.getText().isNotEmpty() ? 32 + gap : 0);
+        const auto split = browsing && availableWidth >= 660 && firstY + 7 * (32 + gap) + footer + pad <= getHeight();
+        if (! browsing || split)
+        {
+            if (split) width = availableWidth / 2 - gap;
+            pair (connectionLabel, connections);
+            for (size_t i = 0; i < fields.size(); ++i) pair (fieldLabels[i], fields[i]);
+            row ({ &test, &save, &list, &removeConnection });
+        }
         if (browsing)
         {
             if (split) { left += width + gap; width = availableWidth - width - gap; y = firstY; }
-            full (directory, 24); row ({ &up, &open, &add });
-            full (items, items.getHeaderHeight() + juce::jmax (1, items.rowCount()) * items.getRowHeight() + 4);
+            if (split) full (directory, 28);
+            else
+            {
+                const int editWidth = juce::jmin (140, width / 2);
+                place (directory, 0, width - editWidth - gap, 28);
+                place (edit, width - editWidth, editWidth, 28);
+                y += 28 + gap;
+            }
+            const int upWidth = juce::jmin (64, width / 6);
+            const int openWidth = juce::jmin (128, width / 3);
+            const int importX = upWidth + openWidth + 2 * gap;
+            place (up, 0, upWidth, 32);
+            place (open, upWidth + gap, openWidth, 32);
+            place (add, importX, width - importX, 32);
+            y += 32 + gap;
+            full (items, juce::jmax (0, getHeight() - y - pad - footer - gap));
+            left = pad; width = availableWidth;
         }
-        y = juce::jmax (formBottom, y); width = availableWidth; left = pad;
     }
     else if (area.getSelectedId() == extensions)
     {
@@ -348,7 +388,7 @@ void MusicSourcesPanel::resized()
     }
     else { full (usage, 42); row ({ &measure, &clear }); }
     if (sources.view().busy) { full (progress, 8); row ({ &cancel }); }
-    if (status.getText().isNotEmpty()) full (status, 48);
+    if (status.getText().isNotEmpty()) full (status, browsing && area.getSelectedId() == webDav ? 32 : 48);
     for (auto* c : form.getChildren()) c->setVisible (shown.contains (c));
-    form.setSize (width + 2 * pad, juce::jmax (getHeight(), y + pad));
+    form.setSize (width + 2 * pad, browsing && area.getSelectedId() == webDav ? getHeight() : juce::jmax (getHeight(), y + pad));
 }

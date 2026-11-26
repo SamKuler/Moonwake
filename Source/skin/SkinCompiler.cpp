@@ -849,7 +849,7 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
 
     for (auto& [entry, document] : layoutDocuments)
     {
-        auto layout = SkinLayoutCompiler::compile (document, entry, report);
+        auto layout = SkinLayoutCompiler::compile (document, entry, report, declaredAppVersion >= *SkinSemVersion::parse ("0.13.0"));
         if (layout)
         {
             const auto checkSourcePredicate = [&] (const std::optional<SkinExpression>& condition)

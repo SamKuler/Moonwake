@@ -155,7 +155,13 @@ struct SkinLayoutDefinition
     std::vector<ListeningView> listeningViews { ListeningView::deck };
     std::vector<SettingsSection> settingsSections;
     std::vector<SkinLayoutState> validationStates;
-    bool usesViewStates = false;
+    bool usesViewStates = false, supportsSourcesSection = true;
+    [[nodiscard]] SkinLayoutState projectState (SkinLayoutState state) const
+    {
+        if (! supportsSourcesSection && state.settingsSection == SettingsSection::sources)
+            state.settingsSection = SettingsSection::audio;
+        return state;
+    }
     SkinLayoutNode base;
     std::vector<Breakpoint> breakpoints;
     WorkspaceMode defaultWorkspace = WorkspaceMode::listening;

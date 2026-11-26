@@ -89,14 +89,15 @@ bool isExplicitZero (const SkinLength& value)
 class Compiler
 {
 public:
-    Compiler (SkinLayoutEntry entryIn, SkinValidationReport& reportIn)
-        : entry (entryIn), report (reportIn)
+    Compiler (SkinLayoutEntry entryIn, SkinValidationReport& reportIn, bool hasSourcesSection)
+        : entry (entryIn), report (reportIn), supportsSourcesSection (hasSourcesSection)
     {
     }
 
     std::optional<SkinLayoutDefinition> run (const juce::var& document)
     {
         SkinLayoutDefinition result;
+        result.supportsSourcesSection = supportsSourcesSection;
         result.defaultWorkspace = entry == SkinLayoutEntry::studio
             ? WorkspaceMode::studio : WorkspaceMode::listening;
         if (! parseAncillaryStyles (document, result.ancillaryStyles, {})) return std::nullopt;
@@ -278,7 +279,10 @@ private:
         declaredSections = definition.settingsSections;
         const auto explicitPaths = statePaths;
         if (entry == SkinLayoutEntry::immersive) statePaths.insert ("window.fullscreen");
-        definition.validationStates = skinLayoutStateSamples (statePaths);
+        auto samples = skinLayoutStateSamples (statePaths);
+        if (! supportsSourcesSection)
+            std::erase_if (samples, [] (const auto& state) { return state.settingsSection == SettingsSection::sources; });
+        definition.validationStates = samples;
         std::erase_if (definition.validationStates, [&] (const auto& state)
         {
             return (entry == SkinLayoutEntry::immersive && ! state.fullscreen)
@@ -291,7 +295,7 @@ private:
             [] (const auto& breakpoint) { return breakpoint.stateCondition.has_value(); })
             || std::any_of (explicitPaths.begin(), explicitPaths.end(), [] (const auto& path)
                 { return path != "view.queueOpen" && path != "view.lyricsOpen"; });
-        for (const auto& state : skinLayoutStateSamples (statePaths))
+        for (const auto& state : samples)
             for (const auto& [expression, pointer] : conditions)
                 if (const auto value = expression.evaluate ({ [&state] (auto path) { return state.lookup (path); } });
                     ! value || ! std::holds_alternative<bool> (*value))
@@ -843,6 +847,7 @@ private:
 
     SkinLayoutEntry entry;
     SkinValidationReport& report;
+    bool supportsSourcesSection;
     std::set<juce::String> nodeIds;
     int nodeCount = 0;
     SkinLayoutState viewState;
@@ -856,7 +861,7 @@ private:
 
 std::optional<SkinLayoutDefinition> SkinLayoutCompiler::compile (
     const SkinValidatedDocument& document, SkinLayoutEntry entry,
-    SkinValidationReport& report)
+    SkinValidationReport& report, bool supportsSourcesSection)
 {
     if (document.kind() != SkinSchemaDocument::layout)
     {
@@ -864,5 +869,5 @@ std::optional<SkinLayoutDefinition> SkinLayoutCompiler::compile (
                          "SkinLayoutCompiler requires a validated layout document.");
         return std::nullopt;
     }
-    return Compiler (entry, report).run (document.value());
+    return Compiler (entry, report, supportsSourcesSection).run (document.value());
 }

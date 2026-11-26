@@ -815,6 +815,6 @@ std::optional<SkinResolvedLayout> SkinLayoutEngine::resolve (
     float scaleFactor, SkinValidationReport& report,
     std::optional<WorkspaceMode> workspace, const CompiledSkin* skin, SkinLayoutState state)
 {
-    return Resolver (scaleFactor, report, skin, state).run (
+    return Resolver (scaleFactor, report, skin, definition.projectState (state)).run (
         definition, bounds, workspace.value_or (definition.defaultWorkspace));
 }

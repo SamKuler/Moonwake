@@ -1255,7 +1255,7 @@ component 省略 style 时从第 3 步开始。container 或 visual 的 style �
 | view.queueOpen | boolean，播放队列开关 | false |
 | view.lyricsOpen | boolean，既有歌词面板开关 | false |
 | view.listeningView | string：deck、artwork、lyrics | deck |
-| view.settingsSection | string：audio、calibration、loudness、music、plugins、appearance | audio |
+| view.settingsSection | string：audio、calibration、loudness、music、plugins、appearance，0.13.0 起增加 sources | audio |
 | view.effectsBrowserOpen | boolean，插件选择面板 | false |
 | view.miniExpanded | boolean，mini 封面展开状态 | false |
 | window.fullscreen | boolean，原生全屏内容区 | false |

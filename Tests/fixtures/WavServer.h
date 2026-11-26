@@ -46,9 +46,15 @@ struct WavServer
                 {
                     const bool child = headers.startsWith ("PROPFIND /album/");
                     const auto path = child ? juce::String ("/album/music.wav") : juce::String ("/album/");
-                    const auto xml = juce::String ("<multistatus xmlns='DAV:'><response><href>") + path
+                    if (holdDav) davBlocked.signal();
+                    while (holdDav && ! stopping) juce::Thread::sleep (2);
+                    auto xml = juce::String ("<multistatus xmlns='DAV:'><response><href>") + path
                         + "</href><propstat><prop><resourcetype>" + (child ? "" : "<collection/>")
-                        + "</resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>";
+                        + "</resourcetype></prop><status>HTTP/1.1 200 OK</status></propstat></response>";
+                    for (int n = 0; n < davFiles; ++n)
+                        xml += "<response><href>" + juce::String (child ? "/album/" : "/") + "song-" + juce::String (n)
+                            + ".wav</href><propstat><prop><resourcetype/></prop><status>HTTP/1.1 200 OK</status></propstat></response>";
+                    xml += "</multistatus>";
                     const auto message = "HTTP/1.1 207 Multi-Status\r\nConnection: close\r\nContent-Length: "
                         + juce::String (xml.getNumBytesAsUTF8()) + "\r\n\r\n" + xml;
                     peer->write (message.toRawUTF8(), static_cast<int> (message.getNumBytesAsUTF8()));
@@ -111,7 +117,9 @@ struct WavServer
     juce::MemoryBlock alternate;
     juce::WaitableEvent arrived;
     std::atomic_bool stopping {}, ignore {}, changed {}, weak {}, malformed {}, truncated {}, hold {};
-    std::atomic_bool davListings {};
+    std::atomic_bool davListings {}, holdDav {};
+    std::atomic_int davFiles {};
+    juce::WaitableEvent davBlocked;
     std::atomic_bool canonical {}, alternateAudio {};
     std::atomic_int bytes {}, farRequests {}, redirectPort {}, requests {};
     std::thread worker;

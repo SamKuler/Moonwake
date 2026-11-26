@@ -21,26 +21,32 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
     query.onReturnKey = [this] { if (search.isEnabled()) submit (false); };
     search.onClick = [this] { submit (false); };
     preview.onClick = [this] { submit (true); };
-    previous.onClick = [this] { sources.previousPage(); };
-    next.onClick = [this] { sources.nextPage(); };
+    previous.onClick = [this] { changePage (false); };
+    next.onClick = [this] { changePage (true); };
     play.onClick = [this] { playSelection (CatalogTrackAction::play); };
     enqueue.onClick = [this] { playSelection (CatalogTrackAction::enqueue); };
-    results.rowCount = [this] { const auto* p = page(); return p ? static_cast<int> (p->items.size()) : 0; };
+    results.rowCount = [this] { const auto& p = displayedPage; return p ? static_cast<int> (p->items.size()) : 0; };
     results.row = [this] (int index)
     {
-        const auto& t = page()->items[static_cast<size_t> (index)].track;
+        const auto& t = displayedPage->items[static_cast<size_t> (index)].track;
         const int seconds = juce::roundToInt (t.durationSeconds);
         return SourceItemTable::Row { t.title, t.artistNames().joinIntoString (", "), juce::String (seconds / 60)
             + ":" + juce::String (seconds % 60).paddedLeft ('0', 2), t.album, choice() ? choice()->name : providerId };
     };
-    results.selectionChanged = [this] { updateActions(); };
+    results.selectionChanged = [this]
+    {
+        const auto row = results.getSelectedRow();
+        selectedResource = displayedPage && juce::isPositiveAndBelow (row, static_cast<int> (displayedPage->items.size()))
+            ? displayedPage->items[static_cast<size_t> (row)].track.source.identity() : juce::String {};
+        updateActions();
+    };
     results.activate = [this] { if (play.isEnabled()) playSelection (CatalogTrackAction::play); };
     link.onClick = [this]
     {
-        if (const auto* p = page(); p && juce::isPositiveAndBelow (results.getSelectedRow(), static_cast<int> (p->items.size())))
-            juce::URL (p->items[static_cast<size_t> (results.getSelectedRow())].track.externalUrl).launchInDefaultBrowser();
+        if (const auto* track = selectedTrack(); track && track->externalUrl.isNotEmpty())
+            juce::URL (track->externalUrl).launchInDefaultBrowser();
     };
-    save.onClick = [this] { sources.importPlaylist(); };
+    save.onClick = [this] { if (pageIsCurrent()) sources.importPlaylist(); };
     update.onClick = [this] { updatePlaylist(); };
     import.onClick = [this] { if (onManageSources) onManageSources (true); };
     manage.onClick = [this] { if (onManageSources) onManageSources (false); };
@@ -53,10 +59,25 @@ const OnlineMusicPanel::Provider* OnlineMusicPanel::choice() const
     return juce::isPositiveAndBelow (index, static_cast<int> (providers.size())) ? &providers[static_cast<size_t> (index)] : nullptr;
 }
 
-const CatalogPage* OnlineMusicPanel::page() const
+bool OnlineMusicPanel::pageIsCurrent() const
 {
-    const auto& p = sources.view().page;
-    return p && p->sourceId == sourceId && p->provider == providerId ? &*p : nullptr;
+    return displayedPage && ! sources.view().busy && displayedPage == sources.view().page;
+}
+
+const TrackItem* OnlineMusicPanel::selectedTrack() const
+{
+    const auto row = results.getSelectedRow();
+    if (! pageIsCurrent() || ! juce::isPositiveAndBelow (row, static_cast<int> (displayedPage->items.size()))) return nullptr;
+    const auto& track = displayedPage->items[static_cast<size_t> (row)].track;
+    return track.source.identity() == selectedResource ? &track : nullptr;
+}
+
+void OnlineMusicPanel::changePage (bool forward)
+{
+    if (! pageIsCurrent()) return;
+    results.deselectAllRows();
+    if (forward) sources.nextPage(); else sources.previousPage();
+    refresh();
 }
 
 void OnlineMusicPanel::refresh()
@@ -87,15 +108,19 @@ void OnlineMusicPanel::refresh()
     sourceId = choice() ? choice()->sourceId : juce::String {};
     providerId = choice() ? choice()->provider : juce::String {};
     provider.setTextWhenNothingSelected ("Choose catalogue");
-    const auto* p = page();
-    const auto identity = p ? p->sourceId + "|" + p->digest + "|" + p->provider + "|" + p->action + "|" + p->input + "|" + p->cursor : juce::String {};
-    if (identity != pageIdentity) { results.deselectAllRows(); pageIdentity = identity; }
+    const auto& current = sources.view().page;
+    const auto p = current && current->sourceId == sourceId && current->provider == providerId ? current : nullptr;
+    if (p != displayedPage)
+    {
+        results.deselectAllRows(); selectedResource.clear();
+        displayedPage = p;
+    }
     results.updateContent();
     results.repaint();
     matchingPlaylists.clear();
     if (p && p->action == "playlist")
         for (const auto& saved : controller.getLibrary().getPlaylists())
-            if (saved.catalogProvider == p->provider && saved.catalogPlaylistId == p->playlistId)
+            if (saved.catalogSourceId == p->sourceId && saved.catalogProvider == p->provider && saved.catalogPlaylistId == p->playlistId)
                 matchingPlaylists.add (saved.id);
     updateActions();
     resized();
@@ -121,19 +146,20 @@ void OnlineMusicPanel::submit (bool playlist)
 }
 void OnlineMusicPanel::playSelection (CatalogTrackAction action)
 {
-    if (page() && results.getSelectedRow() >= 0) sources.useTracks ({ results.getSelectedRow() }, action);
+    if (selectedTrack()) sources.useTracks ({ results.getSelectedRow() }, action);
 }
 void OnlineMusicPanel::updatePlaylist()
 {
+    if (! pageIsCurrent()) return;
     if (matchingPlaylists.size() == 1) { sources.importPlaylist (matchingPlaylists[0]); return; }
     juce::PopupMenu menu;
     menu.setLookAndFeel (&adapter);
     for (int i = 0; i < matchingPlaylists.size(); ++i)
         if (const auto* p = controller.getLibrary().getPlaylist (matchingPlaylists[i])) menu.addItem (i + 1, p->name);
-    const auto identity = pageIdentity;
+    const auto identity = displayedPage;
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&update),
         [safe = juce::Component::SafePointer<OnlineMusicPanel> (this), ids = matchingPlaylists, identity] (int result)
-        { if (safe && safe->pageIdentity == identity && result > 0) safe->sources.importPlaylist (ids[result - 1]); });
+        { if (safe && safe->displayedPage == identity && safe->pageIsCurrent() && result > 0) safe->sources.importPlaylist (ids[result - 1]); });
 }
 void OnlineMusicPanel::updateActions()
 {
@@ -150,11 +176,11 @@ void OnlineMusicPanel::updateActions()
     import.setVisible (! populated);
     const auto ready = query.getText().trim().isNotEmpty() && ! v.busy;
     search.setEnabled (ready && allowed ("search")); preview.setEnabled (ready && allowed ("playlist"));
-    const auto* p = page();
-    const auto selected = p && juce::isPositiveAndBelow (results.getSelectedRow(), static_cast<int> (p->items.size()));
+    const auto& p = displayedPage;
+    const auto* selected = selectedTrack();
     play.setEnabled (selected && usablePlayback && ! v.busy);
     enqueue.setEnabled (selected && ! v.busy);
-    link.setEnabled (selected && p->items[static_cast<size_t> (results.getSelectedRow())].track.externalUrl.isNotEmpty());
+    link.setEnabled (selected && selected->externalUrl.isNotEmpty());
     previous.setEnabled (p && v.canGoBack && ! v.busy); next.setEnabled (p && p->nextCursor.isNotEmpty() && ! v.busy);
     save.setVisible (p && p->action == "playlist"); update.setVisible (save.isVisible() && ! matchingPlaylists.isEmpty());
     save.setEnabled (! v.busy); update.setEnabled (! v.busy);
@@ -172,7 +198,8 @@ void OnlineMusicPanel::updateActions()
     status.setText (message, juce::dontSendNotification); status.setTooltip (message);
 }
 void OnlineMusicPanel::focusSearch() { if (query.isShowing()) { query.grabKeyboardFocus(); query.selectAll(); } }
-void OnlineMusicPanel::lookAndFeelChanged()
+void OnlineMusicPanel::lookAndFeelChanged() { resized(); }
+void OnlineMusicPanel::applyStyles()
 {
     const auto target = SkinRenderTarget::onlineCatalog;
     for (auto* c : getChildren())
@@ -183,6 +210,7 @@ void OnlineMusicPanel::lookAndFeelChanged()
 }
 void OnlineMusicPanel::resized()
 {
+    if (getParentComponent()) applyStyles();
     auto metrics = adapter.controlStyleFor (*this, SkinRenderTarget::onlineCatalog);
     const int gap = juce::roundToInt (metrics && metrics->itemGap ? *metrics->itemGap : 6);
     auto area = getLocalBounds().reduced (juce::roundToInt (metrics && metrics->padding ? *metrics->padding : 10));

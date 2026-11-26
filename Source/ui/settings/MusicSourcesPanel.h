@@ -25,6 +25,8 @@ private:
     void confirmRemoval (bool connection);
     void preferencesChanged();
     void updatePreferences();
+    void updateDirectoryActions();
+    void applyStyles();
     const ImportedMusicSource* extension() const;
     const WebDavEntry* entry() const;
 
@@ -38,7 +40,7 @@ private:
     std::array<juce::Label, 5> fieldLabels;
     std::array<juce::TextEditor, 5> fields;
     juce::TextButton test { "Test" }, save { "Save" }, list { "Browse" }, removeConnection { "Remove" },
-        up { "Up" }, open { "Open folder" }, add { "Import selection" }, cancel { "Cancel" },
+        edit { "Edit connection" }, up { "Up" }, open { "Open folder" }, add { "Import selection" }, cancel { "Cancel" },
         inspect { "Import extension" }, accept { "Install" }, replace { "Replace" }, rollback { "Roll back" },
         remove { "Remove" }, clear { "Clear unused audio" }, measure { "Refresh usage" };
     juce::ToggleButton enabled { "Enabled" };
@@ -48,5 +50,6 @@ private:
     juce::String connectionId, extensionId, providerId, replacementId;
     juce::StringArray connectionIds, extensionIds, providerIds, catalogIds, playbackIds;
     std::unique_ptr<juce::FileChooser> chooser;
-    bool browsing = false, tested = false, updating = false;
+    bool browsing = false, tested = false, updating = false, cacheReadPending = false;
+    juce::String completedBeforeCache;
 };
