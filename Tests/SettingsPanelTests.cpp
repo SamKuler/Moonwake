@@ -1,4 +1,5 @@
 #include "fixtures/TestComponentPeer.h"
+#include "fixtures/SkinTestControl.h"
 #include "ui/settings/AudioSettingsPanel.h"
 #include "ui/settings/MusicDirectoriesPanel.h"
 #include "ui/settings/PluginSettingsPanel.h"
@@ -1241,14 +1242,14 @@ public:
             static_cast<void> (root.deleteRecursively());
         }
 
-        beginTest ("Foundation Settings retains its declarative panels and nested page scrolling");
+        beginTest ("Classic Settings retains its continuous layout and nested page scrolling");
         {
             const auto rootDirectory = freshPanelDirectory ("layout-host");
             SkinManager manager;
             SkinValidationReport report;
             expect (manager.initialise (rootDirectory.getChildFile ("installed"), report),
                     report.toText());
-            manager.restoreFoundation();
+            expect (manager.activate ({ "builtin.classic", "1.0.0" }, false, report), report.toText());
             PlayerController controller (std::make_unique<PanelAudioBackend>());
             expect (controller.selectOutputDevice ("Aggregate 10ch").isEmpty());
             expect (controller.setOutputLayout (OutputLayout::sevenOneTwo).isEmpty());
@@ -1266,7 +1267,7 @@ public:
             juce::TextButton close { "Close" };
             juce::Label brand, status, deviceStatus;
             juce::TextButton fullscreen, mini;
-            std::array<juce::TextButton, 6> sectionButtons;
+            std::array<juce::TextButton, settingsSectionNames.size()> sectionButtons;
             juce::TextButton studio, listening, effects, settings;
             juce::TextButton libraryOpen { "Library" }, playerOpen { "Now playing" };
             juce::TextButton favouritesOpen { "Favourites" }, queueOpen { "Play queue" }, addMusic { "Add music" };
@@ -1292,31 +1293,6 @@ public:
 
             SkinComponentBindings bindings;
             std::vector<std::unique_ptr<juce::Component>> chromeControls;
-            for (const auto* id : { "app.brand.eyebrow", "player.appearance", "player.restore",
-                    "settings.appearance.modeLabel", "settings.appearance.mode",
-                    "transport.artwork", "transport.title", "transport.artist", "transport.shuffle",
-                    "transport.previous", "transport.playPause", "transport.next", "transport.repeatCycle",
-                    "transport.seek", "transport.time", "transport.volume", "transport.volumeLabel", "transport.volumeValue",
-                    "queue.toggle", "queue.title", "queue.count", "queue.actions", "queue.table", "queue.empty" })
-            {
-                const auto* descriptor = PlayerComponentCatalog::find (id);
-                std::unique_ptr<juce::Component> control;
-                switch (descriptor->kind)
-                {
-                    case SkinComponentKind::comboBox: control = std::make_unique<juce::ComboBox>(); break;
-                    case SkinComponentKind::label: control = std::make_unique<juce::Label>(); break;
-                    case SkinComponentKind::textButton: control = std::make_unique<juce::TextButton>(); break;
-                    case SkinComponentKind::toggleButton: control = std::make_unique<juce::ToggleButton>(); break;
-                    case SkinComponentKind::slider:
-                    case SkinComponentKind::linearSlider: control = std::make_unique<juce::Slider>(); break;
-                    case SkinComponentKind::table: control = std::make_unique<SkinTableListBox>(); break;
-                    case SkinComponentKind::artwork: control = std::make_unique<AlbumArtworkComponent>(); break;
-                    default: expect (false, id); continue;
-                }
-                root.addAndMakeVisible (*control);
-                expect (bindings.bind (id, *control, report), id);
-                chromeControls.push_back (std::move (control));
-            }
             expect (bindings.bind ("settings.title", title, report));
             expect (bindings.bind ("settings.close", close, report));
             expect (bindings.bind ("app.brand.title", brand, report));
@@ -1344,6 +1320,15 @@ public:
             music.bind (bindings, report);
             plugins.bind (bindings, report);
             skins.bind (bindings, report);
+            double progress = 0;
+            for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+                if (! bindings.find (descriptor.id))
+                {
+                    auto control = makeSkinTestControl (descriptor.kind, progress);
+                    root.addAndMakeVisible (*control);
+                    expect (bindings.bind (descriptor.id, *control, report), descriptor.id);
+                    chromeControls.push_back (std::move (control));
+                }
             expect (! report.hasErrors(), report.toText());
 
             SkinLayoutHost host (manager, bindings);
@@ -1351,11 +1336,11 @@ public:
             expect (host.apply (SkinLayoutEntry::settings, root.getLocalBounds(),
                                 1.0f, report),
                     report.toText());
-            expect (! libraryOpen.isVisible());
-            expect (! playerOpen.isVisible());
+            expect (libraryOpen.isVisible());
+            expect (playerOpen.isVisible());
             expect (! favouritesOpen.isVisible());
             expect (! queueOpen.isVisible());
-            expect (! addMusic.isVisible());
+            expect (addMusic.isVisible());
             expect (listeningPresets.selector.isVisible() && ! listeningPresets.selector.getBounds().isEmpty());
             expect (listeningPresets.actions.isVisible() && ! listeningPresets.actions.getBounds().isEmpty());
             expect (listeningPresets.selector.getExplicitFocusOrder() < listeningPresets.actions.getExplicitFocusOrder());
@@ -1396,7 +1381,7 @@ public:
             expect (skinList != nullptr);
             if (skinList != nullptr)
             {
-                expectEquals (skinList->getRowHeight(), 56);
+                expect (skinList->getRowHeight() > 0 && skinList->getHeight() >= 2 * skinList->getRowHeight());
                 expect (skinList->getHeaderComponent() == nullptr);
             }
             const auto importBounds = root.getLocalArea (
@@ -1418,11 +1403,11 @@ public:
             expect (host.apply (SkinLayoutEntry::settings, root.getLocalBounds(),
                                 1.0f, report),
                     report.toText());
-            expect (! libraryOpen.isVisible());
-            expect (! playerOpen.isVisible());
+            expect (libraryOpen.isVisible());
+            expect (playerOpen.isVisible());
             expect (! favouritesOpen.isVisible());
             expect (! queueOpen.isVisible());
-            expect (! addMusic.isVisible());
+            expect (addMusic.isVisible());
             expect (listeningPresets.selector.isVisible() && listeningPresets.selector.getWidth() >= 60);
             expect (listeningPresets.actions.isVisible() && listeningPresets.actions.getWidth() >= 28);
             const auto compactAudio = root.getLocalArea (
@@ -1500,20 +1485,20 @@ public:
 
             beginTest ("sectioned Settings binds the selected panel and keeps navigation at both window sizes");
             expect (manager.activate ({ "builtin.default", "1.1.0" }, false, report), report.toText());
-            const std::array<juce::StringArray, 6> panelControls {{
+            const std::array<juce::StringArray, settingsSectionNames.size()> panelControls {{
                 { "settings.audio.deviceLabel", "settings.audio.sampleRateLabel", "settings.audio.bufferSizeLabel",
                   "settings.audio.channelLayoutLabel", "settings.audio.device", "settings.audio.deviceConfiguration", "settings.audio.sampleRate",
                   "settings.audio.bufferSize", "settings.audio.channelLayout", "settings.audio.routing",
                   "listeningPreset.select", "listeningPreset.actions" },
                 { "output.calibration", "output.reset" },
                 { "settings.loudness.mode", "settings.loudness.target", "settings.loudness.preventClipping",
-                  "settings.loudness.analyze", "settings.loudness.cancel" },
-                { "settings.music.directories", "settings.music.add", "settings.music.scan", "settings.music.cancel",
+                  "settings.loudness.analyze" },
+                { "settings.music.directories", "settings.music.add", "settings.music.scan",
                   "settings.music.remove", "settings.music.automatic" },
                 { "settings.plugins.knownList", "settings.plugins.scanAll", "settings.plugins.scanFolder",
                   "settings.plugins.filter", "settings.plugins.enableVst3", "settings.plugins.enableAu" },
-                { "settings.skins.library", "settings.skins.import", "settings.skins.remove", "settings.skins.preview",
-                  "settings.skins.apply", "settings.skins.cancelPreview", "settings.skins.reload" }
+                { "settings.skins.library", "settings.skins.import", "settings.skins.actions", "settings.skins.preview" },
+                { "settings.sources.panel" }
             }};
             for (const auto size : { juce::Point<int> (1240, 800), juce::Point<int> (1040, 700) })
                 for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
@@ -1540,6 +1525,24 @@ public:
                         expect (audio.deviceControl().isVisible() == (section == static_cast<size_t> (SettingsSection::audio)));
                         expect (plugins.knownListControl().isVisible() == (section == static_cast<size_t> (SettingsSection::plugins)));
                         expect (skins.libraryControl().isVisible() == (section == static_cast<size_t> (SettingsSection::appearance)));
+                        const std::map<SettingsSection, std::pair<const char*, const char*>> phases {
+                            { SettingsSection::music, { "settings.music.scan", "settings.music.cancel" } },
+                            { SettingsSection::plugins, { "settings.plugins.scanAll", "settings.plugins.cancel" } },
+                            { SettingsSection::loudness, { "settings.loudness.analyze", "settings.loudness.cancel" } },
+                            { SettingsSection::appearance, { "settings.skins.preview", "settings.skins.cancelPreview" } }
+                        };
+                        if (const auto phase = phases.find (state.settingsSection); phase != phases.end())
+                        {
+                            auto* start = bindings.find (phase->second.first);
+                            auto* cancel = bindings.find (phase->second.second);
+                            expect (start->isVisible() && ! cancel->isVisible());
+                            state.settingsTaskActive = true;
+                            expect (host.apply (SkinLayoutEntry::settings, root.getLocalBounds(), 1.0f,
+                                                sectionReport, workspace, state), sectionReport.toText());
+                            expect (! start->isVisible() && cancel->isVisible() && ! cancel->getBounds().isEmpty());
+                            if (state.settingsSection == SettingsSection::appearance)
+                                expect (skins.applyControl().isVisible());
+                        }
                     }
             host.clear();
             static_cast<void> (rootDirectory.deleteRecursively());

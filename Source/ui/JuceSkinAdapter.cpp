@@ -1447,6 +1447,17 @@ std::optional<SkinResolvedControlStyle> JuceSkinAdapter::controlStyleFor (
     return controls;
 }
 
+void JuceSkinAdapter::applyActionIcon (juce::TextButton& button, const juce::Component& owner,
+                                       SkinRenderTarget target, juce::StringRef iconSlot,
+                                       juce::StringRef textSlot, juce::StringRef glyph) const
+{
+    const auto binding = bindingFor (owner, target);
+    const bool hasIcon = binding.styleEntry && binding.styleEntry->slotStyles.contains (juce::String (iconSlot));
+    button.getProperties().set (SkinComponentBindings::iconPresentationProperty, hasIcon ? "only" : "text");
+    button.getProperties().set (SkinComponentBindings::iconNameProperty, hasIcon ? juce::String (glyph) : juce::String {});
+    applySlotStyle (button, owner, target, hasIcon ? iconSlot : textSlot);
+}
+
 void JuceSkinAdapter::applySlotStyle (juce::Component& child, const juce::Component& owner,
                                      SkinRenderTarget ownerTarget, juce::StringRef slot) const
 {

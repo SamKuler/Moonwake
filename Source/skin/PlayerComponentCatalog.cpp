@@ -231,6 +231,11 @@ SkinComponentDescriptor makeTrackTable (juce::String id, std::set<SkinLayoutEntr
 const std::map<juce::String, juce::String>& iconPathData()
 {
     static const std::map<juce::String, juce::String> paths {
+        { "search", "M17 10.5 C17 14 14 17 10.5 17 C7 17 4 14 4 10.5 C4 7 7 4 10.5 4 C14 4 17 7 17 10.5 Z M15.5 15.5 L21 21" },
+        { "previousPage", "M15 5 L8 12 L15 19" }, { "nextPage", "M9 5 L16 12 L9 19" },
+        { "parentFolder", "M5 12 L12 5 L19 12 M12 5 V20" },
+        { "expandPlot", "M14 4 H20 V10 M20 4 L13 11 M4 14 V20 H10 M4 20 L11 13" },
+        { "restorePlot", "M20 4 L14 10 M14 4 V10 H20 M4 20 L10 14 M4 14 H10 V20" },
         { "globe", "M21 12 C21 17 17 21 12 21 C7 21 3 17 3 12 C3 7 7 3 12 3 C17 3 21 7 21 12 Z M3 12 H21 M12 3 C7 8 7 16 12 21 C17 16 17 8 12 3 Z" },
         { "lyrics", "M4 5 L20 5 M4 10 L15 10 M4 15 L20 15 M4 20 L13 20" },
         { "fullscreen", "M9 4 L4 4 L4 9 M15 4 L20 4 L20 9 M4 15 L4 20 L9 20 M20 15 L20 20 L15 20" },
@@ -290,7 +295,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         [] { auto button = version013Descriptor (makeIconDescriptor ("library.online", "globe", {}, "leading"));
              button.dimensions = SkinComponentDimensions { 68, 28, 96, 32 }; return button; }(),
         version013Descriptor (makeDescriptor ("library.online.panel", Kind::onlineCatalog, { Entry::online }, {}, {}, {
-            { "provider", "comboBox" }, { "query", "textEditor" }, { "action", "textButton" },
+            { "provider", "comboBox" }, { "query", "textEditor" }, { "action", "textButton" }, { "action.icon", "textButton", false },
             { "results", "table" }, { "status", "label" }
         })),
         makeDescriptor ("library.gridSearch", Kind::textEditor),
@@ -369,7 +374,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         version013Descriptor (makeDescriptor ("player.view.visualizer", Kind::textButton)),
         version013Descriptor (makeDescriptor ("visualizer.view", Kind::visualizer, {}, {}, {}, {
             { "plot.surface", "surface" }, { "plot.title", "label" }, { "plot.axis", "label" },
-            { "plot.focus", "textButton" }, { "toolbar.freeze", "toggleButton" }, { "toolbar.clear", "textButton" },
+            { "plot.focus", "textButton" }, { "plot.icon", "textButton", false }, { "toolbar.freeze", "toggleButton" }, { "toolbar.clear", "textButton" },
             { "toolbar.selector", "comboBox" }, { "toolbar.status", "label" }
         })),
         makeViewDescriptor ("player.appearance"),
@@ -485,7 +490,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
              button.dimensions = SkinComponentDimensions { 104, 28, 116, 32 }; return button; }(),
         version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.sources.panel", Kind::musicSources, {}, {}, {}, {
             { "field.label", "label" }, { "field.editor", "textEditor" }, { "selector", "comboBox" },
-            { "action", "textButton" }, { "enabled", "toggleButton" }, { "items", "table" },
+            { "action", "textButton" }, { "action.icon", "textButton", false }, { "enabled", "toggleButton" }, { "items", "table" },
             { "progress", "progressBar" }, { "status", "label" }
         }), SettingsSection::sources)),
         makeViewDescriptor ("settings.section.plugins"),
@@ -553,6 +558,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeIconDescriptor ("settings.skins.preview", "preview", {}, "leading"),
         makeDescriptor ("settings.skins.apply", Kind::textButton, { Entry::settings }),
         makeDescriptor ("settings.skins.cancelPreview", Kind::textButton, { Entry::settings }),
+        version013Descriptor (makeIconDescriptor ("settings.skins.actions", "more")),
         makeIconDescriptor ("settings.skins.reload", "reload", {}, "leading"),
         makeLabelDescriptor ("settings.music.heading"),
         makeSectionDescriptor (makeDescriptor ("settings.music.directories", Kind::directoryList, {}, {}, {}, {

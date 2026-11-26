@@ -19,7 +19,7 @@ struct TreeState
     std::set<juce::String> components;
     std::set<juce::String> visibleComponents;
     std::set<int> focusOrders;
-    bool inlineEffectBrowser = false;
+    bool inlineEffectBrowser = false, stagesSettingsTask = false;
 };
 
 bool hasProperty (const juce::var& object, const char* name)
@@ -228,19 +228,28 @@ private:
             juce::ignoreUnused (type);
             if (expression->referencesContext (path)) statePaths.insert (path);
         }
+        if ((expression->referencesContext ("view.settingsTaskActive") || expression->referencesContext ("view.customAccent"))
+            && (entry != SkinLayoutEntry::settings || ! supportsSourcesSection))
+        {
+            fail ("LAYOUT020", pointer, "Settings task conditions require a 0.13 Settings layout.");
+            return std::nullopt;
+        }
         conditions.emplace_back (*expression, pointer);
         return expression;
     }
 
-    bool validateRootState (const SkinLayoutNode& root)
+    bool validateRootState (const SkinLayoutNode& root, bool taskBranch = false)
     {
         TreeState state;
         std::set<juce::String> animationIds;
         std::vector<const SkinLayoutCommon*> selectedSurfaces;
+        const auto task = statePaths.contains ("view.settingsTaskActive")
+            ? SkinSettingsTaskControls::forSection (viewState.settingsSection) : std::nullopt;
         const auto visit = [&] (auto&& self, const SkinLayoutNode& node, bool ancestorVisible,
-                               float ancestorOpacity, bool ancestorZero) -> void
+                               float ancestorOpacity, bool ancestorZero, bool taskCondition) -> void
         {
             const auto& common = node.common;
+            taskCondition |= task.has_value() && common.visibleWhen && common.visibleWhen->referencesContext ("view.settingsTaskActive");
             const auto visible = ancestorVisible && common.visible && viewState.matches (common.visibleWhen);
             const auto opacity = ancestorOpacity * common.opacity;
             const auto zero = ancestorZero || isExplicitZero (common.width) || isExplicitZero (common.height)
@@ -254,18 +263,20 @@ private:
             if (const auto* component = std::get_if<SkinComponentLayout> (&node.payload))
             {
                 state.components.insert (component->componentId);
+                if (task && taskCondition && (component->componentId == task->start || component->componentId == task->cancel
+                    || (task->apply && component->componentId == task->apply))) state.stagesSettingsTask = true;
                 state.inlineEffectBrowser |= component->componentId == "effects.chain" && component->presentation == "rack";
                 if (visible && opacity > 0 && ! zero) state.visibleComponents.insert (component->componentId);
             }
             const auto children = [&] (const auto& values)
-            { for (const auto& child : values) self (self, child, visible, opacity, zero); };
+            { for (const auto& child : values) self (self, child, visible, opacity, zero, taskCondition); };
             if (const auto* flex = std::get_if<SkinFlexLayout> (&node.payload)) children (flex->children);
             else if (const auto* grid = std::get_if<SkinGridLayout> (&node.payload)) children (grid->children);
             else if (const auto* stack = std::get_if<SkinStackLayout> (&node.payload)) children (stack->children);
             else if (const auto* scroll = std::get_if<SkinScrollLayout> (&node.payload))
-                if (scroll->child) self (self, *scroll->child, visible, opacity, zero);
+                if (scroll->child) self (self, *scroll->child, visible, opacity, zero, taskCondition);
         };
-        visit (visit, root, true, 1.0f, false);
+        visit (visit, root, true, 1.0f, false, taskBranch);
         for (const auto* surface : selectedSurfaces)
             if (! state.components.contains (surface->selectedBy))
                 fail ("LAYOUT021", surface->id, "selectedBy must reference a button in the same layout root.");
@@ -343,7 +354,8 @@ private:
                     const auto& branch = definition.breakpoints[index];
                     if ((branch.workspace && *branch.workspace != workspace) || ! state.matches (branch.stateCondition)
                         || coveredByEarlier (index, state, workspace)) continue;
-                    if (! validateRootState (branch.root)) return false;
+                    if (! validateRootState (branch.root, branch.stateCondition
+                        && branch.stateCondition->referencesContext ("view.settingsTaskActive"))) return false;
                     if (! branch.widths.minimum && ! branch.widths.maximum
                         && ! branch.heights.minimum && ! branch.heights.maximum
                         && ! branch.scaleFactors.minimum && ! branch.scaleFactors.maximum)
@@ -780,6 +792,10 @@ private:
                 return false;
             }
         }
+        const auto task = state.stagesSettingsTask && ! declaredSections.empty()
+            ? SkinSettingsTaskControls::forSection (viewState.settingsSection) : std::nullopt;
+        if (task && (! require (viewState.settingsTaskActive ? task->cancel : task->start)
+            || (viewState.settingsTaskActive && task->apply && ! require (task->apply)))) return false;
         for (const auto& descriptor : PlayerComponentCatalog::descriptors())
             if (! declaredSections.empty() && descriptor.requiredSettingsSection
                     ? *descriptor.requiredSettingsSection == viewState.settingsSection
@@ -805,6 +821,8 @@ private:
                 }
                 if (! containsAny (state.visibleComponents))
                 {
+                    if (task && (viewState.settingsTaskActive ? descriptor.id == task->start
+                        : descriptor.id == task->cancel || (task->apply && descriptor.id == task->apply))) continue;
                     if (descriptor.id == "queue.table" && ! viewState.queueOpen
                         && state.visibleComponents.contains ("queue.toggle")) continue;
                     fail ("LAYOUT011", descriptor.id,

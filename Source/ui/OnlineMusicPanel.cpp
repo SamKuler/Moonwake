@@ -6,7 +6,7 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
     : controller (owner), sources (owner.musicSources()), adapter (skin), results (skin, "Title", "Artist", "Time")
 {
     int order = 0;
-    for (auto* c : std::initializer_list<juce::Component*> { &provider, &query, &search, &preview, &results,
+    for (auto* c : std::initializer_list<juce::Component*> { &query, &search, &provider, &preview, &results,
         &previous, &next, &play, &enqueue, &link, &save, &update, &more, &import, &manage, &status })
     {
         addAndMakeVisible (c);
@@ -49,7 +49,12 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
     };
     save.onClick = [this] { if (pageIsCurrent()) sources.importPlaylist(); };
     update.onClick = [this] { updatePlaylist (update); };
-    more.setTooltip ("Track and playlist actions");
+    for (const auto& [button, name] : { std::pair { &search, "Search catalogue" }, { &play, "Play selected track" },
+         { &previous, "Previous results page" }, { &next, "Next results page" }, { &more, "Catalogue actions" } })
+    {
+        button->setTitle (name);
+        button->setTooltip (name);
+    }
     more.onClick = [this] { showCompactActions(); };
     import.onClick = [this] { if (onManageSources) onManageSources (true); };
     manage.onClick = [this] { if (onManageSources) onManageSources (false); };
@@ -148,23 +153,32 @@ void OnlineMusicPanel::playSelection (CatalogTrackAction action)
 }
 void OnlineMusicPanel::showCompactActions()
 {
-    if (! pageIsCurrent()) return;
     juce::PopupMenu menu;
     menu.setLookAndFeel (&adapter);
-    menu.addItem (1, play.getButtonText(), play.isEnabled());
-    menu.addItem (2, enqueue.getButtonText(), enqueue.isEnabled());
-    menu.addItem (3, link.getButtonText(), link.isEnabled());
-    if (displayedPage->action == "playlist")
+    if (pageIsCurrent())
     {
+        if (! play.isVisible())
+        {
+            menu.addItem (1, play.getTitle(), play.isEnabled());
+            menu.addItem (2, enqueue.getButtonText(), enqueue.isEnabled());
+        }
+        menu.addItem (3, link.getButtonText(), link.isEnabled());
+        if (! save.isVisible() && displayedPage->action == "playlist")
+        {
+            menu.addSeparator();
+            menu.addItem (4, save.getButtonText(), save.isEnabled());
+            if (! matchingPlaylists.isEmpty()) menu.addItem (5, update.getButtonText(), update.isEnabled());
+        }
         menu.addSeparator();
-        menu.addItem (4, save.getButtonText(), save.isEnabled());
-        if (! matchingPlaylists.isEmpty()) menu.addItem (5, update.getButtonText(), update.isEnabled());
     }
+    menu.addItem (6, manage.getButtonText());
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&more),
         [safe = juce::Component::SafePointer<OnlineMusicPanel> (this), page = displayedPage,
          resource = selectedResource, row = results.getSelectedRow()] (int id)
         {
-            if (! safe || ! safe->pageIsCurrent() || safe->displayedPage != page) return;
+            if (! safe || ! safe->more.isShowing()) return;
+            if (id == 6) { if (safe->onManageSources) safe->onManageSources (false); return; }
+            if (! safe->pageIsCurrent() || safe->displayedPage != page) return;
             if (id <= 3 && (safe->selectedResource != resource || safe->results.getSelectedRow() != row)) return;
             if (id == 5) { safe->updatePlaylist (safe->more); return; }
             const std::array<juce::Button*, 4> actions { &safe->play, &safe->enqueue, &safe->link, &safe->save };
@@ -207,7 +221,7 @@ void OnlineMusicPanel::updateActions()
     enqueue.setEnabled (selected && ! v.busy);
     link.setEnabled (selected && selected->externalUrl.isNotEmpty());
     previous.setEnabled (p && v.canGoBack && ! v.busy); next.setEnabled (p && p->nextCursor.isNotEmpty() && ! v.busy);
-    more.setEnabled (pageIsCurrent() && (selected || p->action == "playlist"));
+    manage.setVisible (! populated);
     save.setEnabled (! v.busy); update.setEnabled (! v.busy);
     auto message = v.error.isNotEmpty() ? v.error : v.busy ? juce::String::fromUTF8 ("Loading…") : juce::String {};
     if (message.isEmpty())
@@ -232,8 +246,13 @@ void OnlineMusicPanel::applyStyles()
 {
     const auto target = SkinRenderTarget::onlineCatalog;
     for (auto* c : getChildren())
-        adapter.applySlotStyle (*c, *this, target, c == &provider ? "provider" : c == &query ? "query"
+    {
+        const char* glyph = c == &search ? "search" : c == &previous ? "previousPage" : c == &next ? "nextPage"
+            : c == &play ? "play" : nullptr;
+        if (glyph) adapter.applyActionIcon (*static_cast<juce::TextButton*> (c), *this, target, "action.icon", "action", glyph);
+        else adapter.applySlotStyle (*c, *this, target, c == &provider ? "provider" : c == &query ? "query"
             : c == &results ? "results" : c == &status ? "status" : "action");
+    }
     adapter.configureTextEditor (query); adapter.configureListBox (results);
     query.setTextToShowWhenEmpty ("Search or paste a playlist link", query.findColour (juce::TextEditor::textColourId));
 }
@@ -246,11 +265,11 @@ void OnlineMusicPanel::resized()
     auto area = getLocalBounds().reduced (juce::roundToInt (metrics && metrics->padding ? *metrics->padding : 10));
     const auto minTable = results.getHeaderHeight() + results.getRowHeight() + 2 * results.getOutlineThickness();
     const auto playlist = displayedPage && displayedPage->action == "playlist";
-    const auto compact = area.getHeight() < 32 + 3 * 30 + (playlist ? 28 : 0) + 4 * gap + minTable;
+    const auto compact = area.getHeight() < 2 * 32 + 2 * 30 + (playlist ? 28 : 0) + 4 * gap + minTable;
     const auto direct = ! providers.empty() && ! compact;
-    for (auto* button : { &play, &enqueue, &link }) button->setVisible (direct);
+    play.setVisible (direct); enqueue.setVisible (direct); link.setVisible (false);
     save.setVisible (direct && playlist); update.setVisible (save.isVisible() && ! matchingPlaylists.isEmpty());
-    more.setVisible (! providers.empty() && compact);
+    more.setVisible (! providers.empty());
     if (providers.empty())
     {
         status.setBounds (area.removeFromTop (48));
@@ -259,12 +278,13 @@ void OnlineMusicPanel::resized()
         return;
     }
     auto top = area.removeFromTop (32);
-    provider.setBounds (top.removeFromLeft (juce::jmin (220, top.getWidth() / 2))); top.removeFromLeft (gap);
+    placeSourceActions (adapter, top, gap, { &search }, true);
+    top.removeFromRight (gap);
     query.setBounds (top); area.removeFromTop (gap);
-    auto searchActions = area.removeFromTop (30);
-    placeSourceActions (adapter, searchActions, gap, { &manage }, true);
+    auto searchActions = area.removeFromTop (32);
+    placeSourceActions (adapter, searchActions, gap, { &preview }, true);
     searchActions.removeFromRight (gap);
-    placeSourceActions (adapter, searchActions, gap, { &search, &preview });
+    provider.setBounds (searchActions);
     area.removeFromTop (gap);
 
     auto bottom = area.removeFromBottom (30);
@@ -276,7 +296,8 @@ void OnlineMusicPanel::resized()
     }
     else
     {
-        placeSourceActions (adapter, bottom, gap, { &play, &enqueue, &link });
+        placeSourceActions (adapter, bottom, gap, { &play, &enqueue });
+        placeSourceActions (adapter, bottom, gap, { &more }, true);
         area.removeFromBottom (gap);
         auto pageActions = area.removeFromBottom (30);
         placeSourceActions (adapter, pageActions, gap, { &previous, &next }, true);

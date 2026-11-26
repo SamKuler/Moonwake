@@ -63,5 +63,6 @@ private:
     juce::TextButton previewButton { "Preview" };
     juce::TextButton applyButton { "Apply Preview" };
     juce::TextButton cancelPreviewButton { "Cancel Preview" };
+    juce::TextButton actionsButton { "Skin actions" };
     juce::TextButton reloadButton { "Developer Skin..." };
 };

@@ -251,7 +251,7 @@ private:
     std::vector<EffectScope> effectScopeChoices;
     juce::ComboBox meterModeBox;
     juce::TextButton resetMeterButton { "Reset" };
-    juce::TextButton addEffectButton { "Add Effect" };
+    juce::TextButton addEffectButton { "Add effect" };
     juce::TextButton clearEffectTailsButton { "Clear tails" };
     juce::TextButton bypassAllEffectsButton { "Bypass All" };
     SkinEffectChainViewport effectRackViewport;

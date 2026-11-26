@@ -77,7 +77,7 @@
         "x": 0,
         "y": 132,
         "width": {
-          "$expr": "bounds.width"
+          "$expr": "min(bounds.width, 180)"
         },
         "height": 32
       },
@@ -137,7 +137,7 @@
         "x": 0,
         "y": 320,
         "width": {
-          "$expr": "bounds.width"
+          "$expr": "min(bounds.width, 144)"
         },
         "height": 32
       },

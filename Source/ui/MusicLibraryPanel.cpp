@@ -615,8 +615,11 @@ void MusicLibraryPanel::showActions()
     {
         juce::PopupMenu menu;
         menu.setLookAndFeel (&adapter);
-        menu.addItem (20, "New playlist");
-        menu.addItem (42, "New smart playlist...");
+        if (! create.isShowing() || ! create.isEnabled() || create.getBounds().isEmpty())
+        {
+            menu.addItem (20, "New playlist");
+            menu.addItem (42, "New smart playlist...");
+        }
         menu.addItem (40, juce::String::fromUTF8 ("Import M3U / M3U8…"));
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&actions),
             [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this] (int result)
@@ -916,7 +919,11 @@ void MusicLibraryPanel::setCategory (juce::String next)
 void MusicLibraryPanel::updateNavigation (bool supported, bool showingPage)
 {
     onlineOpen.setToggleState (showingPage && currentPage == Page::online, juce::dontSendNotification);
-    back.setButtonText (currentPage == Page::online ? "Back" : "Back to library");
+    const juce::String destination = currentPage != Page::online || beforeOnline == Page::overview ? "Back to library"
+        : beforeOnline == Page::collection ? "Back to collection" : "Back to player";
+    back.setTitle (destination);
+    back.setTooltip (destination);
+    back.setButtonText (currentPage == Page::online ? "Back" : destination);
     breadcrumb.setText (currentPage == Page::collection ? "Library / " + title.getText()
         : currentPage == Page::online ? juce::String ("Online catalogue") : juce::String ("Library"), juce::dontSendNotification);
     const auto favouritesOpen = supported && currentPage == Page::collection && collectionId == "favourites";

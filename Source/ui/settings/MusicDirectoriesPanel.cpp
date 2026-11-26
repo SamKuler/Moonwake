@@ -117,7 +117,7 @@ private:
 MusicDirectoriesPanel::MusicDirectoriesPanel (JuceSkinAdapter& adapter)
     : directories (std::make_unique<DirectoryList> (adapter))
 {
-    heading.setText ("Music library", juce::dontSendNotification);
+    heading.setText ("Music folders", juce::dontSendNotification);
     heading.setName ("Music library settings");
     status.setName ("Music folder scan status");
     remove.setTooltip ("Stop watching the selected folder; keep its tracks and playlists");

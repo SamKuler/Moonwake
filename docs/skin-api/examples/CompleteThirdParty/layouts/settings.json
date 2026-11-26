@@ -1102,7 +1102,7 @@
                                 {
                                   "id": "room-settings-79",
                                   "type": "component",
-                                  "component": "settings.skins.reload",
+                                  "component": "settings.skins.actions",
                                   "style": "textButton.default",
                                   "focusOrder": 63,
                                   "width": 160,
@@ -2336,7 +2336,7 @@
                                     {
                                       "id": "room-settings-186",
                                       "type": "component",
-                                      "component": "settings.skins.reload",
+                                      "component": "settings.skins.actions",
                                       "style": "textButton.default",
                                       "focusOrder": 63,
                                       "width": 160,

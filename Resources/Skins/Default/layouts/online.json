@@ -222,8 +222,8 @@
                         "type": "component",
                         "component": "library.back",
                         "height": 32,
-                        "width": 112,
-                        "style": "textButton.listeningNeutral",
+                        "width": 32,
+                        "style": "textButton.listeningActionBack",
                         "focusOrder": 111
                       },
                       {
@@ -831,8 +831,8 @@
                             "type": "component",
                             "component": "library.back",
                             "height": 32,
-                            "width": 112,
-                            "style": "textButton.listeningNeutral",
+                            "width": 32,
+                            "style": "textButton.listeningActionBack",
                             "focusOrder": 111
                           },
                           {
@@ -1456,8 +1456,8 @@
                             "type": "component",
                             "component": "library.back",
                             "height": 32,
-                            "width": 112,
-                            "style": "textButton.listeningNeutral",
+                            "width": 32,
+                            "style": "textButton.listeningActionBack",
                             "focusOrder": 111
                           },
                           {
@@ -1949,8 +1949,8 @@
                             "type": "component",
                             "component": "library.back",
                             "height": 32,
-                            "width": 112,
-                            "style": "textButton.listeningNeutral",
+                            "width": 32,
+                            "style": "textButton.listeningActionBack",
                             "focusOrder": 111
                           },
                           {
@@ -2565,8 +2565,8 @@
                             "type": "component",
                             "component": "library.back",
                             "height": 32,
-                            "width": 112,
-                            "style": "textButton.studioNeutral",
+                            "width": 32,
+                            "style": "textButton.studioActionBack",
                             "focusOrder": 111
                           },
                           {
@@ -3190,8 +3190,8 @@
                             "type": "component",
                             "component": "library.back",
                             "height": 32,
-                            "width": 112,
-                            "style": "textButton.studioNeutral",
+                            "width": 32,
+                            "style": "textButton.studioActionBack",
                             "focusOrder": 111
                           },
                           {
@@ -3683,8 +3683,8 @@
                             "type": "component",
                             "component": "library.back",
                             "height": 32,
-                            "width": 112,
-                            "style": "textButton.studioNeutral",
+                            "width": 32,
+                            "style": "textButton.studioActionBack",
                             "focusOrder": 111
                           },
                           {
@@ -4298,8 +4298,8 @@
                             "type": "component",
                             "component": "library.back",
                             "height": 32,
-                            "width": 112,
-                            "style": "textButton.studioNeutral",
+                            "width": 32,
+                            "style": "textButton.studioActionBack",
                             "focusOrder": 111
                           },
                           {
@@ -4922,8 +4922,8 @@
                             "type": "component",
                             "component": "library.back",
                             "height": 32,
-                            "width": 112,
-                            "style": "textButton.studioNeutral",
+                            "width": 32,
+                            "style": "textButton.studioActionBack",
                             "focusOrder": 111
                           },
                           {
@@ -5414,8 +5414,8 @@
                             "type": "component",
                             "component": "library.back",
                             "height": 32,
-                            "width": 112,
-                            "style": "textButton.studioNeutral",
+                            "width": 32,
+                            "style": "textButton.studioActionBack",
                             "focusOrder": 111
                           },
                           {
@@ -6029,8 +6029,8 @@
                             "type": "component",
                             "component": "library.back",
                             "height": 32,
-                            "width": 112,
-                            "style": "textButton.listeningNeutral",
+                            "width": 32,
+                            "style": "textButton.listeningActionBack",
                             "focusOrder": 111
                           },
                           {
@@ -6646,8 +6646,8 @@
                             "type": "component",
                             "component": "library.back",
                             "height": 32,
-                            "width": 112,
-                            "style": "textButton.listeningNeutral",
+                            "width": 32,
+                            "style": "textButton.listeningActionBack",
                             "focusOrder": 111
                           },
                           {

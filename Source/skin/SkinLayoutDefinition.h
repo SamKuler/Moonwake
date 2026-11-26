@@ -37,6 +37,15 @@ struct SkinAnchors
     std::optional<float> centreX, centreY;
 };
 
+struct SkinSettingsTaskControls
+{
+    const char* start;
+    const char* cancel;
+    const char* apply = nullptr;
+
+    [[nodiscard]] static std::optional<SkinSettingsTaskControls> forSection (SettingsSection);
+};
+
 struct SkinLayoutState
 {
     bool queueOpen = false;
@@ -51,6 +60,7 @@ struct SkinLayoutState
     bool liveInput = false;
     bool systemAudio = false;
     bool systemMediaAvailable = false;
+    bool settingsTaskActive = false, customAccent = false;
     bool operator== (const SkinLayoutState&) const = default;
 
     [[nodiscard]] std::optional<SkinExpressionValue> lookup (std::string_view) const;

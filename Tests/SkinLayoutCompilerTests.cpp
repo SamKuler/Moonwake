@@ -107,12 +107,12 @@ juce::var* directComponent (juce::var& root, const juce::String& id)
 
 std::optional<SkinLayoutDefinition> compileLayout (const juce::var& raw,
                                                    SkinLayoutEntry entry,
-                                                   SkinValidationReport& report)
+                                                   SkinValidationReport& report, bool supports013 = true)
 {
     const auto validated = SkinSchemaValidator::validate (SkinSchemaDocument::layout,
                                                            raw, "layout.json", report);
     if (! validated) return std::nullopt;
-    return SkinLayoutCompiler::compile (*validated, entry, report);
+    return SkinLayoutCompiler::compile (*validated, entry, report, supports013);
 }
 
 class SkinLayoutCompilerTests final : public juce::UnitTest
@@ -152,6 +152,29 @@ public:
                         expectEquals (layout->root.animationId, juce::String ("workspace-selector"));
                     }
                 }
+        }
+
+        beginTest ("Settings task predicates preserve the active cancellation path and the pre-0.13 layout contract");
+        {
+            const auto file = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Resources/Skins/Default/layouts/settings.json");
+            auto document = juce::JSON::parse (file);
+            document.getDynamicObject()->removeProperty ("breakpoints");
+            SkinValidationReport staged, older;
+            expect (compileLayout (document, SkinLayoutEntry::settings, staged, true).has_value(), staged.toText());
+            expect (! compileLayout (document, SkinLayoutEntry::settings, older, false) && older.hasCode ("LAYOUT020"));
+            const auto hideCancel = [] (auto&& self, juce::var node) -> void
+            {
+                if (! node.isObject()) return;
+                if (node.getProperty ("component", {}).toString() == "settings.plugins.cancel")
+                    node.getDynamicObject()->setProperty ("visibleWhen", "not view.settingsTaskActive");
+                if (const auto* children = node.getProperty ("children", {}).getArray())
+                    for (const auto& child : *children) self (self, child);
+                self (self, node.getProperty ("child", {}));
+            };
+            hideCancel (hideCancel, document.getProperty ("root", {}));
+            SkinValidationReport unreachable;
+            expect (! compileLayout (document, SkinLayoutEntry::settings, unreachable, true)
+                && unreachable.hasCode ("LAYOUT011"), unreachable.toText());
         }
 
         beginTest ("surface state sources must be public buttons present in their root");

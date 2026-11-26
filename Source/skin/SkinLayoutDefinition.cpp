@@ -11,6 +11,8 @@ const std::map<juce::String, SkinExpressionType>& skinLayoutContextTypes()
         { "view.queueOpen", SkinExpressionType::boolean },
         { "view.lyricsOpen", SkinExpressionType::boolean },
         { "view.listeningView", SkinExpressionType::string },
+        { "view.customAccent", SkinExpressionType::boolean },
+        { "view.settingsTaskActive", SkinExpressionType::boolean },
         { "view.settingsSection", SkinExpressionType::string },
         { "view.effectsBrowserOpen", SkinExpressionType::boolean },
         { "view.miniExpanded", SkinExpressionType::boolean },
@@ -21,6 +23,19 @@ const std::map<juce::String, SkinExpressionType>& skinLayoutContextTypes()
     return types;
 }
 
+std::optional<SkinSettingsTaskControls> SkinSettingsTaskControls::forSection (SettingsSection section)
+{
+    switch (section)
+    {
+        case SettingsSection::music: return SkinSettingsTaskControls { "settings.music.scan", "settings.music.cancel" };
+        case SettingsSection::plugins: return SkinSettingsTaskControls { "settings.plugins.scanAll", "settings.plugins.cancel" };
+        case SettingsSection::loudness: return SkinSettingsTaskControls { "settings.loudness.analyze", "settings.loudness.cancel" };
+        case SettingsSection::appearance: return SkinSettingsTaskControls { "settings.skins.preview", "settings.skins.cancelPreview", "settings.skins.apply" };
+        case SettingsSection::audio: case SettingsSection::calibration: case SettingsSection::sources: return {};
+    }
+    return {};
+}
+
 std::optional<SkinExpressionValue> SkinLayoutState::lookup (std::string_view path) const
 {
     if (path == "view.liveInput") return liveInput;
@@ -29,6 +44,8 @@ std::optional<SkinExpressionValue> SkinLayoutState::lookup (std::string_view pat
     if (path == "view.queueOpen") return queueOpen;
     if (path == "view.lyricsOpen") return lyricsOpen;
     if (path == "view.listeningView") return juce::String (listeningViewName (listeningView).data());
+    if (path == "view.customAccent") return customAccent;
+    if (path == "view.settingsTaskActive") return settingsTaskActive;
     if (path == "view.settingsSection") return juce::String (settingsSectionName (settingsSection).data());
     if (path == "view.effectsBrowserOpen") return effectsBrowserOpen;
     if (path == "view.miniExpanded") return miniExpanded;
@@ -79,6 +96,26 @@ std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String
         expand (&SkinLayoutState::settingsSection, std::array { SettingsSection::audio,
             SettingsSection::calibration, SettingsSection::loudness, SettingsSection::music,
             SettingsSection::plugins, SettingsSection::appearance, SettingsSection::sources });
+    if (paths.contains ("view.settingsTaskActive"))
+    {
+        const auto idle = states;
+        for (auto state : idle)
+            if (SkinSettingsTaskControls::forSection (state.settingsSection))
+            {
+                state.settingsTaskActive = true;
+                states.push_back (state);
+            }
+    }
+    if (paths.contains ("view.customAccent"))
+    {
+        const auto standard = states;
+        for (auto state : standard)
+            if (state.settingsSection == SettingsSection::appearance)
+            {
+                state.customAccent = true;
+                states.push_back (state);
+            }
+    }
     if (paths.contains ("view.effectsBrowserOpen"))
         expand (&SkinLayoutState::effectsBrowserOpen, std::array { false, true });
     if (paths.contains ("view.miniExpanded"))

@@ -23,6 +23,7 @@ private:
     void drill();
     void importSelection();
     void chooseScript (juce::String replaceId);
+    void showExtensionActions();
     void confirmRemoval (bool connection);
     void preferencesChanged();
     void updatePreferences();
@@ -44,10 +45,9 @@ private:
     juce::OwnedArray<juce::Label> metadata;
     std::array<juce::Label, 5> fieldLabels;
     std::array<juce::TextEditor, 5> fields;
-    juce::TextButton test { "Test" }, save { "Save" }, list { "Browse" }, removeConnection { "Remove" },
+    juce::TextButton test { "Test" }, save { "Save" }, list { "Browse" }, connectionActions { "Actions" },
         edit { "Edit connection" }, up { "Up" }, open { "Open folder" }, add { "Import selection" }, cancel { "Cancel" },
-        inspect { "Import extension" }, accept { "Install" }, replace { "Replace" }, rollback { "Roll back" },
-        remove { "Remove" }, homepage { "Homepage" }, updateLink { "Update link" }, clear { "Clear unused audio" }, measure { "Refresh usage" };
+        inspect { "Import extension" }, accept { "Install" }, extensionActions { "Actions" }, homepage { "Homepage" }, updateLink { "Update link" }, clear { "Clear unused audio" }, measure { "Refresh usage" };
     juce::ToggleButton enabled { "Enabled" };
     SourceItemTable items;
     double progressValue = -1;

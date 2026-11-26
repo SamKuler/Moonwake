@@ -357,7 +357,7 @@ SkinLibraryPanel::SkinLibraryPanel (SkinManager& managerToUse,
     : manager (managerToUse),
       library (std::make_unique<SkinListView> (adapter))
 {
-    headingLabel.setText ("Appearance", juce::dontSendNotification);
+    headingLabel.setText ("Skins", juce::dontSendNotification);
     headingLabel.setName ("Skin settings");
     headingLabel.setTitle ("Appearance and skin settings");
     headingLabel.setJustificationType (juce::Justification::centredLeft);
@@ -378,6 +378,26 @@ SkinLibraryPanel::SkinLibraryPanel (SkinManager& managerToUse,
     applyButton.setTooltip ("Apply and remember the previewed skin");
     cancelPreviewButton.setTooltip ("Cancel the current skin preview");
     reloadButton.setTooltip ("Choose or reload a developer skin directory");
+
+    actionsButton.setTitle ("Skin actions");
+    actionsButton.setTooltip ("Skin actions");
+    actionsButton.onClick = [this]
+    {
+        const auto selected = library->selected();
+        const auto folder = manager.developerDirectory();
+        juce::PopupMenu menu;
+        menu.setLookAndFeel (&actionsButton.getLookAndFeel());
+        menu.addItem (1, folder == juce::File() ? "Choose developer folder…" : "Reload developer folder");
+        menu.addSeparator();
+        menu.addItem (2, "Remove selected skin version", removeButton.isEnabled());
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&actionsButton),
+            [this, safe = juce::Component::SafePointer<juce::Button> (&actionsButton), selected, folder] (int id)
+            {
+                if (! safe || ! safe->isShowing()) return;
+                if (id == 1 && manager.developerDirectory() == folder) reloadDeveloperSkin();
+                if (id == 2 && selected == library->selected() && removeButton.isEnabled()) removeSelected();
+            });
+    };
 
     library->setSelectionChanged ([this] { updateActions(); });
     importButton.onClick = [this]
@@ -412,9 +432,9 @@ void SkinLibraryPanel::setChooseDeveloperDirectoryCallback (ActionCallback callb
 
 void SkinLibraryPanel::addTo (juce::Component& parent)
 {
-    for (auto* component : std::array<juce::Component*, 8> {
+    for (auto* component : std::array<juce::Component*, 9> {
              &headingLabel, library.get(), &importButton, &removeButton, &previewButton,
-             &applyButton, &cancelPreviewButton, &reloadButton })
+             &applyButton, &cancelPreviewButton, &reloadButton, &actionsButton })
         parent.addAndMakeVisible (component);
 }
 
@@ -428,6 +448,7 @@ void SkinLibraryPanel::bind (SkinComponentBindings& bindings,
     static_cast<void> (bindings.bind ("settings.skins.preview", previewButton, report));
     static_cast<void> (bindings.bind ("settings.skins.apply", applyButton, report));
     static_cast<void> (bindings.bind ("settings.skins.cancelPreview", cancelPreviewButton, report));
+    static_cast<void> (bindings.bind ("settings.skins.actions", actionsButton, report));
     static_cast<void> (bindings.bind ("settings.skins.reload", reloadButton, report));
 }
 
@@ -440,6 +461,7 @@ void SkinLibraryPanel::setVisible (bool shouldBeVisible)
     previewButton.setVisible (shouldBeVisible);
     applyButton.setVisible (shouldBeVisible);
     cancelPreviewButton.setVisible (shouldBeVisible);
+    actionsButton.setVisible (shouldBeVisible);
     reloadButton.setVisible (shouldBeVisible);
 }
 

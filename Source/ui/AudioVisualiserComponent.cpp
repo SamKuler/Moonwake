@@ -1,4 +1,5 @@
 #include "AudioVisualiserComponent.h"
+#include "SourcePanelActions.h"
 
 namespace
 {
@@ -98,7 +99,9 @@ void AudioVisualiserComponent::refreshStyles()
     adapter.applySlotStyle (display, *this, target, "toolbar.clear");
     adapter.applySlotStyle (pairs, *this, target, "toolbar.selector");
     adapter.applySlotStyle (status, *this, target, "toolbar.status");
-    for (auto& button : focus) adapter.applySlotStyle (button, *this, target, "plot.focus");
+    for (size_t i = 0; i < focus.size(); ++i)
+        adapter.applyActionIcon (focus[i], *this, target, "plot.icon", "plot.focus",
+                                 focusedPanel == static_cast<int> (i) ? "restorePlot" : "expandPlot");
 }
 void AudioVisualiserComponent::lookAndFeelChanged()
 {
@@ -235,7 +238,7 @@ void AudioVisualiserComponent::resized()
     status.setBounds (tool);
     area.removeFromTop (gap);
     const int rowsHeight = std::max (0, area.getHeight() - gap);
-    const int minimumRow = 2 * juce::roundToInt (style.padding.value_or (10)) + 24 + 6 + 20 + 80;
+    const int minimumRow = 2 * juce::roundToInt (style.padding.value_or (10)) + 32 + 6 + 20 + 80;
     const int preferredTop = juce::roundToInt (static_cast<float> (rowsHeight) * 0.58f);
     auto top = area.removeFromTop (std::min (preferredTop, std::max (rowsHeight / 2, rowsHeight - minimumRow)));
     area.removeFromTop (gap);
@@ -253,10 +256,11 @@ void AudioVisualiserComponent::resized()
         const bool focused = focusedPanel == static_cast<int> (i);
         focus[i].setVisible (focusedPanel < 0 || focused);
         if (! focus[i].isVisible()) continue;
-        auto h = panels[i].reduced (juce::roundToInt (style.padding.value_or (10))).removeFromTop (24);
-        focus[i].setBounds (h.removeFromRight (94));
+        auto h = panels[i].reduced (juce::roundToInt (style.padding.value_or (10))).removeFromTop (32);
         focus[i].setButtonText (focused ? "Restore" : "Expand");
         focus[i].setTitle (focus[i].getButtonText() + " " + titles[i]);
+        focus[i].setTooltip (focus[i].getTitle());
+        focus[i].setBounds (h.removeFromRight (sourceActionWidth (adapter, focus[i], 32)));
     }
 }
 
@@ -282,8 +286,8 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int i)
     auto area = panels[index].toFloat();
     adapter.drawCustomSlot (g, *this, target, "plot.surface", SkinRenderTarget::surface, contextFor (area), titles[index]);
     area.reduce (style.padding.value_or (10), style.padding.value_or (10));
-    auto header = area.removeFromTop (24);
-    drawCaption (g, "plot.title", titles[index], header.withTrimmedRight (96));
+    auto header = area.removeFromTop (32);
+    drawCaption (g, "plot.title", titles[index], header.withTrimmedRight (static_cast<float> (focus[index].getWidth() + 4)));
     area.removeFromTop (6);
     auto footer = area.removeFromBottom (20);
     auto axis = area.removeFromLeft (36);

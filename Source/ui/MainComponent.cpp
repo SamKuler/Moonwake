@@ -1644,6 +1644,17 @@ void MainComponent::resized()
     const auto effectEdit = effectPresetControls.captureEditingState();
     SkinValidationReport report;
     const auto previousSession = std::exchange (appliedSkinSession, session);
+    juce::Component* taskFocus = nullptr;
+    if (requestedEntry == SkinLayoutEntry::settings && requestedEntry == activeSkinLayoutEntry
+        && effectiveState.settingsSection == activeLayoutState.settingsSection
+        && effectiveState.settingsTaskActive != activeLayoutState.settingsTaskActive)
+        if (const auto task = SkinSettingsTaskControls::forSection (effectiveState.settingsSection))
+        {
+            const auto focused = juce::Component::getCurrentlyFocusedComponent();
+            if (focused && (focused == skinBindings.find (task->start) || focused == skinBindings.find (task->cancel)
+                || (task->apply && focused == skinBindings.find (task->apply))))
+                taskFocus = skinBindings.find (effectiveState.settingsTaskActive ? task->cancel : task->start);
+        }
     if (skinLayoutHost.apply (requestedEntry, getLocalBounds(),
                               1.0f, report, workspaceMode, effectiveState, session))
     {
@@ -1670,6 +1681,7 @@ void MainComponent::resized()
         {
             pluginSettingsPanel.filters.clearHiddenFilters();
             pluginSettingsPanel.refreshScanState();
+            if (taskFocus && taskFocus->isShowing() && taskFocus->isEnabled()) taskFocus->grabKeyboardFocus();
         }
         hasAppliedSkinLayout = true;
         if (! libraryPages && (requestedEntry == SkinLayoutEntry::studio || requestedEntry == SkinLayoutEntry::listening)
@@ -1980,6 +1992,13 @@ void MainComponent::timerCallback (int timerID)
 
     controller.checkpointPlaybackPosition();
     pluginSettingsPanel.refreshScanState();
+
+    if (settingsDrawerOpen)
+    {
+        const auto next = layoutState();
+        if (next.settingsTaskActive != activeLayoutState.settingsTaskActive || next.customAccent != activeLayoutState.customAccent)
+            resized();
+    }
 
     const auto effectRevision = controller.getEffectChainRevision();
     if (effectRevision != lastEffectChainRevision)
@@ -2865,6 +2884,8 @@ void MainComponent::updateOutputView()
     if (! calibrating) controller.stopCalibrationTestSignal();
     if (meterModeBox.getSelectedId() >= 1 && meterModeBox.getSelectedId() <= 3)
         outputStage.setMeterMode (static_cast<OutputStageComponent::MeterMode> (meterModeBox.getSelectedId() - 1));
+    resetMeterButton.setButtonText (calibrating ? "Reset calibration" : "Reset");
+    resetMeterButton.setTitle (calibrating ? "Reset calibration" : mixing ? "Reset channel mix" : "Reset output meters");
     resetMeterButton.setTooltip (calibrating ? "Stop the test and reset all channel calibration"
         : mixing ? "Reset all channel gains, mutes and solos" : "Reset Moonwake loudness and peak history; plug-in meters use their own Reset and Hold controls");
 }

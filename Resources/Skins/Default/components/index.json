@@ -544,7 +544,9 @@
     "studioAmbientMode": "components/studioAmbientMode.json",
     "studioAmbientBack": "components/studioAmbientBack.json",
     "listeningNavOnline": "components/listeningNavOnline.json",
-    "studioNavOnline": "components/studioNavOnline.json"
+    "studioNavOnline": "components/studioNavOnline.json",
+    "listeningTaskIcon": "components/listeningTaskIcon.json",
+    "studioTaskIcon": "components/studioTaskIcon.json"
   },
   "toggleButton": {
     "listening": "components/listening-toggle-button.json",
@@ -1281,7 +1283,8 @@
         "toolbar.freeze": "toggleButton.listening",
         "toolbar.clear": "textButton.listening",
         "toolbar.selector": "comboBox.listening",
-        "toolbar.status": "label.listeningMuted"
+        "toolbar.status": "label.listeningMuted",
+        "plot.icon": "textButton.listeningTaskIcon"
       }
     },
     "studio": {
@@ -1294,7 +1297,8 @@
         "toolbar.freeze": "toggleButton.studio",
         "toolbar.clear": "textButton.studio",
         "toolbar.selector": "comboBox.studio",
-        "toolbar.status": "label.studioMuted"
+        "toolbar.status": "label.studioMuted",
+        "plot.icon": "textButton.studioTaskIcon"
       }
     }
   },
@@ -1306,7 +1310,8 @@
         "query": "textEditor.listening",
         "action": "textButton.listeningNeutral",
         "results": "table.listeningSourceItems",
-        "status": "label.listeningMuted"
+        "status": "label.listeningMuted",
+        "action.icon": "textButton.listeningTaskIcon"
       }
     },
     "studio": {
@@ -1316,7 +1321,8 @@
         "query": "textEditor.studio",
         "action": "textButton.studioNeutral",
         "results": "table.studioSourceItems",
-        "status": "label.studioMuted"
+        "status": "label.studioMuted",
+        "action.icon": "textButton.studioTaskIcon"
       }
     }
   },
@@ -1331,7 +1337,8 @@
         "enabled": "toggleButton.listening",
         "items": "table.listeningSourceItems",
         "progress": "progressBar.listening",
-        "status": "label.listeningMuted"
+        "status": "label.listeningMuted",
+        "action.icon": "textButton.listeningTaskIcon"
       }
     },
     "studio": {
@@ -1344,7 +1351,8 @@
         "enabled": "toggleButton.studio",
         "items": "table.studioSourceItems",
         "progress": "progressBar.studio",
-        "status": "label.studioMuted"
+        "status": "label.studioMuted",
+        "action.icon": "textButton.studioTaskIcon"
       }
     }
   }

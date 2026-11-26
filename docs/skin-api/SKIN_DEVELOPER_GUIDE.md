@@ -72,7 +72,7 @@ macOS 文件选择器、系统窗口管理按钮和第三方插件编辑器由�
 }
 ~~~
 
-开发时从内置皮肤的 Settings → Appearance → Developer folder 选择该目录。应用会验证并进入开发预览；已选择目录的入口显示为 Reload folder，对应可选组件 `settings.skins.reload`。独立验证使用 `MoonwakeSkinTool validate`。开发目录不能直接 Apply，发布前应先用 Skin Tool 打包为 `MyFirstSkin.moonwake-skin`，再通过 Import skin、Preview 和 Apply 导入并应用。
+开发时从内置皮肤的 Settings → Appearance → Skin actions → Choose developer folder 选择该目录。应用会验证并进入开发预览；已选择目录的入口显示为 Reload folder，对应可选组件 `settings.skins.reload`。独立验证使用 `MoonwakeSkinTool validate`。开发目录不能直接 Apply，发布前应先用 Skin Tool 打包为 `MyFirstSkin.moonwake-skin`，再通过 Import skin、Preview 和 Apply 导入并应用。
 
 播放器启动时恢复有效的开发目录路径并保持已应用皮肤；点击 Reload folder 后重新捕获目录快照并执行完整校验。
 
@@ -1255,6 +1255,8 @@ component 省略 style 时从第 3 步开始。container 或 visual 的 style �
 | view.queueOpen | boolean，播放队列开关 | false |
 | view.lyricsOpen | boolean，既有歌词面板开关 | false |
 | view.listeningView | string：deck、artwork、lyrics | deck |
+| view.settingsTaskActive | boolean，0.13.0。当前设置分区正在扫描目录、扫描插件、分析响度或预览皮肤 | false |
+| view.customAccent | boolean，0.13.0。外观分区使用自选强调色 | false |
 | view.settingsSection | string：audio、calibration、loudness、music、plugins、appearance，0.13.0 起增加 sources | audio |
 | view.effectsBrowserOpen | boolean，插件选择面板 | false |
 | view.miniExpanded | boolean，mini 封面展开状态 | false |
@@ -1737,6 +1739,7 @@ outputStage 提供：
 | settings.skins.preview | textButton | 否 | 预览选中皮肤 |
 | settings.skins.apply | textButton | 是 | 应用预览皮肤 |
 | settings.skins.cancelPreview | textButton | 是 | 恢复预览前皮肤；未预览时 disabled |
+| settings.skins.actions | textButton | 否 | 0.13.0，所选皮肤的开发目录和移除版本菜单，图标 more |
 | settings.skins.reload | textButton | 否 | 开发目录 Reload |
 
 音频字段标签由应用提供文字，使用 label 的只读 context 与最小尺寸，顺序跟随对应字段；标签本身不参与键盘焦点。四个标签均为可选组件，已有皮肤保持原有布局。
@@ -2495,6 +2498,10 @@ Suggestion: add one visible component node with component "library.add".
 | `settings.section.sources` | textButton | 104 × 28 | 声明 sources 后在每个 Settings 分类可达 |
 | `settings.sources.panel` | musicSources | 380 × 240 | sources 分类必需，包含 WebDAV、Extensions 与 Cache |
 
+Settings 的分区布局可以使用 `view.settingsTaskActive` 切换初始与运行阶段。Music、Plug-ins、Loudness 在初始阶段分别提供 Scan now、Scan 和 Analyze library，运行期间提供对应的取消操作。Appearance 在普通阶段提供 Preview，预览阶段同时提供 Apply 和 Cancel preview。开发目录预览期间由应用禁用 Apply。`view.customAccent` 可用于在当前颜色为自定义值时显示编辑入口。这两个条件均适用于 0.13.0 及以上的 Settings 布局。
+
+`musicSources` 和 `onlineCatalog` 可在 `action.icon` 指定 textButton renderer，`visualizer` 使用 `plot.icon`。按钮提供 `icon.name` 和 `icon.path`，皮肤应将图形居中并绘制单层焦点反馈。动作名称由应用提供。未指定图标样式时，面板使用原有 `action` 或 `plot.focus` 文字按钮和文字宽度。目录提供 parentFolder、more 和 reload，在线目录提供 search、previousPage、nextPage 和 play。
+
 online 布局提供 `library.back`、`player.open`、`settings.open`、`app.status` 以及常规播放条。Live 输入沿用其他播放页的传输控件规则。内置布局将来源入口排列在 Music folders 后，四个新组件均使用唯一正数 `focusOrder`。每个复合面板内的焦点按表单、结果、分页与动作顺序移动。
 
 | Target | Slot 与 renderer 类型 |
@@ -2515,7 +2522,8 @@ online 布局提供 `library.back`、`player.open`、`settings.open`、`app.stat
 | plot.surface | surface | 图面背景 |
 | plot.title | label | 图面标题 |
 | plot.axis | label | 单位、坐标、能量色标和相关系数 |
-| plot.focus | textButton | 放大和恢复 |
+| plot.focus | textButton | 放大和恢复的文字动作 |
+| plot.icon | textButton | 可选的紧凑图标，使用 icon.path 绘制 expandPlot、restorePlot |
 | toolbar.freeze | toggleButton | 冻结显示 |
 | toolbar.clear | textButton | 清除历史、显示选项 |
 | toolbar.selector | comboBox | 选择实际输出通道对 |

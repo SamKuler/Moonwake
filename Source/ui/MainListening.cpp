@@ -373,6 +373,19 @@ SkinLayoutState MainComponent::layoutState() const
              controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID,
              controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID
                  && systemMedia->hasMedia() };
+    if (settingsDrawerOpen)
+        switch (settingsSection)
+        {
+            case SettingsSection::music: result.settingsTaskActive = musicDirectoryScanService.isRunning(); break;
+            case SettingsSection::plugins: result.settingsTaskActive = controller.getPluginScanStatus().scanning; break;
+            case SettingsSection::loudness: result.settingsTaskActive = controller.getLoudnessScanStatus().running; break;
+            case SettingsSection::appearance:
+                result.settingsTaskActive = skinManager.isPreviewing();
+                result.customAccent = std::none_of (accentPresets.begin(), accentPresets.end(), [this] (const auto& preset)
+                    { return preset.argb == controller.getThemeAccentColour().getARGB(); });
+                break;
+            case SettingsSection::audio: case SettingsSection::calibration: case SettingsSection::sources: break;
+        }
     if (result.systemAudio && ! systemMedia->availabilityResolved)
     {
         result.liveInput = activeLayoutState.liveInput;
