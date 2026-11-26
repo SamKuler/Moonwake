@@ -64,6 +64,8 @@ public:
     bool removeTrack (int index);
     bool moveTrack (int fromIndex, int toIndex);
     void clear();
+    // Focus a loading occurrence while its playback history and priorities await publication.
+    bool previewTrack (int index);
     bool selectTrack (int index);
     bool advanceToNextTrack (PlaylistNavigation kind = PlaylistNavigation::naturalCompletion);
     bool advanceToPreviousTrack();

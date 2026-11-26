@@ -34,6 +34,9 @@ struct PlayerViewState
 
     TransportIntent transportIntent = TransportIntent::stopped;
     bool isPlaying = false;
+    bool loading = false;
+    double loadingProgress = -1;
+    juce::String remotePlaybackError;
     bool liveInputSelected = false;
     bool allEffectsBypassed = false;
     bool playbackFinished = false;

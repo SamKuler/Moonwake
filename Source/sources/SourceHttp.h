@@ -22,6 +22,12 @@ struct SourceHttpResponse
     juce::String error;
 };
 
+struct SourceHttpSink
+{
+    std::function<juce::String(const SourceHttpResponse&)> begin;
+    std::function<juce::String(const void*, size_t)> write;
+};
+
 class SourceHttp
 {
 public:
@@ -31,5 +37,5 @@ public:
 
     // Run on a background thread. A completed HTTP response retains its status, including errors.
     [[nodiscard]] static SourceHttpResponse request (
-        const SourceHttpRequest&, const std::atomic_bool* cancelled = nullptr);
+        const SourceHttpRequest&, const std::atomic_bool* cancelled = nullptr, SourceHttpSink sink = {});
 };

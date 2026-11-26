@@ -171,7 +171,7 @@ private:
     PlayerController controller;
     NowPlayingCoordinator nowPlayingCoordinator;
     SystemNowPlayingService systemNowPlayingService;
-    juce::String lastNowPlayingError, lastSystemNowPlayingError;
+    juce::String lastNowPlayingError, lastSystemNowPlayingError, lastRemoteStatus;
     std::shared_ptr<std::atomic_bool> remoteCommandLifetime;
     AutoSaveScheduler autoSaveScheduler;
     StateSaveService stateSaveService;

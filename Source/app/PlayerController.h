@@ -4,6 +4,7 @@
 #include "audio/LiveAudioInput.h"
 #include "library/TrackMetadataReader.h"
 #include "app/PlaybackCheckpoint.h"
+#include "app/RemotePlaybackService.h"
 #include "app/PlaybackCoordinator.h"
 #include "app/PlayerViewState.h"
 #include "playlist/PlaylistModel.h"
@@ -75,7 +76,7 @@ public:
     PlayerController();
     explicit PlayerController (std::unique_ptr<IAudioDeviceBackend>);
     PlayerController (std::unique_ptr<IAudioDeviceBackend>, PluginScannerConfiguration,
-                      juce::File artworkCacheRoot = {});
+                      juce::File artworkCacheRoot = {}, juce::File remoteCacheRoot = {});
     ~PlayerController() override;
 
     juce::String addFiles (const juce::Array<juce::File>& files);
@@ -123,6 +124,7 @@ public:
     bool undoCollectionEdit (const juce::String& collectionId);
     [[nodiscard]] bool canUndoCollectionEdit (const juce::String& collectionId) const;
     bool relocateLibraryTrack (const juce::String& id, TrackMetadataResult replacement);
+    void setRemotePlaybackResolver (RemotePlaybackService::Resolver);
     bool selectTrack (int index);
     bool playOrPause();
     bool setPlaying (bool shouldPlay);
@@ -161,7 +163,7 @@ public:
     juce::String selectAudioInput (const juce::String& id);
     [[nodiscard]] const juce::String& getSelectedAudioInputId() const noexcept { return selectedAudioInput.id; }
     [[nodiscard]] bool isLiveInputSelected() const noexcept { return selectedAudioInput.id.isNotEmpty(); }
-    [[nodiscard]] std::vector<LiveInputDevice> getAudioInputDevices() const { return LiveAudioInput::availableDevices(); }
+    [[nodiscard]] virtual std::vector<LiveInputDevice> getAudioInputDevices() const { return LiveAudioInput::availableDevices(); }
     [[nodiscard]] LiveInputStatus getLiveInputStatus() const;
     juce::String setAudioSampleRate (double sampleRate);
     juce::String setAudioBufferSize (int bufferSize);
@@ -285,6 +287,24 @@ private:
     void pollLoudnessScan();
     void refreshNormalizationGains();
     std::shared_ptr<std::atomic<float>> normalizationGainFor (const TrackItem&);
+    RemotePlaybackService remotePlayback;
+    struct PendingRemote
+    {
+        juce::String id;
+        std::shared_ptr<PreparedAudioReader> lease;
+        std::optional<PlaylistPlaybackPlan> tail;
+        std::vector<juce::String> remaining;
+        std::function<void()> commitSelection;
+        double target = 0, fraction = -1;
+        bool ratio = false;
+    };
+    std::optional<PendingRemote> pendingRemote, heldRemote;
+    uint64_t remoteRequest = 0;
+    juce::String remoteError;
+    double heldRemotePosition = 0;
+    void cancelRemotePlayback();
+    void prepareRemote (TrackItem, double, bool, const PlaylistPlaybackPlan* = nullptr);
+    AudioPlaybackItem playbackItem (const TrackItem&, uint64_t);
     AudioEngine audioEngine;
     LiveInputDevice selectedAudioInput;
     juce::String heldFileTrackId;

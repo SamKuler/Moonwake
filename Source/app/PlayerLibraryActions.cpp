@@ -128,7 +128,7 @@ void PlayerController::refreshQueueMetadata()
 void PlayerController::setLibraryTrackAvailable (const juce::String& occurrenceId, bool available)
 {
     const auto* occurrence = playlist.getTrack (playlist.indexOfId (occurrenceId));
-    if (occurrence == nullptr) return;
+    if (occurrence == nullptr || (! available && occurrence->source.isRemote())) return;
     const auto canonicalId = occurrence->libraryId;
     if (const auto* canonical = library.getTrack (canonicalId))
     {
@@ -570,7 +570,7 @@ bool PlayerController::playLibraryTracks (const std::vector<juce::String>& ids, 
     const auto id = occurrences[static_cast<size_t> (startIndex)].id;
     synchronizePlayback();
     playlist.replaceTracks (std::move (occurrences));
-    playlist.selectTrack (startIndex);
+    if (! playlist.getTrack (startIndex)->source.isRemote()) playlist.selectTrack (startIndex);
     invalidateCollectionUndo ("queue");
     ++stateRevision;
     if (loadTrackById (id, true)) return true;
@@ -639,6 +639,7 @@ bool PlayerController::finishQueueEdit()
     const auto loaded = playbackCoordinator.getLoadedTrackId();
     if (playlist.isEmpty() || (loaded.isNotEmpty() && playlist.indexOfId (loaded) < 0))
     {
+        cancelRemotePlayback();
         audioEngine.unload();
         playbackCoordinator.loadFailed();
         playbackCheckpoint.reset ({}, 0.0);

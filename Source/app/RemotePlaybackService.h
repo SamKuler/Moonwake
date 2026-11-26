@@ -1,0 +1,30 @@
+#pragma once
+#include "audio/ChannelMappedAudioSource.h"
+#include "sources/RemoteAudioCache.h"
+#include "sources/TrackSource.h"
+#include "sources/MusicSourceStore.h"
+
+class RemotePlaybackService
+{
+public:
+    using Resolver = std::function<juce::Result(const TrackSource&, const std::atomic_bool&, ResolvedMusicResource&)>;
+    struct Update
+    {
+        bool finished = false;
+        double fraction = -1, seconds = 0;
+        juce::String error;
+    };
+    using Callback = std::function<void(Update)>;
+    explicit RemotePlaybackService (juce::File cacheRoot = {}, MusicSourceStore = {});
+    static constexpr int maximumActiveReaders = 3;
+    ~RemotePlaybackService();
+    // WebDAV always uses the configured connection. Imported sources resolve through this callback.
+    void setResolver (Resolver);
+    PreparedAudioFactory reference (const TrackSource&, PreparedAudioFormat known = {});
+    // The returned lease keeps the prepared PCM alive until the engine adopts it.
+    std::shared_ptr<PreparedAudioReader> prepare (const TrackSource&, double position, bool ratio, Callback);
+    void cancelAll();
+private:
+    struct Worker;
+    std::shared_ptr<Worker> worker;
+};

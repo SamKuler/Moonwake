@@ -2910,6 +2910,13 @@ void MainComponent::updateTransportState()
     loudnessControls.refresh (restoreStatus != RestoreStatus::loading && ! pluginInsertionInProgress);
     if (queueViewVersion != controller.getPlaybackQueueVersion()) refreshPlaylist();
     const auto state = controller.getViewState();
+    const auto remoteStatus = state.loading ? state.statusMessage : state.remotePlaybackError;
+    if (lastRemoteStatus != remoteStatus)
+    {
+        lastRemoteStatus = remoteStatus;
+        showStatus (remoteStatus.isNotEmpty() ? remoteStatus : state.statusMessage,
+                    state.remotePlaybackError.isNotEmpty());
+    }
     const auto systemAudioSelected = state.liveInputSelected
         && controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID;
     if (state.liveInputSelected) queuedTransportCommands.clear();
@@ -2981,15 +2988,16 @@ void MainComponent::updateTransportState()
             if (state.liveInputSelected) setQueueOpen (false, false);
             resized();
         }
+        const auto pauseAction = state.isPlaying || (state.loading && state.transportIntent == TransportIntent::playing);
         const auto transportAction = state.liveInputSelected
             ? (state.isPlaying ? "Stop processing" : "Start processing")
-            : (state.isPlaying ? "Pause" : "Play");
+            : (pauseAction ? "Pause" : "Play");
         playPauseButton.setButtonText (state.liveInputSelected ? (state.isPlaying ? "Stop" : "Start") : transportAction);
         playPauseButton.setTooltip (transportAction);
         playPauseButton.setTitle (transportAction);
         playPauseButton.getProperties().set (
             SkinComponentBindings::iconNameProperty,
-            state.isPlaying ? (state.liveInputSelected ? "stop" : "pause") : "play");
+            pauseAction ? (state.liveInputSelected ? "stop" : "pause") : "play");
         const auto playbackTime = state.liveInputSelected
             ? PlaybackTimeText { "Live", {} } : controller.getPlaybackTimeParts();
         timeLabel.getProperties().set (SkinComponentBindings::elapsedTimeProperty, playbackTime.elapsed);

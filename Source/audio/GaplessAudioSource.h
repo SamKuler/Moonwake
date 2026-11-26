@@ -19,6 +19,7 @@ struct AudioPlaybackItem
     AudioPlaybackItem (juce::File source, uint64_t identity,
                        std::shared_ptr<std::atomic<float>> gain = {})
         : file (std::move (source)), token (identity), normalizationGain (std::move (gain)) {}
+    PreparedAudioFactory openRemote;
     juce::File file;
     uint64_t token = 0;
     std::shared_ptr<std::atomic<float>> normalizationGain;
@@ -39,6 +40,7 @@ struct AudioPlaybackProgress
     double lengthSeconds = 0.0;
     bool finished = false;
     bool readError = false;
+    bool buffering = false;
 };
 
 struct AudioPreparationFailure

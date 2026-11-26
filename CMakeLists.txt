@@ -29,6 +29,9 @@ if (NOT APPLE)
 endif()
 
 set(MOONWAKE_MUSIC_SOURCE_FILES
+    Source/app/RemotePlaybackService.cpp
+    Source/sources/RemoteAudioCache.cpp
+    Source/sources/RemoteAudioInputStream.cpp
     Source/sources/TrackSource.cpp
     Source/sources/SourceHttp.cpp
     Source/sources/WebDavClient.cpp
@@ -598,6 +601,7 @@ add_executable(MoonwakeTests
         Tests/SkinEditableComboTests.cpp
         Tests/MusicLibraryTests.cpp
         Tests/MusicSourceTests.cpp
+        Tests/RemotePlaybackTests.cpp
         Tests/SmartPlaylistRulesTests.cpp
         Tests/MusicDirectoryScanServiceTests.cpp
         Tests/PlaylistFileTests.cpp

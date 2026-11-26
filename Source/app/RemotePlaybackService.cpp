@@ -1,0 +1,285 @@
+#include "RemotePlaybackService.h"
+#include "app/ProductPaths.h"
+#include "audio/OutputLayout.h"
+#include "sources/MusicSourceStore.h"
+#include <juce_events/juce_events.h>
+#include <condition_variable>
+#include <thread>
+
+namespace
+{
+using Resolver = RemotePlaybackService::Resolver;
+using Callback = RemotePlaybackService::Callback;
+using Update = RemotePlaybackService::Update;
+juce::Result resolveWebDav (const MusicSourceStore& store, const TrackSource& source, ResolvedMusicResource& resource)
+{
+    MusicSourceConfiguration config;
+    if (auto loaded = store.load (config); loaded.failed()) return loaded;
+    const auto found = std::find_if (config.webDavConnections.begin(), config.webDavConnections.end(),
+        [&] (const auto& connection) { return connection.id == source.connectionId; });
+    if (found == config.webDavConnections.end()) return juce::Result::fail ("The WebDAV connection is unavailable.");
+    resource.url = WebDavClient::resourceUrl (*found, source.path);
+    resource.identity = source.identity();
+    resource.sizeBytes = source.sizeBytes;
+    resource.version = source.etag;
+    return WebDavClient::addAuthorization (*found, SourceCredentials {}, resource.headers);
+}
+
+class CheckedReader final : public juce::AudioFormatReader
+{
+public:
+    CheckedReader (std::unique_ptr<juce::AudioFormatReader> r, std::shared_ptr<RemoteStreamStatus> s)
+        : AudioFormatReader (nullptr, r->getFormatName()), decoder (std::move (r)), status (std::move (s))
+    {
+        numChannels = decoder->numChannels;
+        bitsPerSample = decoder->bitsPerSample;
+        usesFloatingPointData = decoder->usesFloatingPointData;
+        sampleRate = decoder->sampleRate;
+        lengthInSamples = decoder->lengthInSamples;
+    }
+    bool readSamples (int* const* dest, int channels, int offset, juce::int64 start, int count) override
+    {
+        if (! decoder->readSamples (dest, channels, offset, start, count))
+            status->fail ("Could not decode the remote audio.");
+        return status->getError().isEmpty();
+    }
+private:
+    std::unique_ptr<juce::AudioFormatReader> decoder;
+    std::shared_ptr<RemoteStreamStatus> status;
+};
+
+struct Metadata
+{
+    std::mutex mutex;
+    PreparedAudioFormat format;
+};
+struct Operation
+{
+    TrackSource source;
+    Resolver resolver;
+    std::shared_ptr<Metadata> metadata;
+    std::shared_ptr<std::atomic_bool> cancelled = std::make_shared<std::atomic_bool> (false);
+    std::mutex mutex;
+    std::shared_ptr<RemoteStreamStatus> status = std::make_shared<RemoteStreamStatus>();
+    std::unique_ptr<juce::BufferingAudioReader> pcm;
+    Callback callback;
+    double target = 0;
+    bool ratio = false, started = false;
+    std::atomic_bool published { false };
+
+    void post (Update update)
+    {
+        if (! callback || *cancelled || (! update.finished && published)) return;
+        if (update.finished) published = true;
+        juce::MessageManager::callAsync ([cancel = cancelled, cb = callback, snapshot = std::move (update)]
+        {
+            if (! *cancel) cb (snapshot);
+        });
+    }
+    PreparedRead read (juce::AudioBuffer<float>& dest, juce::int64 frame, int count)
+    {
+        const std::lock_guard lock (mutex);
+        if (*cancelled || status->getError().isNotEmpty()) return PreparedRead::failed;
+        if (! pcm) return PreparedRead::pending;
+        const bool ok = pcm->read (&dest, 0, count, frame, true, true);
+        if (status->getError().isNotEmpty()) return PreparedRead::failed;
+        return ok ? PreparedRead::ready : PreparedRead::pending;
+    }
+};
+class Lease final : public PreparedAudioReader
+{
+public:
+    explicit Lease (std::shared_ptr<Operation> o) : operation (std::move (o)) {}
+    ~Lease() override { *operation->cancelled = true; }
+    PreparedAudioFormat format() const override
+    {
+        const std::lock_guard lock (operation->metadata->mutex);
+        return operation->metadata->format;
+    }
+    juce::String error() const override
+    {
+        const std::lock_guard lock (operation->mutex);
+        return *operation->cancelled ? "Remote playback cancelled." : operation->status->getError();
+    }
+    PreparedRead read (juce::AudioBuffer<float>& dest, juce::int64 frame, int count) override
+    { return operation->read (dest, frame, count); }
+private:
+    std::shared_ptr<Operation> operation;
+};
+}
+
+struct RemotePlaybackService::Worker
+{
+    Worker (juce::File root, MusicSourceStore store) : cache (std::move (root)), sources (std::move (store)) {}
+    ~Worker()
+    {
+        {
+            const std::lock_guard lock (mutex);
+            stopping = true;
+            for (auto& job : jobs) *job->cancelled = true;
+        }
+        wake.notify_one();
+        if (thread.joinable()) thread.join();
+    }
+    std::shared_ptr<PreparedAudioReader> schedule (const TrackSource& source, std::shared_ptr<Metadata> metadata,
+                                                  Callback callback = {}, double target = 0, bool ratio = false)
+    {
+        auto job = std::make_shared<Operation>();
+        job->source = source;
+        job->metadata = std::move (metadata);
+        job->callback = std::move (callback);
+        job->target = target;
+        job->ratio = ratio;
+        {
+            const std::lock_guard lock (mutex);
+            job->resolver = resolver;
+            jobs.push_back (job);
+            if (! thread.joinable()) thread = std::thread ([this] { run(); });
+        }
+        wake.notify_one();
+        return std::make_shared<Lease> (std::move (job));
+    }
+    void run()
+    {
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        juce::TimeSliceThread decoding ("Remote PCM");
+        decoding.startThread();
+        for (;;)
+        {
+            std::shared_ptr<Operation> job;
+            {
+                std::unique_lock lock (mutex);
+                const auto expired = std::find_if (jobs.begin(), jobs.end(), [] (const auto& op) { return op->cancelled->load(); });
+                if (expired != jobs.end())
+                {
+                    job = *expired;
+                    jobs.erase (expired);
+                }
+                else if (std::count_if (jobs.begin(), jobs.end(), [] (const auto& op) { return op->pcm != nullptr; })
+                         < maximumActiveReaders)
+                {
+                    // Current decoder, adjacent decoder and an output-publication transaction.
+                    const auto next = std::find_if (jobs.begin(), jobs.end(), [] (const auto& op) { return ! op->started; });
+                    if (next != jobs.end()) { job = *next; job->started = true; }
+                }
+                if (! job)
+                {
+                    if (stopping) break;
+                    wake.wait_for (lock, std::chrono::milliseconds (25));
+                    continue;
+                }
+            }
+            if (*job->cancelled)
+            {
+                std::unique_ptr<juce::BufferingAudioReader> retired;
+                { const std::lock_guard lock (job->mutex); retired = std::move (job->pcm); }
+                continue;
+            }
+            open (job, formats, decoding);
+        }
+        decoding.stopThread (-1);
+    }
+    void open (const std::shared_ptr<Operation>& job, juce::AudioFormatManager& formats, juce::TimeSliceThread& decoding)
+    {
+        ResolvedMusicResource resource;
+        auto result = job->source.kind == TrackSource::Kind::webdav
+            ? resolveWebDav (sources, job->source, resource)
+            : (job->resolver ? job->resolver (job->source, *job->cancelled, resource)
+                             : juce::Result::fail ("This music source is unavailable."));
+        auto failure = [&] (juce::String error)
+        {
+            { const std::lock_guard lock (job->mutex); job->status->fail (error); }
+            job->post ({ true, -1, 0, std::move (error) });
+        };
+        if (result.failed()) { failure (result.getErrorMessage()); return; }
+        if (*job->cancelled) return;
+        resource.identity = job->source.identity();
+        // The compressed stream may outlive preparation and continues on the PCM thread.
+        auto input = cache.open (std::move (resource), job->cancelled,
+            [weak = std::weak_ptr (job), last = -1] (juce::int64 bytes, juce::int64 total) mutable
+            {
+                if (auto op = weak.lock(); op && op->callback && ! op->published && total > 0)
+                {
+                    const int step = static_cast<int> (20.0 * static_cast<double> (bytes) / static_cast<double> (total));
+                    if (step != last) { last = step; op->post ({ false, step / 20.0, 0, {} }); }
+                }
+            });
+        if (! input.stream) { failure (input.error); return; }
+        std::unique_ptr<juce::AudioFormatReader> raw (formats.createReaderFor (std::move (input.stream)));
+        if (const auto e = input.status->getError(); e.isNotEmpty()) { failure (e); return; }
+        if (! raw || raw->numChannels == 0 || raw->numChannels > maximumOutputChannels
+            || ! std::isfinite (raw->sampleRate) || raw->sampleRate <= 0 || raw->lengthInSamples <= 0)
+        { failure ("The remote audio format or channel layout is unsupported."); return; }
+        PreparedAudioFormat meta { ChannelMappedAudioSource::getUsableSourceLayout (*raw), raw->sampleRate, raw->lengthInSamples };
+        {
+            const std::lock_guard lock (job->metadata->mutex);
+            const auto& known = job->metadata->format;
+            if (known.frames > 0 && (known.frames != meta.frames || known.layout != meta.layout
+                || ! juce::approximatelyEqual (known.sampleRate, meta.sampleRate)))
+            {
+                failure ("The remote audio format changed during playback.");
+                return;
+            }
+        }
+        auto checked = std::make_unique<CheckedReader> (std::move (raw), input.status);
+        auto reader = std::make_unique<juce::BufferingAudioReader> (checked.release(), decoding, 32768);
+        reader->setReadTimeout (0);
+        {
+            const std::lock_guard lock (job->mutex);
+            job->status = input.status;
+            job->pcm = std::move (reader);
+        }
+        { const std::lock_guard lock (job->metadata->mutex); job->metadata->format = meta; }
+        if (! job->callback) return;
+        const auto length = static_cast<double> (meta.frames) / meta.sampleRate;
+        const auto seconds = juce::jlimit (0.0, length, job->ratio ? job->target * length : job->target);
+        const auto frame = juce::jlimit (juce::int64 {}, meta.frames - 1, static_cast<juce::int64> (std::llround (seconds * meta.sampleRate)));
+        const auto count = static_cast<int> (juce::jmin (juce::int64 (3072), meta.frames - frame));
+        juce::AudioBuffer<float> scratch (meta.layout.size(), count);
+        while (! *job->cancelled)
+        {
+            const auto state = job->read (scratch, frame, count);
+            if (state == PreparedRead::ready) { job->post ({ true, 1, seconds, {} }); break; }
+            if (state == PreparedRead::failed) { failure (input.status->getError()); break; }
+            juce::Thread::sleep (2);
+        }
+    }
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::vector<std::shared_ptr<Operation>> jobs;
+    Resolver resolver;
+    RemoteAudioCache cache;
+    MusicSourceStore sources;
+    bool stopping = false;
+    std::thread thread;
+};
+
+RemotePlaybackService::RemotePlaybackService (juce::File root, MusicSourceStore sources)
+    : worker (std::make_shared<Worker> (root == juce::File {} ? ProductPaths::musicSourcesRoot().getChildFile ("Audio Cache") : root, std::move (sources))) {}
+RemotePlaybackService::~RemotePlaybackService() = default;
+void RemotePlaybackService::setResolver (Resolver resolver)
+{
+    const std::lock_guard lock (worker->mutex);
+    worker->resolver = std::move (resolver);
+}
+void RemotePlaybackService::cancelAll()
+{
+    const std::lock_guard lock (worker->mutex);
+    for (const auto& job : worker->jobs) *job->cancelled = true;
+    worker->wake.notify_one();
+}
+PreparedAudioFactory RemotePlaybackService::reference (const TrackSource& source, PreparedAudioFormat known)
+{
+    auto metadata = std::make_shared<Metadata>();
+    metadata->format = std::move (known);
+    return [weak = std::weak_ptr (worker), source, metadata]
+    {
+        if (const auto service = weak.lock()) return service->schedule (source, metadata);
+        return std::shared_ptr<PreparedAudioReader>();
+    };
+}
+std::shared_ptr<PreparedAudioReader> RemotePlaybackService::prepare (const TrackSource& source, double position, bool ratio, Callback cb)
+{
+    return worker->schedule (source, std::make_shared<Metadata>(), std::move (cb), position, ratio);
+}

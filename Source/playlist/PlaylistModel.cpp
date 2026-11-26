@@ -408,6 +408,13 @@ bool PlaylistModel::removeTrack (int index)
     return isValidIndex (index) && removeTracks ({ tracks[static_cast<size_t> (index)].id });
 }
 
+bool PlaylistModel::previewTrack (int index)
+{
+    if (! isValidIndex (index)) return false;
+    navigation.selectedIndex = index;
+    return true;
+}
+
 bool PlaylistModel::selectTrack (int index)
 {
     if (! isValidIndex (index))

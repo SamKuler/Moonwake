@@ -4,12 +4,35 @@
 
 #include "audio/ChannelRouter.h"
 
+struct PreparedAudioFormat
+{
+    juce::AudioChannelSet layout;
+    double sampleRate = 0;
+    juce::int64 frames = 0;
+};
+enum class PreparedRead { ready, pending, failed };
+
+class PreparedAudioReader
+{
+public:
+    virtual ~PreparedAudioReader() = default;
+    virtual PreparedAudioFormat format() const = 0;
+    virtual juce::String error() const = 0;
+    virtual PreparedRead read (juce::AudioBuffer<float>&, juce::int64 frame, int count) = 0;
+};
+using PreparedAudioFactory = std::function<std::shared_ptr<PreparedAudioReader>()>;
+
 // File-backed decoding and routing for the read-ahead worker.
 class ChannelMappedAudioSource final : public juce::PositionableAudioSource
 {
 public:
     ChannelMappedAudioSource (std::unique_ptr<juce::AudioFormatReader> reader,
                               juce::AudioChannelSet destinationLayout);
+
+    ChannelMappedAudioSource (std::shared_ptr<PreparedAudioReader>, juce::AudioChannelSet);
+    static juce::AudioChannelSet getUsableSourceLayout (juce::AudioFormatReader& reader);
+    PreparedRead readBlock (const juce::AudioSourceChannelInfo&);
+    juce::String error() const;
 
     void prepareToPlay (int samplesPerBlockExpected, double sampleRate) override;
     void releaseResources() override;
@@ -29,7 +52,8 @@ public:
 
 private:
     ChannelMappedAudioSource (const ChannelMappedAudioSource&, juce::AudioChannelSet);
-    static juce::AudioChannelSet getUsableSourceLayout (juce::AudioFormatReader& reader);
+    std::shared_ptr<PreparedAudioReader> prepared;
+    juce::int64 length = 0;
 
     juce::AudioChannelSet sourceLayout;
     juce::AudioChannelSet destinationLayout;

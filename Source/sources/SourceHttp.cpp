@@ -98,7 +98,8 @@ bool validToken (const juce::String& text)
     std::condition_variable completed;
     bool done;
     SourceHttpResponse result;
-    size_t byteLimit;
+    size_t byteLimit, bytesReceived;
+    SourceHttpSink sink;
     int redirectCount;
     NSURL* originalUrl;
 }
@@ -160,20 +161,27 @@ bool validToken (const juce::String& text)
         auto* value = [http.allHeaderFields[key] description];
         result.headers.set (juce::String (key.UTF8String), juce::String (value.UTF8String));
     }
-    handler (NSURLSessionResponseAllow);
+    if (sink.begin) result.error = sink.begin (result);
+    handler (result.error.isEmpty() ? NSURLSessionResponseAllow : NSURLSessionResponseCancel);
 }
 
 - (void)URLSession:(NSURLSession*)session dataTask:(NSURLSessionDataTask*)task didReceiveData:(NSData*)data
 {
     juce::ignoreUnused (session);
     if (result.error.isNotEmpty()) return;
-    if (data.length > byteLimit - result.bytes.getSize())
+    if (data.length > byteLimit - bytesReceived)
     {
         result.error = "The source response exceeded its byte limit.";
         [task cancel];
         return;
     }
-    result.bytes.append (data.bytes, data.length);
+    bytesReceived += data.length;
+    if (sink.write)
+    {
+        result.error = sink.write (data.bytes, data.length);
+        if (result.error.isNotEmpty()) [task cancel];
+    }
+    else result.bytes.append (data.bytes, data.length);
 }
 
 - (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task didCompleteWithError:(NSError*)error
@@ -215,7 +223,7 @@ bool SourceHttp::sameOrigin (const juce::URL& a, const juce::URL& b)
 #endif
 }
 
-SourceHttpResponse SourceHttp::request (const SourceHttpRequest& request, const std::atomic_bool* cancelled)
+SourceHttpResponse SourceHttp::request (const SourceHttpRequest& request, const std::atomic_bool* cancelled, SourceHttpSink sink)
 {
     if (cancelled != nullptr && cancelled->load()) return failure ("The source request was cancelled.");
 #if JUCE_MAC
@@ -247,6 +255,7 @@ SourceHttpResponse SourceHttp::request (const SourceHttpRequest& request, const 
         configuration.timeoutIntervalForResource = configuration.timeoutIntervalForRequest;
 
         auto* delegate = [MoonwakeSourceHttpDelegate new];
+        delegate->sink = std::move (sink);
         delegate->byteLimit = request.maxResponseBytes;
         delegate->originalUrl = url;
         auto* session = [NSURLSession sessionWithConfiguration:configuration delegate:delegate delegateQueue:nil];
@@ -263,6 +272,8 @@ SourceHttpResponse SourceHttp::request (const SourceHttpRequest& request, const 
             {
                 lock.unlock();
                 [session invalidateAndCancel];
+                lock.lock();
+                delegate->completed.wait (lock, [&] { return delegate->done; });
                 return failure (stopping ? "The source request was cancelled." : "The source request timed out.");
             }
             delegate->completed.wait_until (lock, cancelled != nullptr ? std::min (deadline, now + milliseconds (20)) : deadline);
@@ -273,7 +284,7 @@ SourceHttpResponse SourceHttp::request (const SourceHttpRequest& request, const 
         return result;
     }
 #else
-    juce::ignoreUnused (request);
+    juce::ignoreUnused (request, sink);
     return failure ("HTTP music sources are unavailable on this platform.");
 #endif
 }

@@ -2,18 +2,27 @@
 
 ChannelMappedAudioSource::ChannelMappedAudioSource (std::unique_ptr<juce::AudioFormatReader> readerToUse,
                                                     juce::AudioChannelSet destinationLayoutToUse)
-    : sourceLayout (getUsableSourceLayout (*readerToUse)),
+    : length (readerToUse->lengthInSamples), sourceLayout (getUsableSourceLayout (*readerToUse)),
       destinationLayout (std::move (destinationLayoutToUse)),
       reader (std::move (readerToUse))
 {
 }
 
+ChannelMappedAudioSource::ChannelMappedAudioSource (std::shared_ptr<PreparedAudioReader> input, juce::AudioChannelSet output)
+    : prepared (std::move (input)), length (prepared->format().frames), sourceLayout (prepared->format().layout),
+      destinationLayout (std::move (output)) {}
+
+juce::String ChannelMappedAudioSource::error() const
+{
+    return prepared ? prepared->error() : "Audio read failed while preparing playback.";
+}
+
 ChannelMappedAudioSource::ChannelMappedAudioSource (const ChannelMappedAudioSource& original,
                                                     juce::AudioChannelSet layout)
-    : sourceLayout (original.sourceLayout), destinationLayout (std::move (layout)),
+    : prepared (original.prepared), length (original.length), sourceLayout (original.sourceLayout), destinationLayout (std::move (layout)),
       reader (original.reader), nextReadPosition (original.nextReadPosition), looping (original.looping)
 {
-    prepareToPlay (original.scratchBuffer.getNumSamples(), reader->sampleRate);
+    prepareToPlay (original.scratchBuffer.getNumSamples(), 0);
 }
 
 void ChannelMappedAudioSource::prepareToPlay (int samplesPerBlockExpected, double)
@@ -31,12 +40,17 @@ void ChannelMappedAudioSource::releaseResources()
 
 void ChannelMappedAudioSource::getNextAudioBlock (const juce::AudioSourceChannelInfo& bufferToFill)
 {
+    static_cast<void> (readBlock (bufferToFill));
+}
+
+PreparedRead ChannelMappedAudioSource::readBlock (const juce::AudioSourceChannelInfo& bufferToFill)
+{
     if (bufferToFill.buffer == nullptr || bufferToFill.numSamples <= 0)
-        return;
+        return PreparedRead::ready;
 
     bufferToFill.clearActiveBufferRegion();
     if (readFailed)
-        return;
+        return PreparedRead::failed;
     auto samplesRemaining = bufferToFill.numSamples;
     auto destinationOffset = bufferToFill.startSample;
     while (samplesRemaining > 0)
@@ -47,11 +61,16 @@ void ChannelMappedAudioSource::getNextAudioBlock (const juce::AudioSourceChannel
         const auto chunkSize = static_cast<int> (juce::jmin (remaining,
             static_cast<juce::int64> (juce::jmin (samplesRemaining, scratchBuffer.getNumSamples()))));
         if (chunkSize == 0)
-            return;
-        if (! reader->read (&scratchBuffer, 0, chunkSize, nextReadPosition, true, true))
+            return PreparedRead::ready;
+        if (prepared)
+        {
+            const auto result = prepared->read (scratchBuffer, nextReadPosition, chunkSize);
+            if (result != PreparedRead::ready) { readFailed = result == PreparedRead::failed; return result; }
+        }
+        else if (! reader->read (&scratchBuffer, 0, chunkSize, nextReadPosition, true, true))
         {
             readFailed = true;
-            return;
+            return PreparedRead::failed;
         }
         ChannelRouter::route (scratchBuffer,
                               sourceLayout,
@@ -63,6 +82,7 @@ void ChannelMappedAudioSource::getNextAudioBlock (const juce::AudioSourceChannel
         destinationOffset += chunkSize;
         samplesRemaining -= chunkSize;
     }
+    return PreparedRead::ready;
 }
 
 void ChannelMappedAudioSource::setNextReadPosition (juce::int64 newPosition)
@@ -78,7 +98,7 @@ juce::int64 ChannelMappedAudioSource::getNextReadPosition() const
 
 juce::int64 ChannelMappedAudioSource::getTotalLength() const
 {
-    return reader->lengthInSamples;
+    return length;
 }
 
 bool ChannelMappedAudioSource::isLooping() const
