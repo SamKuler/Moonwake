@@ -1,3 +1,4 @@
+#include "skin/CompiledSkin.h"
 #include "skin/SkinLayoutEngine.h"
 
 #include <juce_core/juce_core.h>
@@ -89,6 +90,57 @@ public:
                 expectWithinAbsoluteError (closed->root.children.front().bounds.getWidth(), 1000.0f, 0.01f);
                 expect (closed->component ("queue.table") == nullptr);
                 expectEquals (static_cast<int> (std::get<SkinFlexLayout> (layout.base.payload).children.size()), 2);
+            }
+        }
+
+        beginTest ("fitRows preserves authored space under a statically hidden ancestor");
+        {
+            CompiledSkin skin;
+            auto& renderer = skin.renderers["directoryList.default"].renderer;
+            renderer.target = SkinRenderTarget::directoryList;
+            auto& row = renderer.rowLayout.emplace().base;
+            row.rowHeight.emplace().value = SkinCompiledRenderValue (40.0);
+            row.rowGap.emplace().value = SkinCompiledRenderValue (8.0);
+
+            struct Case
+            {
+                bool ancestorVisible, listVisible;
+                float ancestorOpacity, height;
+            };
+            for (const auto test : { Case { true, true, 1.0f, 144.0f },
+                                     Case { false, true, 1.0f, 32.0f },
+                                     Case { true, false, 1.0f, 32.0f },
+                                     Case { true, true, 0.0f, 144.0f } })
+            {
+                auto list = component ("directories", "settings.music.directories");
+                list.common.minHeight = 32.0f;
+                list.common.visible = test.listVisible;
+                std::get<SkinComponentLayout> (list.payload).presentation = "fitRows";
+                auto group = flex (SkinLayoutNodeType::column, "directory-group", { std::move (list) });
+                auto section = flex (SkinLayoutNodeType::column, "directory-section", { std::move (group) });
+                section.common.visible = test.ancestorVisible;
+                section.common.opacity = test.ancestorOpacity;
+                auto add = component ("add-folder", "settings.music.add", {}, pixels (36));
+                std::get<SkinComponentLayout> (add.payload).focusOrder = 2;
+                auto root = flex (SkinLayoutNodeType::column, "root", { std::move (section), std::move (add) });
+                std::get<SkinFlexLayout> (root.payload).gap = 12;
+                SkinLayoutState state;
+                state.musicDirectoryCount = 3;
+                SkinValidationReport report;
+                const auto result = SkinLayoutEngine::resolve (definitionWith (std::move (root)),
+                    { 0, 0, 500, 400 }, 1.0f, report, {}, &skin, state);
+                expect (result.has_value(), report.toText());
+                if (result)
+                {
+                    const auto* directories = result->component ("settings.music.directories");
+                    const auto* addFolder = result->component ("settings.music.add");
+                    expect (directories != nullptr && addFolder != nullptr);
+                    if (directories && addFolder)
+                    {
+                        expectEquals (directories->bounds.getHeight(), test.height);
+                        expectEquals (addFolder->bounds.getY(), test.height + 12.0f);
+                    }
+                }
             }
         }
 
