@@ -148,7 +148,15 @@ void MusicDirectoriesPanel::bind (SkinComponentBindings& bindings, SkinValidatio
     for (int index = 0; index < ids.size(); ++index)
         bindings.bind ("settings.music." + ids[index], *components[static_cast<size_t> (index)], report);
 }
-void MusicDirectoriesPanel::refresh (const std::vector<MusicDirectory>& items) { directories->refresh (items); updateActions (taskButtons.isActive()); }
+void MusicDirectoriesPanel::refresh (const std::vector<MusicDirectory>& items)
+{
+    const bool countChanged = directories->items.size() != items.size();
+    directories->refresh (items);
+    updateActions (taskButtons.isActive());
+    if (countChanged && onContentHeightChanged && directories->isVisible()
+        && directories->getProperties()[JuceSkinAdapter::presentationProperty].toString() == "fitRows")
+        onContentHeightChanged();
+}
 void MusicDirectoriesPanel::setVisible (bool visible) { for (auto* component : controls()) component->setVisible (visible); }
 void MusicDirectoriesPanel::setScanState (bool running, const juce::String& message)
 {

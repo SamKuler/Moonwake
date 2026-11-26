@@ -292,6 +292,14 @@ public:
                 R"({"apiVersion":1,"target":"musicSources","layers":[],"controlStyle":{"padding":24,"itemGap":12}})"));
             expect (largeSpacing.getChildFile ("components/online.json").replaceWithText (
                 R"({"apiVersion":1,"target":"onlineCatalog","layers":[],"controlStyle":{"padding":24,"itemGap":12}})"));
+            const auto tabbedSpacing = root.getChildFile ("tabbed-spacing");
+            expect (largeSpacing.copyDirectoryTo (tabbedSpacing));
+            auto tabManifest = tabbedSpacing.getChildFile ("manifest.json");
+            expect (tabManifest.replaceWithText (tabManifest.loadFileAsString().replace ("com.example.directory-spacing", "com.example.tabbed-spacing")));
+            expect (tabbedSpacing.getChildFile ("components/index.json").replaceWithText (
+                R"({"musicSources":{"default":{"renderer":"components/sources.json","slots":{"navigation":"textButton.default"}}},"onlineCatalog":{"default":"components/online.json"}})"));
+            const auto tabbedReport = manager.importSkin (tabbedSpacing);
+            expect (! tabbedReport.hasErrors(), tabbedReport.toText());
             const auto imported = manager.importSkin (largeSpacing);
             expect (! imported.hasErrors(), imported.toText());
             expect (manager.activate ({ "com.example.directory-spacing", "1.0.0" }, false, report), report.toText());
@@ -336,12 +344,44 @@ public:
                         && ! stop.getBounds().intersects (jobProgress->getBounds()));
                 }
             };
+            auto& webDavTab = button (sources, "WebDAV settings");
+            auto& cancelTask = button (sources, "Cancel");
+            const auto checkIntermediateSizes = [&] (bool busy)
+            {
+                for (const auto skinId : { "com.example.tabbed-spacing", "com.example.directory-spacing" })
+                {
+                    expect (manager.activate ({ skinId, "1.0.0" }, false, report), report.toText());
+                    session = manager.activeSession(); session->animations().setReduceMotionEnabled (true);
+                    page (true);
+                    bool sawTabs = false, sawSelector = false;
+                    for (int width : { 380, 510 })
+                        for (int height = 240; height <= 404; height += 4)
+                        {
+                            sources.setSize (width, height);
+                            sawTabs |= webDavTab.isShowing();
+                            sawSelector |= area->isShowing();
+                            const auto first = entries->getRowPosition (0, true);
+                            const auto extent = entries->getViewport()->getBounds();
+                            const bool reachable = ! busy || (cancelTask.isShowing() && cancelTask.isEnabled()
+                                && sources.getLocalBounds().contains (sources.getLocalArea (&cancelTask, cancelTask.getLocalBounds())));
+                            if (! extent.contains (first.withWidth (1)) || ! reachable)
+                            {
+                                expect (false, juce::String (skinId) + " at " + juce::String (width) + "x" + juce::String (height)
+                                    + " must fit the first row and the active cancellation control");
+                                break;
+                            }
+                        }
+                    expect (sawSelector && sawTabs == (juce::String (skinId) == "com.example.tabbed-spacing"));
+                }
+                sources.setSize (380, 240);
+            };
+            checkIntermediateSizes (false);
             checkDirectory (false); capture ("minimum-directory-complete", &sources);
             entries->deselectAllRows();
             dav.holdDav = true;
             button (sources, "Import current folder").onClick();
             expect (dav.davBlocked.wait (3000)); sources.refresh();
-            expect (service.view().busy); checkDirectory (true); capture ("minimum-directory-busy", &sources);
+            expect (service.view().busy); checkIntermediateSizes (true); checkDirectory (true); capture ("minimum-directory-busy", &sources);
             button (sources, "Cancel").triggerClick();
             juce::MessageManager::getInstance()->runDispatchLoopUntil (120);
             expect (! service.view().busy);
@@ -725,6 +765,35 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         click (sources, "Homepage"); click (sources, "Update link");
         expect (openedLinks == juce::StringArray { "https://example.test/home", "https://example.test/release" });
         capture ("sources-update", &sources); captureMatrix ("extension-assignments", true);
+        const auto checkExtensionFocus = [&] (bool pending)
+        {
+            std::vector<juce::Component*> sequence { &button (sources, "Extension actions"), updateLabel,
+                &button (sources, "Homepage"), &button (sources, "Update link") };
+            if (pending) sequence.push_back (&button (sources, "Install"));
+            sequence.push_back (&button (sources, "Import extension"));
+            for (const auto title : { "Provider", "Catalogue source", "Playback source", "Audio quality" })
+                if (auto* field = named<juce::ComboBox> (sources, title); field && field->isShowing() && field->isEnabled())
+                    sequence.push_back (field);
+            sequence.front()->grabKeyboardFocus();
+            for (bool forward : { true, false })
+            {
+                if (! forward) std::reverse (sequence.begin(), sequence.end());
+                for (size_t i = 1; i < sequence.size(); ++i)
+                {
+                    host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::tabKey,
+                        forward ? juce::ModifierKeys {} : juce::ModifierKeys (juce::ModifierKeys::shiftModifier), 0));
+                    dispatchNativeFocusTestEvents (host, 8);
+                    expect (sequence[i] && sequence[i]->hasKeyboardFocus (true), "Extension focus should reach "
+                        + (sequence[i] ? sequence[i]->getTitle() : juce::String ("missing control")));
+                }
+            }
+        };
+        checkExtensionFocus (false);
+        const auto candidateFile = root.getChildFile ("pending-extension.js");
+        expect (candidateFile.replaceWithText (root.getChildFile ("recording-lx.js").loadFileAsString().replace ("Playback only", "Pending source")));
+        service.inspect (candidateFile); completed();
+        expect (service.view().inspected.has_value());
+        checkExtensionFocus (true);
         if (installed && installed->getNumItems() > 1)
         {
             auto& actions = button (sources, "Extension actions");

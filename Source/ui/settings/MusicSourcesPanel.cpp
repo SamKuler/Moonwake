@@ -478,9 +478,14 @@ void MusicSourcesPanel::resized()
     const int feedbackSpace = hasFeedback ? feedbackHeight + gap : 0;
     const int viewHeight = getHeight() - feedbackSpace;
     const int tableMinimum = items.getHeaderHeight() + items.getRowHeight() + 2 * items.getOutlineThickness();
-    const bool compactPath = directoryVisible && viewHeight - 2 * pad < 3 * (32 + gap) + tableMinimum;
-    const bool tabs = ! compactPath && available >= 430 && viewHeight >= 292
-        && adapter.hasSlotStyle (*this, SkinRenderTarget::musicSources, "navigation");
+    const int controlHeight = 32;
+    const int rowPitch = controlHeight + gap;
+    const int directoryToolsHeight = 2 * rowPitch;
+    const int headerBudget = viewHeight - 2 * pad - directoryToolsHeight - tableMinimum;
+    const int selectorHeaderHeight = controlHeight + groupGap;
+    const bool compactPath = directoryVisible && headerBudget < selectorHeaderHeight;
+    const bool tabs = available >= 430 && adapter.hasSlotStyle (*this, SkinRenderTarget::musicSources, "navigation")
+        && (directoryVisible ? headerBudget >= selectorHeaderHeight + rowPitch : viewHeight >= 292);
     int left = pad, width = formWidth, y = pad;
     std::set<juce::Component*> shown;
     const auto place = [&] (juce::Component& c, juce::Rectangle<int> bounds)
@@ -520,11 +525,11 @@ void MusicSourcesPanel::resized()
     };
     if (! compactPath)
     {
-        auto header = line (32);
+        auto header = line (controlHeight);
         if (tabs)
         {
             place (areaLabel, header);
-            auto nav = line (32);
+            auto nav = line (controlHeight);
             actions (nav, { &navigation[0], &navigation[1], &navigation[2] });
         }
         else
@@ -557,14 +562,14 @@ void MusicSourcesPanel::resized()
             field (line (fieldHeight), fieldLabels[2], fields[2]);
             pair (fieldLabels[3], fields[3], fieldLabels[4], fields[4]);
             y += groupGap - gap;
-            auto submit = line (32);
+            auto submit = line (controlHeight);
             actions (submit, { &test, &list, &save });
         }
         if (directoryVisible)
         {
             if (split) { left += width + groupGap; y = bodyTop; }
             width = available - (left - pad);
-            auto path = line (32);
+            auto path = line (controlHeight);
             if (compactPath)
             {
                 place (area, path.removeFromLeft (juce::jmin (104, width / 3)));
@@ -573,7 +578,7 @@ void MusicSourcesPanel::resized()
             else { actions (path, { &up }); path.removeFromLeft (gap); }
             if (! split) { actions (path, { &edit }, true); path.removeFromRight (gap); }
             place (directory, path);
-            auto tools = line (32);
+            auto tools = line (controlHeight);
             if (compactPath) actions (tools, { &up, &open });
             else actions (tools, { &open });
             actions (tools, { &add }, true);
@@ -633,6 +638,18 @@ void MusicSourcesPanel::resized()
         place (usage, usageLine);
         auto maintenance = line (32);
         actions (maintenance, { &clear });
+    }
+    if (area.getSelectedId() == extensions)
+    {
+        std::vector<juce::Component*> focusable;
+        for (auto* child : shown)
+            if (! dynamic_cast<juce::Label*> (child)) focusable.push_back (child);
+        std::sort (focusable.begin(), focusable.end(), [] (const auto* first, const auto* second)
+        {
+            return std::pair { first->getY(), first->getX() } < std::pair { second->getY(), second->getX() };
+        });
+        int order = 0;
+        for (auto* child : focusable) child->setExplicitFocusOrder (++order);
     }
     for (auto* c : form.getChildren()) c->setVisible (shown.contains (c));
     const int contentBottom = directoryVisible ? viewHeight : y + pad;

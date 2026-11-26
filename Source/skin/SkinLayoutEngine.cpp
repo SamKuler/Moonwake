@@ -824,9 +824,9 @@ std::optional<SkinResolvedLayout> SkinLayoutEngine::resolve (
     state = definition.projectState (state);
     const auto mode = workspace.value_or (definition.defaultWorkspace);
     auto result = Resolver (scaleFactor, report, skin, state).run (definition, bounds, mode);
-    if (! result || ! skin || state.settingsSection != SettingsSection::music) return result;
+    if (! result || ! skin) return result;
     const auto* list = result->component ("settings.music.directories");
-    if (! list || list->presentation != "fitRows") return result;
+    if (! list || ! list->visible || list->presentation != "fitRows") return result;
     const auto* style = skin->resolveStyle (SkinRenderTarget::directoryList, list->style);
     if (! style) return result;
     SkinRenderContext context;
