@@ -297,7 +297,7 @@ private:
         std::optional<PlaylistNavigation> retryNavigation;
         std::unordered_set<std::string> failed;
         bool queueEdited = false;
-        std::function<void()> commitSelection;
+        std::optional<juce::String> selectionOrigin;
         double target = 0, fraction = -1;
         bool ratio = false;
     };

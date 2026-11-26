@@ -1,13 +1,14 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include "app/ProductIdentity.h"
+#include "app/RemotePlaybackService.h"
 #include "ui/PlayerWindow.h"
 
 #if JUCE_WINDOWS
  #include "app/WindowsApplicationIdentity.h"
 #endif
 
-class MoonwakeApplication final : public juce::JUCEApplication
+class MoonwakeApplication final : public juce::JUCEApplication, private juce::AsyncUpdater
 {
 public:
     const juce::String getApplicationName() override { return MoonwakeIdentity::productName; }
@@ -37,12 +38,12 @@ public:
 
     void systemRequestedQuit() override
     {
-        quit();
+        if (! std::exchange (quitRequested, true)) triggerAsyncUpdate();
     }
 
     void anotherInstanceStarted (const juce::String& commandLine) override
     {
-        if (mainWindow == nullptr)
+        if (quitRequested || mainWindow == nullptr)
             return;
         mainWindow->setVisible (true);
         mainWindow->toFront (true);
@@ -50,6 +51,13 @@ public:
     }
 
 private:
+    void handleAsyncUpdate() override
+    {
+        mainWindow.reset();
+        RemotePlaybackService::afterPendingCleanup ([] { juce::JUCEApplicationBase::quit(); });
+    }
+
+    bool quitRequested = false;
     std::unique_ptr<PlayerWindow> mainWindow;
 };
 

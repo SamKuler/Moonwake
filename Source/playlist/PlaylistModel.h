@@ -5,6 +5,7 @@
 #include "TrackItem.h"
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -65,8 +66,9 @@ public:
     bool moveTrack (int fromIndex, int toIndex);
     void clear();
     // Focus a loading occurrence while its playback history and priorities await publication.
-    bool previewTrack (int index);
+    bool previewTrack (int index, std::optional<PlaylistNavigation> = {});
     void commitPreview();
+    void cancelPreview();
     bool selectTrack (int index);
     bool advanceToNextTrack (PlaylistNavigation kind = PlaylistNavigation::naturalCompletion);
     bool advanceToPreviousTrack();
@@ -121,6 +123,9 @@ private:
         std::vector<juce::String> history;
         int historyIndex = -1;
     } navigation;
+    // An engaged value marks provisional focus. A nonnegative cursor identifies the exact history visit.
+    std::optional<int> previewHistoryIndex;
+    [[nodiscard]] int visibleHistoryIndex() const noexcept;
     RepeatMode repeatMode = RepeatMode::off;
     bool shuffleEnabled = false;
 

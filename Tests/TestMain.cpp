@@ -1,3 +1,4 @@
+#include "app/RemotePlaybackService.h"
 #include "skin/SkinBuiltInPackages.h"
 #include "skin/SkinCompiler.h"
 #include "skin/SkinInstaller.h"
@@ -183,11 +184,76 @@ int runPluginScannerFixture (int argc, char* argv[])
 
     return writeResult() ? 0 : 78;
 }
+#if JUCE_MAC
+int runRemoteRetirementFixture()
+{
+    // A dropped std::thread owner is a process exit code, without a crash reporter in the test.
+    std::set_terminate ([] { std::_Exit (91); });
+    struct Gates
+    {
+        juce::WaitableEvent entered, release;
+        std::function<void()> onReturn;
+    };
+    auto first = std::make_shared<Gates>(), second = std::make_shared<Gates>();
+    const auto retiring = [] (std::shared_ptr<Gates> gate)
+    {
+        auto service = std::make_unique<RemotePlaybackService>();
+        auto lifetime = std::make_shared<int> (1);
+        std::weak_ptr<int> weak = lifetime;
+        service->setResolver ([gate, owned = std::move (lifetime)] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource&)
+        {
+            juce::ignoreUnused (owned);
+            gate->entered.signal();
+            gate->release.wait (-1);
+            if (gate->onReturn) gate->onReturn();
+            return juce::Result::fail ("Finished retiring.");
+        });
+        TrackSource source;
+        source.kind = TrackSource::Kind::catalog; source.provider = "fixture"; source.itemId = "retire";
+        auto lease = service->reference (source)();
+        if (! gate->entered.wait (2000)) std::_Exit (92);
+        lease.reset();
+        service.reset();
+        return weak;
+    };
+    const auto firstOwner = retiring (first);
+    std::weak_ptr<int> secondOwner;
+    bool secondQueued = false, complete = false;
+    second->onReturn = [&first, &secondOwner, &secondQueued]
+    {
+        juce::MessageManager::callAsync ([&first, &secondOwner, &secondQueued]
+        {
+            // The second resolver has returned; its join is ordered behind the blocked first one.
+            secondQueued = ! secondOwner.expired();
+            first->release.signal();
+        });
+    };
+    secondOwner = retiring (second);
+    RemotePlaybackService::afterPendingCleanup ([&] { complete = true; });
+    juce::MessageManager::callAsync ([second] { second->release.signal(); });
+    while (! complete) juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+    return secondQueued && firstOwner.expired() && secondOwner.expired() ? 0 : 93;
+}
+#endif
 } // namespace
 
 int main (int argc, char* argv[])
 {
+   #if JUCE_MAC
+    // Synthetic test windows live for one invocation, including abnormal-exit child fixtures.
+    @autoreleasepool
+    {
+        auto* defaults = [NSUserDefaults standardUserDefaults];
+        auto* arguments = [NSMutableDictionary dictionaryWithDictionary:[defaults volatileDomainForName:NSArgumentDomain]];
+        arguments[@"ApplePersistenceIgnoreState"] = @YES;
+        [defaults setVolatileDomain:arguments forName:NSArgumentDomain];
+    }
+   #endif
     juce::ScopedJuceInitialiser_GUI initialiser;
+
+    #if JUCE_MAC
+    if (argc == 2 && juce::String (argv[1]) == "--remote-retirement-fixture") return runRemoteRetirementFixture();
+    #endif
 
     if (argc == 7 && juce::String (argv[1]) == "--skin-install-worker")
         return runSkinInstallWorker (argv);

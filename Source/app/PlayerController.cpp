@@ -172,6 +172,7 @@ void PlayerController::returnToMusicLibrary (bool restoreIntent)
         prepareRemote (*track, pendingRemote ? pendingRemote->target : position, pendingRemote && pendingRemote->ratio);
         return;
     }
+    if (heldRemote) playlist.cancelPreview();
     heldRemote.reset();
     heldFileTrackId.clear();
     heldFileIntent = TransportIntent::stopped;
@@ -1608,22 +1609,14 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
     if (track->source.isRemote())
     {
         const auto previousSelection = getSelectedTrackId();
-        playlist.previewTrack (index);
+        playlist.previewTrack (index, publishedTail ? std::optional (PlaylistNavigation::manualNext) : navigation);
         playbackCoordinator.trackStarted (trackId, shouldPlay ? TransportIntent::playing : TransportIntent::paused);
         prepareRemote (*track, 0, false, publishedTail);
-        pendingRemote->commitSelection = [this, id = juce::String (trackId), previousSelection, navigation,
-                                          published = publishedTail != nullptr]
-        {
-            playlist.previewTrack (playlist.indexOfId (previousSelection));
-            if (published) playlist.recordPlayback (id);
-            else if (navigation)
-            {
-                if (! playlist.commitPlayback (id, *navigation)) playlist.recordPlayback (id);
-            }
-            else playlist.selectTrack (playlist.indexOfId (id));
-        };
+        pendingRemote->selectionOrigin = previousSelection;
+        pendingRemote->retryNavigation = navigation;
         return true;
     }
+    playlist.cancelPreview();
     cancelRemotePlayback();
     if (! audioEngine.loadPlaybackPlan ({ { { track->file, 1, normalizationGainFor (*track) } }, -1 }))
     {
@@ -1739,6 +1732,8 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     errorMessage.clear();
     state = {};
     state.playlist = playlist;
+    // The saved target will start a new preparation; its copy has no outstanding request.
+    state.playlist.commitPreview();
     state.library = library;
     state.musicDirectories = musicDirectories;
     state.libraryCollectionId = libraryCollectionId;
@@ -2174,10 +2169,19 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
                 update.error = "Could not prepare the remote audio output.";
             else
             {
-                if (pending.commitSelection)
+                if (pending.selectionOrigin)
                 {
                     if (pending.queueEdited) playlist.commitPreview();
-                    else pending.commitSelection();
+                    else
+                    {
+                        playlist.previewTrack (playlist.indexOfId (*pending.selectionOrigin));
+                        if (pending.tail) playlist.recordPlayback (id);
+                        else if (pending.retryNavigation)
+                        {
+                            if (! playlist.commitPlayback (id, *pending.retryNavigation)) playlist.recordPlayback (id);
+                        }
+                        else playlist.selectTrack (playlist.indexOfId (id));
+                    }
                 }
                 if (! refreshUpcomingPlayback (pending.tail ? &*pending.tail : nullptr))
                     update.error = "Could not prepare continuous playback.";
@@ -2192,6 +2196,7 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
             {
                 const auto candidates = pending.queueEdited ? playlist.navigationCandidates (*pending.retryNavigation)
                                                             : std::move (pending.remaining);
+                playlist.cancelPreview();
                 pending.failed.insert (id.toStdString());
                 for (auto it = candidates.begin(); it != candidates.end(); ++it)
                 {
@@ -2206,6 +2211,7 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
                     break;
                 }
             }
+            else playlist.cancelPreview();
         }
         else
         {

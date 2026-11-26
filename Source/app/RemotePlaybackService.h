@@ -19,6 +19,8 @@ public:
     explicit RemotePlaybackService (juce::File cacheRoot = {}, MusicSourceStore = {});
     static constexpr int maximumActiveReaders = 3;
     ~RemotePlaybackService();
+    // Call after closing the playback owners; completion runs on the still-active message thread.
+    static void afterPendingCleanup (std::function<void()>);
     // WebDAV always uses the configured connection. Imported sources resolve through this callback.
     void setResolver (Resolver);
     PreparedAudioFactory reference (const TrackSource&, PreparedAudioFormat known = {});

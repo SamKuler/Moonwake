@@ -46,6 +46,32 @@ public:
 
     void runTest() override
     {
+        beginTest ("A provisional history visit anchors Previous, Play Next and queue edits to the same occurrence");
+        {
+            auto playlist = navigationPlaylist();
+            playlist.setShuffleEnabled (true);
+            for (const auto* id : { "a", "b", "c" })
+                expect (playlist.selectTrack (playlist.indexOfId (id)));
+            expect (playlist.previewTrack (playlist.indexOfId ("b"), PlaylistNavigation::previous));
+            expect (playlist.prioritiseNextTracks ({ "d" }));
+            auto abandoned = playlist;
+            abandoned.cancelPreview();
+            expectEquals (abandoned.getSelectedTrack()->id, juce::String ("c"));
+            expect (abandoned.advanceToPreviousTrack());
+            expectEquals (abandoned.getSelectedTrack()->id, juce::String ("b"));
+            const auto previous = playlist.navigationCandidates (PlaylistNavigation::previous);
+            expect (previous == std::vector<juce::String> { "a" });
+            const auto next = playlist.navigationCandidates (PlaylistNavigation::manualNext);
+            expect (! next.empty() && next.front() == "d");
+            expect (playlist.removeTracks ({ "a" }));
+            playlist.commitPreview();
+            expect (! playlist.hasNavigationCandidate (PlaylistNavigation::previous));
+            expect (playlist.advanceToNextTrack (PlaylistNavigation::manualNext));
+            expectEquals (playlist.getSelectedTrack()->id, juce::String ("d"));
+            expect (playlist.advanceToPreviousTrack());
+            expectEquals (playlist.getSelectedTrack()->id, juce::String ("b"));
+        }
+
         beginTest ("play-next priority reaches both shuffle plans and manual navigation in input order");
         {
             auto playlist = navigationPlaylist();

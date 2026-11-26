@@ -375,6 +375,15 @@ public:
         testResolverTransition (directory);
         testWebDavResolverChange (directory);
         testClose (directory);
+        testPrevious (directory);
+        beginTest ("Final shutdown executes a running join and a queued join before the message loop stops");
+        juce::ChildProcess child;
+        expect (child.start (juce::StringArray { juce::File::getSpecialLocation (juce::File::currentExecutableFile)
+                                                    .getFullPathName(), "--remote-retirement-fixture" }));
+        const bool exited = child.waitForProcessToFinish (8000);
+        if (! exited) child.kill();
+        expect (exited);
+        expectEquals (static_cast<int> (child.getExitCode()), 0);
     }
 private:
     void testPublication (const juce::File& directory)
@@ -528,6 +537,64 @@ private:
         player.setRemotePlaybackResolver ({});
         expect (player.getPlaybackQueueVersion() == published);
         expect (! player.getViewState().loading);
+    }
+    void testPrevious (const juce::File& directory)
+    {
+        WavServer server;
+        const auto a = directory.getChildFile ("queue-a.wav"), c = directory.getChildFile ("queue-c.wav");
+        const auto d = directory.getChildFile ("queue-d.wav");
+        for (const bool fail : { false, true })
+        {
+            beginTest (fail ? "Edited shuffle Previous skips a failed B from C and lands on A"
+                            : "Edited shuffle Previous returns to B then A without adding a new history entry");
+            struct Gates { juce::WaitableEvent entered, release; std::atomic_bool hold {}; };
+            auto gates = std::make_shared<Gates>();
+            OfflinePlayer player (std::make_unique<LibraryAudioBackend>(), {}, directory.getChildFile ("covers"),
+                                  directory.getChildFile (fail ? "previous-failed" : "previous-ready"));
+            player.setRemotePlaybackResolver ([gates, fail, r = server.resource()] (const TrackSource&, const std::atomic_bool& cancelled,
+                                                                                    ResolvedMusicResource& result)
+            {
+                if (gates->hold)
+                {
+                    gates->entered.signal();
+                    while (! cancelled && ! gates->release.wait (10)) {}
+                    if (fail) return juce::Result::fail ("Previous unavailable.");
+                }
+                result = r;
+                return juce::Result::ok();
+            });
+            auto b = importedTrack();
+            const auto bid = b.track.id;
+            TrackMetadataReader reader;
+            player.importPreparedTracks ({ b, reader.read (a), reader.read (c), reader.read (d) }, "all");
+            const auto id = [&] (const juce::File& file) { return player.getLibrary().findTrackByFile (file)->id; };
+            expect (player.playLibraryTracks ({ id (a), bid, id (c) }));
+            expect (player.setPlaying (false));
+            player.setShuffleEnabled (true);
+            expect (player.selectTrack (1));
+            expect (pumpUntil ([&] { return ! player.getViewState().loading; }));
+            expect (player.selectTrack (2));
+            gates->hold = true;
+            expect (player.previousTrack());
+            expect (gates->entered.wait (2000));
+            expect (player.enqueueLibraryTracks ({ id (d) }, true));
+            PlayerAppState snapshot;
+            juce::String snapshotError;
+            expect (player.captureStateSnapshot (snapshot, snapshotError), snapshotError);
+            snapshot.playlist.cancelPreview();
+            expectEquals (snapshot.playlist.getSelectedTrack()->libraryId, bid);
+            expect (snapshot.playlist.advanceToPreviousTrack());
+            expectEquals (snapshot.playlist.getSelectedTrack()->libraryId, id (a));
+            expect (player.getViewState().loading);
+            gates->release.signal();
+            expect (pumpUntil ([&] { return ! player.getViewState().loading; }));
+            if (! fail)
+            {
+                expectEquals (player.getPlaylist().getSelectedTrack()->libraryId, bid);
+                expect (player.previousTrack());
+            }
+            expectEquals (player.getPlaylist().getSelectedTrack()->libraryId, id (a));
+        }
     }
     void testClose (const juce::File& directory)
     {

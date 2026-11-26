@@ -111,12 +111,49 @@ private:
 
 namespace
 {
-// Keep outstanding joins owned through process teardown, independently of the closing controller.
-struct ReaderCleanup final : juce::ThreadPool
+class ReaderCleanup
 {
-    ReaderCleanup() : ThreadPool (1) {}
-    ~ReaderCleanup() { removeAllJobs (false, -1); }
-    static ReaderCleanup& instance() { static ReaderCleanup pool; return pool; }
+public:
+    static ReaderCleanup& instance() { static ReaderCleanup cleanup; return cleanup; }
+
+    ~ReaderCleanup()
+    {
+        std::unique_lock lock (mutex);
+        idle.wait (lock, [&] { return outstanding == 0; });
+    }
+
+    void retire (std::function<void()> join)
+    {
+        {
+            const std::lock_guard lock (mutex);
+            ++outstanding;
+        }
+        pool.addJob ([this, work = std::move (join)] () mutable
+        {
+            work();
+            work = {}; // Release the worker and its resolver before reporting a completed join.
+            const std::lock_guard lock (mutex);
+            if (--outstanding == 0)
+            {
+                for (auto& callback : waiters) juce::MessageManager::callAsync (std::move (callback));
+                waiters.clear();
+                idle.notify_all();
+            }
+        });
+    }
+
+    void afterRetirement (std::function<void()> callback)
+    {
+        const std::lock_guard lock (mutex);
+        if (outstanding == 0) juce::MessageManager::callAsync (std::move (callback));
+        else waiters.push_back (std::move (callback));
+    }
+private:
+    std::mutex mutex;
+    std::condition_variable idle;
+    unsigned outstanding = 0;
+    std::vector<std::function<void()>> waiters;
+    juce::ThreadPool pool { 1 };
 };
 }
 
@@ -277,7 +314,11 @@ RemotePlaybackService::~RemotePlaybackService()
 {
     worker->stop();
     if (worker->thread.joinable())
-        ReaderCleanup::instance().addJob ([owner = std::move (worker)] { owner->thread.join(); });
+        ReaderCleanup::instance().retire ([owner = std::move (worker)] { owner->thread.join(); });
+}
+void RemotePlaybackService::afterPendingCleanup (std::function<void()> callback)
+{
+    ReaderCleanup::instance().afterRetirement (std::move (callback));
 }
 void RemotePlaybackService::setResolver (Resolver resolver)
 {

@@ -134,8 +134,8 @@ bool PlaylistModel::prioritiseNextTracks (const std::vector<juce::String>& ids)
         if (id == getSelectedTrack()->id || ! occurrenceIdSet.contains (id.toStdString())) return false;
         if (requested.insert (id.toStdString()).second) ordered.push_back ({ id, navigation.historyIndex + 1 });
     }
-    recordSelection();
-    for (auto& pending : ordered) pending.historyIndex = navigation.historyIndex + 1;
+    if (! previewHistoryIndex) recordSelection();
+    for (auto& pending : ordered) pending.historyIndex = visibleHistoryIndex() + 1;
     for (const auto& pending : navigation.playNextTracks)
         if (! requested.contains (pending.id.toStdString())) ordered.push_back (pending);
     navigation.playNextTracks = std::move (ordered);
@@ -178,12 +178,12 @@ void PlaylistModel::restorePendingNextTracks (const std::vector<PlaylistPendingN
             && (selected == nullptr || selected->id != pending.id))
         {
             auto insertion = pending.beforeHistoryTrackId.isEmpty()
-                ? static_cast<int> (navigation.history.size()) : navigation.historyIndex + 1;
+                ? static_cast<int> (navigation.history.size()) : visibleHistoryIndex() + 1;
             if (const auto found = historyOccurrences.find (pending.beforeHistoryTrackId.toStdString());
                 found != historyOccurrences.end()
                 && juce::isPositiveAndBelow (pending.beforeHistoryOccurrence - 1, static_cast<int> (found->second.size())))
                 insertion = found->second[static_cast<size_t> (pending.beforeHistoryOccurrence - 1)];
-            navigation.playNextTracks.push_back ({ pending.id, std::max (navigation.historyIndex + 1, insertion) });
+            navigation.playNextTracks.push_back ({ pending.id, std::max (visibleHistoryIndex() + 1, insertion) });
         }
     std::stable_sort (navigation.playNextTracks.begin(), navigation.playNextTracks.end(),
         [] (const auto& a, const auto& b) { return a.historyIndex < b.historyIndex; });
@@ -375,6 +375,9 @@ bool PlaylistModel::replaceTracks (std::vector<TrackItem> replacement)
     trackFilePaths.swap (paths);
     fileIdentityCounts.swap (identityCounts);
     filePathCounts.swap (pathCounts);
+    if (! retainedSelection) previewHistoryIndex.reset();
+    else if (previewHistoryIndex && *previewHistoryIndex >= 0)
+        previewHistoryIndex = historyBoundaries[static_cast<size_t> (*previewHistoryIndex + 1)] - 1;
     navigation = std::move (updated);
     if (orderChanged) orderPendingNextTracks();
     return true;
@@ -390,6 +393,7 @@ bool PlaylistModel::moveTrack (int fromIndex, int toIndex)
 
 void PlaylistModel::clear()
 {
+    previewHistoryIndex.reset();
     tracks.clear();
     occurrenceIdSet.clear();
     trackFileIdentities.clear();
@@ -408,9 +412,24 @@ bool PlaylistModel::removeTrack (int index)
     return isValidIndex (index) && removeTracks ({ tracks[static_cast<size_t> (index)].id });
 }
 
-bool PlaylistModel::previewTrack (int index)
+int PlaylistModel::visibleHistoryIndex() const noexcept
+{
+    return previewHistoryIndex && *previewHistoryIndex >= 0 ? *previewHistoryIndex : navigation.historyIndex;
+}
+
+bool PlaylistModel::previewTrack (int index, std::optional<PlaylistNavigation> direction)
 {
     if (! isValidIndex (index)) return false;
+    int historyPosition = -1;
+    if (direction)
+        visitNavigationCandidates (*direction, [&] (int candidate, const NavigationState& state)
+        {
+            if (candidate != index) return false;
+            if (state.historyIndex >= 0 && state.history[static_cast<size_t> (state.historyIndex)] == tracks[static_cast<size_t> (index)].id)
+                historyPosition = state.historyIndex;
+            return true;
+        });
+    previewHistoryIndex = historyPosition;
     navigation.selectedIndex = index;
     return true;
 }
@@ -435,9 +454,24 @@ bool PlaylistModel::selectTrack (int index)
 
 void PlaylistModel::commitPreview()
 {
+    if (! previewHistoryIndex) return;
+    if (*previewHistoryIndex >= 0)
+    {
+        navigation.historyIndex = *previewHistoryIndex;
+        previewHistoryIndex.reset();
+        return;
+    }
     if (const auto* selected = getSelectedTrack())
         std::erase (navigation.shuffleRemainingIds, selected->id);
     recordSelection (true);
+}
+
+void PlaylistModel::cancelPreview()
+{
+    if (! previewHistoryIndex) return;
+    previewHistoryIndex.reset();
+    if (navigation.historyIndex >= 0)
+        navigation.selectedIndex = indexOfId (navigation.history[static_cast<size_t> (navigation.historyIndex)]);
 }
 
 bool PlaylistModel::advanceToNextTrack (PlaylistNavigation kind)
@@ -504,7 +538,7 @@ bool PlaylistModel::hasNavigationCandidate (PlaylistNavigation kind) const
     };
     if (kind == PlaylistNavigation::previous)
     {
-        auto index = navigation.historyIndex;
+        auto index = visibleHistoryIndex();
         if (index >= 0 && navigation.history[static_cast<size_t> (index)] == selected->id)
             --index;
         for (; index >= 0; --index)
@@ -512,7 +546,7 @@ bool PlaylistModel::hasNavigationCandidate (PlaylistNavigation kind) const
         return false;
     }
 
-    for (auto index = navigation.historyIndex + 1;
+    for (auto index = visibleHistoryIndex() + 1;
          index < static_cast<int> (navigation.history.size()); ++index)
         if (available (navigation.history[static_cast<size_t> (index)])) return true;
     return std::any_of (navigation.playNextTracks.begin(), navigation.playNextTracks.end(),
@@ -542,6 +576,7 @@ PlaylistPlaybackPlan PlaylistModel::continuousPlaybackPlan() const
     }
 
     auto future = navigation;
+    future.historyIndex = visibleHistoryIndex();
     std::unordered_map<std::string, int> indices;
     indices.reserve (tracks.size());
     for (int index = 0; index < size(); ++index)
@@ -751,6 +786,8 @@ bool PlaylistModel::visitNavigationCandidates (
 {
     if (! isValidIndex (navigation.selectedIndex)) return false;
     auto next = navigation;
+    const auto startHistory = visibleHistoryIndex();
+    next.historyIndex = startHistory;
     std::unordered_map<std::string, int> indices;
     indices.reserve (tracks.size());
     for (int index = 0; index < size(); ++index)
@@ -775,7 +812,7 @@ bool PlaylistModel::visitNavigationCandidates (
         if (! shuffleEnabled)
         {
             std::unordered_map<std::string, int> previousHistoryPositions;
-            for (int historyIndex = 0; historyIndex < navigation.historyIndex; ++historyIndex)
+            for (int historyIndex = 0; historyIndex < startHistory; ++historyIndex)
                 previousHistoryPositions.insert_or_assign (
                     navigation.history[static_cast<size_t> (historyIndex)].toStdString(),
                     historyIndex);
@@ -784,7 +821,7 @@ bool PlaylistModel::visitNavigationCandidates (
                 const auto previous = previousHistoryPositions.find (
                     tracks[static_cast<size_t> (index)].id.toStdString());
                 next.historyIndex = previous != previousHistoryPositions.end()
-                    ? previous->second : navigation.historyIndex;
+                    ? previous->second : startHistory;
                 if (offer (index)) return true;
             }
             return false;
@@ -877,6 +914,7 @@ void PlaylistModel::rebuildShuffleCycle (NavigationState& state) const
 
 void PlaylistModel::recordSelection (bool keepEarlierPriorities)
 {
+    previewHistoryIndex.reset();
     const auto* selected = getSelectedTrack();
     if (selected == nullptr) return;
     if (const auto priority = std::find_if (navigation.playNextTracks.begin(), navigation.playNextTracks.end(),
