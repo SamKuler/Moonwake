@@ -18,7 +18,6 @@ AudioVisualiserComponent::AudioVisualiserComponent (AudioVisualiser& source, Juc
     : analyser (source), adapter (skin)
 {
     setName ("Output visualizer");
-    setFocusContainerType (FocusContainerType::keyboardFocusContainer);
     int order = 1;
     for (auto* c : std::initializer_list<juce::Component*> { &freeze, &clear, &pairs, &display })
     {
@@ -27,7 +26,7 @@ AudioVisualiserComponent::AudioVisualiserComponent (AudioVisualiser& source, Juc
     }
     addAndMakeVisible (status);
     pairs.setTitle ("Output channel pair");
-    pairs.setTooltip ("Output channel pair");
+    pairs.setTooltip ("Choose an output pair to resume live analysis");
     pairs.setTextWhenNothingSelected ("Output pair");
     display.setTooltip ("History, frequency range, level range and peak hold");
     clear.setTooltip ("Clear analysis history");
@@ -39,6 +38,7 @@ AudioVisualiserComponent::AudioVisualiserComponent (AudioVisualiser& source, Juc
     {
         const auto index = pairs.getSelectedItemIndex();
         if (! juce::isPositiveAndBelow (index, static_cast<int> (choices.size()))) return;
+        freeze.setToggleState (false, juce::dontSendNotification);
         analyser.configure (choices[static_cast<size_t> (index)], data.historySeconds);
         refreshSnapshot();
     };
@@ -57,7 +57,7 @@ AudioVisualiserComponent::~AudioVisualiserComponent() { stopTimer(); analyser.se
 void AudioVisualiserComponent::refreshVisibility()
 {
     auto* peer = getPeer();
-    const bool showing = isShowing() && peer != nullptr && ! peer->isMinimised() && getWidth() > 0 && getHeight() > 0;
+    const bool showing = isShowing() && peer != nullptr && peer->isShowing() && getWidth() > 0 && getHeight() > 0;
     if (active == showing) return;
     active = showing;
     analyser.setActive (active);
@@ -87,7 +87,12 @@ void AudioVisualiserComponent::timerCallback()
 void AudioVisualiserComponent::refreshStyles()
 {
     if (getParentComponent() == nullptr) return;
-    if (const auto resolved = adapter.controlStyleFor (*this, target)) style = *resolved;
+    if (const auto resolved = adapter.controlStyleFor (*this, target))
+    {
+        if (resolved->energyLow != style.energyLow || resolved->energyMid != style.energyMid || resolved->energyHigh != style.energyHigh)
+            spectrogram = {};
+        style = *resolved;
+    }
     adapter.applySlotStyle (freeze, *this, target, "toolbar.freeze");
     adapter.applySlotStyle (clear, *this, target, "toolbar.clear");
     adapter.applySlotStyle (display, *this, target, "toolbar.clear");
@@ -97,8 +102,6 @@ void AudioVisualiserComponent::refreshStyles()
 }
 void AudioVisualiserComponent::lookAndFeelChanged()
 {
-    refreshStyles();
-    spectrogram = {};
     resized();
     repaint();
 }
@@ -192,8 +195,12 @@ void AudioVisualiserComponent::displayMenu()
             if (id == 500) { safe->peakHold = ! safe->peakHold; safe->peaks = safe->data.spectrumPower; }
             else if (id >= 2000) safe->bandLimit = id;
             else if (id > 100) { safe->dbRange = id - 100; safe->spectrogram = {}; }
-            else safe->analyser.configure (safe->data.pair, id);
-            if (! safe->freeze.getToggleState() || id < 100) safe->refreshSnapshot();
+            else
+            {
+                safe->analyser.configure (safe->data.pair, id);
+                safe->data.historySeconds = id;
+            }
+            if (! safe->freeze.getToggleState()) safe->refreshSnapshot();
             else { safe->updateSpectrogram(); safe->repaint(); }
         });
 }
@@ -213,6 +220,9 @@ bool AudioVisualiserComponent::restoreGrid()
 }
 void AudioVisualiserComponent::resized()
 {
+    // The layout host installs the renderer and scale before requesting layout.
+    refreshStyles();
+    if (active && spectrogram.isNull()) updateSpectrogram();
     const int gap = juce::roundToInt (style.itemGap.value_or (8));
     auto area = getLocalBounds();
     auto tool = area.removeFromTop (32);
@@ -224,7 +234,10 @@ void AudioVisualiserComponent::resized()
     }
     status.setBounds (tool);
     area.removeFromTop (gap);
-    auto top = area.removeFromTop (juce::roundToInt (static_cast<float> (area.getHeight() - gap) * 0.58f));
+    const int rowsHeight = std::max (0, area.getHeight() - gap);
+    const int minimumRow = 2 * juce::roundToInt (style.padding.value_or (10)) + 24 + 6 + 20 + 80;
+    const int preferredTop = juce::roundToInt (static_cast<float> (rowsHeight) * 0.58f);
+    auto top = area.removeFromTop (std::min (preferredTop, std::max (rowsHeight / 2, rowsHeight - minimumRow)));
     area.removeFromTop (gap);
     auto divide = [gap] (juce::Rectangle<int>& row)
     {

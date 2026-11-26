@@ -71,6 +71,50 @@ public:
             analyser.release();
             expectEquals (analyser.snapshot().sampleRate, 0.0);
         }
+        beginTest ("A 3 kHz tone spans the phase display at both polarities");
+        for (const int polarity : { -1, 1 })
+        {
+            AudioVisualiser phaseScope;
+            phaseScope.prepare (48000, juce::AudioChannelSet::stereo());
+            phaseScope.setActive (true);
+            juce::AudioBuffer<float> tone (2, n);
+            for (int i = 0; i < n; ++i)
+            {
+                const auto value = static_cast<float> (std::sin (juce::MathConstants<double>::twoPi * (i % 16) / 16.0));
+                tone.setSample (0, i, value);
+                tone.setSample (1, i, value * static_cast<float> (polarity));
+            }
+            phaseScope.push (tone, 0, n, phaseScope.beginBlock());
+            const auto frame = waitFor (phaseScope, n / 48000.0);
+            float low = 1, high = -1, offAxis = 0;
+            for (const auto& xy : frame.xy)
+            {
+                const auto side = xy[1] * static_cast<float> (polarity);
+                low = std::min (low, (xy[0] + side) / 2);
+                high = std::max (high, (xy[0] + side) / 2);
+                offAxis = std::max (offAxis, std::abs (xy[0] - side));
+            }
+            expect (high - low > 1.9f && offAxis < 0.0001f, "XY samples must span the phase axis");
+        }
+
+        beginTest ("Above-full-scale waveforms retain both extrema");
+        {
+            AudioVisualiser scope;
+            scope.prepare (48000, juce::AudioChannelSet::stereo());
+            scope.setActive (true);
+            juce::AudioBuffer<float> input (2, n);
+            std::fill_n (input.getWritePointer (0), n, 1.25f);
+            std::fill_n (input.getWritePointer (1), n, -1.5f);
+            scope.push (input, 0, n, scope.beginBlock());
+            const auto frame = waitFor (scope, n / 48000.0);
+            expect (! frame.history.empty());
+            if (! frame.history.empty())
+            {
+                expectEquals (frame.history.back().minimum[0], 1.25f);
+                expectEquals (frame.history.back().maximum[1], -1.5f);
+            }
+        }
+
         beginTest ("History wraps chronologically at sixty seconds");
         AudioVisualiser analyser;
         analyser.prepare (3000, juce::AudioChannelSet::stereo());

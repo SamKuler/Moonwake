@@ -2486,7 +2486,7 @@ Suggestion: add one visible component node with component "library.add".
 
 应用 0.13.0 起，Listening 和 immersive 可在 `listeningViews` 中声明 `visualizer`。声明 `player.view.visualizer`、`visualizer.view` 或 `visualizer` renderer 的包须设置 `minAppVersion: "0.13.0"`。macOS 的 View → Visualizer 菜单打开分析页。当前皮肤缺少该视图时，应用在本页使用 Foundation，返回 Deck 后恢复当前选择。
 
-`visualizer.view` 最小尺寸为 450 × 260，建议尺寸为 940 × 480。节点使用唯一正数 `focusOrder`。内部焦点依次经过冻结、清除、通道对、显示选项，再按声谱图、频谱、波形和声像顺序访问放大按钮。Escape 恢复四图。每个交互 slot 使用所属布局解析出的 renderer 绘制焦点。
+`visualizer.view` 最小尺寸为 840 × 440，建议尺寸为 940 × 480。节点使用唯一正数 `focusOrder`。内部焦点依次经过冻结、清除、通道对、显示选项，再按声谱图、频谱、波形和声像顺序访问放大按钮。冻结期间调整历史长度只改变已保留帧的显示范围，选择其他通道对会恢复实时采样显示。Escape 恢复四图。每个交互 slot 使用所属布局解析出的 renderer 绘制焦点。
 
 | Slot | Target | 用途 |
 | --- | --- | --- |

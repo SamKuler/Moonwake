@@ -857,7 +857,9 @@
             "component": "visualizer.view",
             "style": "visualizer.default",
             "grow": 1,
-            "focusOrder": 50
+            "focusOrder": 50,
+            "minWidth": 840,
+            "minHeight": 440
           },
           {
             "id": "vis-transport",

@@ -636,7 +636,7 @@ std::shared_ptr<const juce::Path> PlayerComponentCatalog::fallbackIconPath (
 SkinComponentDimensions PlayerComponentCatalog::dimensionsForTarget (juce::StringRef targetRef)
 {
     const juce::String target (targetRef);
-    if (target == "visualizer") return { 450, 260, 940, 480 };
+    if (target == "visualizer") return { 840, 440, 940, 480 };
     if (target == "lyrics") return { 80, 28, 360, 300 };
     if (target == "label") return { 0, 16, 80, 20 };
     if (target == "textButton") return { 28, 28, 84, 34 };

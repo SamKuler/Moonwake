@@ -35,8 +35,8 @@ struct FrameAnalysis
     {
         cursor = warmup = 0;
         samples = frameNumber = nextFrame = 0;
-        lo.fill (1.0f);
-        hi.fill (-1.0f);
+        lo.fill (std::numeric_limits<float>::infinity());
+        hi.fill (-std::numeric_limits<float>::infinity());
         if (rate <= 40) return;
         const auto binAt = [rate] (double band)
         {
@@ -76,8 +76,8 @@ struct FrameAnalysis
         row.seconds = seconds;
         row.minimum = lo;
         row.maximum = hi;
-        lo.fill (1.0f);
-        hi.fill (-1.0f);
+        lo.fill (std::numeric_limits<float>::infinity());
+        hi.fill (-std::numeric_limits<float>::infinity());
         out.spectrumPower.fill (0);
         for (size_t ch = 0; ch < 2; ++ch)
         {
@@ -117,7 +117,7 @@ struct FrameAnalysis
         out.correlation = ll * rr > 0.0 ? static_cast<float> (cross / std::sqrt (ll * rr)) : 0.0f;
         for (size_t i = 0; i < out.xy.size(); ++i)
         {
-            const auto j = (static_cast<size_t> (cursor) + i * n / out.xy.size()) % n;
+            const auto j = (static_cast<size_t> (cursor) + n - out.xy.size() + i) % n;
             out.xy[i] = { ring[0][j], ring[1][j] };
         }
         return row;

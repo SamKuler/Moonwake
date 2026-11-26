@@ -187,6 +187,16 @@ int runPluginScannerFixture (int argc, char* argv[])
 
 int main (int argc, char* argv[])
 {
+   #if JUCE_MAC
+    // Synthetic test windows live for one invocation, including abnormal-exit child fixtures.
+    @autoreleasepool
+    {
+        auto* defaults = [NSUserDefaults standardUserDefaults];
+        auto* arguments = [NSMutableDictionary dictionaryWithDictionary:[defaults volatileDomainForName:NSArgumentDomain]];
+        arguments[@"ApplePersistenceIgnoreState"] = @YES;
+        [defaults setVolatileDomain:arguments forName:NSArgumentDomain];
+    }
+   #endif
     juce::ScopedJuceInitialiser_GUI initialiser;
 
     if (argc == 7 && juce::String (argv[1]) == "--skin-install-worker")
