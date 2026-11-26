@@ -93,7 +93,8 @@ private:
         utilities (runtime, fixtures, cancelled);
         network (runtime, fixtures, cancelled);
         lifecycle (runtime, fixtures, cancelled);
-        logMessage ("Healthy helper peak RSS " + juce::String (native.peakResidentBytes) + " bytes");
+        logMessage ("Healthy helper: peak RSS " + juce::String (native.peakResidentBytes)
+            + " bytes, peak physical footprint " + juce::String (native.peakPhysicalFootprintBytes) + " bytes");
     }
     static juce::var object() { return juce::var (new juce::DynamicObject); }
 
@@ -295,7 +296,9 @@ private:
         beginTest ("RSS supervision terminates an over-budget helper and the next job succeeds");
         const auto over = call ("memory", cancel);
         expect (over.status.getErrorMessage().contains ("256 MiB"), over.status.getErrorMessage());
-        logMessage ("RSS at budget termination " + juce::String (over.peakResidentBytes) + " bytes");
+        expect (std::max (over.peakResidentBytes, over.peakPhysicalFootprintBytes) > 256LL * 1024 * 1024);
+        logMessage ("Budget termination: peak RSS " + juce::String (over.peakResidentBytes)
+            + " bytes, peak physical footprint " + juce::String (over.peakPhysicalFootprintBytes) + " bytes");
         expect (static_cast<bool> (call ("ready", cancel).value["ready"]));
     }
 

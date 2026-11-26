@@ -35,7 +35,7 @@ MusicSourceJobResult<T> fail (juce::String error)
 template <typename T>
 MusicSourceJobResult<T> transfer (const JsonResult& result)
 {
-    return { {}, result.status, result.updateLog, result.updateUrl, result.peakResidentBytes };
+    return { {}, result.status, result.updateLog, result.updateUrl, result.peakResidentBytes, result.peakPhysicalFootprintBytes };
 }
 
 bool webUrl (const juce::var& value)
@@ -147,11 +147,15 @@ JsonResult supervise (const juce::File& runner, const juce::MemoryBlock& code, c
             if (errno == ECHILD) pid = -1;
             return fail<juce::var> ("Could not supervise the source helper.");
         }
-        rusage_info_v2 usage {};
-        if (proc_pid_rusage (pid, RUSAGE_INFO_V2, reinterpret_cast<rusage_info_t*> (&usage)) == 0)
+        rusage_info_v4 usage {};
+        if (proc_pid_rusage (pid, RUSAGE_INFO_V4, reinterpret_cast<rusage_info_t*> (&usage)) == 0)
         {
             result.peakResidentBytes = std::max (result.peakResidentBytes, static_cast<juce::int64> (usage.ri_resident_size));
-            if (usage.ri_resident_size > resident)
+            // The footprint ledger keeps compressed/swapped private pages charged to
+            // this process. Its lifetime peak also covers spikes between samples.
+            result.peakPhysicalFootprintBytes = std::max (result.peakPhysicalFootprintBytes,
+                static_cast<juce::int64> (std::max (usage.ri_phys_footprint, usage.ri_lifetime_max_phys_footprint)));
+            if (usage.ri_resident_size > resident || result.peakPhysicalFootprintBytes > static_cast<juce::int64> (resident))
             {
                 result.status = juce::Result::fail ("Source helper exceeded the 256 MiB memory limit.");
                 return result;

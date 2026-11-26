@@ -10,7 +10,7 @@ struct MusicSourceJobResult
     T value {};
     juce::Result status = juce::Result::ok();
     juce::String updateLog, updateUrl;
-    juce::int64 peakResidentBytes = 0;
+    juce::int64 peakResidentBytes = 0, peakPhysicalFootprintBytes = 0;
 };
 
 // Each call owns one short-lived helper. Call from a background worker and keep
