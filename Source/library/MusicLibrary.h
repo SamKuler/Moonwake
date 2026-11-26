@@ -75,7 +75,7 @@ private:
     std::vector<SavedPlaylist> playlists;
     std::vector<juce::String> favourites;
     std::unordered_set<std::string> favouriteIds;
-    std::unordered_map<std::string, size_t> trackIndices;
+    std::unordered_map<std::string, size_t> trackIndices, remoteIndices;
     // Restored records can share a physical file; the first record remains the alias match.
     std::unordered_map<std::string, std::set<size_t>> filePathIndices, fileIdentityIndices;
 

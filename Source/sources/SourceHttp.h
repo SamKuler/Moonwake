@@ -1,0 +1,35 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+
+#include <atomic>
+
+struct SourceHttpRequest
+{
+    juce::URL url;
+    juce::String method = "GET";
+    juce::StringPairArray headers;
+    juce::MemoryBlock body;
+    int timeoutMs = 10000;
+    size_t maxResponseBytes = 8 * 1024 * 1024;
+};
+
+struct SourceHttpResponse
+{
+    int status = 0;
+    juce::StringPairArray headers;
+    juce::MemoryBlock bytes;
+    juce::String error;
+};
+
+class SourceHttp
+{
+public:
+    // Preserve the original octets of signed URLs with URL::createWithoutParsing.
+    [[nodiscard]] static bool isHttpUrl (const juce::URL&, bool allowQuery = true);
+    [[nodiscard]] static bool sameOrigin (const juce::URL&, const juce::URL&);
+
+    // Run on a background thread. A completed HTTP response retains its status, including errors.
+    [[nodiscard]] static SourceHttpResponse request (
+        const SourceHttpRequest&, const std::atomic_bool* cancelled = nullptr);
+};

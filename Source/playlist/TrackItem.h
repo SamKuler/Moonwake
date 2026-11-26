@@ -2,6 +2,7 @@
 
 #include <juce_core/juce_core.h>
 #include "audio/LoudnessNormalization.h"
+#include "sources/TrackSource.h"
 
 struct TrackItem
 {
@@ -15,6 +16,8 @@ struct TrackItem
     }
 
     juce::File file;
+    TrackSource source;
+    juce::String artworkUrl;
     juce::String id { juce::Uuid().toString() };
     juce::String libraryId;
     juce::String title;

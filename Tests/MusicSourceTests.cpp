@@ -1,0 +1,440 @@
+#include "library/LibraryRestore.h"
+#include "state/AppStateStore.h"
+#include "sources/MusicSourceStore.h"
+#include "fixtures/TemporaryDirectoryCleanup.h"
+
+#include <chrono>
+#include <future>
+#include <thread>
+
+namespace
+{
+TrackItem catalogTrack (const juce::String& itemId, const juce::String& title)
+{
+    TrackItem track;
+    track.source.kind = TrackSource::Kind::catalog;
+    track.source.provider = "sessions";
+    track.source.itemId = itemId;
+    track.title = title;
+    return track;
+}
+
+#if JUCE_MAC
+class LoopbackHttp
+{
+public:
+    using Handler = std::function<void(juce::StreamingSocket&)>;
+
+    explicit LoopbackHttp (Handler deliver) : requestRead (received.get_future())
+    {
+        if (! listener.createListener (0, "127.0.0.1")) return;
+        port = listener.getBoundPort();
+        worker = std::thread ([this, serve = std::move (deliver)]
+        {
+            const std::unique_ptr<juce::StreamingSocket> connection (listener.waitForNextConnection());
+            if (connection == nullptr)
+            {
+                received.set_value ({});
+                return;
+            }
+            received.set_value (readRequest (*connection));
+            serve (*connection);
+        });
+    }
+
+    ~LoopbackHttp()
+    {
+        listener.close();
+        if (worker.joinable()) worker.join();
+    }
+
+    juce::String address() const { return "http://127.0.0.1:" + juce::String (port); }
+
+    juce::String waitForRequest()
+    {
+        return requestRead.wait_for (std::chrono::seconds (3)) == std::future_status::ready
+            ? requestRead.get() : juce::String();
+    }
+
+    static Handler reply (juce::String status, juce::String body, juce::String additionalHeaders = {})
+    {
+        return [code = std::move (status), content = std::move (body), headers = std::move (additionalHeaders)]
+            (juce::StreamingSocket& socket)
+        {
+            const auto message = "HTTP/1.1 " + code
+                + "\r\nConnection: close\r\nContent-Length: " + juce::String (content.getNumBytesAsUTF8())
+                + "\r\n" + headers + "\r\n" + content;
+            socket.write (message.toRawUTF8(), static_cast<int> (message.getNumBytesAsUTF8()));
+        };
+    }
+
+private:
+    static juce::String readRequest (juce::StreamingSocket& socket)
+    {
+        std::string request;
+        while (request.size() < 65536 && socket.waitUntilReady (true, 1000) == 1)
+        {
+            char chunk[4096];
+            const auto count = socket.read (chunk, sizeof (chunk), false);
+            if (count <= 0) break;
+            request.append (chunk, static_cast<size_t> (count));
+            if (const auto headEnd = request.find ("\r\n\r\n"); headEnd != std::string::npos)
+            {
+                const auto head = juce::String (request.substr (0, headEnd)).toLowerCase();
+                const auto contentLength = head.fromFirstOccurrenceOf ("\r\ncontent-length:", false, false).getIntValue();
+                if (request.size() >= headEnd + 4 + static_cast<size_t> (contentLength)) break;
+            }
+        }
+        return juce::String (request);
+    }
+
+    juce::StreamingSocket listener;
+    int port = 0;
+    std::promise<juce::String> received;
+    std::future<juce::String> requestRead;
+    std::thread worker;
+};
+
+WebDavConnection localConnection (const LoopbackHttp& server)
+{
+    return { "connection", "Music", server.address() + "/gateway", juce::String::fromUTF8 ("曲库"), {}, {} };
+}
+
+constexpr auto pathToRoot = "/gateway/%E6%9B%B2%E5%BA%93/";
+constexpr auto rootEntry = R"(
+    <D:response>
+        <D:href>/gateway/%E6%9B%B2%E5%BA%93/</D:href>
+        <D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop>
+        <D:status>HTTP/1.1 200 OK</D:status></D:propstat>
+    </D:response>
+)";
+
+juce::String directoryXml (const juce::String& children)
+{
+    return juce::String (R"(<D:multistatus xmlns:D="DAV:">)") + rootEntry + children + "</D:multistatus>";
+}
+
+WebDavListing fetchListing (const LoopbackHttp& server)
+{
+    return std::async (std::launch::async, [&]
+    {
+        return WebDavClient::list (localConnection (server), {}, SourceCredentials {});
+    }).get();
+}
+
+SourceHttpResponse fetchHttp (const SourceHttpRequest& request)
+{
+    return std::async (std::launch::async, [&] { return SourceHttp::request (request); }).get();
+}
+#endif
+
+class MusicSourceTests final : public juce::UnitTest
+{
+public:
+    MusicSourceTests() : UnitTest ("MusicSource", "sources") {}
+
+    void runTest() override
+    {
+        beginTest ("Remote library records use provider identities and retain their IDs on refresh");
+        {
+            MusicLibrary library;
+            auto first = catalogTrack ("123", "First");
+            const auto id = library.upsertTrack (first);
+            const auto second = library.upsertTrack (catalogTrack ("456", "Second"));
+            expect (id.isNotEmpty() && second.isNotEmpty() && id != second);
+            expectEquals (static_cast<int> (library.getTracks().size()), 2);
+            first.title = "Updated title";
+            first.id = juce::Uuid().toString();
+            expectEquals (library.upsertTrack (first), id);
+            if (const auto* restored = library.getTrack (id))
+                expectEquals (restored->title, first.title);
+            expect (library.findTrackByFile ({}) == nullptr);
+            expect (! library.replaceTrack (id, catalogTrack ("456", "Collision")));
+        }
+
+        beginTest ("Remote queue occurrences retain separate IDs and bypass local file restoration");
+        {
+            PlayerAppState state;
+            auto remote = catalogTrack ("123", "Remote");
+            remote.artworkUrl = "https://covers.example.test/cover.jpg";
+            remote.file = juce::File ("/private/audio-cache/temporary.wav");
+            const auto oldLocal = juce::File ("/music/legacy.wav");
+            state.playlist.addTrack (remote);
+            state.playlist.addTrack (remote);
+            state.playlist.addTrack ({ oldLocal, "Local", 12.3 });
+            state.playlist.selectTrack (1);
+            auto tree = AppStateStore::toValueTree (state);
+            auto records = tree.getChildWithName ("MusicLibrary").getChildWithName ("Tracks");
+            if (auto source = records.getChild (0).getChildWithName ("Source"); source.isValid())
+            {
+                source.setProperty ("url", "https://audio.example.test/song?secret=temporary", nullptr);
+                source.setProperty ("password", "secret", nullptr);
+            }
+            auto restored = AppStateStore::fromValueTree (tree);
+            expectEquals (restored.playlist.size(), 3);
+            if (const auto* selected = restored.playlist.getSelectedTrack())
+                expectEquals (selected->id, state.playlist.getTrack (1)->id);
+            if (restored.playlist.size() != 3) return;
+            const auto* first = restored.playlist.getTrack (0);
+            const auto* duplicate = restored.playlist.getTrack (1);
+            expect (first->id != duplicate->id && first->libraryId == duplicate->libraryId);
+            expect (first->file == juce::File {} && first->source.isRemote());
+            expectEquals (first->source.itemId, remote.source.itemId);
+            expectEquals (first->artworkUrl, remote.artworkUrl);
+            expect (restored.playlist.getTrack (2)->file == oldLocal);
+            const auto exported = AppStateStore::toValueTree (restored);
+            const auto savedRecord = exported.getChildWithName ("MusicLibrary")
+                                             .getChildWithName ("Tracks").getChild (0);
+            const auto savedSource = savedRecord.getChildWithName ("Source");
+            expect (! savedRecord.hasProperty ("path") && ! savedSource.hasProperty ("url")
+                    && ! savedSource.hasProperty ("password"));
+            juce::StringArray warnings;
+            expect (prepareLibraryRestore (restored.library, restored.playlist, {}, nullptr, warnings));
+            expect (restored.playlist.getTrack (0)->available);
+            expect (! restored.playlist.getTrack (2)->available);
+        }
+
+        beginTest ("Legacy local files survive current state roundtrip");
+        {
+            PlayerAppState state;
+            const auto file = juce::File ("/music/older.wav");
+            state.playlist.addTrack ({ file, "Older", 2.0 });
+            auto legacy = AppStateStore::toValueTree (state);
+            legacy.setProperty ("schemaVersion", 15, nullptr);
+            const auto migrated = AppStateStore::fromValueTree (legacy);
+            const auto roundtrip = AppStateStore::fromValueTree (AppStateStore::toValueTree (migrated));
+            expectEquals (roundtrip.playlist.size(), 1);
+            if (const auto* track = roundtrip.playlist.getTrack (0))
+                expect (track->file == file && ! track->source.isRemote());
+        }
+
+        beginTest ("WebDAV resource identity keeps escaped slash and connection scope");
+        {
+            TrackSource first;
+            first.kind = TrackSource::Kind::webdav;
+            first.connectionId = "personal";
+            first.path = "Music/%e6%9b%b2%2fDemo.flac";
+            auto second = first;
+            second.path = juce::String::fromUTF8 ("Music/曲%2FDemo.flac");
+            expectEquals (first.identity(), second.identity());
+            second.path = juce::String::fromUTF8 ("Music/曲/Demo.flac");
+            expect (first.identity() != second.identity());
+            second = first;
+            second.connectionId = "studio";
+            expect (first.identity() != second.identity());
+            second.path = "Music/a%2F%2e%2e%2Fb";
+            expect (second.identity().isEmpty());
+            second.path = "Music/%2E%2e/away.flac";
+            expect (second.identity().isEmpty());
+            second.path = "Music/%FF.flac";
+            expect (second.identity().isEmpty());
+        }
+
+        beginTest ("A WebDAV record restores its path and cache validators without a local file");
+        {
+            PlayerAppState state;
+            TrackItem track;
+            track.source.kind = TrackSource::Kind::webdav;
+            track.source.connectionId = "account";
+            track.source.path = juce::String::fromUTF8 ("音乐%2fA.flac");
+            track.source.etag = "W/\"version\"";
+            track.source.sizeBytes = 1024;
+            track.source.modifiedAtMs = 784111777000;
+            track.artworkUrl = "https://covers.example.test/artwork?signature=private";
+            state.playlist.addTrack (track);
+            const auto restored = AppStateStore::fromValueTree (AppStateStore::toValueTree (state));
+            expectEquals (restored.playlist.size(), 1);
+            if (const auto* saved = restored.playlist.getTrack (0))
+            {
+                expectEquals (saved->source.identity(), track.source.identity());
+                expectEquals (saved->source.path, juce::String ("%E9%9F%B3%E4%B9%90%2FA.flac"));
+                expectEquals (saved->source.etag, track.source.etag);
+                expectEquals (saved->source.sizeBytes, track.source.sizeBytes);
+                expectEquals (saved->source.modifiedAtMs, track.source.modifiedAtMs);
+                expect (saved->file == juce::File {} && saved->artworkUrl.isEmpty());
+            }
+        }
+
+        beginTest ("Source configuration persists credential references and provider capabilities atomically");
+        {
+            const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                .getChildFile ("moonwake-test-sources-" + juce::Uuid().toString());
+            const auto file = folder.getChildFile ("sources.xml");
+            const MusicSourceStore store (file);
+            MusicSourceConfiguration configured;
+            configured.webDavConnections.push_back ({
+                "connection", "Personal Music", "https://example.test/webdav",
+                "/home/music", "sam", "credential-key"
+            });
+            ImportedMusicSource script;
+            script.id = "source";
+            script.name = "Local script";
+            script.author = "Author";
+            script.version = "1.2.3";
+            script.scriptFile = folder.getChildFile ("source.js");
+            script.digest = "fixture-digest";
+            script.enabled = true;
+            script.providerQualities.emplace ("sessions", juce::StringArray { "128k", "flac" });
+            script.providerQualities.emplace ("performances", juce::StringArray { "320k" });
+            configured.importedSources.push_back (script);
+
+            expect (store.save (configured).wasOk());
+            MusicSourceConfiguration restored;
+            expect (store.load (restored).wasOk());
+            expectEquals (static_cast<int> (restored.webDavConnections.size()), 1);
+            if (! restored.webDavConnections.empty())
+            {
+                const auto& connection = restored.webDavConnections.front();
+                expectEquals (connection.credentialId, juce::String ("credential-key"));
+                expectEquals (connection.baseUrl, configured.webDavConnections.front().baseUrl);
+                expectEquals (connection.rootPath, configured.webDavConnections.front().rootPath);
+                expectEquals (connection.username, configured.webDavConnections.front().username);
+            }
+            expectEquals (static_cast<int> (restored.importedSources.size()), 1);
+            if (! restored.importedSources.empty())
+            {
+                const auto& source = restored.importedSources.front();
+                expect (source.enabled && source.scriptFile == script.scriptFile);
+                expectEquals (source.digest, script.digest);
+                expect (source.providerQualities == script.providerQualities);
+            }
+
+            const auto previous = file.loadFileAsString();
+            configured.webDavConnections.front().baseUrl = "https://sam:password@example.test/webdav";
+            expect (store.save (configured).failed());
+            expectEquals (file.loadFileAsString(), previous);
+            if (auto corrupted = juce::XmlDocument::parse (file))
+            {
+                corrupted->setAttribute ("version", 99);
+                expect (corrupted->writeTo (file));
+                expect (store.load (restored).failed());
+                expectEquals (static_cast<int> (restored.webDavConnections.size()), 1);
+            }
+            expect (deleteTestDirectory (folder));
+        }
+
+#if JUCE_MAC
+        beginTest ("PROPFIND collects namespaced properties, escaped leaves and directory entries");
+        {
+            const auto xml = directoryXml (R"(
+                <response xmlns="DAV:">
+                    <href>/gateway/%E6%9B%B2%E5%BA%93/%E9%9F%B3%E4%B9%90%2fMix%25+Take.flac</href>
+                    <propstat><prop><getcontentlength>999</getcontentlength></prop>
+                        <status>HTTP/1.1 404 Not Found</status></propstat>
+                    <propstat><prop><resourcetype/><getcontentlength>1234</getcontentlength></prop>
+                        <status>HTTP/1.1 200 OK</status></propstat>
+                    <propstat><prop><getetag>&quot;abc&quot;</getetag>
+                        <getlastmodified>Sun, 06 Nov 1994 08:49:37 GMT</getlastmodified></prop>
+                        <status>HTTP/1.1 200 OK</status></propstat>
+                </response>
+                <D:response><D:href>/gateway/%E6%9B%B2%E5%BA%93/Live%20Sets/</D:href>
+                    <D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop>
+                    <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+            )");
+            LoopbackHttp server (LoopbackHttp::reply ("207 Multi-Status", xml));
+            const auto listing = fetchListing (server);
+            expect (server.waitForRequest().startsWith (juce::String ("PROPFIND ") + pathToRoot + " HTTP/"));
+            expect (listing.error.isEmpty(), listing.error);
+            expectEquals (static_cast<int> (listing.entries.size()), 2);
+            if (listing.entries.size() == 2)
+            {
+                const auto& file = listing.entries[0];
+                expectEquals (file.path, juce::String ("%E9%9F%B3%E4%B9%90%2FMix%25+Take.flac"));
+                expectEquals (file.displayName, juce::String::fromUTF8 ("音乐/Mix%+Take.flac"));
+                expect (! file.directory);
+                expectEquals (file.sizeBytes, juce::int64 (1234));
+                expectEquals (file.etag, juce::String ("\"abc\""));
+                expectEquals (file.modifiedAtMs, juce::int64 (784111777000));
+                expect (listing.entries[1].directory);
+                expectEquals (listing.entries[1].path, juce::String ("Live%20Sets"));
+                LoopbackHttp media (LoopbackHttp::reply ("200 OK", "audio"));
+                SourceHttpRequest download;
+                download.url = WebDavClient::resourceUrl (localConnection (media), file.path);
+                expectEquals (download.url.toString (true), media.address() + pathToRoot + file.path);
+                expectEquals (fetchHttp (download).status, 200);
+                expect (media.waitForRequest().startsWith (juce::String ("GET ") + pathToRoot + file.path + " HTTP/"));
+            }
+        }
+
+        beginTest ("Empty WebDAV directories, authorization failures and unsafe hrefs are distinct results");
+        {
+            const LoopbackHttp empty (LoopbackHttp::reply ("207 Multi-Status", directoryXml ({})));
+            const auto emptyListing = fetchListing (empty);
+            expect (emptyListing.error.isEmpty() && emptyListing.entries.empty(), emptyListing.error);
+
+            const LoopbackHttp denied (LoopbackHttp::reply ("401 Unauthorized", "Unauthorized"));
+            const auto deniedListing = fetchListing (denied);
+            expect (deniedListing.error.contains ("401") && deniedListing.entries.empty(), deniedListing.error);
+
+            const auto xml = directoryXml (R"(<D:response><D:href>/gateway/foreign/song.flac</D:href></D:response>)");
+            const LoopbackHttp unsafe (LoopbackHttp::reply ("207 Multi-Status", xml));
+            const auto unsafeListing = fetchListing (unsafe);
+            expect (unsafeListing.error.isNotEmpty() && unsafeListing.entries.empty());
+            expect (WebDavClient::resourceUrl (localConnection (unsafe), "%2e%2e/foreign/song.flac").isEmpty());
+
+            const auto dtd = R"(<!DOCTYPE D:multistatus [<!ENTITY track "forbidden">]>)";
+            const LoopbackHttp entity (LoopbackHttp::reply ("207 Multi-Status", dtd + directoryXml ({})));
+            const auto entityListing = fetchListing (entity);
+            expect (entityListing.error.isNotEmpty() && entityListing.entries.empty());
+        }
+
+        beginTest ("HTTP redirect preserves public Range and drops origin credentials");
+        {
+            LoopbackHttp destination (LoopbackHttp::reply ("206 Partial Content", "range"));
+            LoopbackHttp redirect (LoopbackHttp::reply ("302 Found", "",
+                "Location: " + destination.address() + "/track\r\n"));
+            SourceHttpRequest request;
+            request.url = juce::URL::createWithoutParsing (redirect.address() + "/song");
+            request.headers.set ("Authorization", "Bearer secret");
+            request.headers.set ("X-Source-Token", "other-secret");
+            request.headers.set ("Range", "bytes=0-4");
+            const auto response = fetchHttp (request);
+            expect (response.error.isEmpty(), response.error);
+            expectEquals (response.status, 206);
+            expectEquals (response.bytes.toString(), juce::String ("range"));
+            const auto first = redirect.waitForRequest().toLowerCase();
+            const auto next = destination.waitForRequest().toLowerCase();
+            expect (first.contains ("authorization: bearer secret"));
+            expect (next.contains ("range: bytes=0-4"));
+            expect (! next.contains ("authorization:"), "Authorization reached the redirect target.");
+            expect (! next.contains ("x-source-token:"), "The custom authentication header reached the redirect target.");
+        }
+
+        beginTest ("HTTP bounds the body and cancels a request whose response is stalled");
+        {
+            const LoopbackHttp oversized (LoopbackHttp::reply ("200 OK", juce::String::repeatedString ("data", 32)));
+            SourceHttpRequest request;
+            request.url = juce::URL::createWithoutParsing (oversized.address());
+            request.maxResponseBytes = 17;
+            const auto limited = fetchHttp (request);
+            expectEquals (limited.status, 200);
+            expect (limited.error.isNotEmpty() && limited.bytes.isEmpty());
+
+            LoopbackHttp stalled ([] (juce::StreamingSocket& socket)
+            {
+                if (socket.waitUntilReady (true, 2500) == 1)
+                {
+                    char unused = 0;
+                    socket.read (&unused, 1, false);
+                }
+            });
+            request.url = juce::URL::createWithoutParsing (stalled.address());
+            request.timeoutMs = 5000;
+            std::atomic_bool cancelled { false };
+            const auto start = juce::Time::getMillisecondCounterHiRes();
+            auto response = std::async (std::launch::async, [&]
+            {
+                return SourceHttp::request (request, &cancelled);
+            });
+            expect (stalled.waitForRequest().isNotEmpty());
+            cancelled = true;
+            const auto stopped = response.get();
+            expect (stopped.error.isNotEmpty() && stopped.status == 0 && stopped.bytes.isEmpty());
+            expect (juce::Time::getMillisecondCounterHiRes() - start < 2000.0);
+        }
+#endif
+    }
+};
+
+MusicSourceTests musicSourceTests;
+}

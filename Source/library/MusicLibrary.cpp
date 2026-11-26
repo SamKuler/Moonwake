@@ -54,14 +54,27 @@ SavedPlaylist* MusicLibrary::editablePlaylist (const juce::String& id)
 
 juce::String MusicLibrary::upsertTrack (TrackItem track)
 {
-    auto identity = track.fileIdentity.isNotEmpty() ? track.fileIdentity : trackFileIdentity (track.file);
-    const auto path = filePathIndices.find (pathIndexKey (track.file));
-    const auto alias = fileIdentityIndices.find (identity.toStdString());
-    if (path != filePathIndices.end() || alias != fileIdentityIndices.end())
+    std::optional<size_t> existing;
+    juce::String identity;
+    if (track.source.isRemote())
     {
-        const auto index = path != filePathIndices.end() ? *path->second.begin() : *alias->second.begin();
-        const auto id = tracks[index].id;
-        static_cast<void> (replaceTrackAt (index, std::move (track), std::move (identity)));
+        const auto key = track.source.identity();
+        if (key.isEmpty()) return {};
+        if (const auto found = remoteIndices.find (key.toStdString()); found != remoteIndices.end())
+            existing = found->second;
+    }
+    else
+    {
+        identity = track.fileIdentity.isNotEmpty() ? track.fileIdentity : trackFileIdentity (track.file);
+        const auto path = filePathIndices.find (pathIndexKey (track.file));
+        const auto alias = fileIdentityIndices.find (identity.toStdString());
+        if (path != filePathIndices.end()) existing = *path->second.begin();
+        else if (alias != fileIdentityIndices.end()) existing = *alias->second.begin();
+    }
+    if (existing)
+    {
+        const auto id = tracks[*existing].id;
+        static_cast<void> (replaceTrackAt (*existing, std::move (track), std::move (identity)));
         return id;
     }
     while (track.id.isEmpty() || getTrack (track.id) != nullptr)
@@ -78,40 +91,67 @@ bool MusicLibrary::replaceTrack (const juce::String& id, TrackItem replacement)
 {
     const auto existing = trackIndices.find (id.toStdString());
     if (existing == trackIndices.end()) return false;
-    auto identity = replacement.fileIdentity.isNotEmpty() ? replacement.fileIdentity : trackFileIdentity (replacement.file);
-    if (replacement.fileIdentity.isEmpty() && ! replacement.file.existsAsFile()
-        && replacement.file == tracks[existing->second].file)
-        identity = tracks[existing->second].fileIdentity;
+    juce::String identity;
+    if (! replacement.source.isRemote())
+    {
+        identity = replacement.fileIdentity.isNotEmpty() ? replacement.fileIdentity : trackFileIdentity (replacement.file);
+        const auto& current = tracks[existing->second];
+        if (! current.source.isRemote() && replacement.fileIdentity.isEmpty()
+            && ! replacement.file.existsAsFile() && replacement.file == current.file)
+            identity = current.fileIdentity;
+    }
     return replaceTrackAt (existing->second, std::move (replacement), std::move (identity));
 }
 
 void MusicLibrary::indexTrack (size_t index)
 {
-    trackIndices.emplace (tracks[index].id.toStdString(), index);
-    filePathIndices[pathIndexKey (tracks[index].file)].insert (index);
-    fileIdentityIndices[tracks[index].fileIdentity.toStdString()].insert (index);
+    const auto& track = tracks[index];
+    trackIndices.emplace (track.id.toStdString(), index);
+    if (track.source.isRemote())
+        remoteIndices.emplace (track.source.identity().toStdString(), index);
+    else
+    {
+        filePathIndices[pathIndexKey (track.file)].insert (index);
+        fileIdentityIndices[track.fileIdentity.toStdString()].insert (index);
+    }
 }
 
 bool MusicLibrary::replaceTrackAt (size_t index, TrackItem replacement, juce::String identity)
 {
-    const auto oldPath = pathIndexKey (tracks[index].file);
+    const auto& current = tracks[index];
+    const auto wasRemote = current.source.isRemote();
+    const auto isRemote = replacement.source.isRemote();
+    const auto previousSource = current.source.identity().toStdString();
+    const auto nextSource = replacement.source.identity().toStdString();
+    const auto oldPath = pathIndexKey (current.file);
     const auto newPath = pathIndexKey (replacement.file);
-    const auto oldIdentity = tracks[index].fileIdentity.toStdString();
+    const auto oldIdentity = current.fileIdentity.toStdString();
     const auto newIdentity = identity.toStdString();
-    if (oldPath != newPath)
+    const auto pathChanged = wasRemote || oldPath != newPath;
+    const auto identityChanged = wasRemote || oldIdentity != newIdentity;
+    if (isRemote)
     {
-        if (filePathIndices.contains (newPath)) return false;
-        if (newIdentity != oldIdentity && fileIdentityIndices.contains (newIdentity)) return false;
+        if (nextSource.empty() || (nextSource != previousSource && remoteIndices.contains (nextSource)))
+            return false;
+        if (nextSource != previousSource) remoteIndices.emplace (nextSource, index);
     }
-    if (oldPath != newPath)
+    else
     {
-        filePathIndices[newPath].insert (index);
-        removeFileIndex (filePathIndices, oldPath, index);
+        if (pathChanged && (filePathIndices.contains (newPath)
+                            || (identityChanged && fileIdentityIndices.contains (newIdentity))))
+            return false;
+        if (pathChanged) filePathIndices[newPath].insert (index);
+        if (identityChanged) fileIdentityIndices[newIdentity].insert (index);
     }
-    if (oldIdentity != newIdentity)
+
+    if (wasRemote)
     {
-        fileIdentityIndices[newIdentity].insert (index);
-        removeFileIndex (fileIdentityIndices, oldIdentity, index);
+        if (previousSource != nextSource) remoteIndices.erase (previousSource);
+    }
+    else
+    {
+        if (isRemote || pathChanged) removeFileIndex (filePathIndices, oldPath, index);
+        if (isRemote || identityChanged) removeFileIndex (fileIdentityIndices, oldIdentity, index);
     }
     replacement.id = tracks[index].id;
     replacement.libraryId.clear();
@@ -300,7 +340,14 @@ bool MusicLibrary::restore (std::vector<TrackItem> restoredTracks,
     {
         if (track.id.isEmpty() || ! trackIds.insert (track.id).second) return false;
         track.libraryId.clear();
-        if (track.fileIdentity.isEmpty()) track.fileIdentity = trackFileIdentity (track.file);
+        if (track.source.isRemote())
+        {
+            const auto key = track.source.identity();
+            if (key.isEmpty() || restored.remoteIndices.contains (key.toStdString())) return false;
+            track.fileIdentity.clear();
+        }
+        else if (track.fileIdentity.isEmpty())
+            track.fileIdentity = trackFileIdentity (track.file);
         restored.tracks.push_back (std::move (track));
         restored.indexTrack (restored.tracks.size() - 1);
     }

@@ -42,6 +42,12 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
         if (isCancelled())
             return false;
 
+        if (saved.source.isRemote())
+        {
+            prepared.push_back (saved);
+            continue;
+        }
+
         auto restored = saved;
         const auto currentStamp = trackFileStamp (saved.file);
         if (currentStamp.identity.isEmpty())

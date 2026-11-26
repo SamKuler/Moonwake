@@ -26,4 +26,9 @@ juce::File artworkCacheRoot()
 {
     return applicationDataRoot().getChildFile ("Artwork");
 }
+
+juce::File musicSourcesRoot()
+{
+    return applicationDataRoot().getChildFile ("Music Sources");
+}
 }

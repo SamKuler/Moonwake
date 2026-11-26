@@ -43,10 +43,19 @@ bool PlaylistModel::insertTracks (int beforeIndex, std::vector<TrackItem> insert
         while (track.id.isEmpty() || occurrenceIdSet.contains (track.id.toStdString())
                || ! ids.insert (track.id.toStdString()).second)
             track.id = juce::Uuid().toString();
-        identities.push_back (resolveFileIdentity (track.file));
-        paths.push_back (track.file.getFullPathName());
-        identityKeys.push_back (identities.back().toStdString());
-        pathKeys.push_back (paths.back().toStdString());
+        if (track.source.isRemote())
+        {
+            if (track.source.identity().isEmpty()) return false;
+            identities.emplace_back();
+            paths.emplace_back();
+        }
+        else
+        {
+            identities.push_back (resolveFileIdentity (track.file));
+            paths.push_back (track.file.getFullPathName());
+            identityKeys.push_back (identities.back().toStdString());
+            pathKeys.push_back (paths.back().toStdString());
+        }
     }
 
     const auto newSize = tracks.size() + inserted.size();
@@ -283,8 +292,16 @@ bool PlaylistModel::replaceTracks (std::vector<TrackItem> replacement)
             previousOldIndex = old->second;
             hasRetainedTrack = true;
         }
+        if (track.source.isRemote())
+        {
+            if (track.source.identity().isEmpty()) return false;
+            identities.emplace_back();
+            paths.emplace_back();
+            continue;
+        }
         const auto path = track.file.getFullPathName();
-        identities.push_back (old != oldIndices.end() && trackFilePaths[old->second] == path
+        identities.push_back (old != oldIndices.end() && ! tracks[old->second].source.isRemote()
+                              && trackFilePaths[old->second] == path
                                   ? trackFileIdentities[old->second]
                                   : resolveFileIdentity (track.file));
         paths.push_back (path);

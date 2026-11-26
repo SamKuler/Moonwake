@@ -2,6 +2,7 @@
 #include "EffectChainSerialization.h"
 
 #include "app/ProductIdentity.h"
+#include "sources/WebDavClient.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -14,7 +15,7 @@ const juce::Identifier playlistType { "Playlist" };
 const juce::Identifier trackType { "Track" };
 
 const juce::Identifier schemaVersionProperty { "schemaVersion" };
-constexpr int currentSchemaVersion = 15;
+constexpr int currentSchemaVersion = 16;
 const juce::Identifier playbackPositionProperty { "playbackPositionSeconds" };
 const juce::Identifier pathProperty { "path" };
 const juce::Identifier idProperty { "id" };
@@ -74,10 +75,44 @@ double finiteNonNegative (double value)
                : 0.0;
 }
 
+juce::String publicArtworkUrl (const juce::String& text)
+{
+    return SourceHttp::isHttpUrl (juce::URL::createWithoutParsing (text), false) ? text : juce::String();
+}
+
 juce::ValueTree trackToTree (const TrackItem& track)
 {
     juce::ValueTree tree (trackType);
-    tree.setProperty (pathProperty, track.file.getFullPathName(), nullptr);
+    if (track.source.isRemote())
+    {
+        juce::ValueTree source ("Source");
+        if (track.source.kind == TrackSource::Kind::webdav)
+        {
+            source.setProperty ("kind", "webdav", nullptr);
+            source.setProperty ("connectionId", track.source.connectionId, nullptr);
+            if (const auto path = WebDavClient::normaliseRelativePath (track.source.path))
+                source.setProperty ("path", *path, nullptr);
+            source.setProperty ("etag", track.source.etag, nullptr);
+            source.setProperty ("sizeBytes", track.source.sizeBytes, nullptr);
+            source.setProperty ("modifiedAtMs", track.source.modifiedAtMs, nullptr);
+        }
+        else
+        {
+            source.setProperty ("kind", "catalog", nullptr);
+            source.setProperty ("provider", track.source.provider, nullptr);
+            source.setProperty ("itemId", track.source.itemId, nullptr);
+        }
+        if (const auto artwork = publicArtworkUrl (track.artworkUrl); artwork.isNotEmpty())
+            source.setProperty ("artworkUrl", artwork, nullptr);
+        tree.appendChild (source, nullptr);
+    }
+    else
+    {
+        tree.setProperty (pathProperty, track.file.getFullPathName(), nullptr);
+        tree.setProperty ("fileSizeBytes", track.fileSizeBytes, nullptr);
+        tree.setProperty ("fileModifiedAtMs", track.fileModifiedAtMs, nullptr);
+        tree.setProperty ("fileIdentity", track.fileIdentity, nullptr);
+    }
     tree.setProperty (idProperty, track.id, nullptr);
     tree.setProperty (titleProperty, track.title, nullptr);
     tree.setProperty (artistProperty, track.artist, nullptr);
@@ -107,9 +142,6 @@ juce::ValueTree trackToTree (const TrackItem& track)
     tree.setProperty ("artworkAbsent", track.artworkAbsent, nullptr);
     tree.setProperty (availableProperty, track.available, nullptr);
     tree.setProperty ("addedAtMs", track.addedAtMs, nullptr);
-    tree.setProperty ("fileSizeBytes", track.fileSizeBytes, nullptr);
-    tree.setProperty ("fileModifiedAtMs", track.fileModifiedAtMs, nullptr);
-    tree.setProperty ("fileIdentity", track.fileIdentity, nullptr);
     tree.setProperty ("reservedEffectChainState", track.reservedEffectChainState, nullptr);
     tree.appendChild (loudnessToTree (track.loudness), nullptr);
     return tree;
@@ -117,9 +149,32 @@ juce::ValueTree trackToTree (const TrackItem& track)
 
 TrackItem trackFromTree (const juce::ValueTree& tree)
 {
-    TrackItem track { juce::File (tree.getProperty (pathProperty).toString()),
+    const auto source = tree.getChildWithName ("Source");
+    TrackItem track { source.isValid() ? juce::File() : juce::File (tree.getProperty (pathProperty).toString()),
                       tree.getProperty (titleProperty).toString(),
                       static_cast<double> (tree.getProperty (durationProperty, 0.0)) };
+    if (source.isValid())
+    {
+        const auto kind = source.getProperty ("kind").toString();
+        if (kind == "webdav")
+        {
+            track.source.kind = TrackSource::Kind::webdav;
+            track.source.connectionId = source.getProperty ("connectionId").toString();
+            if (const auto path = WebDavClient::normaliseRelativePath (source.getProperty ("path").toString()))
+                track.source.path = *path;
+            track.source.etag = source.getProperty ("etag").toString();
+            track.source.sizeBytes = juce::jmax (juce::int64 { 0 },
+                static_cast<juce::int64> (source.getProperty ("sizeBytes", 0)));
+            track.source.modifiedAtMs = static_cast<juce::int64> (source.getProperty ("modifiedAtMs", 0));
+        }
+        else if (kind == "catalog")
+        {
+            track.source.kind = TrackSource::Kind::catalog;
+            track.source.provider = source.getProperty ("provider").toString();
+            track.source.itemId = source.getProperty ("itemId").toString();
+        }
+        track.artworkUrl = publicArtworkUrl (source.getProperty ("artworkUrl").toString());
+    }
     const auto id = tree.getProperty (idProperty).toString();
     if (id.isNotEmpty()) track.id = id;
     track.artist = tree.getProperty (artistProperty).toString();
@@ -141,9 +196,12 @@ TrackItem trackFromTree (const juce::ValueTree& tree)
     track.artworkAbsent = static_cast<bool> (tree.getProperty ("artworkAbsent", false));
     track.available = static_cast<bool> (tree.getProperty (availableProperty, true));
     track.addedAtMs = juce::jmax (juce::int64 { 0 }, static_cast<juce::int64> (tree.getProperty ("addedAtMs", 0)));
-    track.fileSizeBytes = juce::jmax (juce::int64 { 0 }, static_cast<juce::int64> (tree.getProperty ("fileSizeBytes", 0)));
-    track.fileModifiedAtMs = static_cast<juce::int64> (tree.getProperty ("fileModifiedAtMs", 0));
-    track.fileIdentity = tree.getProperty ("fileIdentity").toString();
+    if (! source.isValid())
+    {
+        track.fileSizeBytes = juce::jmax (juce::int64 { 0 }, static_cast<juce::int64> (tree.getProperty ("fileSizeBytes", 0)));
+        track.fileModifiedAtMs = static_cast<juce::int64> (tree.getProperty ("fileModifiedAtMs", 0));
+        track.fileIdentity = tree.getProperty ("fileIdentity").toString();
+    }
     track.loudness = loudnessFromTree (tree.getChildWithName ("Loudness"));
     track.reservedEffectChainState = tree.getProperty ("reservedEffectChainState").toString();
     return track;
@@ -254,9 +312,11 @@ bool restoreLibrary (const juce::ValueTree& root, MusicLibrary& library)
     std::vector<juce::String> favourites;
     for (const auto child : libraryTree.getChildWithName ("Tracks"))
     {
-        if (! child.hasType (trackType)
-            || ! juce::File::isAbsolutePath (child.getProperty (pathProperty).toString())) return false;
+        if (! child.hasType (trackType)) return false;
+        const auto hasSource = child.getChildWithName ("Source").isValid();
+        if (! hasSource && ! juce::File::isAbsolutePath (child.getProperty (pathProperty).toString())) return false;
         auto track = trackFromTree (child);
+        if (hasSource && track.source.identity().isEmpty()) return false;
         track.id = child.getProperty (idProperty).toString();
         tracks.push_back (std::move (track));
     }
@@ -648,6 +708,7 @@ PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
             else
             {
                 track = trackFromTree (trackTree);
+                if (trackTree.getChildWithName ("Source").isValid() && track.source.identity().isEmpty()) return {};
                 track.libraryId = state.library.upsertTrack (track);
                 migratedIds.push_back (track.libraryId);
             }

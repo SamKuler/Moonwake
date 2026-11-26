@@ -1,0 +1,11 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+
+class SourceCredentials
+{
+public:
+    [[nodiscard]] juce::Result read (const juce::String& id, juce::String& password) const;
+    [[nodiscard]] juce::Result write (const juce::String& id, const juce::String& password) const;
+    [[nodiscard]] juce::Result remove (const juce::String& id) const;
+};

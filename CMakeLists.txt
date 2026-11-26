@@ -4,6 +4,12 @@ project(Moonwake VERSION 0.12.0 LANGUAGES C CXX)
 
 if (APPLE)
     enable_language(OBJCXX)
+    find_package(LibXml2 REQUIRED)
+    set(MOONWAKE_SOURCE_CREDENTIALS Source/sources/SourceCredentials_mac.mm)
+    set_source_files_properties(Source/sources/SourceHttp.cpp
+        PROPERTIES LANGUAGE OBJCXX COMPILE_FLAGS "-fobjc-arc")
+    set_source_files_properties(${MOONWAKE_SOURCE_CREDENTIALS}
+        PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set_source_files_properties(Source/skin/SkinSession.cpp
         PROPERTIES LANGUAGE OBJCXX COMPILE_FLAGS "-fobjc-arc")
     set(MOONWAKE_MAC_SOURCES Source/library/MacEmbeddedArtworkReader.mm Source/ui/PluginEditorNativeClip.mm Source/audio/LiveAudioCapture_mac.mm)
@@ -17,6 +23,18 @@ elseif (WIN32)
 else()
     set(MOONWAKE_NOW_PLAYING_SOURCE Source/app/NullNowPlayingBridge.cpp)
 endif()
+
+if (NOT APPLE)
+    set(MOONWAKE_SOURCE_CREDENTIALS Source/sources/SourceCredentials_unavailable.cpp)
+endif()
+
+set(MOONWAKE_MUSIC_SOURCE_FILES
+    Source/sources/TrackSource.cpp
+    Source/sources/SourceHttp.cpp
+    Source/sources/WebDavClient.cpp
+    Source/sources/MusicSourceStore.cpp
+    ${MOONWAKE_SOURCE_CREDENTIALS}
+)
 
 enable_testing()
 
@@ -163,6 +181,7 @@ target_link_libraries(MoonwakeHostingFixture
 set(MOONWAKE_SOURCES
     ${MOONWAKE_MAC_SOURCES}
     ${MOONWAKE_NOW_PLAYING_SOURCE}
+    ${MOONWAKE_MUSIC_SOURCE_FILES}
     Source/app/ProductPaths.cpp
     Source/app/PlaybackCoordinator.cpp
     Source/app/PlaybackCheckpoint.cpp
@@ -283,6 +302,13 @@ juce_add_gui_app(Moonwake
         <string>Moonwake processes system audio through your effect chain and plays it through your selected output.</string>
         <key>NSMicrophoneUsageDescription</key>
         <string>Moonwake uses your selected audio input for live effect processing.</string>
+        <key>NSLocalNetworkUsageDescription</key>
+        <string>Moonwake connects to the WebDAV music servers you configure on your local network.</string>
+        <key>NSAppTransportSecurity</key>
+        <dict>
+            <key>NSAllowsLocalNetworking</key>
+            <true/>
+        </dict>
         <key>CFBundleDocumentTypes</key>
         <array><dict>
             <key>CFBundleTypeExtensions</key>
@@ -369,6 +395,8 @@ if (APPLE)
     set_source_files_properties(ThirdParty/libebur128/COPYING PROPERTIES
         MACOSX_PACKAGE_LOCATION "Resources/licenses/libebur128")
     target_link_libraries(Moonwake PRIVATE
+        LibXml2::LibXml2
+        "-framework Security"
         "-framework AudioToolbox"
         "-framework AppKit"
         "-framework AVFoundation"
@@ -429,6 +457,7 @@ endif()
 add_executable(MoonwakeTests
         ${MOONWAKE_MAC_SOURCES}
         ${MOONWAKE_NOW_PLAYING_SOURCE}
+        ${MOONWAKE_MUSIC_SOURCE_FILES}
         Source/app/ProductPaths.cpp
         Source/app/PlaybackCoordinator.cpp
         Source/app/PlaybackCheckpoint.cpp
@@ -568,6 +597,7 @@ add_executable(MoonwakeTests
         Tests/LibraryProjectionTests.cpp
         Tests/SkinEditableComboTests.cpp
         Tests/MusicLibraryTests.cpp
+        Tests/MusicSourceTests.cpp
         Tests/SmartPlaylistRulesTests.cpp
         Tests/MusicDirectoryScanServiceTests.cpp
         Tests/PlaylistFileTests.cpp
@@ -679,6 +709,8 @@ if (APPLE)
     set_source_files_properties(Tests/TestMain.cpp PROPERTIES LANGUAGE OBJCXX)
     set_source_files_properties(Tests/PluginEditorHostTests.cpp PROPERTIES LANGUAGE OBJCXX)
     target_link_libraries(MoonwakeTests PRIVATE
+        LibXml2::LibXml2
+        "-framework Security"
         "-framework AudioToolbox"
         "-framework AVFoundation"
         "-framework CoreAudioKit"

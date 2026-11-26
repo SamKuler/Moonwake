@@ -1,0 +1,156 @@
+#include "MusicSourceStore.h"
+#include "app/ProductPaths.h"
+
+#include <unordered_set>
+
+namespace
+{
+constexpr int schemaVersion = 1;
+constexpr int maxConfigBytes = 2 * 1024 * 1024;
+
+juce::Result validate (const MusicSourceConfiguration& configuration)
+{
+    std::unordered_set<std::string> ids;
+    for (const auto& connection : configuration.webDavConnections)
+    {
+        if (connection.id.isEmpty() || ! ids.insert (connection.id.toStdString()).second
+            || connection.name.trim().isEmpty() || WebDavClient::resourceUrl (connection, {}).isEmpty()
+            || connection.username.containsChar (':')
+            || (connection.username.isEmpty() != connection.credentialId.isEmpty()))
+            return juce::Result::fail ("Invalid or duplicate WebDAV connection.");
+    }
+
+    ids.clear();
+    for (const auto& source : configuration.importedSources)
+    {
+        if (source.id.isEmpty() || ! ids.insert (source.id.toStdString()).second
+            || source.name.trim().isEmpty() || source.scriptFile == juce::File {} || source.digest.isEmpty())
+            return juce::Result::fail ("Invalid or duplicate imported music source.");
+        for (const auto& [provider, qualities] : source.providerQualities)
+        {
+            if (provider.isEmpty() || qualities.contains ({}))
+                return juce::Result::fail ("Invalid imported music source capabilities.");
+        }
+    }
+    return juce::Result::ok();
+}
+}
+
+MusicSourceStore::MusicSourceStore()
+    : MusicSourceStore (ProductPaths::musicSourcesRoot().getChildFile ("sources.xml"))
+{
+}
+
+MusicSourceStore::MusicSourceStore (juce::File configFile) : file (std::move (configFile)) {}
+
+juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) const
+{
+    if (! file.exists())
+    {
+        configuration = {};
+        return juce::Result::ok();
+    }
+    if (! file.existsAsFile() || file.getSize() > maxConfigBytes)
+        return juce::Result::fail ("Could not read music source configuration.");
+    const auto content = file.loadFileAsString();
+    const auto root = content.contains ("<!DOCTYPE") ? nullptr : juce::XmlDocument::parse (content);
+    if (root == nullptr || ! root->hasTagName ("MusicSources")
+        || root->getIntAttribute ("version") != schemaVersion)
+        return juce::Result::fail ("Unsupported music source configuration.");
+
+    MusicSourceConfiguration restored;
+    for (const auto* entry : root->getChildIterator())
+    {
+        if (entry->hasTagName ("WebDav"))
+        {
+            restored.webDavConnections.push_back ({
+                entry->getStringAttribute ("id"), entry->getStringAttribute ("name"),
+                entry->getStringAttribute ("baseUrl"), entry->getStringAttribute ("rootPath"),
+                entry->getStringAttribute ("username"), entry->getStringAttribute ("credentialId")
+            });
+        }
+        else if (entry->hasTagName ("ImportedSource"))
+        {
+            const auto scriptPath = entry->getStringAttribute ("scriptPath");
+            if (! juce::File::isAbsolutePath (scriptPath))
+                return juce::Result::fail ("Invalid imported source script path.");
+            ImportedMusicSource source;
+            source.id = entry->getStringAttribute ("id");
+            source.name = entry->getStringAttribute ("name");
+            source.author = entry->getStringAttribute ("author");
+            source.version = entry->getStringAttribute ("version");
+            source.scriptFile = juce::File (scriptPath);
+            source.digest = entry->getStringAttribute ("digest");
+            source.enabled = entry->getBoolAttribute ("enabled");
+            for (const auto* provider : entry->getChildIterator())
+            {
+                auto [position, inserted] = source.providerQualities.try_emplace (provider->getStringAttribute ("id"));
+                if (! provider->hasTagName ("Provider") || ! inserted)
+                    return juce::Result::fail ("Invalid imported music source provider.");
+                for (const auto* quality : provider->getChildIterator())
+                {
+                    if (! quality->hasTagName ("Quality"))
+                        return juce::Result::fail ("Invalid imported music source quality.");
+                    position->second.addIfNotAlreadyThere (quality->getStringAttribute ("id"));
+                }
+            }
+            restored.importedSources.push_back (std::move (source));
+        }
+        else
+        {
+            return juce::Result::fail ("Unsupported music source configuration entry.");
+        }
+    }
+    if (const auto valid = validate (restored); valid.failed()) return valid;
+    configuration = std::move (restored);
+    return juce::Result::ok();
+}
+
+juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configuration) const
+{
+    if (const auto valid = validate (configuration); valid.failed()) return valid;
+    if (file.exists())
+    {
+        MusicSourceConfiguration previous;
+        if (const auto current = load (previous); current.failed())
+            return juce::Result::fail ("Existing music source configuration was preserved. " + current.getErrorMessage());
+    }
+
+    juce::XmlElement root ("MusicSources");
+    root.setAttribute ("version", schemaVersion);
+    for (const auto& connection : configuration.webDavConnections)
+    {
+        auto* entry = root.createNewChildElement ("WebDav");
+        entry->setAttribute ("id", connection.id);
+        entry->setAttribute ("name", connection.name);
+        entry->setAttribute ("baseUrl", connection.baseUrl);
+        entry->setAttribute ("rootPath", connection.rootPath);
+        entry->setAttribute ("username", connection.username);
+        entry->setAttribute ("credentialId", connection.credentialId);
+    }
+    for (const auto& source : configuration.importedSources)
+    {
+        auto* entry = root.createNewChildElement ("ImportedSource");
+        entry->setAttribute ("id", source.id);
+        entry->setAttribute ("name", source.name);
+        entry->setAttribute ("author", source.author);
+        entry->setAttribute ("version", source.version);
+        entry->setAttribute ("scriptPath", source.scriptFile.getFullPathName());
+        entry->setAttribute ("digest", source.digest);
+        entry->setAttribute ("enabled", source.enabled);
+        for (const auto& [provider, qualities] : source.providerQualities)
+        {
+            auto* node = entry->createNewChildElement ("Provider");
+            node->setAttribute ("id", provider);
+            for (const auto& format : qualities)
+                node->createNewChildElement ("Quality")->setAttribute ("id", format);
+        }
+    }
+
+    if (const auto directory = file.getParentDirectory().createDirectory(); directory.failed()) return directory;
+    juce::TemporaryFile temporary (file);
+    if (! root.writeTo (temporary.getFile()) || temporary.getFile().getSize() > maxConfigBytes
+        || ! temporary.overwriteTargetFileWithTemporary())
+        return juce::Result::fail ("Could not write music source configuration.");
+    return juce::Result::ok();
+}
