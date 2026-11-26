@@ -2,6 +2,7 @@
 #include "state/AppStateStore.h"
 #include "sources/MusicSourceStore.h"
 #include "fixtures/TemporaryDirectoryCleanup.h"
+#include "fixtures/LoopbackHttp.h"
 
 #include <chrono>
 #include <future>
@@ -20,81 +21,6 @@ TrackItem catalogTrack (const juce::String& itemId, const juce::String& title)
 }
 
 #if JUCE_MAC
-class LoopbackHttp
-{
-public:
-    using Handler = std::function<void(juce::StreamingSocket&)>;
-
-    explicit LoopbackHttp (Handler deliver) : requestRead (received.get_future())
-    {
-        if (! listener.createListener (0, "127.0.0.1")) return;
-        port = listener.getBoundPort();
-        worker = std::thread ([this, serve = std::move (deliver)]
-        {
-            const std::unique_ptr<juce::StreamingSocket> connection (listener.waitForNextConnection());
-            if (connection == nullptr)
-            {
-                received.set_value ({});
-                return;
-            }
-            received.set_value (readRequest (*connection));
-            serve (*connection);
-        });
-    }
-
-    ~LoopbackHttp()
-    {
-        listener.close();
-        if (worker.joinable()) worker.join();
-    }
-
-    juce::String address() const { return "http://127.0.0.1:" + juce::String (port); }
-
-    juce::String waitForRequest()
-    {
-        return requestRead.wait_for (std::chrono::seconds (3)) == std::future_status::ready
-            ? requestRead.get() : juce::String();
-    }
-
-    static Handler reply (juce::String status, juce::String body, juce::String additionalHeaders = {})
-    {
-        return [code = std::move (status), content = std::move (body), headers = std::move (additionalHeaders)]
-            (juce::StreamingSocket& socket)
-        {
-            const auto message = "HTTP/1.1 " + code
-                + "\r\nConnection: close\r\nContent-Length: " + juce::String (content.getNumBytesAsUTF8())
-                + "\r\n" + headers + "\r\n" + content;
-            socket.write (message.toRawUTF8(), static_cast<int> (message.getNumBytesAsUTF8()));
-        };
-    }
-
-private:
-    static juce::String readRequest (juce::StreamingSocket& socket)
-    {
-        std::string request;
-        while (request.size() < 65536 && socket.waitUntilReady (true, 1000) == 1)
-        {
-            char chunk[4096];
-            const auto count = socket.read (chunk, sizeof (chunk), false);
-            if (count <= 0) break;
-            request.append (chunk, static_cast<size_t> (count));
-            if (const auto headEnd = request.find ("\r\n\r\n"); headEnd != std::string::npos)
-            {
-                const auto head = juce::String (request.substr (0, headEnd)).toLowerCase();
-                const auto contentLength = head.fromFirstOccurrenceOf ("\r\ncontent-length:", false, false).getIntValue();
-                if (request.size() >= headEnd + 4 + static_cast<size_t> (contentLength)) break;
-            }
-        }
-        return juce::String (request);
-    }
-
-    juce::StreamingSocket listener;
-    int port = 0;
-    std::promise<juce::String> received;
-    std::future<juce::String> requestRead;
-    std::thread worker;
-};
-
 WebDavConnection localConnection (const LoopbackHttp& server)
 {
     return { "connection", "Music", server.address() + "/gateway", juce::String::fromUTF8 ("曲库"), {}, {} };
@@ -274,8 +200,8 @@ public:
             script.scriptFile = folder.getChildFile ("source.js");
             script.digest = "fixture-digest";
             script.enabled = true;
-            script.providerQualities.emplace ("sessions", juce::StringArray { "128k", "flac" });
-            script.providerQualities.emplace ("performances", juce::StringArray { "320k" });
+            script.providers["sessions"] = { "Sessions", { "search", "resolve" }, { "128k", "flac" } };
+            script.providers["performances"] = { "Recordings", { "resolve" }, { "320k" } };
             configured.importedSources.push_back (script);
 
             expect (store.save (configured).wasOk());
@@ -305,10 +231,32 @@ public:
                 const auto& source = restored.importedSources.front();
                 expect (source.enabled && source.scriptFile == script.scriptFile);
                 expectEquals (source.digest, script.digest);
-                expect (source.providerQualities == script.providerQualities);
+                expect (source.providers == script.providers && source.protocol == script.protocol);
             }
 
             const auto previous = file.loadFileAsString();
+            if (auto legacy = juce::XmlDocument::parse (file))
+            {
+                legacy->setAttribute ("version", 1);
+                auto* imported = legacy->getChildByName ("ImportedSource");
+                imported->removeAttribute ("protocol");
+                for (auto* provider : imported->getChildIterator())
+                {
+                    provider->removeAttribute ("name");
+                    provider->deleteAllChildElementsWithTagName ("Action");
+                }
+                expect (legacy->writeTo (file));
+                MusicSourceConfiguration migrated;
+                expect (store.load (migrated).wasOk());
+                if (! migrated.importedSources.empty())
+                {
+                    const auto& source = migrated.importedSources.front();
+                    expect (source.protocol == MusicSourceProtocol::lxDesktop);
+                    expect (source.providers.at ("performances").actions == juce::StringArray { "resolve" });
+                    expect (source.providers.at ("performances").qualities == script.providers.at ("performances").qualities);
+                }
+                expect (file.replaceWithText (previous));
+            }
             auto invalidId = configured;
             invalidId.webDavConnections.front().id = "Living Room";
             expect (store.save (invalidId).failed());

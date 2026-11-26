@@ -4,6 +4,15 @@
 
 #include <map>
 
+enum class MusicSourceProtocol { moonwake1, lxDesktop };
+
+struct MusicSourceProvider
+{
+    juce::String name;
+    juce::StringArray actions, qualities;
+    bool operator== (const MusicSourceProvider&) const = default;
+};
+
 struct ImportedMusicSource
 {
     juce::String id;
@@ -13,7 +22,9 @@ struct ImportedMusicSource
     juce::File scriptFile;
     juce::String digest;
     bool enabled = false;
-    std::map<juce::String, juce::StringArray> providerQualities;
+    MusicSourceProtocol protocol = MusicSourceProtocol::moonwake1;
+    juce::String description, homepage;
+    std::map<juce::String, MusicSourceProvider> providers;
 };
 
 struct MusicSourceConfiguration

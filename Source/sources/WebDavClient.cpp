@@ -1,6 +1,6 @@
 #include "WebDavClient.h"
 
-#include <bit>
+#include "platform/StrictUtf8.h"
 
 #if JUCE_MAC
  #include <libxml/parser.h>
@@ -18,28 +18,6 @@ bool isUnreserved (unsigned char ch)
 {
     return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
         || (ch >= '0' && ch <= '9') || ch == '-' || ch == '.' || ch == '_' || ch == '~';
-}
-
-bool isStrictUtf8 (const std::string& bytes, int size)
-{
-    if (! juce::CharPointer_UTF8::isValidString (bytes.data(), size)) return false;
-
-    // JUCE checks scalar ranges. Verify the bit pattern of each continuation byte.
-    int continuationBytes = 0;
-    for (const auto unit : bytes)
-    {
-        const auto byte = static_cast<unsigned char> (unit);
-        if (continuationBytes > 0)
-        {
-            if ((byte & 0xc0) != 0x80) return false;
-            --continuationBytes;
-        }
-        else if (byte >= 0xc0)
-        {
-            continuationBytes = std::countl_one (byte) - 1;
-        }
-    }
-    return true;
 }
 
 std::optional<juce::String> normaliseSegment (const juce::String& segment)
@@ -74,7 +52,7 @@ std::optional<juce::String> normaliseSegment (const juce::String& segment)
     }
 
     const auto size = static_cast<int> (decoded.size());
-    if (! isStrictUtf8 (decoded, size)) return std::nullopt;
+    if (! moonwake::isStrictUtf8 (decoded)) return std::nullopt;
 
     // Keep escaped slashes within the segment, including on servers that decode them.
     const auto components = juce::StringArray::fromTokens (

@@ -36,6 +36,7 @@ set(MOONWAKE_MUSIC_SOURCE_FILES
     Source/sources/SourceHttp.cpp
     Source/sources/WebDavClient.cpp
     Source/sources/MusicSourceStore.cpp
+    Source/sources/MusicSourceRuntime.cpp
     ${MOONWAKE_SOURCE_CREDENTIALS}
 )
 
@@ -149,6 +150,22 @@ target_link_libraries(MoonwakePluginScanner
 
 if (APPLE)
     target_link_libraries(MoonwakePluginScanner PRIVATE "-framework CoreAudioKit")
+    juce_add_gui_app(MoonwakeSourceRunner
+        COMPANY_NAME "Sam Kuler" BUNDLE_ID "com.samkuler.moonwake.source-runner"
+        PRODUCT_NAME "MoonwakeSourceRunner" VERSION "${PROJECT_VERSION}"
+        PLIST_TO_MERGE "<plist><dict><key>LSBackgroundOnly</key><true/><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict></dict></plist>")
+    juce_add_binary_data(MoonwakeSourceBridgeResource NAMESPACE MoonwakeSourceBridgeResource
+        HEADER_NAME MoonwakeSourceBridgeResource.h SOURCES Source/sources/SourceScriptBridge.js)
+    target_sources(MoonwakeSourceRunner PRIVATE Source/sources/SourceScriptMain.mm
+        Source/sources/SourceScriptUtilities.mm Source/sources/SourceScriptBridge.mm Source/sources/SourceHttp.cpp)
+    target_include_directories(MoonwakeSourceRunner PRIVATE Source)
+    set_target_properties(MoonwakeSourceRunner PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED YES)
+    set_source_files_properties(Source/sources/SourceScriptMain.mm Source/sources/SourceScriptUtilities.mm
+        Source/sources/SourceScriptBridge.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_compile_definitions(MoonwakeSourceRunner PRIVATE JUCE_USE_CURL=0)
+    target_link_libraries(MoonwakeSourceRunner PRIVATE juce::juce_core MoonwakeSourceBridgeResource
+        "-framework JavaScriptCore" "-framework Foundation" "-framework Security" z)
+
 endif()
 
 juce_add_plugin(MoonwakeHostingFixture
@@ -377,13 +394,15 @@ target_link_libraries(Moonwake
 add_dependencies(Moonwake MoonwakePluginScanner)
 
 if (APPLE)
+    add_dependencies(Moonwake MoonwakeSourceRunner)
+    get_target_property(MOONWAKE_RUNNER_INFO_PLIST MoonwakeSourceRunner MACOSX_BUNDLE_INFO_PLIST)
     get_target_property(MOONWAKE_INFO_PLIST Moonwake MACOSX_BUNDLE_INFO_PLIST)
     get_target_property(MOONWAKE_SCANNER_INFO_PLIST MoonwakePluginScanner MACOSX_BUNDLE_INFO_PLIST)
     # Bundle metadata changes must also re-embed the helper and refresh both signatures.
     set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS
         "$<TARGET_FILE:MoonwakePluginScanner>"
         "${MOONWAKE_INFO_PLIST}"
-        "${MOONWAKE_SCANNER_INFO_PLIST}")
+        "${MOONWAKE_SCANNER_INFO_PLIST}" "$<TARGET_FILE:MoonwakeSourceRunner>" "${MOONWAKE_RUNNER_INFO_PLIST}")
     add_dependencies(Moonwake MediaRemoteAdapter)
     set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS
         "$<TARGET_FILE:MediaRemoteAdapter>"
@@ -416,6 +435,9 @@ if (APPLE)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "$<TARGET_BUNDLE_DIR:MoonwakePluginScanner>"
             "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakePluginScanner.app"
+        COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakeSourceRunner.app"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_BUNDLE_DIR:MoonwakeSourceRunner>"
+            "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakeSourceRunner.app"
         VERBATIM
     )
     add_custom_command(TARGET Moonwake POST_BUILD
@@ -433,6 +455,8 @@ if (APPLE)
                 "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/MediaRemoteAdapter.framework"
             COMMAND /usr/bin/codesign --force --sign - --timestamp=none
                 "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakePluginScanner.app"
+            COMMAND /usr/bin/codesign --force --sign - --options runtime --timestamp=none
+                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakeSourceRunner.app"
             COMMAND /usr/bin/codesign --force --sign - --timestamp=none
                 "$<TARGET_BUNDLE_DIR:Moonwake>"
             VERBATIM
@@ -600,6 +624,7 @@ add_executable(MoonwakeTests
         Tests/LibraryProjectionTests.cpp
         Tests/SkinEditableComboTests.cpp
         Tests/MusicLibraryTests.cpp
+        Tests/MusicSourceRuntimeTests.cpp
         Tests/MusicSourceTests.cpp
         Tests/RemotePlaybackTests.cpp
         Tests/SmartPlaylistRulesTests.cpp
@@ -660,6 +685,12 @@ target_compile_definitions(MoonwakeTests
         JUCE_ENABLE_ALLOCATION_HOOKS=1
         MOONWAKE_PLUGIN_SCANNER_PATH="$<TARGET_FILE:MoonwakePluginScanner>"
 )
+
+if (APPLE)
+    add_dependencies(MoonwakeTests MoonwakeSourceRunner)
+    set_property(SOURCE Tests/MusicSourceRuntimeTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        MOONWAKE_RUNNER_PATH="$<TARGET_FILE:MoonwakeSourceRunner>")
+endif()
 
 get_target_property(MOONWAKE_TEST_VST3_PATH
     MoonwakeHostingFixture_VST3 JUCE_PLUGIN_ARTEFACT_FILE)

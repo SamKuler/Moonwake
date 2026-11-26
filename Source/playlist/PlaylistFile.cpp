@@ -1,4 +1,5 @@
 #include "PlaylistFile.h"
+#include "platform/StrictUtf8.h"
 
 #include <charconv>
 #include <cmath>
@@ -11,26 +12,13 @@ bool isValidUtf8Text (const juce::MemoryBlock& bytes)
 {
     const auto* data = static_cast<const char*> (bytes.getData());
     const auto size = bytes.getSize();
-    if (! juce::CharPointer_UTF8::isValidString (data, static_cast<int> (size)))
-        return false;
-
+    if (! moonwake::isStrictUtf8 ({ data, size })) return false;
     for (size_t i = 0; i < size; ++i)
     {
         const auto byte = static_cast<unsigned char> (data[i]);
         if ((byte < 0x20 && byte != '\t' && byte != '\r' && byte != '\n') || byte == 0x7f)
             return false;
-
-        if (byte >= 0x80)
-        {
-            // JUCE validates scalar ranges and length; continuation bytes also
-            // need checking before its permissive UTF-8 decoder is used.
-            const auto continuationCount = byte >= 0xf0 ? 3u : byte >= 0xe0 ? 2u : 1u;
-            for (unsigned int j = 0; j < continuationCount; ++j)
-                if (++i >= size || (static_cast<unsigned char> (data[i]) & 0xc0) != 0x80)
-                    return false;
-        }
     }
-
     return true;
 }
 
