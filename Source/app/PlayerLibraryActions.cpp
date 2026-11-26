@@ -644,7 +644,7 @@ bool PlayerController::finishQueueEdit()
         playbackCoordinator.loadFailed();
         playbackCheckpoint.reset ({}, 0.0);
         playbackPlan = {};
-        playbackTrackIds.clear();
+        playbackTracks.clear();
         failedPlaybackItems.clear();
         playbackGeneration = playbackSequence = 0;
         upcomingPlaybackDirty = false;

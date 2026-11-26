@@ -72,6 +72,7 @@ struct WavServer
                                         + "/" + juce::String (size) + "\r\n";
                 head += "\r\n";
                 peer->write (head.toRawUTF8(), static_cast<int> (head.getNumBytesAsUTF8()));
+                ++requests;
                 arrived.signal();
                 while (hold && ! stopping) juce::Thread::sleep (2);
                 if (! stopping && start >= 0 && end < size && count > 0)
@@ -106,7 +107,7 @@ struct WavServer
     juce::WaitableEvent arrived;
     std::atomic_bool stopping {}, ignore {}, changed {}, weak {}, malformed {}, truncated {}, hold {};
     std::atomic_bool canonical {}, alternateAudio {};
-    std::atomic_int bytes {}, farRequests {}, redirectPort {};
+    std::atomic_int bytes {}, farRequests {}, redirectPort {}, requests {};
     std::thread worker;
 };
 
@@ -124,6 +125,60 @@ bool pumpUntil (const std::function<bool()>& finished)
         juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
     return finished();
 }
+
+class GatedPcm final : public PreparedAudioReader
+{
+public:
+    GatedPcm (int n, float level, bool gate = false) : frames (n), value (level), blocked (gate) {}
+    PreparedAudioFormat format() const override { return { juce::AudioChannelSet::stereo(), 48000, frames }; }
+    juce::String error() const override { return failed ? "Retired source failed." : juce::String(); }
+    PreparedRead read (juce::AudioBuffer<float>& pcm, juce::int64, int count) override
+    {
+        requested.signal();
+        if (failed) return PreparedRead::failed;
+        if (blocked) return PreparedRead::pending;
+        for (int ch = 0; ch < pcm.getNumChannels(); ++ch)
+            std::fill_n (pcm.getWritePointer (ch), count, value);
+        return PreparedRead::ready;
+    }
+    AudioPlaybackItem item (uint64_t token, const std::shared_ptr<GatedPcm>& self)
+    {
+        AudioPlaybackItem result { {}, token };
+        result.openRemote = [self] { return self; };
+        return result;
+    }
+    int frames;
+    float value;
+    std::atomic_bool blocked, failed {};
+    juce::WaitableEvent requested;
+};
+
+struct ProbeFormat final : juce::WavAudioFormat
+{
+    struct Reader final : juce::AudioFormatReader
+    {
+        Reader (juce::InputStream* in, ProbeFormat& p) : AudioFormatReader (in, "Thread probe"), probe (p)
+        {
+            sampleRate = 48000; numChannels = 2; lengthInSamples = 480000; bitsPerSample = 32; usesFloatingPointData = true;
+        }
+        bool readSamples (int* const* dest, int channels, int offset, juce::int64, int n) override
+        {
+            if (probe.observe)
+            {
+                if (std::this_thread::get_id() == probe.control) probe.controlRead = true;
+                else probe.produced.signal();
+            }
+            for (int ch = 0; ch < channels; ++ch)
+                if (dest[ch]) std::fill_n (reinterpret_cast<float*> (dest[ch]) + offset, n, 0.25f);
+            return true;
+        }
+        ProbeFormat& probe;
+    };
+    juce::AudioFormatReader* createReaderFor (juce::InputStream* in, bool) override { return new Reader (in, *this); }
+    std::thread::id control = std::this_thread::get_id();
+    std::atomic_bool observe {}, controlRead {};
+    juce::WaitableEvent produced;
+};
 
 class RemotePlaybackTests final : public juce::UnitTest
 {
@@ -315,8 +370,189 @@ public:
         }
         testTransport (directory);
         testContinuous (directory);
+        testPublication (directory);
+        testPendingEdits (directory);
+        testResolverTransition (directory);
+        testWebDavResolverChange (directory);
+        testClose (directory);
     }
 private:
+    void testPublication (const juce::File& directory)
+    {
+        beginTest ("Replacing a future decoder whose metadata is ready releases the old lookahead");
+        juce::TimeSliceThread producer ("Publication test");
+        producer.startThread();
+        juce::AudioFormatManager formats;
+        auto* probe = new ProbeFormat;
+        formats.registerFormat (probe, true);
+        GaplessAudioSource gapless (formats, producer);
+        gapless.prepareToPlay (128, 48000);
+        auto a = std::make_shared<GatedPcm> (4096, 0.25f);
+        auto b = std::make_shared<GatedPcm> (4096, -0.75f, true);
+        auto c = std::make_shared<GatedPcm> (8192, 0.5f);
+        expect (gapless.loadPlan ({ { a->item (1, a), b->item (2, b) }, -1 }));
+        expect (b->requested.wait (2000));
+        expect (gapless.setUpcoming ({ c->item (3, c) }, -1));
+        const bool replacementRequested = c->requested.wait (500);
+        expect (replacementRequested);
+        b->failed = true;
+        juce::AudioBuffer<float> pcm (2, 128);
+        bool heardC = false;
+        expect (pumpUntil ([&]
+        {
+            gapless.getNextAudioBlock ({ &pcm, 0, 128 });
+            if (gapless.progress().token == 3 && std::abs (pcm.getSample (0, 127) - 0.5f) < 0.00001f)
+                heardC = true;
+            return heardC || gapless.progress().finished;
+        }));
+        expect (heardC);
+        expect (gapless.drainPreparationFailures().empty());
+
+        beginTest ("Mixed-plan local PCM is decoded by the producer during output reconfiguration");
+        const auto local = directory.getChildFile ("thread-probe.wav");
+        expect (local.replaceWithText ("fixture"));
+        expect (gapless.loadPlan ({ { {local, 4}, c->item (3, c) }, -1 }));
+        probe->observe = true;
+        expect (gapless.reconfigureOutput (juce::AudioChannelSet::create5point1(), 48000).wasOk());
+        expect (probe->produced.wait (2000));
+        expect (! probe->controlRead.load());
+    }
+    static TrackMetadataResult importedTrack()
+    {
+        TrackMetadataResult r;
+        r.ok = true;
+        r.track.title = "Gated";
+        r.track.source.kind = TrackSource::Kind::catalog;
+        r.track.source.provider = "fixture";
+        r.track.source.itemId = "gated";
+        return r;
+    }
+    void testPendingEdits (const juce::File& directory)
+    {
+        WavServer server;
+        auto a = directory.getChildFile ("queue-a.wav"), c = directory.getChildFile ("queue-c.wav"), d = directory.getChildFile ("queue-d.wav");
+        for (const auto& file : { a, c, d }) expect (file.replaceWithData (server.wav.getData(), server.wav.getDataSize()));
+        for (bool fail : { true, false })
+        {
+            beginTest (fail ? "A failed manual Next follows the latest Play Next edit"
+                            : "Successful direct selection retains a Play Next edit made during loading");
+            juce::WaitableEvent entered, release;
+            auto player = std::make_unique<OfflinePlayer> (std::make_unique<LibraryAudioBackend>(), PluginScannerConfiguration {},
+                directory.getChildFile ("covers"), directory.getChildFile ("edits"));
+            player->setRemotePlaybackResolver ([&] (const TrackSource&, const std::atomic_bool& cancelled, ResolvedMusicResource& r)
+            {
+                entered.signal();
+                while (! cancelled && ! release.wait (10)) {}
+                if (fail || cancelled) return juce::Result::fail ("Fixture unavailable.");
+                r = server.resource();
+                return juce::Result::ok();
+            });
+            auto b = importedTrack();
+            const auto bid = b.track.id;
+            TrackMetadataReader reader;
+            player->importPreparedTracks ({ b, reader.read (a), reader.read (c), reader.read (d) }, "all");
+            const auto id = [&] (const juce::File& f) { return player->getLibrary().findTrackByFile (f)->id; };
+            expect (player->playLibraryTracks ({ id (a), bid, id (c) }));
+            expect (fail ? player->nextTrack() : player->selectTrack (1));
+            expect (entered.wait (2000));
+            player->setShuffleEnabled (true);
+            expect (player->enqueueLibraryTracks ({ id (d) }, true));
+            release.signal();
+            expect (pumpUntil ([&] { return ! player->getViewState().loading; }));
+            if (! fail)
+            {
+                const auto priorities = player->getPlaylist().capturePendingNextTracks();
+                expect (std::any_of (priorities.begin(), priorities.end(), [&] (const auto& next)
+                {
+                    const auto* entry = player->getPlaylist().getTrack (player->getPlaylist().indexOfId (next.id));
+                    return entry && entry->libraryId == id (d);
+                }));
+                expect (player->nextTrack());
+            }
+            expectEquals (player->getPlaylist().getSelectedTrack()->libraryId, id (d));
+        }
+    }
+    void testResolverTransition (const juce::File& directory)
+    {
+        beginTest ("Resolver changes use the actual published occurrence between UI polls");
+        WavServer shortRemote (2048);
+        const auto local = directory.getChildFile ("queue-a.wav");
+        auto backend = std::make_unique<LibraryAudioBackend>();
+        auto* device = backend.get();
+        OfflinePlayer player (std::move (backend), {}, directory.getChildFile ("covers"), directory.getChildFile ("resolver-transition"));
+        player.setRemotePlaybackResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& r)
+        { r = shortRemote.resource(); return juce::Result::ok(); });
+        auto remote = importedTrack();
+        const auto rid = remote.track.id;
+        player.importPreparedTracks ({ remote, TrackMetadataReader().read (local) }, "all");
+        const auto lid = player.getLibrary().findTrackByFile (local)->id;
+        expect (player.playLibraryTracks ({ rid, lid }));
+        expect (pumpUntil ([&] { return ! player.getViewState().loading; }));
+        juce::AudioBuffer<float> pcm (2, 256);
+        expect (pumpUntil ([&]
+        {
+            device->render (pcm);
+            return player.getCurrentPositionSeconds() > 0.1;
+        }));
+        const auto position = player.getCurrentPositionSeconds();
+        expectEquals (player.getPlaylist().getSelectedTrack()->libraryId, rid);
+        player.setRemotePlaybackResolver ({});
+        expect (! player.getViewState().loading);
+        expectEquals (player.getPlaylist().getSelectedTrack()->libraryId, lid);
+        expectWithinAbsoluteError (player.getCurrentPositionSeconds(), position, 0.00001);
+    }
+    void testWebDavResolverChange (const juce::File& directory)
+    {
+        beginTest ("Replacing an extension keeps a pending WebDAV request and its playback generation");
+        WavServer server;
+        MusicSourceStore store (directory.getChildFile ("webdav-controller.xml"));
+        MusicSourceConfiguration config;
+        config.webDavConnections.push_back ({ "fixture", "Fixture", server.resource().url.toString (true).upToLastOccurrenceOf ("/", false, false), {}, {}, {} });
+        expect (store.save (config).wasOk());
+        OfflinePlayer player (std::make_unique<LibraryAudioBackend>(), {}, directory.getChildFile ("covers"),
+                              directory.getChildFile ("webdav-controller"), store);
+        auto web = importedTrack(), extension = importedTrack();
+        web.track.source.kind = TrackSource::Kind::webdav;
+        web.track.source.connectionId = "fixture";
+        web.track.source.path = "long.wav";
+        const auto id = web.track.id, eid = extension.track.id;
+        player.importPreparedTracks ({ web, extension }, "all");
+        server.hold = true;
+        expect (player.playLibraryTracks ({ id, eid }));
+        expect (server.arrived.wait (2000));
+        player.setRemotePlaybackResolver ({});
+        server.hold = false;
+        expect (pumpUntil ([&] { return ! player.getViewState().loading; }));
+        expectEquals (server.requests.load(), 1);
+        const auto published = player.getPlaybackQueueVersion();
+        player.setRemotePlaybackResolver ({});
+        expect (player.getPlaybackQueueVersion() == published);
+        expect (! player.getViewState().loading);
+    }
+    void testClose (const juce::File& directory)
+    {
+        beginTest ("A slow resolver can release its resources after controller destruction returns to the message loop");
+        struct Gates { juce::WaitableEvent entered, release, finished; std::atomic_bool messageReleased {}; };
+        auto gates = std::make_shared<Gates>();
+        auto player = std::make_unique<OfflinePlayer> (std::make_unique<LibraryAudioBackend>(), PluginScannerConfiguration {},
+            directory.getChildFile ("covers"), directory.getChildFile ("close"));
+        player->setRemotePlaybackResolver ([gates] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource&)
+        {
+            gates->entered.signal();
+            gates->messageReleased = gates->release.wait (1500);
+            gates->finished.signal();
+            return juce::Result::fail ("Fixture closed.");
+        });
+        auto remote = importedTrack();
+        const auto rid = remote.track.id;
+        player->importPreparedTracks ({ remote }, "all");
+        expect (player->playLibraryTracks ({ rid }));
+        expect (gates->entered.wait (2000));
+        player.reset();
+        juce::MessageManager::callAsync ([gates] { gates->release.signal(); });
+        expect (pumpUntil ([&] { return gates->finished.wait (0); }) || gates->messageReleased.load());
+        expect (gates->messageReleased.load());
+    }
     void testTransport (const juce::File& directory)
     {
         WavServer server;

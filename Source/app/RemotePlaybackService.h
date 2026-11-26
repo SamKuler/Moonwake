@@ -7,6 +7,7 @@
 class RemotePlaybackService
 {
 public:
+    // Resolver captures own their dependencies until a cancelled background call returns.
     using Resolver = std::function<juce::Result(const TrackSource&, const std::atomic_bool&, ResolvedMusicResource&)>;
     struct Update
     {

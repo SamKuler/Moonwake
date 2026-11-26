@@ -76,7 +76,7 @@ public:
     PlayerController();
     explicit PlayerController (std::unique_ptr<IAudioDeviceBackend>);
     PlayerController (std::unique_ptr<IAudioDeviceBackend>, PluginScannerConfiguration,
-                      juce::File artworkCacheRoot = {}, juce::File remoteCacheRoot = {});
+                      juce::File artworkCacheRoot = {}, juce::File remoteCacheRoot = {}, MusicSourceStore = {});
     ~PlayerController() override;
 
     juce::String addFiles (const juce::Array<juce::File>& files);
@@ -294,6 +294,9 @@ private:
         std::shared_ptr<PreparedAudioReader> lease;
         std::optional<PlaylistPlaybackPlan> tail;
         std::vector<juce::String> remaining;
+        std::optional<PlaylistNavigation> retryNavigation;
+        std::unordered_set<std::string> failed;
+        bool queueEdited = false;
         std::function<void()> commitSelection;
         double target = 0, fraction = -1;
         bool ratio = false;
@@ -342,7 +345,12 @@ private:
     bool restoringEffects = false;
     uint64_t effectRestoreGeneration = 0;
     AudioPlaybackPlan playbackPlan;
-    std::unordered_map<uint64_t, juce::String> playbackTrackIds;
+    struct PublishedTrack
+    {
+        juce::String id;
+        std::shared_ptr<std::atomic_bool> extensionOpened;
+    };
+    std::unordered_map<uint64_t, PublishedTrack> playbackTracks;
     std::unordered_map<uint64_t, uint64_t> failedPlaybackItems;
     uint64_t playbackGeneration = 0;
     uint64_t playbackSequence = 0;

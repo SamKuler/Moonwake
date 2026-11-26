@@ -20,6 +20,9 @@ struct AudioPlaybackItem
                        std::shared_ptr<std::atomic<float>> gain = {})
         : file (std::move (source)), token (identity), normalizationGain (std::move (gain)) {}
     PreparedAudioFactory openRemote;
+    // The producer records local format metadata so an output edit can reopen its cursor lazily.
+    double localSampleRate = 0;
+    juce::int64 localFrames = 0;
     juce::File file;
     uint64_t token = 0;
     std::shared_ptr<std::atomic<float>> normalizationGain;
@@ -105,8 +108,9 @@ private:
     int useTimeSlice() override;
     void prepareFutureRenderer (long double firstFrame);
     [[nodiscard]] PlaybackBuffer* playbackBuffer() const noexcept;
-    bool prepareDecoder (uint64_t sequence, double startSeconds);
-    bool produceChunk();
+    bool prepareDecoder (uint64_t sequence, double startSeconds, bool deferLocal = false);
+    bool openLocal (Decoder&, AudioPlaybackItem&);
+    bool produceChunk (bool preparedOnly = false);
     bool resetAt (uint64_t sequence, double startSeconds, PlaybackBuffer* target = nullptr);
     void stopPreparing();
     void recordFailure (uint64_t sequence, const juce::String&, bool hadBufferedAudio = false);

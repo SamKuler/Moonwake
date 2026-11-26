@@ -433,6 +433,13 @@ bool PlaylistModel::selectTrack (int index)
     return true;
 }
 
+void PlaylistModel::commitPreview()
+{
+    if (const auto* selected = getSelectedTrack())
+        std::erase (navigation.shuffleRemainingIds, selected->id);
+    recordSelection (true);
+}
+
 bool PlaylistModel::advanceToNextTrack (PlaylistNavigation kind)
 {
     return visitNavigationCandidates (kind, [this] (int index, const NavigationState& state)
@@ -868,7 +875,7 @@ void PlaylistModel::rebuildShuffleCycle (NavigationState& state) const
             state.shuffleRemainingIds.push_back (track.id);
 }
 
-void PlaylistModel::recordSelection()
+void PlaylistModel::recordSelection (bool keepEarlierPriorities)
 {
     const auto* selected = getSelectedTrack();
     if (selected == nullptr) return;
@@ -878,7 +885,7 @@ void PlaylistModel::recordSelection()
     {
         const auto insertion = juce::jlimit (navigation.historyIndex + 1,
             static_cast<int> (navigation.history.size()), priority->historyIndex);
-        navigation.playNextTracks.erase (navigation.playNextTracks.begin(), std::next (priority));
+        navigation.playNextTracks.erase (keepEarlierPriorities ? priority : navigation.playNextTracks.begin(), std::next (priority));
         if (shuffleEnabled)
         {
             navigation.history.insert (navigation.history.begin() + insertion, selected->id);

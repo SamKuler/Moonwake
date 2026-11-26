@@ -66,6 +66,7 @@ public:
     void clear();
     // Focus a loading occurrence while its playback history and priorities await publication.
     bool previewTrack (int index);
+    void commitPreview();
     bool selectTrack (int index);
     bool advanceToNextTrack (PlaylistNavigation kind = PlaylistNavigation::naturalCompletion);
     bool advanceToPreviousTrack();
@@ -130,5 +131,5 @@ private:
     void rebuildShuffleCycle (NavigationState&) const;
     void orderPendingNextTracks();
     [[nodiscard]] static juce::String takeShuffledTrackId (NavigationState&);
-    void recordSelection();
+    void recordSelection (bool keepEarlierPriorities = false);
 };

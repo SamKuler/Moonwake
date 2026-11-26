@@ -109,10 +109,21 @@ private:
 };
 }
 
+namespace
+{
+// Keep outstanding joins owned through process teardown, independently of the closing controller.
+struct ReaderCleanup final : juce::ThreadPool
+{
+    ReaderCleanup() : ThreadPool (1) {}
+    ~ReaderCleanup() { removeAllJobs (false, -1); }
+    static ReaderCleanup& instance() { static ReaderCleanup pool; return pool; }
+};
+}
+
 struct RemotePlaybackService::Worker
 {
     Worker (juce::File root, MusicSourceStore store) : cache (std::move (root)), sources (std::move (store)) {}
-    ~Worker()
+    void stop()
     {
         {
             const std::lock_guard lock (mutex);
@@ -120,7 +131,6 @@ struct RemotePlaybackService::Worker
             for (auto& job : jobs) *job->cancelled = true;
         }
         wake.notify_one();
-        if (thread.joinable()) thread.join();
     }
     std::shared_ptr<PreparedAudioReader> schedule (const TrackSource& source, std::shared_ptr<Metadata> metadata,
                                                   Callback callback = {}, double target = 0, bool ratio = false)
@@ -133,6 +143,7 @@ struct RemotePlaybackService::Worker
         job->ratio = ratio;
         {
             const std::lock_guard lock (mutex);
+            if (stopping) return {};
             job->resolver = resolver;
             job->resolverInstance = resolverInstance;
             jobs.push_back (job);
@@ -262,7 +273,12 @@ struct RemotePlaybackService::Worker
 
 RemotePlaybackService::RemotePlaybackService (juce::File root, MusicSourceStore sources)
     : worker (std::make_shared<Worker> (root == juce::File {} ? ProductPaths::musicSourcesRoot().getChildFile ("Audio Cache") : root, std::move (sources))) {}
-RemotePlaybackService::~RemotePlaybackService() = default;
+RemotePlaybackService::~RemotePlaybackService()
+{
+    worker->stop();
+    if (worker->thread.joinable())
+        ReaderCleanup::instance().addJob ([owner = std::move (worker)] { owner->thread.join(); });
+}
 void RemotePlaybackService::setResolver (Resolver resolver)
 {
     const std::lock_guard lock (worker->mutex);
