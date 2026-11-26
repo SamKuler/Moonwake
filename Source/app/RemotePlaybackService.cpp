@@ -25,11 +25,18 @@ juce::Result resolveWebDav (const MusicSourceStore& store, const TrackSource& so
     return WebDavClient::addAuthorization (*found, SourceCredentials {}, resource.headers);
 }
 
+struct AddressRenewals
+{
+    std::atomic_int attempts {};
+    // Only the PCM decoding thread observes block boundaries, including its read-ahead blocks.
+    juce::int64 blockedThrough = 0;
+};
+
 class CheckedReader final : public juce::AudioFormatReader
 {
 public:
-    CheckedReader (std::unique_ptr<juce::AudioFormatReader> r, std::shared_ptr<RemoteStreamStatus> s)
-        : AudioFormatReader (nullptr, r->getFormatName()), decoder (std::move (r)), status (std::move (s))
+    CheckedReader (std::unique_ptr<juce::AudioFormatReader> r, std::shared_ptr<RemoteStreamStatus> s, AddressRenewals& retries)
+        : AudioFormatReader (nullptr, r->getFormatName()), decoder (std::move (r)), status (std::move (s)), renewals (retries)
     {
         numChannels = decoder->numChannels;
         bitsPerSample = decoder->bitsPerSample;
@@ -41,11 +48,23 @@ public:
     {
         if (! decoder->readSamples (dest, channels, offset, start, count))
             status->fail ("Could not decode the remote audio.");
-        return status->getError().isEmpty();
+        const auto end = juce::jmin (start + count, lengthInSamples);
+        if (status->getError().isNotEmpty())
+        {
+            if (renewals.blockedThrough == 0 && status->authorizationExpired()) renewals.blockedThrough = end;
+            return false;
+        }
+        if (renewals.blockedThrough > 0 && end >= renewals.blockedThrough)
+        {
+            renewals.attempts.store (0);
+            renewals.blockedThrough = 0;
+        }
+        return true;
     }
 private:
     std::unique_ptr<juce::AudioFormatReader> decoder;
     std::shared_ptr<RemoteStreamStatus> status;
+    AddressRenewals& renewals;
 };
 
 struct Metadata
@@ -62,15 +81,15 @@ struct Operation
     std::shared_ptr<std::atomic_bool> cancelled = std::make_shared<std::atomic_bool> (false);
     std::mutex mutex;
     std::shared_ptr<RemoteStreamStatus> status = std::make_shared<RemoteStreamStatus>();
+    AddressRenewals renewals;
     std::unique_ptr<juce::BufferingAudioReader> pcm;
     Callback callback;
     double target = 0;
     bool ratio = false, started = false;
-    int renewals = 0;
     std::optional<RemoteAudioCache::Representation> representation;
     bool needsRenewal() const
     {
-        return source.kind == TrackSource::Kind::catalog && representation && renewals < 2
+        return source.kind == TrackSource::Kind::catalog && representation && renewals.attempts.load() < 2
             && status->authorizationExpired();
     }
     std::atomic_bool published { false };
@@ -242,7 +261,7 @@ struct RemotePlaybackService::Worker
                 std::unique_ptr<juce::BufferingAudioReader> retired;
                 {
                     const std::lock_guard lock (job->mutex);
-                    ++job->renewals;
+                    ++job->renewals.attempts;
                     retired = std::move (job->pcm);
                     job->status = std::make_shared<RemoteStreamStatus>();
                 }
@@ -297,7 +316,7 @@ struct RemotePlaybackService::Worker
                 return;
             }
         }
-        auto checked = std::make_unique<CheckedReader> (std::move (raw), input.status);
+        auto checked = std::make_unique<CheckedReader> (std::move (raw), input.status, job->renewals);
         auto reader = std::make_unique<juce::BufferingAudioReader> (checked.release(), decoding, 32768);
         reader->setReadTimeout (0);
         {

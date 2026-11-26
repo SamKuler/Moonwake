@@ -72,7 +72,8 @@ struct WavServer
                 const int size = static_cast<int> (wav.getDataSize());
                 const bool partial = ! ignore && range.isNotEmpty();
                 const int start = partial ? range.getIntValue() : 0;
-                if (start > 0 && expiredStatus && headers.contains ("signature=expired"))
+                const auto signedGeneration = headers.fromFirstOccurrenceOf ("generation=", false, false).getIntValue();
+                if (start > 0 && expiredStatus && (headers.contains ("signature=expired") || signedGeneration < minimumGeneration))
                 {
                     const auto denial = "HTTP/1.1 " + juce::String (expiredStatus.load()) + " Expired\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
                     peer->write (denial.toRawUTF8(), static_cast<int> (denial.getNumBytesAsUTF8()));
@@ -124,7 +125,7 @@ struct WavServer
     juce::WaitableEvent arrived;
     std::atomic_bool stopping {}, ignore {}, changed {}, weak {}, malformed {}, truncated {}, hold {};
     std::atomic_bool davListings {}, holdDav {};
-    std::atomic_int davFiles {}, expiredStatus {};
+    std::atomic_int davFiles {}, expiredStatus {}, minimumGeneration {};
     juce::WaitableEvent davBlocked;
     std::atomic_bool canonical {}, alternateAudio {};
     std::atomic_int bytes {}, farRequests {}, redirectPort {}, requests {};

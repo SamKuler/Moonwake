@@ -272,6 +272,7 @@ public:
         }
         testBudget (directory);
         testExpiredAddress (directory, imported);
+        testRepeatedRotations (directory, imported);
         testInvalidRenewal (directory, imported);
         testRenewalTransport (directory);
         testTransport (directory);
@@ -374,12 +375,45 @@ private:
         }
     }
 
+    void testRepeatedRotations (const juce::File& directory, const TrackSource& track)
+    {
+        beginTest ("One lease renews through four successive address expirations after verified PCM progress");
+        WavServer media (1200000);
+        media.canonical = true;
+        media.expiredStatus = 403;
+        std::atomic_int resolutions {};
+        RemotePlaybackService playback (directory.getChildFile (juce::Uuid().toString()));
+        playback.setResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+        {
+            resource = media.resource();
+            resource.url = resource.url.withParameter ("generation", juce::String (resolutions++));
+            return juce::Result::ok();
+        });
+        auto lease = playback.reference (track)();
+        juce::AudioBuffer<float> pcm (1, 1);
+        expect (pumpUntil ([&] { return lease->read (pcm, 0, 1) == PreparedRead::ready; }));
+        for (auto frame : { 246812, 482713, 791024, 1081221 })
+        {
+            const auto generation = ++media.minimumGeneration;
+            auto result = PreparedRead::pending;
+            expect (pumpUntil ([&]
+            {
+                if (result == PreparedRead::pending) result = lease->read (pcm, frame, 1);
+                return result != PreparedRead::pending;
+            }));
+            expect (result == PreparedRead::ready, lease->error());
+            expectWithinAbsoluteError (pcm.getSample (0, 0), WavServer::sample (frame) / 32768.0f, 0.00001f);
+            expectEquals (resolutions.load(), generation + 1);
+        }
+    }
+
     void testInvalidRenewal (const juce::File& directory, const TrackSource& track)
     {
         beginTest ("Unverified or changed representations and persistent denials terminate within the renewal budget");
-        enum Change { tag, weak, version, length, unrelatedUrl, alwaysExpired };
-        for (const auto change : { tag, weak, version, length, unrelatedUrl, alwaysExpired })
+        enum Change { tag, weak, version, length, unrelatedUrl, alwaysExpired, prefetchDenied };
+        for (const auto change : { tag, weak, version, length, unrelatedUrl, alwaysExpired, prefetchDenied })
         {
+            const bool permanent = change == alwaysExpired || change == prefetchDenied;
             WavServer media, shorter (700000);
             media.expiredStatus = 401;
             media.canonical = change != unrelatedUrl;
@@ -390,7 +424,7 @@ private:
                 bool renewed = ++calls > 1;
                 r = renewed && change == length ? shorter.resource() : media.resource();
                 r.version = change == unrelatedUrl ? "" : change == version && renewed ? "edition-two" : "edition-one";
-                r.url = r.url.withParameter ("signature", renewed && change != alwaysExpired ? "renewed" : "expired");
+                r.url = r.url.withParameter ("signature", renewed && ! permanent ? "renewed" : "expired");
                 if (renewed && change == tag) media.changed = true;
                 if (renewed && change == weak) media.weak = true;
                 return juce::Result::ok();
@@ -401,12 +435,14 @@ private:
             bool delivered = false;
             expect (pumpUntil ([&]
             {
-                const auto state = lease->read (pcm, 530000, 1);
+                // At 85000 the demanded block is cached; the next PCM block reaches the denied range.
+                const auto state = lease->read (pcm, change == prefetchDenied ? 85000 : 530000, 1);
                 delivered |= state == PreparedRead::ready;
-                return state == PreparedRead::failed;
+                return state == PreparedRead::failed || calls.load() > 3;
             }));
-            expect (! delivered && lease->error().isNotEmpty());
-            expectEquals (calls.load(), change == alwaysExpired ? 3 : 2);
+            expect (lease->error().isNotEmpty());
+            if (change != prefetchDenied) expect (! delivered);
+            expectEquals (calls.load(), permanent ? 3 : 2);
         }
     }
 
