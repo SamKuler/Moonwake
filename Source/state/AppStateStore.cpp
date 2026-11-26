@@ -104,6 +104,7 @@ juce::ValueTree trackToTree (const TrackItem& track)
         }
         if (const auto artwork = publicArtworkUrl (track.artworkUrl); artwork.isNotEmpty())
             source.setProperty ("artworkUrl", artwork, nullptr);
+        if (auto url = publicArtworkUrl (track.externalUrl); url.isNotEmpty()) source.setProperty ("externalUrl", url, nullptr);
         tree.appendChild (source, nullptr);
     }
     else
@@ -173,6 +174,7 @@ TrackItem trackFromTree (const juce::ValueTree& tree)
             track.source.provider = source.getProperty ("provider").toString();
             track.source.itemId = source.getProperty ("itemId").toString();
         }
+        track.externalUrl = publicArtworkUrl (source.getProperty ("externalUrl").toString());
         track.artworkUrl = publicArtworkUrl (source.getProperty ("artworkUrl").toString());
     }
     const auto id = tree.getProperty (idProperty).toString();
@@ -326,6 +328,12 @@ bool restoreLibrary (const juce::ValueTree& root, MusicLibrary& library)
         SavedPlaylist playlist;
         playlist.id = child.getProperty (idProperty).toString();
         playlist.name = child.getProperty ("name").toString();
+        playlist.catalogSourceId = child.getProperty ("catalogSourceId").toString();
+        playlist.catalogProvider = child.getProperty ("catalogProvider").toString();
+        playlist.catalogPlaylistId = child.getProperty ("catalogPlaylistId").toString();
+        if ((playlist.catalogSourceId.isNotEmpty() || playlist.catalogProvider.isNotEmpty() || playlist.catalogPlaylistId.isNotEmpty())
+            && (! TrackSource::isValidIdentifier (playlist.catalogSourceId) || ! TrackSource::isValidIdentifier (playlist.catalogProvider)
+                || ! TrackSource::isValidIdentifier (playlist.catalogPlaylistId))) return false;
         playlist.artworkCacheKey = child.getProperty (artworkCacheKeyProperty).toString();
         playlist.createdAtMs = static_cast<juce::int64> (child.getProperty ("createdAtMs", 0));
         playlist.updatedAtMs = static_cast<juce::int64> (child.getProperty ("updatedAtMs", 0));
@@ -573,6 +581,12 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
         saved.setProperty (artworkCacheKeyProperty, playlist.artworkCacheKey, nullptr);
         saved.setProperty ("createdAtMs", playlist.createdAtMs, nullptr);
         saved.setProperty ("updatedAtMs", playlist.updatedAtMs, nullptr);
+        if (playlist.catalogSourceId.isNotEmpty())
+        {
+            saved.setProperty ("catalogSourceId", playlist.catalogSourceId, nullptr);
+            saved.setProperty ("catalogProvider", playlist.catalogProvider, nullptr);
+            saved.setProperty ("catalogPlaylistId", playlist.catalogPlaylistId, nullptr);
+        }
         if (playlist.smartRules.has_value()) saved.appendChild (smartRulesToTree (*playlist.smartRules), nullptr);
         for (const auto& entry : playlist.entries)
         {

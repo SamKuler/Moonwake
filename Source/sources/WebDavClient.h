@@ -43,5 +43,5 @@ public:
 
     [[nodiscard]] static WebDavListing list (
         const WebDavConnection&, const juce::String& directory, const SourceCredentials&,
-        const std::atomic_bool* cancelled = nullptr);
+        const std::atomic_bool* cancelled = nullptr, const std::optional<juce::String>& draftPassword = {});
 };

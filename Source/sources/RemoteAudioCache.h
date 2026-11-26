@@ -24,6 +24,8 @@ private:
 class RemoteAudioCache
 {
 public:
+    struct Usage { juce::int64 used = 0, limit = 0, cleared = 0; };
+    juce::Result inspectUsage (bool clearUnused, const std::atomic_bool&, Usage&) const;
     struct OpenResult
     {
         std::unique_ptr<juce::InputStream> stream;

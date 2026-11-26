@@ -23,14 +23,20 @@ struct ImportedMusicSource
     juce::String digest;
     bool enabled = false;
     MusicSourceProtocol protocol = MusicSourceProtocol::moonwake1;
-    juce::String description, homepage;
+    juce::String description, homepage, rollbackDigest;
     std::map<juce::String, MusicSourceProvider> providers;
+};
+
+struct MusicSourcePreference
+{
+    juce::String catalog, playback, quality;
 };
 
 struct MusicSourceConfiguration
 {
     std::vector<WebDavConnection> webDavConnections;
     std::vector<ImportedMusicSource> importedSources;
+    std::map<juce::String, MusicSourcePreference> preferences;
 };
 
 class MusicSourceStore
@@ -39,6 +45,7 @@ public:
     MusicSourceStore();
     explicit MusicSourceStore (juce::File);
 
+    [[nodiscard]] juce::File scriptsDirectory() const { return file.getSiblingFile ("Imported Scripts"); }
     [[nodiscard]] juce::Result load (MusicSourceConfiguration&) const;
     [[nodiscard]] juce::Result save (const MusicSourceConfiguration&) const;
 

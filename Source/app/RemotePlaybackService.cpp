@@ -316,6 +316,10 @@ RemotePlaybackService::~RemotePlaybackService()
     if (worker->thread.joinable())
         ReaderCleanup::instance().retire ([owner = std::move (worker)] { owner->thread.join(); });
 }
+void RemotePlaybackService::retireBackgroundWork (std::function<void()> join)
+{
+    ReaderCleanup::instance().retire (std::move (join));
+}
 void RemotePlaybackService::afterPendingCleanup (std::function<void()> callback)
 {
     ReaderCleanup::instance().afterRetirement (std::move (callback));
@@ -346,3 +350,5 @@ std::shared_ptr<PreparedAudioReader> RemotePlaybackService::prepare (const Track
 {
     return worker->schedule (source, std::make_shared<Metadata>(), std::move (cb), position, ratio);
 }
+
+RemoteAudioCache RemotePlaybackService::cacheForMaintenance() const { return worker->cache; }

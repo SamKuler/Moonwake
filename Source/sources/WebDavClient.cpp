@@ -267,7 +267,8 @@ juce::Result WebDavClient::addAuthorization (const WebDavConnection& connection,
 }
 
 WebDavListing WebDavClient::list (const WebDavConnection& connection, const juce::String& directory,
-                                 const SourceCredentials& credentials, const std::atomic_bool* cancelled)
+                                 const SourceCredentials& credentials, const std::atomic_bool* cancelled,
+                                 const std::optional<juce::String>& draftPassword)
 {
     if (cancelled != nullptr && cancelled->load()) return failure ("WebDAV listing was cancelled.");
     const auto relative = normaliseRelativePath (directory);
@@ -284,7 +285,13 @@ WebDavListing WebDavClient::list (const WebDavConnection& connection, const juce
         "<propfind xmlns=\"DAV:\"><prop><resourcetype/><getcontentlength/>"
         "<getetag/><getlastmodified/></prop></propfind>";
     request.body.append (query.data(), query.size());
-    if (const auto authorization = addAuthorization (connection, credentials, request.headers); authorization.failed())
+    if (draftPassword && connection.username.isNotEmpty())
+    {
+        if (connection.username.containsChar (':')) return failure ("Invalid WebDAV username.");
+        const auto combined = connection.username + ":" + *draftPassword;
+        request.headers.set ("Authorization", "Basic " + juce::Base64::toBase64 (combined.toRawUTF8(), combined.getNumBytesAsUTF8()));
+    }
+    else if (const auto authorization = addAuthorization (connection, credentials, request.headers); authorization.failed())
         return failure (authorization.getErrorMessage());
     const auto response = SourceHttp::request (request, cancelled);
     if (response.error.isNotEmpty()) return failure (response.error);

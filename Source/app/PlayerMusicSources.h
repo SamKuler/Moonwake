@@ -1,0 +1,63 @@
+#pragma once
+
+#include "library/OnlineMusicCatalog.h"
+#include "library/ArtworkStore.h"
+#include "lyrics/LyricsService.h"
+
+class PlayerController;
+
+struct WebDavDraft
+{
+    juce::String id, name, baseUrl, rootPath, username;
+    // Absent keeps the stored credential for the same account and server.
+    std::optional<juce::String> password;
+};
+
+struct MusicSourceView
+{
+    MusicSourceConfiguration configuration;
+    std::optional<ImportedMusicSource> inspected;
+    std::optional<CatalogPage> page;
+    juce::String error, message, directory, browsedConnectionId;
+    std::vector<WebDavEntry> entries;
+    bool busy = false, canGoBack = false;
+    int processed = 0;
+    std::optional<RemoteAudioCache::Usage> cacheUsage;
+    uint64_t revision = 0;
+};
+
+enum class CatalogTrackAction { library, play, playNext, enqueue, favourite };
+
+class PlayerMusicSources
+{
+public:
+    PlayerMusicSources (PlayerController&, MusicSourceStore, MusicSourceRuntime = {});
+    ~PlayerMusicSources();
+    const MusicSourceView& view() const noexcept;
+    void cancel();
+    void inspectAudioCache (bool clearUnused = false);
+    void inspect (juce::File script);
+    juce::Result acceptInspected (juce::String replaceId = {});
+    juce::Result setEnabled (const juce::String& id, bool enabled);
+    void rollback (const juce::String& id);
+    juce::Result removeSource (const juce::String& id);
+    juce::Result selectSources (const juce::String& provider, const MusicSourcePreference&);
+    juce::Result saveConnection (const WebDavDraft&);
+    juce::Result removeConnection (const juce::String& id);
+    void browse (WebDavDraft, juce::String directory = {});
+    void importFile (const juce::String& connectionId, const WebDavEntry&, juce::String targetCollection = "all");
+    void importDirectory (juce::String connectionId, juce::String directory, juce::String targetCollection = "all");
+    void search (juce::String sourceId, juce::String provider, juce::String query);
+    void playlist (juce::String sourceId, juce::String provider, juce::String input);
+    void nextPage();
+    void previousPage();
+    void details (juce::String sourceId, juce::String provider, juce::StringArray ids);
+    juce::Result useTracks (const std::vector<int>& pageRows, CatalogTrackAction, juce::String targetPlaylist = {});
+    void importPlaylist (juce::String updateSavedPlaylistId = {});
+    void refreshPlaylist (juce::String savedPlaylistId);
+    void loadArtwork (TrackItem, std::function<void (juce::Result, juce::String cacheKey)>);
+    void loadLyrics (LyricsService&, TrackItem, LyricsService::LoadCallback, bool refresh = false);
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+};

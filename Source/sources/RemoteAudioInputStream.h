@@ -6,6 +6,7 @@ struct RemoteAudioCache::Storage
 {
     Storage (juce::File directory, juce::int64 quota);
     juce::Result initialise();
+    juce::Result inspectUsage (bool clearUnused, const std::atomic_bool&, Usage&);
     // Reservations cover temporary files until publication or abandonment.
     bool reserve (juce::int64 bytes);
     void discard (const juce::File& temporary, juce::int64 reserved);

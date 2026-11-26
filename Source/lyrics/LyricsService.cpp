@@ -160,6 +160,7 @@ struct LyricsService::Impl final : private juce::Timer
     ~Impl() override
     {
         stopTimer();
+        if (sourceFlag) *sourceFlag = true;
         lifetime->alive = false;
         ++lifetime->generation;
         cancelNetwork();
@@ -178,6 +179,8 @@ struct LyricsService::Impl final : private juce::Timer
         uint64_t value;
         {
             std::lock_guard lock (mutex);
+            if (sourceFlag) *sourceFlag = true;
+            sourceFlag.reset();
             currentReadTrackKey = readTrackKey;
             value = ++lifetime->generation;
             std::erase_if (queue, [] (const Work& work) { return ! work.persistent; });
@@ -193,6 +196,7 @@ struct LyricsService::Impl final : private juce::Timer
             std::lock_guard lock (mutex);
             if (currentReadTrackKey != LyricsService::trackKey (track))
                 return lifetime->generation.load();
+            if (sourceFlag) *sourceFlag = true;
             value = ++lifetime->generation;
             std::erase_if (queue, [] (const Work& work) { return ! work.persistent; });
         }
@@ -358,7 +362,11 @@ struct LyricsService::Impl final : private juce::Timer
         return response;
     }
 
-    LyricsLoadResult resolve (const TrackItem& track, bool refresh, const Cancelled& isCancelled, bool allowNetwork = true)
+    std::shared_ptr<std::atomic_bool> sourceFlag;
+
+    LyricsLoadResult resolve (const TrackItem& track, bool refresh, const Cancelled& isCancelled, bool allowNetwork = true,
+                             const juce::String& sourceIdentity = {}, const SourceLookup& lookup = {},
+                             const std::shared_ptr<std::atomic_bool>& sourceCancelled = {})
     {
         LyricsLoadResult result;
         result.offsetSeconds = offset (track, &result.error);
@@ -370,7 +378,28 @@ struct LyricsService::Impl final : private juce::Timer
             if (read.failed()) result.error = read.getErrorMessage();
             return result;
         }
-        const auto sidecar = track.file.withFileExtension ("lrc");
+        if (track.source.kind == TrackSource::Kind::catalog)
+        {
+            if (isCancelled() || ! lookup || ! sourceCancelled || *sourceCancelled) return result;
+            const auto cache = file (track, ".cache.json");
+            if ((! refresh || ! online.load()) && cache.existsAsFile() && readDocument (cache, result.document, sourceIdentity).wasOk())
+            { result.state = State::ready; return result; }
+            if (! online.load() || ! allowNetwork) return result;
+            juce::String text;
+            auto status = lookup (*sourceCancelled, text);
+            if (isCancelled() || *sourceCancelled) return result;
+            if (status.failed()) { result.state = State::networkError; result.error = status.getErrorMessage(); return result; }
+            if (text.getNumBytesAsUTF8() > maximumLyricsBytes) status = juce::Result::fail ("Source lyrics exceed the size limit.");
+            else status = parseLyrics (text, result.document);
+            if (status.failed()) { result.state = State::invalid; result.error = status.getErrorMessage(); return result; }
+            result.document.sourceLabel = "Music source";
+            auto value = storedDocument (text, result.document);
+            value.getDynamicObject()->setProperty ("lookupIdentity", sourceIdentity);
+            result.error = writeJson (cache, value).getErrorMessage();
+            result.state = State::ready;
+            return result;
+        }
+        const auto sidecar = track.file == juce::File {} ? juce::File {} : track.file.withFileExtension ("lrc");
         if (sidecar.existsAsFile())
         {
             juce::String text;
@@ -382,7 +411,7 @@ struct LyricsService::Impl final : private juce::Timer
             return result;
         }
         if (isCancelled()) return result;
-        if (const auto text = readTrackLyricsTag (track.file); text.isNotEmpty())
+        if (const auto text = track.file == juce::File {} ? juce::String {} : readTrackLyricsTag (track.file); text.isNotEmpty())
         {
             const auto read = parseLyrics (text, result.document);
             result.document.sourceLabel = "Embedded lyrics";
@@ -489,6 +518,22 @@ void LyricsService::load (TrackItem trackToUse, LoadCallback callbackToUse, bool
     {
         const auto cancelled = state->cancelled (generation);
         if (! cancelled()) state->publish (generation, false, std::move (callback), state->resolve (track, refresh, cancelled));
+    });
+}
+
+void LyricsService::loadSource (TrackItem requested, juce::String cacheIdentity, std::shared_ptr<std::atomic_bool> flag,
+                               SourceLookup sourceLookup, LoadCallback completion, bool refresh)
+{
+    const auto generation = impl->nextRequest (trackKey (requested));
+    impl->sourceFlag = flag;
+    impl->enqueue (false, [state = impl.get(), generation, track = std::move (requested), identity = std::move (cacheIdentity),
+                           flag, lookup = std::move (sourceLookup), callback = std::move (completion), refresh] () mutable
+    {
+        const auto cancelled = state->cancelled (generation);
+        if (cancelled() || *flag) return;
+        auto result = state->resolve (track, refresh, cancelled, true, identity, lookup, flag);
+        state->publish (generation, false, LoadCallback ([flag, cb = std::move (callback)] (LyricsLoadResult value) mutable
+            { if (! *flag && cb) cb (std::move (value)); }), std::move (result));
     });
 }
 
@@ -604,6 +649,6 @@ juce::Result LyricsService::setOnlineLookupEnabled (bool enabled)
 juce::String LyricsService::trackKey (const TrackItem& track)
 {
     const auto identity = track.libraryId.isNotEmpty() ? "library:" + track.libraryId
-        : track.fileIdentity.isNotEmpty() ? "file:" + track.fileIdentity : "path:" + track.file.getFullPathName();
+        : track.source.isRemote() ? track.source.identity() : track.fileIdentity.isNotEmpty() ? "file:" + track.fileIdentity : "path:" + track.file.getFullPathName();
     return juce::SHA256 (identity.toRawUTF8(), identity.getNumBytesAsUTF8()).toHexString();
 }

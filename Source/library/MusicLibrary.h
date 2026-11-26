@@ -28,6 +28,7 @@ struct SavedPlaylist
     juce::int64 updatedAtMs = 0;
     juce::String artworkCacheKey;
     std::optional<SmartPlaylistRules> smartRules;
+    juce::String catalogSourceId, catalogProvider, catalogPlaylistId;
 };
 
 class MusicLibrary
@@ -46,6 +47,7 @@ public:
     bool setSmartPlaylistRules (const juce::String& id, SmartPlaylistRules);
     juce::String materializeSmartPlaylist (const juce::String& id, juce::String name,
                                           juce::int64 nowMs = juce::Time::currentTimeMillis());
+    bool setCatalogOrigin (const juce::String& id, juce::String source, juce::String provider, juce::String playlistId);
     bool renamePlaylist (const juce::String& id, juce::String name);
     juce::String duplicatePlaylist (const juce::String& id, juce::String name);
     bool setPlaylistArtwork (const juce::String& id, juce::String cacheKey);

@@ -20,12 +20,14 @@ public:
     static constexpr int maximumActiveReaders = 3;
     ~RemotePlaybackService();
     // Call after closing the playback owners; completion runs on the still-active message thread.
+    static void retireBackgroundWork (std::function<void()>);
     static void afterPendingCleanup (std::function<void()>);
     // WebDAV always uses the configured connection. Imported sources resolve through this callback.
     void setResolver (Resolver);
     PreparedAudioFactory reference (const TrackSource&, PreparedAudioFormat known = {});
     // The returned lease keeps the prepared PCM alive until the engine adopts it.
     std::shared_ptr<PreparedAudioReader> prepare (const TrackSource&, double position, bool ratio, Callback);
+    RemoteAudioCache cacheForMaintenance() const;
     void cancelAll();
 private:
     struct Worker;

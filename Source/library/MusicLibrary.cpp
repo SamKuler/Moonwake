@@ -74,6 +74,7 @@ juce::String MusicLibrary::upsertTrack (TrackItem track)
     if (existing)
     {
         const auto id = tracks[*existing].id;
+        if (track.source.isRemote() && track.artworkCacheKey.isEmpty()) track.artworkCacheKey = tracks[*existing].artworkCacheKey;
         static_cast<void> (replaceTrackAt (*existing, std::move (track), std::move (identity)));
         return id;
     }
@@ -398,4 +399,14 @@ juce::String MusicLibrary::materializeSmartPlaylist (const juce::String& id, juc
             saved.entries.push_back ({ juce::Uuid().toString(), track.id });
     playlists.push_back (std::move (saved));
     return playlists.back().id;
+}
+
+bool MusicLibrary::setCatalogOrigin (const juce::String& id, juce::String source, juce::String provider, juce::String playlistId)
+{
+    auto* saved = editablePlaylist (id);
+    if (! saved || saved->smartRules) return false;
+    saved->catalogSourceId = std::move (source);
+    saved->catalogProvider = std::move (provider);
+    saved->catalogPlaylistId = std::move (playlistId);
+    return true;
 }

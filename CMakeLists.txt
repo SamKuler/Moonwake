@@ -30,6 +30,9 @@ if (NOT APPLE)
 endif()
 
 set(MOONWAKE_MUSIC_SOURCE_FILES
+    Source/app/PlayerMusicSources.cpp
+    Source/library/OnlineMusicCatalog.cpp
+    Source/library/WebDavLibraryImport.cpp
     Source/app/RemotePlaybackService.cpp
     Source/sources/RemoteAudioCache.cpp
     Source/sources/RemoteAudioInputStream.cpp
@@ -626,6 +629,7 @@ add_executable(MoonwakeTests
         Tests/LibraryProjectionTests.cpp
         Tests/SkinEditableComboTests.cpp
         Tests/MusicLibraryTests.cpp
+        Tests/OnlineMusicCatalogTests.cpp
         Tests/MusicSourceRuntimeTests.cpp
         Tests/MusicSourceTests.cpp
         Tests/RemotePlaybackTests.cpp
@@ -690,7 +694,7 @@ target_compile_definitions(MoonwakeTests
 
 if (APPLE)
     add_dependencies(MoonwakeTests MoonwakeSourceRunner)
-    set_property(SOURCE Tests/MusicSourceRuntimeTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    set_property(SOURCE Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         MOONWAKE_RUNNER_PATH="$<TARGET_FILE:MoonwakeSourceRunner>")
 endif()
 

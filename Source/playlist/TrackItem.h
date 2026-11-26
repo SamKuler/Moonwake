@@ -17,7 +17,7 @@ struct TrackItem
 
     juce::File file;
     TrackSource source;
-    juce::String artworkUrl;
+    juce::String artworkUrl, externalUrl;
     juce::String id { juce::Uuid().toString() };
     juce::String libraryId;
     juce::String title;

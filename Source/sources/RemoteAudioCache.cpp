@@ -120,3 +120,28 @@ RemoteAudioCache::OpenResult RemoteAudioCache::open (ResolvedMusicResource resou
     if (! input->initialise()) return { {}, status, status->getError() };
     return { std::move (input), status, {} };
 }
+
+juce::Result RemoteAudioCache::inspectUsage (bool clearUnused, const std::atomic_bool& cancelled, Usage& usage) const
+{
+    if (auto init = storage->initialise(); init.failed()) return init;
+    return storage->inspectUsage (clearUnused, cancelled, usage);
+}
+
+juce::Result RemoteAudioCache::Storage::inspectUsage (bool clearUnused, const std::atomic_bool& cancelled, Usage& usage)
+{
+    const std::lock_guard lock (mutex);
+    auto status = juce::Result::ok();
+    usage = { used, limit, 0 };
+    if (clearUnused)
+        for (auto it = entries.begin(); it != entries.end();)
+        {
+            if (cancelled) return juce::Result::fail ("Cache cleanup cancelled.");
+            if (pins.contains (it->first.getFileName().upToFirstOccurrenceOf (".", false, false))) { ++it; continue; }
+            if (! it->first.deleteFile()) { status = juce::Result::fail ("Some unused cache files could not be removed."); ++it; continue; }
+            used -= it->second.size;
+            usage.cleared += it->second.size;
+            it = entries.erase (it);
+        }
+    usage.used = used;
+    return status;
+}

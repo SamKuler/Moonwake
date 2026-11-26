@@ -3,10 +3,14 @@
 #include "app/ProductPaths.h"
 
 #include <unordered_set>
+#if JUCE_MAC
+ #include <fcntl.h>
+ #include <unistd.h>
+#endif
 
 namespace
 {
-constexpr int schemaVersion = 2;
+constexpr int schemaVersion = 3;
 constexpr int maxConfigBytes = 2 * 1024 * 1024;
 
 juce::Result validate (const MusicSourceConfiguration& configuration)
@@ -57,13 +61,21 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
     const auto content = file.loadFileAsString();
     const auto root = content.contains ("<!DOCTYPE") ? nullptr : juce::XmlDocument::parse (content);
     if (root == nullptr || ! root->hasTagName ("MusicSources")
-        || (root->getIntAttribute ("version") != 1 && root->getIntAttribute ("version") != schemaVersion))
+        || (root->getIntAttribute ("version") < 1 || root->getIntAttribute ("version") > schemaVersion))
         return juce::Result::fail ("Unsupported music source configuration.");
 
     MusicSourceConfiguration restored;
     for (const auto* entry : root->getChildIterator())
     {
-        if (entry->hasTagName ("WebDav"))
+        if (entry->hasTagName ("Preference"))
+        {
+            const auto provider = entry->getStringAttribute ("provider");
+            if (! TrackSource::isValidIdentifier (provider) || ! restored.preferences.emplace (provider,
+                    MusicSourcePreference { entry->getStringAttribute ("catalog"), entry->getStringAttribute ("playback"),
+                                            entry->getStringAttribute ("quality") }).second)
+                return juce::Result::fail ("Invalid source preference.");
+        }
+        else if (entry->hasTagName ("WebDav"))
         {
             restored.webDavConnections.push_back ({
                 entry->getStringAttribute ("id"), entry->getStringAttribute ("name"),
@@ -83,6 +95,7 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
             source.version = entry->getStringAttribute ("version");
             source.scriptFile = juce::File (scriptPath);
             source.digest = entry->getStringAttribute ("digest");
+            source.rollbackDigest = entry->getStringAttribute ("rollbackDigest");
             source.enabled = entry->getBoolAttribute ("enabled");
             const bool legacy = root->getIntAttribute ("version") == 1;
             const auto protocol = entry->getStringAttribute ("protocol");
@@ -133,6 +146,14 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
 
     juce::XmlElement root ("MusicSources");
     root.setAttribute ("version", schemaVersion);
+    for (const auto& [provider, preference] : configuration.preferences)
+    {
+        auto* entry = root.createNewChildElement ("Preference");
+        entry->setAttribute ("provider", provider);
+        entry->setAttribute ("catalog", preference.catalog);
+        entry->setAttribute ("playback", preference.playback);
+        entry->setAttribute ("quality", preference.quality);
+    }
     for (const auto& connection : configuration.webDavConnections)
     {
         auto* entry = root.createNewChildElement ("WebDav");
@@ -152,6 +173,7 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
         entry->setAttribute ("version", source.version);
         entry->setAttribute ("scriptPath", source.scriptFile.getFullPathName());
         entry->setAttribute ("digest", source.digest);
+        entry->setAttribute ("rollbackDigest", source.rollbackDigest);
         entry->setAttribute ("enabled", source.enabled);
         entry->setAttribute ("protocol", source.protocol == MusicSourceProtocol::lxDesktop ? "lxDesktop" : "moonwake1");
         entry->setAttribute ("description", source.description);
@@ -170,8 +192,20 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
 
     if (const auto directory = file.getParentDirectory().createDirectory(); directory.failed()) return directory;
     juce::TemporaryFile temporary (file);
-    if (! root.writeTo (temporary.getFile()) || temporary.getFile().getSize() > maxConfigBytes
-        || ! temporary.overwriteTargetFileWithTemporary())
+   #if JUCE_MAC
+    const auto descriptor = ::open (temporary.getFile().getFullPathName().toRawUTF8(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
+    if (descriptor < 0) return juce::Result::fail ("Could not create a private source configuration file.");
+    ::close (descriptor);
+   #endif
+    {
+        juce::FileOutputStream stream (temporary.getFile());
+        if (! stream.openedOk()) return juce::Result::fail ("Could not open the source configuration.");
+        root.writeTo (stream);
+        stream.flush();
+        if (stream.getStatus().failed() || stream.getPosition() > maxConfigBytes)
+            return juce::Result::fail ("Could not write music source configuration.");
+    }
+    if (! temporary.overwriteTargetFileWithTemporary())
         return juce::Result::fail ("Could not write music source configuration.");
     return juce::Result::ok();
 }

@@ -214,12 +214,16 @@ juce::Array<juce::File> LibraryImportService::collectAudioFiles (
 
 bool LibraryImportService::isSupportedAudioFile (const juce::File& file)
 {
+    return file.existsAsFile() && isSupportedAudioExtension (file.getFileExtension());
+}
+
+bool LibraryImportService::isSupportedAudioExtension (const juce::String& extension)
+{
     static const juce::StringArray extensions {
         ".wav", ".aiff", ".aif", ".mp3", ".flac", ".m4a",
         ".aac", ".alac", ".caf", ".ogg"
     };
-    return file.existsAsFile()
-        && extensions.contains (file.getFileExtension().toLowerCase());
+    return extensions.contains (extension.toLowerCase());
 }
 
 void LibraryImportService::run()

@@ -54,6 +54,9 @@ public:
     // their captured track. All confirmed writes finish and report success/failure
     // even after navigation; writes for an older song leave the current read intact.
     void load (TrackItem, LoadCallback, bool refreshOnline = false);
+    using SourceLookup = std::function<juce::Result (const std::atomic_bool&, juce::String&)>;
+    void loadSource (TrackItem, juce::String cacheIdentity, std::shared_ptr<std::atomic_bool>,
+                     SourceLookup, LoadCallback, bool refresh = false);
     void importFile (TrackItem, juce::File lyricsFile, LoadCallback);
     void search (TrackItem, juce::String query, SearchCallback);
     void chooseResult (TrackItem, LyricsSearchResult, LoadCallback);

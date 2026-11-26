@@ -7,6 +7,7 @@
 #include "app/RemotePlaybackService.h"
 #include "app/PlaybackCoordinator.h"
 #include "app/PlayerViewState.h"
+#include "app/PlayerMusicSources.h"
 #include "playlist/PlaylistModel.h"
 #include "plugins/EffectChainState.h"
 #include "plugins/PluginManager.h"
@@ -47,6 +48,7 @@ struct PlaybackQueueEntry
 class PlayerController : private juce::AudioProcessorListener
 {
     friend class PlayerEffectControllerTests;
+    friend class PlayerMusicSources;
 public:
     using PluginInsertionCallback = std::function<void (bool, const juce::String&)>;
     enum class PresetKind { effectChain, listening };
@@ -76,8 +78,9 @@ public:
     PlayerController();
     explicit PlayerController (std::unique_ptr<IAudioDeviceBackend>);
     PlayerController (std::unique_ptr<IAudioDeviceBackend>, PluginScannerConfiguration,
-                      juce::File artworkCacheRoot = {}, juce::File remoteCacheRoot = {}, MusicSourceStore = {});
+                      juce::File artworkCacheRoot = {}, juce::File remoteCacheRoot = {}, MusicSourceStore = {}, MusicSourceRuntime = {});
     ~PlayerController() override;
+    PlayerMusicSources& musicSources() noexcept { return *sourceActions; }
 
     juce::String addFiles (const juce::Array<juce::File>& files);
     juce::String addPreparedTracks (std::vector<TrackMetadataResult> tracks);
@@ -230,6 +233,7 @@ public:
     [[nodiscard]] uint64_t getStateRevision() const noexcept;
 
 private:
+    std::unique_ptr<PlayerMusicSources> sourceActions;
     PlaylistModel playlist;
     MusicLibrary library;
     std::vector<MusicDirectory> musicDirectories;
@@ -306,6 +310,7 @@ private:
     juce::String remoteError;
     double heldRemotePosition = 0;
     void cancelRemotePlayback();
+    void refreshRemoteSources (const std::function<bool (const TrackSource&)>& affected);
     void prepareRemote (TrackItem, double, bool, const PlaylistPlaybackPlan* = nullptr);
     AudioPlaybackItem playbackItem (const TrackItem&, uint64_t);
     AudioEngine audioEngine;

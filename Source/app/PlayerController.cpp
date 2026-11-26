@@ -33,6 +33,7 @@ private:
 PlayerController::PlayerController()
     : artworkStore (ProductPaths::artworkCacheRoot())
 {
+    sourceActions = std::make_unique<PlayerMusicSources> (*this, MusicSourceStore {});
     presetFile = ProductPaths::applicationDataRoot().getChildFile ("presets.xml");
     audioInitialisationError = audioEngine.initialise();
     rememberAudioDeviceSettings();
@@ -47,12 +48,13 @@ PlayerController::PlayerController (std::unique_ptr<IAudioDeviceBackend> backend
 
 PlayerController::PlayerController (std::unique_ptr<IAudioDeviceBackend> backend,
                                     PluginScannerConfiguration scanner,
-                                    juce::File artworkCacheRoot, juce::File remoteCacheRoot, MusicSourceStore sourceStore)
-    : remotePlayback (std::move (remoteCacheRoot), std::move (sourceStore)), audioEngine (std::move (backend)),
+                                    juce::File artworkCacheRoot, juce::File remoteCacheRoot, MusicSourceStore sourceStore, MusicSourceRuntime runtime)
+    : remotePlayback (std::move (remoteCacheRoot), sourceStore), audioEngine (std::move (backend)),
       pluginManager (std::move (scanner)),
       artworkStore (artworkCacheRoot == juce::File {} ? ProductPaths::artworkCacheRoot()
                                                     : std::move (artworkCacheRoot))
 {
+    sourceActions = std::make_unique<PlayerMusicSources> (*this, std::move (sourceStore), std::move (runtime));
     presetFile = ProductPaths::applicationDataRoot().getChildFile ("presets.xml");
     audioInitialisationError = audioEngine.initialise();
     rememberAudioDeviceSettings();
@@ -63,6 +65,7 @@ PlayerController::PlayerController (std::unique_ptr<IAudioDeviceBackend> backend
 PlayerController::~PlayerController()
 {
     lifetimeFlag->store (false);
+    sourceActions.reset();
     cancelRemotePlayback();
     loudnessScan.cancel();
     artworkJobs.removeAllJobs (true, -1);
@@ -443,7 +446,7 @@ bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publ
     AudioPlaybackPlan nextPlan;
     std::unordered_map<uint64_t, PublishedTrack> ids;
     nextPlan.items.push_back (playbackItem (*current, currentToken));
-    ids.emplace (currentToken, PublishedTrack { currentId, current->source.kind == TrackSource::Kind::catalog
+    ids.emplace (currentToken, PublishedTrack { currentId, current->source.isRemote()
         ? std::make_shared<std::atomic_bool> (true) : nullptr });
     const auto navigation = publishedTail != nullptr ? *publishedTail : playlist.continuousPlaybackPlan();
     if (navigation.trackIds.size() > 1)
@@ -459,7 +462,7 @@ bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publ
             if (token == currentToken) ++token;
             nextPlan.items.push_back (playbackItem (*found->second, token));
             PublishedTrack published { id, {} };
-            if (found->second->source.kind == TrackSource::Kind::catalog)
+            if (found->second->source.isRemote())
             {
                 published.extensionOpened = std::make_shared<std::atomic_bool> (false);
                 auto& factory = nextPlan.items.back().openRemote;
@@ -2089,14 +2092,19 @@ void PlayerController::cancelRemotePlayback()
 
 void PlayerController::setRemotePlaybackResolver (RemotePlaybackService::Resolver resolver)
 {
+    remotePlayback.setResolver (std::move (resolver));
+    refreshRemoteSources ([] (const TrackSource& source) { return source.kind == TrackSource::Kind::catalog; });
+}
+
+void PlayerController::refreshRemoteSources (const std::function<bool (const TrackSource&)>& affected)
+{
     std::optional<AudioEngine::ScopedPlaybackEdit> edit;
     edit.emplace (audioEngine);
     const auto progress = audioEngine.getPlaybackProgress();
     synchronizePlayback (progress, false, nullptr);
-    remotePlayback.setResolver (std::move (resolver));
     if (isLiveInputSelected()) return;
     const auto* current = playlist.getTrack (playlist.indexOfId (playbackCoordinator.getLoadedTrackId()));
-    if (current && current->source.kind == TrackSource::Kind::catalog)
+    if (current && affected (current->source))
     {
         const auto target = *current;
         const auto position = pendingRemote ? pendingRemote->target : progress.positionSeconds;
@@ -2115,8 +2123,8 @@ void PlayerController::setRemotePlaybackResolver (RemotePlaybackService::Resolve
         const auto published = playbackTracks.find (playbackPlan.items[index].token);
         if (published != playbackTracks.end() && published->second.extensionOpened && *published->second.extensionOpened)
         {
-            refreshUpcomingPlayback();
-            break;
+            const auto* queued = playlist.getTrack (playlist.indexOfId (published->second.id));
+            if (queued && affected (queued->source)) { refreshUpcomingPlayback(); break; }
         }
     }
 }
