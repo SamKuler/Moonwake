@@ -1,4 +1,5 @@
 #include "sources/MusicSourceRuntime.h"
+#include "sources/SourceScriptResult.h"
 #include <juce_events/juce_events.h>
 #include <future>
 #include "fixtures/LoopbackHttp.h"
@@ -9,6 +10,12 @@
 #if JUCE_MAC
 namespace
 {
+template <typename T>
+auto ownedCF (T* value)
+{
+    return std::unique_ptr<T, decltype (&CFRelease)> (value, &CFRelease);
+}
+
 class SourceRuntimeTests final : public juce::UnitTest
 {
 public:
@@ -20,6 +27,7 @@ public:
 private:
     void runBackground()
     {
+        resultReader();
         const auto fixtures = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/sources");
         MusicSourceRuntime runtime (juce::File { MOONWAKE_RUNNER_PATH });
         std::atomic_bool cancelled { false };
@@ -78,11 +86,15 @@ private:
         expect (runtime.resolve (legacy.value, track, "flac", info, cancelled).status.failed());
         expect (runtime.resolve (legacy.value, track, "320k", {}, cancelled).status.failed());
         track.provider = "sessions";
+        track.itemId = "00017";
         url = runtime.resolve (legacy.value, track, "320k", juce::JSON::parse (R"({"id":"00017"})"), cancelled);
+        expect (url.status.wasOk(), url.status.getErrorMessage());
+        expectEquals (url.value.identity, track.identity());
         expectEquals (url.value.url.toString (true), juce::String ("https://example.test/00017"));
         track.provider = "undeclared";
         expect (runtime.resolve (legacy.value, track, "320k", info, cancelled).status.failed());
         track.provider = "local";
+        track.itemId = "local1";
         url = runtime.resolve (legacy.value, track, {}, juce::JSON::parse (R"({"id":"local1"})"), cancelled);
         expectEquals (url.value.url.toString (true), juce::String ("https://example.test/local1"));
         auto params = juce::JSON::parse (R"({"publicMusicInfo":{"title":"Field take"}})");
@@ -97,6 +109,69 @@ private:
             + " bytes, peak physical footprint " + juce::String (native.peakPhysicalFootprintBytes) + " bytes");
     }
     static juce::var object() { return juce::var (new juce::DynamicObject); }
+
+    void resultReader()
+    {
+        using namespace std::chrono;
+        using namespace sourceScriptResult;
+        std::atomic_bool cancelled { false };
+        const auto parse = [&] (const std::string& text, size_t nodes, juce::var& value)
+        {
+            std::unique_ptr<FILE, decltype (&std::fclose)> input (std::tmpfile(), std::fclose);
+            if (! input || std::fwrite (text.data(), 1, text.size(), input.get()) != text.size())
+                return juce::Result::fail ("Could not prepare JSON fixture.");
+            std::rewind (input.get());
+            return read (input.get(), text.size(), { cancelled }, value, nodes);
+        };
+        beginTest ("JSON work charges containers, keys and scalar values before decoding");
+        juce::var value;
+        const std::string small = R"({"items":[[[]],[0]]})";
+        expect (parse (small, 7, value).wasOk());
+        expect (value["items"].size() == 2 && value["items"][0][0].isArray());
+        expect (parse (small, 6, value).failed());
+
+        beginTest ("JSON preserves signed integer boundaries, lexical strings and finite floating values");
+        const auto numeric = parse (R"({"min":-9223372036854775808,"max":9223372036854775807,"label":"00017","decimal":-3.125,"exponent":1.25e+2,"largeFloat":9223372036854775808.0})", 32, value);
+        expect (numeric.wasOk(), numeric.getErrorMessage());
+        if (numeric.wasOk())
+        {
+            expect (value["min"].isInt64() && static_cast<juce::int64> (value["min"]) == INT64_MIN);
+            expect (value["max"].isInt64() && static_cast<juce::int64> (value["max"]) == INT64_MAX);
+            expectEquals (value["label"].toString(), juce::String ("00017"));
+            expect (value["decimal"].isDouble() && juce::exactlyEqual (static_cast<double> (value["decimal"]), -3.125));
+            expect (value["exponent"].isDouble() && juce::exactlyEqual (static_cast<double> (value["exponent"]), 125.0));
+            expect (value["largeFloat"].isDouble() && juce::exactlyEqual (static_cast<double> (value["largeFloat"]), 0x1p63));
+        }
+        expect (parse ("[9223372036854775808]", 4, value).failed());
+        expect (parse ("[-9223372036854775809]", 4, value).failed());
+
+        beginTest ("Cancellation and deadline during result reads preserve the previous output");
+        for (bool expire : { false, true })
+        {
+            struct ReadState { std::atomic_bool& stop; bool expire; std::chrono::steady_clock::time_point until; int reads = 0; };
+            ReadState state { cancelled, expire, steady_clock::now() + seconds (1) };
+            auto onRead = [] (void* opaque, char* data, int capacity)
+            {
+                auto& context = *static_cast<ReadState*> (opaque);
+                if (capacity < 2) return -1;
+                ++context.reads;
+                std::memcpy (data, "{}", 2);
+                if (context.expire) std::this_thread::sleep_until (context.until);
+                else context.stop.store (true);
+                return 2;
+            };
+            std::unique_ptr<FILE, decltype (&std::fclose)> stream (funopen (&state, onRead, nullptr, nullptr, nullptr), std::fclose);
+            expect (stream != nullptr);
+            if (! stream) return;
+            value = "previous";
+            const auto status = read (stream.get(), 2, { cancelled, state.until }, value);
+            expectEquals (state.reads, 1);
+            expect (status.getErrorMessage().contains (expire ? "deadline" : "cancel"), status.getErrorMessage());
+            expectEquals (value.toString(), juce::String ("previous"));
+            cancelled.store (false);
+        }
+    }
+
 
     void utilities (MusicSourceRuntime& runtime, const juce::File& fixtures, std::atomic_bool& cancel)
     {
@@ -116,36 +191,43 @@ private:
         expectEquals (static_cast<int> (result.value["random"]), 23);
         expect (static_cast<bool> (result.value["pure"]));
 
-        const int bits = 2048;
-        const auto keySize = CFNumberCreate (nullptr, kCFNumberIntType, &bits);
-        const void* keys[] { kSecAttrKeyType, kSecAttrKeySizeInBits };
-        const void* values[] { kSecAttrKeyTypeRSA, keySize };
-        auto attrs = CFDictionaryCreate (nullptr, keys, values, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-        auto secret = SecKeyCreateRandomKey (attrs, nullptr);
-        CFRelease (attrs);
-        CFRelease (keySize);
-        expect (secret != nullptr);
-        if (secret)
+        const auto verifyRsa = [&]
         {
-            auto publicKey = SecKeyCopyPublicKey (secret);
-            auto der = SecKeyCopyExternalRepresentation (publicKey, nullptr);
+            const auto ready = [this] (bool ok, const juce::String& message = {})
+            {
+                expect (ok, message);
+                return ok;
+            };
+            const int bits = 2048;
+            const auto keySize = ownedCF (CFNumberCreate (nullptr, kCFNumberIntType, &bits));
+            if (! ready (keySize != nullptr)) return;
+            const void* keys[] { kSecAttrKeyType, kSecAttrKeySizeInBits };
+            const void* values[] { kSecAttrKeyTypeRSA, keySize.get() };
+            const auto attrs = ownedCF (CFDictionaryCreate (nullptr, keys, values, 2,
+                &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks));
+            if (! ready (attrs != nullptr)) return;
+            const auto secret = ownedCF (SecKeyCreateRandomKey (attrs.get(), nullptr));
+            if (! ready (secret != nullptr)) return;
+            const auto publicKey = ownedCF (SecKeyCopyPublicKey (secret.get()));
+            if (! ready (publicKey != nullptr)) return;
+            const auto der = ownedCF (SecKeyCopyExternalRepresentation (publicKey.get(), nullptr));
+            if (! ready (der != nullptr)) return;
             juce::var params = juce::JSON::parse (R"({"mode":"rsa"})");
             params.getDynamicObject()->setProperty ("pem", "-----BEGIN RSA PUBLIC KEY-----\n"
-                + juce::Base64::toBase64 (CFDataGetBytePtr (der), static_cast<size_t> (CFDataGetLength (der)))
+                + juce::Base64::toBase64 (CFDataGetBytePtr (der.get()), static_cast<size_t> (CFDataGetLength (der.get())))
                 + "\n-----END RSA PUBLIC KEY-----");
             const auto encrypted = call (params);
-            expect (encrypted.status.wasOk(), encrypted.status.getErrorMessage());
+            if (! ready (encrypted.status.wasOk(), encrypted.status.getErrorMessage())) return;
             juce::MemoryOutputStream decoded;
-            expect (juce::Base64::convertFromBase64 (decoded, encrypted.value["encrypted"].toString()));
-            auto cipher = CFDataCreate (nullptr, static_cast<const UInt8*> (decoded.getData()), static_cast<CFIndex> (decoded.getDataSize()));
-            auto clear = SecKeyCreateDecryptedData (secret, kSecKeyAlgorithmRSAEncryptionPKCS1, cipher, nullptr);
-            expect (clear && CFDataGetLength (clear) == 9 && std::memcmp (CFDataGetBytePtr (clear), "recording", 9) == 0);
-            if (clear) CFRelease (clear);
-            CFRelease (cipher);
-            CFRelease (der);
-            CFRelease (publicKey);
-            CFRelease (secret);
-        }
+            if (! ready (juce::Base64::convertFromBase64 (decoded, encrypted.value["encrypted"].toString()))) return;
+            const auto cipher = ownedCF (CFDataCreate (nullptr, static_cast<const UInt8*> (decoded.getData()),
+                                                        static_cast<CFIndex> (decoded.getDataSize())));
+            if (! ready (cipher != nullptr)) return;
+            const auto clear = ownedCF (SecKeyCreateDecryptedData (secret.get(), kSecKeyAlgorithmRSAEncryptionPKCS1, cipher.get(), nullptr));
+            if (! ready (clear != nullptr)) return;
+            expect (CFDataGetLength (clear.get()) == 9 && std::memcmp (CFDataGetBytePtr (clear.get()), "recording", 9) == 0);
+        };
+        verifyRsa();
         juce::MemoryOutputStream packed;
         {
             juce::GZIPCompressorOutputStream compress (&packed, 6, false, 15);

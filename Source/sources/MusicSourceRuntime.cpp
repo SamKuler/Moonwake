@@ -1,9 +1,8 @@
 #include "MusicSourceRuntime.h"
-#include "SourceScriptLimits.h"
+#include "SourceScriptResult.h"
 #include "platform/StrictUtf8.h"
 #include <juce_cryptography/juce_cryptography.h>
 #include <juce_events/juce_events.h>
-#include <array>
 
 #if JUCE_MAC
  #include <chrono>
@@ -23,6 +22,7 @@ namespace
 {
 using JsonResult = MusicSourceJobResult<juce::var>;
 using namespace sourceScriptLimits;
+using sourceScriptResult::Job;
 
 template <typename T>
 MusicSourceJobResult<T> fail (juce::String error)
@@ -44,44 +44,16 @@ bool webUrl (const juce::var& value)
         && SourceHttp::isHttpUrl (juce::URL::createWithoutParsing (value.toString()));
 }
 
-#if JUCE_MAC
-bool boundedNesting (std::string_view text)
+template <typename T>
+MusicSourceJobResult<T> publish (MusicSourceJobResult<T> result, const Job& job)
 {
-    int depth = 0;
-    std::array<size_t, jsonDepth> members {};
-    size_t separators = 0;
-    bool quoted = false, escaped = false;
-    for (size_t index = 0; index < text.size(); ++index)
-    {
-        const auto ch = text[index];
-        if (quoted)
-        {
-            if (escaped)
-            {
-                if (ch == 'u' && text.substr (index, 5) == "u0000") return false;
-                escaped = false;
-            }
-            else if (ch == '\\') escaped = true;
-            else if (ch == '"') quoted = false;
-        }
-        else if (ch == '\'') return false;
-        else if (ch == '"') quoted = true;
-        else if (ch == '[' || ch == '{')
-        {
-            if (depth >= jsonDepth) return false;
-            members[static_cast<size_t> (depth++)] = 0;
-        }
-        // JUCE stores object properties in a linear NamedValueSet. Bound both the
-        // per-object lookup cost and the number of values allocated in the player.
-        else if (ch == ':' && (depth == 0 || ++members[static_cast<size_t> (depth - 1)] > 512)) return false;
-        else if (ch == ',' && ++separators > 65536) return false;
-        else if (ch == ']' || ch == '}') { if (--depth < 0) return false; }
-    }
-    return depth == 0 && ! quoted;
+    if (auto status = job.check(); status.failed()) return fail<T> (status.getErrorMessage());
+    return result;
 }
 
+#if JUCE_MAC
 JsonResult supervise (const juce::File& runner, const juce::MemoryBlock& code, const juce::var& request,
-                      const std::atomic_bool& cancelled, std::chrono::steady_clock::time_point deadline)
+                      const Job& job)
 {
     using namespace std::chrono;
     const auto arguments = juce::JSON::toString (request, true);
@@ -122,12 +94,7 @@ JsonResult supervise (const juce::File& runner, const juce::MemoryBlock& code, c
     int status = 0;
     for (;;)
     {
-        if (cancelled.load()) { result.status = juce::Result::fail ("Source job cancelled."); return result; }
-        if (steady_clock::now() >= deadline)
-        {
-            result.status = juce::Result::fail ("Source helper exceeded the 20 second deadline.");
-            return result;
-        }
+        if (auto active = job.check(); active.failed()) { result.status = active; return result; }
         struct rusage finalUsage {};
         const auto ended = wait4 (pid, &status, WNOHANG, &finalUsage);
         if (ended == pid)
@@ -169,13 +136,10 @@ JsonResult supervise (const juce::File& runner, const juce::MemoryBlock& code, c
     struct stat info {};
     if (fstat (fileno (output.get()), &info) || info.st_size <= 0 || info.st_size > static_cast<off_t> (json)
         || std::fseek (output.get(), 0, SEEK_SET)) return fail<juce::var> ("Invalid source result size.");
-    std::string text (static_cast<size_t> (info.st_size), '\0');
-    if (std::fread (text.data(), 1, text.size(), output.get()) != text.size()
-        || ! moonwake::isStrictUtf8 (text) || ! boundedNesting (text))
-        return fail<juce::var> ("Invalid source result encoding, nesting or field count.");
     juce::var envelope;
-    if (juce::JSON::parse (juce::String::fromUTF8 (text.data(), static_cast<int> (text.size())), envelope).failed()
-        || ! envelope.isObject()) return fail<juce::var> ("Invalid source result JSON.");
+    result.status = sourceScriptResult::read (output.get(), static_cast<size_t> (info.st_size), job, envelope);
+    if (result.status.failed()) return result;
+    if (! envelope.isObject()) return fail<juce::var> ("Invalid source result envelope.");
     if (envelope["error"].isString())
         result.status = juce::Result::fail (envelope["error"].toString().substring (0, 1024));
     else if (envelope.hasProperty ("value")) result.value = envelope["value"];
@@ -183,25 +147,22 @@ JsonResult supervise (const juce::File& runner, const juce::MemoryBlock& code, c
     result.updateLog = envelope["updateLog"].toString().substring (0, 1024);
     if (webUrl (envelope["updateUrl"]) && envelope["updateUrl"].toString().length() <= 1024)
         result.updateUrl = envelope["updateUrl"].toString();
-    return result;
+    return publish (std::move (result), job);
 }
 #endif
 
 JsonResult run (const juce::File& executable, const juce::File& file, juce::String& digest,
-                const juce::var& request, const std::atomic_bool& cancelled)
+                const juce::var& request, const Job& job)
 {
 #if JUCE_MAC
     auto* manager = juce::MessageManager::getInstanceWithoutCreating();
     if (manager != nullptr && manager->isThisTheMessageThread())
         return fail<juce::var> ("Run music source requests on a background worker.");
-    if (cancelled.load()) return fail<juce::var> ("Source job cancelled.");
     using namespace std::chrono;
-    const auto deadline = steady_clock::now() + std::chrono::seconds (sourceScriptLimits::seconds);
     static std::counting_semaphore<helperJobs> slots { helperJobs };
     do
     {
-        if (cancelled.load()) return fail<juce::var> ("Source job cancelled.");
-        if (steady_clock::now() >= deadline) return fail<juce::var> ("Source job timed out in the queue.");
+        if (auto active = job.check(); active.failed()) return fail<juce::var> (active.getErrorMessage());
     } while (! slots.try_acquire_for (milliseconds (10)));
     const juce::ScopeGuard release ([&] { slots.release(); });
     const int descriptor = ::open (file.getFullPathName().toRawUTF8(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
@@ -214,7 +175,7 @@ JsonResult run (const juce::File& executable, const juce::File& file, juce::Stri
     auto* data = static_cast<char*> (bytes.getData());
     for (size_t offset = 0; offset < bytes.getSize();)
     {
-        if (cancelled.load()) return fail<juce::var> ("Source job cancelled.");
+        if (auto active = job.check(); active.failed()) return fail<juce::var> (active.getErrorMessage());
         const auto got = ::read (descriptor, data + offset, bytes.getSize() - offset);
         if (got < 0 && errno == EINTR) continue;
         if (got <= 0) return fail<juce::var> ("Source script changed while reading.");
@@ -226,9 +187,9 @@ JsonResult run (const juce::File& executable, const juce::File& file, juce::Stri
     const auto actual = juce::SHA256 (bytes.getData(), bytes.getSize()).toHexString();
     if (digest.isNotEmpty() && digest != actual) return fail<juce::var> ("Source script changed. Import the updated file.");
     digest = actual;
-    return supervise (executable, bytes, request, cancelled, deadline);
+    return supervise (executable, bytes, request, job);
 #else
-    juce::ignoreUnused (executable, file, digest, request, cancelled);
+    juce::ignoreUnused (executable, file, digest, request, job);
     return fail<juce::var> ("Music source scripts require macOS.");
 #endif
 }
@@ -254,8 +215,9 @@ MusicSourceRuntime::MusicSourceRuntime (juce::File runner) : executable (std::mo
 
 MusicSourceJobResult<ImportedMusicSource> MusicSourceRuntime::inspect (const juce::File& file, const std::atomic_bool& cancelled) const
 {
+    const Job job { cancelled };
     juce::String digest;
-    const auto result = run (executable, file, digest, juce::var (new juce::DynamicObject), cancelled);
+    const auto result = run (executable, file, digest, juce::var (new juce::DynamicObject), job);
     auto output = transfer<ImportedMusicSource> (result);
     if (result.status.failed()) return output;
     auto& source = output.value;
@@ -288,11 +250,13 @@ MusicSourceJobResult<ImportedMusicSource> MusicSourceRuntime::inspect (const juc
         for (const auto& action : descriptor.actions)
             if (! knownActions.contains (action)) return fail<ImportedMusicSource> ("Unsupported source action.");
     }
-    return output;
+    return publish (std::move (output), job);
 }
 
-MusicSourceJobResult<juce::var> MusicSourceRuntime::invoke (const ImportedMusicSource& source, const juce::String& provider,
-    const juce::String& action, const juce::var& params, const std::atomic_bool& cancelled) const
+namespace
+{
+JsonResult invokeSource (const juce::File& executable, const ImportedMusicSource& source, const juce::String& provider,
+    const juce::String& action, const juce::var& params, const Job& job)
 {
     const auto it = source.providers.find (provider);
     if (! source.enabled || source.digest.isEmpty()) return fail<juce::var> ("Enable an inspected music source first.");
@@ -311,12 +275,21 @@ MusicSourceJobResult<juce::var> MusicSourceRuntime::invoke (const ImportedMusicS
     fields->setProperty ("action", action);
     fields->setProperty ("params", params);
     auto digest = source.digest;
-    return run (executable, source.scriptFile, digest, request, cancelled);
+    return run (executable, source.scriptFile, digest, request, job);
+}
+}
+
+MusicSourceJobResult<juce::var> MusicSourceRuntime::invoke (const ImportedMusicSource& source, const juce::String& provider,
+    const juce::String& action, const juce::var& params, const std::atomic_bool& cancelled) const
+{
+    const Job job { cancelled };
+    return publish (invokeSource (executable, source, provider, action, params, job), job);
 }
 
 MusicSourceJobResult<ResolvedMusicResource> MusicSourceRuntime::resolve (const ImportedMusicSource& source, const TrackSource& track,
     const juce::String& quality, const juce::var& publicMusicInfo, const std::atomic_bool& cancelled) const
 {
+    const Job job { cancelled };
     if (track.kind != TrackSource::Kind::catalog || track.identity().isEmpty())
         return fail<ResolvedMusicResource> ("Choose a catalogue track with a stable identity.");
     juce::var params (new juce::DynamicObject);
@@ -324,7 +297,7 @@ MusicSourceJobResult<ResolvedMusicResource> MusicSourceRuntime::resolve (const I
     fields->setProperty ("id", track.itemId);
     if (quality.isNotEmpty()) fields->setProperty ("quality", quality);
     if (! publicMusicInfo.isVoid()) fields->setProperty ("publicMusicInfo", publicMusicInfo);
-    const auto result = invoke (source, track.provider, "resolve", params, cancelled);
+    const auto result = invokeSource (executable, source, track.provider, "resolve", params, job);
     auto output = transfer<ResolvedMusicResource> (result);
     if (result.status.failed()) return output;
     const auto& value = result.value;
@@ -357,5 +330,5 @@ MusicSourceJobResult<ResolvedMusicResource> MusicSourceRuntime::resolve (const I
             resource.headers.set (key, field.value.toString());
         }
     }
-    return output;
+    return publish (std::move (output), job);
 }

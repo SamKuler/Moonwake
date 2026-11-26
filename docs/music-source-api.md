@@ -31,7 +31,7 @@ moonwake.register({
 | `artwork` | `id, publicMusicInfo?` | `{ url }` |
 | `resolve` | `id, quality?, publicMusicInfo?` | `{ url, headers?, version?, mimeType?, sizeBytes? }` |
 
-曲目条目包含 `id`、`title`、`artists` 字符串数组、`album`、非负 `durationSeconds`，可选 `artworkUrl`、`externalUrl` 和对象 `publicMusicInfo`。每页及每次详情查询最多 50 条，下一页游标最多 1024 个字符，末页返回 `nextCursor: null`。歌单 `id` 应支持再次作为 `playlist.input` 刷新。曲目 ID 使用稳定字符串，保留前导零和完整精度。QQ 的曲目 MID 与数值 songid 各自保留。扩展以自己的提供方命名空间定义新 ID 体系。
+曲目条目包含 `id`、`title`、`artists` 字符串数组、`album`、非负 `durationSeconds`，可选 `artworkUrl`、`externalUrl` 和对象 `publicMusicInfo`。每页及每次详情查询最多 50 条，下一页游标最多 1024 个字符，末页返回 `nextCursor: null`。歌单 `id` 应支持再次作为 `playlist.input` 刷新。曲目 ID 使用稳定字符串，保留前导零和完整精度。提供方决定 ID 的语义。共享同一提供方的目录与播放扩展须使用一致的曲目标识。自定义服务使用自己的提供方命名空间；改用不兼容的 ID 语义时，须分配新的提供方 ID。
 
 播放地址接受 HTTP(S)。可选请求头由字符串组成，可选 `version` 标识内容版本，`sizeBytes` 为非负整数字节数。宿主根据请求的提供方和曲目标识确定缓存身份。播放地址与请求头仅供本次运行使用。`publicMusicInfo` 用于两份扩展间传递公开歌曲详情，目录作者须选择可公开共享的字段。
 
@@ -61,4 +61,4 @@ moonwake.register({
 
 脚本运行于系统 JavaScriptCore。支持 ECMAScript 与 Promise，console 接受常用日志调用并丢弃日志内容。DOM、Node.js、模块加载、系统文件、shell、应用凭据、定时器和 DevTools 均在支持范围以外。
 
-每项工作使用独立进程，同时最多运行 2 个进程，每进程最多 4 个 HTTP 请求。单个脚本上限 2 MiB，JSON 与单次 HTTP 内容上限 8 MiB，解压上限 16 MiB，父进程同时监督常驻内存（RSS）和操作系统计入进程的物理内存占用（含压缩或换出的私有页）。任一指标超过 256 MiB 即终止进程，单次工作期限为 20 秒。输入脚本按精确字节校验摘要，替换后须重新导入。返回的 JSON 最多嵌套 64 层，每个对象最多 512 个字段，整个结果最多包含 65,536 个成员或元素分隔符。
+每项工作使用独立进程，同时最多运行 2 个进程，每进程最多 4 个 HTTP 请求。单个脚本上限 2 MiB，JSON 与单次 HTTP 内容上限 8 MiB，解压上限 16 MiB，父进程同时监督常驻内存（RSS）和操作系统计入进程的物理内存占用（含压缩或换出的私有页）。父进程每 5 ms 采样一次，发现任一指标超过 256 MiB 后终止进程；采样与调度间隔内可能短暂超限，单次工作期限为 20 秒。输入脚本按精确字节校验摘要，替换后须重新导入。返回的 JSON 最多嵌套 64 层，每个对象最多 512 个字段，整个结果最多包含 65,536 个节点。容器、属性名和标量各计一个节点。整数范围为有符号 64 位，浮点数须有限。

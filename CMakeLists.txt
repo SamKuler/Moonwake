@@ -6,9 +6,10 @@ if (APPLE)
     enable_language(OBJCXX)
     find_package(LibXml2 REQUIRED)
     set(MOONWAKE_SOURCE_CREDENTIALS Source/sources/SourceCredentials_mac.mm)
+    set(MOONWAKE_SOURCE_RESULT Source/sources/SourceScriptResult.mm)
     set_source_files_properties(Source/sources/SourceHttp.cpp
         PROPERTIES LANGUAGE OBJCXX COMPILE_FLAGS "-fobjc-arc")
-    set_source_files_properties(${MOONWAKE_SOURCE_CREDENTIALS}
+    set_source_files_properties(${MOONWAKE_SOURCE_CREDENTIALS} ${MOONWAKE_SOURCE_RESULT}
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set_source_files_properties(Source/skin/SkinSession.cpp
         PROPERTIES LANGUAGE OBJCXX COMPILE_FLAGS "-fobjc-arc")
@@ -37,6 +38,7 @@ set(MOONWAKE_MUSIC_SOURCE_FILES
     Source/sources/WebDavClient.cpp
     Source/sources/MusicSourceStore.cpp
     Source/sources/MusicSourceRuntime.cpp
+    ${MOONWAKE_SOURCE_RESULT}
     ${MOONWAKE_SOURCE_CREDENTIALS}
 )
 
