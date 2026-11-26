@@ -8,6 +8,7 @@
 #include "audio/OutputLayout.h"
 #include "audio/OutputChannelMix.h"
 #include "audio/OutputMeter.h"
+#include "audio/AudioVisualiser.h"
 #include "audio/LoudnessComparison.h"
 #include "audio/OutputCalibrationProcessor.h"
 #include "audio/ListeningOutputConfiguration.h"
@@ -204,6 +205,7 @@ public:
     [[nodiscard]] std::array<float, maximumOutputChannels> getOutputPeakLevels() const;
     [[nodiscard]] OutputMeterReadings getOutputMeterReadings() const;
     void resetOutputMeter() noexcept;
+    [[nodiscard]] AudioVisualiser& getVisualiser() noexcept { return visualiser; }
 
 private:
     class DeviceOutputSource final : public juce::AudioSource
@@ -262,7 +264,7 @@ private:
                                 std::atomic<uint64_t>& liveOutputRevisionToUse, std::atomic<uint64_t>& deviceRevisionToUse,
                                 std::array<std::atomic<float>, maximumOutputChannels>& outputPeakLevelsToUse,
                                 std::atomic<float>& outputGainToUse,
-                                OutputMeter& outputMeterToUse);
+                                OutputMeter& outputMeterToUse, AudioVisualiser&);
 
         void prepareToPlay (int samplesPerBlockExpected, double sampleRate) override;
         void releaseResources() override;
@@ -315,6 +317,7 @@ private:
         std::array<std::atomic<float>, maximumOutputChannels>& outputPeakLevels;
         std::atomic<float>& outputGain;
         OutputMeter& outputMeter;
+        AudioVisualiser& visualiser;
         juce::SmoothedValue<float> smoothedGain;
         std::atomic_bool allBypassed { false };
         std::atomic_bool dualMono { false };
@@ -337,6 +340,7 @@ private:
     std::array<std::atomic<float>, maximumOutputChannels> outputPeakLevels {};
     std::atomic<float> outputGain { 0.8f };
     OutputMeter outputMeter;
+    AudioVisualiser visualiser;
     LiveAudioInput liveInput;
     std::atomic_bool liveInputSelected { false };
     juce::String liveInputOutputError, activeLiveInputId;

@@ -201,6 +201,7 @@ set(MOONWAKE_SOURCES
     Source/audio/LiveAudioCapture.cpp
     Source/audio/LiveAudioRoute_windows.cpp
     Source/audio/OutputMeter.cpp
+    Source/audio/AudioVisualiser.cpp
     Source/audio/LoudnessNormalization.cpp
     Source/audio/LoudnessComparison.cpp
     Source/audio/OutputCalibrationProcessor.cpp
@@ -474,6 +475,7 @@ add_executable(MoonwakeTests
         Source/audio/LiveAudioCapture.cpp
         Source/audio/LiveAudioRoute_windows.cpp
         Source/audio/OutputMeter.cpp
+        Source/audio/AudioVisualiser.cpp
         Source/audio/LoudnessNormalization.cpp
         Source/audio/LoudnessComparison.cpp
         Source/audio/OutputCalibrationProcessor.cpp
@@ -576,6 +578,7 @@ add_executable(MoonwakeTests
         Tests/AppStateStoreTests.cpp
         Tests/AudioEngineTests.cpp
         Tests/QueuePublicationTests.cpp
+        Tests/AudioVisualiserTests.cpp
         Tests/OutputMeterTests.cpp
         Tests/LoudnessTests.cpp
         Tests/AudioDeviceSettingsTests.cpp
