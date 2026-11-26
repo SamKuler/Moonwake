@@ -1281,7 +1281,7 @@ component 省略 style 时从第 3 步开始。container 或 visual 的 style �
 }
 ```
 
-Listening 与 immersive 布局可声明 `listeningViews` 数组，支持值为 `deck`、`artwork`、`lyrics`，其中 `deck` 必需。省略时仅提供 Deck；应用在切换到旧皮肤时回到其支持的视图。Deck 须提供其他声明视图对应的 `player.view.*` 入口；当前 Deck 的 `player.view.deck` 入口可选。封面与歌词 root 须提供 `player.view.deck`、上一首、播放/暂停、下一首、`app.status` 和对应的 `artwork.cover` 或 `lyrics.view`；immersive 还须提供 `player.restore`。全屏闲置时，操作组件可使用 `visibleWhen: "view.controlsVisible"`，内容与错误提示保持可用。指针移动、按键或退出全屏会恢复操作区。
+Listening 与 immersive 布局可声明 `listeningViews` 数组，支持值为 `deck`、`artwork`、`lyrics`、`visualizer`，其中 `deck` 必需。省略时仅提供 Deck；应用在切换到旧皮肤时回到其支持的视图。Deck 须提供其他声明视图对应的 `player.view.*` 入口；当前 Deck 的 `player.view.deck` 入口可选。封面、歌词与输出分析 root 须提供 `player.view.deck`、上一首、播放/暂停、下一首、`app.status` 和对应的 `artwork.cover`、`lyrics.view` 或 `visualizer.view`；immersive 还须提供 `player.restore`。全屏闲置时，操作组件可使用 `visibleWhen: "view.controlsVisible"`，内容与错误提示保持可用。指针移动、按键或退出全屏会恢复操作区。
 
 mini 布局可声明 `expandedSize`，格式与 `preferredSize` 一致，数值须满足根节点最小尺寸及显式声明的最大尺寸，冲突报告 `LAYOUT019`。`player.mini.expand` 切换该尺寸与 `preferredSize`，布局通过 `view.miniExpanded` 选择对应 root。进入 mini 时保留工作区、页面、Listening 视图、队列与播放状态；恢复动作返回进入前的普通窗口或全屏形态。普通窗口的外边界单独保存。Esc 顺序为关闭当前覆盖面板、恢复 mini、退出全屏、返回 Deck；可见的模态编辑器先处理自身退出。
 
@@ -1296,6 +1296,8 @@ Settings 布局可声明 `settingsSections` 数组，至少包含 audio、plugin
 | player.view.deck | textButton | 返回 Deck，选中态表示当前视图 |
 | player.view.artwork | textButton | 聚焦专辑封面 |
 | player.view.lyrics | textButton | 聚焦真实歌词文档 |
+| player.view.visualizer | textButton | 进入输出分析视图，应用 0.13.0 起 |
+| visualizer.view | visualizer | 显示声谱历史、实时频谱、波形和声像，应用 0.13.0 起 |
 | player.mini.expand | textButton | 展开或收起 mini 封面，选中态表示展开 |
 | player.mini.options | textButton | 打开封面、置顶、外观与歌词菜单 |
 | player.appearance | textButton | 切换亮暗外观，选中态表示深色；偏好独立保存，切换工作区和窗口形态时保持 |
@@ -1446,6 +1448,7 @@ workspace.studio 与 workspace.listening 由应用保持互斥 selected 状态�
 | ID | 类型 | 必需位置 | 行为或数据 |
 |---|---|---|---|
 | artwork.cover | artwork | 可选 | 应用生成或读取的封面 |
+| artwork.ambience | artwork | 0.13.0 起，可选 | 当前封面的柔化背景，presentation 为 `ambience` |
 | artwork.metadata | label | 可选 | 位深、采样率、声道摘要 |
 | nowPlaying.eyebrow | label | 可选 | NOW PLAYING 等提示 |
 | nowPlaying.title | label | 可选 | 当前曲目标题 |
@@ -2479,3 +2482,30 @@ Suggestion: add one visible component node with component "library.add".
 `MoonwakeSkinTool layout` 和 `snapshot` 可传入 `--live-input` 预览硬件输入，或 `--system-media` 预览完整系统媒体控制（同时设置实时输入状态），与 `--dark-appearance` 等布尔状态组合使用。快照的输入、处理状态与设备使用代表性示例文本，电平使用预览context；该快照用于离线布局验收。
 
 `view.systemMediaAvailable` 蕴含 `view.systemAudio` 与 `view.liveInput`，从应用 0.12.0 起支持。系统媒体可用性由后台读取结果确认。等待结果期间，布局保留上一次已确认的来源与媒体状态，曲名和封面保持显示，来源相关控制暂时禁用；设备、音量、效果与实际输入切换即时响应。有效媒体会话立即确认，空会话经过 200ms 的连续缺失确认，首帧等待上限为 2 秒。确认缺少会话时，Default 在中间显示处理启停、状态、横向电平条与其下方的输出设备，音量位于右侧；确认媒体可用时，中间显示歌曲控制与进度，右侧显示独立处理控制。电平条仅出现在监听布局，暂停媒体保持歌曲布局。Skin Tool 的 `--system-audio` 预览无媒体会话，`--system-media` 预览已识别媒体。底栏内容切换使用 `durations.transportChange`（默认 240ms），旧位置的控件淡出、新位置的控件淡入；位置保持一致的共有控件继续显示。快速反向切换沿用各位置当前的透明度。同窗口尺寸下的页面和视图切换采用原地透明度过渡，组件在目标位置与尺寸完成布局后淡入，旧位置的内容淡出。`durations.layoutMorph`（默认 240ms）保留为兼容时长 token；其效果为控件交叉淡化。文字、按钮、输入框、滑块及封面按应用提供的功能身份、renderer target 和位置匹配；仪表、列表、歌词等复合正文沿用页面淡入淡出，保持刻度、单元格和内部文字比例。快速反向切换续接各位置的当前透明度。未设置功能身份的控件沿用 Component ID；相同功能同时出现在多个位置时保留各自组件身份。歌曲播放控制与实时处理启停使用独立身份，本地和系统媒体的同类控制使用对应身份。文字控件保持字体比例，新增和移除的底栏控件过渡透明度；原生插件编辑器及受到滚动裁切的控件保留原有呈现。减少动态效果时即时切换。
+
+## 输出分析视图
+
+应用 0.13.0 起，Listening 和 immersive 可在 `listeningViews` 中声明 `visualizer`。声明 `player.view.visualizer`、`visualizer.view` 或 `visualizer` renderer 的包须设置 `minAppVersion: "0.13.0"`。macOS 的 View → Visualizer 菜单打开分析页。当前皮肤缺少该视图时，应用在本页使用 Foundation，返回 Deck 后恢复当前选择。
+
+`visualizer.view` 最小尺寸为 840 × 440，建议尺寸为 940 × 480。节点使用唯一正数 `focusOrder`。内部焦点依次经过冻结、清除、通道对、显示选项，再按声谱图、频谱、波形和声像顺序访问放大按钮。冻结期间调整历史长度只改变已保留帧的显示范围，选择其他通道对会恢复实时采样显示。Escape 恢复四图。每个交互 slot 使用所属布局解析出的 renderer 绘制焦点。
+
+| Slot | Target | 用途 |
+| --- | --- | --- |
+| plot.surface | surface | 图面背景 |
+| plot.title | label | 图面标题 |
+| plot.axis | label | 单位、坐标、能量色标和相关系数 |
+| plot.focus | textButton | 放大和恢复 |
+| toolbar.freeze | toggleButton | 冻结显示 |
+| toolbar.clear | textButton | 清除历史、显示选项 |
+| toolbar.selector | comboBox | 选择实际输出通道对 |
+| toolbar.status | label | 设备、静音、单声道和中断状态 |
+
+`controlStyle.padding` 与 `itemGap` 取 0–24 逻辑像素，`traceWidth` 取 0.5–6 逻辑像素。`gridColour`、`leftColour`、`rightColour` 分别设置网格、左轨和右轨颜色，`energyLow`、`energyMid`、`energyHigh` 定义声谱图的三级连续渐变。所有颜色接受颜色 token。单位与采样含义由应用定义，皮肤通过只读图形显示分析结果。
+
+## 歌词页的封面背景
+
+`artwork.ambience` 是只读 artwork 组件。声明它的皮肤需设置 `minAppVersion: "0.13.0"` 或更高。它使用 `ambience` 呈现，最小尺寸为 0 × 0，布局通过节点的尺寸或 anchors 分配空间。组件接受鼠标穿透并跳过键盘焦点序列。
+
+在 Listening 和 immersive 的根 stack 中，将背景放在页面内容之前，四个 anchors 设为 0，`visibleWhen` 设为 `view.listeningView == 'lyrics'`。让标题栏与播放条所在的布局容器使用透明 surface，就能让同一张背景贯穿整个页面。Mini 可独立声明紧凑布局。完整第三方示例的两个歌词入口展示了此结构。
+
+`frame.background` 指定无封面时的底色。renderer 的 `image-ambience` 根圆角矩形指定模糊图像的边界、圆角和透明度；`frame.overlay` 可绘制随主题变化的半透明遮罩。应用提供已准备的小图，按 cover 填充边界，并按照 `durations.pageChange` 在换曲时淡化。减少动态效果时立即切换。皮肤可以复用 Foundation 提供的 `artwork.ambience` 样式。歌词页的清晰封面可使用 `artwork.lyricsCover` 和 `contain` 呈现：封面保留原始比例与四角，比例留白处透出整页背景。歌词行沿用 `line.text` 的选中与普通文字样式，边缘使用透明度遮罩与图像混合。

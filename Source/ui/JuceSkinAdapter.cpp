@@ -895,6 +895,14 @@ std::optional<JuceSkinAdapter::TextStyle> JuceSkinAdapter::textStyleFor (
         juce::jmax (0.0f, context.bounds.getHeight() - measurementFrame.getHeight()) };
 }
 
+int JuceSkinAdapter::pageFadeDurationFor (const juce::Component& component, SkinRenderTarget target) const
+{
+    const auto binding = bindingFor (component, target);
+    if (! binding.session || (binding.animations && binding.animations->isReduceMotionEnabled())) return 0;
+    const auto* value = binding.session->compiledSkin()->tokens.find<int64_t> ("durations.pageChange");
+    return value ? static_cast<int> (*value) : 0;
+}
+
 bool JuceSkinAdapter::reduceMotionFor (const juce::Component& component, SkinRenderTarget target) const
 {
     const auto binding = bindingFor (component, target);

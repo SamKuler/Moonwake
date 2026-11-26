@@ -442,7 +442,7 @@ AudioEngine::AudioEngine()
 
 AudioEngine::AudioEngine (std::unique_ptr<IAudioDeviceBackend> backend)
     : deviceBackend (std::move (backend)),
-      effectProcessingSource (transportSource, playbackSource, liveInput, liveInputSelected, liveInputOutputRevision, deviceConfigurationRevision, outputPeakLevels, outputGain, outputMeter),
+      effectProcessingSource (transportSource, playbackSource, liveInput, liveInputSelected, liveInputOutputRevision, deviceConfigurationRevision, outputPeakLevels, outputGain, outputMeter, visualiser),
       deviceOutputSource (effectProcessingSource), sourcePlayer (deviceOutputSource, deviceConfigurationRevision)
 {
     jassert (deviceBackend != nullptr);
@@ -1623,6 +1623,7 @@ void AudioEngine::resetPlaybackMeasurements() noexcept
 {
     effectProcessingSource.comparison.reset();
     outputMeter.reset();
+    visualiser.reset();
 }
 
 void AudioEngine::resetOutputMeter() noexcept
@@ -1712,14 +1713,14 @@ AudioEngine::EffectProcessingSource::EffectProcessingSource (
     std::atomic<uint64_t>& liveOutputRevisionToUse, std::atomic<uint64_t>& deviceRevisionToUse,
     std::array<std::atomic<float>, maximumOutputChannels>& outputPeakLevelsToUse,
     std::atomic<float>& outputGainToUse,
-    OutputMeter& outputMeterToUse)
+    OutputMeter& outputMeterToUse, AudioVisualiser& visualiserToUse)
     : transport (sourceToWrap),
       playback (playbackToUse),
       liveInput (liveInputToUse), liveInputSelected (liveInputSelectedToUse),
       liveOutputRevision (liveOutputRevisionToUse), deviceRevision (deviceRevisionToUse),
       outputPeakLevels (outputPeakLevelsToUse),
       outputGain (outputGainToUse),
-      outputMeter (outputMeterToUse)
+      outputMeter (outputMeterToUse), visualiser (visualiserToUse)
 {
     smoothedGain.setCurrentAndTargetValue (outputGain.load (std::memory_order_relaxed));
     for (size_t channel = 0; channel < channelGainTargets.size(); ++channel)
@@ -1744,6 +1745,7 @@ void AudioEngine::EffectProcessingSource::prepareToPlay (int samplesPerBlockExpe
     dualMonoMix.setCurrentAndTargetValue (
         channelLayout.size() == 2 && dualMono.load (std::memory_order_relaxed) ? 1.0f : 0.0f);
     outputMeter.prepare (sampleRate, channelLayout);
+    visualiser.prepare (sampleRate, channelLayout);
     comparison.prepare (sampleRate, channelLayout);
     dryMatchGain.reset (sampleRate, 0.02); wetMatchGain.reset (sampleRate, 0.02);
     dryMatchGain.setCurrentAndTargetValue (1.0f); wetMatchGain.setCurrentAndTargetValue (1.0f);
@@ -1773,6 +1775,7 @@ void AudioEngine::EffectProcessingSource::releaseResources()
     transport.releaseResources();
     comparison.release();
     outputMeter.release();
+    visualiser.release();
     for (auto& level : outputPeakLevels)
         level.store (0.0f, std::memory_order_relaxed);
 }
@@ -1780,6 +1783,7 @@ void AudioEngine::EffectProcessingSource::releaseResources()
 void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSourceChannelInfo& bufferToFill)
 {
     const auto meterEpoch = outputMeter.beginBlock();
+    const auto visualiserEpoch = visualiser.beginBlock();
     const auto comparisonBlock = comparison.beginBlock();
     bool blockPlaying = false;
     bufferToFill.clearActiveBufferRegion();
@@ -1905,6 +1909,7 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
     const auto endGain = smoothedGain.skip (bufferToFill.numSamples);
     processBuffer.applyGainRamp (0, bufferToFill.numSamples, startGain, endGain);
     outputMeter.push (processBuffer, 0, bufferToFill.numSamples, meterEpoch);
+    visualiser.push (processBuffer, 0, bufferToFill.numSamples, visualiserEpoch);
 
     for (size_t channel = 0; channel < outputPeakLevels.size(); ++channel)
     {

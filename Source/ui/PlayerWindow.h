@@ -12,6 +12,7 @@ public:
     void resized() override;
     void moved() override;
     void mouseDown (const juce::MouseEvent&) override;
+    void showVisualizer() { if (content) content->showVisualizer(); }
     void importCommandLine (const juce::String&);
     void showStatus (const juce::String&, bool isError = false);
     void present (PlayerPresentation);

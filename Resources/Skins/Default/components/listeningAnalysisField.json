@@ -1,0 +1,24 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "field",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 3,
+      "fill": {
+        "$ref": "colors.listening.analysis.field"
+      },
+      "stroke": {
+        "color": {
+          "$ref": "colors.listening.analysis.grid"
+        },
+        "width": 0.75
+      }
+    }
+  ]
+}

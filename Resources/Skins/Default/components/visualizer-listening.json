@@ -1,0 +1,28 @@
+{
+  "apiVersion": 1,
+  "target": "visualizer",
+  "layers": [],
+  "controlStyle": {
+    "padding": 10,
+    "itemGap": 8,
+    "traceWidth": 1.5,
+    "gridColour": {
+      "$ref": "colors.listening.analysis.grid"
+    },
+    "leftColour": {
+      "$ref": "colors.listening.text"
+    },
+    "rightColour": {
+      "$ref": "colors.listening.muted"
+    },
+    "energyLow": {
+      "$ref": "colors.listening.analysis.field"
+    },
+    "energyMid": {
+      "$ref": "colors.listening.analysis.energyMid"
+    },
+    "energyHigh": {
+      "$ref": "colors.listening.analysis.energyHigh"
+    }
+  }
+}

@@ -11,12 +11,14 @@
 #include "state/StateSaveService.h"
 #include "state/StateRestoreService.h"
 #include "AlbumArtworkComponent.h"
+#include "CurrentArtwork.h"
 #include "OutputStageComponent.h"
 #include "OutputMixerComponent.h"
 #include "OutputCalibrationComponent.h"
 #include "PresetControls.h"
 #include "LoudnessControls.h"
 #include "LyricsComponent.h"
+#include "AudioVisualiserComponent.h"
 #include "PlayerPresentation.h"
 #include "lyrics/LyricsService.h"
 #include "SkinFallbackDiagnostic.h"
@@ -58,6 +60,7 @@ public:
     void mouseMove (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void importFilesAndFolders (const juce::Array<juce::File>&);
+    void showVisualizer();
     void showStatus (const juce::String&, bool isError = false);
     [[nodiscard]] bool supportsPresentation (PlayerPresentation) const;
     [[nodiscard]] PlayerWindowSizing windowSizing (PlayerPresentation) const;
@@ -301,16 +304,19 @@ private:
     juce::String systemSeekIdentity, pendingSystemSeekIdentity;
     double pendingSystemSeekPosition = 0.0, pendingSystemSeekStarted = 0.0;
     AlbumArtworkComponent albumArtwork, transportArtwork;
+    AlbumArtworkComponent lyricsAmbience { AlbumArtworkComponent::Display::ambience };
+    CurrentArtwork currentArtwork;
     juce::Label transportTitleLabel, transportArtistLabel;
     OutputStageComponent outputStage;
     OutputMixerComponent outputMixer;
     OutputCalibrationComponent outputCalibration;
     LyricsComponent lyricsView;
+    AudioVisualiserComponent visualizerView { controller.getVisualiser(), skinAdapter };
     juce::TextButton lyricsToggleButton, lyricsActionsButton, lyricsFollowButton;
     juce::TextButton fullscreenButton, miniButton, restorePlayerButton, pinPlayerButton, appearanceButton;
     juce::Label nowPlayingArtistLabel, nowPlayingAlbumLabel, nowPlayingFormatLabel, nowPlayingPositionLabel;
     juce::ToggleButton nowPlayingFavourite { "Favourite" };
-    std::array<juce::TextButton, 3> listeningViewButtons;
+    std::array<juce::TextButton, listeningViewNames.size()> listeningViewButtons;
     std::array<juce::TextButton, 6> settingsSectionButtons;
     juce::TextButton miniExpandButton { "Expand artwork" };
     juce::TextButton miniOptionsButton { "Mini player options" };

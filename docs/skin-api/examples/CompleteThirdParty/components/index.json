@@ -198,5 +198,20 @@
         "empty.detail": "label.lyricsEmptyDetail"
       }
     }
+  },
+  "visualizer": {
+    "default": {
+      "renderer": "components/visualizer-default.json",
+      "slots": {
+        "plot.surface": "surface.default",
+        "plot.title": "label.section",
+        "plot.axis": "label.data",
+        "plot.focus": "textButton.default",
+        "toolbar.freeze": "toggleButton.default",
+        "toolbar.clear": "textButton.default",
+        "toolbar.selector": "comboBox.default",
+        "toolbar.status": "label.muted"
+      }
+    }
   }
 }

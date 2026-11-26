@@ -538,7 +538,7 @@ juce::var layoutSchema()
     preferredSize.getDynamicObject()->setProperty ("height", boundedNumber ("number", 1, 100000));
     properties.getDynamicObject()->setProperty ("preferredSize", closedObject (preferredSize, { "width", "height" }));
     properties.getDynamicObject()->setProperty ("expandedSize", closedObject (preferredSize.clone(), { "width", "height" }));
-    auto listeningViews = arraySchema (enumSchema ({ "deck", "artwork", "lyrics" }), 1, 3);
+    auto listeningViews = arraySchema (enumSchema ({ "deck", "artwork", "lyrics", "visualizer" }), 1, 4);
     listeningViews.getDynamicObject()->setProperty ("uniqueItems", true);
     properties.getDynamicObject()->setProperty ("listeningViews", listeningViews);
     auto settingsSections = arraySchema (enumSchema ({ "audio", "calibration", "loudness", "music", "plugins", "appearance" }), 3, 6);

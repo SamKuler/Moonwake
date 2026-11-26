@@ -54,6 +54,7 @@ public:
 
     [[nodiscard]] juce::File developerDirectory() const;
     [[nodiscard]] std::shared_ptr<SkinSession> activeSession() const;
+    [[nodiscard]] std::shared_ptr<SkinSession> sessionForListeningView (SkinLayoutEntry, ListeningView);
     [[nodiscard]] SkinSelection activeSelection() const;
     [[nodiscard]] SkinSelection committedSelection() const;
     [[nodiscard]] bool isPreviewing() const noexcept;
@@ -97,7 +98,7 @@ private:
     std::shared_ptr<const CompiledSkin> foundationSkin;
     std::map<juce::String, std::shared_ptr<const CompiledSkin>> compiledBuiltIns;
     std::shared_ptr<SkinSession> active;
-    std::shared_ptr<SkinSession> beforePreview;
+    std::shared_ptr<SkinSession> beforePreview, foundationView;
     SkinSelection activeSelectionValue;
     SkinSelection beforePreviewSelection;
     SkinSelection committedSelectionValue;

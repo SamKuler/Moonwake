@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Moonwake VERSION 0.12.0 LANGUAGES C CXX)
+project(Moonwake VERSION 0.13.0 LANGUAGES C CXX)
 
 if (APPLE)
     enable_language(OBJCXX)
@@ -223,6 +223,7 @@ set(MOONWAKE_SOURCES
     Source/audio/LiveAudioCapture.cpp
     Source/audio/LiveAudioRoute_windows.cpp
     Source/audio/OutputMeter.cpp
+    Source/audio/AudioVisualiser.cpp
     Source/audio/LoudnessNormalization.cpp
     Source/audio/LoudnessComparison.cpp
     Source/audio/OutputCalibrationProcessor.cpp
@@ -302,6 +303,7 @@ set(MOONWAKE_SOURCES
     Source/ui/settings/PluginSettingsPanel.cpp
     Source/ui/settings/SkinLibraryPanel.cpp
     Source/ui/AlbumArtworkComponent.cpp
+    Source/ui/CurrentArtwork.cpp
     Source/ui/MainComponent.cpp
     Source/ui/MainListening.cpp
     Source/ui/PlayerWindow.cpp
@@ -310,6 +312,7 @@ set(MOONWAKE_SOURCES
     Source/ui/PresetControls.cpp
     Source/ui/LoudnessControls.cpp
     Source/ui/LyricsComponent.cpp
+    Source/ui/AudioVisualiserComponent.cpp
     Source/ui/OutputStageComponent.cpp
     Source/ui/SkinFallbackDiagnostic.cpp
 )
@@ -491,6 +494,7 @@ add_executable(MoonwakeTests
         ${MOONWAKE_NOW_PLAYING_SOURCE}
         ${MOONWAKE_MUSIC_SOURCE_FILES}
         Source/app/ProductPaths.cpp
+        Source/app/SystemNowPlayingService.cpp
         Source/app/PlaybackCoordinator.cpp
         Source/app/PlaybackCheckpoint.cpp
         Source/app/PlayerController.cpp
@@ -503,6 +507,7 @@ add_executable(MoonwakeTests
         Source/audio/LiveAudioCapture.cpp
         Source/audio/LiveAudioRoute_windows.cpp
         Source/audio/OutputMeter.cpp
+        Source/audio/AudioVisualiser.cpp
         Source/audio/LoudnessNormalization.cpp
         Source/audio/LoudnessComparison.cpp
         Source/audio/OutputCalibrationProcessor.cpp
@@ -585,11 +590,13 @@ add_executable(MoonwakeTests
         Source/ui/settings/PluginSettingsPanel.cpp
         Source/ui/settings/SkinLibraryPanel.cpp
         Source/ui/AlbumArtworkComponent.cpp
+        Source/ui/CurrentArtwork.cpp
         Source/ui/OutputMixerComponent.cpp
         Source/ui/OutputCalibrationComponent.cpp
         Source/ui/PresetControls.cpp
         Source/ui/LoudnessControls.cpp
         Source/ui/LyricsComponent.cpp
+        Source/ui/AudioVisualiserComponent.cpp
         Source/ui/OutputStageComponent.cpp
         Source/ui/SkinFallbackDiagnostic.cpp
         Tests/TestMain.cpp
@@ -605,6 +612,8 @@ add_executable(MoonwakeTests
         Tests/AppStateStoreTests.cpp
         Tests/AudioEngineTests.cpp
         Tests/QueuePublicationTests.cpp
+        Tests/AudioVisualiserComponentTests.cpp
+        Tests/AudioVisualiserTests.cpp
         Tests/OutputMeterTests.cpp
         Tests/LoudnessTests.cpp
         Tests/AudioDeviceSettingsTests.cpp
@@ -663,6 +672,8 @@ add_executable(MoonwakeTests
         Tests/SkinTokenStoreTests.cpp
         Tests/SkinToolTests.cpp
         Tests/TrackMetadataReaderTests.cpp
+        Tests/SystemNowPlayingProjectionTests.cpp
+        Tests/ArtworkAmbienceTests.cpp
         Tests/ArtworkExtractorTests.cpp
         Tests/AutoSaveSchedulerTests.cpp
         Tests/StateSaveServiceTests.cpp

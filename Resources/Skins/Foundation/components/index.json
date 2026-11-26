@@ -222,6 +222,20 @@
         "frame.background": "surface.artworkOverlay",
         "frame.overlay": "surface.artworkOverlay"
       }
+    },
+    "ambience": {
+      "renderer": "components/ambience.json",
+      "slots": {
+        "frame.background": "surface.canvas",
+        "frame.overlay": "surface.artworkOverlay"
+      }
+    },
+    "lyricsCover": {
+      "renderer": "components/lyricsCover.json",
+      "slots": {
+        "frame.background": "surface.artworkOverlay",
+        "frame.overlay": "surface.artworkOverlay"
+      }
     }
   },
   "effectChain": {
@@ -400,6 +414,21 @@
         "line.text": "label.lyricsDocumentLine",
         "empty.title": "label.lyricsEmptyTitle",
         "empty.detail": "label.lyricsEmptyDetail"
+      }
+    }
+  },
+  "visualizer": {
+    "default": {
+      "renderer": "components/visualizer-default.json",
+      "slots": {
+        "plot.surface": "surface.default",
+        "plot.title": "label.section",
+        "plot.axis": "label.data",
+        "plot.focus": "textButton.default",
+        "toolbar.freeze": "toggleButton.default",
+        "toolbar.clear": "textButton.default",
+        "toolbar.selector": "comboBox.default",
+        "toolbar.status": "label.muted"
       }
     }
   }

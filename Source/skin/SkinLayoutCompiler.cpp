@@ -748,7 +748,8 @@ private:
                 if (! (viewState.liveInput && (juce::String (id) == "transport.previous" || juce::String (id) == "transport.next"))
                     && ! require (id, true)) return false;
             if (! require ("app.status")
-                || ! require (viewState.listeningView == ListeningView::lyrics ? "lyrics.view" : "artwork.cover")) return false;
+                || ! require (viewState.listeningView == ListeningView::lyrics ? "lyrics.view"
+                              : viewState.listeningView == ListeningView::visualizer ? "visualizer.view" : "artwork.cover")) return false;
             return entry != SkinLayoutEntry::immersive || require ("player.restore", true);
         }
         if (! declaredSections.empty())

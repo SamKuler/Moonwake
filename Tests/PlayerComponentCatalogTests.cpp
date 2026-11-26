@@ -1,3 +1,4 @@
+#include "fixtures/SkinTestControl.h"
 #include "skin/PlayerComponentCatalog.h"
 #include "skin/SkinComponentBindings.h"
 #include "skin/SkinRenderDefinition.h"
@@ -22,10 +23,10 @@ juce::StringArray exactIds()
         "library.title", "library.count", "library.empty", "library.tracks",
         "queue.toggle", "queue.open", "queue.actions", "library.changeArtwork", "queue.title", "queue.count", "queue.table", "queue.empty",
         "queue.remove", "queue.clear", "queue.moveUp", "queue.moveDown",
-        "artwork.cover", "artwork.metadata", "nowPlaying.eyebrow", "nowPlaying.title",
+        "artwork.cover", "artwork.ambience", "artwork.metadata", "nowPlaying.eyebrow", "nowPlaying.title",
         "nowPlaying.metadata", "nowPlaying.artist", "transport.title", "transport.artist", "transport.artwork",
         "nowPlaying.album", "nowPlaying.format", "nowPlaying.position", "nowPlaying.favourite", "library.breadcrumb", "lyrics.view", "lyrics.toggle", "lyrics.actions", "lyrics.follow",
-        "player.fullscreen", "player.mini", "player.restore", "player.pin", "player.view.deck", "player.view.artwork", "player.view.lyrics",
+        "player.fullscreen", "player.mini", "player.restore", "player.pin", "player.view.deck", "player.view.artwork", "player.view.lyrics", "player.view.visualizer", "visualizer.view",
         "player.appearance", "player.mini.expand", "player.mini.options", "transport.previous", "transport.playPause",
         "transport.next", "transport.systemPrevious", "transport.systemPlayPause", "transport.systemNext", "transport.systemSeek", "transport.systemTime", "transport.systemShuffle", "transport.systemRepeat",
         "transport.seek", "transport.liveLevel", "transport.time", "transport.liveStatus", "transport.liveOutput", "transport.liveSignal", "transport.shuffle",
@@ -86,36 +87,6 @@ std::map<juce::String, juce::String> slotsOf (juce::StringRef id)
         for (const auto& slot : descriptor->slots)
             result.emplace (slot.name, slot.rendererTarget);
     return result;
-}
-
-std::unique_ptr<juce::Component> componentFor (SkinComponentKind kind, double& progress)
-{
-    switch (kind)
-    {
-        case SkinComponentKind::label: return std::make_unique<juce::Label>();
-        case SkinComponentKind::textButton: return std::make_unique<juce::TextButton>();
-        case SkinComponentKind::toggleButton: return std::make_unique<juce::ToggleButton>();
-        case SkinComponentKind::comboBox: return std::make_unique<juce::ComboBox>();
-        case SkinComponentKind::textEditor: return std::make_unique<juce::TextEditor>();
-        case SkinComponentKind::linearSlider:
-        case SkinComponentKind::slider: return std::make_unique<juce::Slider>();
-        case SkinComponentKind::progressBar: return std::make_unique<juce::ProgressBar> (progress);
-        case SkinComponentKind::table: return std::make_unique<juce::TableListBox>();
-        case SkinComponentKind::lyrics:
-        case SkinComponentKind::artwork:
-        case SkinComponentKind::effectChain:
-        case SkinComponentKind::outputStage:
-        case SkinComponentKind::channelMixer:
-        case SkinComponentKind::outputCalibration:
-        case SkinComponentKind::channelMap:
-        case SkinComponentKind::pluginList:
-        case SkinComponentKind::skinList:
-        case SkinComponentKind::directoryList:
-        case SkinComponentKind::smartPlaylistEditor:
-        case SkinComponentKind::smartPlaylistRuleList:
-        case SkinComponentKind::playlistGrid: return std::make_unique<juce::Component>();
-    }
-    return {};
 }
 
 class PlayerComponentCatalogTests final : public juce::UnitTest
@@ -465,7 +436,7 @@ public:
             double progress = 0.0;
             for (const auto& descriptor : PlayerComponentCatalog::descriptors())
             {
-                auto component = componentFor (descriptor.kind, progress);
+                auto component = makeSkinTestControl (descriptor.kind, progress);
                 expect (component != nullptr);
                 if (component)
                 {

@@ -1756,9 +1756,9 @@ bool SkinLayoutHost::apply (SkinLayoutEntry entry,
                             juce::Rectangle<int> bounds,
                             float scaleFactor,
                             SkinValidationReport& report,
-                            std::optional<WorkspaceMode> workspace, SkinLayoutState state)
+                            std::optional<WorkspaceMode> workspace, SkinLayoutState state, std::shared_ptr<SkinSession> session)
 {
-    const auto session = manager.activeSession();
+    if (! session) session = manager.activeSession();
     const auto skin = session != nullptr ? session->compiledSkin() : nullptr;
     if (skin == nullptr || ! skin->layouts.contains (entry))
     {

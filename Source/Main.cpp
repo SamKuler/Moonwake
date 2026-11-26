@@ -8,7 +8,10 @@
  #include "app/WindowsApplicationIdentity.h"
 #endif
 
-class MoonwakeApplication final : public juce::JUCEApplication, private juce::AsyncUpdater
+class MoonwakeApplication final : public juce::JUCEApplication
+#if JUCE_MAC
+    , private juce::MenuBarModel
+#endif
 {
 public:
     const juce::String getApplicationName() override { return MoonwakeIdentity::productName; }
@@ -22,6 +25,9 @@ public:
        #endif
         mainWindow = std::make_unique<PlayerWindow> (getApplicationName());
         mainWindow->importCommandLine (commandLine);
+       #if JUCE_MAC
+        juce::MenuBarModel::setMacMainMenu (this);
+       #endif
        #if JUCE_WINDOWS
         if (identity.failed())
         {
@@ -33,12 +39,20 @@ public:
 
     void shutdown() override
     {
+       #if JUCE_MAC
+        juce::MenuBarModel::setMacMainMenu (nullptr);
+       #endif
         mainWindow.reset();
     }
 
     void systemRequestedQuit() override
     {
-        if (! std::exchange (quitRequested, true)) triggerAsyncUpdate();
+        if (! std::exchange (quitRequested, true))
+            juce::MessageManager::callAsync ([this]
+            {
+                mainWindow.reset();
+                RemotePlaybackService::afterPendingCleanup ([] { juce::JUCEApplicationBase::quit(); });
+            });
     }
 
     void anotherInstanceStarted (const juce::String& commandLine) override
@@ -51,13 +65,21 @@ public:
     }
 
 private:
-    void handleAsyncUpdate() override
-    {
-        mainWindow.reset();
-        RemotePlaybackService::afterPendingCleanup ([] { juce::JUCEApplicationBase::quit(); });
-    }
-
     bool quitRequested = false;
+
+   #if JUCE_MAC
+    juce::StringArray getMenuBarNames() override { return { "View" }; }
+    juce::PopupMenu getMenuForIndex (int, const juce::String&) override
+    {
+        juce::PopupMenu menu;
+        menu.addItem (1, "Visualizer");
+        return menu;
+    }
+    void menuItemSelected (int item, int) override
+    {
+        if (item == 1 && mainWindow) mainWindow->showVisualizer();
+    }
+   #endif
     std::unique_ptr<PlayerWindow> mainWindow;
 };
 

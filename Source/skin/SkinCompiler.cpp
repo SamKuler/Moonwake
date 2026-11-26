@@ -440,6 +440,7 @@ bool isInteractiveRendererTarget (SkinRenderTarget target)
 {
     switch (target)
     {
+        case SkinRenderTarget::visualizer:
         case SkinRenderTarget::lyrics:
         case SkinRenderTarget::textButton:
         case SkinRenderTarget::toggleButton:
@@ -725,12 +726,12 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
     if (! manifest || report.hasErrors()) return {};
 
     const auto declaredAppVersion = *SkinSemVersion::parse (manifest->minAppVersion);
-    const auto extendedFeatureVersion = *SkinSemVersion::parse ("0.12.0");
-    const auto requireFeatureVersion = [&] (const juce::String& feature)
+
+    const auto requireFeatureVersion = [&] (const juce::String& feature, const juce::String& minimum = "0.12.0")
     {
-        if (declaredAppVersion < extendedFeatureVersion)
+        if (declaredAppVersion < *SkinSemVersion::parse (minimum))
             report.addError ("COMPAT005", "manifest.json", "/minAppVersion",
-                             feature + " requires minAppVersion 0.12.0 or later.");
+                             feature + " requires minAppVersion " + minimum + " or later.");
     };
     if (rawManifest->hasProperty ("integratedTitleBar"))
         requireFeatureVersion ("Integrated title bar");
@@ -817,6 +818,8 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
             for (const auto& path : renderer.renderer.contextPaths)
                 if (path.startsWith ("appearance.") || path == "slot.byline")
                     requireFeatureVersion ("Renderer context " + path);
+            if (renderer.renderer.target == SkinRenderTarget::visualizer)
+                requireFeatureVersion ("Visualizer renderer", "0.13.0");
             if (renderer.renderer.target == SkinRenderTarget::popupMenu
                 && renderer.renderer.controlStyle
                 && renderer.renderer.controlStyle->properties.contains ("padding"))
@@ -855,9 +858,12 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                 requiresViews |= node.common.selectedBy.isNotEmpty() || node.common.animationId.isNotEmpty();
                 if (const auto* component = std::get_if<SkinComponentLayout> (&node.payload))
                     if (const auto* descriptor = PlayerComponentCatalog::find (component->componentId))
-                        requiresViews |= descriptor->minimumAppVersion == "0.12.0"
-                            || (descriptor->id == "effects.chain" && component->presentation == "rack")
+                    {
+                        if (descriptor->minimumAppVersion.isNotEmpty())
+                            requireFeatureVersion (descriptor->id, descriptor->minimumAppVersion);
+                        requiresViews |= (descriptor->id == "effects.chain" && component->presentation == "rack")
                             || (descriptor->id == "transport.time" && component->presentation == "split");
+                    }
             };
             visitLayoutNode (layout->base, inspect);
             for (const auto& breakpoint : layout->breakpoints) visitLayoutNode (breakpoint.root, inspect);
@@ -875,7 +881,7 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
     for (const auto& targetName : skinRenderTargetNames())
     {
         const auto target = skinRenderTargetFromName (targetName);
-        if (target == SkinRenderTarget::playlistGrid || target == SkinRenderTarget::lyrics) continue;
+        if (target == SkinRenderTarget::playlistGrid || target == SkinRenderTarget::lyrics || target == SkinRenderTarget::visualizer) continue;
         if (! target || compiled->resolveStyle (*target, {}) == nullptr)
             report.addError ("RENDER004", "components/index.json", targetName,
                              "Skin does not provide or inherit target.default.");

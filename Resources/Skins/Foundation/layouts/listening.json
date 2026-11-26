@@ -76,6 +76,15 @@
                 "width": 44,
                 "height": 44,
                 "focusOrder": 40
+              },
+              {
+                "id": "listening-settings-open-visualizer",
+                "type": "component",
+                "component": "player.view.visualizer",
+                "style": "textButton.default",
+                "width": 86,
+                "height": 44,
+                "focusOrder": 41
               }
             ]
           },
@@ -499,6 +508,135 @@
   "breakpoints": [
     {
       "when": {
+        "state": "view.listeningView == 'visualizer'"
+      },
+      "root": {
+        "id": "vis-root",
+        "type": "column",
+        "style": "surface.canvas",
+        "padding": {
+          "top": 16,
+          "left": 20,
+          "right": 20,
+          "bottom": 12
+        },
+        "gap": 8,
+        "children": [
+          {
+            "id": "vis-header",
+            "type": "row",
+            "height": 44,
+            "gap": 8,
+            "align": "center",
+            "children": [
+              {
+                "id": "vis-player-view-deck",
+                "type": "component",
+                "component": "player.view.deck",
+                "style": "textButton.default",
+                "width": 76,
+                "height": 34,
+                "focusOrder": 10
+              },
+              {
+                "id": "vis-nowPlaying-title",
+                "type": "component",
+                "component": "nowPlaying.title",
+                "style": "label.title",
+                "grow": 1
+              },
+              {
+                "id": "vis-nowPlaying-artist",
+                "type": "component",
+                "component": "nowPlaying.artist",
+                "style": "label.muted",
+                "width": "22%"
+              },
+              {
+                "id": "vis-player-fullscreen",
+                "type": "component",
+                "component": "player.fullscreen",
+                "style": "textButton.iconNeutral",
+                "width": 42,
+                "height": 34,
+                "focusOrder": 40
+              }
+            ]
+          },
+          {
+            "id": "vis-visualizer-view",
+            "type": "component",
+            "component": "visualizer.view",
+            "style": "visualizer.default",
+            "grow": 1,
+            "focusOrder": 50
+          },
+          {
+            "id": "vis-transport",
+            "type": "row",
+            "height": 42,
+            "gap": 8,
+            "align": "center",
+            "children": [
+              {
+                "id": "vis-transport-previous",
+                "type": "component",
+                "component": "transport.previous",
+                "style": "textButton.iconNeutral",
+                "width": 42,
+                "height": 34,
+                "focusOrder": 60,
+                "visibleWhen": "not view.liveInput"
+              },
+              {
+                "id": "vis-transport-playPause",
+                "type": "component",
+                "component": "transport.playPause",
+                "style": "textButton.iconPrimary",
+                "width": 48,
+                "height": 34,
+                "focusOrder": 70
+              },
+              {
+                "id": "vis-transport-next",
+                "type": "component",
+                "component": "transport.next",
+                "style": "textButton.iconNeutral",
+                "width": 42,
+                "height": 34,
+                "focusOrder": 80,
+                "visibleWhen": "not view.liveInput"
+              },
+              {
+                "id": "vis-transport-seek",
+                "type": "component",
+                "component": "transport.seek",
+                "style": "linearSlider.default",
+                "focusOrder": 90,
+                "grow": 1,
+                "visibleWhen": "not view.liveInput"
+              },
+              {
+                "id": "vis-transport-time",
+                "type": "component",
+                "component": "transport.time",
+                "style": "label.data",
+                "width": 112
+              }
+            ]
+          },
+          {
+            "id": "vis-app-status",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.muted",
+            "height": 18
+          }
+        ]
+      }
+    },
+    {
+      "when": {
         "state": "view.liveInput"
       },
       "root": {
@@ -577,6 +715,15 @@
                     "width": 44,
                     "height": 44,
                     "focusOrder": 40
+                  },
+                  {
+                    "id": "live-branch-00--listening-settings-open-visualizer",
+                    "type": "component",
+                    "component": "player.view.visualizer",
+                    "style": "textButton.default",
+                    "width": 86,
+                    "height": 44,
+                    "focusOrder": 41
                   }
                 ]
               },
@@ -888,5 +1035,9 @@
         ]
       }
     }
+  ],
+  "listeningViews": [
+    "deck",
+    "visualizer"
   ]
 }

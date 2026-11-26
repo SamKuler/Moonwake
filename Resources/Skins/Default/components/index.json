@@ -115,7 +115,11 @@
     "listeningLiveOutput": "components/listeningLiveOutput.json",
     "studioLiveInput": "components/studioLiveInput.json",
     "studioLiveStatus": "components/studioLiveStatus.json",
-    "studioLiveOutput": "components/studioLiveOutput.json"
+    "studioLiveOutput": "components/studioLiveOutput.json",
+    "listeningLyricsDetail": "components/listeningLyricsDetail.json",
+    "studioLyricsDetail": "components/studioLyricsDetail.json",
+    "listeningAmbientTime": "components/listeningAmbientTime.json",
+    "studioAmbientTime": "components/studioAmbientTime.json"
   },
   "textButton": {
     "studio": "components/studio-button.json",
@@ -534,7 +538,11 @@
     "listeningClearTails": "components/listeningClearTails.json",
     "studioClearTails": "components/studioClearTails.json",
     "listeningWorkspaceMode": "components/listeningWorkspaceMode.json",
-    "studioWorkspaceMode": "components/studioWorkspaceMode.json"
+    "studioWorkspaceMode": "components/studioWorkspaceMode.json",
+    "listeningAmbientMode": "components/listeningAmbientMode.json",
+    "listeningAmbientBack": "components/listeningAmbientBack.json",
+    "studioAmbientMode": "components/studioAmbientMode.json",
+    "studioAmbientBack": "components/studioAmbientBack.json"
   },
   "toggleButton": {
     "listening": "components/listening-toggle-button.json",
@@ -732,7 +740,13 @@
     "listeningLiveDock": "components/listeningLiveDock.json",
     "studioLiveDock": "components/studioLiveDock.json",
     "listeningLiveIcon": "components/listeningLiveIcon.json",
-    "studioLiveIcon": "components/studioLiveIcon.json"
+    "studioLiveIcon": "components/studioLiveIcon.json",
+    "listeningAnalysisField": "components/listeningAnalysisField.json",
+    "listeningLyricsBase": "components/listeningLyricsBase.json",
+    "listeningLyricsVeil": "components/listeningLyricsVeil.json",
+    "studioAnalysisField": "components/studioAnalysisField.json",
+    "studioLyricsBase": "components/studioLyricsBase.json",
+    "studioLyricsVeil": "components/studioLyricsVeil.json"
   },
   "artwork": {
     "listening": {
@@ -775,6 +789,20 @@
       "slots": {
         "frame.background": "surface.studioPlain",
         "frame.overlay": "surface.artworkOverlay"
+      }
+    },
+    "listeningLyricsAmbience": {
+      "renderer": "components/listeningLyricsAmbience.json",
+      "slots": {
+        "frame.background": "surface.listeningLyricsBase",
+        "frame.overlay": "surface.listeningLyricsVeil"
+      }
+    },
+    "studioLyricsAmbience": {
+      "renderer": "components/studioLyricsAmbience.json",
+      "slots": {
+        "frame.background": "surface.studioLyricsBase",
+        "frame.overlay": "surface.studioLyricsVeil"
       }
     }
   },
@@ -1211,6 +1239,34 @@
         "line.text": "label.darkLyricsDocumentLine",
         "empty.title": "label.darkLyricsEmptyTitle",
         "empty.detail": "label.darkLyricsEmptyDetail"
+      }
+    }
+  },
+  "visualizer": {
+    "listening": {
+      "renderer": "components/visualizer-listening.json",
+      "slots": {
+        "plot.surface": "surface.listeningAnalysisField",
+        "plot.title": "label.listeningSection",
+        "plot.axis": "label.listeningData",
+        "plot.focus": "textButton.listening",
+        "toolbar.freeze": "toggleButton.listening",
+        "toolbar.clear": "textButton.listening",
+        "toolbar.selector": "comboBox.listening",
+        "toolbar.status": "label.listeningMuted"
+      }
+    },
+    "studio": {
+      "renderer": "components/visualizer-studio.json",
+      "slots": {
+        "plot.surface": "surface.studioAnalysisField",
+        "plot.title": "label.studioSection",
+        "plot.axis": "label.studioData",
+        "plot.focus": "textButton.studio",
+        "toolbar.freeze": "toggleButton.studio",
+        "toolbar.clear": "textButton.studio",
+        "toolbar.selector": "comboBox.studio",
+        "toolbar.status": "label.studioMuted"
       }
     }
   }

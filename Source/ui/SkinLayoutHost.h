@@ -17,7 +17,8 @@ public:
     ~SkinLayoutHost();
 
     bool apply (SkinLayoutEntry, juce::Rectangle<int> bounds, float scaleFactor,
-                SkinValidationReport&, std::optional<WorkspaceMode> workspace = {}, SkinLayoutState state = {});
+                SkinValidationReport&, std::optional<WorkspaceMode> workspace = {}, SkinLayoutState state = {},
+                std::shared_ptr<SkinSession> session = {});
     void clear();
     void revealComponent (juce::Component&);
     [[nodiscard]] PluginEditorOcclusion* occludingOverlay() const;

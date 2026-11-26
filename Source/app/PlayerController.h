@@ -229,6 +229,7 @@ public:
     [[nodiscard]] bool isPlaying() const;
     [[nodiscard]] PlayerViewState getViewState() const;
     [[nodiscard]] OutputMeterReadings getOutputMeterReadings() const { return audioEngine.getOutputMeterReadings(); }
+    [[nodiscard]] AudioVisualiser& getVisualiser() noexcept { return audioEngine.getVisualiser(); }
     void resetOutputMeter() noexcept { audioEngine.resetOutputMeter(); }
     [[nodiscard]] SkinPersistenceState getSkinPersistenceState() const;
     [[nodiscard]] uint64_t getStateRevision() const noexcept;
