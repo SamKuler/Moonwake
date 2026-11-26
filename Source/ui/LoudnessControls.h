@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/settings/SettingsTaskButtons.h"
+
 #include "app/PlayerController.h"
 #include "skin/SkinComponentBindings.h"
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -8,6 +10,7 @@
 class LoudnessControls final
 {
 public:
+    SettingsTaskButtons taskButtons;
     explicit LoudnessControls (PlayerController&);
     void addTo (juce::Component&);
     void bind (SkinComponentBindings&, SkinValidationReport&);

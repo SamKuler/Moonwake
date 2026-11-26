@@ -19,7 +19,7 @@ struct TreeState
     std::set<juce::String> components;
     std::set<juce::String> visibleComponents;
     std::set<int> focusOrders;
-    bool inlineEffectBrowser = false, stagesSettingsTask = false;
+    bool inlineEffectBrowser = false;
 };
 
 bool hasProperty (const juce::var& object, const char* name)
@@ -238,18 +238,15 @@ private:
         return expression;
     }
 
-    bool validateRootState (const SkinLayoutNode& root, bool taskBranch = false)
+    bool validateRootState (const SkinLayoutNode& root)
     {
         TreeState state;
         std::set<juce::String> animationIds;
         std::vector<const SkinLayoutCommon*> selectedSurfaces;
-        const auto task = statePaths.contains ("view.settingsTaskActive")
-            ? SkinSettingsTaskControls::forSection (viewState.settingsSection) : std::nullopt;
         const auto visit = [&] (auto&& self, const SkinLayoutNode& node, bool ancestorVisible,
-                               float ancestorOpacity, bool ancestorZero, bool taskCondition) -> void
+                               float ancestorOpacity, bool ancestorZero) -> void
         {
             const auto& common = node.common;
-            taskCondition |= task.has_value() && common.visibleWhen && common.visibleWhen->referencesContext ("view.settingsTaskActive");
             const auto visible = ancestorVisible && common.visible && viewState.matches (common.visibleWhen);
             const auto opacity = ancestorOpacity * common.opacity;
             const auto zero = ancestorZero || isExplicitZero (common.width) || isExplicitZero (common.height)
@@ -263,25 +260,39 @@ private:
             if (const auto* component = std::get_if<SkinComponentLayout> (&node.payload))
             {
                 state.components.insert (component->componentId);
-                if (task && taskCondition && (component->componentId == task->start || component->componentId == task->cancel
-                    || (task->apply && component->componentId == task->apply))) state.stagesSettingsTask = true;
                 state.inlineEffectBrowser |= component->componentId == "effects.chain" && component->presentation == "rack";
                 if (visible && opacity > 0 && ! zero) state.visibleComponents.insert (component->componentId);
             }
             const auto children = [&] (const auto& values)
-            { for (const auto& child : values) self (self, child, visible, opacity, zero, taskCondition); };
+            { for (const auto& child : values) self (self, child, visible, opacity, zero); };
             if (const auto* flex = std::get_if<SkinFlexLayout> (&node.payload)) children (flex->children);
             else if (const auto* grid = std::get_if<SkinGridLayout> (&node.payload)) children (grid->children);
             else if (const auto* stack = std::get_if<SkinStackLayout> (&node.payload)) children (stack->children);
             else if (const auto* scroll = std::get_if<SkinScrollLayout> (&node.payload))
-                if (scroll->child) self (self, *scroll->child, visible, opacity, zero, taskCondition);
+                if (scroll->child) self (self, *scroll->child, visible, opacity, zero);
         };
-        visit (visit, root, true, 1.0f, false, taskBranch);
+        visit (visit, root, true, 1.0f, false);
         for (const auto* surface : selectedSurfaces)
             if (! state.components.contains (surface->selectedBy))
                 fail ("LAYOUT021", surface->id, "selectedBy must reference a button in the same layout root.");
         if (report.hasErrors()) return false;
         return validateRequired (state);
+    }
+
+    void collectTaskControls (const SkinLayoutNode& node, bool conditional = false)
+    {
+        conditional |= node.common.visibleWhen && node.common.visibleWhen->referencesContext ("view.settingsTaskActive");
+        if (const auto* component = std::get_if<SkinComponentLayout> (&node.payload); component && conditional)
+            for (const auto section : declaredSections)
+                if (const auto task = SkinSettingsTaskControls::forSection (section); task
+                    && (component->componentId == task->start || component->componentId == task->cancel
+                        || (task->apply && component->componentId == task->apply))) stagedSections.insert (section);
+        const auto collect = [&] (const auto& children) { for (const auto& child : children) collectTaskControls (child, conditional); };
+        if (const auto* flex = std::get_if<SkinFlexLayout> (&node.payload)) collect (flex->children);
+        else if (const auto* grid = std::get_if<SkinGridLayout> (&node.payload)) collect (grid->children);
+        else if (const auto* stack = std::get_if<SkinStackLayout> (&node.payload)) collect (stack->children);
+        else if (const auto* scroll = std::get_if<SkinScrollLayout> (&node.payload); scroll && scroll->child)
+            collectTaskControls (*scroll->child, conditional);
     }
 
     bool validateStates (SkinLayoutDefinition& definition)
@@ -326,15 +337,30 @@ private:
             }
             return false;
         };
+        const bool usesTaskPhase = statePaths.contains ("view.settingsTaskActive") && ! declaredSections.empty();
+        if (usesTaskPhase)
+        {
+            collectTaskControls (definition.base);
+            for (const auto& branch : definition.breakpoints) collectTaskControls (branch.root);
+        }
         for (size_t index = 0; index < definition.breakpoints.size(); ++index)
         {
             const auto& branch = definition.breakpoints[index];
             bool reachable = false;
+            const bool switchesTask = usesTaskPhase && branch.stateCondition
+                && branch.stateCondition->referencesContext ("view.settingsTaskActive");
             for (const auto& state : definition.validationStates)
                 for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
                 {
-                    if ((branch.workspace && *branch.workspace != workspace) || ! state.matches (branch.stateCondition)) continue;
-                    reachable |= ! coveredByEarlier (index, state, workspace);
+                    if ((branch.workspace && *branch.workspace != workspace) || ! state.matches (branch.stateCondition)
+                        || coveredByEarlier (index, state, workspace)) continue;
+                    reachable = true;
+                    if (switchesTask && SkinSettingsTaskControls::forSection (state.settingsSection))
+                    {
+                        auto opposite = state;
+                        opposite.settingsTaskActive = ! state.settingsTaskActive;
+                        if (! opposite.matches (branch.stateCondition)) stagedSections.insert (state.settingsSection);
+                    }
                 }
             if (! reachable)
             {
@@ -354,8 +380,7 @@ private:
                     const auto& branch = definition.breakpoints[index];
                     if ((branch.workspace && *branch.workspace != workspace) || ! state.matches (branch.stateCondition)
                         || coveredByEarlier (index, state, workspace)) continue;
-                    if (! validateRootState (branch.root, branch.stateCondition
-                        && branch.stateCondition->referencesContext ("view.settingsTaskActive"))) return false;
+                    if (! validateRootState (branch.root)) return false;
                     if (! branch.widths.minimum && ! branch.widths.maximum
                         && ! branch.heights.minimum && ! branch.heights.maximum
                         && ! branch.scaleFactors.minimum && ! branch.scaleFactors.maximum)
@@ -792,7 +817,7 @@ private:
                 return false;
             }
         }
-        const auto task = state.stagesSettingsTask && ! declaredSections.empty()
+        const auto task = stagedSections.contains (viewState.settingsSection)
             ? SkinSettingsTaskControls::forSection (viewState.settingsSection) : std::nullopt;
         if (task && (! require (viewState.settingsTaskActive ? task->cancel : task->start)
             || (viewState.settingsTaskActive && task->apply && ! require (task->apply)))) return false;
@@ -806,6 +831,8 @@ private:
                 if (viewState.liveInput && (descriptor.id == "transport.previous"
                     || descriptor.id == "transport.next" || descriptor.id == "transport.seek"
                     || descriptor.id == "transport.time" || descriptor.id == "queue.table")) continue;
+                if (task && (viewState.settingsTaskActive ? descriptor.id == task->start
+                    : descriptor.id == task->cancel || (task->apply && descriptor.id == task->apply))) continue;
                 auto alternatives = descriptor.requiredAlternatives;
                 alternatives.add (descriptor.id);
                 const auto containsAny = [&alternatives] (const auto& components)
@@ -821,8 +848,6 @@ private:
                 }
                 if (! containsAny (state.visibleComponents))
                 {
-                    if (task && (viewState.settingsTaskActive ? descriptor.id == task->start
-                        : descriptor.id == task->cancel || (task->apply && descriptor.id == task->apply))) continue;
                     if (descriptor.id == "queue.table" && ! viewState.queueOpen
                         && state.visibleComponents.contains ("queue.toggle")) continue;
                     fail ("LAYOUT011", descriptor.id,
@@ -874,6 +899,7 @@ private:
     std::vector<std::pair<SkinExpression, juce::String>> conditions;
     std::vector<ListeningView> declaredViews;
     std::vector<SettingsSection> declaredSections;
+    std::set<SettingsSection> stagedSections;
 };
 } // namespace
 

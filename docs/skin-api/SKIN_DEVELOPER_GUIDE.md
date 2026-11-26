@@ -2498,7 +2498,7 @@ Suggestion: add one visible component node with component "library.add".
 | `settings.section.sources` | textButton | 104 × 28 | 声明 sources 后在每个 Settings 分类可达 |
 | `settings.sources.panel` | musicSources | 380 × 240 | sources 分类必需，包含 WebDAV、Extensions 与 Cache |
 
-Settings 的分区布局可以使用 `view.settingsTaskActive` 切换初始与运行阶段。Music、Plug-ins、Loudness 在初始阶段分别提供 Scan now、Scan 和 Analyze library，运行期间提供对应的取消操作。Appearance 在普通阶段提供 Preview，预览阶段同时提供 Apply 和 Cancel preview。开发目录预览期间由应用禁用 Apply。`view.customAccent` 可用于在当前颜色为自定义值时显示编辑入口。这两个条件均适用于 0.13.0 及以上的 Settings 布局。
+Settings 的分区布局可以使用 `view.settingsTaskActive` 切换初始与运行阶段。Music、Plug-ins、Loudness 在初始阶段分别提供 Scan now、Scan 和 Analyze library，运行期间提供对应的取消操作。Appearance 在普通阶段提供 Preview，预览阶段同时提供 Apply 和 Cancel preview。分区采用阶段切换时，每个生效的布局根都须提供当前阶段可到达的动作。使用断点分别声明闲置与运行布局时，只需在相应根中放置该阶段的动作。0.12 布局继续按原有的必需动作规则验证。开发目录预览期间由应用禁用 Apply。`view.customAccent` 可用于在当前颜色为自定义值时显示编辑入口。这两个条件均适用于 0.13.0 及以上的 Settings 布局。
 
 `musicSources` 和 `onlineCatalog` 可在 `action.icon` 指定 textButton renderer，`visualizer` 使用 `plot.icon`。按钮提供 `icon.name` 和 `icon.path`，皮肤应将图形居中并绘制单层焦点反馈。动作名称由应用提供。未指定图标样式时，面板使用原有 `action` 或 `plot.focus` 文字按钮和文字宽度。目录提供 parentFolder、more 和 reload，在线目录提供 search、previousPage、nextPage 和 play。
 

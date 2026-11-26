@@ -897,6 +897,11 @@ MainComponent::MainComponent()
     loudnessControls.addTo (*this);
     pluginSettingsPanel.addTo (*this);
     musicDirectoriesPanel.addTo (*this);
+    for (auto* task : { &pluginSettingsPanel.taskButtons, &musicDirectoriesPanel.taskButtons, &loudnessControls.taskButtons })
+        task->onPhaseChanged = [this]
+        {
+            if (settingsDrawerOpen && layoutState().settingsTaskActive != activeLayoutState.settingsTaskActive) resized();
+        };
     musicDirectoriesPanel.onAdd = [this] { chooseMusicDirectory(); };
     musicDirectoriesPanel.onScan = [this] { requestMusicDirectoryScan (false); };
     musicDirectoriesPanel.onCancel = [this]
@@ -1644,17 +1649,6 @@ void MainComponent::resized()
     const auto effectEdit = effectPresetControls.captureEditingState();
     SkinValidationReport report;
     const auto previousSession = std::exchange (appliedSkinSession, session);
-    juce::Component* taskFocus = nullptr;
-    if (requestedEntry == SkinLayoutEntry::settings && requestedEntry == activeSkinLayoutEntry
-        && effectiveState.settingsSection == activeLayoutState.settingsSection
-        && effectiveState.settingsTaskActive != activeLayoutState.settingsTaskActive)
-        if (const auto task = SkinSettingsTaskControls::forSection (effectiveState.settingsSection))
-        {
-            const auto focused = juce::Component::getCurrentlyFocusedComponent();
-            if (focused && (focused == skinBindings.find (task->start) || focused == skinBindings.find (task->cancel)
-                || (task->apply && focused == skinBindings.find (task->apply))))
-                taskFocus = skinBindings.find (effectiveState.settingsTaskActive ? task->cancel : task->start);
-        }
     if (skinLayoutHost.apply (requestedEntry, getLocalBounds(),
                               1.0f, report, workspaceMode, effectiveState, session))
     {
@@ -1681,7 +1675,6 @@ void MainComponent::resized()
         {
             pluginSettingsPanel.filters.clearHiddenFilters();
             pluginSettingsPanel.refreshScanState();
-            if (taskFocus && taskFocus->isShowing() && taskFocus->isEnabled()) taskFocus->grabKeyboardFocus();
         }
         hasAppliedSkinLayout = true;
         if (! libraryPages && (requestedEntry == SkinLayoutEntry::studio || requestedEntry == SkinLayoutEntry::listening)

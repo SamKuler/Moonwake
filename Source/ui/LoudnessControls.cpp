@@ -66,12 +66,12 @@ void LoudnessControls::refresh (bool ready)
     if (target.indexOfItemId (targetId) < 0) target.addItem (juce::String (-targetId) + " LUFS", targetId);
     target.setSelectedId (targetId, juce::dontSendNotification);
     preventClipping.setToggleState (prefs.preventClipping, juce::dontSendNotification);
+    const auto& scan = controller.getLoudnessScanStatus();
+    taskButtons.update (scan.running, analyse, ready && ! scan.running && ! controller.getLibrary().getTracks().empty(),
+                        cancel, ready && scan.running);
     mode.setEnabled (ready);
     target.setEnabled (ready && prefs.mode != LoudnessMode::off);
     preventClipping.setEnabled (ready && prefs.mode != LoudnessMode::off);
-    const auto& scan = controller.getLoudnessScanStatus();
-    analyse.setEnabled (ready && ! scan.running && ! controller.getLibrary().getTracks().empty());
-    cancel.setEnabled (ready && scan.running);
     juce::String text;
     if (scan.running) text = "Analyzing " + juce::String (scan.completed) + " / " + juce::String (scan.total) + juce::String::fromUTF8 (" · ") + scan.currentFile;
     else

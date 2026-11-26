@@ -211,15 +211,15 @@ void PluginSettingsPanel::refreshScanState()
     progressBar.repaint();
     const auto preferences = controller.getPluginFormatPreferences();
     const auto formats = controller.getRegisteredPluginFormats();
-    vst3Enabled.setEnabled (! state.scanning && formats.contains ("VST3"));
-    auEnabled.setEnabled (! state.scanning && formats.contains ("AudioUnit"));
     const auto scope = selectedScanScope();
     const auto scanVst3 = preferences.vst3 && formats.contains ("VST3") && scope != PluginScanScope::audioUnit;
     const auto scanAu = preferences.audioUnit && formats.contains ("AudioUnit") && scope != PluginScanScope::vst3;
+    taskButtons.update (state.scanning, scanAllButton, ! state.scanning && (scanVst3 || scanAu), cancelButton, state.scanning);
+    vst3Enabled.setEnabled (! state.scanning && formats.contains ("VST3"));
+    auEnabled.setEnabled (! state.scanning && formats.contains ("AudioUnit"));
     scanScope.setEnabled (! state.scanning);
     scanScope.setItemEnabled (2, formats.contains ("VST3"));
     scanScope.setItemEnabled (3, formats.contains ("AudioUnit"));
-    scanAllButton.setEnabled (! state.scanning && (scanVst3 || scanAu));
     scanAllButton.setButtonText ("Scan");
     scanAllButton.setTitle (scope == PluginScanScope::vst3 ? "Scan VST3"
         : scope == PluginScanScope::audioUnit ? "Scan Audio Units" : "Scan enabled plug-in formats");
@@ -229,7 +229,6 @@ void PluginSettingsPanel::refreshScanState()
     scanFolderButton.setEnabled (! state.scanning);
     customDirectories.setEnabled (! state.scanning && ! customDirectoryPaths.isEmpty());
     removeDirectory.setEnabled (! state.scanning && customDirectories.getSelectedId() > 0);
-    cancelButton.setEnabled (state.scanning);
 
     if (state.revision != lastRevision)
     {

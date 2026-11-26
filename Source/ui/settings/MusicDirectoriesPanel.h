@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/settings/SettingsTaskButtons.h"
+
 #include "library/MusicDirectory.h"
 #include "skin/SkinComponentBindings.h"
 #include "ui/JuceSkinAdapter.h"
@@ -10,6 +12,7 @@
 class MusicDirectoriesPanel final
 {
 public:
+    SettingsTaskButtons taskButtons;
     explicit MusicDirectoriesPanel (JuceSkinAdapter&);
     ~MusicDirectoriesPanel();
     void addTo (juce::Component&);
@@ -25,11 +28,10 @@ public:
 
 private:
     class DirectoryList;
-    void updateActions();
+    void updateActions (bool scanning);
     std::vector<juce::Component*> controls();
     std::unique_ptr<DirectoryList> directories;
     juce::Label heading, status;
     juce::TextButton add { "Add folder" }, scan { "Scan now" }, cancel { "Cancel scan" }, remove { "Stop managing" };
     juce::ToggleButton automatic { "Automatic scanning" };
-    bool scanning = false;
 };

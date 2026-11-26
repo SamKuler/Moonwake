@@ -154,27 +154,61 @@ public:
                 }
         }
 
-        beginTest ("Settings task predicates preserve the active cancellation path and the pre-0.13 layout contract");
+        beginTest ("Settings task breakpoints require the action for each effective phase");
         {
-            const auto file = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Resources/Skins/Default/layouts/settings.json");
-            auto document = juce::JSON::parse (file);
-            document.getDynamicObject()->removeProperty ("breakpoints");
-            SkinValidationReport staged, older;
-            expect (compileLayout (document, SkinLayoutEntry::settings, staged, true).has_value(), staged.toText());
-            expect (! compileLayout (document, SkinLayoutEntry::settings, older, false) && older.hasCode ("LAYOUT020"));
-            const auto hideCancel = [] (auto&& self, juce::var node) -> void
+            const auto skins = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Resources/Skins");
+            const auto foundation = juce::JSON::parse (skins.getChildFile ("Foundation/layouts/settings.json"));
+            const auto removeControl = [] (auto&& self, juce::var node, const char* id) -> void
             {
                 if (! node.isObject()) return;
-                if (node.getProperty ("component", {}).toString() == "settings.plugins.cancel")
-                    node.getDynamicObject()->setProperty ("visibleWhen", "not view.settingsTaskActive");
-                if (const auto* children = node.getProperty ("children", {}).getArray())
-                    for (const auto& child : *children) self (self, child);
-                self (self, node.getProperty ("child", {}));
+                if (auto* children = node.getProperty ("children", {}).getArray())
+                    for (int i = children->size(); --i >= 0;)
+                    {
+                        auto child = children->getReference (i);
+                        if (child.getProperty ("component", {}).toString() == id) children->remove (i);
+                        else self (self, child, id);
+                    }
+                self (self, node.getProperty ("child", {}), id);
             };
-            hideCancel (hideCancel, document.getProperty ("root", {}));
-            SkinValidationReport unreachable;
-            expect (! compileLayout (document, SkinLayoutEntry::settings, unreachable, true)
-                && unreachable.hasCode ("LAYOUT011"), unreachable.toText());
+            for (const auto section : { SettingsSection::music, SettingsSection::loudness,
+                                        SettingsSection::plugins, SettingsSection::appearance })
+            {
+                const auto task = *SkinSettingsTaskControls::forSection (section);
+                auto document = foundation.clone();
+                auto idle = document.getProperty ("root", {});
+                auto busy = idle.clone();
+                const auto nameBranch = [] (auto&& self, juce::var node) -> void
+                {
+                    if (! node.isObject()) return;
+                    node.getDynamicObject()->setProperty ("id", "busy-" + node.getProperty ("id", {}).toString());
+                    if (const auto* children = node.getProperty ("children", {}).getArray())
+                        for (const auto& child : *children) self (self, child);
+                    self (self, node.getProperty ("child", {}));
+                };
+                nameBranch (nameBranch, busy);
+                removeControl (removeControl, idle, task.cancel);
+                if (task.apply) removeControl (removeControl, idle, task.apply);
+                removeControl (removeControl, busy, task.start);
+                auto condition = object(), branch = object();
+                condition.getDynamicObject()->setProperty ("state", "view.settingsSection == '"
+                    + juce::String (settingsSectionName (section).data()) + "' and view.settingsTaskActive");
+                branch.getDynamicObject()->setProperty ("when", condition);
+                branch.getDynamicObject()->setProperty ("root", busy);
+                document.getDynamicObject()->setProperty ("breakpoints", array ({ branch }));
+                SkinValidationReport valid, older;
+                expect (compileLayout (document, SkinLayoutEntry::settings, valid).has_value(), valid.toText());
+                expect (! compileLayout (document, SkinLayoutEntry::settings, older, false) && older.hasCode ("LAYOUT020"));
+                removeControl (removeControl, busy, task.cancel);
+                SkinValidationReport missingCancel;
+                expect (! compileLayout (document, SkinLayoutEntry::settings, missingCancel)
+                    && missingCancel.hasCode ("COMPONENT004"), task.cancel);
+            }
+            auto legacy = juce::JSON::parse (skins.getChildFile ("Classic/layouts/settings.json"));
+            SkinValidationReport oldValid, oldMissing;
+            expect (compileLayout (legacy, SkinLayoutEntry::settings, oldValid, false).has_value(), oldValid.toText());
+            removeControl (removeControl, legacy.getProperty ("root", {}), "settings.plugins.cancel");
+            expect (! compileLayout (legacy, SkinLayoutEntry::settings, oldMissing, false)
+                && oldMissing.hasCode ("COMPONENT004"), oldMissing.toText());
         }
 
         beginTest ("surface state sources must be public buttons present in their root");

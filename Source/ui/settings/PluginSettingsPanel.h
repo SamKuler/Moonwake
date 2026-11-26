@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/settings/SettingsTaskButtons.h"
+
 #include "app/PlayerController.h"
 #include "skin/SkinComponentBindings.h"
 #include "ui/JuceSkinAdapter.h"
@@ -14,6 +16,7 @@
 class PluginSettingsPanel final
 {
 public:
+    SettingsTaskButtons taskButtons;
     using StatusCallback = std::function<void (const juce::String&, bool isError)>;
     using ActionCallback = std::function<void()>;
 

@@ -5,6 +5,7 @@
 #include "fixtures/NativeTestWindow.h"
 #include "fixtures/SkinTestControl.h"
 #include "app/PlayerController.h"
+#include "library/MusicDirectoryScanService.h"
 #include "fixtures/WavServer.h"
 #include "ui/OnlineMusicPanel.h"
 #include "ui/MusicLibraryPanel.h"
@@ -68,7 +69,13 @@ public:
         juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
         auto backend = std::make_unique<LibraryAudioBackend>();
         auto* audio = backend.get();
-        PagePlayer player (std::move (backend), {}, root.getChildFile ("art"), root.getChildFile ("audio"),
+        PluginScannerConfiguration scanner;
+        scanner.executable = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+        scanner.resultDirectory = root;
+        scanner.argumentsBeforeProtocol = { "--plugin-scan-fixture", "hang" };
+        scanner.candidateProvider = [] (const juce::String& format, const juce::FileSearchPath&)
+            { return format == "VST3" ? juce::StringArray { "Pending.vst3" } : juce::StringArray {}; };
+        PagePlayer player (std::move (backend), scanner, root.getChildFile ("art"), root.getChildFile ("audio"),
             MusicSourceStore (root.getChildFile ("sources.xml")), MusicSourceRuntime (juce::File (MOONWAKE_RUNNER_PATH)));
         auto& service = player.musicSources();
         SkinManager manager;
@@ -130,12 +137,16 @@ public:
         host.setSize (1040, 700);
         host.addToDesktop (0); host.setVisible (true);
         activateNativeTestWindow (host);
+        MusicDirectoryScanService directoryScan (root.getChildFile ("art"));
         auto page = [&] (bool settings, bool dark = false, SettingsSection section = SettingsSection::sources)
         {
             if (! settings && library.page() != MusicLibraryPanel::Page::online) library.showOnline();
             SkinLayoutState state;
             state.settingsSection = section; state.darkAppearance = dark;
-            state.settingsTaskActive = section == SettingsSection::appearance && manager.isPreviewing();
+            state.settingsTaskActive = section == SettingsSection::appearance ? manager.isPreviewing()
+                : section == SettingsSection::plugins ? plugins.taskButtons.isActive()
+                : section == SettingsSection::music ? folders.taskButtons.isActive()
+                : section == SettingsSection::loudness && loudness.taskButtons.isActive();
             expect (layout.apply (settings ? SkinLayoutEntry::settings : SkinLayoutEntry::online,
                 host.getLocalBounds(), 1, report, WorkspaceMode::listening, state, session), report.toText());
             bindings.find ("app.status")->setVisible (false);
@@ -641,9 +652,9 @@ public:
         expect (service.setEnabled (firstId, false).wasOk());
         expect (service.setEnabled (secondId, false).wasOk());
         expect (service.selectSources ("performances", {}).wasOk());
-        const auto install = [&] (juce::String name, juce::String code)
+        const auto install = [&] (juce::String fileName, juce::String code)
         {
-            auto file = root.getChildFile (name + ".js");
+            auto file = root.getChildFile (fileName + ".js");
             expect (file.replaceWithText (code)); service.inspect (file); completed();
             expect (service.acceptInspected().wasOk());
             const auto id = service.view().configuration.importedSources.back().id;
@@ -764,6 +775,102 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
                               legacyState, session), report.toText());
         expect (bindings.find ("effects.chain")->isShowing() && ! bindings.find ("effects.chain")->getBounds().isEmpty());
         expect (! session->runtimeReport().hasErrors(), session->runtimeReport().toText());
+        beginTest ("Native task buttons transfer keyboard focus at scan boundaries in staged and continuous skins");
+        const auto key = [&] (int code)
+        {
+            host.getPeer()->handleKeyPress (juce::KeyPress (code));
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (code == juce::KeyPress::tabKey ? 1 : 120);
+        };
+        const auto tabTo = [&] (juce::Component& control)
+        {
+            if (! host.hasKeyboardFocus (true))
+            {
+                auto* anchor = bindings.find ("settings.open");
+                layout.revealComponent (*anchor);
+                const auto point = host.getLocalPoint (anchor, anchor->getLocalBounds().getCentre()).toFloat();
+                const auto now = juce::Time::currentTimeMillis();
+                host.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, now);
+                host.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point,
+                    juce::ModifierKeys::leftButtonModifier, 0, 0, now + 1);
+                host.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, now + 2);
+            }
+            for (int i = 0; i < 100 && ! control.hasKeyboardFocus (true); ++i) key (juce::KeyPress::tabKey);
+            expect (control.hasKeyboardFocus (true), "Keyboard traversal reaches " + control.getTitle());
+            return control.hasKeyboardFocus (true);
+        };
+        const auto waitFor = [] (const auto& condition)
+        {
+            const auto until = juce::Time::getMillisecondCounterHiRes() + 4000;
+            while (! condition() && juce::Time::getMillisecondCounterHiRes() < until)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            return condition();
+        };
+        SettingsSection focusSection = SettingsSection::plugins;
+        for (auto* task : { &plugins.taskButtons, &folders.taskButtons, &loudness.taskButtons })
+            task->onPhaseChanged = [&] { page (true, false, focusSection); };
+        for (const auto& skin : { SkinSelection { "builtin.default", "1.1.0" }, SkinSelection { "builtin.classic", "1.0.0" } })
+        {
+            expect (manager.activate (skin, false, report), report.toText());
+            session = manager.activeSession();
+            session->animations().setReduceMotionEnabled (true);
+            page (true, false, focusSection); plugins.refreshScanState();
+            auto& start = plugins.scanAllControl();
+            auto& cancel = plugins.cancelControl();
+            if (! tabTo (start)) continue;
+            key (juce::KeyPress::returnKey);
+            expect (waitFor ([&] { return player.getPluginScanStatus().currentItem.isNotEmpty(); }));
+            plugins.refreshScanState();
+            expect (cancel.isShowing() && cancel.hasKeyboardFocus (false), skin.id + " scan hands focus to Cancel");
+            if (cancel.hasKeyboardFocus (false)) key (juce::KeyPress::returnKey);
+            else player.cancelPluginScan();
+            expect (waitFor ([&] { return ! player.getPluginScanStatus().scanning; }));
+            plugins.refreshScanState();
+            expect (start.isShowing() && start.hasKeyboardFocus (false), skin.id + " cancellation returns focus to Scan");
+        }
+        expect (manager.activate ({ "builtin.default", "1.1.0" }, false, report), report.toText());
+        session = manager.activeSession();
+        session->animations().setReduceMotionEnabled (true);
+        focusSection = SettingsSection::music;
+        page (true, false, focusSection);
+        const auto music = root.getChildFile ("scan-folder");
+        expect (music.createDirectory().wasOk());
+        std::vector<MusicDirectory> watched { { "recordings", music, true } };
+        folders.refresh (watched);
+        auto* folderStart = bindings.find ("settings.music.scan");
+        auto* folderCancel = bindings.find ("settings.music.cancel");
+        bool finished = false;
+        folders.onScan = [&]
+        {
+            expect (directoryScan.start (watched, {}, {}, [&] (MusicDirectoryScanResult result)
+            {
+                folders.setScanState (false, {});
+                expect (! result.cancelled && folderStart->hasKeyboardFocus (false), "Folder scan completion returns focus to Scan now");
+                finished = true;
+            }));
+            folders.setScanState (true, {});
+            expect (folderCancel->hasKeyboardFocus (false), "Folder scan hands focus to Cancel");
+        };
+        if (tabTo (*folderStart)) key (juce::KeyPress::returnKey);
+        expect (waitFor ([&] { return finished; }));
+
+        focusSection = SettingsSection::loudness;
+        const auto localTrack = music.getChildFile ("recording.wav");
+        expect (localTrack.replaceWithData (dav.wav.getData(), dav.wav.getDataSize()));
+        player.addFiles ({ localTrack });
+        page (true, false, focusSection); loudness.refresh();
+        if (tabTo (*bindings.find ("settings.loudness.analyze"))) key (juce::KeyPress::returnKey);
+        auto* stopAnalysis = bindings.find ("settings.loudness.cancel");
+        expect (player.getLoudnessScanStatus().running && stopAnalysis->hasKeyboardFocus (false),
+                "A library analysis hands focus to Cancel");
+        auto* other = bindings.find ("settings.section.music");
+        tabTo (*other);
+        expect (waitFor ([&]
+        {
+            player.synchronizePlayback (false);
+            return ! player.getLoudnessScanStatus().running;
+        }));
+        loudness.refresh();
+        expect (other->hasKeyboardFocus (false), "Finishing analysis preserves a keyboard user's new focus");
         layout.clear(); host.removeFromDesktop(); host.setLookAndFeel (nullptr);
     }
 };

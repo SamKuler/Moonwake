@@ -123,7 +123,7 @@ MusicDirectoriesPanel::MusicDirectoriesPanel (JuceSkinAdapter& adapter)
     remove.setTooltip ("Stop watching the selected folder; keep its tracks and playlists");
     automatic.setTooltip ("Scan the selected folder on startup and for later changes");
     for (auto* component : controls()) component->setLookAndFeel (&adapter);
-    directories->onSelection = [this] { updateActions(); };
+    directories->onSelection = [this] { updateActions (taskButtons.isActive()); };
     add.onClick = [this] { if (onAdd) onAdd(); };
     scan.onClick = [this] { if (onScan) onScan(); };
     cancel.onClick = [this] { if (onCancel) onCancel(); };
@@ -133,7 +133,7 @@ MusicDirectoriesPanel::MusicDirectoriesPanel (JuceSkinAdapter& adapter)
         if (onAutomaticChanged && selectedDirectoryId().isNotEmpty())
             onAutomaticChanged (selectedDirectoryId(), automatic.getToggleState());
     };
-    updateActions();
+    updateActions (taskButtons.isActive());
 }
 MusicDirectoriesPanel::~MusicDirectoriesPanel() { for (auto* component : controls()) component->setLookAndFeel (nullptr); }
 std::vector<juce::Component*> MusicDirectoriesPanel::controls()
@@ -148,25 +148,23 @@ void MusicDirectoriesPanel::bind (SkinComponentBindings& bindings, SkinValidatio
     for (int index = 0; index < ids.size(); ++index)
         bindings.bind ("settings.music." + ids[index], *components[static_cast<size_t> (index)], report);
 }
-void MusicDirectoriesPanel::refresh (const std::vector<MusicDirectory>& items) { directories->refresh (items); updateActions(); }
+void MusicDirectoriesPanel::refresh (const std::vector<MusicDirectory>& items) { directories->refresh (items); updateActions (taskButtons.isActive()); }
 void MusicDirectoriesPanel::setVisible (bool visible) { for (auto* component : controls()) component->setVisible (visible); }
 void MusicDirectoriesPanel::setScanState (bool running, const juce::String& message)
 {
-    scanning = running;
     status.setText (message, juce::dontSendNotification);
-    updateActions();
+    updateActions (running);
 }
 juce::String MusicDirectoriesPanel::selectedDirectoryId() const
 {
     const auto* item = directories->selected();
     return item != nullptr ? item->id : juce::String();
 }
-void MusicDirectoriesPanel::updateActions()
+void MusicDirectoriesPanel::updateActions (bool scanning)
 {
     const auto* item = directories->selected();
+    taskButtons.update (scanning, scan, ! scanning && ! directories->items.empty(), cancel, scanning);
     add.setEnabled (! scanning);
-    scan.setEnabled (! scanning && ! directories->items.empty());
-    cancel.setEnabled (scanning);
     remove.setEnabled (! scanning && item != nullptr);
     automatic.setEnabled (! scanning && item != nullptr);
     automatic.setToggleState (item != nullptr && item->automatic, juce::dontSendNotification);

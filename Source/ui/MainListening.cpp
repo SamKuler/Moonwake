@@ -376,9 +376,9 @@ SkinLayoutState MainComponent::layoutState() const
     if (settingsDrawerOpen)
         switch (settingsSection)
         {
-            case SettingsSection::music: result.settingsTaskActive = musicDirectoryScanService.isRunning(); break;
-            case SettingsSection::plugins: result.settingsTaskActive = controller.getPluginScanStatus().scanning; break;
-            case SettingsSection::loudness: result.settingsTaskActive = controller.getLoudnessScanStatus().running; break;
+            case SettingsSection::music: result.settingsTaskActive = musicDirectoriesPanel.taskButtons.isActive(); break;
+            case SettingsSection::plugins: result.settingsTaskActive = pluginSettingsPanel.taskButtons.isActive(); break;
+            case SettingsSection::loudness: result.settingsTaskActive = loudnessControls.taskButtons.isActive(); break;
             case SettingsSection::appearance:
                 result.settingsTaskActive = skinManager.isPreviewing();
                 result.customAccent = std::none_of (accentPresets.begin(), accentPresets.end(), [this] (const auto& preset)
