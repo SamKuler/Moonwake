@@ -122,6 +122,7 @@ void MainComponent::initialiseListeningControls()
     juce::Desktop::getInstance().addDarkModeSettingListener (this);
     controller.setSystemDarkAppearance (juce::Desktop::getInstance().isDarkModeActive());
     outputTitleLabel.setText ("Output", juce::dontSendNotification);
+    appearanceHeading.setText ("Appearance", juce::dontSendNotification);
     appearanceModeLabel.setText ("Panel appearance", juce::dontSendNotification);
     appearanceModeBox.setTitle ("Panel appearance");
     appearanceModeBox.addItem ("Silver", 1);
@@ -160,7 +161,7 @@ void MainComponent::initialiseListeningControls()
     };
     lyricsService = std::make_unique<LyricsService> (ProductPaths::applicationDataRoot().getChildFile ("Lyrics"));
     for (auto* component : std::initializer_list<juce::Component*> {
-             &outputTitleLabel, &appearanceModeLabel, &appearanceModeBox, &themeAccentLabel, &themeAccentBox, &themeAccentCustomButton, &visualizerView, &lyricsView, &lyricsToggleButton, &lyricsActionsButton, &lyricsFollowButton,
+             &outputTitleLabel, &appearanceHeading, &appearanceModeLabel, &appearanceModeBox, &themeAccentLabel, &themeAccentBox, &themeAccentCustomButton, &visualizerView, &lyricsView, &lyricsToggleButton, &lyricsActionsButton, &lyricsFollowButton,
              &fullscreenButton, &miniButton, &restorePlayerButton, &pinPlayerButton, &appearanceButton, &nowPlayingArtistLabel, &nowPlayingAlbumLabel, &nowPlayingFormatLabel,
              &nowPlayingPositionLabel, &nowPlayingFavourite, &miniExpandButton, &miniOptionsButton,
              &effectsBrowserOpenButton, &effectsBrowserCloseButton, &transportArtwork, &transportTitleLabel, &transportArtistLabel })

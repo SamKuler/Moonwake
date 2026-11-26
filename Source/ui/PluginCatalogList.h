@@ -38,7 +38,8 @@ public:
         const juce::ScopedValueSetter<bool> guard (suppressSelection, true);
         preferences = preferencesToUse;
         emptyMessage = filtered ? "No matching plug-ins.\nChange the filters or search."
-            : "No plug-ins found.\nEnable a format and scan to get started.";
+            : preferences.vst3 || preferences.audioUnit ? "No known plug-ins. Scan to find effects."
+            : "Enable a plug-in format to scan for effects.";
         plugins = std::move (pluginsToUse);
         setWantsKeyboardFocus (! plugins.isEmpty());
         firstVisibleRow = 0;

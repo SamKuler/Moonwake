@@ -286,7 +286,8 @@ private:
             for (const auto section : declaredSections)
                 if (const auto task = SkinSettingsTaskControls::forSection (section); task
                     && (component->componentId == task->start || component->componentId == task->cancel
-                        || (task->apply && component->componentId == task->apply))) stagedSections.insert (section);
+                        || (task->apply && component->componentId == task->apply)
+                        || (task->progress && component->componentId == task->progress))) stagedSections.insert (section);
         const auto collect = [&] (const auto& children) { for (const auto& child : children) collectTaskControls (child, conditional); };
         if (const auto* flex = std::get_if<SkinFlexLayout> (&node.payload)) collect (flex->children);
         else if (const auto* grid = std::get_if<SkinGridLayout> (&node.payload)) collect (grid->children);
@@ -832,7 +833,8 @@ private:
                     || descriptor.id == "transport.next" || descriptor.id == "transport.seek"
                     || descriptor.id == "transport.time" || descriptor.id == "queue.table")) continue;
                 if (task && (viewState.settingsTaskActive ? descriptor.id == task->start
-                    : descriptor.id == task->cancel || (task->apply && descriptor.id == task->apply))) continue;
+                    : descriptor.id == task->cancel || (task->apply && descriptor.id == task->apply)
+                        || (task->progress && descriptor.id == task->progress))) continue;
                 auto alternatives = descriptor.requiredAlternatives;
                 alternatives.add (descriptor.id);
                 const auto containsAny = [&alternatives] (const auto& components)

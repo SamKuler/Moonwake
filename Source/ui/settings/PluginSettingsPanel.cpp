@@ -97,8 +97,8 @@ void PluginSettingsPanel::setScanFolderCallback (ActionCallback callback)
 
 void PluginSettingsPanel::addTo (juce::Component& parent)
 {
-    for (auto* component : std::array<juce::Component*, 12> {
-             &formatsLabel, knownList.get(), &scanAllButton, &scanFolderButton,
+    for (auto* component : std::array<juce::Component*, 13> {
+             &formatsLabel, &scanStatus, knownList.get(), &scanAllButton, &scanFolderButton,
              &cancelButton, &progressBar, &vst3Enabled, &auEnabled,
              &scanScope, &defaultLocations, &customDirectories, &removeDirectory })
         parent.addAndMakeVisible (component);
@@ -113,6 +113,7 @@ void PluginSettingsPanel::bind (SkinComponentBindings& bindings,
     static_cast<void> (bindings.bind ("settings.plugins.scanAll", scanAllButton, report));
     static_cast<void> (bindings.bind ("settings.plugins.scanFolder", scanFolderButton, report));
     static_cast<void> (bindings.bind ("settings.plugins.cancel", cancelButton, report));
+    static_cast<void> (bindings.bind ("settings.plugins.scanStatus", scanStatus, report));
     static_cast<void> (bindings.bind ("settings.plugins.progress", progressBar, report));
     static_cast<void> (bindings.bind ("settings.plugins.enableVst3", vst3Enabled, report));
     static_cast<void> (bindings.bind ("settings.plugins.enableAu", auEnabled, report));
@@ -131,6 +132,7 @@ void PluginSettingsPanel::setVisible (bool shouldBeVisible)
     scanFolderButton.setVisible (shouldBeVisible);
     cancelButton.setVisible (shouldBeVisible);
     progressBar.setVisible (shouldBeVisible);
+    scanStatus.setVisible (shouldBeVisible);
     for (auto* control : std::array<juce::Component*, 10> {
              &vst3Enabled, &auEnabled, &filters.search, &filters.type, &filters.manufacturer, &filters.format,
              &scanScope, &defaultLocations, &customDirectories, &removeDirectory })
@@ -191,7 +193,8 @@ void PluginSettingsPanel::refreshFilteredPlugins()
     auto visible = inventory;
     visible.removeIf ([&] (const auto& plugin) { return ! filter.matches (plugin); });
     knownList->setPlugins (std::move (visible), controller.getPluginFormatPreferences(),
-        filter.search.isNotEmpty() || filter.type.isNotEmpty() || filter.manufacturer.isNotEmpty() || filter.format.isNotEmpty());
+        ! inventory.isEmpty() && (filter.search.isNotEmpty() || filter.type.isNotEmpty()
+            || filter.manufacturer.isNotEmpty() || filter.format.isNotEmpty()));
 }
 
 void PluginSettingsPanel::changeFormats()
@@ -207,6 +210,8 @@ void PluginSettingsPanel::refreshScanState()
 {
     const auto state = controller.getPluginScanStatus();
     progress = state.progress;
+    scanStatus.setText (state.message, juce::dontSendNotification);
+    scanStatus.setTooltip (state.message);
     progressBar.setTooltip (state.message);
     progressBar.repaint();
     const auto preferences = controller.getPluginFormatPreferences();

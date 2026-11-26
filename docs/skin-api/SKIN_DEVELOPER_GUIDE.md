@@ -2498,6 +2498,10 @@ Suggestion: add one visible component node with component "library.add".
 | `settings.section.sources` | textButton | 104 × 28 | 声明 sources 后在每个 Settings 分类可达 |
 | `settings.sources.panel` | musicSources | 380 × 240 | sources 分类必需，包含 WebDAV、Extensions 与 Cache |
 
+0.13 的 Sources 复合组件支持可选的 `heading`、`section`（label）、`navigation`、`action.primary`、`action.secondary`（textButton）及 `notice`（textEditor）。正常尺寸以 navigation 绘制 WebDAV、Extensions 与 Cache 三个互斥按钮，应用提供选中状态。紧凑尺寸或未提供 navigation 的皮肤使用 selector。heading、section 回退到 field.label，操作回退到 action，允许选取和复制更新说明的只读 notice 回退到 field.editor。
+
+`settings.appearance.heading` 和 `settings.plugins.scanStatus` 是可选的 0.13 label。插件扫描分区采用阶段布局时，空闲阶段可以显示状态文字，运行阶段须提供进度及取消操作。`settings.music.directories` 的可选 `fitRows` 呈现使用目录 renderer 的行高与行距计算自然高度，空列表预留一行。用节点 minHeight 与 maxHeight 限定可见区域，超出高度的目录继续在列表内滚动。现有固定高度布局继续按声明值呈现。
+
 Settings 的分区布局可以使用 `view.settingsTaskActive` 切换初始与运行阶段。Music、Plug-ins、Loudness 在初始阶段分别提供 Scan now、Scan 和 Analyze library，运行期间提供对应的取消操作。Appearance 在普通阶段提供 Preview，预览阶段同时提供 Apply 和 Cancel preview。分区采用阶段切换时，每个生效的布局根都须提供当前阶段可到达的动作。使用断点分别声明闲置与运行布局时，只需在相应根中放置该阶段的动作。0.12 布局继续按原有的必需动作规则验证。开发目录预览期间由应用禁用 Apply。`view.customAccent` 可用于在当前颜色为自定义值时显示编辑入口。这两个条件均适用于 0.13.0 及以上的 Settings 布局。
 
 `musicSources` 和 `onlineCatalog` 可在 `action.icon` 指定 textButton renderer，`visualizer` 使用 `plot.icon`。按钮提供 `icon.name` 和 `icon.path`，皮肤应将图形居中并绘制单层焦点反馈。动作名称由应用提供。未指定图标样式时，面板使用原有 `action` 或 `plot.focus` 文字按钮和文字宽度。目录提供 parentFolder、more 和 reload，在线目录提供 search、previousPage、nextPage 和 play。

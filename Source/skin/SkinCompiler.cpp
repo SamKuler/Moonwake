@@ -877,6 +877,8 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                     {
                         if (descriptor->minimumAppVersion.isNotEmpty())
                             requireFeatureVersion (descriptor->id, descriptor->minimumAppVersion);
+                        if (descriptor->id == "settings.music.directories" && component->presentation == "fitRows")
+                            requireFeatureVersion ("Content-sized music directories", "0.13.0");
                         requiresViews |= (descriptor->id == "effects.chain" && component->presentation == "rack")
                             || (descriptor->id == "transport.time" && component->presentation == "split");
                     }

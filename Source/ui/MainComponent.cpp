@@ -1464,7 +1464,7 @@ void MainComponent::bindSkinComponents()
         { "settings.appearance.accent", &themeAccentBox },
         { "settings.appearance.accentCustom", &themeAccentCustomButton },
         { "settings.appearance.mode", &appearanceModeBox },
-        { "settings.appearance.modeLabel", &appearanceModeLabel },
+        { "settings.appearance.heading", &appearanceHeading }, { "settings.appearance.modeLabel", &appearanceModeLabel },
         { "output.mixer", &outputMixer },
         { "output.calibration", &outputCalibration },
         { "lyrics.view", &lyricsView },
@@ -2258,6 +2258,7 @@ void MainComponent::musicDirectoriesChanged (bool scanNow)
     nextDirectoryScanAt = juce::Time::getMillisecondCounterHiRes() / 1000.0 + 60.0;
     musicDirectoriesPanel.refresh (controller.getMusicDirectories());
     musicDirectoriesPanel.setScanState (musicDirectoryScanService.isRunning(), controller.getLastStatusMessage());
+    if (settingsDrawerOpen && settingsSection == SettingsSection::music) resized();
     if (scanNow) requestMusicDirectoryScan (true);
 }
 

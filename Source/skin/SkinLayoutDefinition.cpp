@@ -28,7 +28,7 @@ std::optional<SkinSettingsTaskControls> SkinSettingsTaskControls::forSection (Se
     switch (section)
     {
         case SettingsSection::music: return SkinSettingsTaskControls { "settings.music.scan", "settings.music.cancel" };
-        case SettingsSection::plugins: return SkinSettingsTaskControls { "settings.plugins.scanAll", "settings.plugins.cancel" };
+        case SettingsSection::plugins: return SkinSettingsTaskControls { "settings.plugins.scanAll", "settings.plugins.cancel", nullptr, "settings.plugins.progress" };
         case SettingsSection::loudness: return SkinSettingsTaskControls { "settings.loudness.analyze", "settings.loudness.cancel" };
         case SettingsSection::appearance: return SkinSettingsTaskControls { "settings.skins.preview", "settings.skins.cancelPreview", "settings.skins.apply" };
         case SettingsSection::audio: case SettingsSection::calibration: case SettingsSection::sources: return {};

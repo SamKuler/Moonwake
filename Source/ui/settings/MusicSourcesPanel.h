@@ -37,10 +37,11 @@ private:
     JuceSkinAdapter& adapter;
     OpenLink openLink;
     SkinScrollViewport scroll { "Music source settings" };
-    juce::Component form;
+    juce::Component form, feedback;
+    std::array<juce::TextButton, 3> navigation;
     juce::ComboBox area, connections, installed, provider, catalogue, playback, quality, cacheBudget;
     juce::Label areaLabel, connectionLabel, extensionLabel, providerLabel, catalogueLabel, playbackLabel, qualityLabel,
-        status, directory, usage, budgetLabel;
+        status, directory, usage, budgetLabel, assignments, candidate;
     juce::TextEditor updateNotice;
     juce::OwnedArray<juce::Label> metadata;
     std::array<juce::Label, 5> fieldLabels;

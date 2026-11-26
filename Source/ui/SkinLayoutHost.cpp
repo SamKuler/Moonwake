@@ -1590,6 +1590,10 @@ bool SkinLayoutHost::apply (SkinLayoutEntry entry,
         return false;
     }
 
+    if (entry == SkinLayoutEntry::settings && state.settingsSection == SettingsSection::music)
+        if (auto* directories = dynamic_cast<juce::ListBox*> (bindings.find ("settings.music.directories"));
+            directories && directories->getListBoxModel())
+            state.musicDirectoryCount = directories->getListBoxModel()->getNumRows();
     if (runtime != nullptr && ! contentMotionRequested && runtime->session == session
         && runtime->entry == entry && runtime->bounds == bounds && juce::approximatelyEqual (runtime->scaleFactor, scaleFactor)
         && runtime->workspace == workspace && runtime->state == state)

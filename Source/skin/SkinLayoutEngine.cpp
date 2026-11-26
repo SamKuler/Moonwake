@@ -1,6 +1,7 @@
 #include "SkinLayoutEngine.h"
 #include "CompiledSkin.h"
 #include "SkinControlStyle.h"
+#include "SkinRowLayout.h"
 
 #include "PlayerComponentCatalog.h"
 
@@ -82,8 +83,8 @@ juce::String componentTarget (const SkinLayoutNode& node)
 class Resolver
 {
 public:
-    Resolver (float scaleFactorIn, SkinValidationReport& reportIn, const CompiledSkin* skinIn, SkinLayoutState stateIn)
-        : scaleFactor (scaleFactorIn), report (reportIn), skin (skinIn), state (stateIn)
+    Resolver (float scaleFactorIn, SkinValidationReport& reportIn, const CompiledSkin* skinIn, SkinLayoutState stateIn, float listHeight = 0.0f)
+        : scaleFactor (scaleFactorIn), report (reportIn), skin (skinIn), state (stateIn), directoryHeight (listHeight)
     {
     }
 
@@ -177,6 +178,10 @@ private:
                 : PlayerComponentCatalog::dimensionsForTarget (componentTarget (node));
             result = { dimensions.minimumWidth, dimensions.minimumHeight,
                        dimensions.preferredWidth, dimensions.preferredHeight };
+            if (component.presentation == "fitRows")
+                result.minimumHeight = result.preferredHeight = juce::jmax (node.common.minHeight,
+                    juce::jmin (node.common.maxHeight, directoryHeight > 0 ? directoryHeight
+                        : node.common.minHeight > 0 ? node.common.minHeight : dimensions.preferredHeight));
         }
         else if (node.type() == SkinLayoutNodeType::row
                  || node.type() == SkinLayoutNodeType::column)
@@ -792,6 +797,7 @@ private:
     SkinValidationReport& report;
     const CompiledSkin* skin;
     SkinLayoutState state;
+    float directoryHeight;
     float scrollBarWidth = static_cast<float> (SkinLayoutEngine::scrollBarThickness);
     bool failed = false;
 };
@@ -815,6 +821,22 @@ std::optional<SkinResolvedLayout> SkinLayoutEngine::resolve (
     float scaleFactor, SkinValidationReport& report,
     std::optional<WorkspaceMode> workspace, const CompiledSkin* skin, SkinLayoutState state)
 {
-    return Resolver (scaleFactor, report, skin, definition.projectState (state)).run (
-        definition, bounds, workspace.value_or (definition.defaultWorkspace));
+    state = definition.projectState (state);
+    const auto mode = workspace.value_or (definition.defaultWorkspace);
+    auto result = Resolver (scaleFactor, report, skin, state).run (definition, bounds, mode);
+    if (! result || ! skin || state.settingsSection != SettingsSection::music) return result;
+    const auto* list = result->component ("settings.music.directories");
+    if (! list || list->presentation != "fitRows") return result;
+    const auto* style = skin->resolveStyle (SkinRenderTarget::directoryList, list->style);
+    if (! style) return result;
+    SkinRenderContext context;
+    context.bounds = context.contentBounds = list->bounds.withPosition (0, 0);
+    context.scaleFactor = scaleFactor;
+    context.tableRowCount = state.musicDirectoryCount;
+    const auto row = resolveSkinRowLayout (style->renderer, context, report);
+    if (! row) return std::nullopt;
+    const float height = static_cast<float> (juce::jmax (1, state.musicDirectoryCount))
+        * static_cast<float> (juce::jmax (1, juce::roundToInt (row->rowHeight + row->rowGap)));
+    if (juce::approximatelyEqual (list->bounds.getHeight(), height)) return result;
+    return Resolver (scaleFactor, report, skin, state, height).run (definition, bounds, mode);
 }

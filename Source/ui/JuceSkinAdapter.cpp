@@ -1451,19 +1451,26 @@ void JuceSkinAdapter::applyActionIcon (juce::TextButton& button, const juce::Com
                                        SkinRenderTarget target, juce::StringRef iconSlot,
                                        juce::StringRef textSlot, juce::StringRef glyph) const
 {
-    const auto binding = bindingFor (owner, target);
-    const bool hasIcon = binding.styleEntry && binding.styleEntry->slotStyles.contains (juce::String (iconSlot));
+    const bool hasIcon = hasSlotStyle (owner, target, iconSlot);
     button.getProperties().set (SkinComponentBindings::iconPresentationProperty, hasIcon ? "only" : "text");
     button.getProperties().set (SkinComponentBindings::iconNameProperty, hasIcon ? juce::String (glyph) : juce::String {});
     applySlotStyle (button, owner, target, hasIcon ? iconSlot : textSlot);
 }
 
+bool JuceSkinAdapter::hasSlotStyle (const juce::Component& owner, SkinRenderTarget target, juce::StringRef slot) const
+{
+    const auto binding = bindingFor (owner, target);
+    return binding.styleEntry && binding.styleEntry->slotStyles.contains (juce::String (slot));
+}
+
 void JuceSkinAdapter::applySlotStyle (juce::Component& child, const juce::Component& owner,
-                                     SkinRenderTarget ownerTarget, juce::StringRef slot) const
+                                     SkinRenderTarget ownerTarget, juce::StringRef slot, juce::StringRef fallback) const
 {
     const auto binding = bindingFor (owner, ownerTarget);
     if (binding.styleEntry == nullptr) return;
-    const auto found = binding.styleEntry->slotStyles.find (juce::String (slot));
+    auto found = binding.styleEntry->slotStyles.find (juce::String (slot));
+    if (found == binding.styleEntry->slotStyles.end() && ! fallback.isEmpty())
+        found = binding.styleEntry->slotStyles.find (juce::String (fallback));
     const auto style = found != binding.styleEntry->slotStyles.end() ? found->second : juce::String ("default");
     if (child.getProperties().getWithDefault (styleProperty, {}).toString() == style) return;
     child.getProperties().set (styleProperty, style);

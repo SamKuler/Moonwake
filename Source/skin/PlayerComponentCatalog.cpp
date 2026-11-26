@@ -476,6 +476,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeDescriptor ("output.mode", Kind::comboBox),
         makeDescriptor ("output.reset", Kind::textButton),
 
+        version013Descriptor (makeLabelDescriptor ("settings.appearance.heading")),
         makeViewDescriptor ("settings.appearance.modeLabel", Kind::label),
         makeViewDescriptor ("settings.appearance.mode", Kind::comboBox),
         makeViewDescriptor ("settings.appearance.accentLabel", Kind::label),
@@ -490,7 +491,9 @@ const std::vector<SkinComponentDescriptor>& catalog()
              button.dimensions = SkinComponentDimensions { 104, 28, 116, 32 }; return button; }(),
         version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.sources.panel", Kind::musicSources, {}, {}, {}, {
             { "field.label", "label" }, { "field.editor", "textEditor" }, { "selector", "comboBox" },
-            { "action", "textButton" }, { "action.icon", "textButton", false }, { "enabled", "toggleButton" }, { "items", "table" },
+            { "action", "textButton" }, { "action.icon", "textButton", false }, { "action.primary", "textButton", false },
+            { "action.secondary", "textButton", false }, { "navigation", "textButton", false }, { "heading", "label", false },
+            { "section", "label", false }, { "notice", "textEditor", false }, { "enabled", "toggleButton" }, { "items", "table" },
             { "progress", "progressBar" }, { "status", "label" }
         }), SettingsSection::sources)),
         makeViewDescriptor ("settings.section.plugins"),
@@ -542,6 +545,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeIconDescriptor ("settings.plugins.scanAll", "scan", { Entry::settings }, "leading"),
         makeIconDescriptor ("settings.plugins.scanFolder", "folderSearch", { Entry::settings }, "leading"),
         makeDescriptor ("settings.plugins.cancel", Kind::textButton, { Entry::settings }),
+        version013Descriptor (makeLabelDescriptor ("settings.plugins.scanStatus")),
         makeDescriptor ("settings.plugins.progress", Kind::progressBar, { Entry::settings }),
         makeDescriptor ("settings.plugins.scanScope", Kind::comboBox),
         makeLabelDescriptor ("settings.plugins.defaultLocations"),
@@ -561,7 +565,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         version013Descriptor (makeIconDescriptor ("settings.skins.actions", "more")),
         makeIconDescriptor ("settings.skins.reload", "reload", {}, "leading"),
         makeLabelDescriptor ("settings.music.heading"),
-        makeSectionDescriptor (makeDescriptor ("settings.music.directories", Kind::directoryList, {}, {}, {}, {
+        makeSectionDescriptor (makeDescriptor ("settings.music.directories", Kind::directoryList, {}, { "fitRows" }, { { "fitRows", "directoryList" } }, {
             Slot { "row.surface", "surface" }, Slot { "row.name", "label" },
             Slot { "row.path", "label" }, Slot { "row.status", "label" },
             Slot { "empty.message", "label" }

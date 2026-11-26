@@ -546,7 +546,9 @@
     "listeningNavOnline": "components/listeningNavOnline.json",
     "studioNavOnline": "components/studioNavOnline.json",
     "listeningTaskIcon": "components/listeningTaskIcon.json",
-    "studioTaskIcon": "components/studioTaskIcon.json"
+    "studioTaskIcon": "components/studioTaskIcon.json",
+    "listeningFieldAction": "components/listeningFieldAction.json",
+    "studioFieldAction": "components/studioFieldAction.json"
   },
   "toggleButton": {
     "listening": "components/listening-toggle-button.json",
@@ -572,7 +574,9 @@
   },
   "textEditor": {
     "studio": "components/studio-text-editor.json",
-    "listening": "components/listening-text-editor.json"
+    "listening": "components/listening-text-editor.json",
+    "listeningReadOnlyNotice": "components/listeningReadOnlyNotice.json",
+    "studioReadOnlyNotice": "components/studioReadOnlyNotice.json"
   },
   "linearSlider": {
     "studio": "components/studio-linear-slider.json",
@@ -1334,11 +1338,17 @@
         "field.editor": "textEditor.listening",
         "selector": "comboBox.listening",
         "action": "textButton.listeningNeutral",
-        "enabled": "toggleButton.listening",
+        "enabled": "toggleButton.listeningFormatToggle",
         "items": "table.listeningSourceItems",
         "progress": "progressBar.listening",
         "status": "label.listeningMuted",
-        "action.icon": "textButton.listeningTaskIcon"
+        "action.icon": "textButton.listeningTaskIcon",
+        "navigation": "textButton.listeningPage",
+        "heading": "label.listeningSection",
+        "section": "label.listeningSection",
+        "action.primary": "textButton.listeningPrimary",
+        "action.secondary": "textButton.listeningFieldAction",
+        "notice": "textEditor.listeningReadOnlyNotice"
       }
     },
     "studio": {
@@ -1348,11 +1358,17 @@
         "field.editor": "textEditor.studio",
         "selector": "comboBox.studio",
         "action": "textButton.studioNeutral",
-        "enabled": "toggleButton.studio",
+        "enabled": "toggleButton.studioFormatToggle",
         "items": "table.studioSourceItems",
         "progress": "progressBar.studio",
         "status": "label.studioMuted",
-        "action.icon": "textButton.studioTaskIcon"
+        "action.icon": "textButton.studioTaskIcon",
+        "navigation": "textButton.studioPage",
+        "heading": "label.studioSection",
+        "section": "label.studioSection",
+        "action.primary": "textButton.studioPrimary",
+        "action.secondary": "textButton.studioFieldAction",
+        "notice": "textEditor.studioReadOnlyNotice"
       }
     }
   }

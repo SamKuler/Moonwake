@@ -40,7 +40,7 @@ const std::map<juce::String, juce::String> pageText {
     { "effects.title", "Effect chain" }, { "output.title", "Output" }, { "player.view.deck", "Deck" },
     { "player.view.lyrics", "Lyrics" }, { "player.view.artwork", "Artwork" }, { "player.view.visualizer", "Visualizer" },
     { "queue.title", "Play queue" }, { "settings.calibration.title", "Speaker calibration" },
-    { "output.reset", "Reset calibration" }, { "settings.appearance.modeLabel", "Panel appearance" },
+    { "output.reset", "Reset calibration" }, { "settings.appearance.heading", "Appearance" }, { "settings.appearance.modeLabel", "Panel appearance" },
     { "settings.appearance.accentLabel", "Theme color" }, { "effects.add", "Add effect" },
     { "app.brand.title", "Moonwake" }, { "app.brand.eyebrow", "by Sam Kuler" },
     { "library.breadcrumb", "Online catalogue" }, { "settings.title", "Settings" },
@@ -207,6 +207,17 @@ public:
             expect (out && out->setPosition (0) && out->truncate().wasOk()
                 && juce::PNGImageFormat().writeImageToStream (host.createComponentSnapshot (bounds), *out));
         };
+        const auto captureMatrix = [&] (const juce::String& name, bool settings)
+        {
+            if (juce::SystemStats::getEnvironmentVariable ("MOONWAKE_SOURCE_CAPTURES", {}).isEmpty()) return;
+            for (int width : { 1240, 1040 })
+                for (bool dark : { false, true })
+                {
+                    host.setSize (width, width == 1240 ? 800 : 700);
+                    page (settings, dark);
+                    capture (name + "-" + juce::String (width) + (dark ? "-dark" : "-light"));
+                }
+        };
         for (auto mode : { WorkspaceMode::listening, WorkspaceMode::studio })
         {
             SkinLayoutState state;
@@ -222,7 +233,11 @@ public:
         page (false);
         online.onManageSources = [&] (bool) { page (true); };
         expect (button (online, "Import extension").isShowing() && ! button (online, "Search").isShowing());
+        captureMatrix ("online-empty", false);
         click (online, "Music sources");
+        captureMatrix ("webdav-empty", true);
+        click (sources, "Extensions settings"); captureMatrix ("extensions-empty", true);
+        click (sources, "WebDAV settings");
         auto* password = named<juce::TextEditor> (sources, "Password");
         auto* server = named<juce::TextEditor> (sources, "Server URL");
         auto* name = named<juce::TextEditor> (sources, "Name");
@@ -240,7 +255,9 @@ public:
                                   selected, session), report.toText());
             const auto variant = dark ? juce::String ("studio") : juce::String ("listening");
             expectEquals (server->getProperties()[JuceSkinAdapter::styleProperty].toString(), "textEditor." + variant);
-            expectEquals (button (sources, "Test").getProperties()[JuceSkinAdapter::styleProperty].toString(), "textButton." + variant + "Neutral");
+            const auto& submit = button (sources, "Save");
+            expect (! submit.isEnabled() && ! button (sources, "Test").isEnabled());
+            expectEquals (submit.getProperties()[JuceSkinAdapter::styleProperty].toString(), "textButton." + variant + "Primary");
         }
         expect (password->getPasswordCharacter() != 0);
         name->grabKeyboardFocus(); host.getPeer()->handleKeyPress (juce::KeyPress ('N', {}, 'N'));
@@ -287,20 +304,14 @@ public:
             auto* outer = dynamic_cast<juce::Viewport*> (sources.getChildComponent (0));
             if (! outer || ! outer->getViewedComponent()) { expect (false); return; }
             auto& form = *outer->getViewedComponent();
-            juce::Label* operationStatus = nullptr;
-            juce::ProgressBar* jobProgress = nullptr;
-            for (auto* c : form.getChildren())
-            {
-                if (auto* l = dynamic_cast<juce::Label*> (c); l && l->isShowing()
-                    && l->getText().trim() == service.view().message.trim()) operationStatus = l;
-                if (auto* progressBar = dynamic_cast<juce::ProgressBar*> (c)) jobProgress = progressBar;
-            }
+            auto* operationStatus = named<juce::Label> (sources, "Source task status");
+            auto* jobProgress = named<juce::ProgressBar> (sources, "Source task progress");
             expect (service.view().message.isNotEmpty() && operationStatus && jobProgress);
             if (! operationStatus || ! jobProgress) return;
             const auto checkDirectory = [&] (bool busy)
             {
                 const auto padded = form.getLocalBounds().reduced (24);
-                expect (outer->getViewedComponent()->getHeight() == 240 && ! outer->getVerticalScrollBar().isVisible());
+                expect (outer->getViewedComponent()->getHeight() == outer->getHeight() && ! outer->getVerticalScrollBar().isVisible());
                 for (auto* child : form.getChildren())
                     if (child->isVisible())
                         expect (! child->getBounds().isEmpty() && padded.contains (child->getBounds()),
@@ -314,7 +325,8 @@ public:
                     && firstRow.getBottom() <= tableView->getY() + tableView->getMaximumVisibleHeight());
                 expectEquals (entries->getRowContainingPosition (entries->getWidth() / 2, firstRow.getCentreY()), 0);
                 expect (operationStatus->isShowing() && operationStatus->getText().trim().isNotEmpty());
-                expect (entries->getBottom() + 12 <= operationStatus->getY());
+                expect (sources.getLocalArea (entries, entries->getLocalBounds()).getBottom() + 12
+                        <= sources.getLocalArea (operationStatus, operationStatus->getLocalBounds()).getY());
                 if (busy)
                 {
                     auto& stop = button (sources, "Cancel");
@@ -378,6 +390,7 @@ public:
         completed();
         completed();
         expect (service.view().cacheUsage.has_value());
+        captureMatrix ("cache-usage", true);
         expect (std::any_of (player.getLibrary().getTracks().begin(), player.getLibrary().getTracks().end(),
             [] (const auto& t) { return t.source.path.endsWith ("song-0.wav"); }), "Cache navigation preserves the delayed directory import");
         dav.davFiles = 0;
@@ -400,6 +413,33 @@ public:
             {
                 page (true, dark, section);
                 capture ("settings-" + juce::String (settingsSectionName (section).data()) + "-" + suffix);
+                if (section == SettingsSection::appearance
+                    && juce::SystemStats::getEnvironmentVariable ("MOONWAKE_SOURCE_CAPTURES", {}).isNotEmpty())
+                    if (auto* list = dynamic_cast<juce::ListBox*> (&skins.libraryControl()))
+                        logMessage ("Skin library " + suffix + " rows=" + juce::String (skins.skinCount())
+                            + " rowPitch=" + juce::String (list->getRowHeight()) + " viewport="
+                            + juce::String (list->getViewport()->getMaximumVisibleHeight()) + " scrollRange="
+                            + juce::String (list->getViewport()->getVerticalScrollBar().getMaximumRangeLimit()));
+                if (section == SettingsSection::music && ! dark && w == 1040)
+                {
+                    auto* directories = dynamic_cast<juce::ListBox*> (bindings.find ("settings.music.directories"));
+                    expect (directories && ! directories->getViewport()->getVerticalScrollBar().isVisible(),
+                            "A single directory fits without a visible scrollbar");
+                    if (directories)
+                    {
+                        const int oneRow = directories->getHeight();
+                        std::vector<MusicDirectory> collection;
+                        for (int i = 0; i < 12; ++i)
+                            collection.push_back ({ juce::String (i), root.getChildFile ("recordings-" + juce::String (i)), true });
+                        folders.refresh (collection); page (true, dark, section);
+                        directories->selectRow (11);
+                        expect (directories->getHeight() > oneRow && directories->getViewport()->getViewPositionY() > 0
+                            && folders.selectedDirectoryId() == "11", "A long folder list scrolls to its last manageable directory");
+                        folders.refresh ({ collection.front() }); page (true, dark, section);
+                        expect (directories->getHeight() == oneRow && directories->getViewport()->getViewPositionY() == 0,
+                                "Removing folders recovers the short-list layout");
+                    }
+                }
             }
             auto* skinActions = dynamic_cast<juce::Button*> (bindings.find ("settings.skins.actions"));
             expect (skinActions && skinActions->isShowing());
@@ -430,15 +470,7 @@ public:
             }
             page (true, dark);
             expect (host.getLocalPoint (&sources, juce::Point<int>()) == sectionOrigin);
-            expectEquals (host.getLocalPoint (area, juce::Point<int>()).y, sectionOrigin.y);
-            if (server->isShowing())
-            {
-                bool aligned = false;
-                for (auto* c : server->getParentComponent()->getChildren())
-                    if (auto* l = dynamic_cast<juce::Label*> (c); l && l->getText() == server->getTitle())
-                        aligned = l->getBounds().getCentreY() == server->getBounds().getCentreY();
-                expect (aligned && server->getX() == name->getX());
-            }
+            expect (button (sources, "WebDAV settings").isShowing() && ! area->isShowing());
             auto* view = dynamic_cast<juce::Viewport*> (sources.getChildComponent (0));
             expect (view && sources.isShowing() && entries->getViewport()->isVerticalScrollBarShown()
                 && ! view->getVerticalScrollBar().isVisible());
@@ -465,12 +497,12 @@ public:
         auto script = root.getChildFile ("recordings.js");
         auto text = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/sources/managed-catalogue.js").loadFileAsString();
         expect (script.replaceWithText (text.replace ("AUDIO_URL", address + "/music.wav")));
-        service.inspect (script); completed(); click (sources, "Install"); click (sources, "Enabled");
+        service.inspect (script); completed(); captureMatrix ("extension-candidate", true); click (sources, "Install"); click (sources, "Enabled");
         expect (service.view().configuration.importedSources.size() == 1 && service.view().configuration.importedSources.front().enabled);
         auto* q = named<juce::ComboBox> (sources, "Audio quality");
         expect (q && q->getNumItems() == 2);
         if (q) q->setSelectedId (2, juce::sendNotificationSync);
-        capture ("sources-extensions");
+        capture ("sources-extensions"); captureMatrix ("extension-installed", true);
         page (false);
         auto* query = named<juce::TextEditor> (online, "Search terms or playlist link");
         auto* results = named<SourceItemTable> (online, "Catalogue results");
@@ -514,10 +546,10 @@ public:
             auto* provider = named<juce::ComboBox> (online, "Catalogue provider and extension");
             const auto& search = button (online, "Search");
             const auto& preview = button (online, "Preview playlist");
-            expect (host.getLocalPoint (query, juce::Point<int>()) == libraryOrigin);
+            expect (provider && host.getLocalPoint (provider, juce::Point<int>()) == libraryOrigin);
+            expect (provider && ! provider->getBounds().intersects (query->getBounds()));
             expect (query->getBounds().getCentreY() == search.getBounds().getCentreY() && query->getRight() < search.getX());
-            expect (provider && provider->getBounds().getCentreY() == preview.getBounds().getCentreY()
-                && provider->getRight() < preview.getX() && preview.getRight() == search.getRight());
+            expect (preview.getBounds().getCentreY() == search.getBounds().getCentreY() && search.getRight() < preview.getX());
             expect (button (online, "Actions").isShowing() && ! button (online, "Music sources").isShowing());
             expect (query->hasKeyboardFocus (false) && results->getSelectedRow() == 0);
             expect (! button (online, "Open source link").isEnabled());
@@ -647,7 +679,7 @@ public:
             expect (service.view().error.isEmpty(), service.view().error);
         }
         query->setText ("restricted"); click (online, "Preview playlist");
-        expect (service.view().error.isNotEmpty()); capture ("online-error");
+        expect (service.view().error.isNotEmpty()); capture ("online-error"); captureMatrix ("online-error", false);
         beginTest ("Search-only catalogues switch independently of an implicit LX resolver");
         expect (service.setEnabled (firstId, false).wasOk());
         expect (service.setEnabled (secondId, false).wasOk());
@@ -692,7 +724,7 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         expect (openedLinks.isEmpty());
         click (sources, "Homepage"); click (sources, "Update link");
         expect (openedLinks == juce::StringArray { "https://example.test/home", "https://example.test/release" });
-        capture ("sources-update", &sources);
+        capture ("sources-update", &sources); captureMatrix ("extension-assignments", true);
         if (installed && installed->getNumItems() > 1)
         {
             auto& actions = button (sources, "Extension actions");
@@ -719,7 +751,7 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         {
             budget->setSelectedItemIndex (0, juce::sendNotificationSync); completed();
             expect (service.view().cacheUsage && service.view().cacheUsage->limit == 256LL * 1024 * 1024);
-            capture ("sources-cache-budget", &sources);
+            capture ("sources-cache-budget", &sources); captureMatrix ("cache-budget", true);
         }
         click (sources, "Clear unused audio");
         expect (service.view().error.isEmpty(), service.view().error);

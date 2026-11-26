@@ -299,7 +299,7 @@ private:
     float liveSignalLevel = 0.0f;
     OutputStageComponent liveLevelMeter;
     SkinTableListBox playlistTable;
-    juce::Label effectRackTitleLabel, outputTitleLabel, appearanceModeLabel;
+    juce::Label effectRackTitleLabel, outputTitleLabel, appearanceHeading, appearanceModeLabel;
     juce::ComboBox appearanceModeBox, themeAccentBox;
     juce::Label themeAccentLabel;
     juce::TextButton themeAccentCustomButton { "Custom..." };

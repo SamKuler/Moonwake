@@ -703,9 +703,11 @@
                               "type": "component",
                               "component": "settings.music.directories",
                               "style": "directoryList.default",
-                              "height": 168,
                               "shrink": 0,
-                              "focusOrder": 38
+                              "focusOrder": 38,
+                              "presentation": "fitRows",
+                              "minHeight": 56,
+                              "maxHeight": 168
                             },
                             {
                               "id": "room-settings-44",
@@ -922,7 +924,8 @@
                                   "focusOrder": 52,
                                   "width": 160,
                                   "shrink": 0,
-                                  "height": 36
+                                  "height": 36,
+                                  "visibleWhen": "not view.settingsTaskActive"
                                 },
                                 {
                                   "id": "room-settings-67",
@@ -932,7 +935,8 @@
                                   "focusOrder": 53,
                                   "width": 112,
                                   "shrink": 0,
-                                  "height": 36
+                                  "height": 36,
+                                  "visibleWhen": "view.settingsTaskActive"
                                 },
                                 {
                                   "id": "room-settings-68",
@@ -940,7 +944,17 @@
                                   "component": "settings.plugins.progress",
                                   "style": "progressBar.default",
                                   "height": 4,
-                                  "grow": 1
+                                  "grow": 1,
+                                  "visibleWhen": "view.settingsTaskActive"
+                                },
+                                {
+                                  "id": "room-settings-64-status",
+                                  "type": "component",
+                                  "component": "settings.plugins.scanStatus",
+                                  "style": "label.default",
+                                  "height": 32,
+                                  "grow": 1,
+                                  "visibleWhen": "not view.settingsTaskActive"
                                 }
                               ]
                             },
@@ -1002,6 +1016,14 @@
                           "padding": 20,
                           "gap": 12,
                           "children": [
+                            {
+                              "id": "room-settings-74-heading",
+                              "type": "component",
+                              "component": "settings.appearance.heading",
+                              "style": "label.section",
+                              "height": 28,
+                              "shrink": 0
+                            },
                             {
                               "id": "room-settings-74-appearance",
                               "type": "component",
@@ -1178,7 +1200,8 @@
                     "visibleWhen": "view.settingsSection == 'sources'",
                     "grow": 1,
                     "style": "musicSources.default",
-                    "focusOrder": 20
+                    "focusOrder": 20,
+                    "maxWidth": 620
                   }
                 ],
                 "gap": 28,
@@ -1937,9 +1960,11 @@
                                   "type": "component",
                                   "component": "settings.music.directories",
                                   "style": "directoryList.default",
-                                  "height": 168,
                                   "shrink": 0,
-                                  "focusOrder": 38
+                                  "focusOrder": 38,
+                                  "presentation": "fitRows",
+                                  "minHeight": 56,
+                                  "maxHeight": 168
                                 },
                                 {
                                   "id": "room-settings-151",
@@ -2156,7 +2181,8 @@
                                       "focusOrder": 52,
                                       "width": 160,
                                       "shrink": 0,
-                                      "height": 36
+                                      "height": 36,
+                                      "visibleWhen": "not view.settingsTaskActive"
                                     },
                                     {
                                       "id": "room-settings-174",
@@ -2166,7 +2192,8 @@
                                       "focusOrder": 53,
                                       "width": 112,
                                       "shrink": 0,
-                                      "height": 36
+                                      "height": 36,
+                                      "visibleWhen": "view.settingsTaskActive"
                                     },
                                     {
                                       "id": "room-settings-175",
@@ -2174,7 +2201,17 @@
                                       "component": "settings.plugins.progress",
                                       "style": "progressBar.default",
                                       "height": 4,
-                                      "grow": 1
+                                      "grow": 1,
+                                      "visibleWhen": "view.settingsTaskActive"
+                                    },
+                                    {
+                                      "id": "room-settings-171-status",
+                                      "type": "component",
+                                      "component": "settings.plugins.scanStatus",
+                                      "style": "label.default",
+                                      "height": 32,
+                                      "grow": 1,
+                                      "visibleWhen": "not view.settingsTaskActive"
                                     }
                                   ]
                                 },
@@ -2236,6 +2273,14 @@
                               "padding": 20,
                               "gap": 12,
                               "children": [
+                                {
+                                  "id": "room-settings-181-heading",
+                                  "type": "component",
+                                  "component": "settings.appearance.heading",
+                                  "style": "label.section",
+                                  "height": 28,
+                                  "shrink": 0
+                                },
                                 {
                                   "id": "room-settings-181-appearance",
                                   "type": "component",
@@ -2412,7 +2457,8 @@
                         "visibleWhen": "view.settingsSection == 'sources'",
                         "grow": 1,
                         "style": "musicSources.default",
-                        "focusOrder": 20
+                        "focusOrder": 20,
+                        "maxWidth": 620
                       }
                     ],
                     "gap": 28,

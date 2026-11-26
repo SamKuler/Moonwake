@@ -51,7 +51,7 @@ private:
     PlayerController& controller;
     StatusCallback statusCallback;
     ActionCallback scanFolderCallback;
-    juce::Label formatsLabel;
+    juce::Label formatsLabel, scanStatus;
     std::unique_ptr<PluginCatalogList> knownList;
     juce::TextButton scanAllButton { "Scan plug-ins" };
     juce::TextButton scanFolderButton { "Add VST3 Folder" };

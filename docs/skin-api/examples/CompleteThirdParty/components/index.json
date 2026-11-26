@@ -237,7 +237,13 @@
         "enabled": "toggleButton.default",
         "items": "table.default",
         "progress": "progressBar.default",
-        "status": "label.default"
+        "status": "label.default",
+        "heading": "label.section",
+        "section": "label.section",
+        "action.primary": "textButton.primary",
+        "action.secondary": "textButton.default",
+        "notice": "textEditor.sourceNotice",
+        "navigation": "textButton.default"
       }
     }
   }

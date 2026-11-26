@@ -37,7 +37,7 @@ juce::StringArray exactIds()
         "effects.typeFilter", "effects.manufacturerFilter", "effects.formatFilter", "effects.catalog", "effects.scope", "effects.scopeLabel",
         "effects.add", "effects.clearTails", "effects.bypassAll", "effects.compare.original", "effects.compare.processed",
         "effects.compare.match", "effects.compare.reset", "effects.compare.status", "effects.chain", "effects.empty", "effects.outputLayout",
-        "output.stage", "output.mixer", "output.calibration", "output.title", "output.mode", "output.reset", "settings.appearance.modeLabel", "settings.appearance.mode", "settings.appearance.accentLabel", "settings.appearance.accent", "settings.appearance.accentCustom", "settings.title", "settings.section.audio", "settings.section.calibration",
+        "output.stage", "output.mixer", "output.calibration", "output.title", "output.mode", "output.reset", "settings.appearance.heading", "settings.appearance.modeLabel", "settings.appearance.mode", "settings.appearance.accentLabel", "settings.appearance.accent", "settings.appearance.accentCustom", "settings.title", "settings.section.audio", "settings.section.calibration",
         "settings.section.loudness", "settings.section.music", "settings.section.sources", "settings.sources.panel", "settings.section.plugins", "settings.section.appearance", "settings.close", "settings.audio.heading",
         "settings.audio.inputLabel", "settings.audio.input", "settings.audio.inputToggle", "settings.audio.inputStatus",
         "settings.audio.deviceLabel", "settings.audio.sampleRateLabel", "settings.audio.bufferSizeLabel", "settings.audio.channelLayoutLabel",
@@ -52,11 +52,11 @@ juce::StringArray exactIds()
         "settings.plugins.enableVst3", "settings.plugins.enableAu", "settings.plugins.filter",
         "settings.plugins.typeFilter", "settings.plugins.manufacturerFilter", "settings.plugins.formatFilter", "effects.browser.list", "settings.plugins.knownList",
         "settings.plugins.scanAll", "settings.plugins.scanFolder",
-        "settings.plugins.cancel", "settings.plugins.progress",
+        "settings.plugins.cancel", "settings.plugins.scanStatus", "settings.plugins.progress",
         "settings.plugins.scanScope", "settings.plugins.defaultLocations", "settings.plugins.customDirectories", "settings.plugins.removeDirectory",
         "settings.skins.heading", "settings.skins.library", "settings.skins.import", "settings.skins.remove",
         "settings.skins.preview", "settings.skins.apply",
-        "settings.skins.cancelPreview", "settings.skins.reload",
+        "settings.skins.cancelPreview", "settings.skins.actions", "settings.skins.reload",
         "settings.music.heading", "settings.music.directories", "settings.music.add",
         "settings.music.scan", "settings.music.cancel", "settings.music.remove",
         "settings.music.automatic", "settings.music.status",
@@ -325,8 +325,10 @@ public:
                 { "settings.skins.import", "import" },
                 { "settings.skins.remove", "remove" },
                 { "settings.skins.preview", "preview" },
-                { "settings.skins.reload", "reload" }
+                { "settings.skins.actions", "more" }, { "settings.skins.reload", "reload" }
             };
+            const juce::StringArray leadingIcons { "library.online", "settings.plugins.scanAll", "settings.plugins.scanFolder",
+                "settings.skins.import", "settings.skins.remove", "settings.skins.preview", "settings.skins.reload" };
             for (const auto& descriptor : PlayerComponentCatalog::descriptors())
             {
                 const auto expected = expectedIcons.find (descriptor.id);
@@ -336,9 +338,7 @@ public:
                               descriptor.id);
                 if (expected != expectedIcons.end())
                 {
-                    const auto expectedPresentation =
-                        (descriptor.id.startsWith ("settings.plugins.") && descriptor.id != "settings.plugins.removeDirectory")
-                            || descriptor.id.startsWith ("settings.skins.") || descriptor.id == "library.online"
+                    const auto expectedPresentation = leadingIcons.contains (descriptor.id)
                         ? juce::String ("leading") : juce::String ("only");
                     expectEquals (descriptor.iconPresentation,
                                   expectedPresentation, descriptor.id);

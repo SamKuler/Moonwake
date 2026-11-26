@@ -116,6 +116,7 @@ void OnlineMusicPanel::refresh()
     sourceId = choice() ? choice()->sourceId : juce::String {};
     providerId = choice() ? choice()->provider : juce::String {};
     provider.setTextWhenNothingSelected ("Choose catalogue");
+    provider.setTooltip (provider.getText());
     const auto& current = sources.view().page;
     const auto p = current && current->sourceId == sourceId && current->provider == providerId ? current : nullptr;
     if (p != displayedPage)
@@ -265,47 +266,71 @@ void OnlineMusicPanel::resized()
     auto area = getLocalBounds().reduced (juce::roundToInt (metrics && metrics->padding ? *metrics->padding : 10));
     const auto minTable = results.getHeaderHeight() + results.getRowHeight() + 2 * results.getOutlineThickness();
     const auto playlist = displayedPage && displayedPage->action == "playlist";
-    const auto compact = area.getHeight() < 2 * 32 + 2 * 30 + (playlist ? 28 : 0) + 4 * gap + minTable;
-    const auto direct = ! providers.empty() && ! compact;
+    const int previewWidth = sourceActionWidth (adapter, preview, 32);
+    const int searchWidth = sourceActionWidth (adapter, search, 32);
+    const bool singleLine = area.getWidth() >= 174 + 230 + searchWidth + previewWidth + 3 * gap;
+    const int queryHeight = singleLine ? 32 : 64 + gap;
+    const bool compact = area.getHeight() < queryHeight + 64 + 3 * gap + minTable
+        || (playlist && area.getWidth() < 560);
+    const bool populated = ! providers.empty();
+    const bool direct = populated && ! compact;
     play.setVisible (direct); enqueue.setVisible (direct); link.setVisible (false);
     save.setVisible (direct && playlist); update.setVisible (save.isVisible() && ! matchingPlaylists.isEmpty());
-    more.setVisible (! providers.empty());
-    if (providers.empty())
+    more.setVisible (populated);
+    if (! populated)
     {
-        status.setBounds (area.removeFromTop (48));
+        status.setBounds (area.removeFromTop (32)); area.removeFromTop (gap);
         auto actions = area.removeFromTop (32);
         placeSourceActions (adapter, actions, gap, { &import, &manage });
         return;
     }
     auto top = area.removeFromTop (32);
-    placeSourceActions (adapter, top, gap, { &search }, true);
-    top.removeFromRight (gap);
-    query.setBounds (top); area.removeFromTop (gap);
-    auto searchActions = area.removeFromTop (32);
-    placeSourceActions (adapter, searchActions, gap, { &preview }, true);
-    searchActions.removeFromRight (gap);
-    provider.setBounds (searchActions);
-    area.removeFromTop (gap);
-
-    auto bottom = area.removeFromBottom (30);
-    if (compact)
+    if (singleLine)
     {
-        placeSourceActions (adapter, bottom, gap, { &previous, &next, &more }, true);
-        bottom.removeFromRight (gap);
-        status.setBounds (bottom);
+        provider.setBounds (top.removeFromLeft (juce::jmin (220, top.getWidth() / 4)));
+        top.removeFromLeft (gap);
+        query.setBounds (top.removeFromLeft (juce::jmin (400, top.getWidth() - searchWidth - previewWidth - 2 * gap)));
+        top.removeFromLeft (gap);
+        placeSourceActions (adapter, top, gap, { &search, &preview });
     }
     else
     {
-        placeSourceActions (adapter, bottom, gap, { &play, &enqueue });
-        placeSourceActions (adapter, bottom, gap, { &more }, true);
-        area.removeFromBottom (gap);
-        auto pageActions = area.removeFromBottom (30);
-        placeSourceActions (adapter, pageActions, gap, { &previous, &next }, true);
-        if (update.isVisible()) placeSourceActions (adapter, pageActions, gap, { &save, &update });
-        else if (save.isVisible()) placeSourceActions (adapter, pageActions, gap, { &save });
-        if (playlist) status.setBounds (area.removeFromBottom (28));
-        else { pageActions.removeFromRight (gap); status.setBounds (pageActions); }
+        placeSourceActions (adapter, top, gap, { &search }, true);
+        top.removeFromRight (gap); query.setBounds (top);
+        area.removeFromTop (gap);
+        auto second = area.removeFromTop (32);
+        provider.setBounds (second.removeFromLeft (juce::jmin (220, second.getWidth() - previewWidth - gap)));
+        second.removeFromLeft (gap);
+        placeSourceActions (adapter, second, gap, { &preview });
     }
-    area.removeFromBottom (gap);
+    int order = 1;
+    if (singleLine) provider.setExplicitFocusOrder (order++);
+    query.setExplicitFocusOrder (order++); search.setExplicitFocusOrder (order++);
+    if (! singleLine) provider.setExplicitFocusOrder (order++);
+    preview.setExplicitFocusOrder (order++);
+    area.removeFromTop (gap);
+    auto feedback = area.removeFromTop (32);
+    if (compact) { placeSourceActions (adapter, feedback, gap, { &more }, true); feedback.removeFromRight (gap); }
+    const bool pageable = displayedPage && (sources.view().canGoBack || displayedPage->nextCursor.isNotEmpty());
+    previous.setVisible (pageable); next.setVisible (pageable);
+    if (pageable)
+    {
+        placeSourceActions (adapter, feedback, gap, { &previous, &next });
+        feedback.removeFromLeft (gap);
+    }
+    status.setBounds (feedback);
+    previous.setExplicitFocusOrder (order++); next.setExplicitFocusOrder (order++);
+    if (compact) more.setExplicitFocusOrder (order++);
+    results.setExplicitFocusOrder (order++);
+    area.removeFromTop (gap);
+    if (direct)
+    {
+        auto selected = area.removeFromBottom (32);
+        placeSourceActions (adapter, selected, gap, { &play, &enqueue, &more });
+        if (update.isVisible()) placeSourceActions (adapter, selected, gap, { &save, &update }, true);
+        else if (save.isVisible()) placeSourceActions (adapter, selected, gap, { &save }, true);
+        for (auto* button : { &play, &enqueue, &more, &save, &update }) button->setExplicitFocusOrder (order++);
+        area.removeFromBottom (gap);
+    }
     results.setBounds (area);
 }

@@ -683,14 +683,6 @@
                                   "align": "center",
                                   "children": [
                                     {
-                                      "id": "room-settings-38",
-                                      "type": "component",
-                                      "component": "settings.loudness.status",
-                                      "style": "label.listeningData",
-                                      "grow": 1,
-                                      "height": 32
-                                    },
-                                    {
                                       "id": "room-settings-39",
                                       "type": "component",
                                       "component": "settings.loudness.analyze",
@@ -709,6 +701,14 @@
                                       "height": 36,
                                       "focusOrder": 34,
                                       "visibleWhen": "view.settingsTaskActive"
+                                    },
+                                    {
+                                      "id": "room-settings-38",
+                                      "type": "component",
+                                      "component": "settings.loudness.status",
+                                      "style": "label.listeningData",
+                                      "grow": 1,
+                                      "height": 32
                                     }
                                   ]
                                 }
@@ -756,9 +756,11 @@
                                   "type": "component",
                                   "component": "settings.music.directories",
                                   "style": "directoryList.listening",
-                                  "height": 168,
                                   "shrink": 0,
-                                  "focusOrder": 36
+                                  "focusOrder": 36,
+                                  "presentation": "fitRows",
+                                  "minHeight": 56,
+                                  "maxHeight": 168
                                 },
                                 {
                                   "id": "room-settings-41-selected",
@@ -799,19 +801,10 @@
                                   "align": "center",
                                   "children": [
                                     {
-                                      "id": "room-settings-50",
-                                      "type": "component",
-                                      "component": "settings.music.status",
-                                      "style": "label.listeningData",
-                                      "height": 24,
-                                      "shrink": 0,
-                                      "grow": 1
-                                    },
-                                    {
                                       "id": "room-settings-46",
                                       "type": "component",
                                       "component": "settings.music.scan",
-                                      "style": "textButton.listeningNeutral",
+                                      "style": "textButton.listeningPrimary",
                                       "height": 36,
                                       "shrink": 0,
                                       "width": 120,
@@ -828,6 +821,15 @@
                                       "width": 120,
                                       "focusOrder": 40,
                                       "visibleWhen": "view.settingsTaskActive"
+                                    },
+                                    {
+                                      "id": "room-settings-50",
+                                      "type": "component",
+                                      "component": "settings.music.status",
+                                      "style": "label.listeningData",
+                                      "height": 24,
+                                      "shrink": 0,
+                                      "grow": 1
                                     }
                                   ]
                                 }
@@ -972,7 +974,17 @@
                                       "component": "settings.plugins.progress",
                                       "style": "progressBar.listening",
                                       "height": 4,
-                                      "grow": 1
+                                      "grow": 1,
+                                      "visibleWhen": "view.settingsTaskActive"
+                                    },
+                                    {
+                                      "id": "room-settings-68-status",
+                                      "type": "component",
+                                      "component": "settings.plugins.scanStatus",
+                                      "style": "label.listeningData",
+                                      "height": 32,
+                                      "grow": 1,
+                                      "visibleWhen": "not view.settingsTaskActive"
                                     }
                                   ]
                                 },
@@ -1003,7 +1015,10 @@
                                       "shrink": 0,
                                       "height": 36
                                     }
-                                  ]
+                                  ],
+                                  "margin": {
+                                    "top": 12
+                                  }
                                 },
                                 {
                                   "id": "settings-plugin-extra-filters-room-settings-107",
@@ -1052,6 +1067,14 @@
                               "padding": 0,
                               "gap": 16,
                               "children": [
+                                {
+                                  "id": "room-settings-75-appearance",
+                                  "type": "component",
+                                  "component": "settings.appearance.heading",
+                                  "style": "label.listeningSection",
+                                  "height": 28,
+                                  "shrink": 0
+                                },
                                 {
                                   "id": "room-complete-4",
                                   "type": "row",
@@ -1246,7 +1269,8 @@
                         "visibleWhen": "view.settingsSection == 'sources'",
                         "grow": 1,
                         "style": "musicSources.listening",
-                        "focusOrder": 17
+                        "focusOrder": 17,
+                        "maxWidth": 620
                       }
                     ],
                     "gap": 25,
@@ -2316,14 +2340,6 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "system-live-branch-00--room-settings-145",
-                                          "type": "component",
-                                          "component": "settings.loudness.status",
-                                          "style": "label.listeningData",
-                                          "grow": 1,
-                                          "height": 32
-                                        },
-                                        {
                                           "id": "system-live-branch-00--room-settings-146",
                                           "type": "component",
                                           "component": "settings.loudness.analyze",
@@ -2342,6 +2358,14 @@
                                           "height": 36,
                                           "focusOrder": 34,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "system-live-branch-00--room-settings-145",
+                                          "type": "component",
+                                          "component": "settings.loudness.status",
+                                          "style": "label.listeningData",
+                                          "grow": 1,
+                                          "height": 32
                                         }
                                       ]
                                     }
@@ -2389,9 +2413,11 @@
                                       "type": "component",
                                       "component": "settings.music.directories",
                                       "style": "directoryList.listening",
-                                      "height": 168,
                                       "shrink": 0,
-                                      "focusOrder": 36
+                                      "focusOrder": 36,
+                                      "presentation": "fitRows",
+                                      "minHeight": 56,
+                                      "maxHeight": 168
                                     },
                                     {
                                       "id": "system-live-branch-00--room-settings-148-selected",
@@ -2432,19 +2458,10 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "system-live-branch-00--room-settings-157",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.listeningData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
                                           "id": "system-live-branch-00--room-settings-153",
                                           "type": "component",
                                           "component": "settings.music.scan",
-                                          "style": "textButton.listeningNeutral",
+                                          "style": "textButton.listeningPrimary",
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 120,
@@ -2461,6 +2478,15 @@
                                           "width": 120,
                                           "focusOrder": 40,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "system-live-branch-00--room-settings-157",
+                                          "type": "component",
+                                          "component": "settings.music.status",
+                                          "style": "label.listeningData",
+                                          "height": 24,
+                                          "shrink": 0,
+                                          "grow": 1
                                         }
                                       ]
                                     }
@@ -2605,7 +2631,17 @@
                                           "component": "settings.plugins.progress",
                                           "style": "progressBar.listening",
                                           "height": 4,
-                                          "grow": 1
+                                          "grow": 1,
+                                          "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "system-live-branch-00--room-settings-175-status",
+                                          "type": "component",
+                                          "component": "settings.plugins.scanStatus",
+                                          "style": "label.listeningData",
+                                          "height": 32,
+                                          "grow": 1,
+                                          "visibleWhen": "not view.settingsTaskActive"
                                         }
                                       ]
                                     },
@@ -2636,7 +2672,10 @@
                                           "shrink": 0,
                                           "height": 36
                                         }
-                                      ]
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     },
                                     {
                                       "id": "system-live-branch-00--settings-plugin-extra-filters-room-settings-214",
@@ -2685,6 +2724,14 @@
                                   "padding": 0,
                                   "gap": 16,
                                   "children": [
+                                    {
+                                      "id": "system-live-branch-00--room-settings-182-appearance",
+                                      "type": "component",
+                                      "component": "settings.appearance.heading",
+                                      "style": "label.listeningSection",
+                                      "height": 28,
+                                      "shrink": 0
+                                    },
                                     {
                                       "id": "system-live-branch-00--room-complete-8",
                                       "type": "row",
@@ -2879,7 +2926,8 @@
                             "visibleWhen": "view.settingsSection == 'sources'",
                             "grow": 1,
                             "style": "musicSources.listening",
-                            "focusOrder": 17
+                            "focusOrder": 17,
+                            "maxWidth": 620
                           }
                         ],
                         "gap": 25,
@@ -3956,14 +4004,6 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "live-branch-00--room-settings-145",
-                                          "type": "component",
-                                          "component": "settings.loudness.status",
-                                          "style": "label.listeningData",
-                                          "grow": 1,
-                                          "height": 32
-                                        },
-                                        {
                                           "id": "live-branch-00--room-settings-146",
                                           "type": "component",
                                           "component": "settings.loudness.analyze",
@@ -3982,6 +4022,14 @@
                                           "height": 36,
                                           "focusOrder": 34,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "live-branch-00--room-settings-145",
+                                          "type": "component",
+                                          "component": "settings.loudness.status",
+                                          "style": "label.listeningData",
+                                          "grow": 1,
+                                          "height": 32
                                         }
                                       ]
                                     }
@@ -4029,9 +4077,11 @@
                                       "type": "component",
                                       "component": "settings.music.directories",
                                       "style": "directoryList.listening",
-                                      "height": 168,
                                       "shrink": 0,
-                                      "focusOrder": 36
+                                      "focusOrder": 36,
+                                      "presentation": "fitRows",
+                                      "minHeight": 56,
+                                      "maxHeight": 168
                                     },
                                     {
                                       "id": "live-branch-00--room-settings-148-selected",
@@ -4072,19 +4122,10 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "live-branch-00--room-settings-157",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.listeningData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
                                           "id": "live-branch-00--room-settings-153",
                                           "type": "component",
                                           "component": "settings.music.scan",
-                                          "style": "textButton.listeningNeutral",
+                                          "style": "textButton.listeningPrimary",
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 120,
@@ -4101,6 +4142,15 @@
                                           "width": 120,
                                           "focusOrder": 40,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "live-branch-00--room-settings-157",
+                                          "type": "component",
+                                          "component": "settings.music.status",
+                                          "style": "label.listeningData",
+                                          "height": 24,
+                                          "shrink": 0,
+                                          "grow": 1
                                         }
                                       ]
                                     }
@@ -4245,7 +4295,17 @@
                                           "component": "settings.plugins.progress",
                                           "style": "progressBar.listening",
                                           "height": 4,
-                                          "grow": 1
+                                          "grow": 1,
+                                          "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "live-branch-00--room-settings-175-status",
+                                          "type": "component",
+                                          "component": "settings.plugins.scanStatus",
+                                          "style": "label.listeningData",
+                                          "height": 32,
+                                          "grow": 1,
+                                          "visibleWhen": "not view.settingsTaskActive"
                                         }
                                       ]
                                     },
@@ -4276,7 +4336,10 @@
                                           "shrink": 0,
                                           "height": 36
                                         }
-                                      ]
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     },
                                     {
                                       "id": "live-branch-00--settings-plugin-extra-filters-room-settings-214",
@@ -4325,6 +4388,14 @@
                                   "padding": 0,
                                   "gap": 16,
                                   "children": [
+                                    {
+                                      "id": "live-branch-00--room-settings-182-appearance",
+                                      "type": "component",
+                                      "component": "settings.appearance.heading",
+                                      "style": "label.listeningSection",
+                                      "height": 28,
+                                      "shrink": 0
+                                    },
                                     {
                                       "id": "live-branch-00--room-complete-8",
                                       "type": "row",
@@ -4519,7 +4590,8 @@
                             "visibleWhen": "view.settingsSection == 'sources'",
                             "grow": 1,
                             "style": "musicSources.listening",
-                            "focusOrder": 17
+                            "focusOrder": 17,
+                            "maxWidth": 620
                           }
                         ],
                         "gap": 25,
@@ -5464,14 +5536,6 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "room-settings-145",
-                                          "type": "component",
-                                          "component": "settings.loudness.status",
-                                          "style": "label.listeningData",
-                                          "grow": 1,
-                                          "height": 32
-                                        },
-                                        {
                                           "id": "room-settings-146",
                                           "type": "component",
                                           "component": "settings.loudness.analyze",
@@ -5490,6 +5554,14 @@
                                           "height": 36,
                                           "focusOrder": 34,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "room-settings-145",
+                                          "type": "component",
+                                          "component": "settings.loudness.status",
+                                          "style": "label.listeningData",
+                                          "grow": 1,
+                                          "height": 32
                                         }
                                       ]
                                     }
@@ -5537,9 +5609,11 @@
                                       "type": "component",
                                       "component": "settings.music.directories",
                                       "style": "directoryList.listening",
-                                      "height": 168,
                                       "shrink": 0,
-                                      "focusOrder": 36
+                                      "focusOrder": 36,
+                                      "presentation": "fitRows",
+                                      "minHeight": 56,
+                                      "maxHeight": 168
                                     },
                                     {
                                       "id": "room-settings-148-selected",
@@ -5580,19 +5654,10 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "room-settings-157",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.listeningData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
                                           "id": "room-settings-153",
                                           "type": "component",
                                           "component": "settings.music.scan",
-                                          "style": "textButton.listeningNeutral",
+                                          "style": "textButton.listeningPrimary",
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 120,
@@ -5609,6 +5674,15 @@
                                           "width": 120,
                                           "focusOrder": 40,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "room-settings-157",
+                                          "type": "component",
+                                          "component": "settings.music.status",
+                                          "style": "label.listeningData",
+                                          "height": 24,
+                                          "shrink": 0,
+                                          "grow": 1
                                         }
                                       ]
                                     }
@@ -5753,7 +5827,17 @@
                                           "component": "settings.plugins.progress",
                                           "style": "progressBar.listening",
                                           "height": 4,
-                                          "grow": 1
+                                          "grow": 1,
+                                          "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "room-settings-175-status",
+                                          "type": "component",
+                                          "component": "settings.plugins.scanStatus",
+                                          "style": "label.listeningData",
+                                          "height": 32,
+                                          "grow": 1,
+                                          "visibleWhen": "not view.settingsTaskActive"
                                         }
                                       ]
                                     },
@@ -5784,7 +5868,10 @@
                                           "shrink": 0,
                                           "height": 36
                                         }
-                                      ]
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     },
                                     {
                                       "id": "settings-plugin-extra-filters-room-settings-214",
@@ -5833,6 +5920,14 @@
                                   "padding": 0,
                                   "gap": 16,
                                   "children": [
+                                    {
+                                      "id": "room-settings-182-appearance",
+                                      "type": "component",
+                                      "component": "settings.appearance.heading",
+                                      "style": "label.listeningSection",
+                                      "height": 28,
+                                      "shrink": 0
+                                    },
                                     {
                                       "id": "room-complete-8",
                                       "type": "row",
@@ -6027,7 +6122,8 @@
                             "visibleWhen": "view.settingsSection == 'sources'",
                             "grow": 1,
                             "style": "musicSources.listening",
-                            "focusOrder": 17
+                            "focusOrder": 17,
+                            "maxWidth": 620
                           }
                         ],
                         "gap": 25,
@@ -7095,14 +7191,6 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "system-live-branch-02--room-settings-145-dark",
-                                          "type": "component",
-                                          "component": "settings.loudness.status",
-                                          "style": "label.studioData",
-                                          "grow": 1,
-                                          "height": 32
-                                        },
-                                        {
                                           "id": "system-live-branch-02--room-settings-146-dark",
                                           "type": "component",
                                           "component": "settings.loudness.analyze",
@@ -7121,6 +7209,14 @@
                                           "height": 36,
                                           "focusOrder": 34,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "system-live-branch-02--room-settings-145-dark",
+                                          "type": "component",
+                                          "component": "settings.loudness.status",
+                                          "style": "label.studioData",
+                                          "grow": 1,
+                                          "height": 32
                                         }
                                       ]
                                     }
@@ -7168,9 +7264,11 @@
                                       "type": "component",
                                       "component": "settings.music.directories",
                                       "style": "directoryList.studio",
-                                      "height": 168,
                                       "shrink": 0,
-                                      "focusOrder": 36
+                                      "focusOrder": 36,
+                                      "presentation": "fitRows",
+                                      "minHeight": 56,
+                                      "maxHeight": 168
                                     },
                                     {
                                       "id": "system-live-branch-02--room-settings-148-dark-selected",
@@ -7211,19 +7309,10 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "system-live-branch-02--room-settings-157-dark",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.studioData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
                                           "id": "system-live-branch-02--room-settings-153-dark",
                                           "type": "component",
                                           "component": "settings.music.scan",
-                                          "style": "textButton.studioNeutral",
+                                          "style": "textButton.studioPrimary",
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 120,
@@ -7240,6 +7329,15 @@
                                           "width": 120,
                                           "focusOrder": 40,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "system-live-branch-02--room-settings-157-dark",
+                                          "type": "component",
+                                          "component": "settings.music.status",
+                                          "style": "label.studioData",
+                                          "height": 24,
+                                          "shrink": 0,
+                                          "grow": 1
                                         }
                                       ]
                                     }
@@ -7384,7 +7482,17 @@
                                           "component": "settings.plugins.progress",
                                           "style": "progressBar.studio",
                                           "height": 4,
-                                          "grow": 1
+                                          "grow": 1,
+                                          "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "system-live-branch-02--room-settings-175-dark-status",
+                                          "type": "component",
+                                          "component": "settings.plugins.scanStatus",
+                                          "style": "label.studioData",
+                                          "height": 32,
+                                          "grow": 1,
+                                          "visibleWhen": "not view.settingsTaskActive"
                                         }
                                       ]
                                     },
@@ -7415,7 +7523,10 @@
                                           "shrink": 0,
                                           "height": 36
                                         }
-                                      ]
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     },
                                     {
                                       "id": "system-live-branch-02--settings-plugin-extra-filters-room-settings-214-dark",
@@ -7464,6 +7575,14 @@
                                   "padding": 0,
                                   "gap": 16,
                                   "children": [
+                                    {
+                                      "id": "system-live-branch-02--room-settings-182-dark-appearance",
+                                      "type": "component",
+                                      "component": "settings.appearance.heading",
+                                      "style": "label.studioSection",
+                                      "height": 28,
+                                      "shrink": 0
+                                    },
                                     {
                                       "id": "system-live-branch-02--room-complete-12",
                                       "type": "row",
@@ -7658,7 +7777,8 @@
                             "visibleWhen": "view.settingsSection == 'sources'",
                             "grow": 1,
                             "style": "musicSources.studio",
-                            "focusOrder": 17
+                            "focusOrder": 17,
+                            "maxWidth": 620
                           }
                         ],
                         "gap": 25,
@@ -8735,14 +8855,6 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "live-branch-02--room-settings-145-dark",
-                                          "type": "component",
-                                          "component": "settings.loudness.status",
-                                          "style": "label.studioData",
-                                          "grow": 1,
-                                          "height": 32
-                                        },
-                                        {
                                           "id": "live-branch-02--room-settings-146-dark",
                                           "type": "component",
                                           "component": "settings.loudness.analyze",
@@ -8761,6 +8873,14 @@
                                           "height": 36,
                                           "focusOrder": 34,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "live-branch-02--room-settings-145-dark",
+                                          "type": "component",
+                                          "component": "settings.loudness.status",
+                                          "style": "label.studioData",
+                                          "grow": 1,
+                                          "height": 32
                                         }
                                       ]
                                     }
@@ -8808,9 +8928,11 @@
                                       "type": "component",
                                       "component": "settings.music.directories",
                                       "style": "directoryList.studio",
-                                      "height": 168,
                                       "shrink": 0,
-                                      "focusOrder": 36
+                                      "focusOrder": 36,
+                                      "presentation": "fitRows",
+                                      "minHeight": 56,
+                                      "maxHeight": 168
                                     },
                                     {
                                       "id": "live-branch-02--room-settings-148-dark-selected",
@@ -8851,19 +8973,10 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "live-branch-02--room-settings-157-dark",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.studioData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
                                           "id": "live-branch-02--room-settings-153-dark",
                                           "type": "component",
                                           "component": "settings.music.scan",
-                                          "style": "textButton.studioNeutral",
+                                          "style": "textButton.studioPrimary",
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 120,
@@ -8880,6 +8993,15 @@
                                           "width": 120,
                                           "focusOrder": 40,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "live-branch-02--room-settings-157-dark",
+                                          "type": "component",
+                                          "component": "settings.music.status",
+                                          "style": "label.studioData",
+                                          "height": 24,
+                                          "shrink": 0,
+                                          "grow": 1
                                         }
                                       ]
                                     }
@@ -9024,7 +9146,17 @@
                                           "component": "settings.plugins.progress",
                                           "style": "progressBar.studio",
                                           "height": 4,
-                                          "grow": 1
+                                          "grow": 1,
+                                          "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "live-branch-02--room-settings-175-dark-status",
+                                          "type": "component",
+                                          "component": "settings.plugins.scanStatus",
+                                          "style": "label.studioData",
+                                          "height": 32,
+                                          "grow": 1,
+                                          "visibleWhen": "not view.settingsTaskActive"
                                         }
                                       ]
                                     },
@@ -9055,7 +9187,10 @@
                                           "shrink": 0,
                                           "height": 36
                                         }
-                                      ]
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     },
                                     {
                                       "id": "live-branch-02--settings-plugin-extra-filters-room-settings-214-dark",
@@ -9104,6 +9239,14 @@
                                   "padding": 0,
                                   "gap": 16,
                                   "children": [
+                                    {
+                                      "id": "live-branch-02--room-settings-182-dark-appearance",
+                                      "type": "component",
+                                      "component": "settings.appearance.heading",
+                                      "style": "label.studioSection",
+                                      "height": 28,
+                                      "shrink": 0
+                                    },
                                     {
                                       "id": "live-branch-02--room-complete-12",
                                       "type": "row",
@@ -9298,7 +9441,8 @@
                             "visibleWhen": "view.settingsSection == 'sources'",
                             "grow": 1,
                             "style": "musicSources.studio",
-                            "focusOrder": 17
+                            "focusOrder": 17,
+                            "maxWidth": 620
                           }
                         ],
                         "gap": 25,
@@ -10243,14 +10387,6 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "room-settings-145-dark",
-                                          "type": "component",
-                                          "component": "settings.loudness.status",
-                                          "style": "label.studioData",
-                                          "grow": 1,
-                                          "height": 32
-                                        },
-                                        {
                                           "id": "room-settings-146-dark",
                                           "type": "component",
                                           "component": "settings.loudness.analyze",
@@ -10269,6 +10405,14 @@
                                           "height": 36,
                                           "focusOrder": 34,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "room-settings-145-dark",
+                                          "type": "component",
+                                          "component": "settings.loudness.status",
+                                          "style": "label.studioData",
+                                          "grow": 1,
+                                          "height": 32
                                         }
                                       ]
                                     }
@@ -10316,9 +10460,11 @@
                                       "type": "component",
                                       "component": "settings.music.directories",
                                       "style": "directoryList.studio",
-                                      "height": 168,
                                       "shrink": 0,
-                                      "focusOrder": 36
+                                      "focusOrder": 36,
+                                      "presentation": "fitRows",
+                                      "minHeight": 56,
+                                      "maxHeight": 168
                                     },
                                     {
                                       "id": "room-settings-148-dark-selected",
@@ -10359,19 +10505,10 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "room-settings-157-dark",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.studioData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
                                           "id": "room-settings-153-dark",
                                           "type": "component",
                                           "component": "settings.music.scan",
-                                          "style": "textButton.studioNeutral",
+                                          "style": "textButton.studioPrimary",
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 120,
@@ -10388,6 +10525,15 @@
                                           "width": 120,
                                           "focusOrder": 40,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "room-settings-157-dark",
+                                          "type": "component",
+                                          "component": "settings.music.status",
+                                          "style": "label.studioData",
+                                          "height": 24,
+                                          "shrink": 0,
+                                          "grow": 1
                                         }
                                       ]
                                     }
@@ -10532,7 +10678,17 @@
                                           "component": "settings.plugins.progress",
                                           "style": "progressBar.studio",
                                           "height": 4,
-                                          "grow": 1
+                                          "grow": 1,
+                                          "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "room-settings-175-dark-status",
+                                          "type": "component",
+                                          "component": "settings.plugins.scanStatus",
+                                          "style": "label.studioData",
+                                          "height": 32,
+                                          "grow": 1,
+                                          "visibleWhen": "not view.settingsTaskActive"
                                         }
                                       ]
                                     },
@@ -10563,7 +10719,10 @@
                                           "shrink": 0,
                                           "height": 36
                                         }
-                                      ]
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     },
                                     {
                                       "id": "settings-plugin-extra-filters-room-settings-214-dark",
@@ -10612,6 +10771,14 @@
                                   "padding": 0,
                                   "gap": 16,
                                   "children": [
+                                    {
+                                      "id": "room-settings-182-dark-appearance",
+                                      "type": "component",
+                                      "component": "settings.appearance.heading",
+                                      "style": "label.studioSection",
+                                      "height": 28,
+                                      "shrink": 0
+                                    },
                                     {
                                       "id": "room-complete-12",
                                       "type": "row",
@@ -10806,7 +10973,8 @@
                             "visibleWhen": "view.settingsSection == 'sources'",
                             "grow": 1,
                             "style": "musicSources.studio",
-                            "focusOrder": 17
+                            "focusOrder": 17,
+                            "maxWidth": 620
                           }
                         ],
                         "gap": 25,
@@ -11873,14 +12041,6 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "system-live-branch-04--room-settings-38-dark",
-                                          "type": "component",
-                                          "component": "settings.loudness.status",
-                                          "style": "label.studioData",
-                                          "grow": 1,
-                                          "height": 32
-                                        },
-                                        {
                                           "id": "system-live-branch-04--room-settings-39-dark",
                                           "type": "component",
                                           "component": "settings.loudness.analyze",
@@ -11899,6 +12059,14 @@
                                           "height": 36,
                                           "focusOrder": 34,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "system-live-branch-04--room-settings-38-dark",
+                                          "type": "component",
+                                          "component": "settings.loudness.status",
+                                          "style": "label.studioData",
+                                          "grow": 1,
+                                          "height": 32
                                         }
                                       ]
                                     }
@@ -11946,9 +12114,11 @@
                                       "type": "component",
                                       "component": "settings.music.directories",
                                       "style": "directoryList.studio",
-                                      "height": 168,
                                       "shrink": 0,
-                                      "focusOrder": 36
+                                      "focusOrder": 36,
+                                      "presentation": "fitRows",
+                                      "minHeight": 56,
+                                      "maxHeight": 168
                                     },
                                     {
                                       "id": "system-live-branch-04--room-settings-41-dark-selected",
@@ -11989,19 +12159,10 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "system-live-branch-04--room-settings-50-dark",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.studioData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
                                           "id": "system-live-branch-04--room-settings-46-dark",
                                           "type": "component",
                                           "component": "settings.music.scan",
-                                          "style": "textButton.studioNeutral",
+                                          "style": "textButton.studioPrimary",
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 120,
@@ -12018,6 +12179,15 @@
                                           "width": 120,
                                           "focusOrder": 40,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "system-live-branch-04--room-settings-50-dark",
+                                          "type": "component",
+                                          "component": "settings.music.status",
+                                          "style": "label.studioData",
+                                          "height": 24,
+                                          "shrink": 0,
+                                          "grow": 1
                                         }
                                       ]
                                     }
@@ -12162,7 +12332,17 @@
                                           "component": "settings.plugins.progress",
                                           "style": "progressBar.studio",
                                           "height": 4,
-                                          "grow": 1
+                                          "grow": 1,
+                                          "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "system-live-branch-04--room-settings-68-dark-status",
+                                          "type": "component",
+                                          "component": "settings.plugins.scanStatus",
+                                          "style": "label.studioData",
+                                          "height": 32,
+                                          "grow": 1,
+                                          "visibleWhen": "not view.settingsTaskActive"
                                         }
                                       ]
                                     },
@@ -12193,7 +12373,10 @@
                                           "shrink": 0,
                                           "height": 36
                                         }
-                                      ]
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     },
                                     {
                                       "id": "system-live-branch-04--settings-plugin-extra-filters-room-settings-107-dark",
@@ -12242,6 +12425,14 @@
                                   "padding": 0,
                                   "gap": 16,
                                   "children": [
+                                    {
+                                      "id": "system-live-branch-04--room-settings-75-dark-appearance",
+                                      "type": "component",
+                                      "component": "settings.appearance.heading",
+                                      "style": "label.studioSection",
+                                      "height": 28,
+                                      "shrink": 0
+                                    },
                                     {
                                       "id": "system-live-branch-04--room-complete-16",
                                       "type": "row",
@@ -12436,7 +12627,8 @@
                             "visibleWhen": "view.settingsSection == 'sources'",
                             "grow": 1,
                             "style": "musicSources.studio",
-                            "focusOrder": 17
+                            "focusOrder": 17,
+                            "maxWidth": 620
                           }
                         ],
                         "gap": 25,
@@ -13512,14 +13704,6 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "live-branch-04--room-settings-38-dark",
-                                          "type": "component",
-                                          "component": "settings.loudness.status",
-                                          "style": "label.studioData",
-                                          "grow": 1,
-                                          "height": 32
-                                        },
-                                        {
                                           "id": "live-branch-04--room-settings-39-dark",
                                           "type": "component",
                                           "component": "settings.loudness.analyze",
@@ -13538,6 +13722,14 @@
                                           "height": 36,
                                           "focusOrder": 34,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "live-branch-04--room-settings-38-dark",
+                                          "type": "component",
+                                          "component": "settings.loudness.status",
+                                          "style": "label.studioData",
+                                          "grow": 1,
+                                          "height": 32
                                         }
                                       ]
                                     }
@@ -13585,9 +13777,11 @@
                                       "type": "component",
                                       "component": "settings.music.directories",
                                       "style": "directoryList.studio",
-                                      "height": 168,
                                       "shrink": 0,
-                                      "focusOrder": 36
+                                      "focusOrder": 36,
+                                      "presentation": "fitRows",
+                                      "minHeight": 56,
+                                      "maxHeight": 168
                                     },
                                     {
                                       "id": "live-branch-04--room-settings-41-dark-selected",
@@ -13628,19 +13822,10 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "live-branch-04--room-settings-50-dark",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.studioData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
                                           "id": "live-branch-04--room-settings-46-dark",
                                           "type": "component",
                                           "component": "settings.music.scan",
-                                          "style": "textButton.studioNeutral",
+                                          "style": "textButton.studioPrimary",
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 120,
@@ -13657,6 +13842,15 @@
                                           "width": 120,
                                           "focusOrder": 40,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "live-branch-04--room-settings-50-dark",
+                                          "type": "component",
+                                          "component": "settings.music.status",
+                                          "style": "label.studioData",
+                                          "height": 24,
+                                          "shrink": 0,
+                                          "grow": 1
                                         }
                                       ]
                                     }
@@ -13801,7 +13995,17 @@
                                           "component": "settings.plugins.progress",
                                           "style": "progressBar.studio",
                                           "height": 4,
-                                          "grow": 1
+                                          "grow": 1,
+                                          "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "live-branch-04--room-settings-68-dark-status",
+                                          "type": "component",
+                                          "component": "settings.plugins.scanStatus",
+                                          "style": "label.studioData",
+                                          "height": 32,
+                                          "grow": 1,
+                                          "visibleWhen": "not view.settingsTaskActive"
                                         }
                                       ]
                                     },
@@ -13832,7 +14036,10 @@
                                           "shrink": 0,
                                           "height": 36
                                         }
-                                      ]
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     },
                                     {
                                       "id": "live-branch-04--settings-plugin-extra-filters-room-settings-107-dark",
@@ -13881,6 +14088,14 @@
                                   "padding": 0,
                                   "gap": 16,
                                   "children": [
+                                    {
+                                      "id": "live-branch-04--room-settings-75-dark-appearance",
+                                      "type": "component",
+                                      "component": "settings.appearance.heading",
+                                      "style": "label.studioSection",
+                                      "height": 28,
+                                      "shrink": 0
+                                    },
                                     {
                                       "id": "live-branch-04--room-complete-16",
                                       "type": "row",
@@ -14075,7 +14290,8 @@
                             "visibleWhen": "view.settingsSection == 'sources'",
                             "grow": 1,
                             "style": "musicSources.studio",
-                            "focusOrder": 17
+                            "focusOrder": 17,
+                            "maxWidth": 620
                           }
                         ],
                         "gap": 25,
@@ -15019,14 +15235,6 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "room-settings-38-dark",
-                                          "type": "component",
-                                          "component": "settings.loudness.status",
-                                          "style": "label.studioData",
-                                          "grow": 1,
-                                          "height": 32
-                                        },
-                                        {
                                           "id": "room-settings-39-dark",
                                           "type": "component",
                                           "component": "settings.loudness.analyze",
@@ -15045,6 +15253,14 @@
                                           "height": 36,
                                           "focusOrder": 34,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "room-settings-38-dark",
+                                          "type": "component",
+                                          "component": "settings.loudness.status",
+                                          "style": "label.studioData",
+                                          "grow": 1,
+                                          "height": 32
                                         }
                                       ]
                                     }
@@ -15092,9 +15308,11 @@
                                       "type": "component",
                                       "component": "settings.music.directories",
                                       "style": "directoryList.studio",
-                                      "height": 168,
                                       "shrink": 0,
-                                      "focusOrder": 36
+                                      "focusOrder": 36,
+                                      "presentation": "fitRows",
+                                      "minHeight": 56,
+                                      "maxHeight": 168
                                     },
                                     {
                                       "id": "room-settings-41-dark-selected",
@@ -15135,19 +15353,10 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "room-settings-50-dark",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.studioData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
                                           "id": "room-settings-46-dark",
                                           "type": "component",
                                           "component": "settings.music.scan",
-                                          "style": "textButton.studioNeutral",
+                                          "style": "textButton.studioPrimary",
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 120,
@@ -15164,6 +15373,15 @@
                                           "width": 120,
                                           "focusOrder": 40,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "room-settings-50-dark",
+                                          "type": "component",
+                                          "component": "settings.music.status",
+                                          "style": "label.studioData",
+                                          "height": 24,
+                                          "shrink": 0,
+                                          "grow": 1
                                         }
                                       ]
                                     }
@@ -15308,7 +15526,17 @@
                                           "component": "settings.plugins.progress",
                                           "style": "progressBar.studio",
                                           "height": 4,
-                                          "grow": 1
+                                          "grow": 1,
+                                          "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "room-settings-68-dark-status",
+                                          "type": "component",
+                                          "component": "settings.plugins.scanStatus",
+                                          "style": "label.studioData",
+                                          "height": 32,
+                                          "grow": 1,
+                                          "visibleWhen": "not view.settingsTaskActive"
                                         }
                                       ]
                                     },
@@ -15339,7 +15567,10 @@
                                           "shrink": 0,
                                           "height": 36
                                         }
-                                      ]
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     },
                                     {
                                       "id": "settings-plugin-extra-filters-room-settings-107-dark",
@@ -15388,6 +15619,14 @@
                                   "padding": 0,
                                   "gap": 16,
                                   "children": [
+                                    {
+                                      "id": "room-settings-75-dark-appearance",
+                                      "type": "component",
+                                      "component": "settings.appearance.heading",
+                                      "style": "label.studioSection",
+                                      "height": 28,
+                                      "shrink": 0
+                                    },
                                     {
                                       "id": "room-complete-16",
                                       "type": "row",
@@ -15582,7 +15821,8 @@
                             "visibleWhen": "view.settingsSection == 'sources'",
                             "grow": 1,
                             "style": "musicSources.studio",
-                            "focusOrder": 17
+                            "focusOrder": 17,
+                            "maxWidth": 620
                           }
                         ],
                         "gap": 25,
@@ -16649,14 +16889,6 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "system-live-branch-06--room-settings-38",
-                                          "type": "component",
-                                          "component": "settings.loudness.status",
-                                          "style": "label.listeningData",
-                                          "grow": 1,
-                                          "height": 32
-                                        },
-                                        {
                                           "id": "system-live-branch-06--room-settings-39",
                                           "type": "component",
                                           "component": "settings.loudness.analyze",
@@ -16675,6 +16907,14 @@
                                           "height": 36,
                                           "focusOrder": 34,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "system-live-branch-06--room-settings-38",
+                                          "type": "component",
+                                          "component": "settings.loudness.status",
+                                          "style": "label.listeningData",
+                                          "grow": 1,
+                                          "height": 32
                                         }
                                       ]
                                     }
@@ -16722,9 +16962,11 @@
                                       "type": "component",
                                       "component": "settings.music.directories",
                                       "style": "directoryList.listening",
-                                      "height": 168,
                                       "shrink": 0,
-                                      "focusOrder": 36
+                                      "focusOrder": 36,
+                                      "presentation": "fitRows",
+                                      "minHeight": 56,
+                                      "maxHeight": 168
                                     },
                                     {
                                       "id": "system-live-branch-06--room-settings-41-selected",
@@ -16765,19 +17007,10 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "system-live-branch-06--room-settings-50",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.listeningData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
                                           "id": "system-live-branch-06--room-settings-46",
                                           "type": "component",
                                           "component": "settings.music.scan",
-                                          "style": "textButton.listeningNeutral",
+                                          "style": "textButton.listeningPrimary",
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 120,
@@ -16794,6 +17027,15 @@
                                           "width": 120,
                                           "focusOrder": 40,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "system-live-branch-06--room-settings-50",
+                                          "type": "component",
+                                          "component": "settings.music.status",
+                                          "style": "label.listeningData",
+                                          "height": 24,
+                                          "shrink": 0,
+                                          "grow": 1
                                         }
                                       ]
                                     }
@@ -16938,7 +17180,17 @@
                                           "component": "settings.plugins.progress",
                                           "style": "progressBar.listening",
                                           "height": 4,
-                                          "grow": 1
+                                          "grow": 1,
+                                          "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "system-live-branch-06--room-settings-68-status",
+                                          "type": "component",
+                                          "component": "settings.plugins.scanStatus",
+                                          "style": "label.listeningData",
+                                          "height": 32,
+                                          "grow": 1,
+                                          "visibleWhen": "not view.settingsTaskActive"
                                         }
                                       ]
                                     },
@@ -16969,7 +17221,10 @@
                                           "shrink": 0,
                                           "height": 36
                                         }
-                                      ]
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     },
                                     {
                                       "id": "system-live-branch-06--settings-plugin-extra-filters-room-settings-107",
@@ -17018,6 +17273,14 @@
                                   "padding": 0,
                                   "gap": 16,
                                   "children": [
+                                    {
+                                      "id": "system-live-branch-06--room-settings-75-appearance",
+                                      "type": "component",
+                                      "component": "settings.appearance.heading",
+                                      "style": "label.listeningSection",
+                                      "height": 28,
+                                      "shrink": 0
+                                    },
                                     {
                                       "id": "system-live-branch-06--room-complete-4",
                                       "type": "row",
@@ -17212,7 +17475,8 @@
                             "visibleWhen": "view.settingsSection == 'sources'",
                             "grow": 1,
                             "style": "musicSources.listening",
-                            "focusOrder": 17
+                            "focusOrder": 17,
+                            "maxWidth": 620
                           }
                         ],
                         "gap": 25,
@@ -18281,14 +18545,6 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "live-branch-06--room-settings-38",
-                                          "type": "component",
-                                          "component": "settings.loudness.status",
-                                          "style": "label.listeningData",
-                                          "grow": 1,
-                                          "height": 32
-                                        },
-                                        {
                                           "id": "live-branch-06--room-settings-39",
                                           "type": "component",
                                           "component": "settings.loudness.analyze",
@@ -18307,6 +18563,14 @@
                                           "height": 36,
                                           "focusOrder": 34,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "live-branch-06--room-settings-38",
+                                          "type": "component",
+                                          "component": "settings.loudness.status",
+                                          "style": "label.listeningData",
+                                          "grow": 1,
+                                          "height": 32
                                         }
                                       ]
                                     }
@@ -18354,9 +18618,11 @@
                                       "type": "component",
                                       "component": "settings.music.directories",
                                       "style": "directoryList.listening",
-                                      "height": 168,
                                       "shrink": 0,
-                                      "focusOrder": 36
+                                      "focusOrder": 36,
+                                      "presentation": "fitRows",
+                                      "minHeight": 56,
+                                      "maxHeight": 168
                                     },
                                     {
                                       "id": "live-branch-06--room-settings-41-selected",
@@ -18397,19 +18663,10 @@
                                       "align": "center",
                                       "children": [
                                         {
-                                          "id": "live-branch-06--room-settings-50",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.listeningData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
                                           "id": "live-branch-06--room-settings-46",
                                           "type": "component",
                                           "component": "settings.music.scan",
-                                          "style": "textButton.listeningNeutral",
+                                          "style": "textButton.listeningPrimary",
                                           "height": 36,
                                           "shrink": 0,
                                           "width": 120,
@@ -18426,6 +18683,15 @@
                                           "width": 120,
                                           "focusOrder": 40,
                                           "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "live-branch-06--room-settings-50",
+                                          "type": "component",
+                                          "component": "settings.music.status",
+                                          "style": "label.listeningData",
+                                          "height": 24,
+                                          "shrink": 0,
+                                          "grow": 1
                                         }
                                       ]
                                     }
@@ -18570,7 +18836,17 @@
                                           "component": "settings.plugins.progress",
                                           "style": "progressBar.listening",
                                           "height": 4,
-                                          "grow": 1
+                                          "grow": 1,
+                                          "visibleWhen": "view.settingsTaskActive"
+                                        },
+                                        {
+                                          "id": "live-branch-06--room-settings-68-status",
+                                          "type": "component",
+                                          "component": "settings.plugins.scanStatus",
+                                          "style": "label.listeningData",
+                                          "height": 32,
+                                          "grow": 1,
+                                          "visibleWhen": "not view.settingsTaskActive"
                                         }
                                       ]
                                     },
@@ -18601,7 +18877,10 @@
                                           "shrink": 0,
                                           "height": 36
                                         }
-                                      ]
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     },
                                     {
                                       "id": "live-branch-06--settings-plugin-extra-filters-room-settings-107",
@@ -18650,6 +18929,14 @@
                                   "padding": 0,
                                   "gap": 16,
                                   "children": [
+                                    {
+                                      "id": "live-branch-06--room-settings-75-appearance",
+                                      "type": "component",
+                                      "component": "settings.appearance.heading",
+                                      "style": "label.listeningSection",
+                                      "height": 28,
+                                      "shrink": 0
+                                    },
                                     {
                                       "id": "live-branch-06--room-complete-4",
                                       "type": "row",
@@ -18844,7 +19131,8 @@
                             "visibleWhen": "view.settingsSection == 'sources'",
                             "grow": 1,
                             "style": "musicSources.listening",
-                            "focusOrder": 17
+                            "focusOrder": 17,
+                            "maxWidth": 620
                           }
                         ],
                         "gap": 25,

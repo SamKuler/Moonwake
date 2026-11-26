@@ -42,6 +42,7 @@ struct SkinSettingsTaskControls
     const char* start;
     const char* cancel;
     const char* apply = nullptr;
+    const char* progress = nullptr;
 
     [[nodiscard]] static std::optional<SkinSettingsTaskControls> forSection (SettingsSection);
 };
@@ -61,6 +62,7 @@ struct SkinLayoutState
     bool systemAudio = false;
     bool systemMediaAvailable = false;
     bool settingsTaskActive = false, customAccent = false;
+    int musicDirectoryCount = 0;
     bool operator== (const SkinLayoutState&) const = default;
 
     [[nodiscard]] std::optional<SkinExpressionValue> lookup (std::string_view) const;

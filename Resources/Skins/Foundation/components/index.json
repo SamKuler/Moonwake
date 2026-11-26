@@ -159,7 +159,8 @@
     "default": "components/combo-box.json"
   },
   "textEditor": {
-    "default": "components/text-editor.json"
+    "default": "components/text-editor.json",
+    "sourceNotice": "components/source-notice.json"
   },
   "linearSlider": {
     "default": "components/linear-slider.json"
@@ -461,7 +462,12 @@
         "enabled": "toggleButton.default",
         "items": "table.default",
         "progress": "progressBar.default",
-        "status": "label.default"
+        "status": "label.default",
+        "heading": "label.section",
+        "section": "label.section",
+        "action.primary": "textButton.primary",
+        "action.secondary": "textButton.default",
+        "notice": "textEditor.sourceNotice"
       }
     }
   }

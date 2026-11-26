@@ -53,7 +53,7 @@
           "$expr": "max(0, bounds.width - 20)"
         },
         "height": {
-          "$expr": "max(0, container.height - layout.headerHeight - 20)"
+          "$expr": "min(44, max(0, container.height - layout.headerHeight - 20))"
         }
       },
       "row.surface": {
