@@ -235,7 +235,7 @@ public:
                 expect (! state.systemAudio || state.liveInput);
                 expect (! state.systemMediaAvailable || state.systemAudio);
                 expect (! state.liveInput || ! state.queueOpen);
-                expectEquals (std::get<bool> (*state.lookup ("view.systemAudio")), state.systemAudio);
+                expect (std::get<bool> (*state.lookup ("view.systemAudio")) == state.systemAudio);
             }
         }
 
