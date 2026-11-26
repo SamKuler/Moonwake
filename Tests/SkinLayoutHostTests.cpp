@@ -149,6 +149,8 @@ std::unique_ptr<juce::Component> componentFor (juce::StringRef id)
             static double progress = 0.0;
             return std::make_unique<juce::ProgressBar> (progress);
         }
+        case SkinComponentKind::musicSources:
+        case SkinComponentKind::onlineCatalog:
         case SkinComponentKind::visualizer:
         case SkinComponentKind::lyrics:
         case SkinComponentKind::artwork:
@@ -217,6 +219,10 @@ public:
         {
             const auto storage = freshHostDirectory();
             const auto source = writeScrollableHostSkin (storage);
+            const auto manifestFile = source.getChildFile ("manifest.json");
+            auto manifest = juce::JSON::parse (manifestFile);
+            manifest.getDynamicObject()->setProperty ("minAppVersion", "0.12.0");
+            manifestFile.replaceWithText (juce::JSON::toString (manifest));
             source.getChildFile ("components/surface-animated.json").replaceWithText (R"json({
               "apiVersion":1, "target":"surface",
               "layers":[{"id":"line","type":"rect","frame":{"x":0,"y":0,"width":20,"height":8},"fill":"#FF0000FF"}],

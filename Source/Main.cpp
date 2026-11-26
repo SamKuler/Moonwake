@@ -73,11 +73,16 @@ private:
     {
         juce::PopupMenu menu;
         menu.addItem (1, "Visualizer");
+        menu.addItem (2, "Online catalogue");
+        menu.addItem (3, "Music sources…");
         return menu;
     }
     void menuItemSelected (int item, int) override
     {
-        if (item == 1 && mainWindow) mainWindow->showVisualizer();
+        if (! mainWindow) return;
+        if (item == 1) mainWindow->showVisualizer();
+        if (item == 2) mainWindow->showOnlineCatalogue();
+        if (item == 3) mainWindow->showMusicSources();
     }
    #endif
     std::unique_ptr<PlayerWindow> mainWindow;

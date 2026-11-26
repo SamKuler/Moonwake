@@ -213,5 +213,32 @@
         "toolbar.status": "label.muted"
       }
     }
+  },
+  "onlineCatalog": {
+    "default": {
+      "renderer": "components/online-catalog.json",
+      "slots": {
+        "provider": "comboBox.default",
+        "query": "textEditor.default",
+        "action": "textButton.default",
+        "results": "table.default",
+        "status": "label.default"
+      }
+    }
+  },
+  "musicSources": {
+    "default": {
+      "renderer": "components/music-sources.json",
+      "slots": {
+        "field.label": "label.default",
+        "field.editor": "textEditor.default",
+        "selector": "comboBox.default",
+        "action": "textButton.default",
+        "enabled": "toggleButton.default",
+        "items": "table.default",
+        "progress": "progressBar.default",
+        "status": "label.default"
+      }
+    }
   }
 }

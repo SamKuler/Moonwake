@@ -2,6 +2,9 @@
 
 #if JUCE_MAC
  #import <AppKit/AppKit.h>
+ #import <QuartzCore/QuartzCore.h>
+ #include "ui/SkinLayoutHost.h"
+ #include "fixtures/SkinTestControl.h"
 #endif
 
 namespace
@@ -178,6 +181,97 @@ public:
             expect (last->hasKeyboardFocus (false), "Floating windows retain their own Tab traversal");
             host.dock();
             container.clearContentComponent();
+        }
+
+        beginTest ("Studio queue animation preserves the native editor clip and hit region");
+        {
+            juce::TemporaryFile scratch;
+            SkinManager manager;
+            SkinValidationReport report;
+            expect (manager.initialise (scratch.getFile(), report), report.toText());
+            if (! manager.activeSession()) return;
+            manager.activeSession()->animations().setReduceMotionEnabled (false);
+            juce::Component page;
+            EditorProbe processor (true, true);
+            PluginEditorHost dock (processor);
+            auto* editor = processor.getActiveEditor();
+            editor->setSize (1200, 320);
+            double progress = 0;
+            std::vector<std::unique_ptr<juce::Component>> controls;
+            SkinComponentBindings bindings;
+            for (const auto& d : PlayerComponentCatalog::descriptors())
+            {
+                juce::Component* c = &dock;
+                if (d.id != "effects.chain") { controls.push_back (makeSkinTestControl (d.kind, progress)); c = controls.back().get(); }
+                page.addAndMakeVisible (c); expect (bindings.bind (d.id, *c, report), report.toText());
+            }
+            SkinLayoutHost layout (manager, bindings);
+            page.setSize (1040, 700);
+            juce::DocumentWindow window ("Studio native editor", juce::Colours::black, juce::DocumentWindow::closeButton);
+            window.setContentNonOwned (&page, true); window.setVisible (true);
+            auto* native = dynamic_cast<juce::NSViewComponent*> (editor->getChildComponent (2));
+            expect (native != nullptr);
+            if (! native) return;
+            auto apply = [&] (bool queue)
+            {
+                SkinLayoutState state; state.queueOpen = queue;
+                expect (layout.apply (SkinLayoutEntry::studio, page.getLocalBounds(), 1, report, WorkspaceMode::studio, state), report.toText());
+                dock.fitToRack (dock.getWidth()); dock.setOccludingOverlay (layout.occludingOverlay());
+            };
+            auto check = [&] (juce::String stage)
+            {
+                auto* view = static_cast<NSView*> (native->getView());
+                NSView* clip = view;
+                while (clip && ! [clip isKindOfClass:NSClassFromString (@"MoonwakePluginClipView")]) clip = [clip superview];
+                expect (clip != nil, stage);
+                if (! clip) return;
+                auto visible = dock.getLocalArea (&page, page.getLocalBounds()).getIntersection (dock.getLocalBounds());
+                auto* overlay = layout.occludingOverlay();
+                auto* rootView = static_cast<NSView*> (window.getPeer()->getNativeHandle());
+                [clip displayIfNeeded];
+                [[clip layer] displayIfNeeded];
+                [CATransaction flush];
+                const int y = 64;
+                int insideHits = 0;
+                for (int x = visible.getX() + 8; x < visible.getRight() - 2; x += 23)
+                {
+                    const auto pt = juce::Point<int> (x, y);
+                    const auto pagePoint = window.getLocalPoint (&dock, pt);
+                    const auto local = [clip convertPoint:NSMakePoint (pagePoint.x + 0.5, pagePoint.y + 0.5) fromView:rootView];
+                    const bool blocked = overlay->isShowing() && overlay->getRegions().containsPoint (overlay->getLocalPoint (&dock, pt));
+                    const bool expected = ! blocked && NSPointInRect (local, [clip bounds]);
+                    const auto hit = [clip hitTest:[clip convertPoint:local toView:[clip superview]]];
+                    if (hit != nil) ++insideHits;
+                    expect ((hit != nil) == expected, stage + " native hit");
+                    if (auto* mask = static_cast<CAShapeLayer*> ([[clip layer] mask]))
+                    {
+                        const auto ptInLayer = [clip convertPointToLayer:local];
+                        const auto origin = [[clip layer] bounds].origin;
+                        expect (CGPathContainsPoint ([mask path], nullptr, CGPointMake (ptInLayer.x - origin.x,
+                            ptInLayer.y - origin.y), false) == expected, stage + " drawing mask at x=" + juce::String (x)
+                            + " in " + juce::String (dock.getWidth()) + " px rack, overlay x="
+                            + juce::String (dock.getLocalArea (overlay, overlay->getLocalBounds()).getX()));
+                    }
+                }
+                expect (insideHits > 0, stage + " editor remains interactive");
+            };
+            apply (false); layout.finishAnimations();
+            const int closedWidth = dock.getWidth();
+            apply (true); juce::MessageManager::getInstance()->runDispatchLoopUntil (30); check ("opening");
+            layout.finishAnimations(); check ("open");
+            expect (dock.getWidth() < closedWidth);
+            auto* inner = dynamic_cast<juce::Viewport*> (dock.getChildComponent (0));
+            expect (inner && inner->getHorizontalScrollBar().isVisible());
+            if (inner)
+            {
+                inner->setViewPosition (1200, 0);
+                expectEquals (inner->getViewArea().getRight(), editor->getWidth());
+                check ("scrolled to right edge");
+            }
+            apply (false); juce::MessageManager::getInstance()->runDispatchLoopUntil (30); check ("closing");
+            layout.finishAnimations(); check ("closed");
+            expectEquals (dock.getWidth(), closedWidth);
+            window.clearContentComponent(); layout.clear();
         }
 
         beginTest ("native views obey both rack clipping axes while scrolling, resizing and changing peers");

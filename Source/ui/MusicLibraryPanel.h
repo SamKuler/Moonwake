@@ -17,7 +17,7 @@
 class MusicLibraryPanel final : private juce::TableListBoxModel, private juce::MouseListener
 {
 public:
-    enum class Page { overview, collection, player };
+    enum class Page { overview, collection, player, online };
     MusicLibraryPanel (PlayerController&, JuceSkinAdapter&);
     ~MusicLibraryPanel() override;
     void addTo (juce::Component&);
@@ -33,6 +33,8 @@ public:
     void setQuery (const juce::String&);
     void selectCollection (const juce::String&);
     void showLibrary();
+    void showOnline();
+    void leaveOnline();
     void showPlayer();
     void showQueueActions (juce::Component& anchor);
     void showQueueTrackActions (const TrackItem&, juce::Component& anchor);
@@ -100,6 +102,7 @@ private:
     PlaylistGridComponent grid;
     AlbumArtworkComponent detailCover;
     juce::ThreadPool artworkJobs { 1 };
+    juce::TextButton onlineOpen { "Online" };
     juce::TextButton libraryOpen { "Library" }, playerOpen { "Now playing" }, back { "Back to library" };
     juce::TextButton browsePlaylists { "Playlists" }, browseAlbums { "Albums" }, browseArtists { "Artists" };
     juce::TextButton browseSongs { "Songs" }, browseFavourites { "Favourites" }, browseQueue { "Play queue" };
@@ -125,6 +128,7 @@ private:
     };
     std::map<juce::String, PlaybackOrigin> playbackOrigins;
     bool refreshing = false;
+    Page beforeOnline = Page::overview;
     Page currentPage = Page::overview;
     juce::String category { "playlists" }, detailArtworkKey, detailArtworkName;
     bool overviewNeedsRefresh = true;

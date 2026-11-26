@@ -32,6 +32,7 @@ public:
         juce::String pointer);
 
     [[nodiscard]] SkinExpressionType resultType() const;
+    [[nodiscard]] bool comparesStringContext (juce::StringRef path, juce::StringRef value) const;
     [[nodiscard]] bool referencesContext (juce::StringRef path) const;
     [[nodiscard]] bool changesWhenBooleanContextChanges (juce::StringRef path) const;
     [[nodiscard]] std::optional<SkinExpressionValue> evaluateWithBooleanContext (

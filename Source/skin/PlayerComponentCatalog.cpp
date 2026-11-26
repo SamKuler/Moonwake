@@ -10,6 +10,8 @@ juce::String targetFor (SkinComponentKind kind)
 {
     switch (kind)
     {
+        case SkinComponentKind::musicSources: return "musicSources";
+        case SkinComponentKind::onlineCatalog: return "onlineCatalog";
         case SkinComponentKind::visualizer: return "visualizer";
         case SkinComponentKind::lyrics: return "lyrics";
         case SkinComponentKind::label: return "label";
@@ -62,6 +64,8 @@ bool isInteractive (SkinComponentKind kind)
         case SkinComponentKind::playlistGrid:
         case SkinComponentKind::directoryList:
         case SkinComponentKind::smartPlaylistEditor:
+        case SkinComponentKind::musicSources:
+        case SkinComponentKind::onlineCatalog:
         case SkinComponentKind::visualizer:
         case SkinComponentKind::lyrics:
         case SkinComponentKind::smartPlaylistRuleList:
@@ -178,7 +182,7 @@ std::set<SkinLayoutEntry> workspaces()
 std::set<SkinLayoutEntry> playbackPages()
 {
     return { SkinLayoutEntry::studio, SkinLayoutEntry::listening,
-             SkinLayoutEntry::library, SkinLayoutEntry::collection };
+             SkinLayoutEntry::library, SkinLayoutEntry::collection, SkinLayoutEntry::online };
 }
 
 SkinComponentDescriptor makeTimeDescriptor()
@@ -274,14 +278,20 @@ const std::vector<SkinComponentDescriptor>& catalog()
 
         makeImportDescriptor(),
         makeDescriptor ("library.open", Kind::textButton, libraryPages()),
-        makeDescriptor ("player.open", Kind::textButton, libraryPages()),
-        makeDescriptor ("library.back", Kind::textButton, { Entry::collection }),
+        makeDescriptor ("player.open", Kind::textButton, { Entry::library, Entry::collection, Entry::online }),
+        makeDescriptor ("library.back", Kind::textButton, { Entry::collection, Entry::online }),
         makeDescriptor ("library.browsePlaylists", Kind::textButton),
         makeDescriptor ("library.browseAlbums", Kind::textButton),
         makeDescriptor ("library.browseArtists", Kind::textButton),
         makeDescriptor ("library.browseSongs", Kind::textButton),
         makeDescriptor ("library.browseFavourites", Kind::textButton),
         makeDescriptor ("library.browseQueue", Kind::textButton),
+        [] { auto button = version013Descriptor (makeDescriptor ("library.online", Kind::textButton));
+             button.dimensions = SkinComponentDimensions { 68, 28, 96, 32 }; return button; }(),
+        version013Descriptor (makeDescriptor ("library.online.panel", Kind::onlineCatalog, { Entry::online }, {}, {}, {
+            { "provider", "comboBox" }, { "query", "textEditor" }, { "action", "textButton" },
+            { "results", "table" }, { "status", "label" }
+        })),
         makeDescriptor ("library.gridSearch", Kind::textEditor),
         makeDescriptor ("library.grid", Kind::playlistGrid, { Entry::library }, {}, {}, {
             Slot { "card.surface", "surface" }, Slot { "card.cover", "artwork" },
@@ -470,6 +480,13 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeViewDescriptor ("settings.section.calibration"),
         makeViewDescriptor ("settings.section.loudness"),
         makeViewDescriptor ("settings.section.music"),
+        [] { auto button = version013Descriptor (makeDescriptor ("settings.section.sources", Kind::textButton));
+             button.dimensions = SkinComponentDimensions { 104, 28, 116, 32 }; return button; }(),
+        version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.sources.panel", Kind::musicSources, {}, {}, {}, {
+            { "field.label", "label" }, { "field.editor", "textEditor" }, { "selector", "comboBox" },
+            { "action", "textButton" }, { "enabled", "toggleButton" }, { "items", "table" },
+            { "progress", "progressBar" }, { "status", "label" }
+        }), SettingsSection::sources)),
         makeViewDescriptor ("settings.section.plugins"),
         makeViewDescriptor ("settings.section.appearance"),
         makeIconDescriptor ("settings.close", "close"),
@@ -567,7 +584,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
 
 const std::vector<juce::String>& skinLayoutEntryNames()
 {
-    static const std::vector<juce::String> names { "studio", "listening", "effects", "settings", "library", "collection", "immersive", "mini" };
+    static const std::vector<juce::String> names { "studio", "listening", "effects", "settings", "library", "collection", "immersive", "mini", "online" };
     return names;
 }
 
@@ -643,6 +660,8 @@ std::shared_ptr<const juce::Path> PlayerComponentCatalog::fallbackIconPath (
 SkinComponentDimensions PlayerComponentCatalog::dimensionsForTarget (juce::StringRef targetRef)
 {
     const juce::String target (targetRef);
+    if (target == "onlineCatalog") return { 440, 248, 760, 420 };
+    if (target == "musicSources") return { 380, 240, 660, 440 };
     if (target == "visualizer") return { 840, 440, 940, 480 };
     if (target == "lyrics") return { 80, 28, 360, 300 };
     if (target == "label") return { 0, 16, 80, 20 };

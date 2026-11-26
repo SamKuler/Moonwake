@@ -17,10 +17,10 @@ enum class SkinComponentKind
     label, textButton, toggleButton, comboBox, textEditor, linearSlider,
     slider, progressBar, table, artwork, effectChain, outputStage,
     channelMap, pluginList, skinList, channelMixer, playlistGrid,
-    directoryList, smartPlaylistEditor, smartPlaylistRuleList, outputCalibration, lyrics, visualizer
+    directoryList, smartPlaylistEditor, smartPlaylistRuleList, outputCalibration, lyrics, visualizer, musicSources, onlineCatalog
 };
 
-enum class SkinLayoutEntry { studio, listening, effects, settings, library, collection, immersive, mini };
+enum class SkinLayoutEntry { studio, listening, effects, settings, library, collection, immersive, mini, online };
 
 [[nodiscard]] const std::vector<juce::String>& skinLayoutEntryNames();
 [[nodiscard]] std::optional<SkinLayoutEntry> skinLayoutEntryFromName (juce::StringRef);

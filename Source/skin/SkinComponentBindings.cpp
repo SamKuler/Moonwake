@@ -32,6 +32,8 @@ bool matchesJuceType (SkinComponentKind kind, juce::Component& component)
             return dynamic_cast<juce::ProgressBar*> (&component) != nullptr;
         case SkinComponentKind::table:
             return dynamic_cast<juce::TableListBox*> (&component) != nullptr;
+        case SkinComponentKind::musicSources:
+        case SkinComponentKind::onlineCatalog:
         case SkinComponentKind::visualizer:
         case SkinComponentKind::lyrics:
         case SkinComponentKind::artwork:

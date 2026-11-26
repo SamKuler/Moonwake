@@ -295,6 +295,8 @@ set(MOONWAKE_SOURCES
     Source/ui/SkinEffectChainViewport.cpp
     Source/ui/SkinLayoutHost.cpp
     Source/ui/MusicLibraryPanel.cpp
+    Source/ui/OnlineMusicPanel.cpp
+    Source/ui/settings/MusicSourcesPanel.cpp
     Source/ui/SmartPlaylistEditor.cpp
     Source/ui/settings/MusicDirectoriesPanel.cpp
     Source/ui/PlaylistGridComponent.cpp
@@ -582,6 +584,8 @@ add_executable(MoonwakeTests
         Source/ui/SkinEffectChainViewport.cpp
         Source/ui/SkinLayoutHost.cpp
         Source/ui/MusicLibraryPanel.cpp
+        Source/ui/OnlineMusicPanel.cpp
+        Source/ui/settings/MusicSourcesPanel.cpp
         Source/ui/SmartPlaylistEditor.cpp
         Source/ui/settings/MusicDirectoriesPanel.cpp
         Source/ui/PlaylistGridComponent.cpp
@@ -639,6 +643,7 @@ add_executable(MoonwakeTests
         Tests/SkinEditableComboTests.cpp
         Tests/MusicLibraryTests.cpp
         Tests/OnlineMusicCatalogTests.cpp
+        Tests/MusicSourcePageTests.cpp
         Tests/MusicSourceRuntimeTests.cpp
         Tests/MusicSourceTests.cpp
         Tests/RemotePlaybackTests.cpp
@@ -705,7 +710,7 @@ target_compile_definitions(MoonwakeTests
 
 if (APPLE)
     add_dependencies(MoonwakeTests MoonwakeSourceRunner)
-    set_property(SOURCE Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    set_property(SOURCE Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp Tests/MusicSourcePageTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         MOONWAKE_RUNNER_PATH="$<TARGET_FILE:MoonwakeSourceRunner>")
 endif()
 

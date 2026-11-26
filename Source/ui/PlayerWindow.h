@@ -12,6 +12,8 @@ public:
     void resized() override;
     void moved() override;
     void mouseDown (const juce::MouseEvent&) override;
+    void showMusicSources() { if (content) content->showMusicSources(); }
+    void showOnlineCatalogue() { if (content) content->showOnlineCatalogue(); }
     void showVisualizer() { if (content) content->showVisualizer(); }
     void importCommandLine (const juce::String&);
     void showStatus (const juce::String&, bool isError = false);

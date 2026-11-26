@@ -1269,5 +1269,55 @@
         "toolbar.status": "label.studioMuted"
       }
     }
+  },
+  "onlineCatalog": {
+    "listening": {
+      "renderer": "components/online-catalog.json",
+      "slots": {
+        "provider": "comboBox.listening",
+        "query": "textEditor.listening",
+        "action": "textButton.listeningNeutral",
+        "results": "table.listeningCollection",
+        "status": "label.listeningMuted"
+      }
+    },
+    "studio": {
+      "renderer": "components/online-catalog.json",
+      "slots": {
+        "provider": "comboBox.studio",
+        "query": "textEditor.studio",
+        "action": "textButton.studioNeutral",
+        "results": "table.studioCollection",
+        "status": "label.studioMuted"
+      }
+    }
+  },
+  "musicSources": {
+    "listening": {
+      "renderer": "components/music-sources.json",
+      "slots": {
+        "field.label": "label.listeningFieldLabel",
+        "field.editor": "textEditor.listening",
+        "selector": "comboBox.listening",
+        "action": "textButton.listeningNeutral",
+        "enabled": "toggleButton.listening",
+        "items": "table.listeningCollection",
+        "progress": "progressBar.listening",
+        "status": "label.listeningMuted"
+      }
+    },
+    "studio": {
+      "renderer": "components/music-sources.json",
+      "slots": {
+        "field.label": "label.studioFieldLabel",
+        "field.editor": "textEditor.studio",
+        "selector": "comboBox.studio",
+        "action": "textButton.studioNeutral",
+        "enabled": "toggleButton.studio",
+        "items": "table.studioCollection",
+        "progress": "progressBar.studio",
+        "status": "label.studioMuted"
+      }
+    }
   }
 }

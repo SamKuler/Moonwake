@@ -1,0 +1,9 @@
+{
+  "apiVersion": 1,
+  "target": "onlineCatalog",
+  "layers": [],
+  "controlStyle": {
+    "padding": 10,
+    "itemGap": 6
+  }
+}

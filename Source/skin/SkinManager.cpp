@@ -341,6 +341,23 @@ std::shared_ptr<SkinSession> SkinManager::sessionForListeningView (SkinLayoutEnt
         const auto& views = layout->second.listeningViews;
         if (std::find (views.begin(), views.end(), view) != views.end()) return active;
     }
+    return foundationPageSession();
+}
+
+std::shared_ptr<SkinSession> SkinManager::sessionForSourcePage (SkinLayoutEntry entry, SettingsSection section, std::shared_ptr<SkinSession> preferred)
+{
+    if (preferred)
+    {
+        const auto& layouts = preferred->compiledSkin()->layouts;
+        if (entry != SkinLayoutEntry::online && (entry != SkinLayoutEntry::settings || section != SettingsSection::sources)) return preferred;
+        if (auto it = layouts.find (entry); it != layouts.end() && (entry == SkinLayoutEntry::online
+            || std::find (it->second.settingsSections.begin(), it->second.settingsSections.end(), section) != it->second.settingsSections.end())) return preferred;
+    }
+    return foundationPageSession();
+}
+
+std::shared_ptr<SkinSession> SkinManager::foundationPageSession()
+{
     if (! foundationView)
         foundationView = makeSession (foundationSkin, { foundationSkin->manifest.id, foundationSkin->manifest.version }, false);
     return foundationView;

@@ -8,6 +8,11 @@ enum class WorkspaceMode
     listening
 };
 
+inline const char* workspaceDisplayName (WorkspaceMode mode) noexcept
+{
+    return mode == WorkspaceMode::studio ? "Studio B" : "Listening A";
+}
+
 inline juce::String toString (WorkspaceMode mode)
 {
     return mode == WorkspaceMode::studio ? "studio" : "listening";

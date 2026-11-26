@@ -25,6 +25,71 @@
             "component": "settings.title",
             "style": "label.title",
             "grow": 1
+          },
+          {
+            "id": "settings-close",
+            "type": "component",
+            "component": "settings.close",
+            "width": 36,
+            "height": 36,
+            "focusOrder": 8
+          }
+        ]
+      },
+      {
+        "id": "settings-navigation",
+        "type": "row",
+        "height": 36,
+        "gap": 6,
+        "children": [
+          {
+            "id": "settings-section-audio",
+            "type": "component",
+            "component": "settings.section.audio",
+            "grow": 1,
+            "focusOrder": 1
+          },
+          {
+            "id": "settings-section-calibration",
+            "type": "component",
+            "component": "settings.section.calibration",
+            "grow": 1,
+            "focusOrder": 2
+          },
+          {
+            "id": "settings-section-loudness",
+            "type": "component",
+            "component": "settings.section.loudness",
+            "grow": 1,
+            "focusOrder": 3
+          },
+          {
+            "id": "settings-section-music",
+            "type": "component",
+            "component": "settings.section.music",
+            "grow": 1,
+            "focusOrder": 4
+          },
+          {
+            "id": "settings-section-sources",
+            "type": "component",
+            "component": "settings.section.sources",
+            "grow": 1,
+            "focusOrder": 5
+          },
+          {
+            "id": "settings-section-plugins",
+            "type": "component",
+            "component": "settings.section.plugins",
+            "grow": 1,
+            "focusOrder": 6
+          },
+          {
+            "id": "settings-section-appearance",
+            "type": "component",
+            "component": "settings.section.appearance",
+            "grow": 1,
+            "focusOrder": 7
           }
         ]
       },
@@ -73,7 +138,7 @@
                       "style": "comboBox.default",
                       "grow": 1,
                       "height": 32,
-                      "focusOrder": 1
+                      "focusOrder": 11
                     },
                     {
                       "id": "settings-content-audio-section-preset-actions",
@@ -83,7 +148,7 @@
                       "width": 92,
                       "height": 32,
                       "shrink": 0,
-                      "focusOrder": 2
+                      "focusOrder": 12
                     }
                   ]
                 },
@@ -113,7 +178,7 @@
                           "type": "component",
                           "component": "settings.audio.input",
                           "style": "comboBox.default",
-                          "focusOrder": 3,
+                          "focusOrder": 13,
                           "grow": 1,
                           "height": 36
                         },
@@ -121,7 +186,7 @@
                           "id": "settings-content-device-row-input-toggle",
                           "type": "component",
                           "component": "settings.audio.inputToggle",
-                          "focusOrder": 5,
+                          "focusOrder": 15,
                           "width": 200,
                           "shrink": 0,
                           "height": 36
@@ -150,7 +215,7 @@
                       "type": "component",
                       "component": "settings.audio.device",
                       "style": "comboBox.default",
-                      "focusOrder": 4,
+                      "focusOrder": 14,
                       "grow": 1,
                       "height": 36
                     },
@@ -158,7 +223,7 @@
                       "id": "settings-audio-configure",
                       "type": "component",
                       "component": "settings.audio.deviceConfiguration",
-                      "focusOrder": 6,
+                      "focusOrder": 16,
                       "width": 200,
                       "shrink": 0,
                       "height": 36
@@ -178,7 +243,7 @@
                       "type": "component",
                       "component": "settings.audio.sampleRate",
                       "style": "comboBox.default",
-                      "focusOrder": 7,
+                      "focusOrder": 17,
                       "width": 200,
                       "shrink": 0,
                       "height": 36
@@ -188,7 +253,7 @@
                       "type": "component",
                       "component": "settings.audio.bufferSize",
                       "style": "comboBox.default",
-                      "focusOrder": 8,
+                      "focusOrder": 18,
                       "width": 200,
                       "shrink": 0,
                       "height": 36
@@ -198,7 +263,7 @@
                       "type": "component",
                       "component": "settings.audio.channelLayout",
                       "style": "comboBox.default",
-                      "focusOrder": 9,
+                      "focusOrder": 19,
                       "grow": 1,
                       "height": 36
                     }
@@ -209,12 +274,13 @@
                   "type": "component",
                   "component": "settings.audio.routing",
                   "style": "channelMap.routing",
-                  "focusOrder": 10,
+                  "focusOrder": 20,
                   "height": 164,
                   "shrink": 0
                 }
               ],
-              "style": "surface.default"
+              "style": "surface.default",
+              "visibleWhen": "view.settingsSection == 'audio'"
             },
             {
               "id": "settings-content-audio-section-calibration",
@@ -248,7 +314,7 @@
                       "width": 92,
                       "height": 32,
                       "shrink": 0,
-                      "focusOrder": 11
+                      "focusOrder": 21
                     }
                   ]
                 },
@@ -259,9 +325,10 @@
                   "style": "outputCalibration.default",
                   "height": 400,
                   "shrink": 0,
-                  "focusOrder": 12
+                  "focusOrder": 22
                 }
-              ]
+              ],
+              "visibleWhen": "view.settingsSection == 'calibration'"
             },
             {
               "type": "column",
@@ -310,7 +377,7 @@
                           "style": "comboBox.default",
                           "width": 144,
                           "height": 36,
-                          "focusOrder": 13
+                          "focusOrder": 23
                         },
                         {
                           "id": "loudness-1-settings-loudness-targetLabel",
@@ -327,7 +394,7 @@
                           "style": "comboBox.default",
                           "width": 132,
                           "height": 36,
-                          "focusOrder": 14
+                          "focusOrder": 24
                         }
                       ]
                     },
@@ -337,7 +404,7 @@
                       "component": "settings.loudness.preventClipping",
                       "style": "toggleButton.default",
                       "height": 36,
-                      "focusOrder": 15,
+                      "focusOrder": 25,
                       "width": 212,
                       "shrink": 0
                     }
@@ -366,7 +433,7 @@
                       "style": "textButton.default",
                       "width": 136,
                       "height": 36,
-                      "focusOrder": 16
+                      "focusOrder": 26
                     },
                     {
                       "id": "loudness-1-settings-loudness-cancel",
@@ -375,11 +442,12 @@
                       "style": "textButton.default",
                       "width": 88,
                       "height": 36,
-                      "focusOrder": 17
+                      "focusOrder": 27
                     }
                   ]
                 }
-              ]
+              ],
+              "visibleWhen": "view.settingsSection == 'loudness'"
             },
             {
               "id": "foundation-music-section",
@@ -404,7 +472,7 @@
                   "style": "directoryList.default",
                   "height": 168,
                   "shrink": 0,
-                  "focusOrder": 18
+                  "focusOrder": 28
                 },
                 {
                   "id": "foundation-music-actions",
@@ -421,7 +489,7 @@
                       "height": 36,
                       "shrink": 0,
                       "width": 132,
-                      "focusOrder": 19
+                      "focusOrder": 29
                     },
                     {
                       "id": "foundation-music-scan",
@@ -431,7 +499,7 @@
                       "height": 36,
                       "shrink": 0,
                       "width": 120,
-                      "focusOrder": 20
+                      "focusOrder": 30
                     },
                     {
                       "id": "foundation-music-cancel",
@@ -441,7 +509,7 @@
                       "height": 36,
                       "shrink": 0,
                       "width": 120,
-                      "focusOrder": 21
+                      "focusOrder": 31
                     },
                     {
                       "id": "foundation-music-remove",
@@ -451,7 +519,7 @@
                       "height": 36,
                       "shrink": 0,
                       "width": 148,
-                      "focusOrder": 22
+                      "focusOrder": 32
                     },
                     {
                       "id": "foundation-music-automatic",
@@ -461,7 +529,7 @@
                       "height": 36,
                       "shrink": 0,
                       "grow": 1,
-                      "focusOrder": 23
+                      "focusOrder": 33
                     }
                   ]
                 },
@@ -473,7 +541,8 @@
                   "height": 24,
                   "shrink": 0
                 }
-              ]
+              ],
+              "visibleWhen": "view.settingsSection == 'music'"
             },
             {
               "id": "settings-content-plugins-section",
@@ -503,7 +572,7 @@
                       "type": "component",
                       "component": "settings.plugins.enableVst3",
                       "style": "toggleButton.default",
-                      "focusOrder": 24,
+                      "focusOrder": 34,
                       "width": 80,
                       "shrink": 0,
                       "height": 32
@@ -513,7 +582,7 @@
                       "type": "component",
                       "component": "settings.plugins.enableAu",
                       "style": "toggleButton.default",
-                      "focusOrder": 25,
+                      "focusOrder": 35,
                       "width": 68,
                       "shrink": 0,
                       "height": 32
@@ -533,7 +602,7 @@
                       "type": "component",
                       "component": "settings.plugins.filter",
                       "style": "textEditor.default",
-                      "focusOrder": 26,
+                      "focusOrder": 36,
                       "grow": 1,
                       "height": 36
                     },
@@ -542,7 +611,7 @@
                       "type": "component",
                       "component": "settings.plugins.typeFilter",
                       "style": "comboBox.default",
-                      "focusOrder": 27,
+                      "focusOrder": 37,
                       "width": 132,
                       "shrink": 0,
                       "height": 36
@@ -552,7 +621,7 @@
                       "type": "component",
                       "component": "settings.plugins.manufacturerFilter",
                       "style": "comboBox.default",
-                      "focusOrder": 28,
+                      "focusOrder": 38,
                       "width": 200,
                       "shrink": 0,
                       "height": 36
@@ -562,7 +631,7 @@
                       "type": "component",
                       "component": "settings.plugins.formatFilter",
                       "style": "comboBox.default",
-                      "focusOrder": 29,
+                      "focusOrder": 39,
                       "width": 132,
                       "shrink": 0,
                       "height": 36
@@ -574,7 +643,7 @@
                   "type": "component",
                   "component": "settings.plugins.knownList",
                   "style": "pluginList.default",
-                  "focusOrder": 30,
+                  "focusOrder": 40,
                   "height": 220,
                   "shrink": 0
                 },
@@ -590,7 +659,7 @@
                       "id": "settings-plugins-scan-scope",
                       "type": "component",
                       "component": "settings.plugins.scanScope",
-                      "focusOrder": 31,
+                      "focusOrder": 41,
                       "width": 176,
                       "shrink": 0,
                       "height": 36
@@ -600,7 +669,7 @@
                       "type": "component",
                       "component": "settings.plugins.scanAll",
                       "style": "textButton.leadingPrimary",
-                      "focusOrder": 32,
+                      "focusOrder": 42,
                       "width": 160,
                       "shrink": 0,
                       "height": 36
@@ -610,7 +679,7 @@
                       "type": "component",
                       "component": "settings.plugins.cancel",
                       "style": "textButton.default",
-                      "focusOrder": 33,
+                      "focusOrder": 43,
                       "width": 112,
                       "shrink": 0,
                       "height": 36
@@ -637,7 +706,7 @@
                       "id": "settings-plugins-custom",
                       "type": "component",
                       "component": "settings.plugins.customDirectories",
-                      "focusOrder": 34,
+                      "focusOrder": 44,
                       "grow": 1,
                       "height": 36
                     },
@@ -646,7 +715,7 @@
                       "type": "component",
                       "component": "settings.plugins.scanFolder",
                       "style": "textButton.leadingNeutral",
-                      "focusOrder": 35,
+                      "focusOrder": 45,
                       "width": 160,
                       "shrink": 0,
                       "height": 36
@@ -655,7 +724,7 @@
                       "id": "settings-plugins-remove-folder",
                       "type": "component",
                       "component": "settings.plugins.removeDirectory",
-                      "focusOrder": 36,
+                      "focusOrder": 46,
                       "width": 36,
                       "shrink": 0,
                       "height": 36
@@ -670,7 +739,8 @@
                   "shrink": 0
                 }
               ],
-              "style": "surface.default"
+              "style": "surface.default",
+              "visibleWhen": "view.settingsSection == 'plugins'"
             },
             {
               "id": "settings-content-appearance-section",
@@ -692,7 +762,7 @@
                   "type": "component",
                   "component": "settings.skins.library",
                   "style": "skinList.default",
-                  "focusOrder": 37,
+                  "focusOrder": 47,
                   "height": 112,
                   "shrink": 0
                 },
@@ -709,7 +779,7 @@
                       "type": "component",
                       "component": "settings.skins.import",
                       "style": "textButton.leadingNeutral",
-                      "focusOrder": 38,
+                      "focusOrder": 48,
                       "width": 160,
                       "shrink": 0,
                       "height": 36
@@ -719,7 +789,7 @@
                       "type": "component",
                       "component": "settings.skins.reload",
                       "style": "textButton.leadingNeutral",
-                      "focusOrder": 39,
+                      "focusOrder": 49,
                       "width": 160,
                       "shrink": 0,
                       "height": 36
@@ -729,7 +799,7 @@
                       "type": "component",
                       "component": "settings.skins.remove",
                       "style": "textButton.leadingNeutral",
-                      "focusOrder": 40,
+                      "focusOrder": 50,
                       "width": 160,
                       "shrink": 0,
                       "height": 36
@@ -749,7 +819,7 @@
                       "type": "component",
                       "component": "settings.skins.preview",
                       "style": "textButton.leadingNeutral",
-                      "focusOrder": 41,
+                      "focusOrder": 51,
                       "width": 160,
                       "shrink": 0,
                       "height": 36
@@ -759,7 +829,7 @@
                       "type": "component",
                       "component": "settings.skins.apply",
                       "style": "textButton.primary",
-                      "focusOrder": 42,
+                      "focusOrder": 52,
                       "width": 160,
                       "shrink": 0,
                       "height": 36
@@ -769,7 +839,7 @@
                       "type": "component",
                       "component": "settings.skins.cancelPreview",
                       "style": "textButton.default",
-                      "focusOrder": 43,
+                      "focusOrder": 53,
                       "width": 160,
                       "shrink": 0,
                       "height": 36
@@ -777,14 +847,34 @@
                   ]
                 }
               ],
-              "style": "surface.default"
+              "style": "surface.default",
+              "visibleWhen": "view.settingsSection == 'appearance'"
             }
           ]
-        }
+        },
+        "visibleWhen": "view.settingsSection != 'sources'"
+      },
+      {
+        "id": "settings-sources-panel-page0",
+        "type": "component",
+        "component": "settings.sources.panel",
+        "visibleWhen": "view.settingsSection == 'sources'",
+        "grow": 1,
+        "style": "musicSources.default",
+        "focusOrder": 9
       }
     ]
   },
   "ancillaryStyles": {
     "smartPlaylistEditor": "smartPlaylistEditor.default"
-  }
+  },
+  "settingsSections": [
+    "audio",
+    "calibration",
+    "loudness",
+    "music",
+    "sources",
+    "plugins",
+    "appearance"
+  ]
 }

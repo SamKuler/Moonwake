@@ -19,7 +19,7 @@
         <div class="mw-topline">
           <div class="mw-header-context">
             <span class="mw-page-label" role="heading" aria-level="1" hidden></span>
-            <div class="mw-mode" aria-label="Playback workspace"><button type="button" class="cursor-interaction is-active" data-mode="listening" aria-pressed="true">Listening B</button><button type="button" class="cursor-interaction" data-mode="studio" aria-pressed="false">Studio A</button></div>
+            <div class="mw-mode" aria-label="Playback workspace"><button type="button" class="cursor-interaction is-active" data-mode="listening" aria-pressed="true">Listening A</button><button type="button" class="cursor-interaction" data-mode="studio" aria-pressed="false">Studio B</button></div>
             <button type="button" class="mw-text-button mw-return-deck cursor-interaction" data-action="deck" hidden><i data-lucide="arrow-left" aria-hidden="true"></i>Player</button>
           </div>
           <div class="mw-header-actions">
@@ -30,7 +30,7 @@
           </div>
         </div>
         <div class="mw-stage">
-          <section class="mw-listening" data-view="listening" aria-label="Listening B">
+          <section class="mw-listening" data-view="listening" aria-label="Listening A">
             <div class="mw-listen-main">
               <div class="mw-artwork" aria-label="示例专辑封面 The Blue Hour">
                 <div class="mw-cover-typography"><span>MOONWAKE SESSIONS</span><strong>The<br>Blue Hour</strong></div>
@@ -43,7 +43,7 @@
                 <h1>Night Tide</h1><p class="mw-artist">Moonwake Sessions</p><p class="mw-album">The Blue Hour <span>·</span> 2026</p>
                 <div class="mw-file-info">FLAC <span>24-bit / 48 kHz</span> Stereo</div>
                 <div class="mw-song-actions"><button type="button" class="mw-text-button cursor-interaction" data-action="lyrics"><i data-lucide="align-left" aria-hidden="true"></i>Lyrics</button><button type="button" class="mw-text-button cursor-interaction" data-action="queue"><i data-lucide="list-music" aria-hidden="true"></i>Up next</button></div>
-                <div class="mw-chain-summary"><span class="mw-led"></span><div><strong>Evening listening</strong><small class="mw-effect-summary">2 effects · All channels</small></div><button type="button" class="mw-icon cursor-interaction" data-mode="studio" aria-label="Edit effects in Studio A"><i data-lucide="arrow-up-right" aria-hidden="true"></i></button></div>
+                <div class="mw-chain-summary"><span class="mw-led"></span><div><strong>Evening listening</strong><small class="mw-effect-summary">2 effects · All channels</small></div><button type="button" class="mw-icon cursor-interaction" data-mode="studio" aria-label="Edit effects in Studio B"><i data-lucide="arrow-up-right" aria-hidden="true"></i></button></div>
               </div>
             </div>
             <div class="mw-listen-lower"><div class="mw-meter-pair" aria-label="Stereo RMS meters"><div class="mw-meter" data-channel="L"></div><div class="mw-meter" data-channel="R"></div></div><div class="mw-signal-readout"><span>OUTPUT</span><strong>−1.2 <small>dBTP</small></strong><span>True peak</span></div></div>
@@ -62,7 +62,7 @@
             </div>
             <button type="button" class="mw-focus-options mw-text-button cursor-interaction" data-action="lyric-options" aria-label="Lyrics options"><i data-lucide="ellipsis" aria-hidden="true"></i>Lyrics options</button>
           </section>
-          <section class="mw-studio" data-view="studio" aria-label="Studio A" hidden>
+          <section class="mw-studio" data-view="studio" aria-label="Studio B" hidden>
             <div class="mw-rack">
               <div class="mw-rack-heading"><div><h2>Effect chain</h2><span class="mw-subtitle">Evening listening <span class="mw-preset-dot">·</span> <span class="mw-effect-count">2 inserts</span></span></div><button type="button" class="mw-icon cursor-interaction" data-action="preset" aria-label="Effect preset actions"><i data-lucide="ellipsis" aria-hidden="true"></i></button></div>
               <div class="mw-compare"><div class="mw-compare-switch" aria-label="Compare audio"><button type="button" class="cursor-interaction" data-compare="original" aria-pressed="false">Original</button><button type="button" class="cursor-interaction is-active" data-compare="effects" aria-pressed="true">Effects</button></div><button type="button" class="mw-match cursor-interaction" data-action="match" aria-pressed="true"><span class="mw-led"></span>Match loudness</button></div>
@@ -377,7 +377,7 @@
  root.addEventListener('pointerdown',revealControls);
  root.addEventListener('keydown',e=>{revealControls();if(e.key==='Escape'){if(!$('.mw-drawer').hidden)$('.mw-drawer').hidden=true;else if(state.presentation==='mini')Object.assign(state,miniReturn);else if(state.presentation==='fullscreen')state.presentation='normal';else if(state.listeningView!=='deck')state.listeningView='deck';render();persist();}});
  render();
- if(globalThis.Tweak){const tweak=new Tweak({container:root,onChange:()=>{render();persist();}});tweak.addSelect(state,'appearance',{label:'面板外观',options:[{label:'跟随系统',value:'system'},{label:'暖银',value:'silver'},{label:'石墨',value:'graphite'}]});tweak.addToggle(state,'cover',{label:'展示示例封面'});tweak.addToggle(state,'hasLyrics',{label:'有同步歌词'});tweak.addSelect(state,'mode',{label:'播放工作区',options:[{label:'Listening B',value:'listening'},{label:'Studio A',value:'studio'}]});}
+ if(globalThis.Tweak){const tweak=new Tweak({container:root,onChange:()=>{render();persist();}});tweak.addSelect(state,'appearance',{label:'面板外观',options:[{label:'跟随系统',value:'system'},{label:'暖银',value:'silver'},{label:'石墨',value:'graphite'}]});tweak.addToggle(state,'cover',{label:'展示示例封面'});tweak.addToggle(state,'hasLyrics',{label:'有同步歌词'});tweak.addSelect(state,'mode',{label:'播放工作区',options:[{label:'Listening A',value:'listening'},{label:'Studio B',value:'studio'}]});}
  window.addEventListener('openai:set_globals',e=>{const value=e.detail?.globals?.widgetState?.modelContent;if(value){if(['listening','studio'].includes(value.mode))state.mode=value.mode;if(['deck','artwork','lyrics'].includes(value.listeningView))state.listeningView=value.listeningView;if(typeof value.cover==='boolean')state.cover=value.cover;if(['system','silver','graphite'].includes(value.appearance))state.appearance=value.appearance;render();}});
 })();
 </script>

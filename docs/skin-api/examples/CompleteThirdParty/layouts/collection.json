@@ -32,6 +32,15 @@
                 "shrink": 0
               },
               {
+                "id": "room-collection-52-online",
+                "type": "component",
+                "component": "library.online",
+                "style": "textButton.default",
+                "focusOrder": 21,
+                "height": 36,
+                "shrink": 0
+              },
+              {
                 "id": "room-collection-52",
                 "type": "component",
                 "component": "library.browseFavourites",
@@ -831,6 +840,15 @@
                     "shrink": 0
                   },
                   {
+                    "id": "live-branch-00--room-collection-120-online",
+                    "type": "component",
+                    "component": "library.online",
+                    "style": "textButton.default",
+                    "focusOrder": 21,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
                     "id": "live-branch-00--room-collection-120",
                     "type": "component",
                     "component": "library.browseFavourites",
@@ -1521,6 +1539,15 @@
                     "component": "library.open",
                     "style": "textButton.default",
                     "focusOrder": 20,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "room-collection-120-online",
+                    "type": "component",
+                    "component": "library.online",
+                    "style": "textButton.default",
+                    "focusOrder": 21,
                     "height": 36,
                     "shrink": 0
                   },
@@ -2325,6 +2352,15 @@
                     "component": "library.open",
                     "style": "textButton.default",
                     "focusOrder": 20,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-collection-52-online",
+                    "type": "component",
+                    "component": "library.online",
+                    "style": "textButton.default",
+                    "focusOrder": 21,
                     "height": 36,
                     "shrink": 0
                   },

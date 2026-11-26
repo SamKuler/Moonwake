@@ -6,7 +6,7 @@
 
 - 产品名为 Moonwake，作者署名为 `by Sam Kuler`，bundle ID 前缀为 `com.samkuler.moonwake`。
 - 当前优先平台是 macOS。不要以跨平台抽象为由削弱 macOS 的 VST3、Audio Unit、签名或原生音频支持。
-- Listening B 是默认工作区；Studio A 与 Listening B 的切换不得重启音频设备或重建播放状态，并须保持窗口外边界不变。
+- Listening A 是默认工作区；Studio B 与 Listening A 的切换不得重启音频设备或重建播放状态，并须保持窗口外边界不变。
 - Stereo、5.1、5.1.2、7.1.2 必须对应真实的 2、6、8、10 声道设备缓冲和效果总线，不得用固定立体声缓冲或仅 UI 标签冒充。源素材不存在的扬声器声道可以按 `ChannelRouter` 规则保持静音；升配和降混行为必须显式测试。
 - 插件扫描必须留在独立 helper 进程；不要把不受信任插件扫描移回主进程。
 

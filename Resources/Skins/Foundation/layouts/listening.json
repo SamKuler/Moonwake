@@ -85,6 +85,14 @@
                 "width": 86,
                 "height": 44,
                 "focusOrder": 41
+              },
+              {
+                "id": "library-online-page0",
+                "type": "component",
+                "component": "library.online",
+                "width": 86,
+                "height": 36,
+                "focusOrder": 43
               }
             ]
           },
@@ -724,6 +732,14 @@
                     "width": 86,
                     "height": 44,
                     "focusOrder": 41
+                  },
+                  {
+                    "id": "library-online-page2",
+                    "type": "component",
+                    "component": "library.online",
+                    "width": 86,
+                    "height": 36,
+                    "focusOrder": 43
                   }
                 ]
               },

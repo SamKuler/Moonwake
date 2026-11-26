@@ -738,8 +738,8 @@ MainComponent::MainComponent()
 
     studioModeButton.setClickingTogglesState (true);
     listeningModeButton.setClickingTogglesState (true);
-    studioModeButton.setTooltip ("Switch to Studio A (1)");
-    listeningModeButton.setTooltip ("Switch to Listening B (2)");
+    studioModeButton.setTooltip ("Switch to " + juce::String (workspaceDisplayName (WorkspaceMode::studio)) + " (2)");
+    listeningModeButton.setTooltip ("Switch to " + juce::String (workspaceDisplayName (WorkspaceMode::listening)) + " (1)");
     studioModeButton.setRadioGroupId (101);
     listeningModeButton.setRadioGroupId (101);
     settingsButton.setClickingTogglesState (true);
@@ -916,6 +916,13 @@ MainComponent::MainComponent()
     smartPlaylistEditor = std::make_unique<SmartPlaylistEditor> (skinAdapter,
         [this] (bool entering) { return panelTransitionDuration (entering); });
     skinLibraryPanel.addTo (*this);
+    addAndMakeVisible (onlineMusicPanel);
+    addAndMakeVisible (musicSourcesPanel);
+    onlineMusicPanel.onManageSources = [this] (bool import)
+    {
+        showMusicSources();
+        if (import) musicSourcesPanel.importExtension();
+    };
     musicLibraryPanel.addTo (*this);
     musicLibraryPanel.onChanged = [this] { refreshPlaylist(); updateTransportState(); };
     const auto repairArtwork = [safe = juce::Component::SafePointer<MainComponent> (this)] (const juce::File& file)
@@ -1302,6 +1309,8 @@ void MainComponent::setRestoreControlsEnabled (bool enabled)
 {
     loudnessControls.refresh (enabled);
     musicLibraryPanel.setEnabled (enabled);
+    onlineMusicPanel.setEnabled (enabled);
+    musicSourcesPanel.setEnabled (enabled);
     for (auto* component : std::initializer_list<juce::Component*> {
              &studioModeButton, &listeningModeButton, &settingsButton,
              &effectsButton, &volumeSlider,
@@ -1507,6 +1516,8 @@ void MainComponent::bindSkinComponents()
     musicDirectoriesPanel.bind (skinBindings, report);
     skinLibraryPanel.bind (skinBindings, report);
     musicLibraryPanel.bind (skinBindings, report);
+    skinBindings.bind ("library.online.panel", onlineMusicPanel, report);
+    skinBindings.bind ("settings.sources.panel", musicSourcesPanel, report);
     if (report.hasErrors())
         showStatus (report.toText(), true);
     jassert (! report.hasErrors());
@@ -1586,6 +1597,8 @@ void MainComponent::resized()
         if (musicLibraryPanel.page() == MusicLibraryPanel::Page::overview) requestedEntry = SkinLayoutEntry::library;
         if (musicLibraryPanel.page() == MusicLibraryPanel::Page::collection) requestedEntry = SkinLayoutEntry::collection;
     }
+    if (! settingsDrawerOpen && ! effectsDrawerOpen && musicLibraryPanel.page() == MusicLibraryPanel::Page::online)
+        requestedEntry = SkinLayoutEntry::online;
     if (requestedEntry == SkinLayoutEntry::collection)
         librarySearchEditor.setText (controller.getLibrarySearchQuery(), false);
     else if (! libraryPages)
@@ -1597,6 +1610,7 @@ void MainComponent::resized()
     auto effectiveState = layoutState();
     auto session = workspaceMode == WorkspaceMode::listening
         ? skinManager.sessionForListeningView (requestedEntry, listeningView) : skinManager.activeSession();
+    session = skinManager.sessionForSourcePage (requestedEntry, settingsSection, session);
     session->setAccentColour (controller.getThemeAccentColour());
     const auto& actualLayouts = session->compiledSkin()->layouts;
     if (const auto layout = actualLayouts.find (requestedEntry); layout != actualLayouts.end())
@@ -1751,6 +1765,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
             resized();
             return true;
         }
+        if (activeSkinLayoutEntry == SkinLayoutEntry::online) { musicLibraryPanel.leaveOnline(); return true; }
         if (activeLayoutState.listeningView != ListeningView::deck && activeSkinLayoutEntry == SkinLayoutEntry::listening)
         { setListeningView (ListeningView::deck); return true; }
         if (statusLabel.isVisible())
@@ -1762,6 +1777,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
             return true;
         }
     }
+    if (! key.getModifiers().isCommandDown() && dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent())) return false;
     if (key == juce::KeyPress::spaceKey)
     {
         if (shouldDeferTransportCommands())
@@ -1779,6 +1795,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 
     if (key.getModifiers().isCommandDown() && (key.getKeyCode() == 'f' || key.getKeyCode() == 'F'))
     {
+        if (onlineMusicPanel.isShowing()) { onlineMusicPanel.focusSearch(); return true; }
         if (! settingsDrawerOpen && ! effectsDrawerOpen && musicLibraryPanel.focusOverviewSearch()) return true;
         if (settingsDrawerOpen && pluginSettingsPanel.filters.search.isShowing())
         {
@@ -1805,13 +1822,13 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 
     if (key.getKeyCode() == '1')
     {
-        setWorkspaceMode (WorkspaceMode::studio);
+        setWorkspaceMode (WorkspaceMode::listening);
         return true;
     }
 
     if (key.getKeyCode() == '2')
     {
-        setWorkspaceMode (WorkspaceMode::listening);
+        setWorkspaceMode (WorkspaceMode::studio);
         return true;
     }
 
@@ -1846,7 +1863,7 @@ void MainComponent::applyWorkspaceVisuals()
                                                  : "Open audio, plug-in, and skin settings");
     effectsButton.setToggleState (effectsDrawerOpen, juce::dontSendNotification);
     effectsCloseButton.setButtonText ("Restore rack size");
-    effectsCloseButton.setTooltip (isStudio ? "Return to Studio A" : "Return to Listening B");
+    effectsCloseButton.setTooltip ("Return to " + juce::String (workspaceDisplayName (workspaceMode)));
     queueTitleLabel.setText ("Play queue", juce::dontSendNotification);
     effectRackTitleLabel.setText (effectsDrawerOpen ? "Effects" : "Effect chain", juce::dontSendNotification);
     settingsTitleLabel.setText ("Settings", juce::dontSendNotification);
@@ -2074,7 +2091,7 @@ void MainComponent::paintRowBackground (juce::Graphics& graphics,
         graphics, playlistTable, rowNumber, width, height,
         rowIsSelected,
         track->title + (track->available ? juce::String{} : " (Missing)"),
-        track->file.getFullPathName(),
+        controller.musicSources().locationDescription (*track),
         duration, playlistTable.rowGeometry (height),
         false, false, track->available, track->artist, track->album,
         entry->current && ! controller.isLiveInputSelected(), controller.getLibrary().isFavourite (track->libraryId), 0,
@@ -2093,7 +2110,7 @@ juce::String MainComponent::getCellTooltip (int rowNumber, int)
     const auto* track = entry != nullptr ? &entry->track : nullptr;
     if (track == nullptr)
         return {};
-    juce::StringArray lines { track->title, track->artist, track->album };
+    juce::StringArray lines { track->title, track->artist, track->album, controller.musicSources().locationDescription (*track) };
     lines.removeEmptyStrings();
     lines.removeDuplicates (false);
     return lines.joinIntoString ("\n");
@@ -2929,6 +2946,15 @@ void MainComponent::updateTransportState()
     loudnessControls.refresh (restoreStatus != RestoreStatus::loading && ! pluginInsertionInProgress);
     if (queueViewVersion != controller.getPlaybackQueueVersion()) refreshPlaylist();
     const auto state = controller.getViewState();
+    const auto revision = controller.musicSources().view().revision;
+    const auto sourcesChanged = revision != sourceViewRevision;
+    if (sourcesChanged)
+    {
+        sourceViewRevision = revision;
+        musicSourcesPanel.refresh();
+        onlineMusicPanel.refresh();
+    }
+    refreshSourceContent (state.liveInputSelected ? nullptr : controller.getPlaylist().getSelectedTrack(), sourcesChanged);
     const auto remoteStatus = state.loading ? state.statusMessage : state.remotePlaybackError;
     if (lastRemoteStatus != remoteStatus)
     {
@@ -3146,7 +3172,8 @@ void MainComponent::updateTransportState()
                 nowPlayingFormatLabel.setText (technical, juce::dontSendNotification);
                 nowPlayingLabel.setTooltip (track->title);
                 trackMetaLabel.setTooltip (workByline + "\n" + technical);
-                currentArtwork.setFile (track->id, track->title, juce::File (state.selectedTrackArtworkPath));
+                currentArtwork.setFile (track->id, track->title, track->source.kind == TrackSource::Kind::catalog
+                    ? currentSourceCover : juce::File (state.selectedTrackArtworkPath));
             }
         }
         else
@@ -3284,7 +3311,8 @@ bool MainComponent::performPlayCommand (bool toggle)
         if (musicLibraryPanel.isActive() && musicLibraryPanel.canStartPlayback())
             return musicLibraryPanel.startPlayback();
         const auto selected = queueSourceIndex (playlistTable.getSelectedRow());
-        if (! musicLibraryPanel.isActive() && selected >= 0)
+        if (! musicLibraryPanel.isActive() && selected >= 0
+            && (activeSkinLayoutEntry != SkinLayoutEntry::online || playlistTable.isShowing()))
             return controller.selectTrack (selected) && controller.setPlaying (true);
     }
     return toggle ? controller.playOrPause() : controller.setPlaying (true);

@@ -1,0 +1,2351 @@
+{
+  "apiVersion": 1,
+  "root": {
+    "id": "room-library-65",
+    "type": "stack",
+    "style": "surface.default",
+    "children": [
+      {
+        "id": "room-library-55",
+        "type": "row",
+        "children": [
+          {
+            "id": "room-library-54",
+            "type": "column",
+            "children": [
+              {
+                "id": "room-library-47",
+                "type": "component",
+                "component": "player.open",
+                "style": "textButton.default",
+                "focusOrder": 10,
+                "height": 36,
+                "shrink": 0
+              },
+              {
+                "id": "room-library-48",
+                "type": "component",
+                "component": "library.open",
+                "style": "textButton.default",
+                "focusOrder": 20,
+                "height": 36,
+                "shrink": 0
+              },
+              {
+                "id": "room-library-49-online-page0",
+                "type": "component",
+                "component": "library.online",
+                "style": "textButton.default",
+                "focusOrder": 21,
+                "height": 36,
+                "shrink": 0
+              },
+              {
+                "id": "room-library-49",
+                "type": "component",
+                "component": "library.browseFavourites",
+                "style": "textButton.default",
+                "focusOrder": 30,
+                "height": 36,
+                "shrink": 0
+              },
+              {
+                "id": "room-library-50",
+                "type": "visual",
+                "style": "surface.default",
+                "grow": 1
+              },
+              {
+                "id": "room-library-51",
+                "type": "component",
+                "component": "effects.open",
+                "style": "textButton.default",
+                "focusOrder": 40,
+                "height": 36,
+                "shrink": 0
+              },
+              {
+                "id": "room-library-52",
+                "type": "component",
+                "component": "app.deviceStatus",
+                "style": "label.default",
+                "height": 54,
+                "shrink": 0
+              },
+              {
+                "id": "room-library-53",
+                "type": "component",
+                "component": "settings.open",
+                "style": "textButton.default",
+                "focusOrder": 50,
+                "height": 36,
+                "shrink": 0
+              }
+            ],
+            "gap": 10,
+            "width": 154,
+            "padding": {
+              "top": 28,
+              "left": 14,
+              "right": 10,
+              "bottom": 18
+            },
+            "style": "surface.default",
+            "shrink": 0
+          },
+          {
+            "id": "room-library-45",
+            "type": "column",
+            "children": [
+              {
+                "id": "room-library-24",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "room-library-17",
+                    "type": "component",
+                    "component": "library.breadcrumb",
+                    "style": "label.default",
+                    "grow": 1,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "room-library-18",
+                    "type": "component",
+                    "component": "workspace.listening",
+                    "style": "textButton.default",
+                    "focusOrder": 60,
+                    "width": 112,
+                    "height": 32,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "room-library-19",
+                    "type": "component",
+                    "component": "workspace.studio",
+                    "style": "textButton.default",
+                    "focusOrder": 70,
+                    "width": 98,
+                    "height": 32,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "room-library-20",
+                    "type": "visual",
+                    "style": "surface.default",
+                    "grow": 1
+                  },
+                  {
+                    "id": "room-library-21",
+                    "type": "component",
+                    "component": "player.restore",
+                    "style": "textButton.default",
+                    "visibleWhen": "window.fullscreen",
+                    "focusOrder": 90,
+                    "width": 32,
+                    "height": 32,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "room-library-22",
+                    "type": "component",
+                    "component": "player.fullscreen",
+                    "style": "textButton.default",
+                    "visibleWhen": "not window.fullscreen",
+                    "focusOrder": 100,
+                    "width": 32,
+                    "height": 32,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "room-library-23",
+                    "type": "component",
+                    "component": "player.mini",
+                    "style": "textButton.default",
+                    "focusOrder": 110,
+                    "width": 32,
+                    "height": 32,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10,
+                "height": 44,
+                "shrink": 0,
+                "align": "center",
+                "visibleWhen": "true"
+              },
+              {
+                "id": "room-library-1",
+                "type": "column",
+                "grow": 1,
+                "gap": 12,
+                "children": [
+                  {
+                    "id": "library-back-page0",
+                    "type": "component",
+                    "component": "library.back",
+                    "height": 32,
+                    "width": 112,
+                    "style": "textButton.default",
+                    "focusOrder": 111
+                  },
+                  {
+                    "id": "library-online-panel-page0",
+                    "type": "component",
+                    "component": "library.online.panel",
+                    "grow": 1,
+                    "style": "onlineCatalog.default",
+                    "focusOrder": 180
+                  }
+                ],
+                "minWidth": 0
+              },
+              {
+                "id": "room-library-44",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "room-library-28",
+                    "type": "column",
+                    "children": [
+                      {
+                        "id": "room-library-26",
+                        "type": "component",
+                        "component": "nowPlaying.title",
+                        "style": "label.default",
+                        "height": 26,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "room-library-27",
+                        "type": "component",
+                        "component": "nowPlaying.artist",
+                        "style": "label.default",
+                        "height": 22,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "room-library-46",
+                        "type": "component",
+                        "component": "queue.toggle",
+                        "style": "textButton.default",
+                        "focusOrder": 200,
+                        "height": 28,
+                        "shrink": 0,
+                        "visibleWhen": "not view.liveInput"
+                      }
+                    ],
+                    "gap": 10,
+                    "width": 200
+                  },
+                  {
+                    "id": "room-library-38",
+                    "type": "column",
+                    "children": [
+                      {
+                        "id": "room-library-34",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "room-library-29",
+                            "type": "component",
+                            "component": "transport.shuffle",
+                            "style": "toggleButton.default",
+                            "focusOrder": 210,
+                            "width": 34,
+                            "height": 32,
+                            "shrink": 0,
+                            "visibleWhen": "not view.liveInput"
+                          },
+                          {
+                            "id": "room-library-30",
+                            "type": "component",
+                            "component": "transport.previous",
+                            "style": "textButton.default",
+                            "focusOrder": 220,
+                            "width": 40,
+                            "height": 40,
+                            "shrink": 0,
+                            "visibleWhen": "not view.liveInput"
+                          },
+                          {
+                            "id": "room-library-31-system-media",
+                            "type": "column",
+                            "width": 180,
+                            "height": 64,
+                            "shrink": 0,
+                            "gap": 4,
+                            "align": "center",
+                            "visibleWhen": "view.systemMediaAvailable",
+                            "children": [
+                              {
+                                "id": "room-library-31-system-media-buttons",
+                                "type": "row",
+                                "height": 32,
+                                "gap": 4,
+                                "align": "center",
+                                "justify": "center",
+                                "children": [
+                                  {
+                                    "id": "room-library-31-system-media-shuffle",
+                                    "type": "component",
+                                    "component": "transport.systemShuffle",
+                                    "style": "toggleButton.default",
+                                    "width": 28,
+                                    "height": 28,
+                                    "shrink": 0,
+                                    "focusOrder": 303
+                                  },
+                                  {
+                                    "id": "room-library-31-system-media-0",
+                                    "type": "component",
+                                    "component": "transport.systemPrevious",
+                                    "style": "textButton.default",
+                                    "width": 32,
+                                    "height": 32,
+                                    "shrink": 0,
+                                    "focusOrder": 304
+                                  },
+                                  {
+                                    "id": "room-library-31-system-media-1",
+                                    "type": "component",
+                                    "component": "transport.systemPlayPause",
+                                    "style": "textButton.default",
+                                    "width": 32,
+                                    "height": 32,
+                                    "shrink": 0,
+                                    "focusOrder": 305
+                                  },
+                                  {
+                                    "id": "room-library-31-system-media-2",
+                                    "type": "component",
+                                    "component": "transport.systemNext",
+                                    "style": "textButton.default",
+                                    "width": 32,
+                                    "height": 32,
+                                    "shrink": 0,
+                                    "focusOrder": 306
+                                  },
+                                  {
+                                    "id": "room-library-31-system-media-repeat",
+                                    "type": "component",
+                                    "component": "transport.systemRepeat",
+                                    "style": "textButton.default",
+                                    "width": 28,
+                                    "height": 28,
+                                    "shrink": 0,
+                                    "focusOrder": 307
+                                  }
+                                ]
+                              },
+                              {
+                                "id": "room-library-31-system-media-timeline",
+                                "type": "stack",
+                                "height": 28,
+                                "children": [
+                                  {
+                                    "id": "room-library-31-system-media-time",
+                                    "type": "component",
+                                    "component": "transport.systemTime",
+                                    "style": "label.default",
+                                    "shrink": 0,
+                                    "presentation": "split",
+                                    "anchors": {
+                                      "left": 0,
+                                      "right": 0,
+                                      "top": 0,
+                                      "bottom": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "room-library-31-system-media-seek",
+                                    "type": "component",
+                                    "component": "transport.systemSeek",
+                                    "style": "linearSlider.default",
+                                    "presentation": "linearHorizontal",
+                                    "focusOrder": 308,
+                                    "anchors": {
+                                      "left": 48,
+                                      "right": 48,
+                                      "top": 0,
+                                      "bottom": 0
+                                    },
+                                    "zIndex": 1
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "id": "room-library-31",
+                            "type": "component",
+                            "component": "transport.playPause",
+                            "style": "textButton.default",
+                            "focusOrder": 233,
+                            "width": 48,
+                            "height": 48,
+                            "shrink": 0
+                          },
+                          {
+                            "id": "room-library-32",
+                            "type": "component",
+                            "component": "transport.next",
+                            "style": "textButton.default",
+                            "focusOrder": 243,
+                            "width": 40,
+                            "height": 40,
+                            "shrink": 0,
+                            "visibleWhen": "not view.liveInput"
+                          },
+                          {
+                            "id": "room-library-33",
+                            "type": "component",
+                            "component": "transport.repeatCycle",
+                            "style": "textButton.default",
+                            "focusOrder": 253,
+                            "width": 34,
+                            "height": 32,
+                            "shrink": 0,
+                            "visibleWhen": "not view.liveInput"
+                          }
+                        ],
+                        "gap": 10,
+                        "justify": "center",
+                        "align": "center",
+                        "height": 64
+                      },
+                      {
+                        "id": "room-library-37",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "room-library-35",
+                            "type": "component",
+                            "component": "transport.seek",
+                            "style": "linearSlider.default",
+                            "grow": 1,
+                            "presentation": "linearHorizontal",
+                            "focusOrder": 263,
+                            "height": 28,
+                            "shrink": 0,
+                            "visibleWhen": "not view.liveInput"
+                          },
+                          {
+                            "id": "room-library-36",
+                            "type": "component",
+                            "component": "transport.time",
+                            "style": "label.default",
+                            "width": 108,
+                            "height": 28,
+                            "shrink": 0,
+                            "visibleWhen": "not view.liveInput"
+                          }
+                        ],
+                        "gap": 10
+                      }
+                    ],
+                    "gap": 4,
+                    "grow": 1
+                  },
+                  {
+                    "id": "room-library-43",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "room-library-39",
+                        "type": "component",
+                        "component": "transport.volume",
+                        "style": "rotarySlider.default",
+                        "presentation": "rotary",
+                        "focusOrder": 273,
+                        "width": 62,
+                        "height": 62,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "room-library-42",
+                        "type": "column",
+                        "children": [
+                          {
+                            "id": "room-library-40",
+                            "type": "component",
+                            "component": "transport.volumeLabel",
+                            "style": "label.default",
+                            "height": 20,
+                            "shrink": 0
+                          },
+                          {
+                            "id": "room-library-41",
+                            "type": "component",
+                            "component": "transport.volumeValue",
+                            "style": "label.default",
+                            "height": 22,
+                            "shrink": 0
+                          }
+                        ],
+                        "gap": 10,
+                        "width": 56
+                      }
+                    ],
+                    "gap": 6,
+                    "width": 132,
+                    "align": "center"
+                  }
+                ],
+                "gap": 20,
+                "height": 100,
+                "padding": {
+                  "top": 10,
+                  "bottom": 10,
+                  "left": 0,
+                  "right": 0
+                },
+                "align": "center",
+                "shrink": 0,
+                "visibleWhen": "true"
+              }
+            ],
+            "gap": 16,
+            "grow": 1,
+            "padding": {
+              "top": 12,
+              "right": 24,
+              "bottom": 10,
+              "left": 24
+            }
+          }
+        ],
+        "gap": 0,
+        "grow": 1,
+        "anchors": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      {
+        "id": "room-library-64",
+        "type": "component",
+        "component": "app.status",
+        "style": "label.default",
+        "anchors": {
+          "left": 180,
+          "right": 24,
+          "bottom": 112
+        },
+        "zIndex": 50,
+        "height": 48,
+        "shrink": 0
+      },
+      {
+        "id": "room-library-63",
+        "type": "column",
+        "children": [
+          {
+            "id": "room-library-59",
+            "type": "row",
+            "children": [
+              {
+                "id": "room-library-56",
+                "type": "component",
+                "component": "queue.title",
+                "style": "label.default",
+                "grow": 1,
+                "height": 30,
+                "shrink": 0,
+                "visibleWhen": "not view.liveInput"
+              },
+              {
+                "id": "room-library-57",
+                "type": "component",
+                "component": "queue.count",
+                "style": "label.default",
+                "width": 50,
+                "height": 30,
+                "shrink": 0,
+                "visibleWhen": "not view.liveInput"
+              },
+              {
+                "id": "room-library-58",
+                "type": "component",
+                "component": "queue.actions",
+                "style": "textButton.default",
+                "focusOrder": 283,
+                "width": 70,
+                "height": 30,
+                "shrink": 0,
+                "visibleWhen": "not view.liveInput"
+              }
+            ],
+            "gap": 10,
+            "height": 30
+          },
+          {
+            "id": "room-library-62",
+            "type": "stack",
+            "grow": 1,
+            "children": [
+              {
+                "id": "room-library-60",
+                "type": "component",
+                "component": "queue.table",
+                "style": "table.default",
+                "presentation": "list",
+                "anchors": {
+                  "left": 0,
+                  "right": 0,
+                  "top": 0,
+                  "bottom": 0
+                },
+                "focusOrder": 293,
+                "visibleWhen": "not view.liveInput"
+              },
+              {
+                "id": "room-library-61",
+                "type": "component",
+                "component": "queue.empty",
+                "style": "label.default",
+                "anchors": {
+                  "left": 0,
+                  "right": 0,
+                  "top": 0,
+                  "bottom": 0
+                },
+                "visibleWhen": "not view.liveInput"
+              }
+            ]
+          }
+        ],
+        "gap": 10,
+        "width": 330,
+        "padding": 14,
+        "style": "surface.default",
+        "visibleWhen": "view.queueOpen",
+        "pointerEvents": "block",
+        "anchors": {
+          "right": 24,
+          "top": 70,
+          "bottom": 120
+        },
+        "zIndex": 30
+      }
+    ]
+  },
+  "breakpoints": [
+    {
+      "when": {
+        "workspace": "studio",
+        "state": "view.liveInput"
+      },
+      "root": {
+        "id": "live-branch-00--room-library-130",
+        "type": "stack",
+        "style": "surface.default",
+        "children": [
+          {
+            "id": "live-branch-00--room-library-120",
+            "type": "row",
+            "children": [
+              {
+                "id": "live-branch-00--room-library-119",
+                "type": "column",
+                "children": [
+                  {
+                    "id": "live-branch-00--room-library-112",
+                    "type": "component",
+                    "component": "player.open",
+                    "style": "textButton.default",
+                    "focusOrder": 10,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-library-113",
+                    "type": "component",
+                    "component": "library.open",
+                    "style": "textButton.default",
+                    "focusOrder": 20,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-library-114-online-page1",
+                    "type": "component",
+                    "component": "library.online",
+                    "style": "textButton.default",
+                    "focusOrder": 21,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-library-114",
+                    "type": "component",
+                    "component": "library.browseFavourites",
+                    "style": "textButton.default",
+                    "focusOrder": 30,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-library-115",
+                    "type": "visual",
+                    "style": "surface.default",
+                    "grow": 1
+                  },
+                  {
+                    "id": "live-branch-00--room-library-116",
+                    "type": "component",
+                    "component": "effects.open",
+                    "style": "textButton.default",
+                    "focusOrder": 40,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-library-117",
+                    "type": "component",
+                    "component": "app.deviceStatus",
+                    "style": "label.default",
+                    "height": 54,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-library-118",
+                    "type": "component",
+                    "component": "settings.open",
+                    "style": "textButton.default",
+                    "focusOrder": 50,
+                    "height": 36,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10,
+                "width": 154,
+                "padding": {
+                  "top": 28,
+                  "left": 14,
+                  "right": 10,
+                  "bottom": 18
+                },
+                "style": "surface.default",
+                "shrink": 0
+              },
+              {
+                "id": "live-branch-00--room-library-110",
+                "type": "column",
+                "children": [
+                  {
+                    "id": "live-branch-00--room-library-89",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "live-branch-00--room-library-82",
+                        "type": "component",
+                        "component": "library.breadcrumb",
+                        "style": "label.default",
+                        "grow": 1,
+                        "height": 30,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-library-83",
+                        "type": "component",
+                        "component": "workspace.listening",
+                        "style": "textButton.default",
+                        "focusOrder": 60,
+                        "width": 112,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-library-84",
+                        "type": "component",
+                        "component": "workspace.studio",
+                        "style": "textButton.default",
+                        "focusOrder": 70,
+                        "width": 98,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-library-85",
+                        "type": "visual",
+                        "style": "surface.default",
+                        "grow": 1
+                      },
+                      {
+                        "id": "live-branch-00--room-library-86",
+                        "type": "component",
+                        "component": "player.restore",
+                        "style": "textButton.default",
+                        "visibleWhen": "window.fullscreen",
+                        "focusOrder": 90,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-library-87",
+                        "type": "component",
+                        "component": "player.fullscreen",
+                        "style": "textButton.default",
+                        "visibleWhen": "not window.fullscreen",
+                        "focusOrder": 100,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-library-88",
+                        "type": "component",
+                        "component": "player.mini",
+                        "style": "textButton.default",
+                        "focusOrder": 110,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      }
+                    ],
+                    "gap": 10,
+                    "height": 44,
+                    "shrink": 0,
+                    "align": "center",
+                    "visibleWhen": "true"
+                  },
+                  {
+                    "id": "live-branch-00--room-library-66",
+                    "type": "column",
+                    "grow": 1,
+                    "gap": 12,
+                    "children": [
+                      {
+                        "id": "library-back-page1",
+                        "type": "component",
+                        "component": "library.back",
+                        "height": 32,
+                        "width": 112,
+                        "style": "textButton.default",
+                        "focusOrder": 111
+                      },
+                      {
+                        "id": "library-online-panel-page1",
+                        "type": "component",
+                        "component": "library.online.panel",
+                        "grow": 1,
+                        "style": "onlineCatalog.default",
+                        "focusOrder": 180
+                      }
+                    ],
+                    "minWidth": 0
+                  },
+                  {
+                    "id": "live-branch-00--room-library-109-live",
+                    "height": 100,
+                    "padding": {
+                      "top": 10,
+                      "bottom": 10,
+                      "left": 0,
+                      "right": 0
+                    },
+                    "shrink": 0,
+                    "visibleWhen": "true",
+                    "type": "row",
+                    "gap": 12,
+                    "align": "center",
+                    "children": [
+                      {
+                        "id": "live-branch-00--room-library-109-live-toggle-system-media",
+                        "type": "column",
+                        "width": 180,
+                        "height": 64,
+                        "shrink": 0,
+                        "gap": 4,
+                        "align": "center",
+                        "visibleWhen": "view.systemMediaAvailable",
+                        "children": [
+                          {
+                            "id": "live-branch-00--room-library-109-live-toggle-system-media-buttons",
+                            "type": "row",
+                            "height": 32,
+                            "gap": 4,
+                            "align": "center",
+                            "justify": "center",
+                            "children": [
+                              {
+                                "id": "live-branch-00--room-library-109-live-toggle-system-media-shuffle",
+                                "type": "component",
+                                "component": "transport.systemShuffle",
+                                "style": "toggleButton.default",
+                                "width": 28,
+                                "height": 28,
+                                "shrink": 0,
+                                "focusOrder": 1015
+                              },
+                              {
+                                "id": "live-branch-00--room-library-109-live-toggle-system-media-0",
+                                "type": "component",
+                                "component": "transport.systemPrevious",
+                                "style": "textButton.default",
+                                "width": 32,
+                                "height": 32,
+                                "shrink": 0,
+                                "focusOrder": 1016
+                              },
+                              {
+                                "id": "live-branch-00--room-library-109-live-toggle-system-media-1",
+                                "type": "component",
+                                "component": "transport.systemPlayPause",
+                                "style": "textButton.default",
+                                "width": 32,
+                                "height": 32,
+                                "shrink": 0,
+                                "focusOrder": 1017
+                              },
+                              {
+                                "id": "live-branch-00--room-library-109-live-toggle-system-media-2",
+                                "type": "component",
+                                "component": "transport.systemNext",
+                                "style": "textButton.default",
+                                "width": 32,
+                                "height": 32,
+                                "shrink": 0,
+                                "focusOrder": 1018
+                              },
+                              {
+                                "id": "live-branch-00--room-library-109-live-toggle-system-media-repeat",
+                                "type": "component",
+                                "component": "transport.systemRepeat",
+                                "style": "textButton.default",
+                                "width": 28,
+                                "height": 28,
+                                "shrink": 0,
+                                "focusOrder": 1019
+                              }
+                            ]
+                          },
+                          {
+                            "id": "live-branch-00--room-library-109-live-toggle-system-media-timeline",
+                            "type": "stack",
+                            "height": 28,
+                            "children": [
+                              {
+                                "type": "component",
+                                "style": "label.default",
+                                "id": "live-branch-00--room-library-109-live-toggle-system-media-time",
+                                "component": "transport.systemTime",
+                                "presentation": "split",
+                                "anchors": {
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 0,
+                                  "bottom": 0
+                                }
+                              },
+                              {
+                                "id": "live-branch-00--room-library-109-live-toggle-system-media-seek",
+                                "type": "component",
+                                "component": "transport.systemSeek",
+                                "style": "linearSlider.default",
+                                "presentation": "linearHorizontal",
+                                "focusOrder": 1020,
+                                "anchors": {
+                                  "left": 48,
+                                  "right": 48,
+                                  "top": 0,
+                                  "bottom": 0
+                                },
+                                "zIndex": 1
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "component": "transport.playPause",
+                        "style": "textButton.default",
+                        "id": "live-branch-00--room-library-109-live-toggle",
+                        "type": "component",
+                        "width": 40,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 1003
+                      },
+                      {
+                        "id": "live-branch-00--room-library-109-live-source",
+                        "type": "component",
+                        "component": "transport.liveSignal",
+                        "style": "label.live",
+                        "height": 24,
+                        "shrink": 1,
+                        "grow": 1,
+                        "minWidth": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-library-109-live-processing",
+                        "type": "component",
+                        "component": "transport.liveStatus",
+                        "style": "label.live",
+                        "height": 24,
+                        "shrink": 0,
+                        "width": 196
+                      },
+                      {
+                        "id": "live-branch-00--room-library-109-live-output",
+                        "type": "component",
+                        "component": "transport.liveOutput",
+                        "style": "label.live",
+                        "height": 24,
+                        "shrink": 1,
+                        "grow": 1,
+                        "minWidth": 0
+                      },
+                      {
+                        "id": "live-branch-00--room-library-109-live-meter",
+                        "type": "component",
+                        "component": "transport.liveLevel",
+                        "style": "outputStage.liveLevel",
+                        "width": 60,
+                        "height": 16,
+                        "shrink": 0
+                      },
+                      {
+                        "component": "transport.volume",
+                        "style": "rotarySlider.default",
+                        "presentation": "rotary",
+                        "id": "live-branch-00--room-library-109-live-volume",
+                        "type": "component",
+                        "width": 48,
+                        "height": 48,
+                        "shrink": 0,
+                        "focusOrder": 1004
+                      },
+                      {
+                        "component": "queue.toggle",
+                        "style": "textButton.default",
+                        "id": "live-branch-00--room-library-109-live-queue",
+                        "type": "component",
+                        "width": 28,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 1005,
+                        "visibleWhen": "not view.liveInput"
+                      }
+                    ]
+                  }
+                ],
+                "gap": 16,
+                "grow": 1,
+                "padding": {
+                  "top": 12,
+                  "right": 24,
+                  "bottom": 10,
+                  "left": 24
+                }
+              }
+            ],
+            "gap": 0,
+            "grow": 1,
+            "anchors": {
+              "left": 0,
+              "right": 0,
+              "top": 0,
+              "bottom": 0
+            }
+          },
+          {
+            "id": "live-branch-00--room-library-129",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.default",
+            "anchors": {
+              "left": 180,
+              "right": 24,
+              "bottom": 112
+            },
+            "zIndex": 50,
+            "height": 48,
+            "shrink": 0
+          },
+          {
+            "id": "live-branch-00--room-library-128",
+            "type": "column",
+            "children": [
+              {
+                "id": "live-branch-00--room-library-124",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "live-branch-00--room-library-121",
+                    "type": "component",
+                    "component": "queue.title",
+                    "style": "label.default",
+                    "grow": 1,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "live-branch-00--room-library-122",
+                    "type": "component",
+                    "component": "queue.count",
+                    "style": "label.default",
+                    "width": 50,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "live-branch-00--room-library-123",
+                    "type": "component",
+                    "component": "queue.actions",
+                    "style": "textButton.default",
+                    "focusOrder": 280,
+                    "width": 70,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  }
+                ],
+                "gap": 10,
+                "height": 30
+              },
+              {
+                "id": "live-branch-00--room-library-127",
+                "type": "stack",
+                "grow": 1,
+                "children": [
+                  {
+                    "id": "live-branch-00--room-library-125",
+                    "type": "component",
+                    "component": "queue.table",
+                    "style": "table.default",
+                    "presentation": "list",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "focusOrder": 290,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "live-branch-00--room-library-126",
+                    "type": "component",
+                    "component": "queue.empty",
+                    "style": "label.default",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "visibleWhen": "not view.liveInput"
+                  }
+                ]
+              }
+            ],
+            "gap": 10,
+            "width": 330,
+            "padding": 14,
+            "style": "surface.studio",
+            "visibleWhen": "view.queueOpen",
+            "pointerEvents": "block",
+            "anchors": {
+              "right": 24,
+              "top": 70,
+              "bottom": 120
+            },
+            "zIndex": 30
+          }
+        ]
+      },
+      "ancillaryStyles": {
+        "popupMenu": "popupMenu.default",
+        "tooltip": "tooltip.default",
+        "scrollBar": "scrollBar.default",
+        "smartPlaylistEditor": "smartPlaylistEditor.default"
+      }
+    },
+    {
+      "when": {
+        "workspace": "studio"
+      },
+      "root": {
+        "id": "room-library-130",
+        "type": "stack",
+        "style": "surface.default",
+        "children": [
+          {
+            "id": "room-library-120",
+            "type": "row",
+            "children": [
+              {
+                "id": "room-library-119",
+                "type": "column",
+                "children": [
+                  {
+                    "id": "room-library-112",
+                    "type": "component",
+                    "component": "player.open",
+                    "style": "textButton.default",
+                    "focusOrder": 10,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "room-library-113",
+                    "type": "component",
+                    "component": "library.open",
+                    "style": "textButton.default",
+                    "focusOrder": 20,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "room-library-114-online-page2",
+                    "type": "component",
+                    "component": "library.online",
+                    "style": "textButton.default",
+                    "focusOrder": 21,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "room-library-114",
+                    "type": "component",
+                    "component": "library.browseFavourites",
+                    "style": "textButton.default",
+                    "focusOrder": 30,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "room-library-115",
+                    "type": "visual",
+                    "style": "surface.default",
+                    "grow": 1
+                  },
+                  {
+                    "id": "room-library-116",
+                    "type": "component",
+                    "component": "effects.open",
+                    "style": "textButton.default",
+                    "focusOrder": 40,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "room-library-117",
+                    "type": "component",
+                    "component": "app.deviceStatus",
+                    "style": "label.default",
+                    "height": 54,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "room-library-118",
+                    "type": "component",
+                    "component": "settings.open",
+                    "style": "textButton.default",
+                    "focusOrder": 50,
+                    "height": 36,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10,
+                "width": 154,
+                "padding": {
+                  "top": 28,
+                  "left": 14,
+                  "right": 10,
+                  "bottom": 18
+                },
+                "style": "surface.default",
+                "shrink": 0
+              },
+              {
+                "id": "room-library-110",
+                "type": "column",
+                "children": [
+                  {
+                    "id": "room-library-89",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "room-library-82",
+                        "type": "component",
+                        "component": "library.breadcrumb",
+                        "style": "label.default",
+                        "grow": 1,
+                        "height": 30,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "room-library-83",
+                        "type": "component",
+                        "component": "workspace.listening",
+                        "style": "textButton.default",
+                        "focusOrder": 60,
+                        "width": 112,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "room-library-84",
+                        "type": "component",
+                        "component": "workspace.studio",
+                        "style": "textButton.default",
+                        "focusOrder": 70,
+                        "width": 98,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "room-library-85",
+                        "type": "visual",
+                        "style": "surface.default",
+                        "grow": 1
+                      },
+                      {
+                        "id": "room-library-86",
+                        "type": "component",
+                        "component": "player.restore",
+                        "style": "textButton.default",
+                        "visibleWhen": "window.fullscreen",
+                        "focusOrder": 90,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "room-library-87",
+                        "type": "component",
+                        "component": "player.fullscreen",
+                        "style": "textButton.default",
+                        "visibleWhen": "not window.fullscreen",
+                        "focusOrder": 100,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "room-library-88",
+                        "type": "component",
+                        "component": "player.mini",
+                        "style": "textButton.default",
+                        "focusOrder": 110,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      }
+                    ],
+                    "gap": 10,
+                    "height": 44,
+                    "shrink": 0,
+                    "align": "center",
+                    "visibleWhen": "true"
+                  },
+                  {
+                    "id": "room-library-66",
+                    "type": "column",
+                    "grow": 1,
+                    "gap": 12,
+                    "children": [
+                      {
+                        "id": "library-back-page2",
+                        "type": "component",
+                        "component": "library.back",
+                        "height": 32,
+                        "width": 112,
+                        "style": "textButton.default",
+                        "focusOrder": 111
+                      },
+                      {
+                        "id": "library-online-panel-page2",
+                        "type": "component",
+                        "component": "library.online.panel",
+                        "grow": 1,
+                        "style": "onlineCatalog.default",
+                        "focusOrder": 180
+                      }
+                    ],
+                    "minWidth": 0
+                  },
+                  {
+                    "id": "room-library-109",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "room-library-93",
+                        "type": "column",
+                        "children": [
+                          {
+                            "id": "room-library-91",
+                            "type": "component",
+                            "component": "nowPlaying.title",
+                            "style": "label.default",
+                            "height": 26,
+                            "shrink": 0
+                          },
+                          {
+                            "id": "room-library-92",
+                            "type": "component",
+                            "component": "nowPlaying.artist",
+                            "style": "label.default",
+                            "height": 22,
+                            "shrink": 0
+                          },
+                          {
+                            "id": "room-library-111",
+                            "type": "component",
+                            "component": "queue.toggle",
+                            "style": "textButton.default",
+                            "focusOrder": 200,
+                            "height": 28,
+                            "shrink": 0,
+                            "visibleWhen": "not view.liveInput"
+                          }
+                        ],
+                        "gap": 10,
+                        "width": 200
+                      },
+                      {
+                        "id": "room-library-103",
+                        "type": "column",
+                        "children": [
+                          {
+                            "id": "room-library-99",
+                            "type": "row",
+                            "children": [
+                              {
+                                "id": "room-library-94",
+                                "type": "component",
+                                "component": "transport.shuffle",
+                                "style": "toggleButton.default",
+                                "focusOrder": 210,
+                                "width": 34,
+                                "height": 32,
+                                "shrink": 0,
+                                "visibleWhen": "not view.liveInput"
+                              },
+                              {
+                                "id": "room-library-95",
+                                "type": "component",
+                                "component": "transport.previous",
+                                "style": "textButton.default",
+                                "focusOrder": 220,
+                                "width": 40,
+                                "height": 40,
+                                "shrink": 0,
+                                "visibleWhen": "not view.liveInput"
+                              },
+                              {
+                                "id": "room-library-96-system-media",
+                                "type": "column",
+                                "width": 180,
+                                "height": 64,
+                                "shrink": 0,
+                                "gap": 4,
+                                "align": "center",
+                                "visibleWhen": "view.systemMediaAvailable",
+                                "children": [
+                                  {
+                                    "id": "room-library-96-system-media-buttons",
+                                    "type": "row",
+                                    "height": 32,
+                                    "gap": 4,
+                                    "align": "center",
+                                    "justify": "center",
+                                    "children": [
+                                      {
+                                        "id": "room-library-96-system-media-shuffle",
+                                        "type": "component",
+                                        "component": "transport.systemShuffle",
+                                        "style": "toggleButton.default",
+                                        "width": 28,
+                                        "height": 28,
+                                        "shrink": 0,
+                                        "focusOrder": 303
+                                      },
+                                      {
+                                        "id": "room-library-96-system-media-0",
+                                        "type": "component",
+                                        "component": "transport.systemPrevious",
+                                        "style": "textButton.default",
+                                        "width": 32,
+                                        "height": 32,
+                                        "shrink": 0,
+                                        "focusOrder": 304
+                                      },
+                                      {
+                                        "id": "room-library-96-system-media-1",
+                                        "type": "component",
+                                        "component": "transport.systemPlayPause",
+                                        "style": "textButton.default",
+                                        "width": 32,
+                                        "height": 32,
+                                        "shrink": 0,
+                                        "focusOrder": 305
+                                      },
+                                      {
+                                        "id": "room-library-96-system-media-2",
+                                        "type": "component",
+                                        "component": "transport.systemNext",
+                                        "style": "textButton.default",
+                                        "width": 32,
+                                        "height": 32,
+                                        "shrink": 0,
+                                        "focusOrder": 306
+                                      },
+                                      {
+                                        "id": "room-library-96-system-media-repeat",
+                                        "type": "component",
+                                        "component": "transport.systemRepeat",
+                                        "style": "textButton.default",
+                                        "width": 28,
+                                        "height": 28,
+                                        "shrink": 0,
+                                        "focusOrder": 307
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "id": "room-library-96-system-media-timeline",
+                                    "type": "stack",
+                                    "height": 28,
+                                    "children": [
+                                      {
+                                        "id": "room-library-96-system-media-time",
+                                        "type": "component",
+                                        "component": "transport.systemTime",
+                                        "style": "label.default",
+                                        "shrink": 0,
+                                        "presentation": "split",
+                                        "anchors": {
+                                          "left": 0,
+                                          "right": 0,
+                                          "top": 0,
+                                          "bottom": 0
+                                        }
+                                      },
+                                      {
+                                        "id": "room-library-96-system-media-seek",
+                                        "type": "component",
+                                        "component": "transport.systemSeek",
+                                        "style": "linearSlider.default",
+                                        "presentation": "linearHorizontal",
+                                        "focusOrder": 308,
+                                        "anchors": {
+                                          "left": 48,
+                                          "right": 48,
+                                          "top": 0,
+                                          "bottom": 0
+                                        },
+                                        "zIndex": 1
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "id": "room-library-96",
+                                "type": "component",
+                                "component": "transport.playPause",
+                                "style": "textButton.default",
+                                "focusOrder": 233,
+                                "width": 48,
+                                "height": 48,
+                                "shrink": 0
+                              },
+                              {
+                                "id": "room-library-97",
+                                "type": "component",
+                                "component": "transport.next",
+                                "style": "textButton.default",
+                                "focusOrder": 243,
+                                "width": 40,
+                                "height": 40,
+                                "shrink": 0,
+                                "visibleWhen": "not view.liveInput"
+                              },
+                              {
+                                "id": "room-library-98",
+                                "type": "component",
+                                "component": "transport.repeatCycle",
+                                "style": "textButton.default",
+                                "focusOrder": 253,
+                                "width": 34,
+                                "height": 32,
+                                "shrink": 0,
+                                "visibleWhen": "not view.liveInput"
+                              }
+                            ],
+                            "gap": 10,
+                            "justify": "center",
+                            "align": "center",
+                            "height": 64
+                          },
+                          {
+                            "id": "room-library-102",
+                            "type": "row",
+                            "children": [
+                              {
+                                "id": "room-library-100",
+                                "type": "component",
+                                "component": "transport.seek",
+                                "style": "linearSlider.default",
+                                "grow": 1,
+                                "presentation": "linearHorizontal",
+                                "focusOrder": 263,
+                                "height": 28,
+                                "shrink": 0,
+                                "visibleWhen": "not view.liveInput"
+                              },
+                              {
+                                "id": "room-library-101",
+                                "type": "component",
+                                "component": "transport.time",
+                                "style": "label.default",
+                                "width": 108,
+                                "height": 28,
+                                "shrink": 0,
+                                "visibleWhen": "not view.liveInput"
+                              }
+                            ],
+                            "gap": 10
+                          }
+                        ],
+                        "gap": 4,
+                        "grow": 1
+                      },
+                      {
+                        "id": "room-library-108",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "room-library-104",
+                            "type": "component",
+                            "component": "transport.volume",
+                            "style": "rotarySlider.default",
+                            "presentation": "rotary",
+                            "focusOrder": 273,
+                            "width": 62,
+                            "height": 62,
+                            "shrink": 0
+                          },
+                          {
+                            "id": "room-library-107",
+                            "type": "column",
+                            "children": [
+                              {
+                                "id": "room-library-105",
+                                "type": "component",
+                                "component": "transport.volumeLabel",
+                                "style": "label.default",
+                                "height": 20,
+                                "shrink": 0
+                              },
+                              {
+                                "id": "room-library-106",
+                                "type": "component",
+                                "component": "transport.volumeValue",
+                                "style": "label.default",
+                                "height": 22,
+                                "shrink": 0
+                              }
+                            ],
+                            "gap": 10,
+                            "width": 56
+                          }
+                        ],
+                        "gap": 6,
+                        "width": 132,
+                        "align": "center"
+                      }
+                    ],
+                    "gap": 20,
+                    "height": 100,
+                    "padding": {
+                      "top": 10,
+                      "bottom": 10,
+                      "left": 0,
+                      "right": 0
+                    },
+                    "align": "center",
+                    "shrink": 0,
+                    "visibleWhen": "true"
+                  }
+                ],
+                "gap": 16,
+                "grow": 1,
+                "padding": {
+                  "top": 12,
+                  "right": 24,
+                  "bottom": 10,
+                  "left": 24
+                }
+              }
+            ],
+            "gap": 0,
+            "grow": 1,
+            "anchors": {
+              "left": 0,
+              "right": 0,
+              "top": 0,
+              "bottom": 0
+            }
+          },
+          {
+            "id": "room-library-129",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.default",
+            "anchors": {
+              "left": 180,
+              "right": 24,
+              "bottom": 112
+            },
+            "zIndex": 50,
+            "height": 48,
+            "shrink": 0
+          },
+          {
+            "id": "room-library-128",
+            "type": "column",
+            "children": [
+              {
+                "id": "room-library-124",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "room-library-121",
+                    "type": "component",
+                    "component": "queue.title",
+                    "style": "label.default",
+                    "grow": 1,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "room-library-122",
+                    "type": "component",
+                    "component": "queue.count",
+                    "style": "label.default",
+                    "width": 50,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "room-library-123",
+                    "type": "component",
+                    "component": "queue.actions",
+                    "style": "textButton.default",
+                    "focusOrder": 283,
+                    "width": 70,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  }
+                ],
+                "gap": 10,
+                "height": 30
+              },
+              {
+                "id": "room-library-127",
+                "type": "stack",
+                "grow": 1,
+                "children": [
+                  {
+                    "id": "room-library-125",
+                    "type": "component",
+                    "component": "queue.table",
+                    "style": "table.default",
+                    "presentation": "list",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "focusOrder": 293,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "room-library-126",
+                    "type": "component",
+                    "component": "queue.empty",
+                    "style": "label.default",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "visibleWhen": "not view.liveInput"
+                  }
+                ]
+              }
+            ],
+            "gap": 10,
+            "width": 330,
+            "padding": 14,
+            "style": "surface.studio",
+            "visibleWhen": "view.queueOpen",
+            "pointerEvents": "block",
+            "anchors": {
+              "right": 24,
+              "top": 70,
+              "bottom": 120
+            },
+            "zIndex": 30
+          }
+        ]
+      },
+      "ancillaryStyles": {
+        "popupMenu": "popupMenu.default",
+        "tooltip": "tooltip.default",
+        "scrollBar": "scrollBar.default",
+        "smartPlaylistEditor": "smartPlaylistEditor.default"
+      }
+    },
+    {
+      "when": {
+        "state": "view.liveInput"
+      },
+      "root": {
+        "id": "live-branch-02--room-library-65",
+        "type": "stack",
+        "style": "surface.default",
+        "children": [
+          {
+            "id": "live-branch-02--room-library-55",
+            "type": "row",
+            "children": [
+              {
+                "id": "live-branch-02--room-library-54",
+                "type": "column",
+                "children": [
+                  {
+                    "id": "live-branch-02--room-library-47",
+                    "type": "component",
+                    "component": "player.open",
+                    "style": "textButton.default",
+                    "focusOrder": 10,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-library-48",
+                    "type": "component",
+                    "component": "library.open",
+                    "style": "textButton.default",
+                    "focusOrder": 20,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-library-49-online-page3",
+                    "type": "component",
+                    "component": "library.online",
+                    "style": "textButton.default",
+                    "focusOrder": 21,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-library-49",
+                    "type": "component",
+                    "component": "library.browseFavourites",
+                    "style": "textButton.default",
+                    "focusOrder": 30,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-library-50",
+                    "type": "visual",
+                    "style": "surface.default",
+                    "grow": 1
+                  },
+                  {
+                    "id": "live-branch-02--room-library-51",
+                    "type": "component",
+                    "component": "effects.open",
+                    "style": "textButton.default",
+                    "focusOrder": 40,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-library-52",
+                    "type": "component",
+                    "component": "app.deviceStatus",
+                    "style": "label.default",
+                    "height": 54,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-library-53",
+                    "type": "component",
+                    "component": "settings.open",
+                    "style": "textButton.default",
+                    "focusOrder": 50,
+                    "height": 36,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10,
+                "width": 154,
+                "padding": {
+                  "top": 28,
+                  "left": 14,
+                  "right": 10,
+                  "bottom": 18
+                },
+                "style": "surface.default",
+                "shrink": 0
+              },
+              {
+                "id": "live-branch-02--room-library-45",
+                "type": "column",
+                "children": [
+                  {
+                    "id": "live-branch-02--room-library-24",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "live-branch-02--room-library-17",
+                        "type": "component",
+                        "component": "library.breadcrumb",
+                        "style": "label.default",
+                        "grow": 1,
+                        "height": 30,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-library-18",
+                        "type": "component",
+                        "component": "workspace.listening",
+                        "style": "textButton.default",
+                        "focusOrder": 60,
+                        "width": 112,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-library-19",
+                        "type": "component",
+                        "component": "workspace.studio",
+                        "style": "textButton.default",
+                        "focusOrder": 70,
+                        "width": 98,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-library-20",
+                        "type": "visual",
+                        "style": "surface.default",
+                        "grow": 1
+                      },
+                      {
+                        "id": "live-branch-02--room-library-21",
+                        "type": "component",
+                        "component": "player.restore",
+                        "style": "textButton.default",
+                        "visibleWhen": "window.fullscreen",
+                        "focusOrder": 90,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-library-22",
+                        "type": "component",
+                        "component": "player.fullscreen",
+                        "style": "textButton.default",
+                        "visibleWhen": "not window.fullscreen",
+                        "focusOrder": 100,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-library-23",
+                        "type": "component",
+                        "component": "player.mini",
+                        "style": "textButton.default",
+                        "focusOrder": 110,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      }
+                    ],
+                    "gap": 10,
+                    "height": 44,
+                    "shrink": 0,
+                    "align": "center",
+                    "visibleWhen": "true"
+                  },
+                  {
+                    "id": "live-branch-02--room-library-1",
+                    "type": "column",
+                    "grow": 1,
+                    "gap": 12,
+                    "children": [
+                      {
+                        "id": "library-back-page3",
+                        "type": "component",
+                        "component": "library.back",
+                        "height": 32,
+                        "width": 112,
+                        "style": "textButton.default",
+                        "focusOrder": 111
+                      },
+                      {
+                        "id": "library-online-panel-page3",
+                        "type": "component",
+                        "component": "library.online.panel",
+                        "grow": 1,
+                        "style": "onlineCatalog.default",
+                        "focusOrder": 180
+                      }
+                    ],
+                    "minWidth": 0
+                  },
+                  {
+                    "id": "live-branch-02--room-library-44-live",
+                    "height": 100,
+                    "padding": {
+                      "top": 10,
+                      "bottom": 10,
+                      "left": 0,
+                      "right": 0
+                    },
+                    "shrink": 0,
+                    "visibleWhen": "true",
+                    "type": "row",
+                    "gap": 12,
+                    "align": "center",
+                    "children": [
+                      {
+                        "id": "live-branch-02--room-library-44-live-toggle-system-media",
+                        "type": "column",
+                        "width": 180,
+                        "height": 64,
+                        "shrink": 0,
+                        "gap": 4,
+                        "align": "center",
+                        "visibleWhen": "view.systemMediaAvailable",
+                        "children": [
+                          {
+                            "id": "live-branch-02--room-library-44-live-toggle-system-media-buttons",
+                            "type": "row",
+                            "height": 32,
+                            "gap": 4,
+                            "align": "center",
+                            "justify": "center",
+                            "children": [
+                              {
+                                "id": "live-branch-02--room-library-44-live-toggle-system-media-shuffle",
+                                "type": "component",
+                                "component": "transport.systemShuffle",
+                                "style": "toggleButton.default",
+                                "width": 28,
+                                "height": 28,
+                                "shrink": 0,
+                                "focusOrder": 1018
+                              },
+                              {
+                                "id": "live-branch-02--room-library-44-live-toggle-system-media-0",
+                                "type": "component",
+                                "component": "transport.systemPrevious",
+                                "style": "textButton.default",
+                                "width": 32,
+                                "height": 32,
+                                "shrink": 0,
+                                "focusOrder": 1019
+                              },
+                              {
+                                "id": "live-branch-02--room-library-44-live-toggle-system-media-1",
+                                "type": "component",
+                                "component": "transport.systemPlayPause",
+                                "style": "textButton.default",
+                                "width": 32,
+                                "height": 32,
+                                "shrink": 0,
+                                "focusOrder": 1020
+                              },
+                              {
+                                "id": "live-branch-02--room-library-44-live-toggle-system-media-2",
+                                "type": "component",
+                                "component": "transport.systemNext",
+                                "style": "textButton.default",
+                                "width": 32,
+                                "height": 32,
+                                "shrink": 0,
+                                "focusOrder": 1021
+                              },
+                              {
+                                "id": "live-branch-02--room-library-44-live-toggle-system-media-repeat",
+                                "type": "component",
+                                "component": "transport.systemRepeat",
+                                "style": "textButton.default",
+                                "width": 28,
+                                "height": 28,
+                                "shrink": 0,
+                                "focusOrder": 1022
+                              }
+                            ]
+                          },
+                          {
+                            "id": "live-branch-02--room-library-44-live-toggle-system-media-timeline",
+                            "type": "stack",
+                            "height": 28,
+                            "children": [
+                              {
+                                "type": "component",
+                                "style": "label.default",
+                                "id": "live-branch-02--room-library-44-live-toggle-system-media-time",
+                                "component": "transport.systemTime",
+                                "presentation": "split",
+                                "anchors": {
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 0,
+                                  "bottom": 0
+                                }
+                              },
+                              {
+                                "id": "live-branch-02--room-library-44-live-toggle-system-media-seek",
+                                "type": "component",
+                                "component": "transport.systemSeek",
+                                "style": "linearSlider.default",
+                                "presentation": "linearHorizontal",
+                                "focusOrder": 1023,
+                                "anchors": {
+                                  "left": 48,
+                                  "right": 48,
+                                  "top": 0,
+                                  "bottom": 0
+                                },
+                                "zIndex": 1
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "component": "transport.playPause",
+                        "style": "textButton.default",
+                        "id": "live-branch-02--room-library-44-live-toggle",
+                        "type": "component",
+                        "width": 40,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 1006
+                      },
+                      {
+                        "id": "live-branch-02--room-library-44-live-source",
+                        "type": "component",
+                        "component": "transport.liveSignal",
+                        "style": "label.live",
+                        "height": 24,
+                        "shrink": 1,
+                        "grow": 1,
+                        "minWidth": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-library-44-live-processing",
+                        "type": "component",
+                        "component": "transport.liveStatus",
+                        "style": "label.live",
+                        "height": 24,
+                        "shrink": 0,
+                        "width": 196
+                      },
+                      {
+                        "id": "live-branch-02--room-library-44-live-output",
+                        "type": "component",
+                        "component": "transport.liveOutput",
+                        "style": "label.live",
+                        "height": 24,
+                        "shrink": 1,
+                        "grow": 1,
+                        "minWidth": 0
+                      },
+                      {
+                        "id": "live-branch-02--room-library-44-live-meter",
+                        "type": "component",
+                        "component": "transport.liveLevel",
+                        "style": "outputStage.liveLevel",
+                        "width": 60,
+                        "height": 16,
+                        "shrink": 0
+                      },
+                      {
+                        "component": "transport.volume",
+                        "style": "rotarySlider.default",
+                        "presentation": "rotary",
+                        "id": "live-branch-02--room-library-44-live-volume",
+                        "type": "component",
+                        "width": 48,
+                        "height": 48,
+                        "shrink": 0,
+                        "focusOrder": 1007
+                      },
+                      {
+                        "component": "queue.toggle",
+                        "style": "textButton.default",
+                        "id": "live-branch-02--room-library-44-live-queue",
+                        "type": "component",
+                        "width": 28,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 1008,
+                        "visibleWhen": "not view.liveInput"
+                      }
+                    ]
+                  }
+                ],
+                "gap": 16,
+                "grow": 1,
+                "padding": {
+                  "top": 12,
+                  "right": 24,
+                  "bottom": 10,
+                  "left": 24
+                }
+              }
+            ],
+            "gap": 0,
+            "grow": 1,
+            "anchors": {
+              "left": 0,
+              "right": 0,
+              "top": 0,
+              "bottom": 0
+            }
+          },
+          {
+            "id": "live-branch-02--room-library-64",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.default",
+            "anchors": {
+              "left": 180,
+              "right": 24,
+              "bottom": 112
+            },
+            "zIndex": 50,
+            "height": 48,
+            "shrink": 0
+          },
+          {
+            "id": "live-branch-02--room-library-63",
+            "type": "column",
+            "children": [
+              {
+                "id": "live-branch-02--room-library-59",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "live-branch-02--room-library-56",
+                    "type": "component",
+                    "component": "queue.title",
+                    "style": "label.default",
+                    "grow": 1,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "live-branch-02--room-library-57",
+                    "type": "component",
+                    "component": "queue.count",
+                    "style": "label.default",
+                    "width": 50,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "live-branch-02--room-library-58",
+                    "type": "component",
+                    "component": "queue.actions",
+                    "style": "textButton.default",
+                    "focusOrder": 280,
+                    "width": 70,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "not view.liveInput"
+                  }
+                ],
+                "gap": 10,
+                "height": 30
+              },
+              {
+                "id": "live-branch-02--room-library-62",
+                "type": "stack",
+                "grow": 1,
+                "children": [
+                  {
+                    "id": "live-branch-02--room-library-60",
+                    "type": "component",
+                    "component": "queue.table",
+                    "style": "table.default",
+                    "presentation": "list",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "focusOrder": 290,
+                    "visibleWhen": "not view.liveInput"
+                  },
+                  {
+                    "id": "live-branch-02--room-library-61",
+                    "type": "component",
+                    "component": "queue.empty",
+                    "style": "label.default",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "visibleWhen": "not view.liveInput"
+                  }
+                ]
+              }
+            ],
+            "gap": 10,
+            "width": 330,
+            "padding": 14,
+            "style": "surface.default",
+            "visibleWhen": "view.queueOpen",
+            "pointerEvents": "block",
+            "anchors": {
+              "right": 24,
+              "top": 70,
+              "bottom": 120
+            },
+            "zIndex": 30
+          }
+        ]
+      }
+    }
+  ],
+  "ancillaryStyles": {
+    "popupMenu": "popupMenu.default",
+    "tooltip": "tooltip.default",
+    "scrollBar": "scrollBar.default",
+    "smartPlaylistEditor": "smartPlaylistEditor.default"
+  }
+}

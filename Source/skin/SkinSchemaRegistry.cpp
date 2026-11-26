@@ -541,7 +541,7 @@ juce::var layoutSchema()
     auto listeningViews = arraySchema (enumSchema ({ "deck", "artwork", "lyrics", "visualizer" }), 1, 4);
     listeningViews.getDynamicObject()->setProperty ("uniqueItems", true);
     properties.getDynamicObject()->setProperty ("listeningViews", listeningViews);
-    auto settingsSections = arraySchema (enumSchema ({ "audio", "calibration", "loudness", "music", "plugins", "appearance" }), 3, 6);
+    auto settingsSections = arraySchema (enumSchema ({ "audio", "calibration", "loudness", "music", "plugins", "appearance", "sources" }), 3, 7);
     settingsSections.getDynamicObject()->setProperty ("uniqueItems", true);
     properties.getDynamicObject()->setProperty ("settingsSections", settingsSections);
     properties.getDynamicObject()->setProperty ("root", reference ("#/$defs/node"));
@@ -587,7 +587,7 @@ juce::var componentIndexSchema()
     slots.getDynamicObject()->setProperty ("maxProperties", 64);
     slots.getDynamicObject()->setProperty (
         "propertyNames", stringSchema (1, 128,
-            R"(^[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9]*)+$)"));
+            R"(^[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9]*)*$)"));
     auto compositeProperties = object();
     compositeProperties.getDynamicObject()->setProperty ("renderer", reference ("#/$defs/path"));
     compositeProperties.getDynamicObject()->setProperty ("slots", slots);

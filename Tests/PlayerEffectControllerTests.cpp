@@ -146,11 +146,14 @@ public:
             expect (restored.getThemeAccentColour() == juce::Colour (0xff4488cc));
             expect (restored.getAppearanceMode() == AppearanceMode::dark);
             expect (restored.getViewState().workspaceMode == WorkspaceMode::studio);
+            expectEquals (juce::String (workspaceDisplayName (restored.getViewState().workspaceMode)), juce::String ("Studio B"));
         }
 
         beginTest ("appearance and workspace preferences remain independent");
         {
             PlayerController controller (std::make_unique<LibraryAudioBackend>());
+            expect (controller.getViewState().workspaceMode == WorkspaceMode::listening);
+            expectEquals (juce::String (workspaceDisplayName (controller.getViewState().workspaceMode)), juce::String ("Listening A"));
             controller.setDarkAppearance (true);
             controller.setWorkspaceMode (WorkspaceMode::studio);
             expect (controller.getViewState().darkAppearance);

@@ -28,6 +28,8 @@
 #include "SkinInputScope.h"
 #include "skin/SkinManager.h"
 #include "MusicLibraryPanel.h"
+#include "OnlineMusicPanel.h"
+#include "settings/MusicSourcesPanel.h"
 #include "SmartPlaylistEditor.h"
 #include "ui/settings/MusicDirectoriesPanel.h"
 #include "ui/JuceSkinAdapter.h"
@@ -61,6 +63,8 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void importFilesAndFolders (const juce::Array<juce::File>&);
     void showVisualizer();
+    void showOnlineCatalogue();
+    void showMusicSources();
     void showStatus (const juce::String&, bool isError = false);
     [[nodiscard]] bool supportsPresentation (PlayerPresentation) const;
     [[nodiscard]] PlayerWindowSizing windowSizing (PlayerPresentation) const;
@@ -202,6 +206,12 @@ private:
     MusicDirectoriesPanel musicDirectoriesPanel;
     SkinLibraryPanel skinLibraryPanel;
     MusicLibraryPanel musicLibraryPanel;
+    OnlineMusicPanel onlineMusicPanel { controller, skinAdapter };
+    MusicSourcesPanel musicSourcesPanel { controller.musicSources(), skinAdapter };
+    uint64_t sourceViewRevision = 0;
+    juce::String contentTrackId, contentArtworkUrl, contentManualArtwork, artworkDependency, lyricsDependency;
+    juce::File currentSourceCover;
+    void refreshSourceContent (const TrackItem*, bool sourcesChanged);
     std::unique_ptr<SmartPlaylistEditor> smartPlaylistEditor;
     bool hasAppliedSkinLayout = false;
     std::unique_ptr<juce::FileChooser> fileChooser;
@@ -220,8 +230,8 @@ private:
 
     juce::TextButton addFilesButton { "Add Files" };
     juce::TextEditor librarySearchEditor;
-    juce::TextButton studioModeButton { "Studio A" };
-    juce::TextButton listeningModeButton { "Listening B" };
+    juce::TextButton studioModeButton { workspaceDisplayName (WorkspaceMode::studio) };
+    juce::TextButton listeningModeButton { workspaceDisplayName (WorkspaceMode::listening) };
     juce::TextButton settingsButton { "Settings" };
     juce::TextButton effectsButton { "Effects" };
     juce::TextButton effectsCloseButton { "Close Effects" };
@@ -317,7 +327,7 @@ private:
     juce::Label nowPlayingArtistLabel, nowPlayingAlbumLabel, nowPlayingFormatLabel, nowPlayingPositionLabel;
     juce::ToggleButton nowPlayingFavourite { "Favourite" };
     std::array<juce::TextButton, listeningViewNames.size()> listeningViewButtons;
-    std::array<juce::TextButton, 6> settingsSectionButtons;
+    std::array<juce::TextButton, settingsSectionNames.size()> settingsSectionButtons;
     juce::TextButton miniExpandButton { "Expand artwork" };
     juce::TextButton miniOptionsButton { "Mini player options" };
     juce::TextButton effectsBrowserOpenButton { "Add effect" }, effectsBrowserCloseButton { "Done" };

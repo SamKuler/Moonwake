@@ -37,7 +37,7 @@
 | COMPAT002 | error | minAppVersion 高于当前应用 |
 | COMPAT003 | error | capability 未被当前应用识别 |
 | COMPAT004 | error | 没有可用的显式 API 迁移路径 |
-| COMPAT005 | error | 包自身声明的 integratedTitleBar、视图状态、主题色上下文、slot.byline、布局扩展、transport.time 的 split 呈现、popupMenu.controlStyle.padding、lyrics.controlStyle.edgeFadeHeight、字体 sizeUnit / lineHeight 或新增组件要求 minAppVersion 0.12.0 及以上。visualizer renderer、player.view.visualizer、visualizer.view 和 artwork.ambience 要求 0.13.0 及以上 |
+| COMPAT005 | error | 包自身声明的 integratedTitleBar、视图状态、主题色上下文、slot.byline、布局扩展、transport.time 的 split 呈现、popupMenu.controlStyle.padding、lyrics.controlStyle.edgeFadeHeight、字体 sizeUnit / lineHeight 或新增组件要求 minAppVersion 0.12.0 及以上。visualizer renderer、player.view.visualizer、visualizer.view 、artwork.ambience、online 布局、sources 设置分类、library.online、library.online.panel、settings.section.sources、settings.sources.panel 及 musicSources / onlineCatalog renderer 要求 0.13.0 及以上 |
 
 ## Schema
 
@@ -111,7 +111,7 @@
 | LAYOUT017 | runtime error | resolved bounds 非有限、负数或越界 |
 | LAYOUT018 | compile error | visibleWhen 或 when.state 在可达视图状态中无法求值或结果不是 boolean |
 | LAYOUT019 | compile error | preferredSize 或 expandedSize 与根节点尺寸约束冲突；expandedSize 仅用于 mini |
-| LAYOUT020 | compile error | listeningViews 或 settingsSections 的入口归属与必需值冲突 |
+| LAYOUT020 | compile error | listeningViews 或 settingsSections 的入口归属与必需值冲突，或在线目录、音乐来源表单出现在所属页面或分区之外 |
 | LAYOUT021 | compile error | surface 状态或动画身份绑定无效：缺少 surface style、selectedBy 来源未出现在 root，或同时可见的 animationId 重复 |
 
 ## Rendering

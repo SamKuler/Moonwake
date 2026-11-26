@@ -206,7 +206,7 @@ void MainComponent::initialiseListeningControls()
     {
         auto& button = settingsSectionButtons[n];
         addAndMakeVisible (button);
-        button.setButtonText (juce::StringArray { "Audio", "Calibration", "Loudness", "Music folders", "Plug-ins", "Appearance" }[static_cast<int> (n)]);
+        button.setButtonText (juce::StringArray { "Audio", "Calibration", "Loudness", "Music folders", "Plug-ins", "Appearance", "Music sources" }[static_cast<int> (n)]);
         button.onClick = [this, n] { setSettingsSection (static_cast<SettingsSection> (n)); };
     }
     miniExpandButton.onClick = [this]
@@ -380,6 +380,57 @@ SkinLayoutState MainComponent::layoutState() const
         result.systemMediaAvailable = activeLayoutState.systemMediaAvailable;
     }
     return result;
+}
+
+void MainComponent::showOnlineCatalogue()
+{
+    if (playerPresentation == PlayerPresentation::mini) restorePresentation();
+    closeDrawers();
+    musicLibraryPanel.showOnline();
+    resized();
+}
+
+void MainComponent::showMusicSources()
+{
+    if (playerPresentation == PlayerPresentation::mini) restorePresentation();
+    controller.stopCalibrationTestSignal();
+    effectsDrawerOpen = false;
+    settingsDrawerOpen = true;
+    settingsSection = SettingsSection::sources;
+    applyWorkspaceVisuals();
+    resized();
+}
+
+void MainComponent::refreshSourceContent (const TrackItem* track, bool sourcesChanged)
+{
+    if (! track || track->source.kind != TrackSource::Kind::catalog)
+    {
+        contentTrackId.clear(); artworkDependency.clear(); lyricsDependency.clear(); currentSourceCover = juce::File {};
+        return;
+    }
+    if (contentTrackId == track->id && contentArtworkUrl == track->artworkUrl
+        && contentManualArtwork == track->artworkCacheKey && ! sourcesChanged) return;
+    const auto changedTrack = contentTrackId != track->id;
+    contentTrackId = track->id; contentArtworkUrl = track->artworkUrl; contentManualArtwork = track->artworkCacheKey;
+    auto& sources = controller.musicSources();
+    lyricsDependency = sources.contentKey (*track, "lyrics");
+    const auto art = sources.contentKey (*track, "artwork");
+    if (! changedTrack && art == artworkDependency) return;
+    artworkDependency = art;
+    currentSourceCover = juce::File {};
+    sources.loadArtwork (*track, [safe = juce::Component::SafePointer<MainComponent> (this), id = track->id, art]
+        (juce::Result result, juce::String key)
+    {
+        if (! safe || safe->artworkDependency != art || safe->controller.isLiveInputSelected()) return;
+        const auto* current = safe->controller.getPlaylist().getSelectedTrack();
+        if (! current || current->id != id) return;
+        if (result.wasOk())
+        {
+            safe->currentSourceCover = safe->controller.resolveArtworkFile (key);
+            safe->currentArtwork.setFile (id, current->title, safe->currentSourceCover);
+        }
+        else safe->showStatus (result.getErrorMessage(), true);
+    });
 }
 
 void MainComponent::showVisualizer()
@@ -582,7 +633,7 @@ void MainComponent::refreshLyricsTrack()
             : "Choose a song to get started.");
     const auto signature = sourceTrack ? LyricsService::trackKey (*sourceTrack) + "|" + sourceTrack->file.getFullPathName()
         + "|" + sourceTrack->title + "|" + sourceTrack->artist + "|" + sourceTrack->album
-        + "|" + juce::String (sourceTrack->durationSeconds, 3) + "|" + juce::String (sourceTrack->fileModifiedAtMs) : juce::String {};
+        + "|" + lyricsDependency + "|" + juce::String (sourceTrack->durationSeconds, 3) + "|" + juce::String (sourceTrack->fileModifiedAtMs) : juce::String {};
     if (signature == lyricsTrackSignature)
     {
         // A cached song can move into a new queue entry while retaining the same lyric identity.
@@ -615,7 +666,7 @@ void MainComponent::reloadLyrics (bool refreshOnline)
     lyricsLoading = true;
     lyricsView.setStatus ("Finding lyrics", lyricsTrack->title);
     const auto key = LyricsService::trackKey (*lyricsTrack);
-    lyricsService->load (*lyricsTrack,
+    controller.musicSources().loadLyrics (*lyricsService, *lyricsTrack,
         [safe = juce::Component::SafePointer<MainComponent> (this), key, revision = lyricsOffsetRevision] (LyricsLoadResult result)
         { if (safe) safe->applyLyricsResult (key, std::move (result), revision); }, refreshOnline);
 }
@@ -799,7 +850,15 @@ void MainComponent::showLyricsActions()
                 case 1: safe->searchLyrics (track); break;
                 case 2: safe->chooseLyricsFile (track); break;
                 case 3: safe->reloadLyrics (true); break;
-                case 4: safe->lyricsService->reset (track, safe->lyricsActionCallback (track)); break;
+                case 4:
+                    safe->lyricsService->reset (track, [safe, track] (LyricsLoadResult result)
+                    {
+                        if (! safe || ! safe->lyricsTrack || LyricsService::trackKey (*safe->lyricsTrack) != LyricsService::trackKey (track)) return;
+                        if (result.error.isNotEmpty() || track.source.kind != TrackSource::Kind::catalog)
+                            safe->lyricsActionCallback (track) (std::move (result));
+                        else safe->reloadLyrics();
+                    });
+                    break;
                 case 5: safe->changeLyricsOffset (track, offset + 0.25); break;
                 case 6: safe->changeLyricsOffset (track, offset - 0.25); break;
                 case 7: safe->changeLyricsOffset (track, 0.0); break;

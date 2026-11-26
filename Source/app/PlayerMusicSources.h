@@ -56,6 +56,8 @@ public:
     juce::Result useTracks (const std::vector<int>& pageRows, CatalogTrackAction, juce::String targetPlaylist = {});
     void importPlaylist (juce::String updateSavedPlaylistId = {});
     void refreshPlaylist (juce::String savedPlaylistId);
+    juce::String locationDescription (const TrackItem&) const;
+    juce::String contentKey (const TrackItem&, const juce::String& action) const;
     void loadArtwork (TrackItem, std::function<void (juce::Result, juce::String cacheKey)>);
     void loadLyrics (LyricsService&, TrackItem, LyricsService::LoadCallback, bool refresh = false);
 private:

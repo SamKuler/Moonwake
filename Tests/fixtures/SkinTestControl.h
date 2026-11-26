@@ -15,6 +15,8 @@ inline std::unique_ptr<juce::Component> makeSkinTestControl (SkinComponentKind k
         case SkinComponentKind::slider: return std::make_unique<juce::Slider>();
         case SkinComponentKind::progressBar: return std::make_unique<juce::ProgressBar> (progress);
         case SkinComponentKind::table: return std::make_unique<juce::TableListBox>();
+        case SkinComponentKind::onlineCatalog:
+        case SkinComponentKind::musicSources:
         case SkinComponentKind::visualizer:
         case SkinComponentKind::lyrics:
         case SkinComponentKind::artwork:

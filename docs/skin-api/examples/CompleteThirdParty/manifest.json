@@ -27,7 +27,8 @@
       "library": "layouts/library.json",
       "collection": "layouts/collection.json",
       "immersive": "layouts/immersive.json",
-      "mini": "layouts/mini.json"
+      "mini": "layouts/mini.json",
+      "online": "layouts/online.json"
     }
   },
   "integratedTitleBar": false

@@ -614,6 +614,29 @@ public:
             expect (fixture.markerPixel (3) != originalMarker, "Appending another collection retains the first collection's source mapping");
         }
 
+        beginTest ("online navigation restores the local collection search, selection and scroll");
+        {
+            LibraryPanelFixture fixture (skin, root, prepared);
+            auto& list = fixture.table();
+            std::vector<juce::String> repeated (32, fixture.ids[0]);
+            expect (fixture.controller.addTracksToSavedPlaylist (fixture.playlistId, repeated));
+            const auto query = fixture.controller.getLibrary().getTrack (fixture.ids[0])->title;
+            fixture.panel.refresh();
+            fixture.panel.setQuery (query);
+            fixture.select ({ 12 });
+            list.getViewport()->setViewPosition (0, 120);
+            const auto offset = list.getViewport()->getViewPositionY();
+            expect (offset > 0 && list.getSelectedRow() == 12);
+            fixture.panel.showOnline();
+            expect (fixture.panel.page() == MusicLibraryPanel::Page::online);
+            fixture.panel.leaveOnline();
+            expect (fixture.panel.page() == MusicLibraryPanel::Page::collection);
+            expectEquals (fixture.controller.getLibrarySearchQuery(), query);
+            expectEquals (fixture.controller.getLibraryCollectionId(), "playlist:" + fixture.playlistId);
+            expectEquals (list.getSelectedRow(), 12);
+            expectEquals (list.getViewport()->getViewPositionY(), offset);
+        }
+
         beginTest ("overview title survives a library refresh after leaving a collection");
         {
             LibraryPanelFixture fixture (skin, root, prepared);

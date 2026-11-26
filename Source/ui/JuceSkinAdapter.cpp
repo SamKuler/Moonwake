@@ -924,7 +924,7 @@ void JuceSkinAdapter::configureTextEditor (juce::TextEditor& editor) const
 {
     SkinRenderContext context;
     context.state = stateFor (editor, editor.isMouseOver (true), false);
-    context.primaryText = editor.getText();
+    if (editor.getPasswordCharacter() == 0) context.primaryText = editor.getText();
     const auto* combo = inlineComboBoxFor (editor);
     if (combo != nullptr)
     {

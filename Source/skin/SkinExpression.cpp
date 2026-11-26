@@ -899,6 +899,21 @@ SkinExpressionType SkinExpression::resultType() const
     return program->nodes[static_cast<size_t> (program->root)].type;
 }
 
+bool SkinExpression::comparesStringContext (juce::StringRef path, juce::StringRef value) const
+{
+    for (const auto& node : program->nodes)
+    {
+        if (node.opcode != Opcode::equal && node.opcode != Opcode::notEqual) continue;
+        const auto& left = program->nodes[static_cast<size_t> (node.children[0])];
+        const auto& right = program->nodes[static_cast<size_t> (node.children[1])];
+        const auto& context = left.opcode == Opcode::context ? left : right;
+        const auto& literal = left.opcode == Opcode::context ? right : left;
+        if (context.opcode == Opcode::context && context.path == path && literal.opcode == Opcode::constant)
+            if (const auto* text = std::get_if<juce::String> (&literal.constant); text && *text == value) return true;
+    }
+    return false;
+}
+
 bool SkinExpression::referencesContext (juce::StringRef path) const
 {
     return std::any_of (program->nodes.begin(), program->nodes.end(), [&] (const auto& node)

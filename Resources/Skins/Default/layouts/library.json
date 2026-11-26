@@ -84,6 +84,15 @@
                     "shrink": 0
                   },
                   {
+                    "id": "room-library-49-online-page0",
+                    "type": "component",
+                    "component": "library.online",
+                    "style": "textButton.listeningSettingsCategory",
+                    "focusOrder": 21,
+                    "height": 36,
+                    "shrink": 0
+                  },
+                  {
                     "id": "room-library-49",
                     "type": "component",
                     "component": "library.browseFavourites",
@@ -789,6 +798,15 @@
                         "type": "visual",
                         "style": "surface.lightRoomMusicHeading",
                         "height": 44,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "system-live-branch-00--room-library-114-online-page1",
+                        "type": "component",
+                        "component": "library.online",
+                        "style": "textButton.listeningSettingsCategory",
+                        "focusOrder": 21,
+                        "height": 36,
                         "shrink": 0
                       },
                       {
@@ -1516,6 +1534,15 @@
                         "shrink": 0
                       },
                       {
+                        "id": "live-branch-00--room-library-114-online-page2",
+                        "type": "component",
+                        "component": "library.online",
+                        "style": "textButton.listeningSettingsCategory",
+                        "focusOrder": 21,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "live-branch-00--room-library-114",
                         "type": "component",
                         "component": "library.browseFavourites",
@@ -2105,6 +2132,15 @@
                         "type": "visual",
                         "style": "surface.lightRoomMusicHeading",
                         "height": 44,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "room-library-114-online-page3",
+                        "type": "component",
+                        "component": "library.online",
+                        "style": "textButton.listeningSettingsCategory",
+                        "focusOrder": 21,
+                        "height": 36,
                         "shrink": 0
                       },
                       {
@@ -2820,6 +2856,15 @@
                         "type": "visual",
                         "style": "surface.darkRoomMusicHeading",
                         "height": 44,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "system-live-branch-02--room-library-114-dark-online-page4",
+                        "type": "component",
+                        "component": "library.online",
+                        "style": "textButton.studioSettingsCategory",
+                        "focusOrder": 21,
+                        "height": 36,
                         "shrink": 0
                       },
                       {
@@ -3547,6 +3592,15 @@
                         "shrink": 0
                       },
                       {
+                        "id": "live-branch-02--room-library-114-dark-online-page5",
+                        "type": "component",
+                        "component": "library.online",
+                        "style": "textButton.studioSettingsCategory",
+                        "focusOrder": 21,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "live-branch-02--room-library-114-dark",
                         "type": "component",
                         "component": "library.browseFavourites",
@@ -4136,6 +4190,15 @@
                         "type": "visual",
                         "style": "surface.darkRoomMusicHeading",
                         "height": 44,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "room-library-114-dark-online-page6",
+                        "type": "component",
+                        "component": "library.online",
+                        "style": "textButton.studioSettingsCategory",
+                        "focusOrder": 21,
+                        "height": 36,
                         "shrink": 0
                       },
                       {
@@ -4850,6 +4913,15 @@
                         "type": "visual",
                         "style": "surface.darkRoomMusicHeading",
                         "height": 44,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "system-live-branch-04--room-library-49-dark-online-page7",
+                        "type": "component",
+                        "component": "library.online",
+                        "style": "textButton.studioSettingsCategory",
+                        "focusOrder": 21,
+                        "height": 36,
                         "shrink": 0
                       },
                       {
@@ -5576,6 +5648,15 @@
                         "shrink": 0
                       },
                       {
+                        "id": "live-branch-04--room-library-49-dark-online-page8",
+                        "type": "component",
+                        "component": "library.online",
+                        "style": "textButton.studioSettingsCategory",
+                        "focusOrder": 21,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "live-branch-04--room-library-49-dark",
                         "type": "component",
                         "component": "library.browseFavourites",
@@ -6164,6 +6245,15 @@
                         "type": "visual",
                         "style": "surface.darkRoomMusicHeading",
                         "height": 44,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "room-library-49-dark-online-page9",
+                        "type": "component",
+                        "component": "library.online",
+                        "style": "textButton.studioSettingsCategory",
+                        "focusOrder": 21,
+                        "height": 36,
                         "shrink": 0
                       },
                       {
@@ -6881,6 +6971,15 @@
                         "shrink": 0
                       },
                       {
+                        "id": "system-live-branch-06--room-library-49-online-page10",
+                        "type": "component",
+                        "component": "library.online",
+                        "style": "textButton.listeningSettingsCategory",
+                        "focusOrder": 21,
+                        "height": 36,
+                        "shrink": 0
+                      },
+                      {
                         "id": "system-live-branch-06--room-library-49",
                         "type": "component",
                         "component": "library.browseFavourites",
@@ -7594,6 +7693,15 @@
                         "type": "visual",
                         "style": "surface.lightRoomMusicHeading",
                         "height": 44,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-06--room-library-49-online-page11",
+                        "type": "component",
+                        "component": "library.online",
+                        "style": "textButton.listeningSettingsCategory",
+                        "focusOrder": 21,
+                        "height": 36,
                         "shrink": 0
                       },
                       {

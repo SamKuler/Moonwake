@@ -25,7 +25,8 @@
       "effects": "layouts/effects.json",
       "settings": "layouts/settings.json",
       "immersive": "layouts/immersive.json",
-      "mini": "layouts/mini.json"
+      "mini": "layouts/mini.json",
+      "online": "layouts/online.json"
     }
   }
 }

@@ -1,0 +1,52 @@
+#pragma once
+
+#include "app/PlayerMusicSources.h"
+#include "ui/SourceItemTable.h"
+#include "ui/SkinScrollViewport.h"
+
+class MusicSourcesPanel final : public juce::Component
+{
+public:
+    MusicSourcesPanel (PlayerMusicSources&, JuceSkinAdapter&);
+    ~MusicSourcesPanel() override;
+    void refresh();
+    void importExtension();
+    void resized() override;
+    void lookAndFeelChanged() override;
+private:
+    enum Area { webDav = 1, extensions, cache };
+    void switchArea();
+    void selectConnection();
+    WebDavDraft draft() const;
+    void browse (juce::String directory = {}, bool showEntries = true);
+    void drill();
+    void importSelection();
+    void chooseScript (juce::String replaceId);
+    void confirmRemoval (bool connection);
+    void preferencesChanged();
+    void updatePreferences();
+    const ImportedMusicSource* extension() const;
+    const WebDavEntry* entry() const;
+
+    PlayerMusicSources& sources;
+    JuceSkinAdapter& adapter;
+    SkinScrollViewport scroll { "Music source settings" };
+    juce::Component form;
+    juce::ComboBox area, connections, installed, provider, catalogue, playback, quality;
+    juce::Label areaLabel, connectionLabel, extensionLabel, providerLabel, catalogueLabel, playbackLabel, qualityLabel,
+        metadata, status, directory, usage;
+    std::array<juce::Label, 5> fieldLabels;
+    std::array<juce::TextEditor, 5> fields;
+    juce::TextButton test { "Test" }, save { "Save" }, list { "Browse" }, removeConnection { "Remove" },
+        up { "Up" }, open { "Open folder" }, add { "Import selection" }, cancel { "Cancel" },
+        inspect { "Import extension" }, accept { "Install" }, replace { "Replace" }, rollback { "Roll back" },
+        remove { "Remove" }, clear { "Clear unused audio" }, measure { "Refresh usage" };
+    juce::ToggleButton enabled { "Enabled" };
+    SourceItemTable items;
+    double progressValue = -1;
+    juce::ProgressBar progress { progressValue };
+    juce::String connectionId, extensionId, providerId, replacementId;
+    juce::StringArray connectionIds, extensionIds, providerIds, catalogIds, playbackIds;
+    std::unique_ptr<juce::FileChooser> chooser;
+    bool browsing = false, tested = false, updating = false;
+};

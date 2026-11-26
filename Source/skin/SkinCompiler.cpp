@@ -440,6 +440,8 @@ bool isInteractiveRendererTarget (SkinRenderTarget target)
 {
     switch (target)
     {
+        case SkinRenderTarget::musicSources:
+        case SkinRenderTarget::onlineCatalog:
         case SkinRenderTarget::visualizer:
         case SkinRenderTarget::lyrics:
         case SkinRenderTarget::textButton:
@@ -818,8 +820,9 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
             for (const auto& path : renderer.renderer.contextPaths)
                 if (path.startsWith ("appearance.") || path == "slot.byline")
                     requireFeatureVersion ("Renderer context " + path);
-            if (renderer.renderer.target == SkinRenderTarget::visualizer)
-                requireFeatureVersion ("Visualizer renderer", "0.13.0");
+            if (renderer.renderer.target == SkinRenderTarget::visualizer || renderer.renderer.target == SkinRenderTarget::onlineCatalog
+                || renderer.renderer.target == SkinRenderTarget::musicSources)
+                requireFeatureVersion (skinRenderTargetName (renderer.renderer.target), "0.13.0");
             if (renderer.renderer.target == SkinRenderTarget::popupMenu
                 && renderer.renderer.controlStyle
                 && renderer.renderer.controlStyle->properties.contains ("padding"))
@@ -849,12 +852,23 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
         auto layout = SkinLayoutCompiler::compile (document, entry, report);
         if (layout)
         {
+            const auto checkSourcePredicate = [&] (const std::optional<SkinExpression>& condition)
+            {
+                if (condition && condition->comparesStringContext ("view.settingsSection", "sources"))
+                    requireFeatureVersion ("Sources section condition", "0.13.0");
+            };
+            if (entry == SkinLayoutEntry::online || std::find (layout->settingsSections.begin(), layout->settingsSections.end(),
+                    SettingsSection::sources) != layout->settingsSections.end()) requireFeatureVersion ("Music source pages", "0.13.0");
             bool requiresViews = layout->usesViewStates || layout->ancillaryStyles.contains ("textEditor")
                 || layout->breakpoints.size() > 16;
             for (const auto& breakpoint : layout->breakpoints)
+            {
+                checkSourcePredicate (breakpoint.stateCondition);
                 requiresViews |= breakpoint.ancillaryStyles.contains ("textEditor");
+            }
             const auto inspect = [&] (const SkinLayoutNode& node)
             {
+                checkSourcePredicate (node.common.visibleWhen);
                 requiresViews |= node.common.selectedBy.isNotEmpty() || node.common.animationId.isNotEmpty();
                 if (const auto* component = std::get_if<SkinComponentLayout> (&node.payload))
                     if (const auto* descriptor = PlayerComponentCatalog::find (component->componentId))
@@ -881,7 +895,8 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
     for (const auto& targetName : skinRenderTargetNames())
     {
         const auto target = skinRenderTargetFromName (targetName);
-        if (target == SkinRenderTarget::playlistGrid || target == SkinRenderTarget::lyrics || target == SkinRenderTarget::visualizer) continue;
+        if (target == SkinRenderTarget::playlistGrid || target == SkinRenderTarget::lyrics || target == SkinRenderTarget::visualizer
+            || target == SkinRenderTarget::musicSources || target == SkinRenderTarget::onlineCatalog) continue;
         if (! target || compiled->resolveStyle (*target, {}) == nullptr)
             report.addError ("RENDER004", "components/index.json", targetName,
                              "Skin does not provide or inherit target.default.");

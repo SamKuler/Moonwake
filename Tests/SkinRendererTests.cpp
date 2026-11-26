@@ -7,6 +7,7 @@
 #include "ui/AlbumArtworkComponent.h"
 #include "ui/CurrentArtwork.h"
 #include "ui/JuceSkinAdapter.h"
+#include "skin/SkinSession.h"
 #include "ui/OutputStageComponent.h"
 #include "ui/SkinEffectChainViewport.h"
 #include "ui/SkinTableListBox.h"
@@ -549,26 +550,28 @@ public:
             FaultRecorder sink;
             SkinRenderer renderer;
             const auto image = render (program, context, renderer, sink);
-           #if JUCE_WINDOWS
-            // DirectWrite's default font may vary with Windows/font versions.
-            // Keep an exact geometry baseline, and check native text independently.
             const juce::Rectangle<int> textFrame (8, 42, 90, 24);
-            int textPixels = 0;
-            for (int y = textFrame.getY(); y < textFrame.getBottom(); ++y)
-                for (int x = textFrame.getX(); x < textFrame.getRight(); ++x)
-                    if (! image.getPixelAt (x, y).isTransparent()) ++textPixels;
-            expect (textPixels > 0 && textPixels < textFrame.getWidth() * textFrame.getHeight(),
-                    "Native text must draw glyphs inside its frame");
-            expectEquals (pixelHash (image), pixelHash (render (program, context, renderer, sink)),
-                          "Rendering the same native font twice must be deterministic");
-            auto geometry = image.createCopy();
-            geometry.clear (textFrame);
-            expectEquals (pixelHash (geometry),
-                          juce::String ("5fb37950eca6d4d10ce9945fde1807a6fb29df677147e1f0031921958f4d7e64"));
-           #else
-            expectEquals (pixelHash (image),
-                          juce::String ("62a36eff76f990565ede4b3f3d8ebad3464d33f7571388f96e07fb9f1387254a"));
-           #endif
+            auto shapes = program;
+            std::erase_if (shapes.baseLayers, [] (const auto& layer) { return layer.primitive == SkinPrimitive::text; });
+            auto geometry = render (shapes, context, renderer, sink);
+            int glyphs = 0, outside = 0, arcPixels = 0;
+            for (int y = 0; y < image.getHeight(); ++y)
+                for (int x = 0; x < image.getWidth(); ++x)
+                {
+                    if (geometry.getPixelAt (x, y) != image.getPixelAt (x, y))
+                        (textFrame.contains (x, y) ? glyphs : outside)++;
+                    if (juce::Rectangle<int> (99, 3, 53, 36).contains (x, y) && geometry.getPixelAt (x, y).getGreen() > 110) ++arcPixels;
+                }
+            expect (glyphs > 0 && glyphs < textFrame.getWidth() * textFrame.getHeight() && outside == 0);
+            expect (geometry.getPixelAt (26, 20) == juce::Colour (0xff4c78a8) && geometry.getPixelAt (26, 7).getRed() > 210);
+            expect (geometry.getPixelAt (74, 21) == juce::Colour (0xfff58518) && arcPixels > 60);
+            expect (geometry.getPixelAt (174, 17) == juce::Colour (0xffe45756) && geometry.getPixelAt (154, 33).isTransparent());
+            expect (geometry.getPixelAt (181, 53).isTransparent() && geometry.getPixelAt (192, 53).getAlpha() > 150
+                && geometry.getPixelAt (192, 53).getAlpha() < 180);
+            for (int x : { 18, 38, 58 })
+                expect (geometry.getPixelAt (x + 5, 82) == juce::Colour (0xff72b7b2) && geometry.getPixelAt (x + 14, 82).isTransparent());
+            expectEquals (pixelHash (image), pixelHash (render (program, context, renderer, sink)));
+            expect (sink.diagnostics.empty());
         }
 
         beginTest ("native table repeat bindings include the fourth column and skip hidden columns");
@@ -2657,11 +2660,8 @@ public:
                 if (window != nullptr)
                 {
                     expect (! window->isOpaque());
-                    juce::Image actual (juce::Image::ARGB, window->getWidth(), window->getHeight(), true);
-                    {
-                        juce::Graphics graphics (actual);
-                        window->paintEntireComponent (graphics, true);
-                    }
+                    const auto actual = host.createComponentSnapshot (host.getLocalBounds())
+                        .getClippedImage (window->getBounds());
                     expect (actual.getPixelAt (0, 0).isTransparent());
                     expectEquals (static_cast<int> (actual.getPixelAt (actual.getWidth() / 2,
                                                                     actual.getHeight() / 2).getAlpha()), 128,
@@ -2678,7 +2678,7 @@ public:
                         if (auto* item = window->getChildComponent (0))
                         {
                             graphics.setOrigin (item->getPosition());
-                            context.bounds = item->getLocalBounds().toFloat();
+                            context.bounds = item->getLocalBounds().reduced (6, 0).toFloat();
                             context.contentBounds = context.bounds;
                             context.menuPart = "item";
                             context.state.hover = true;
@@ -3174,11 +3174,13 @@ public:
             if (skin)
                 for (const auto& theme : { juce::String ("studio"), juce::String ("listening") })
                 {
-                    SkinAnimationEngine animations;
+                    SkinSession session (skin, false);
+                    session.setAccentColour (juce::Colours::steelblue);
+                    session.animations().setReduceMotionEnabled (true);
                     FaultRecorder sink;
                     SkinRenderer renderer;
                     JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
-                    { return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, style), &animations, &sink, true }; }, renderer);
+                    { return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, style), &session.animations(), &sink, true, &session }; }, renderer);
                     SkinTableListBox table;
                     table.setBounds (0, 0, 800, 120);
                     table.getHeader().addColumn ("Track", 1, 220);
@@ -3198,16 +3200,17 @@ public:
                         adapter.drawListBoxRow (graphics, table, 0, 800, 40, false, "Title", {}, "3:10", geometry,
                             false, false, true, "Artist", "Album", true, true, 0, true, 0.125);
                     }
-                    const auto* accent = skin->tokens.find<juce::Colour> ("colors." + theme + ".active");
-                    expect (accent != nullptr);
-                    if (accent)
+                    SkinRenderContext appearance;
+                    session.applyAppearance (appearance);
+                    const auto accent = theme == "studio" ? appearance.accentDark : appearance.accentLight;
+
                     {
                         const auto pixels = [&] (int start, int width)
                         {
                             int count = 0;
                             for (int y = 0; y < image.getHeight(); ++y)
                                 for (int x = start; x < start + width; ++x)
-                                    if (image.getPixelAt (x, y) == *accent) ++count;
+                                    if (image.getPixelAt (x, y) == accent) ++count;
                             return count;
                         };
                         expectEquals (pixels (12, 10), 0, "Artist column keeps its text space.");

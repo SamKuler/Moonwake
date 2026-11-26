@@ -427,10 +427,10 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         juce::AudioBuffer<float> rebound (2, 256);
         expect (await ([&] { output->render (rebound); return rebound.getMagnitude (0, 0, 256) > 0.001f; }));
         beginTest ("Content from a shared action source follows the selected search-only catalogue");
-        juce::WaitableEvent releaseOld;
+        juce::WaitableEvent releaseOld (true), lyricDone, artworkDone;
         LoopbackHttp oldLyric ([&] (auto& socket)
-        { releaseOld.wait (5000); LoopbackHttp::reply ("200 OK", "ready") (socket); });
-        LoopbackHttp oldArt ([&] (auto& socket) { releaseOld.wait (5000); sendImage (socket); });
+        { releaseOld.wait (5000); LoopbackHttp::reply ("200 OK", "ready") (socket); lyricDone.signal(); });
+        LoopbackHttp oldArt ([&] (auto& socket) { releaseOld.wait (5000); sendImage (socket); artworkDone.signal(); });
         LoopbackHttp firstArt (sendImage);
         LoopbackHttp secondArt ([&] (auto& socket)
         {
@@ -496,7 +496,9 @@ moonwake.register({name:'Media',providers:[{id:'editions',name:'Archive',actions
         expect (oldLyric.waitForRequest().isNotEmpty() && oldArt.waitForRequest().isNotEmpty());
         expect (api.selectSources ("editions", {second, actions, {}}).wasOk());
         releaseOld.signal();
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (350);
+        expect (lyricDone.wait (5000));
+        expect (artworkDone.wait (5000));
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
         expectEquals (staleDeliveries, 0);
         api.search (second, "editions", "takes");
         if (! completed()) return;

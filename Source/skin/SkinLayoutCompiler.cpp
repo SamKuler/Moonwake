@@ -635,6 +635,13 @@ private:
             fail ("COMPONENT001", common.id, "Layout references an unknown Component ID.");
             return false;
         }
+        if ((descriptor->kind == SkinComponentKind::onlineCatalog && entry != SkinLayoutEntry::online)
+            || (descriptor->kind == SkinComponentKind::musicSources && entry != SkinLayoutEntry::settings)
+            || (descriptor->id == "settings.section.sources" && entry != SkinLayoutEntry::settings))
+        {
+            fail ("LAYOUT020", common.id, "Source controls must belong to their declared page.");
+            return false;
+        }
         if (! state.components.insert (component.componentId).second)
         {
             fail ("COMPONENT003", common.id, "Component ID appears more than once in one root.");
@@ -751,6 +758,13 @@ private:
                 || ! require (viewState.listeningView == ListeningView::lyrics ? "lyrics.view"
                               : viewState.listeningView == ListeningView::visualizer ? "visualizer.view" : "artwork.cover")) return false;
             return entry != SkinLayoutEntry::immersive || require ("player.restore", true);
+        }
+        if (state.visibleComponents.contains ("settings.sources.panel")
+            && (viewState.settingsSection != SettingsSection::sources
+                || std::find (declaredSections.begin(), declaredSections.end(), SettingsSection::sources) == declaredSections.end()))
+        {
+            fail ("LAYOUT020", "settings.sources.panel", "The music sources form belongs to the Sources section.");
+            return false;
         }
         if (! declaredSections.empty())
         {

@@ -2483,6 +2483,26 @@ Suggestion: add one visible component node with component "library.add".
 
 `view.systemMediaAvailable` 蕴含 `view.systemAudio` 与 `view.liveInput`，从应用 0.12.0 起支持。系统媒体可用性由后台读取结果确认。等待结果期间，布局保留上一次已确认的来源与媒体状态，曲名和封面保持显示，来源相关控制暂时禁用；设备、音量、效果与实际输入切换即时响应。有效媒体会话立即确认，空会话经过 200ms 的连续缺失确认，首帧等待上限为 2 秒。确认缺少会话时，Default 在中间显示处理启停、状态、横向电平条与其下方的输出设备，音量位于右侧；确认媒体可用时，中间显示歌曲控制与进度，右侧显示独立处理控制。电平条仅出现在监听布局，暂停媒体保持歌曲布局。Skin Tool 的 `--system-audio` 预览无媒体会话，`--system-media` 预览已识别媒体。底栏内容切换使用 `durations.transportChange`（默认 240ms），旧位置的控件淡出、新位置的控件淡入；位置保持一致的共有控件继续显示。快速反向切换沿用各位置当前的透明度。同窗口尺寸下的页面和视图切换采用原地透明度过渡，组件在目标位置与尺寸完成布局后淡入，旧位置的内容淡出。`durations.layoutMorph`（默认 240ms）保留为兼容时长 token；其效果为控件交叉淡化。文字、按钮、输入框、滑块及封面按应用提供的功能身份、renderer target 和位置匹配；仪表、列表、歌词等复合正文沿用页面淡入淡出，保持刻度、单元格和内部文字比例。快速反向切换续接各位置的当前透明度。未设置功能身份的控件沿用 Component ID；相同功能同时出现在多个位置时保留各自组件身份。歌曲播放控制与实时处理启停使用独立身份，本地和系统媒体的同类控制使用对应身份。文字控件保持字体比例，新增和移除的底栏控件过渡透明度；原生插件编辑器及受到滚动裁切的控件保留原有呈现。减少动态效果时即时切换。
 
+## 在线目录与音乐来源
+
+应用 0.13.0 增加可选的 `online` 布局入口及 Settings 的 `sources` 分类。在包内声明这些入口、分类、组件或对应 renderer 时使用 `minAppVersion: "0.13.0"`。原有页面保持所属皮肤；从 View 菜单访问缺少的页面时使用 Foundation。退出后恢复选定皮肤。
+
+| 组件 | Kind | 最小尺寸 | 页面和行为 |
+| --- | --- | --- | --- |
+| `library.online` | textButton | 68 × 28 | 从曲库或播放器进入在线目录 |
+| `library.online.panel` | onlineCatalog | 440 × 248 | online 必需，显示已启用目录的搜索、歌单及所选曲目操作 |
+| `settings.section.sources` | textButton | 104 × 28 | 声明 sources 后在每个 Settings 分类可达 |
+| `settings.sources.panel` | musicSources | 380 × 240 | sources 分类必需，包含 WebDAV、Extensions 与 Cache |
+
+online 布局提供 `library.back`、`player.open`、`settings.open`、`app.status` 以及常规播放条。Live 输入沿用其他播放页的传输控件规则。内置布局将来源入口排列在 Music folders 后，四个新组件均使用唯一正数 `focusOrder`。每个复合面板内的焦点按表单、结果、分页与动作顺序移动。
+
+| Target | Slot 与 renderer 类型 |
+| --- | --- |
+| musicSources | field.label → label，field.editor → textEditor，selector → comboBox，action → textButton，enabled → toggleButton，items → table，progress → progressBar，status → label |
+| onlineCatalog | provider → comboBox，query → textEditor，action → textButton，results → table，status → label |
+
+两个 target 的 `controlStyle.padding` 取 0–24 逻辑像素，`itemGap` 取 0–12。菜单、提示与滚动条使用当前布局的 ancillaryStyles。应用持有表单与密码，密码字段只显示掩码；切换此页时直接更新布局。
+
 ## 输出分析视图
 
 应用 0.13.0 起，Listening 和 immersive 可在 `listeningViews` 中声明 `visualizer`。声明 `player.view.visualizer`、`visualizer.view` 或 `visualizer` renderer 的包须设置 `minAppVersion: "0.13.0"`。macOS 的 View → Visualizer 菜单打开分析页。当前皮肤缺少该视图时，应用在本页使用 Foundation，返回 Deck 后恢复当前选择。

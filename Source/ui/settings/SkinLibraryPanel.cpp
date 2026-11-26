@@ -309,7 +309,7 @@ private:
     {
         const auto& selection = description.selection;
         if (description.name.isNotEmpty()) return description.name;
-        if (selection.id == "builtin.default") return "Listening B";
+        if (selection.id == "builtin.default") return workspaceDisplayName (WorkspaceMode::listening);
         return selection.id;
     }
 

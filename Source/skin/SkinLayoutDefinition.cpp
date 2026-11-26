@@ -78,7 +78,7 @@ std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String
     if (paths.contains ("view.settingsSection"))
         expand (&SkinLayoutState::settingsSection, std::array { SettingsSection::audio,
             SettingsSection::calibration, SettingsSection::loudness, SettingsSection::music,
-            SettingsSection::plugins, SettingsSection::appearance });
+            SettingsSection::plugins, SettingsSection::appearance, SettingsSection::sources });
     if (paths.contains ("view.effectsBrowserOpen"))
         expand (&SkinLayoutState::effectsBrowserOpen, std::array { false, true });
     if (paths.contains ("view.miniExpanded"))

@@ -50,6 +50,13 @@ skinControlStylePropertyDescriptors (SkinRenderTarget target)
         number (SkinRenderTarget::lyrics, "edgeFadeHeight", 0.0);
         result[SkinRenderTarget::lyrics].back().maximum = 256.0;
         result[SkinRenderTarget::lyrics].back().optional = true;
+        for (auto target : { SkinRenderTarget::onlineCatalog, SkinRenderTarget::musicSources })
+        {
+            number (target, "padding", 0);
+            result[target].back().maximum = 24;
+            number (target, "itemGap", 0);
+            result[target].back().maximum = 12;
+        }
         number (SkinRenderTarget::visualizer, "padding", 0);
         result[SkinRenderTarget::visualizer].back().maximum = 24;
         number (SkinRenderTarget::visualizer, "itemGap", 0);

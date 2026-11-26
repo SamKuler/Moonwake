@@ -837,6 +837,32 @@ void PlayerMusicSources::inspectAudioCache (bool clearUnused)
     });
 }
 
+juce::String PlayerMusicSources::locationDescription (const TrackItem& track) const
+{
+    const auto& config = impl->state.configuration;
+    if (track.source.kind == TrackSource::Kind::webdav)
+    {
+        const auto connection = byId (config.webDavConnections, track.source.connectionId);
+        return (connection != config.webDavConnections.end() ? connection->name : juce::String ("WebDAV"))
+            + " / " + track.source.path;
+    }
+    if (track.source.kind == TrackSource::Kind::catalog)
+    {
+        const auto* source = OnlineMusicCatalog::selected (config, track.source.provider, false);
+        return (source ? source->providers.at (track.source.provider).name : track.source.provider) + " / " + track.source.itemId;
+    }
+    return track.file.getFullPathName();
+}
+
+juce::String PlayerMusicSources::contentKey (const TrackItem& track, const juce::String& action) const
+{
+    if (action == "artwork")
+        if (const auto* saved = impl->player.library.findTrackBySource (track.source))
+            if (saved->artworkCacheKey.isNotEmpty() && ! saved->artworkCacheKey.startsWith ("source-"))
+                return saved->artworkCacheKey;
+    return contentIdentity (impl->state.configuration, track, action);
+}
+
 void PlayerMusicSources::loadLyrics (LyricsService& lyrics, TrackItem track, LyricsService::LoadCallback callback, bool refresh)
 {
     if (impl->lyricFlag) *impl->lyricFlag = true;
