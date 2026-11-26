@@ -289,6 +289,15 @@ public:
                 expectEquals (connection.baseUrl, configured.webDavConnections.front().baseUrl);
                 expectEquals (connection.rootPath, configured.webDavConnections.front().rootPath);
                 expectEquals (connection.username, configured.webDavConnections.front().username);
+
+                TrackItem song;
+                song.source.kind = TrackSource::Kind::webdav;
+                song.source.connectionId = connection.id;
+                song.source.path = "album/song.flac";
+                MusicLibrary library;
+                const auto libraryId = library.upsertTrack (std::move (song));
+                const auto* saved = library.getTrack (libraryId);
+                expect (saved != nullptr && saved->source.connectionId == connection.id);
             }
             expectEquals (static_cast<int> (restored.importedSources.size()), 1);
             if (! restored.importedSources.empty())
@@ -300,6 +309,11 @@ public:
             }
 
             const auto previous = file.loadFileAsString();
+            auto invalidId = configured;
+            invalidId.webDavConnections.front().id = "Living Room";
+            expect (store.save (invalidId).failed());
+            expectEquals (file.loadFileAsString(), previous);
+
             configured.webDavConnections.front().baseUrl = "https://sam:password@example.test/webdav";
             expect (store.save (configured).failed());
             expectEquals (file.loadFileAsString(), previous);
@@ -376,6 +390,18 @@ public:
             const LoopbackHttp entity (LoopbackHttp::reply ("207 Multi-Status", dtd + directoryXml ({})));
             const auto entityListing = fetchListing (entity);
             expect (entityListing.error.isNotEmpty() && entityListing.entries.empty());
+        }
+
+        beginTest ("WebDAV rejects a filename with an invalid UTF-8 continuation byte");
+        {
+            const auto xml = directoryXml (R"(
+                <D:response><D:href>/gateway/%E6%9B%B2%E5%BA%93/%C3%41.flac</D:href>
+                    <D:propstat><D:prop><D:resourcetype/></D:prop>
+                    <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+            )");
+            const LoopbackHttp server (LoopbackHttp::reply ("207 Multi-Status", xml));
+            const auto listing = fetchListing (server);
+            expect (listing.error.isNotEmpty() && listing.entries.empty());
         }
 
         beginTest ("HTTP redirect preserves public Range and drops origin credentials");

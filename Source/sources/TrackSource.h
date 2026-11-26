@@ -15,6 +15,8 @@ struct TrackSource
     juce::int64 sizeBytes = 0;
     juce::int64 modifiedAtMs = 0;
 
+    [[nodiscard]] static bool isValidIdentifier (const juce::String&);
+
     [[nodiscard]] bool isRemote() const noexcept { return kind != Kind::local; }
     [[nodiscard]] juce::String identity() const;
 };

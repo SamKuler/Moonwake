@@ -1,4 +1,5 @@
 #include "MusicSourceStore.h"
+#include "TrackSource.h"
 #include "app/ProductPaths.h"
 
 #include <unordered_set>
@@ -13,7 +14,7 @@ juce::Result validate (const MusicSourceConfiguration& configuration)
     std::unordered_set<std::string> ids;
     for (const auto& connection : configuration.webDavConnections)
     {
-        if (connection.id.isEmpty() || ! ids.insert (connection.id.toStdString()).second
+        if (! TrackSource::isValidIdentifier (connection.id) || ! ids.insert (connection.id.toStdString()).second
             || connection.name.trim().isEmpty() || WebDavClient::resourceUrl (connection, {}).isEmpty()
             || connection.username.containsChar (':')
             || (connection.username.isEmpty() != connection.credentialId.isEmpty()))
