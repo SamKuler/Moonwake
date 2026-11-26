@@ -178,6 +178,11 @@ public:
             fail ("RENDER004", {}, "Playlist grid renderers require controlStyle and rowLayout.");
             return std::nullopt;
         }
+        if (target == SkinRenderTarget::visualizer && ! result.controlStyle)
+        {
+            fail ("RENDER004", "/controlStyle", "Visualizer renderers require plot metrics and signal colours.");
+            return std::nullopt;
+        }
         if (target == SkinRenderTarget::lyrics && ! result.controlStyle)
         {
             fail ("RENDER004", "/controlStyle", "Lyrics renderers require lineGap, padding, followAnchor and followDurationMs metrics.");

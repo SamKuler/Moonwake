@@ -18,8 +18,6 @@ struct Packet
     int count = 0;
     std::array<std::array<float, packetFrames>, 2> channels;
 };
-static_assert (sizeof (VisualiserHistoryRow) * historyCapacity * 4
-               + sizeof (Packet) * packetCount + 512 * 1024 < 32 * 1024 * 1024);
 
 struct FrameAnalysis
 {
@@ -30,7 +28,8 @@ struct FrameAnalysis
     std::array<float, 2> lo {}, hi {};
     int cursor = 0, warmup = 0;
     uint64_t samples = 0, nextFrame = 0, frameNumber = 0;
-    std::array<int, n / 2 + 1> bands {};
+    struct Band { int first = 0, end = 0, centre = 0; float fraction = 0; };
+    std::array<Band, VisualiserHistoryRow::bands> bands {};
 
     void clear (double rate)
     {
@@ -38,12 +37,19 @@ struct FrameAnalysis
         samples = frameNumber = nextFrame = 0;
         lo.fill (1.0f);
         hi.fill (-1.0f);
-        for (int k = 0; k <= n / 2; ++k)
+        if (rate <= 40) return;
+        const auto binAt = [rate] (double band)
         {
-            const auto hz = k * rate / n;
-            bands[static_cast<size_t> (k)] = hz < 20 || rate <= 40 ? -1 : juce::jlimit (0,
-                VisualiserHistoryRow::bands - 1, static_cast<int> (VisualiserHistoryRow::bands
-                    * std::log (hz / 20.0) / std::log (rate / 40.0)));
+            return std::min (n * 0.5, n * 20.0 / rate * std::pow (rate / 40.0, band / VisualiserHistoryRow::bands));
+        };
+        for (size_t i = 0; i < bands.size(); ++i)
+        {
+            const double band = static_cast<double> (i);
+            const auto centre = binAt (band + 0.5);
+            const int index = static_cast<int> (centre);
+            bands[i] = { static_cast<int> (std::ceil (binAt (band))),
+                         i + 1 == bands.size() ? n / 2 + 1 : static_cast<int> (std::ceil (binAt (band + 1))),
+                         index, static_cast<float> (centre - index) };
         }
     }
 
@@ -60,7 +66,7 @@ struct FrameAnalysis
         ++samples;
         warmup = std::min (n, warmup + 1);
         if (warmup < n || samples < nextFrame) return false;
-        nextFrame = n + static_cast<uint64_t> (std::llround (++frameNumber * rate / Snapshot::framesPerSecond));
+        nextFrame = n + static_cast<uint64_t> (std::llround (static_cast<double> (++frameNumber) * rate / Snapshot::framesPerSecond));
         return true;
     }
 
@@ -86,14 +92,20 @@ struct FrameAnalysis
                 out.spectrumPower[index] += amplitude * amplitude * 0.5f;
             }
         }
-        for (size_t k = 0; k < bands.size(); ++k)
-            if (const auto band = bands[k]; band >= 0)
+        for (size_t i = 0; i < bands.size(); ++i)
+        {
+            const auto band = bands[i];
+            float power;
+            if (band.end > band.first)
+                power = *std::max_element (out.spectrumPower.begin() + band.first, out.spectrumPower.begin() + band.end);
+            else
             {
-                const auto db = juce::Decibels::gainToDecibels (std::sqrt (out.spectrumPower[k]), -120.0f);
-                auto& intensity = row.spectrum[static_cast<size_t> (band)];
-                intensity = std::max (intensity, static_cast<uint8_t> (std::lround (
-                    juce::jlimit (0.0f, 1.0f, (db + 120.0f) / 120.0f) * 255)));
+                const auto k = static_cast<size_t> (band.centre);
+                power = std::lerp (out.spectrumPower[k], out.spectrumPower[std::min (k + 1, out.spectrumPower.size() - 1)], band.fraction);
             }
+            const auto db = juce::Decibels::gainToDecibels (std::sqrt (power), -120.0f);
+            row.spectrum[i] = static_cast<uint8_t> (std::lround (juce::jlimit (0.0f, 1.0f, (db + 120.0f) / 120.0f) * 255));
+        }
         double cross = 0, ll = 0, rr = 0;
         for (size_t i = 0; i < n; ++i)
         {
@@ -111,6 +123,12 @@ struct FrameAnalysis
         return row;
     }
 };
+
+// Worker history, UI history plus its incoming copy, four-byte spectrogram image,
+// FIFO, DSP scratch, three frame headers and FFT implementation workspace.
+constexpr auto retainedBytes = historyCapacity * (3 * sizeof (VisualiserHistoryRow) + 4 * VisualiserHistoryRow::bands)
+    + packetCount * sizeof (Packet) + sizeof (FrameAnalysis) + 3 * sizeof (Snapshot) + 1024 * 1024;
+static_assert (retainedBytes < 32 * 1024 * 1024);
 }
 
 struct AudioVisualiser::Impl

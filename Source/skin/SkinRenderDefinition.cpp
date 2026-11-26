@@ -269,7 +269,7 @@ const std::vector<juce::String>& skinRenderTargetNames()
         "linearSlider", "rotarySlider", "progressBar", "scrollBar", "popupMenu",
         "tooltip", "table", "surface", "artwork", "effectChain", "outputStage",
         "channelMap", "pluginList", "skinList", "channelMixer", "playlistGrid",
-        "directoryList", "smartPlaylistEditor", "smartPlaylistRuleList", "outputCalibration", "lyrics"
+        "directoryList", "smartPlaylistEditor", "smartPlaylistRuleList", "outputCalibration", "lyrics", "visualizer"
     };
     return names;
 }
@@ -456,6 +456,7 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForTarget (
             });
             break;
 
+        case SkinRenderTarget::visualizer:
         case SkinRenderTarget::surface:
             break;
     }
@@ -602,6 +603,7 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForCompositeSlot (
         case SkinRenderTarget::scrollBar:
         case SkinRenderTarget::popupMenu:
         case SkinRenderTarget::tooltip:
+        case SkinRenderTarget::visualizer:
         case SkinRenderTarget::surface:
         case SkinRenderTarget::outputStage:
             break;

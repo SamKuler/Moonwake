@@ -34,6 +34,23 @@ std::optional<SkinPackage> embedded (
     return SkinPackage::fromEmbedded (std::move (id), std::move (files), report);
 }
 
+void useLegacyDeck (juce::var layout)
+{
+    layout.getDynamicObject()->removeProperty ("listeningViews");
+    const auto prune = [&] (auto&& self, juce::var node) -> void
+    {
+        if (auto* children = node.getProperty ("children", {}).getArray())
+            for (int i = children->size(); --i >= 0;)
+            {
+                const auto child = children->getReference (i);
+                if (child.getProperty ("component", {}).toString() == "player.view.visualizer") children->remove (i);
+                else self (self, child);
+            }
+        if (node.hasProperty ("child")) self (self, node["child"]);
+    };
+    prune (prune, layout["root"]);
+}
+
 juce::String customButton()
 {
     return R"json({
@@ -75,7 +92,7 @@ std::optional<SkinPackage> completeFixture (const SkinPackage& foundationPackage
             "\"listening\":\"layouts/listening.json\","
             "\"effects\":\"layouts/effects.json\","
             "\"settings\":\"layouts/settings.json\"}",
-            1, "0.12.0", "\"tokens\",\"renderers\",\"layouts\"")) },
+            1, "0.13.0", "\"tokens\",\"renderers\",\"layouts\"")) },
         { "tokens.json", bytes (
             "{\"colors\":{\"fixture\":\"#336699FF\",\"control\":\"#010203FF\"},"
             "\"durations\":{\"fast\":333},\"metrics\":{\"radius\":16},"
@@ -781,6 +798,7 @@ public:
                 {
                     auto index = juce::JSON::parse (foundationPackage.readText (path, legacyReport));
                     index.getDynamicObject()->removeProperty ("lyrics");
+                    index.getDynamicObject()->removeProperty ("visualizer");
                     files.push_back ({ path, bytes (juce::JSON::toString (index)) });
                 }
                 else if (path == "components/popup-menu.json")
@@ -793,6 +811,7 @@ public:
                 {
                     auto layout = juce::JSON::parse (foundationPackage.readText (path, legacyReport));
                     layout.getDynamicObject()->removeProperty ("breakpoints");
+                    useLegacyDeck (layout);
                     const auto prune = [&] (auto&& self, juce::var node) -> void
                     {
                         if (auto* children = node.getProperty ("children", {}).getArray())
@@ -849,7 +868,7 @@ public:
                                                "tooltip.default")
                     == &defaultSkin->renderers.at ("tooltip.default"));
             expect (defaultSkin->layouts.at (SkinLayoutEntry::listening).listeningViews
-                    == std::vector { ListeningView::deck, ListeningView::artwork, ListeningView::lyrics });
+                    == std::vector { ListeningView::deck, ListeningView::artwork, ListeningView::lyrics, ListeningView::visualizer });
         }
 
         beginTest ("plug-in chooser accepts row or legacy owner focus and rejects missing feedback");
@@ -1022,6 +1041,7 @@ public:
         {
             SkinValidationReport report;
             auto layout = juce::JSON::parse (foundationPackage.readText ("layouts/listening.json", report));
+            useLegacyDeck (layout);
             auto* when = new juce::DynamicObject();
             when->setProperty ("state", condition);
             auto* branch = new juce::DynamicObject();
@@ -1149,6 +1169,7 @@ public:
                     SkinValidationReport report;
                     auto layout = juce::JSON::parse (foundationPackage.readText ("layouts/listening.json", report));
                     layout.getDynamicObject()->removeProperty ("breakpoints");
+                    useLegacyDeck (layout);
                     const auto split = juce::String (location) != "legacy";
                     if (split)
                     {
@@ -1255,10 +1276,10 @@ public:
             expect (channels != meter.baseLayers.end() && channels->repeatLimit >= 16,
                     "Studio meters must use the actual channel list through 9.1.6");
             expectEquals (foundation->manifest.version, juce::String ("1.0.0"));
-            expectEquals (foundation->manifest.minAppVersion, juce::String ("0.12.0"));
+            expectEquals (foundation->manifest.minAppVersion, juce::String ("0.13.0"));
             expectEquals (foundation->manifest.license, juce::String ("AGPL-3.0-only"));
             expectEquals (defaultSkin->manifest.version, juce::String ("1.1.0"));
-            expectEquals (defaultSkin->manifest.minAppVersion, juce::String ("0.12.0"));
+            expectEquals (defaultSkin->manifest.minAppVersion, juce::String ("0.13.0"));
             expectEquals (defaultSkin->manifest.license, juce::String ("AGPL-3.0-only"));
         }
 
@@ -1321,7 +1342,9 @@ public:
                             require ("app.status");
                             if (state.liveInput)
                             {
-                                if (state.controlsVisible && ! state.systemMediaAvailable)
+                                // Only focused Listening presentations hide the transport on inactivity.
+                                const bool transportVisible = state.controlsVisible || workspace == WorkspaceMode::studio;
+                                if (transportVisible && ! state.systemMediaAvailable)
                                 {
                                     require ("transport.liveLevel");
                                     if (entry != SkinLayoutEntry::mini)
@@ -1347,10 +1370,10 @@ public:
                                     expect (layout->component (id) == nullptr, juce::String (id) + " is local music UI");
                                 for (const auto* id : { "transport.systemShuffle", "transport.systemPrevious", "transport.systemPlayPause", "transport.systemNext", "transport.systemRepeat", "transport.systemSeek", "transport.systemTime" })
                                 {
-                                    if (state.systemMediaAvailable && state.controlsVisible) require (id);
+                                    if (state.systemMediaAvailable && transportVisible) require (id);
                                     else expect (layout->component (id) == nullptr);
                                 }
-                                if (state.controlsVisible)
+                                if (transportVisible)
                                 {
                                     const auto* processing = layout->component ("transport.playPause");
                                     for (const auto* id : { "transport.systemPrevious", "transport.systemPlayPause", "transport.systemNext" })
@@ -1365,7 +1388,8 @@ public:
                             if ((entry == SkinLayoutEntry::listening || entry == SkinLayoutEntry::immersive)
                                 && workspace == WorkspaceMode::listening && state.listeningView != ListeningView::deck)
                             {
-                                require (state.listeningView == ListeningView::lyrics ? "lyrics.view" : "artwork.cover");
+                                require (state.listeningView == ListeningView::visualizer ? "visualizer.view"
+                                    : state.listeningView == ListeningView::lyrics ? "lyrics.view" : "artwork.cover");
                                 if (state.controlsVisible) { require ("player.view.deck"); require ("transport.playPause"); }
                                 else expect (layout->component ("transport.playPause") == nullptr);
                             }

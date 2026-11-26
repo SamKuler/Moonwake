@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Moonwake VERSION 0.12.0 LANGUAGES C CXX)
+project(Moonwake VERSION 0.13.0 LANGUAGES C CXX)
 
 if (APPLE)
     enable_language(OBJCXX)
@@ -289,6 +289,7 @@ set(MOONWAKE_SOURCES
     Source/ui/PresetControls.cpp
     Source/ui/LoudnessControls.cpp
     Source/ui/LyricsComponent.cpp
+    Source/ui/AudioVisualiserComponent.cpp
     Source/ui/OutputStageComponent.cpp
     Source/ui/SkinFallbackDiagnostic.cpp
 )
@@ -563,6 +564,7 @@ add_executable(MoonwakeTests
         Source/ui/PresetControls.cpp
         Source/ui/LoudnessControls.cpp
         Source/ui/LyricsComponent.cpp
+        Source/ui/AudioVisualiserComponent.cpp
         Source/ui/OutputStageComponent.cpp
         Source/ui/SkinFallbackDiagnostic.cpp
         Tests/TestMain.cpp
@@ -578,6 +580,7 @@ add_executable(MoonwakeTests
         Tests/AppStateStoreTests.cpp
         Tests/AudioEngineTests.cpp
         Tests/QueuePublicationTests.cpp
+        Tests/AudioVisualiserComponentTests.cpp
         Tests/AudioVisualiserTests.cpp
         Tests/OutputMeterTests.cpp
         Tests/LoudnessTests.cpp

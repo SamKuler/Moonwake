@@ -50,6 +50,20 @@ skinControlStylePropertyDescriptors (SkinRenderTarget target)
         number (SkinRenderTarget::lyrics, "edgeFadeHeight", 0.0);
         result[SkinRenderTarget::lyrics].back().maximum = 256.0;
         result[SkinRenderTarget::lyrics].back().optional = true;
+        number (SkinRenderTarget::visualizer, "padding", 0);
+        result[SkinRenderTarget::visualizer].back().maximum = 24;
+        number (SkinRenderTarget::visualizer, "itemGap", 0);
+        result[SkinRenderTarget::visualizer].back().maximum = 24;
+        number (SkinRenderTarget::visualizer, "traceWidth", 0.5);
+        result[SkinRenderTarget::visualizer].back().maximum = 6;
+        for (const auto* name : { "gridColour", "leftColour", "rightColour", "energyLow", "energyMid", "energyHigh" })
+        {
+            SkinRenderPropertyDescriptor descriptor;
+            descriptor.path = name;
+            descriptor.type = SkinRenderValueType::colour;
+            descriptor.fallback.literal = juce::Colours::transparentBlack;
+            result[SkinRenderTarget::visualizer].push_back (std::move (descriptor));
+        }
         for (const auto* field : { "selectionColour", "selectedTextColour", "caretColour" })
         {
             SkinRenderPropertyDescriptor descriptor;
@@ -148,13 +162,16 @@ std::optional<SkinResolvedControlStyle> resolveSkinControlStyle (
              std::pair { "lineGap", &result.lineGap }, std::pair { "padding", &result.padding },
              std::pair { "followAnchor", &result.followAnchor },
              std::pair { "followDurationMs", &result.followDurationMs },
-             std::pair { "edgeFadeHeight", &result.edgeFadeHeight } })
+             std::pair { "edgeFadeHeight", &result.edgeFadeHeight }, std::pair { "traceWidth", &result.traceWidth } })
         if (const auto found = values.find (name); found != values.end())
             *destination = static_cast<float> (std::get<double> (found->second));
     for (const auto& [name, destination] : {
              std::pair { "selectionColour", &result.selectionColour },
              std::pair { "selectedTextColour", &result.selectedTextColour },
-             std::pair { "caretColour", &result.caretColour } })
+             std::pair { "caretColour", &result.caretColour }, std::pair { "gridColour", &result.gridColour },
+             std::pair { "leftColour", &result.leftColour }, std::pair { "rightColour", &result.rightColour },
+             std::pair { "energyLow", &result.energyLow }, std::pair { "energyMid", &result.energyMid },
+             std::pair { "energyHigh", &result.energyHigh } })
         if (const auto found = values.find (name); found != values.end())
             *destination = std::get<juce::Colour> (found->second);
     return result;

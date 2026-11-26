@@ -160,7 +160,7 @@ void MainComponent::initialiseListeningControls()
     };
     lyricsService = std::make_unique<LyricsService> (ProductPaths::applicationDataRoot().getChildFile ("Lyrics"));
     for (auto* component : std::initializer_list<juce::Component*> {
-             &outputTitleLabel, &appearanceModeLabel, &appearanceModeBox, &themeAccentLabel, &themeAccentBox, &themeAccentCustomButton, &lyricsView, &lyricsToggleButton, &lyricsActionsButton, &lyricsFollowButton,
+             &outputTitleLabel, &appearanceModeLabel, &appearanceModeBox, &themeAccentLabel, &themeAccentBox, &themeAccentCustomButton, &visualizerView, &lyricsView, &lyricsToggleButton, &lyricsActionsButton, &lyricsFollowButton,
              &fullscreenButton, &miniButton, &restorePlayerButton, &pinPlayerButton, &appearanceButton, &nowPlayingArtistLabel, &nowPlayingAlbumLabel, &nowPlayingFormatLabel,
              &nowPlayingPositionLabel, &nowPlayingFavourite, &miniExpandButton, &miniOptionsButton,
              &effectsBrowserOpenButton, &effectsBrowserCloseButton, &transportArtwork, &transportTitleLabel, &transportArtistLabel })
@@ -198,7 +198,7 @@ void MainComponent::initialiseListeningControls()
     {
         auto& button = listeningViewButtons[n];
         addAndMakeVisible (button);
-        button.setButtonText (juce::StringArray { "Deck", "Artwork", "Lyrics" }[static_cast<int> (n)]);
+        button.setButtonText (juce::StringArray { "Deck", "Artwork", "Lyrics", "Visualizer" }[static_cast<int> (n)]);
         button.setTooltip ("Listening view: " + button.getButtonText());
         button.onClick = [this, n] { setListeningView (static_cast<ListeningView> (n)); };
     }
@@ -262,6 +262,8 @@ void MainComponent::initialiseListeningControls()
 bool MainComponent::supportsPresentation (PlayerPresentation mode) const
 {
     if (mode == PlayerPresentation::normal) return true;
+    if (mode == PlayerPresentation::immersive && listeningView == ListeningView::visualizer
+        && workspaceMode == WorkspaceMode::listening) return true;
     const auto session = skinManager.activeSession();
     return session && session->compiledSkin()->layouts.contains (
         mode == PlayerPresentation::mini ? SkinLayoutEntry::mini : SkinLayoutEntry::immersive);
@@ -378,6 +380,16 @@ SkinLayoutState MainComponent::layoutState() const
         result.systemMediaAvailable = activeLayoutState.systemMediaAvailable;
     }
     return result;
+}
+
+void MainComponent::showVisualizer()
+{
+    if (playerPresentation == PlayerPresentation::mini) restorePresentation();
+    setWorkspaceMode (WorkspaceMode::listening);
+    closeDrawers();
+    musicLibraryPanel.showPlayer();
+    setListeningView (ListeningView::visualizer);
+    resized();
 }
 
 void MainComponent::setListeningView (ListeningView view)

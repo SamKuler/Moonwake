@@ -5,10 +5,10 @@
 
 enum class AppearanceMode { light, dark, system };
 
-enum class ListeningView { deck, artwork, lyrics };
+enum class ListeningView { deck, artwork, lyrics, visualizer };
 enum class SettingsSection { audio, calibration, loudness, music, plugins, appearance };
 
-inline constexpr std::array<std::string_view, 3> listeningViewNames { "deck", "artwork", "lyrics" };
+inline constexpr std::array<std::string_view, 4> listeningViewNames { "deck", "artwork", "lyrics", "visualizer" };
 inline constexpr std::array<std::string_view, 6> settingsSectionNames {
     "audio", "calibration", "loudness", "music", "plugins", "appearance"
 };

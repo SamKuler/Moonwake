@@ -8,6 +8,9 @@
 #endif
 
 class MoonwakeApplication final : public juce::JUCEApplication
+#if JUCE_MAC
+    , private juce::MenuBarModel
+#endif
 {
 public:
     const juce::String getApplicationName() override { return MoonwakeIdentity::productName; }
@@ -21,6 +24,9 @@ public:
        #endif
         mainWindow = std::make_unique<PlayerWindow> (getApplicationName());
         mainWindow->importCommandLine (commandLine);
+       #if JUCE_MAC
+        juce::MenuBarModel::setMacMainMenu (this);
+       #endif
        #if JUCE_WINDOWS
         if (identity.failed())
         {
@@ -32,6 +38,9 @@ public:
 
     void shutdown() override
     {
+       #if JUCE_MAC
+        juce::MenuBarModel::setMacMainMenu (nullptr);
+       #endif
         mainWindow.reset();
     }
 
@@ -50,6 +59,19 @@ public:
     }
 
 private:
+   #if JUCE_MAC
+    juce::StringArray getMenuBarNames() override { return { "View" }; }
+    juce::PopupMenu getMenuForIndex (int, const juce::String&) override
+    {
+        juce::PopupMenu menu;
+        menu.addItem (1, "Visualizer");
+        return menu;
+    }
+    void menuItemSelected (int item, int) override
+    {
+        if (item == 1 && mainWindow) mainWindow->showVisualizer();
+    }
+   #endif
     std::unique_ptr<PlayerWindow> mainWindow;
 };
 

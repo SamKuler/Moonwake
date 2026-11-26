@@ -10,6 +10,7 @@ juce::String targetFor (SkinComponentKind kind)
 {
     switch (kind)
     {
+        case SkinComponentKind::visualizer: return "visualizer";
         case SkinComponentKind::lyrics: return "lyrics";
         case SkinComponentKind::label: return "label";
         case SkinComponentKind::textButton: return "textButton";
@@ -61,6 +62,7 @@ bool isInteractive (SkinComponentKind kind)
         case SkinComponentKind::playlistGrid:
         case SkinComponentKind::directoryList:
         case SkinComponentKind::smartPlaylistEditor:
+        case SkinComponentKind::visualizer:
         case SkinComponentKind::lyrics:
         case SkinComponentKind::smartPlaylistRuleList:
             return true;
@@ -134,6 +136,12 @@ SkinComponentDescriptor makeViewDescriptor (juce::String id, SkinComponentKind k
                                  : makeIconDescriptor (std::move (id), std::move (icon));
     result.minimumAppVersion = "0.12.0";
     return result;
+}
+
+SkinComponentDescriptor visualizerDescriptor (SkinComponentDescriptor descriptor)
+{
+    descriptor.minimumAppVersion = "0.13.0";
+    return descriptor;
 }
 
 SkinComponentDescriptor makeSectionDescriptor (SkinComponentDescriptor descriptor, SettingsSection section)
@@ -340,6 +348,12 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeViewDescriptor ("player.view.deck"),
         makeViewDescriptor ("player.view.artwork"),
         makeViewDescriptor ("player.view.lyrics"),
+        visualizerDescriptor (makeDescriptor ("player.view.visualizer", Kind::textButton)),
+        visualizerDescriptor (makeDescriptor ("visualizer.view", Kind::visualizer, {}, {}, {}, {
+            { "plot.surface", "surface" }, { "plot.title", "label" }, { "plot.axis", "label" },
+            { "plot.focus", "textButton" }, { "toolbar.freeze", "toggleButton" }, { "toolbar.clear", "textButton" },
+            { "toolbar.selector", "comboBox" }, { "toolbar.status", "label" }
+        })),
         makeViewDescriptor ("player.appearance"),
         makeViewDescriptor ("player.mini.expand", Kind::textButton, "mini"),
         makeViewDescriptor ("player.mini.options", Kind::textButton, "more"),
@@ -622,6 +636,7 @@ std::shared_ptr<const juce::Path> PlayerComponentCatalog::fallbackIconPath (
 SkinComponentDimensions PlayerComponentCatalog::dimensionsForTarget (juce::StringRef targetRef)
 {
     const juce::String target (targetRef);
+    if (target == "visualizer") return { 450, 260, 940, 480 };
     if (target == "lyrics") return { 80, 28, 360, 300 };
     if (target == "label") return { 0, 16, 80, 20 };
     if (target == "textButton") return { 28, 28, 84, 34 };

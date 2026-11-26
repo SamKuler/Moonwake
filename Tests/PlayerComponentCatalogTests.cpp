@@ -25,7 +25,7 @@ juce::StringArray exactIds()
         "artwork.cover", "artwork.metadata", "nowPlaying.eyebrow", "nowPlaying.title",
         "nowPlaying.metadata", "nowPlaying.artist", "transport.title", "transport.artist", "transport.artwork",
         "nowPlaying.album", "nowPlaying.format", "nowPlaying.position", "nowPlaying.favourite", "library.breadcrumb", "lyrics.view", "lyrics.toggle", "lyrics.actions", "lyrics.follow",
-        "player.fullscreen", "player.mini", "player.restore", "player.pin", "player.view.deck", "player.view.artwork", "player.view.lyrics",
+        "player.fullscreen", "player.mini", "player.restore", "player.pin", "player.view.deck", "player.view.artwork", "player.view.lyrics", "player.view.visualizer", "visualizer.view",
         "player.appearance", "player.mini.expand", "player.mini.options", "transport.previous", "transport.playPause",
         "transport.next", "transport.systemPrevious", "transport.systemPlayPause", "transport.systemNext", "transport.systemSeek", "transport.systemTime", "transport.systemShuffle", "transport.systemRepeat",
         "transport.seek", "transport.liveLevel", "transport.time", "transport.liveStatus", "transport.liveOutput", "transport.liveSignal", "transport.shuffle",
@@ -101,6 +101,7 @@ std::unique_ptr<juce::Component> componentFor (SkinComponentKind kind, double& p
         case SkinComponentKind::slider: return std::make_unique<juce::Slider>();
         case SkinComponentKind::progressBar: return std::make_unique<juce::ProgressBar> (progress);
         case SkinComponentKind::table: return std::make_unique<juce::TableListBox>();
+        case SkinComponentKind::visualizer:
         case SkinComponentKind::lyrics:
         case SkinComponentKind::artwork:
         case SkinComponentKind::effectChain:

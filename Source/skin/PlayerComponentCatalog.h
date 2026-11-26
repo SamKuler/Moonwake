@@ -17,7 +17,7 @@ enum class SkinComponentKind
     label, textButton, toggleButton, comboBox, textEditor, linearSlider,
     slider, progressBar, table, artwork, effectChain, outputStage,
     channelMap, pluginList, skinList, channelMixer, playlistGrid,
-    directoryList, smartPlaylistEditor, smartPlaylistRuleList, outputCalibration, lyrics
+    directoryList, smartPlaylistEditor, smartPlaylistRuleList, outputCalibration, lyrics, visualizer
 };
 
 enum class SkinLayoutEntry { studio, listening, effects, settings, library, collection, immersive, mini };

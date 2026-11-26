@@ -259,6 +259,15 @@
                                     "shrink": 0
                                   },
                                   {
+                                    "id": "room-immersive-23-visualizer",
+                                    "type": "component",
+                                    "component": "player.view.visualizer",
+                                    "style": "textButton.listening",
+                                    "width": 86,
+                                    "height": 28,
+                                    "focusOrder": 91
+                                  },
+                                  {
                                     "id": "room-refined-10006",
                                     "type": "component",
                                     "component": "queue.open",
@@ -763,7 +772,8 @@
   "listeningViews": [
     "deck",
     "artwork",
-    "lyrics"
+    "lyrics",
+    "visualizer"
   ],
   "breakpoints": [
     {
@@ -829,6 +839,15 @@
                             "width": 76,
                             "height": 32,
                             "shrink": 0
+                          },
+                          {
+                            "id": "system-live-branch-00--room-immersive-81-visualizer",
+                            "type": "component",
+                            "component": "player.view.visualizer",
+                            "style": "textButton.listening",
+                            "width": 86,
+                            "height": 32,
+                            "focusOrder": 31
                           },
                           {
                             "id": "system-live-branch-00--room-immersive-82",
@@ -1418,6 +1437,15 @@
                             "shrink": 0
                           },
                           {
+                            "id": "live-branch-00--room-immersive-81-visualizer",
+                            "type": "component",
+                            "component": "player.view.visualizer",
+                            "style": "textButton.listening",
+                            "width": 86,
+                            "height": 32,
+                            "focusOrder": 31
+                          },
+                          {
                             "id": "live-branch-00--room-immersive-82",
                             "type": "component",
                             "component": "player.restore",
@@ -1872,6 +1900,15 @@
                             "width": 76,
                             "height": 32,
                             "shrink": 0
+                          },
+                          {
+                            "id": "room-immersive-81-visualizer",
+                            "type": "component",
+                            "component": "player.view.visualizer",
+                            "style": "textButton.listening",
+                            "width": 86,
+                            "height": 32,
+                            "focusOrder": 31
                           },
                           {
                             "id": "room-immersive-82",
@@ -2370,6 +2407,15 @@
                             "width": 76,
                             "height": 32,
                             "shrink": 0
+                          },
+                          {
+                            "id": "system-live-branch-02--room-immersive-81-dark-visualizer",
+                            "type": "component",
+                            "component": "player.view.visualizer",
+                            "style": "textButton.studio",
+                            "width": 86,
+                            "height": 32,
+                            "focusOrder": 31
                           },
                           {
                             "id": "system-live-branch-02--room-immersive-82-dark",
@@ -2959,6 +3005,15 @@
                             "shrink": 0
                           },
                           {
+                            "id": "live-branch-02--room-immersive-81-dark-visualizer",
+                            "type": "component",
+                            "component": "player.view.visualizer",
+                            "style": "textButton.studio",
+                            "width": 86,
+                            "height": 32,
+                            "focusOrder": 31
+                          },
+                          {
                             "id": "live-branch-02--room-immersive-82-dark",
                             "type": "component",
                             "component": "player.restore",
@@ -3415,6 +3470,15 @@
                             "shrink": 0
                           },
                           {
+                            "id": "room-immersive-81-dark-visualizer",
+                            "type": "component",
+                            "component": "player.view.visualizer",
+                            "style": "textButton.studio",
+                            "width": 86,
+                            "height": 32,
+                            "focusOrder": 31
+                          },
+                          {
                             "id": "room-immersive-82-dark",
                             "type": "component",
                             "component": "player.restore",
@@ -3851,7 +3915,7 @@
     {
       "when": {
         "workspace": "listening",
-        "state": "(((view.listeningView == 'lyrics') and not view.darkAppearance) and view.liveInput) and view.systemMediaAvailable"
+        "state": "((((view.listeningView == 'lyrics' or view.listeningView == 'visualizer')) and not view.darkAppearance) and view.liveInput) and view.systemMediaAvailable"
       },
       "root": {
         "id": "system-live-branch-04--room-immersive-147",
@@ -3913,6 +3977,15 @@
                             "shrink": 0
                           },
                           {
+                            "id": "system-live-branch-04--room-immersive-122-visualizer",
+                            "type": "component",
+                            "component": "player.view.visualizer",
+                            "style": "textButton.listening",
+                            "width": 86,
+                            "height": 32,
+                            "focusOrder": 31
+                          },
+                          {
                             "id": "system-live-branch-04--room-immersive-123",
                             "type": "component",
                             "component": "player.restore",
@@ -3931,7 +4004,8 @@
                             "focusOrder": 50,
                             "width": 32,
                             "height": 32,
-                            "shrink": 0
+                            "shrink": 0,
+                            "visibleWhen": "view.listeningView == 'lyrics'"
                           },
                           {
                             "id": "system-live-branch-04--room-immersive-124",
@@ -4083,7 +4157,31 @@
                       "right": 30,
                       "top": 24,
                       "bottom": 24
-                    }
+                    },
+                    "visibleWhen": "view.listeningView == 'lyrics'"
+                  },
+                  {
+                    "id": "system-live-branch-04--room-immersive-116-analysis",
+                    "type": "column",
+                    "grow": 1,
+                    "gap": 4,
+                    "padding": {
+                      "left": 20,
+                      "right": 20,
+                      "top": 4,
+                      "bottom": 6
+                    },
+                    "visibleWhen": "view.listeningView == 'visualizer'",
+                    "children": [
+                      {
+                        "id": "system-live-branch-04--room-immersive-116-analysis-plots",
+                        "type": "component",
+                        "component": "visualizer.view",
+                        "style": "visualizer.listening",
+                        "focusOrder": 91,
+                        "grow": 1
+                      }
+                    ]
                   },
                   {
                     "id": "system-live-branch-04--room-focus-reservation-30008",
@@ -4469,7 +4567,7 @@
     {
       "when": {
         "workspace": "listening",
-        "state": "(((view.listeningView == 'lyrics') and not view.darkAppearance) and view.liveInput) and not view.systemMediaAvailable"
+        "state": "((((view.listeningView == 'lyrics' or view.listeningView == 'visualizer')) and not view.darkAppearance) and view.liveInput) and not view.systemMediaAvailable"
       },
       "root": {
         "id": "live-branch-04--room-immersive-147",
@@ -4531,6 +4629,15 @@
                             "shrink": 0
                           },
                           {
+                            "id": "live-branch-04--room-immersive-122-visualizer",
+                            "type": "component",
+                            "component": "player.view.visualizer",
+                            "style": "textButton.listening",
+                            "width": 86,
+                            "height": 32,
+                            "focusOrder": 31
+                          },
+                          {
                             "id": "live-branch-04--room-immersive-123",
                             "type": "component",
                             "component": "player.restore",
@@ -4549,7 +4656,8 @@
                             "focusOrder": 50,
                             "width": 32,
                             "height": 32,
-                            "shrink": 0
+                            "shrink": 0,
+                            "visibleWhen": "view.listeningView == 'lyrics'"
                           },
                           {
                             "id": "live-branch-04--room-immersive-124",
@@ -4701,7 +4809,55 @@
                       "right": 30,
                       "top": 24,
                       "bottom": 24
-                    }
+                    },
+                    "visibleWhen": "view.listeningView == 'lyrics'"
+                  },
+                  {
+                    "id": "live-branch-04--room-immersive-116-analysis",
+                    "type": "column",
+                    "grow": 1,
+                    "gap": 4,
+                    "padding": {
+                      "left": 20,
+                      "right": 20,
+                      "top": 4,
+                      "bottom": 6
+                    },
+                    "visibleWhen": "view.listeningView == 'visualizer'",
+                    "children": [
+                      {
+                        "id": "live-branch-04--room-immersive-116-analysis-info",
+                        "type": "row",
+                        "height": 26,
+                        "gap": 10,
+                        "children": [
+                          {
+                            "id": "live-branch-04--room-immersive-116-analysis-transport-title",
+                            "type": "component",
+                            "component": "transport.title",
+                            "style": "label.listeningRoomTitle",
+                            "grow": 1,
+                            "height": 26
+                          },
+                          {
+                            "id": "live-branch-04--room-immersive-116-analysis-transport-artist",
+                            "type": "component",
+                            "component": "transport.artist",
+                            "style": "label.listeningMuted",
+                            "grow": 1,
+                            "height": 26
+                          }
+                        ]
+                      },
+                      {
+                        "id": "live-branch-04--room-immersive-116-analysis-plots",
+                        "type": "component",
+                        "component": "visualizer.view",
+                        "style": "visualizer.listening",
+                        "focusOrder": 91,
+                        "grow": 1
+                      }
+                    ]
                   },
                   {
                     "id": "live-branch-04--room-focus-reservation-30008",
@@ -4956,7 +5112,7 @@
     {
       "when": {
         "workspace": "listening",
-        "state": "(view.listeningView == 'lyrics') and not view.darkAppearance"
+        "state": "((view.listeningView == 'lyrics' or view.listeningView == 'visualizer')) and not view.darkAppearance"
       },
       "root": {
         "id": "room-immersive-147",
@@ -5018,6 +5174,15 @@
                             "shrink": 0
                           },
                           {
+                            "id": "room-immersive-122-visualizer",
+                            "type": "component",
+                            "component": "player.view.visualizer",
+                            "style": "textButton.listening",
+                            "width": 86,
+                            "height": 32,
+                            "focusOrder": 31
+                          },
+                          {
                             "id": "room-immersive-123",
                             "type": "component",
                             "component": "player.restore",
@@ -5036,7 +5201,8 @@
                             "focusOrder": 50,
                             "width": 32,
                             "height": 32,
-                            "shrink": 0
+                            "shrink": 0,
+                            "visibleWhen": "view.listeningView == 'lyrics'"
                           },
                           {
                             "id": "room-immersive-124",
@@ -5169,7 +5335,55 @@
                       "right": 30,
                       "top": 24,
                       "bottom": 24
-                    }
+                    },
+                    "visibleWhen": "view.listeningView == 'lyrics'"
+                  },
+                  {
+                    "id": "room-immersive-116-analysis",
+                    "type": "column",
+                    "grow": 1,
+                    "gap": 4,
+                    "padding": {
+                      "left": 20,
+                      "right": 20,
+                      "top": 4,
+                      "bottom": 6
+                    },
+                    "visibleWhen": "view.listeningView == 'visualizer'",
+                    "children": [
+                      {
+                        "id": "room-immersive-116-analysis-info",
+                        "type": "row",
+                        "height": 26,
+                        "gap": 10,
+                        "children": [
+                          {
+                            "id": "room-immersive-116-analysis-transport-title",
+                            "type": "component",
+                            "component": "transport.title",
+                            "style": "label.listeningRoomTitle",
+                            "grow": 1,
+                            "height": 26
+                          },
+                          {
+                            "id": "room-immersive-116-analysis-transport-artist",
+                            "type": "component",
+                            "component": "transport.artist",
+                            "style": "label.listeningMuted",
+                            "grow": 1,
+                            "height": 26
+                          }
+                        ]
+                      },
+                      {
+                        "id": "room-immersive-116-analysis-plots",
+                        "type": "component",
+                        "component": "visualizer.view",
+                        "style": "visualizer.listening",
+                        "focusOrder": 91,
+                        "grow": 1
+                      }
+                    ]
                   },
                   {
                     "id": "room-focus-reservation-30008",
@@ -5485,7 +5699,7 @@
     {
       "when": {
         "workspace": "listening",
-        "state": "(((view.listeningView == 'lyrics') and view.darkAppearance) and view.liveInput) and view.systemMediaAvailable"
+        "state": "((((view.listeningView == 'lyrics' or view.listeningView == 'visualizer')) and view.darkAppearance) and view.liveInput) and view.systemMediaAvailable"
       },
       "root": {
         "id": "system-live-branch-06--room-immersive-147-dark",
@@ -5547,6 +5761,15 @@
                             "shrink": 0
                           },
                           {
+                            "id": "system-live-branch-06--room-immersive-122-dark-visualizer",
+                            "type": "component",
+                            "component": "player.view.visualizer",
+                            "style": "textButton.studio",
+                            "width": 86,
+                            "height": 32,
+                            "focusOrder": 31
+                          },
+                          {
                             "id": "system-live-branch-06--room-immersive-123-dark",
                             "type": "component",
                             "component": "player.restore",
@@ -5565,7 +5788,8 @@
                             "focusOrder": 50,
                             "width": 32,
                             "height": 32,
-                            "shrink": 0
+                            "shrink": 0,
+                            "visibleWhen": "view.listeningView == 'lyrics'"
                           },
                           {
                             "id": "system-live-branch-06--room-immersive-124-dark",
@@ -5717,7 +5941,31 @@
                       "right": 30,
                       "top": 24,
                       "bottom": 24
-                    }
+                    },
+                    "visibleWhen": "view.listeningView == 'lyrics'"
+                  },
+                  {
+                    "id": "system-live-branch-06--room-immersive-116-dark-analysis",
+                    "type": "column",
+                    "grow": 1,
+                    "gap": 4,
+                    "padding": {
+                      "left": 20,
+                      "right": 20,
+                      "top": 4,
+                      "bottom": 6
+                    },
+                    "visibleWhen": "view.listeningView == 'visualizer'",
+                    "children": [
+                      {
+                        "id": "system-live-branch-06--room-immersive-116-dark-analysis-plots",
+                        "type": "component",
+                        "component": "visualizer.view",
+                        "style": "visualizer.studio",
+                        "focusOrder": 91,
+                        "grow": 1
+                      }
+                    ]
                   },
                   {
                     "id": "system-live-branch-06--room-focus-reservation-30008-dark",
@@ -6103,7 +6351,7 @@
     {
       "when": {
         "workspace": "listening",
-        "state": "(((view.listeningView == 'lyrics') and view.darkAppearance) and view.liveInput) and not view.systemMediaAvailable"
+        "state": "((((view.listeningView == 'lyrics' or view.listeningView == 'visualizer')) and view.darkAppearance) and view.liveInput) and not view.systemMediaAvailable"
       },
       "root": {
         "id": "live-branch-06--room-immersive-147-dark",
@@ -6165,6 +6413,15 @@
                             "shrink": 0
                           },
                           {
+                            "id": "live-branch-06--room-immersive-122-dark-visualizer",
+                            "type": "component",
+                            "component": "player.view.visualizer",
+                            "style": "textButton.studio",
+                            "width": 86,
+                            "height": 32,
+                            "focusOrder": 31
+                          },
+                          {
                             "id": "live-branch-06--room-immersive-123-dark",
                             "type": "component",
                             "component": "player.restore",
@@ -6183,7 +6440,8 @@
                             "focusOrder": 50,
                             "width": 32,
                             "height": 32,
-                            "shrink": 0
+                            "shrink": 0,
+                            "visibleWhen": "view.listeningView == 'lyrics'"
                           },
                           {
                             "id": "live-branch-06--room-immersive-124-dark",
@@ -6335,7 +6593,55 @@
                       "right": 30,
                       "top": 24,
                       "bottom": 24
-                    }
+                    },
+                    "visibleWhen": "view.listeningView == 'lyrics'"
+                  },
+                  {
+                    "id": "live-branch-06--room-immersive-116-dark-analysis",
+                    "type": "column",
+                    "grow": 1,
+                    "gap": 4,
+                    "padding": {
+                      "left": 20,
+                      "right": 20,
+                      "top": 4,
+                      "bottom": 6
+                    },
+                    "visibleWhen": "view.listeningView == 'visualizer'",
+                    "children": [
+                      {
+                        "id": "live-branch-06--room-immersive-116-dark-analysis-info",
+                        "type": "row",
+                        "height": 26,
+                        "gap": 10,
+                        "children": [
+                          {
+                            "id": "live-branch-06--room-immersive-116-dark-analysis-transport-title",
+                            "type": "component",
+                            "component": "transport.title",
+                            "style": "label.studioRoomTitle",
+                            "grow": 1,
+                            "height": 26
+                          },
+                          {
+                            "id": "live-branch-06--room-immersive-116-dark-analysis-transport-artist",
+                            "type": "component",
+                            "component": "transport.artist",
+                            "style": "label.studioMuted",
+                            "grow": 1,
+                            "height": 26
+                          }
+                        ]
+                      },
+                      {
+                        "id": "live-branch-06--room-immersive-116-dark-analysis-plots",
+                        "type": "component",
+                        "component": "visualizer.view",
+                        "style": "visualizer.studio",
+                        "focusOrder": 91,
+                        "grow": 1
+                      }
+                    ]
                   },
                   {
                     "id": "live-branch-06--room-focus-reservation-30008-dark",
@@ -6590,7 +6896,7 @@
     {
       "when": {
         "workspace": "listening",
-        "state": "(view.listeningView == 'lyrics') and view.darkAppearance"
+        "state": "((view.listeningView == 'lyrics' or view.listeningView == 'visualizer')) and view.darkAppearance"
       },
       "root": {
         "id": "room-immersive-147-dark",
@@ -6652,6 +6958,15 @@
                             "shrink": 0
                           },
                           {
+                            "id": "room-immersive-122-dark-visualizer",
+                            "type": "component",
+                            "component": "player.view.visualizer",
+                            "style": "textButton.studio",
+                            "width": 86,
+                            "height": 32,
+                            "focusOrder": 31
+                          },
+                          {
                             "id": "room-immersive-123-dark",
                             "type": "component",
                             "component": "player.restore",
@@ -6670,7 +6985,8 @@
                             "focusOrder": 50,
                             "width": 32,
                             "height": 32,
-                            "shrink": 0
+                            "shrink": 0,
+                            "visibleWhen": "view.listeningView == 'lyrics'"
                           },
                           {
                             "id": "room-immersive-124-dark",
@@ -6803,7 +7119,55 @@
                       "right": 30,
                       "top": 24,
                       "bottom": 24
-                    }
+                    },
+                    "visibleWhen": "view.listeningView == 'lyrics'"
+                  },
+                  {
+                    "id": "room-immersive-116-dark-analysis",
+                    "type": "column",
+                    "grow": 1,
+                    "gap": 4,
+                    "padding": {
+                      "left": 20,
+                      "right": 20,
+                      "top": 4,
+                      "bottom": 6
+                    },
+                    "visibleWhen": "view.listeningView == 'visualizer'",
+                    "children": [
+                      {
+                        "id": "room-immersive-116-dark-analysis-info",
+                        "type": "row",
+                        "height": 26,
+                        "gap": 10,
+                        "children": [
+                          {
+                            "id": "room-immersive-116-dark-analysis-transport-title",
+                            "type": "component",
+                            "component": "transport.title",
+                            "style": "label.studioRoomTitle",
+                            "grow": 1,
+                            "height": 26
+                          },
+                          {
+                            "id": "room-immersive-116-dark-analysis-transport-artist",
+                            "type": "component",
+                            "component": "transport.artist",
+                            "style": "label.studioMuted",
+                            "grow": 1,
+                            "height": 26
+                          }
+                        ]
+                      },
+                      {
+                        "id": "room-immersive-116-dark-analysis-plots",
+                        "type": "component",
+                        "component": "visualizer.view",
+                        "style": "visualizer.studio",
+                        "focusOrder": 91,
+                        "grow": 1
+                      }
+                    ]
                   },
                   {
                     "id": "room-focus-reservation-30008-dark",
@@ -12701,6 +13065,15 @@
                                         "shrink": 0
                                       },
                                       {
+                                        "id": "system-live-branch-12--room-immersive-23-dark-visualizer",
+                                        "type": "component",
+                                        "component": "player.view.visualizer",
+                                        "style": "textButton.studio",
+                                        "width": 86,
+                                        "height": 28,
+                                        "focusOrder": 91
+                                      },
+                                      {
                                         "id": "system-live-branch-12--room-immersive-22-dark",
                                         "type": "component",
                                         "component": "player.view.artwork",
@@ -13472,6 +13845,15 @@
                                         "shrink": 0
                                       },
                                       {
+                                        "id": "live-branch-12--room-immersive-23-dark-visualizer",
+                                        "type": "component",
+                                        "component": "player.view.visualizer",
+                                        "style": "textButton.studio",
+                                        "width": 86,
+                                        "height": 28,
+                                        "focusOrder": 91
+                                      },
+                                      {
                                         "id": "live-branch-12--room-immersive-22-dark",
                                         "type": "component",
                                         "component": "player.view.artwork",
@@ -14109,6 +14491,15 @@
                                         "width": 68,
                                         "height": 28,
                                         "shrink": 0
+                                      },
+                                      {
+                                        "id": "room-immersive-23-dark-visualizer",
+                                        "type": "component",
+                                        "component": "player.view.visualizer",
+                                        "style": "textButton.studio",
+                                        "width": 86,
+                                        "height": 28,
+                                        "focusOrder": 91
                                       },
                                       {
                                         "id": "room-refined-10006-dark",
@@ -14883,6 +15274,15 @@
                                         "shrink": 0
                                       },
                                       {
+                                        "id": "system-live-branch-14--room-immersive-23-visualizer",
+                                        "type": "component",
+                                        "component": "player.view.visualizer",
+                                        "style": "textButton.listening",
+                                        "width": 86,
+                                        "height": 28,
+                                        "focusOrder": 91
+                                      },
+                                      {
                                         "id": "system-live-branch-14--room-immersive-22",
                                         "type": "component",
                                         "component": "player.view.artwork",
@@ -15645,6 +16045,15 @@
                                         "width": 68,
                                         "height": 28,
                                         "shrink": 0
+                                      },
+                                      {
+                                        "id": "live-branch-14--room-immersive-23-visualizer",
+                                        "type": "component",
+                                        "component": "player.view.visualizer",
+                                        "style": "textButton.listening",
+                                        "width": 86,
+                                        "height": 28,
+                                        "focusOrder": 91
                                       },
                                       {
                                         "id": "live-branch-14--room-immersive-22",

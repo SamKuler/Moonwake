@@ -74,7 +74,7 @@ std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String
     expand (&SkinLayoutState::lyricsOpen, std::array { false, true });
     if (paths.contains ("view.listeningView"))
         expand (&SkinLayoutState::listeningView,
-                std::array { ListeningView::deck, ListeningView::artwork, ListeningView::lyrics });
+                std::array { ListeningView::deck, ListeningView::artwork, ListeningView::lyrics, ListeningView::visualizer });
     if (paths.contains ("view.settingsSection"))
         expand (&SkinLayoutState::settingsSection, std::array { SettingsSection::audio,
             SettingsSection::calibration, SettingsSection::loudness, SettingsSection::music,

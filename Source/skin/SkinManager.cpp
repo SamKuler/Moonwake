@@ -40,6 +40,7 @@ bool SkinManager::initialise (const juce::File& installRoot,
         ? SkinCompiler::compile (*defaultPackage, foundationSkin, report) : nullptr;
     if (! foundationSkin || ! defaultSkin || report.hasErrors()) return false;
 
+    foundationView.reset();
     compiledBuiltIns.clear();
     compiledBuiltIns.emplace (defaultSkin->manifest.id, defaultSkin);
     activeSelectionValue = { defaultSkin->manifest.id, defaultSkin->manifest.version };
@@ -328,6 +329,21 @@ void SkinManager::restoreFoundation()
 juce::File SkinManager::developerDirectory() const
 {
     return developmentDirectory;
+}
+
+std::shared_ptr<SkinSession> SkinManager::sessionForListeningView (SkinLayoutEntry entry, ListeningView view)
+{
+    if (! active || view != ListeningView::visualizer
+        || (entry != SkinLayoutEntry::listening && entry != SkinLayoutEntry::immersive)) return active;
+    const auto& layouts = active->compiledSkin()->layouts;
+    if (const auto layout = layouts.find (entry); layout != layouts.end())
+    {
+        const auto& views = layout->second.listeningViews;
+        if (std::find (views.begin(), views.end(), view) != views.end()) return active;
+    }
+    if (! foundationView)
+        foundationView = makeSession (foundationSkin, { foundationSkin->manifest.id, foundationSkin->manifest.version }, false);
+    return foundationView;
 }
 
 std::shared_ptr<SkinSession> SkinManager::activeSession() const

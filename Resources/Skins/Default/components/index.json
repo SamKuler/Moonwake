@@ -1213,5 +1213,33 @@
         "empty.detail": "label.darkLyricsEmptyDetail"
       }
     }
+  },
+  "visualizer": {
+    "listening": {
+      "renderer": "components/visualizer-listening.json",
+      "slots": {
+        "plot.surface": "surface.listening",
+        "plot.title": "label.listeningSection",
+        "plot.axis": "label.listeningData",
+        "plot.focus": "textButton.listening",
+        "toolbar.freeze": "toggleButton.listening",
+        "toolbar.clear": "textButton.listening",
+        "toolbar.selector": "comboBox.listening",
+        "toolbar.status": "label.listeningMuted"
+      }
+    },
+    "studio": {
+      "renderer": "components/visualizer-studio.json",
+      "slots": {
+        "plot.surface": "surface.studio",
+        "plot.title": "label.studioSection",
+        "plot.axis": "label.studioData",
+        "plot.focus": "textButton.studio",
+        "toolbar.freeze": "toggleButton.studio",
+        "toolbar.clear": "textButton.studio",
+        "toolbar.selector": "comboBox.studio",
+        "toolbar.status": "label.studioMuted"
+      }
+    }
   }
 }

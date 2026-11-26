@@ -131,7 +131,8 @@ public:
                     WorkspaceMode::listening, playerSkin.get(), { false, true });
                 expect (closed.has_value() && open.has_value(), layoutReport.toText());
                 if (! closed || ! open) continue;
-                for (const auto* id : { listening.listeningViews.size() > 1 ? "player.view.lyrics" : "lyrics.toggle", "player.fullscreen", "player.mini" })
+                for (const auto* id : { std::find (listening.listeningViews.begin(), listening.listeningViews.end(), ListeningView::lyrics)
+                        != listening.listeningViews.end() ? "player.view.lyrics" : "lyrics.toggle", "player.fullscreen", "player.mini" })
                 {
                     const auto* before = closed->component (id);
                     const auto* after = open->component (id);

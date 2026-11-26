@@ -245,6 +245,73 @@ public:
     void setStateInformation (const void*, int) override {}
 };
 
+class AudioVisualiserEngineTests final : public juce::UnitTest
+{
+public:
+    AudioVisualiserEngineTests() : UnitTest ("AudioVisualiserEngine", "audio") {}
+    void runTest() override
+    {
+        beginTest ("Analysis observes calibrated logical outputs before physical routing and shares transport epochs");
+        juce::TemporaryFile file (".wav");
+        juce::WavAudioFormat format;
+        auto output = std::unique_ptr<juce::OutputStream> (file.getFile().createOutputStream());
+        auto writer = format.createWriterFor (output, juce::AudioFormatWriterOptions {}
+            .withSampleRate (48000).withChannelLayout (juce::AudioChannelSet::stereo()).withBitsPerSample (16));
+        expect (writer != nullptr);
+        if (! writer) return;
+        juce::AudioBuffer<float> silence (2, 48000);
+        silence.clear();
+        expect (writer->writeFromAudioSampleBuffer (silence, 0, silence.getNumSamples()));
+        writer.reset();
+
+        auto backend = std::make_unique<OfflineAudioDeviceBackend>();
+        auto* device = backend.get();
+        AudioEngine engine (std::move (backend));
+        expect (engine.initialise().isEmpty());
+        expect (engine.loadFile (file.getFile()));
+        juce::String error;
+        expect (engine.addEffectPlugin (1, std::make_unique<MixProbePlugin>(), error), error);
+        expect (engine.setOutputRouting ({ 3, -1 }).isEmpty());
+        expect (engine.setOutputCalibration (juce::AudioChannelSet::right, -6.0206f, 0.0, true).isEmpty());
+        engine.setGain (0.5);
+        auto& analyser = engine.getVisualiser();
+        engine.play();
+        juce::AudioBuffer<float> physical (16, 256);
+        for (int i = 0; i < 12; ++i) device->renderPhysicalOutputs (physical);
+        const auto before = engine.getCurrentPositionSeconds();
+        analyser.setActive (true);
+        expectWithinAbsoluteError (engine.getCurrentPositionSeconds(), before, 1.0e-6);
+        {
+            juce::UnitTestAllocationChecker allocations (*this);
+            for (int i = 0; i < 20; ++i) device->renderPhysicalOutputs (physical);
+        }
+        const auto until = juce::Time::getMillisecondCounterHiRes() + 3000;
+        auto frame = analyser.snapshot();
+        while (frame.history.empty() && juce::Time::getMillisecondCounterHiRes() < until)
+        {
+            juce::Thread::sleep (2);
+            frame = analyser.snapshot();
+        }
+        expect (! frame.history.empty());
+        if (! frame.history.empty())
+        {
+            expectWithinAbsoluteError (frame.history.back().maximum[0], physical.getSample (3, 255), 0.0001f);
+            expectWithinAbsoluteError (frame.history.back().minimum[1], -0.05f, 0.0001f);
+            expectWithinAbsoluteError (frame.correlation, -1.0f, 0.0001f);
+        }
+        expect (engine.isPlaying() && engine.getCurrentPositionSeconds() > before);
+        engine.pause();
+        expect (analyser.snapshot().epoch == frame.epoch);
+        expect (engine.seekToSeconds (0.5));
+        const auto sought = analyser.snapshot();
+        expect (sought.epoch != frame.epoch && sought.history.empty());
+        expect (engine.loadFile (file.getFile()));
+        expect (analyser.snapshot().epoch != sought.epoch);
+        engine.shutdown();
+        expect (analyser.beginBlock() == 0);
+    }
+} audioVisualiserEngineTests;
+
 class DualMonoOutputTests final : public juce::UnitTest
 {
 public:

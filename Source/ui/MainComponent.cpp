@@ -12,6 +12,7 @@
 #include "playlist/PlaylistFile.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace
 {
@@ -1443,6 +1444,7 @@ void MainComponent::bindSkinComponents()
         { "output.mixer", &outputMixer },
         { "output.calibration", &outputCalibration },
         { "lyrics.view", &lyricsView },
+        { "visualizer.view", &visualizerView },
         { "lyrics.toggle", &lyricsToggleButton },
         { "lyrics.actions", &lyricsActionsButton },
         { "lyrics.follow", &lyricsFollowButton },
@@ -1583,7 +1585,11 @@ void MainComponent::resized()
         requestedEntry = SkinLayoutEntry::immersive;
     if (playerPresentation == PlayerPresentation::mini) requestedEntry = SkinLayoutEntry::mini;
     auto effectiveState = layoutState();
-    if (const auto layout = layouts.find (requestedEntry); layout != layouts.end())
+    auto session = workspaceMode == WorkspaceMode::listening
+        ? skinManager.sessionForListeningView (requestedEntry, listeningView) : skinManager.activeSession();
+    session->setAccentColour (controller.getThemeAccentColour());
+    const auto& actualLayouts = session->compiledSkin()->layouts;
+    if (const auto layout = actualLayouts.find (requestedEntry); layout != actualLayouts.end())
     {
         if ((requestedEntry == SkinLayoutEntry::listening || requestedEntry == SkinLayoutEntry::immersive)
             && std::find (layout->second.listeningViews.begin(), layout->second.listeningViews.end(), listeningView)
@@ -1612,17 +1618,17 @@ void MainComponent::resized()
     const auto listeningEdit = listeningPresetControls.captureEditingState();
     const auto effectEdit = effectPresetControls.captureEditingState();
     SkinValidationReport report;
+    const auto previousSession = std::exchange (appliedSkinSession, session);
     if (skinLayoutHost.apply (requestedEntry, getLocalBounds(),
-                              1.0f, report, workspaceMode, effectiveState))
+                              1.0f, report, workspaceMode, effectiveState, session))
     {
-        const auto sessionChanged = appliedSkinSession != skinManager.activeSession();
+        const auto sessionChanged = previousSession != session;
         const auto themeChanged = sessionChanged || activeSkinLayoutEntry != requestedEntry
             || activeLayoutState.darkAppearance != effectiveState.darkAppearance
             || appliedWorkspaceMode != workspaceMode;
         activeSkinLayoutEntry = requestedEntry;
         activeLayoutState = effectiveState;
         appliedWorkspaceMode = workspaceMode;
-        appliedSkinSession = skinManager.activeSession();
         if (sessionChanged)
             for (const auto& id : skinBindings.ids())
                 if (auto* editor = dynamic_cast<juce::TextEditor*> (skinBindings.find (id)))
@@ -1647,6 +1653,7 @@ void MainComponent::resized()
     }
     else
     {
+        appliedSkinSession = previousSession;
         if (hasAppliedSkinLayout)
         {
             showStatus (report.toText(), true);
@@ -1712,6 +1719,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     }
     if (key == juce::KeyPress::escapeKey)
     {
+        if (visualizerView.isShowing() && visualizerView.restoreGrid()) return true;
         if (effectsBrowserOpen && effectsBrowserCloseButton.isShowing())
         { setEffectsBrowserOpen (false); return true; }
         if (queueOpen && queueToggleButton.isShowing())
@@ -1861,6 +1869,7 @@ void MainComponent::timerCallback (int timerID)
 {
     if (timerID == 2)
     {
+        visualizerView.refreshVisibility();
         const auto focusedPresentation = playerPresentation == PlayerPresentation::immersive
             && activeSkinLayoutEntry == SkinLayoutEntry::immersive && workspaceMode == WorkspaceMode::listening
             && activeLayoutState.listeningView != ListeningView::deck;
@@ -1869,7 +1878,7 @@ void MainComponent::timerCallback (int timerID)
             if (queueOpen && ! playlistTable.isShowing()) setQueueOpen (false);
             if (effectsBrowserOpen && ! effectsBrowserCloseButton.isShowing()) setEffectsBrowserOpen (false);
         }
-        const auto canHide = focusedPresentation && ! queueOpen && ! effectsBrowserOpen
+        const auto canHide = focusedPresentation && ! visualizerView.hasKeyboardFocus (true) && ! queueOpen && ! effectsBrowserOpen
             && canChangePresentation() && ! seekGestureInProgress && ! systemSeekGestureInProgress
             && ! juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown();
         if (canHide && controlsVisible && juce::Time::getMillisecondCounterHiRes() - lastPlayerInteraction > 4000)
@@ -1909,7 +1918,7 @@ void MainComponent::timerCallback (int timerID)
         return;
     }
 
-    if (const auto session = skinManager.activeSession(); session != nullptr && session->refreshMotionPreference())
+    if (appliedSkinSession && appliedSkinSession->refreshMotionPreference())
         repaint();
 
     if (statusVisibleUntil > 0.0
