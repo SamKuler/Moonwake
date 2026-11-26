@@ -11,24 +11,44 @@ AlbumArtworkComponent::AlbumArtworkComponent (Display mode) : display (mode)
     }
 }
 
-void AlbumArtworkComponent::paintAmbience (juce::Graphics& g, juce::Rectangle<float> bounds, float layerOpacity) const
+juce::Image AlbumArtworkComponent::blendedAmbience (juce::Rectangle<float> bounds) const
 {
-    const auto draw = [&] (const juce::Image& image, float opacity)
+    if (blend >= 1.0f) return ambience;
+    if (blend <= 0.0f) return outgoing;
+    const auto scale = 64.0 / std::max ({ 1.0f, bounds.getWidth(), bounds.getHeight() });
+    const int width = std::max (1, juce::roundToInt (bounds.getWidth() * scale));
+    const int height = std::max (1, juce::roundToInt (bounds.getHeight() * scale));
+    const auto fitted = [width, height] (const juce::Image& image)
     {
-        if (image.isNull() || opacity <= 0) return;
-        juce::Graphics::ScopedSaveState saved (g);
-        g.setOpacity (opacity * layerOpacity);
-        g.drawImageTransformed (image, juce::RectanglePlacement (juce::RectanglePlacement::fillDestination)
-            .getTransformToFit (image.getBounds().toFloat(), bounds), false);
+        juce::Image result (juce::Image::ARGB, width, height, true, juce::SoftwareImageType());
+        if (image.isValid())
+        {
+            juce::Graphics graphics (result);
+            graphics.drawImageWithin (image, 0, 0, width, height, juce::RectanglePlacement::fillDestination);
+        }
+        return result;
     };
-    draw (outgoing, ambience.isValid() ? 1.0f : 1.0f - blend);
-    draw (ambience, blend);
+    auto result = fitted (outgoing);
+    const auto incoming = fitted (ambience);
+    juce::Image::BitmapData previous (result, juce::Image::BitmapData::readWrite);
+    juce::Image::BitmapData next (incoming, juce::Image::BitmapData::readOnly);
+    const auto weight = static_cast<juce::uint32> (juce::roundToInt (blend * 256.0f));
+    for (int y = 0; y < height; ++y)
+    {
+        auto* dst = reinterpret_cast<juce::PixelARGB*> (previous.getLinePointer (y));
+        const auto* src = reinterpret_cast<const juce::PixelARGB*> (next.getLinePointer (y));
+        for (int x = 0; x < width; ++x) dst[x].tween (src[x], weight);
+    }
+    return result;
 }
 
 void AlbumArtworkComponent::setImage (juce::String id, juce::String name, juce::Image cover, juce::Image blur)
 {
+    const auto& source = cover.isValid() ? cover : blur;
+    const double ratio = source.isValid() ? static_cast<double> (source.getWidth()) / source.getHeight() : 1.0;
     if (display == Display::ambience) cover = {};
-    if (stableId == id && title == name && artwork == cover && ambience == blur) return;
+    if (stableId == id && title == name && artwork == cover && ambience == blur && juce::approximatelyEqual (aspectRatio, ratio)) return;
+    aspectRatio = ratio;
     stableId = std::move (id);
     title = std::move (name);
     artwork = std::move (cover);
@@ -37,17 +57,8 @@ void AlbumArtworkComponent::setImage (juce::String id, juce::String name, juce::
         auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
         const int duration = display == Display::ambience && isShowing() && skin
             ? skin->pageFadeDurationFor (*this, SkinRenderTarget::artwork) : 0;
-        if (duration > 0 && fade.isRunning())
-        {
-            // Flatten an interrupted fade at thumbnail resolution before releasing its images.
-            const auto scale = 64.0 / std::max ({ 1, getWidth(), getHeight() });
-            juce::Image mixed (juce::Image::ARGB, std::max (1, juce::roundToInt (getWidth() * scale)),
-                               std::max (1, juce::roundToInt (getHeight() * scale)), true, juce::SoftwareImageType());
-            juce::Graphics graphics (mixed);
-            paintAmbience (graphics, mixed.getBounds().toFloat());
-            outgoing = std::move (mixed);
-        }
-        else outgoing = duration > 0 ? ambience : juce::Image {};
+        const auto bounds = lastAmbienceBounds.isEmpty() ? getLocalBounds().toFloat() : lastAmbienceBounds;
+        outgoing = duration > 0 ? blendedAmbience (bounds) : juce::Image {};
         fade.cancel();
         ambience = std::move (blur);
         blend = duration > 0 ? 0.0f : 1.0f;
@@ -70,18 +81,14 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
     context.iconName = stableId.isEmpty() ? "empty" : "track";
     context.bounds = getLocalBounds().toFloat();
     context.contentBounds = context.bounds;
-    const auto aspectRatio = artwork.isValid() && artwork.getHeight() > 0
-                               ? static_cast<double> (artwork.getWidth())
-                                   / artwork.getHeight()
-                               : 1.0;
     context.extraLookup = [hasTrack = stableId.isNotEmpty(),
-                           hasImage = artwork.isValid() || ambience.isValid() || outgoing.isValid(), aspectRatio, additional = extraContext] (
+                           hasImage = artwork.isValid() || ambience.isValid() || outgoing.isValid(), ratio = aspectRatio, additional = extraContext] (
                               std::string_view path)
         -> std::optional<SkinExpressionValue>
     {
         if (path == "artwork.hasTrack") return SkinExpressionValue (hasTrack);
         if (path == "artwork.hasImage") return SkinExpressionValue (hasImage);
-        if (path == "artwork.aspectRatio") return SkinExpressionValue (aspectRatio);
+        if (path == "artwork.aspectRatio") return SkinExpressionValue (ratio);
         return additional ? additional (path) : std::nullopt;
     };
     static_cast<void> (adapter->drawCustomSlot (
@@ -96,13 +103,14 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
             juce::Path clipPath;
             clipPath.addRoundedRectangle (style->bounds, style->cornerRadius);
             graphics.reduceClipRegion (clipPath);
-            if (outgoing.isValid() && ambience.isValid())
+            lastAmbienceBounds = style->bounds;
+            const auto image = blendedAmbience (lastAmbienceBounds);
+            if (image.isValid())
             {
-                graphics.beginTransparencyLayer (style->opacity);
-                paintAmbience (graphics, style->bounds);
-                graphics.endTransparencyLayer();
+                graphics.setOpacity (style->opacity);
+                graphics.drawImageTransformed (image, juce::RectanglePlacement (juce::RectanglePlacement::fillDestination)
+                    .getTransformToFit (image.getBounds().toFloat(), style->bounds), false);
             }
-            else paintAmbience (graphics, style->bounds, style->opacity);
         }
     }
     static_cast<void> (adapter->drawCustomComponent (

@@ -46,7 +46,7 @@ private:
     PreparedArtwork displayed;
     std::mutex mutex;
     std::condition_variable wake;
-    uint64_t generation = 0;
+    uint64_t generation = 0, displayedGeneration = 0;
     bool stopping = false;
     std::optional<Request> pending;
     std::optional<Result> ready;

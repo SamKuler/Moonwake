@@ -100,107 +100,103 @@ private:
     int output = -1;
 };
 
-// The stream emits full snapshots on item changes and sparse diffs otherwise.
-// Null fields remove prior values; an empty full snapshot clears the session.
-class Projection final
-{
-public:
-    std::shared_ptr<SystemNowPlayingSnapshot> apply (const juce::String& line)
-    {
-        const auto event = juce::JSON::parse (line);
-        if (event["type"].toString() != "data") return {};
-        const auto* payload = event["payload"].getDynamicObject();
-        if (payload == nullptr) return {};
-        const auto& fields = payload->getProperties();
-        const auto diff = static_cast<bool> (event["diff"]);
-        const auto changedSource = fields.contains ("bundleIdentifier")
-            && fields["bundleIdentifier"].toString() != data["bundleIdentifier"].toString();
-        const auto old = latest;
-        if (! diff || changedSource) data.clear();
-        for (int index = 0; index < fields.size(); ++index)
-        {
-            const auto name = fields.getName (index);
-            const auto& value = fields.getValueAt (index);
-            if (value.isVoid() || value.isUndefined()) data.remove (name);
-            else data.set (name, value);
-        }
+#endif
+}
 
-        auto next = std::make_shared<SystemNowPlayingSnapshot>();
-        next->source = data["bundleIdentifier"].toString();
-        next->title = data["title"].toString();
-        if (next->source == MoonwakeIdentity::appBundleId
-            || data["parentApplicationBundleIdentifier"].toString() == MoonwakeIdentity::appBundleId
-            || ! next->hasMedia())
-        {
-            next = std::make_shared<SystemNowPlayingSnapshot>();
-            latest = next;
-            return next;
-        }
-        next->artist = data["artist"].toString();
-        next->album = data["album"].toString();
-        next->identity = next->source + "|" + data["uniqueIdentifier"].toString()
-            + "|" + data["contentItemIdentifier"].toString() + "|" + next->title
-            + "|" + next->artist + "|" + next->album;
-        const auto sameItem = old && old->identity == next->identity;
-        // Unique content IDs can change in a diff while the adapter's display
-        // identity stays the same. Discard the prior item's encoded cover too.
-        if (! sameItem && diff && ! fields.contains ("artworkData"))
-        {
-            data.remove ("artworkData");
-            data.remove ("artworkMimeType");
-        }
-        next->playing = static_cast<bool> (data["playing"]);
-        next->canSkip = ! static_cast<bool> (data["prohibitsSkip"]);
-        next->durationSeconds = nonNegative (static_cast<double> (data["durationMicros"]) / 1000000.0);
-        // Duration and skip metadata imply seek availability; the player can reject it.
-        next->canSeek = next->durationSeconds > 0.0 && next->canSkip;
-        const auto mode = [&] (const char* key)
-        {
-            const auto& value = data[key];
-            if (! (value.isInt() || value.isInt64() || value.isDouble())) return 0;
-            const auto number = static_cast<double> (value);
-            return number >= 1.0 && number <= 3.0 && std::floor (number) == number
-                ? static_cast<int> (number) : 0;
-        };
-        next->shuffleMode = mode ("shuffleMode");
-        next->repeatMode = mode ("repeatMode");
-        next->canShuffle = next->shuffleMode != 0;
-        next->canRepeat = next->repeatMode != 0;
-        next->playbackRate = next->playing
-            ? data.contains ("playbackRate") ? nonNegative (static_cast<double> (data["playbackRate"])) : 1.0
-            : 0.0;
-        next->sampledAtSeconds = monotonicNow();
-        const auto hasTimeUpdate = ! diff || fields.contains ("elapsedTimeMicros")
-            || fields.contains ("timestampEpochMicros");
-        if (sameItem && ! hasTimeUpdate)
-            next->positionSeconds = old->positionAt (next->sampledAtSeconds);
-        else
-        {
-            next->positionSeconds = nonNegative (static_cast<double> (data["elapsedTimeMicros"]) / 1000000.0);
-            if (data.contains ("timestampEpochMicros") && next->playing)
-            {
-                const auto epochSeconds = static_cast<double> (data["timestampEpochMicros"]) / 1000000.0;
-                const auto age = nonNegative (static_cast<double> (juce::Time::getCurrentTime().toMilliseconds()) / 1000.0 - epochSeconds);
-                next->positionSeconds += age * next->playbackRate;
-            }
-        }
-        next->positionSeconds = next->positionAt (next->sampledAtSeconds);
-        if (sameItem && diff && ! fields.contains ("artworkData")) next->artwork = old->artwork;
-        else
-        {
-            juce::MemoryOutputStream bytes;
-            if (juce::Base64::convertFromBase64 (bytes, data["artworkData"].toString()))
-                next->artwork = juce::ImageFileFormat::loadFrom (bytes.getData(), bytes.getDataSize());
-        }
+std::shared_ptr<SystemNowPlayingSnapshot> SystemNowPlayingProjection::apply (const juce::String& line)
+{
+    const auto event = juce::JSON::parse (line);
+    if (event["type"].toString() != "data") return {};
+    const auto* payload = event["payload"].getDynamicObject();
+    if (payload == nullptr) return {};
+    const auto& fields = payload->getProperties();
+    const auto diff = static_cast<bool> (event["diff"]);
+    const auto changedSource = fields.contains ("bundleIdentifier")
+        && fields["bundleIdentifier"].toString() != data["bundleIdentifier"].toString();
+    const auto old = latest;
+    const auto previousUniqueId = data["uniqueIdentifier"].toString();
+    const auto previousContentId = data["contentItemIdentifier"].toString();
+    if (! diff || changedSource) data.clear();
+    for (int index = 0; index < fields.size(); ++index)
+    {
+        const auto name = fields.getName (index);
+        const auto& value = fields.getValueAt (index);
+        if (value.isVoid() || value.isUndefined()) data.remove (name);
+        else data.set (name, value);
+    }
+
+    auto next = std::make_shared<SystemNowPlayingSnapshot>();
+    next->source = data["bundleIdentifier"].toString();
+    next->title = data["title"].toString();
+    if (next->source == MoonwakeIdentity::appBundleId
+        || data["parentApplicationBundleIdentifier"].toString() == MoonwakeIdentity::appBundleId
+        || ! next->hasMedia())
+    {
+        next = std::make_shared<SystemNowPlayingSnapshot>();
         latest = next;
         return next;
     }
-
-private:
-    juce::NamedValueSet data;
-    std::shared_ptr<const SystemNowPlayingSnapshot> latest;
-};
-#endif
+    next->artist = data["artist"].toString();
+    next->album = data["album"].toString();
+    const auto uniqueId = data["uniqueIdentifier"].toString();
+    const auto contentId = data["contentItemIdentifier"].toString();
+    next->identity = next->source + "|" + uniqueId + "|" + contentId + "|"
+        + next->title + "|" + next->artist + "|" + next->album;
+    const bool identified = uniqueId.isNotEmpty() || contentId.isNotEmpty();
+    const bool sameItem = old && old->source == next->source && (identified
+        ? uniqueId == previousUniqueId && contentId == previousContentId : old->identity == next->identity);
+    // Keep the existing seek/lyrics key when a player corrects the displayed metadata.
+    if (sameItem) next->identity = old->identity;
+    if (! sameItem && diff && ! fields.contains ("artworkData"))
+    {
+        data.remove ("artworkData");
+        data.remove ("artworkMimeType");
+    }
+    next->playing = static_cast<bool> (data["playing"]);
+    next->canSkip = ! static_cast<bool> (data["prohibitsSkip"]);
+    next->durationSeconds = nonNegative (static_cast<double> (data["durationMicros"]) / 1000000.0);
+    // Duration and skip metadata imply seek availability; the player can reject it.
+    next->canSeek = next->durationSeconds > 0.0 && next->canSkip;
+    const auto mode = [&] (const char* key)
+    {
+        const auto& value = data[key];
+        if (! (value.isInt() || value.isInt64() || value.isDouble())) return 0;
+        const auto number = static_cast<double> (value);
+        return number >= 1.0 && number <= 3.0 && std::floor (number) == number
+            ? static_cast<int> (number) : 0;
+    };
+    next->shuffleMode = mode ("shuffleMode");
+    next->repeatMode = mode ("repeatMode");
+    next->canShuffle = next->shuffleMode != 0;
+    next->canRepeat = next->repeatMode != 0;
+    next->playbackRate = next->playing
+        ? data.contains ("playbackRate") ? nonNegative (static_cast<double> (data["playbackRate"])) : 1.0
+        : 0.0;
+    next->sampledAtSeconds = monotonicNow();
+    const auto hasTimeUpdate = ! diff || fields.contains ("elapsedTimeMicros")
+        || fields.contains ("timestampEpochMicros");
+    if (sameItem && ! hasTimeUpdate)
+        next->positionSeconds = old->positionAt (next->sampledAtSeconds);
+    else
+    {
+        next->positionSeconds = nonNegative (static_cast<double> (data["elapsedTimeMicros"]) / 1000000.0);
+        if (data.contains ("timestampEpochMicros") && next->playing)
+        {
+            const auto epochSeconds = static_cast<double> (data["timestampEpochMicros"]) / 1000000.0;
+            const auto age = nonNegative (static_cast<double> (juce::Time::getCurrentTime().toMilliseconds()) / 1000.0 - epochSeconds);
+            next->positionSeconds += age * next->playbackRate;
+        }
+    }
+    next->positionSeconds = next->positionAt (next->sampledAtSeconds);
+    if (sameItem && diff && ! fields.contains ("artworkData")) next->artwork = old->artwork;
+    else
+    {
+        juce::MemoryOutputStream bytes;
+        if (juce::Base64::convertFromBase64 (bytes, data["artworkData"].toString()))
+            next->artwork = juce::ImageFileFormat::loadFrom (bytes.getData(), bytes.getDataSize());
+    }
+    latest = next;
+    return next;
 }
 
 double SystemNowPlayingSnapshot::positionAt (double monotonicSeconds) const noexcept
@@ -347,7 +343,7 @@ void SystemNowPlayingService::run()
         const auto started = script.existsAsFile() && framework.isDirectory() && process.start (script, framework);
         if (started)
         {
-            Projection projection;
+            SystemNowPlayingProjection projection;
             // Confirm an empty session after a short handoff window. A source
             // with media resolves immediately; a silent adapter has a deadline.
             auto pendingAvailability = std::make_shared<SystemNowPlayingSnapshot>();

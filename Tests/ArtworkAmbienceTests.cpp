@@ -1,5 +1,7 @@
 #include "ui/CurrentArtwork.h"
 #include "library/ArtworkStore.h"
+#include "skin/SkinSchemaValidator.h"
+#include "skin/SkinRenderCompiler.h"
 #include "ui/AlbumArtworkComponent.h"
 #include "ui/LyricsComponent.h"
 #include "ui/JuceSkinAdapter.h"
@@ -194,9 +196,10 @@ private:
             const auto blank = shot();
             for (const auto& input : { black, white, portrait, art })
             {
+                const auto previousBlur = lastBlur;
                 if (input == portrait) current.setFile ("file", "After the Rain", portraitFile.getFile());
                 else current.setImage ("system", "After the Rain", input);
-                expect (awaitArtwork ([&] { return lastBlur.isValid(); }));
+                expect (awaitArtwork ([&] { return lastBlur.isValid() && lastBlur != previousBlur; }));
                 const auto image = shot();
                 for (const auto point : { juce::Point<int> (size.x / 3, 22), juce::Point<int> (size.x / 3, size.y - 34) })
                     if (input == art)
@@ -275,28 +278,8 @@ private:
         }
         logMessage ("Minimum contrast, active " + juce::String (minimumActive, 2) + ", normal " + juce::String (minimumNormal, 2)
                     + ", navigation " + juce::String (minimumNavigation, 2));
-        beginTest ("Album transitions interpolate at normal motion and finish immediately with reduced motion");
-        const auto uniformA = coverImage (juce::Colours::red, juce::Colours::red);
-        const auto uniformB = coverImage (juce::Colours::blue, juce::Colours::blue);
-        backdrop.setImage ("A", {}, {}, uniformA);
-        const auto pixel = [&] { return shot().getPixelAt (window.getWidth() / 2, window.getHeight() / 2); };
-        const auto before = pixel();
-        backdrop.setImage ("B", {}, {}, uniformB);
-        const auto expected = pixel();
-        backdrop.setImage ("A", {}, {}, uniformA);
-        session->animations().setReduceMotionEnabled (false);
-        backdrop.setImage ("B", {}, {}, uniformB);
-        const auto beginning = pixel();
-        expect (awaitArtwork ([&] { const auto colour = pixel(); return colour != before && colour != expected; }),
-                "Normal motion must draw an intermediate album blend");
-        expect (awaitArtwork ([&] { return pixel() == expected; }));
-        const auto after = pixel();
-        expect (beginning != after && before != after, "Crossfade must display the previous album before reaching the next");
-        session->animations().setReduceMotionEnabled (true);
-        backdrop.setImage ("A", {}, {}, uniformA);
-        expect (pixel() == before);
-        backdrop.setImage ({}, {}, {}, {});
-        expect (pixel() != before);
+        handoff (session, backdrop);
+        aspectContext (skin, renderer, report, portrait, art);
         SkinLayoutState legacy;
         legacy.listeningView = ListeningView::lyrics;
         expect (manager.activate ({ "builtin.classic", "1.0.0" }, false, report), report.toText());
@@ -308,6 +291,127 @@ private:
         window.removeFromDesktop();
         window.setLookAndFeel (nullptr);
     }
+    void handoff (const std::shared_ptr<SkinSession>& session, AlbumArtworkComponent& backdrop)
+    {
+        beginTest ("Known replacements hold A while loading, then interpolate premultiplied RGBA to B");
+        const auto opaque = coverImage (juce::Colours::red, juce::Colours::red);
+        juce::Image alpha (juce::Image::ARGB, 128, 96, true, juce::SoftwareImageType());
+        alpha.clear ({ 64, 0, 64, 96 }, juce::Colours::blue.withAlpha (0.5f));
+        const auto third = coverImage (juce::Colours::green.withAlpha (1.0f), juce::Colours::green);
+        juce::Image sharp;
+        juce::String committed;
+        juce::WaitableEvent entered, gate;
+        CurrentArtwork flow ([&] (const juce::File& file, bool&)
+        {
+            entered.signal();
+            gate.wait (4000);
+            return file.getFileName() == "missing" ? juce::Image {} : alpha;
+        });
+        using Pixels = std::array<juce::Colour, 2>;
+        const auto pixels = [&]
+        {
+            const auto image = backdrop.createComponentSnapshot (backdrop.getLocalBounds());
+            return Pixels { image.getPixelAt (image.getWidth() / 10, image.getHeight() / 2),
+                            image.getPixelAt (image.getWidth() * 9 / 10, image.getHeight() / 2) };
+        };
+        std::optional<Pixels> beforeInterrupt, afterInterrupt;
+        flow.onChange = [&] (const juce::String& id, const juce::String& title, const PreparedArtwork& images)
+        {
+            if (id == "interrupt") beforeInterrupt = pixels();
+            backdrop.setImage (id, title, images.cover, images.ambience);
+            if (id == "interrupt") afterInterrupt = pixels();
+            sharp = images.cover;
+            committed = id;
+        };
+        const auto distance = [] (juce::Colour a, juce::Colour b)
+            { return std::abs (a.getRed() - b.getRed()) + std::abs (a.getGreen() - b.getGreen()) + std::abs (a.getBlue() - b.getBlue()); };
+        session->animations().setReduceMotionEnabled (true);
+        flow.setImage ("target", {}, alpha);
+        expect (awaitArtwork ([&] { return committed == "target" && sharp == alpha; }));
+        const auto bPixels = pixels();
+        flow.setImage ({}, {}, {});
+        const auto blank = pixels();
+        expect (bPixels[0] == blank[0] && bPixels[1] != blank[1]);
+
+        for (bool reduced : { true, false })
+        {
+            session->animations().setReduceMotionEnabled (true);
+            flow.setImage ("A", {}, opaque);
+            expect (awaitArtwork ([&] { return committed == "A" && sharp == opaque; }));
+            const auto aPixels = pixels();
+            session->animations().setReduceMotionEnabled (reduced);
+            const auto path = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("B");
+            flow.setFile ("B", "Reading", path);
+            expect (entered.wait (3000));
+            flow.setFile ("B", "Corrected while reading", path);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (250);
+            expect (sharp == opaque && pixels() == aPixels, "A must remain visible throughout a slow read");
+            gate.signal();
+            expect (awaitArtwork ([&] { return committed == "B" && sharp == alpha; }));
+            if (reduced) expect (pixels() == bPixels, "Reduced motion changes directly to B");
+            else
+            {
+                expect (awaitArtwork ([&]
+                {
+                    const auto sample = pixels();
+                    const auto progress = [&] (size_t i)
+                        { return static_cast<float> (distance (aPixels[i], sample[i])) / static_cast<float> (std::max (1, distance (aPixels[i], bPixels[i]))); };
+                    const auto transparent = progress (0), translucent = progress (1);
+                    return transparent > 0.12f && transparent < 0.88f && std::abs (transparent - translucent) < 0.10f;
+                }), "Clear and half-alpha regions must progress together before the outgoing image is released");
+                flow.setImage ("interrupt", {}, third);
+                expect (awaitArtwork ([&] { return beforeInterrupt && afterInterrupt; }));
+                if (beforeInterrupt && afterInterrupt)
+                    for (size_t i = 0; i < 2; ++i)
+                        expect (distance ((*beforeInterrupt)[i], (*afterInterrupt)[i]) <= 6, "Interrupted RGBA fade must preserve its current composite");
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (250);
+            }
+            flow.setImage ({}, {}, {});
+            expect (sharp.isNull());
+            if (reduced) expect (pixels() == blank);
+            else expect (awaitArtwork ([&] { return pixels() == blank; }));
+        }
+        session->animations().setReduceMotionEnabled (true);
+        flow.setImage ("memory", {}, opaque);
+        expect (awaitArtwork ([&] { return sharp == opaque; }));
+        flow.setFile ("missing", {}, juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("missing"));
+        expect (entered.wait (3000));
+        expect (sharp == opaque);
+        gate.signal();
+        expect (awaitArtwork ([&] { return committed == "missing" && pixels() == blank && sharp.isNull(); }));
+    }
+
+    void aspectContext (const std::shared_ptr<const CompiledSkin>& skin, SkinRenderer& renderer, SkinValidationReport& report,
+                        const juce::Image& portrait, const juce::Image& landscape)
+    {
+        beginTest ("Ambience renderers receive the original non-square artwork proportions");
+        const auto raw = juce::JSON::parse (R"({
+            "apiVersion":1,"target":"artwork","layers":[
+                {"id":"portrait","type":"rect","frame":{"anchor":"bounds"},"fill":"#FF0000FF",
+                 "visible":{"$expr":"artwork.aspectRatio > 0.4749 and artwork.aspectRatio < 0.4751"}},
+                {"id":"landscape","type":"rect","frame":{"anchor":"bounds"},"fill":"#0000FFFF",
+                 "visible":{"$expr":"artwork.aspectRatio > 1.3332 and artwork.aspectRatio < 1.3335"}}
+            ]})");
+        const auto valid = SkinSchemaValidator::validate (SkinSchemaDocument::render, raw, "aspect.json", report);
+        const auto program = valid ? SkinRenderCompiler::compileProgram (*valid, skin->tokens, report) : std::nullopt;
+        expect (program.has_value(), report.toText());
+        if (! program) return;
+        SkinRenderStyleEntry probe;
+        probe.renderer = *program;
+        const auto* transparent = skin->resolveStyle (SkinRenderTarget::surface, "surface.artworkOverlay");
+        JuceSkinAdapter adapter ([&] (const auto&, SkinRenderTarget t, const auto&)
+            { return JuceSkinAdapter::RuntimeBinding { t == SkinRenderTarget::artwork ? &probe : transparent }; }, renderer);
+        AlbumArtworkComponent view (AlbumArtworkComponent::Display::ambience);
+        view.setSize (70, 70);
+        view.setLookAndFeel (&adapter);
+        const juce::Image commonBlur (juce::Image::ARGB, 32, 32, true);
+        view.setImage ("same", {}, portrait, commonBlur);
+        expect (view.createComponentSnapshot (view.getLocalBounds()).getPixelAt (35, 35) == juce::Colours::red);
+        view.setImage ("same", {}, landscape, commonBlur);
+        expect (view.createComponentSnapshot (view.getLocalBounds()).getPixelAt (35, 35) == juce::Colours::blue);
+        view.setLookAndFeel (nullptr);
+    }
+
 };
 static ArtworkAmbienceTests artworkAmbienceTests;
 }

@@ -54,7 +54,11 @@ void CurrentArtwork::set (Input input, juce::String name)
 {
     if (input == selected)
     {
-        if (title != name) { title = std::move (name); publish(); }
+        if (title != name)
+        {
+            title = std::move (name);
+            if (displayedGeneration == generation) publish();
+        }
         return;
     }
     selected = std::move (input);
@@ -68,11 +72,15 @@ void CurrentArtwork::set (Input input, juce::String name)
             pending = Request { selected, generation };
     }
     wake.notify_one();
-    displayed = { selected.image, {} };
-    publish();
+    if (selected.file == juce::File() && selected.image.isNull())
+    {
+        displayed = {};
+        publish();
+    }
 }
 void CurrentArtwork::publish()
 {
+    displayedGeneration = generation;
     if (onChange) onChange (selected.id, title, displayed);
 }
 void CurrentArtwork::run()

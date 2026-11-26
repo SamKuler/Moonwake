@@ -27,6 +27,17 @@ struct SystemNowPlayingSnapshot
     [[nodiscard]] double positionAt (double monotonicSeconds) const noexcept;
 };
 
+// Applies full snapshots and sparse adapter updates on the media worker.
+class SystemNowPlayingProjection final
+{
+public:
+    std::shared_ptr<SystemNowPlayingSnapshot> apply (const juce::String& line);
+
+private:
+    juce::NamedValueSet data;
+    std::shared_ptr<const SystemNowPlayingSnapshot> latest;
+};
+
 // Process I/O, JSON parsing and image decoding remain on the worker thread.
 // Selection changes only signal the worker and replace the immutable UI snapshot.
 class SystemNowPlayingService final

@@ -27,20 +27,20 @@ public:
     {
         source.onChange = [this] (const juce::String& id, const juce::String& title, const PreparedArtwork& images)
         {
-            loaded = images.cover.isValid();
+            loadedId = images.cover.isValid() ? id : juce::String {};
             artwork.setImage (id, title, images.cover, images.ambience);
         };
     }
     void set (juce::String id, juce::String title, const juce::File& file = {})
     {
-        source.setFile (std::move (id), std::move (title), file);
+        source.setFile (id, std::move (title), file);
         const auto until = juce::Time::getMillisecondCounterHiRes() + 2000.0;
-        while (file != juce::File() && ! loaded && juce::Time::getMillisecondCounterHiRes() < until)
+        while (file != juce::File() && loadedId != id && juce::Time::getMillisecondCounterHiRes() < until)
             juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
     }
 private:
     AlbumArtworkComponent& artwork;
-    bool loaded = false;
+    juce::String loadedId;
     CurrentArtwork source { [] (const juce::File& file, bool&) { return juce::ImageFileFormat::loadFrom (file); } };
 };
 

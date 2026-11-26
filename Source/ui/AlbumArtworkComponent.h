@@ -15,10 +15,12 @@ public:
     std::function<std::optional<SkinExpressionValue> (std::string_view)> extraContext;
 
 private:
-    void paintAmbience (juce::Graphics&, juce::Rectangle<float>, float opacity = 1.0f) const;
+    juce::Image blendedAmbience (juce::Rectangle<float>) const;
     Display display;
     juce::String stableId, title;
     juce::Image artwork, ambience, outgoing;
     float blend = 1.0f;
+    double aspectRatio = 1.0;
+    juce::Rectangle<float> lastAmbienceBounds;
     UiValueAnimation fade;
 };

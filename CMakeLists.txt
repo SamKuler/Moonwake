@@ -465,6 +465,7 @@ add_executable(MoonwakeTests
         ${MOONWAKE_NOW_PLAYING_SOURCE}
         ${MOONWAKE_MUSIC_SOURCE_FILES}
         Source/app/ProductPaths.cpp
+        Source/app/SystemNowPlayingService.cpp
         Source/app/PlaybackCoordinator.cpp
         Source/app/PlaybackCheckpoint.cpp
         Source/app/PlayerController.cpp
@@ -640,6 +641,7 @@ add_executable(MoonwakeTests
         Tests/SkinTokenStoreTests.cpp
         Tests/SkinToolTests.cpp
         Tests/TrackMetadataReaderTests.cpp
+        Tests/SystemNowPlayingProjectionTests.cpp
         Tests/ArtworkAmbienceTests.cpp
         Tests/ArtworkExtractorTests.cpp
         Tests/AutoSaveSchedulerTests.cpp
