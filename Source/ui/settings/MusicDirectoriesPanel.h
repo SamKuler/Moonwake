@@ -22,7 +22,7 @@ public:
     void setVisible (bool);
     [[nodiscard]] juce::String selectedDirectoryId() const;
 
-    std::function<void()> onAdd, onScan, onCancel;
+    std::function<void()> onAdd, onScan, onCancel, onContentHeightChanged;
     std::function<void (const juce::String&)> onRemove;
     std::function<void (const juce::String&, bool)> onAutomaticChanged;
 

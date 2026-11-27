@@ -1483,6 +1483,61 @@ public:
             }
             host.clear();
 
+            beginTest ("Continuous Settings fits visible directory rows and leaves legacy fixed lists at their authored height");
+            const auto continuous = rootDirectory.getChildFile ("continuous");
+            const auto classic = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Resources/Skins/Classic");
+            expect (classic.copyDirectoryTo (continuous));
+            auto manifestFile = continuous.getChildFile ("manifest.json");
+            auto manifest = juce::JSON::parse (manifestFile);
+            manifest.getDynamicObject()->setProperty ("id", "com.example.continuous-directories");
+            manifest.getDynamicObject()->setProperty ("minAppVersion", "0.13.0");
+            expect (manifestFile.replaceWithText (juce::JSON::toString (manifest)));
+            auto settingsFile = continuous.getChildFile ("layouts/settings.json");
+            auto settingsLayout = juce::JSON::parse (settingsFile);
+            const auto fitDirectories = [] (auto&& self, juce::var value) -> void
+            {
+                if (auto* node = value.getDynamicObject())
+                {
+                    if (node->getProperty ("component").toString() == "settings.music.directories")
+                    {
+                        node->removeProperty ("height");
+                        node->setProperty ("presentation", "fitRows");
+                        node->setProperty ("minHeight", 56); node->setProperty ("maxHeight", 168);
+                    }
+                    for (const auto& property : node->getProperties()) self (self, property.value);
+                }
+                if (auto* array = value.getArray()) for (const auto& child : *array) self (self, child);
+            };
+            fitDirectories (fitDirectories, settingsLayout);
+            expect (settingsFile.replaceWithText (juce::JSON::toString (settingsLayout)));
+            const auto imported = manager.importSkin (continuous);
+            expect (! imported.hasErrors(), imported.toText());
+            auto* directories = dynamic_cast<juce::ListBox*> (bindings.find ("settings.music.directories"));
+            std::vector<MusicDirectory> watched;
+            for (int i = 0; i < 12; ++i) watched.push_back ({ juce::String (i), rootDirectory.getChildFile (juce::String (i)), true });
+            music.onContentHeightChanged = [&]
+            {
+                expect (host.apply (SkinLayoutEntry::settings, root.getLocalBounds(), 1.0f, report), report.toText());
+            };
+            for (const auto& skin : { SkinSelection { "com.example.continuous-directories", "1.0.0" }, SkinSelection { "builtin.classic", "1.0.0" } })
+            {
+                expect (manager.activate (skin, false, report), report.toText());
+                music.refresh ({ watched.front() });
+                expect (host.apply (SkinLayoutEntry::settings, root.getLocalBounds(), 1.0f, report), report.toText());
+                expect (directories && directories->isVisible() && directories->getParentComponent());
+                if (! directories) continue;
+                const int one = directories->getHeight();
+                music.refresh (watched);
+                if (skin.id == "builtin.classic") expectEquals (directories->getHeight(), one);
+                else expect (directories->getHeight() > one, "A continuous Settings page grows its visible fitRows list");
+                directories->selectRow (11);
+                expect (directories->getViewport()->getViewPositionY() > 0);
+                music.refresh ({ watched.front() });
+                expectEquals (directories->getHeight(), one);
+            }
+            music.onContentHeightChanged = {};
+            host.clear();
+
             beginTest ("sectioned Settings binds the selected panel and keeps navigation at both window sizes");
             expect (manager.activate ({ "builtin.default", "1.1.0" }, false, report), report.toText());
             const std::array<juce::StringArray, settingsSectionNames.size()> panelControls {{

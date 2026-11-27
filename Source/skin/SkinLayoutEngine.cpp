@@ -791,18 +791,22 @@ private:
     bool failed = false;
 };
 
-const SkinResolvedNode* findComponent (const SkinResolvedNode& node, const juce::String& id)
+enum class ComponentSearch { allNodes, staticallyVisible };
+
+const SkinResolvedNode* findComponent (const SkinResolvedNode& node, const juce::String& id,
+                                       ComponentSearch search)
 {
+    if (search == ComponentSearch::staticallyVisible && ! node.visible) return nullptr;
     if (node.componentId == id) return &node;
     for (const auto& child : node.children)
-        if (const auto* found = findComponent (child, id)) return found;
+        if (const auto* found = findComponent (child, id, search)) return found;
     return nullptr;
 }
 } // namespace
 
 const SkinResolvedNode* SkinResolvedLayout::component (const juce::String& id) const
 {
-    return findComponent (root, id);
+    return findComponent (root, id, ComponentSearch::allNodes);
 }
 
 std::optional<SkinResolvedLayout> SkinLayoutEngine::resolve (
@@ -813,8 +817,9 @@ std::optional<SkinResolvedLayout> SkinLayoutEngine::resolve (
     state = definition.projectState (state);
     const auto mode = workspace.value_or (definition.defaultWorkspace);
     auto result = Resolver (scaleFactor, report, skin, state).run (definition, bounds, mode);
-    if (! result || ! skin || state.settingsSection != SettingsSection::music) return result;
-    const auto* list = result->component ("settings.music.directories");
+    if (! result || ! skin) return result;
+    const auto* list = findComponent (result->root, "settings.music.directories",
+                                      ComponentSearch::staticallyVisible);
     if (! list || list->presentation != "fitRows") return result;
     const auto* style = skin->resolveStyle (SkinRenderTarget::directoryList, list->style);
     if (! style) return result;

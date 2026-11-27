@@ -905,6 +905,7 @@ MainComponent::MainComponent()
         {
             if (settingsDrawerOpen && layoutState().settingsTaskActive != activeLayoutState.settingsTaskActive) resized();
         };
+    musicDirectoriesPanel.onContentHeightChanged = [this] { resized(); };
     musicDirectoriesPanel.onAdd = [this] { chooseMusicDirectory(); };
     musicDirectoriesPanel.onScan = [this] { requestMusicDirectoryScan (false); };
     musicDirectoriesPanel.onCancel = [this]
@@ -2267,7 +2268,6 @@ void MainComponent::musicDirectoriesChanged (bool scanNow)
     nextDirectoryScanAt = juce::Time::getMillisecondCounterHiRes() / 1000.0 + 60.0;
     musicDirectoriesPanel.refresh (controller.getMusicDirectories());
     musicDirectoriesPanel.setScanState (musicDirectoryScanService.isRunning(), controller.getLastStatusMessage());
-    if (settingsDrawerOpen && settingsSection == SettingsSection::music) resized();
     if (scanNow) requestMusicDirectoryScan (true);
 }
 
