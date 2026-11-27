@@ -680,16 +680,17 @@
                 "type": "component",
                 "component": "queue.title",
                 "style": "label.studioSection",
-                "grow": 1,
-                "height": 32
+                "height": 32,
+                "width": 112,
+                "shrink": 0
               },
               {
                 "id": "queue-count",
                 "type": "component",
                 "component": "queue.count",
                 "style": "label.studioMuted",
-                "width": 64,
-                "height": 28
+                "height": 28,
+                "grow": 1
               },
               {
                 "id": "studio-0-queue-actions",
@@ -1335,16 +1336,17 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.studioSection",
-                    "grow": 1,
-                    "height": 32
+                    "height": 32,
+                    "width": 112,
+                    "shrink": 0
                   },
                   {
                     "id": "live-branch-00--queue-count",
                     "type": "component",
                     "component": "queue.count",
                     "style": "label.studioMuted",
-                    "width": 64,
-                    "height": 28
+                    "height": 28,
+                    "grow": 1
                   },
                   {
                     "id": "live-branch-00--studio-0-queue-actions",

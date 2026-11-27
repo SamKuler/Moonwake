@@ -735,20 +735,20 @@
                 "type": "component",
                 "component": "queue.title",
                 "style": "label.default",
-                "grow": 1,
                 "height": 30,
                 "shrink": 0,
-                "visibleWhen": "not view.liveInput"
+                "visibleWhen": "not view.liveInput",
+                "width": 112
               },
               {
                 "id": "room-effects-81",
                 "type": "component",
                 "component": "queue.count",
                 "style": "label.default",
-                "width": 50,
                 "height": 30,
                 "shrink": 0,
-                "visibleWhen": "not view.liveInput"
+                "visibleWhen": "not view.liveInput",
+                "grow": 1
               },
               {
                 "id": "room-effects-82",
@@ -1543,20 +1543,20 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.default",
-                    "grow": 1,
                     "height": 30,
                     "shrink": 0,
-                    "visibleWhen": "not view.liveInput"
+                    "visibleWhen": "not view.liveInput",
+                    "width": 112
                   },
                   {
                     "id": "live-branch-00--room-effects-169",
                     "type": "component",
                     "component": "queue.count",
                     "style": "label.default",
-                    "width": 50,
                     "height": 30,
                     "shrink": 0,
-                    "visibleWhen": "not view.liveInput"
+                    "visibleWhen": "not view.liveInput",
+                    "grow": 1
                   },
                   {
                     "id": "live-branch-00--room-effects-170",
@@ -2459,20 +2459,20 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.default",
-                    "grow": 1,
                     "height": 30,
                     "shrink": 0,
-                    "visibleWhen": "not view.liveInput"
+                    "visibleWhen": "not view.liveInput",
+                    "width": 112
                   },
                   {
                     "id": "room-effects-169",
                     "type": "component",
                     "component": "queue.count",
                     "style": "label.default",
-                    "width": 50,
                     "height": 30,
                     "shrink": 0,
-                    "visibleWhen": "not view.liveInput"
+                    "visibleWhen": "not view.liveInput",
+                    "grow": 1
                   },
                   {
                     "id": "room-effects-170",
@@ -3302,20 +3302,20 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.default",
-                    "grow": 1,
                     "height": 30,
                     "shrink": 0,
-                    "visibleWhen": "not view.liveInput"
+                    "visibleWhen": "not view.liveInput",
+                    "width": 112
                   },
                   {
                     "id": "live-branch-02--room-effects-81",
                     "type": "component",
                     "component": "queue.count",
                     "style": "label.default",
-                    "width": 50,
                     "height": 30,
                     "shrink": 0,
-                    "visibleWhen": "not view.liveInput"
+                    "visibleWhen": "not view.liveInput",
+                    "grow": 1
                   },
                   {
                     "id": "live-branch-02--room-effects-82",

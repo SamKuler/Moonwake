@@ -686,20 +686,20 @@
                 "type": "component",
                 "component": "queue.title",
                 "style": "label.default",
-                "grow": 1,
                 "height": 30,
                 "shrink": 0,
-                "visibleWhen": "not view.liveInput"
+                "visibleWhen": "not view.liveInput",
+                "width": 112
               },
               {
                 "id": "room-immersive-61",
                 "type": "component",
                 "component": "queue.count",
                 "style": "label.default",
-                "width": 50,
                 "height": 30,
                 "shrink": 0,
-                "visibleWhen": "not view.liveInput"
+                "visibleWhen": "not view.liveInput",
+                "grow": 1
               },
               {
                 "id": "room-immersive-62",
@@ -3420,20 +3420,20 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.default",
-                    "grow": 1,
                     "height": 30,
                     "shrink": 0,
-                    "visibleWhen": "not view.liveInput"
+                    "visibleWhen": "not view.liveInput",
+                    "width": 112
                   },
                   {
                     "id": "live-branch-04--room-immersive-225",
                     "type": "component",
                     "component": "queue.count",
                     "style": "label.default",
-                    "width": 50,
                     "height": 30,
                     "shrink": 0,
-                    "visibleWhen": "not view.liveInput"
+                    "visibleWhen": "not view.liveInput",
+                    "grow": 1
                   },
                   {
                     "id": "live-branch-04--room-immersive-226",
@@ -4336,20 +4336,20 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.default",
-                    "grow": 1,
                     "height": 30,
                     "shrink": 0,
-                    "visibleWhen": "not view.liveInput"
+                    "visibleWhen": "not view.liveInput",
+                    "width": 112
                   },
                   {
                     "id": "room-immersive-225",
                     "type": "component",
                     "component": "queue.count",
                     "style": "label.default",
-                    "width": 50,
                     "height": 30,
                     "shrink": 0,
-                    "visibleWhen": "not view.liveInput"
+                    "visibleWhen": "not view.liveInput",
+                    "grow": 1
                   },
                   {
                     "id": "room-immersive-226",
@@ -5131,20 +5131,20 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.default",
-                    "grow": 1,
                     "height": 30,
                     "shrink": 0,
-                    "visibleWhen": "not view.liveInput"
+                    "visibleWhen": "not view.liveInput",
+                    "width": 112
                   },
                   {
                     "id": "live-branch-06--room-immersive-61",
                     "type": "component",
                     "component": "queue.count",
                     "style": "label.default",
-                    "width": 50,
                     "height": 30,
                     "shrink": 0,
-                    "visibleWhen": "not view.liveInput"
+                    "visibleWhen": "not view.liveInput",
+                    "grow": 1
                   },
                   {
                     "id": "live-branch-06--room-immersive-62",

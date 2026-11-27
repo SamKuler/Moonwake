@@ -465,16 +465,17 @@
                 "type": "component",
                 "component": "queue.title",
                 "style": "label.listeningSection",
-                "grow": 1,
-                "height": 32
+                "height": 32,
+                "width": 112,
+                "shrink": 0
               },
               {
                 "id": "queue-count",
                 "type": "component",
                 "component": "queue.count",
                 "style": "label.listeningMuted",
-                "width": 64,
-                "height": 28
+                "height": 28,
+                "grow": 1
               },
               {
                 "id": "listening-0-queue-actions",
@@ -905,16 +906,17 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.listeningSection",
-                    "grow": 1,
-                    "height": 32
+                    "height": 32,
+                    "width": 112,
+                    "shrink": 0
                   },
                   {
                     "id": "live-branch-00--queue-count",
                     "type": "component",
                     "component": "queue.count",
                     "style": "label.listeningMuted",
-                    "width": 64,
-                    "height": 28
+                    "height": 28,
+                    "grow": 1
                   },
                   {
                     "id": "live-branch-00--listening-0-queue-actions",

@@ -738,20 +738,20 @@
                 "type": "component",
                 "component": "queue.title",
                 "style": "label.default",
-                "grow": 1,
                 "height": 30,
                 "shrink": 0,
-                "visibleWhen": "not view.liveInput"
+                "visibleWhen": "not view.liveInput",
+                "width": 112
               },
               {
                 "id": "room-studio-78",
                 "type": "component",
                 "component": "queue.count",
                 "style": "label.default",
-                "width": 50,
                 "height": 30,
                 "shrink": 0,
-                "visibleWhen": "not view.liveInput"
+                "visibleWhen": "not view.liveInput",
+                "grow": 1
               },
               {
                 "id": "room-studio-79",
@@ -1554,20 +1554,20 @@
                     "type": "component",
                     "component": "queue.title",
                     "style": "label.default",
-                    "grow": 1,
                     "height": 30,
                     "shrink": 0,
-                    "visibleWhen": "not view.liveInput"
+                    "visibleWhen": "not view.liveInput",
+                    "width": 112
                   },
                   {
                     "id": "live-branch-00--room-studio-78",
                     "type": "component",
                     "component": "queue.count",
                     "style": "label.default",
-                    "width": 50,
                     "height": 30,
                     "shrink": 0,
-                    "visibleWhen": "not view.liveInput"
+                    "visibleWhen": "not view.liveInput",
+                    "grow": 1
                   },
                   {
                     "id": "live-branch-00--room-studio-79",

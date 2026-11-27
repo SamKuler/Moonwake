@@ -1142,6 +1142,15 @@ class SkinPageTransitionTests final : public juce::UnitTest
     public:
         void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::red); }
     };
+    class TransportTimeProbe final : public juce::Label
+    {
+    public:
+        void paint (juce::Graphics& g) override
+        {
+            const auto style = getProperties()[JuceSkinAdapter::styleProperty].toString();
+            g.fillAll (style.endsWith ("AmbientTime") ? juce::Colours::red : juce::Colours::blue);
+        }
+    };
 public:
     SkinPageTransitionTests() : UnitTest ("SkinPageTransition", "skin") {}
     void runTest() override
@@ -1175,6 +1184,8 @@ public:
                 for (const auto& descriptor : PlayerComponentCatalog::descriptors())
                 {
                     auto component = componentFor (descriptor.id);
+                    if (descriptor.id == "artwork.ambience") component = std::make_unique<ColourProbe> (juce::Colours::green);
+                    if (descriptor.id == "transport.time") component = std::make_unique<TransportTimeProbe>();
                     if (descriptor.id == "lyrics.view") component = std::make_unique<ColourProbe> (juce::Colours::red);
                     if (descriptor.id == "artwork.cover") component = std::make_unique<ColourProbe> (juce::Colours::blue);
                     if (descriptor.id == "nowPlaying.title") component = std::make_unique<ColourLabel>();
@@ -1212,8 +1223,11 @@ public:
                 const auto target = render();
                 const auto titleBounds = rootBoundsFor (root, *controls.at ("nowPlaying.title"));
                 const auto lyricBounds = rootBoundsFor (root, *controls.at ("lyrics.view"));
+                const auto timeBounds = rootBoundsFor (root, *controls.at ("transport.time"));
+                const auto playBounds = rootBoundsFor (root, *controls.at ("transport.playPause"));
                 const std::array points { titleBounds.getCentre(), lyricBounds.getCentre().withX (lyricBounds.getX() + 8),
-                                          lyricBounds.getCentre().withX (lyricBounds.getRight() - 8) };
+                    lyricBounds.getCentre().withX (lyricBounds.getRight() - 8),
+                    timeBounds.getCentre().withX (timeBounds.getX() + 5), playBounds.getTopLeft().translated (-8, -4) };
                 apply (ListeningView::artwork);
                 host.finishAnimations();
                 const auto original = render();
@@ -1243,12 +1257,13 @@ public:
                     expect (squaredLength > 0);
                     if (squaredLength > 0) weights.push_back (static_cast<float> (projection) / static_cast<float> (squaredLength));
                 }
-                expectEquals (static_cast<int> (weights.size()), 3);
-                if (weights.size() == 3)
+                expectEquals (static_cast<int> (weights.size()), static_cast<int> (points.size()));
+                if (weights.size() == points.size())
                 {
                     expect (weights[0] > 0 && weights[0] < 1);
-                    expectWithinAbsoluteError (weights[0], weights[1], 0.025f);
-                    expectWithinAbsoluteError (weights[0], weights[2], 0.025f);
+                    for (size_t i = 1; i < weights.size(); ++i)
+                        expectWithinAbsoluteError (weights[0], weights[i], 0.025f,
+                            "Page content and transport share the same blend progress at " + points[i].toString());
                 }
                 expect (rootBoundsFor (root, *controls.at ("nowPlaying.title")) == titleBounds);
                 expect (rootBoundsFor (root, *controls.at ("lyrics.view")) == lyricBounds);
@@ -1288,6 +1303,78 @@ public:
                         "A pre-captured Library frame leaves the incoming native editor unobscured");
                 host.clear();
             }
+
+        beginTest ("An auto-hidden native editor stays outside page capture");
+        const auto nativeSource = writeScrollableHostSkin (storage.getChildFile ("native-controls"));
+        auto nativeManifest = juce::JSON::parse (nativeSource.getChildFile ("manifest.json"));
+        nativeManifest.getDynamicObject()->setProperty ("minAppVersion", "0.13.0");
+        expect (nativeSource.getChildFile ("manifest.json").replaceWithText (juce::JSON::toString (nativeManifest)));
+        auto nativeLayout = juce::JSON::parse (nativeSource.getChildFile ("layouts/listening.json"));
+        nativeLayout["root"]["children"].getArray()->add (juce::JSON::parse (R"json({
+            "id":"native-controls", "type":"component", "component":"effects.chain", "focusOrder":500,
+            "anchors":{"left":0,"right":0,"top":0,"bottom":0}, "visibleWhen":"view.controlsVisible"
+        })json"));
+        expect (nativeSource.getChildFile ("layouts/listening.json").replaceWithText (juce::JSON::toString (nativeLayout)));
+        expect (! manager.importSkin (nativeSource).hasErrors());
+        expect (manager.activate ({"com.example.scroll-host", "1.0.0"}, false, report), report.toText());
+        TestUiRoot nativeRoot;
+        nativeRoot.setBounds (0, 0, 1240, 800);
+        nativeRoot.setVisible (true);
+        nativeRoot.addToDesktop (0);
+        SkinComponentBindings nativeBindings;
+        std::map<juce::String, std::unique_ptr<juce::Component>> nativeControls;
+        for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+        {
+            auto component = descriptor.id == "effects.chain"
+                ? std::unique_ptr<juce::Component> (std::make_unique<ColourProbe> (juce::Colours::green)) : componentFor (descriptor.id);
+            nativeRoot.addAndMakeVisible (*component);
+            expect (nativeBindings.bind (descriptor.id, *component, report), report.toText());
+            nativeControls.emplace (descriptor.id, std::move (component));
+        }
+        SkinLayoutHost nativeHost (manager, nativeBindings);
+        expect (nativeHost.apply (SkinLayoutEntry::listening, nativeRoot.getLocalBounds(), 1, report), report.toText());
+        auto& nativeOverlay = dynamic_cast<ColourProbe&> (*nativeControls.at ("effects.chain"));
+        expect (nativeOverlay.isShowing() && rootBoundsFor (nativeRoot, nativeOverlay) == nativeRoot.getLocalBounds());
+        nativeOverlay.paints = 0;
+        nativeHost.animateNextContentChange();
+        expectEquals (nativeOverlay.paints, 0, "Native isolation follows the editor binding, including auto-hide overlays");
+        nativeHost.clear();
+
+        beginTest ("Page capture skips native children inside a buffered controls group");
+        auto* rootChildren = nativeLayout["root"]["children"].getArray();
+        auto editor = rootChildren->getLast().clone();
+        editor.getDynamicObject()->removeProperty ("anchors");
+        editor.getDynamicObject()->removeProperty ("visibleWhen");
+        editor.getDynamicObject()->setProperty ("grow", 1);
+        auto group = juce::JSON::parse (R"json({
+            "id":"mixed-native-controls", "type":"row", "visibleWhen":"view.controlsVisible",
+            "anchors":{"left":0,"right":0,"top":0,"bottom":0},
+            "children":[{"id":"native-status", "type":"component", "component":"nowPlaying.title", "width":180, "height":32}]
+        })json");
+        group["children"].getArray()->insert (0, editor);
+        rootChildren->getReference (rootChildren->size() - 1) = group;
+        nativeManifest.getDynamicObject()->setProperty ("version", "1.0.1");
+        expect (nativeSource.getChildFile ("manifest.json").replaceWithText (juce::JSON::toString (nativeManifest)));
+        expect (nativeSource.getChildFile ("layouts/listening.json").replaceWithText (juce::JSON::toString (nativeLayout)));
+        const auto mixedImport = manager.importSkin (nativeSource);
+        expect (! mixedImport.hasErrors(), mixedImport.toText());
+        expect (manager.activate ({"com.example.scroll-host", "1.0.1"}, false, report), report.toText());
+        SkinLayoutState reveal;
+        reveal.controlsVisible = false;
+        expect (nativeHost.apply (SkinLayoutEntry::listening, nativeRoot.getLocalBounds(), 1, report, {}, reveal), report.toText());
+        nativeHost.finishAnimations();
+        reveal.controlsVisible = true;
+        expect (nativeHost.apply (SkinLayoutEntry::listening, nativeRoot.getLocalBounds(), 1, report, {}, reveal), report.toText());
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
+        expect (nativeOverlay.isShowing() && nativeHost.isAnimationDriveActive());
+        bool hasHostCache = false;
+        for (auto* layer = nativeOverlay.getParentComponent(); layer != nullptr; layer = layer->getParentComponent())
+            hasHostCache |= layer->getCachedComponentImage() != nullptr;
+        expect (hasHostCache, "The fixture exercises an active host bitmap cache");
+        nativeOverlay.paints = 0;
+        nativeHost.animateNextContentChange();
+        expectEquals (nativeOverlay.paints, 0, "Clipped page capture must bypass native-containing ancestor caches");
+        nativeHost.clear();
     }
 };
 SkinPageTransitionTests skinPageTransitionTests;

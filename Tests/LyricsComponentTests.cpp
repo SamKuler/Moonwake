@@ -4,6 +4,7 @@
 #include "skin/SkinBuiltInPackages.h"
 #include "skin/SkinCompiler.h"
 #include "skin/SkinLayoutEngine.h"
+#include "skin/PlayerComponentCatalog.h"
 #include "fixtures/TestComponentPeer.h"
 
 class LyricsComponentTests final : public juce::UnitTest
@@ -364,3 +365,326 @@ public:
 };
 
 static LyricsComponentTests lyricsComponentTests;
+
+class ListeningViewTabsLayoutTests final : public juce::UnitTest
+{
+public:
+    ListeningViewTabsLayoutTests() : UnitTest ("ListeningViewTabsLayout", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("compile the built-in listening layouts");
+        SkinValidationReport report;
+        const auto foundationPackage = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
+        const auto foundation = foundationPackage ? SkinCompiler::compile (*foundationPackage, {}, report) : nullptr;
+        const auto defaultPackage = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::defaultSkin, report);
+        const auto skin = defaultPackage && foundation ? SkinCompiler::compile (*defaultPackage, foundation, report) : nullptr;
+        expect (skin != nullptr, report.toText());
+        if (! skin) return;
+
+        struct InputState
+        {
+            const char* name;
+            bool live, system, media;
+        };
+        const InputState inputs[] {
+            { "local", false, false, false },
+            { "live input", true, false, false },
+            { "system audio", true, true, false },
+            { "system media", true, true, true }
+        };
+
+        for (const auto entry : { SkinLayoutEntry::listening, SkinLayoutEntry::immersive })
+            for (const auto small : { true, false })
+                for (const auto dark : { false, true })
+                    for (const auto& input : inputs)
+                    {
+                        const auto immersive = entry == SkinLayoutEntry::immersive;
+                        beginTest (juce::String (immersive ? "immersive" : "listening")
+                            + (small ? " 1040x700 " : " 1240x800 ")
+                            + (dark ? "dark " : "light ") + input.name);
+                        const juce::Rectangle<float> bounds (0, 0, small ? 1040.0f : 1240.0f,
+                                                                  small ? 700.0f : 800.0f);
+                        SkinLayoutState state;
+                        state.fullscreen = immersive;
+                        state.darkAppearance = dark;
+                        state.liveInput = input.live;
+                        state.systemAudio = input.system;
+                        state.systemMediaAvailable = input.media;
+                        std::map<juce::String, juce::Rectangle<float>> referenceBounds;
+                        juce::Rectangle<float> lyricsActionBounds;
+
+                        for (const auto view : { ListeningView::lyrics, ListeningView::artwork, ListeningView::visualizer })
+                        {
+                            state.listeningView = view;
+                            state.controlsVisible = true;
+                            SkinValidationReport geometry;
+                            const auto layout = SkinLayoutEngine::resolve (skin->layouts.at (entry), bounds, 1,
+                                geometry, WorkspaceMode::listening, skin.get(), state);
+                            expect (layout.has_value(), geometry.toText());
+                            if (! layout) continue;
+
+                            std::vector<juce::Rectangle<float>> occupiedBounds;
+                            for (const auto* id : { "player.view.deck", "player.view.artwork", "player.view.lyrics",
+                                                  "player.view.visualizer", immersive ? "player.restore" : "player.fullscreen",
+                                                  "player.mini", "player.appearance" })
+                            {
+                                const auto* node = layout->component (id);
+                                expect (node != nullptr, id);
+                                if (! node) continue;
+                                expect (node->visible && node->bounds.getWidth() >= 28 && node->bounds.getHeight() >= 28, id);
+                                expect (bounds.contains (node->bounds) && node->clipBounds.contains (node->bounds),
+                                        juce::String (id) + " remains inside its visible viewport");
+                                const auto [reference, inserted] = referenceBounds.emplace (id, node->bounds);
+                                if (! inserted)
+                                    expect (node->bounds == reference->second,
+                                            juce::String (id) + " keeps its bounds when the listening view changes");
+                                for (const auto& occupied : occupiedBounds)
+                                    expect (! occupied.intersects (node->bounds), juce::String (id) + " has a separate hit target");
+                                occupiedBounds.push_back (node->bounds);
+                            }
+
+                            if (view == ListeningView::lyrics)
+                            {
+                                const auto* actions = layout->component ("lyrics.actions");
+                                expect (actions != nullptr);
+                                if (actions)
+                                {
+                                    lyricsActionBounds = actions->bounds;
+                                    expect (actions->visible && actions->focusOrder > 0);
+                                    expect (bounds.contains (actions->bounds) && actions->clipBounds.contains (actions->bounds));
+                                    for (const auto& occupied : occupiedBounds)
+                                        expect (! occupied.intersects (actions->bounds), "More has a separate hit target");
+                                }
+                            }
+                            else
+                            {
+                                expect (layout->component ("lyrics.actions") == nullptr,
+                                        "Artwork and Visualizer omit the lyrics action from the resolved focus tree");
+                                if (! lyricsActionBounds.isEmpty())
+                                    expect (! hasInteractiveTargetAt (layout->root, lyricsActionBounds.getCentre()),
+                                            "The reserved lyrics action area has no hidden hit target");
+                            }
+
+                            if (view == ListeningView::visualizer)
+                            {
+                                const auto* toolbar = layout->component ("visualizer.toolbar");
+                                expect (toolbar != nullptr);
+                                if (toolbar)
+                                {
+                                    expect (toolbar->bounds.getWidth() >= 350,
+                                            "The visualizer toolbar retains its declared minimum width");
+                                    expect (toolbar->clipBounds.contains (toolbar->bounds));
+                                    for (const auto& occupied : occupiedBounds)
+                                        expect (! occupied.intersects (toolbar->bounds), "The visualizer toolbar fits beside navigation");
+                                }
+                            }
+
+                            state.controlsVisible = false;
+                            SkinValidationReport hiddenReport;
+                            const auto hidden = SkinLayoutEngine::resolve (skin->layouts.at (entry), bounds, 1,
+                                hiddenReport, WorkspaceMode::listening, skin.get(), state);
+                            expect (hidden.has_value(), hiddenReport.toText());
+                            if (hidden)
+                                for (const auto* id : { "player.view.artwork", "player.view.lyrics", "player.view.visualizer", "lyrics.actions" })
+                                    expect (hidden->component (id) == nullptr,
+                                            juce::String (id) + " leaves the focus tree when controls are hidden");
+                        }
+                    }
+    }
+
+private:
+    static bool hasInteractiveTargetAt (const SkinResolvedNode& node, juce::Point<float> point)
+    {
+        if (! node.visible || ! node.clipBounds.contains (point)) return false;
+        if (node.bounds.contains (point))
+        {
+            if (node.blocksPointer) return true;
+            if (const auto* descriptor = PlayerComponentCatalog::find (node.componentId);
+                descriptor != nullptr && descriptor->interactive)
+                return true;
+        }
+        for (const auto& child : node.children)
+            if (hasInteractiveTargetAt (child, point)) return true;
+        return false;
+    }
+};
+
+static ListeningViewTabsLayoutTests listeningViewTabsLayoutTests;
+
+
+class ListeningQueueAndViewActionsLayoutTests final : public juce::UnitTest
+{
+public:
+    ListeningQueueAndViewActionsLayoutTests() : UnitTest ("ListeningQueueAndViewActionsLayout", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("compile queue presentations and the complete third-party example");
+        SkinValidationReport report;
+        const auto foundationPackage = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
+        const auto foundation = foundationPackage ? SkinCompiler::compile (*foundationPackage, {}, report) : nullptr;
+        expect (foundation != nullptr, report.toText());
+        if (! foundation) return;
+        std::vector<std::shared_ptr<const CompiledSkin>> skins { foundation };
+        std::shared_ptr<const CompiledSkin> defaultSkin;
+        for (const auto packageId : { SkinBuiltInPackages::Package::defaultSkin, SkinBuiltInPackages::Package::classic })
+        {
+            const auto package = SkinBuiltInPackages::create (packageId, report);
+            const auto skin = package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+            expect (skin != nullptr, report.toText());
+            if (skin) skins.push_back (skin);
+            if (packageId == SkinBuiltInPackages::Package::defaultSkin) defaultSkin = skin;
+        }
+        const auto source = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("docs/skin-api/examples/CompleteThirdParty");
+        std::vector<SkinPackage::EmbeddedFile> files;
+        for (const auto& file : source.findChildFiles (juce::File::findFiles, true))
+        {
+            juce::MemoryBlock data;
+            expect (file.loadFileAsData (data));
+            files.push_back ({ file.getRelativePathFrom (source).replaceCharacter ('\\', '/'), std::move (data) });
+        }
+        const auto examplePackage = SkinPackage::fromEmbedded ("queue-layout-example", std::move (files), report);
+        const auto example = examplePackage ? SkinCompiler::compile (*examplePackage, foundation, report) : nullptr;
+        expect (example != nullptr, report.toText());
+        if (example) skins.push_back (example);
+
+        for (const auto& skin : skins)
+        {
+            SkinRenderer renderer;
+            JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& requested)
+            {
+                return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, requested), nullptr, nullptr, false };
+            }, renderer);
+            int visibleQueueHeaders = 0;
+            for (const auto& [entry, definition] : skin->layouts)
+            {
+                if (entry == SkinLayoutEntry::mini) continue;
+                beginTest (skin->manifest.id + " " + skinLayoutEntryName (entry) + " queue header text and geometry");
+                for (const auto workspace : { WorkspaceMode::listening, WorkspaceMode::studio })
+                    for (const auto small : { true, false })
+                        for (const auto dark : { false, true })
+                            for (const auto input : { 0, 1, 2 })
+                            {
+                                const juce::Rectangle<float> bounds (0, 0, small ? 1040.0f : 1240.0f,
+                                                                          small ? 700.0f : 800.0f);
+                                SkinLayoutState state;
+                                state.queueOpen = true;
+                                state.fullscreen = entry == SkinLayoutEntry::immersive;
+                                state.darkAppearance = dark;
+                                state.liveInput = input > 0;
+                                state.systemAudio = input == 2;
+                                state.systemMediaAvailable = input == 2;
+                                SkinValidationReport geometry;
+                                const auto layout = SkinLayoutEngine::resolve (definition, bounds, 1,
+                                    geometry, workspace, skin.get(), state);
+                                expect (layout.has_value(), geometry.toText());
+                                if (! layout) continue;
+                                const auto* count = layout->component ("queue.count");
+                                if (count == nullptr) continue;
+                                ++visibleQueueHeaders;
+                                const auto* title = layout->component ("queue.title");
+                                expect (title != nullptr);
+                                if (! title) continue;
+                                expect (bounds.contains (count->bounds) && count->clipBounds.contains (count->bounds));
+                                expect (bounds.contains (title->bounds) && title->clipBounds.contains (title->bounds));
+                                expect (! title->bounds.intersects (count->bounds));
+                                expectTextFits (adapter, *title, "Play queue");
+                                for (const auto* value : { "0 tracks", "1 track", "1389 tracks", "100000 tracks",
+                                                         "924 / 1389", "99999 / 100000" })
+                                    expectTextFits (adapter, *count, value);
+                                if (const auto* action = layout->component ("queue.actions"))
+                                {
+                                    expect (! count->bounds.intersects (action->bounds));
+                                    expect (! title->bounds.intersects (action->bounds));
+                                    expect (bounds.contains (action->bounds) && action->clipBounds.contains (action->bounds));
+                                }
+                                if (const auto* search = layout->component ("library.search");
+                                    search != nullptr && search->bounds.intersects (count->bounds.withWidth (bounds.getWidth())))
+                                    expect (! count->bounds.intersects (search->bounds));
+                            }
+            }
+            expect (visibleQueueHeaders > 0, skin->manifest.id + " exposes a queue header");
+        }
+
+        if (! defaultSkin) return;
+        for (const auto entry : { SkinLayoutEntry::listening, SkinLayoutEntry::immersive })
+            for (const auto small : { true, false })
+                for (const auto dark : { false, true })
+                {
+                    beginTest (skinLayoutEntryName (entry) + (small ? " 1040x700 " : " 1240x800 ")
+                        + (dark ? "dark " : "light ") + "deck view and queue actions");
+                    const juce::Rectangle<float> bounds (0, 0, small ? 1040.0f : 1240.0f,
+                                                              small ? 700.0f : 800.0f);
+                    std::map<juce::String, juce::Rectangle<float>> referenceBounds;
+                    for (const auto input : { 0, 1, 2 })
+                    {
+                        SkinLayoutState state;
+                        state.fullscreen = entry == SkinLayoutEntry::immersive;
+                        state.darkAppearance = dark;
+                        state.liveInput = input > 0;
+                        state.systemAudio = input == 2;
+                        state.systemMediaAvailable = input == 2;
+                        SkinValidationReport geometry;
+                        const auto layout = SkinLayoutEngine::resolve (defaultSkin->layouts.at (entry), bounds, 1,
+                            geometry, WorkspaceMode::listening, defaultSkin.get(), state);
+                        expect (layout.has_value(), geometry.toText());
+                        if (! layout) continue;
+                        const SkinResolvedNode* previous = nullptr;
+                        float viewGap = 0;
+                        for (const auto* id : { "player.view.artwork", "player.view.lyrics", "player.view.visualizer" })
+                        {
+                            const auto* node = layout->component (id);
+                            expect (node != nullptr, id);
+                            if (! node) continue;
+                            expect (bounds.contains (node->bounds) && node->clipBounds.contains (node->bounds));
+                            if (previous)
+                            {
+                                expect (previous->bounds.getRight() <= node->bounds.getX(), "View actions follow their visual order");
+                                expect (previous->focusOrder < node->focusOrder, "Focus follows Artwork, Lyrics, Visualizer");
+                                viewGap = node->bounds.getX() - previous->bounds.getRight();
+                            }
+                            const auto [reference, inserted] = referenceBounds.emplace (id, node->bounds);
+                            if (! inserted)
+                                expect (reference->second == node->bounds, juce::String (id) + " keeps its bounds with live input");
+                            previous = node;
+                        }
+                        const auto* queue = layout->component ("queue.open");
+                        if (state.liveInput)
+                            expect (queue == nullptr, "Live input omits the local queue action");
+                        else
+                        {
+                            expect (queue != nullptr);
+                            if (queue && previous)
+                            {
+                                expect (queue->bounds.getX() - previous->bounds.getRight() > viewGap,
+                                        "The queue action has extra separation from view navigation");
+                                expect (queue->focusOrder > previous->focusOrder);
+                                expect (bounds.contains (queue->bounds) && queue->clipBounds.contains (queue->bounds));
+                            }
+                        }
+                    }
+                }
+    }
+
+private:
+    void expectTextFits (JuceSkinAdapter& adapter, const SkinResolvedNode& node, const juce::String& text)
+    {
+        juce::Label label;
+        label.setSize (juce::roundToInt (node.bounds.getWidth()), juce::roundToInt (node.bounds.getHeight()));
+        SkinRenderContext context;
+        context.bounds = context.contentBounds = label.getLocalBounds().toFloat();
+        context.primaryText = text;
+        const auto style = adapter.textStyleFor (label, SkinRenderTarget::label, context, node.style);
+        expect (style.has_value(), node.style);
+        if (! style) return;
+        juce::GlyphArrangement glyphs;
+        glyphs.addLineOfText (style->font, text, 0, 0);
+        const auto requiredWidth = glyphs.getBoundingBox (0, -1, true).getWidth();
+        expect (requiredWidth <= style->bounds.getWidth(),
+                node.componentId + " displays " + text + " in full: " + juce::String (requiredWidth, 2)
+                    + " required, " + juce::String (style->bounds.getWidth(), 2) + " available");
+    }
+};
+
+static ListeningQueueAndViewActionsLayoutTests listeningQueueAndViewActionsLayoutTests;

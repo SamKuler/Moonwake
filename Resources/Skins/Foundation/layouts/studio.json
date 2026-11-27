@@ -151,7 +151,8 @@
                                   "component": "queue.title",
                                   "style": "label.section",
                                   "height": 28,
-                                  "width": 64
+                                  "width": 112,
+                                  "shrink": 0
                                 },
                                 {
                                   "id": "studio-studio-search",
@@ -168,8 +169,8 @@
                                   "type": "component",
                                   "component": "queue.count",
                                   "style": "label.data",
-                                  "width": 52,
-                                  "height": 24
+                                  "height": 24,
+                                  "grow": 1
                                 },
                                 {
                                   "id": "studio-studio-add",
@@ -932,7 +933,8 @@
                                       "component": "queue.title",
                                       "style": "label.section",
                                       "height": 28,
-                                      "width": 64
+                                      "width": 112,
+                                      "shrink": 0
                                     },
                                     {
                                       "id": "live-branch-00--studio-studio-search",
@@ -949,8 +951,8 @@
                                       "type": "component",
                                       "component": "queue.count",
                                       "style": "label.data",
-                                      "width": 52,
-                                      "height": 24
+                                      "height": 24,
+                                      "grow": 1
                                     },
                                     {
                                       "id": "live-branch-00--studio-studio-add",

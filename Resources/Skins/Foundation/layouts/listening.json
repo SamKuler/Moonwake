@@ -181,35 +181,46 @@
                 "children": [
                   {
                     "id": "listening-listening-queue-heading",
-                    "type": "row",
-                    "height": 40,
-                    "gap": 8,
-                    "align": "center",
+                    "type": "column",
+                    "height": 64,
+                    "gap": 4,
                     "children": [
                       {
-                        "id": "listening-listening-queue-title",
-                        "type": "component",
-                        "component": "queue.title",
-                        "style": "label.default",
-                        "grow": 1,
-                        "height": 28
+                        "id": "listening-listening-queue-heading-title-row",
+                        "type": "row",
+                        "height": 36,
+                        "shrink": 0,
+                        "gap": 8,
+                        "align": "center",
+                        "children": [
+                          {
+                            "id": "listening-listening-queue-title",
+                            "type": "component",
+                            "component": "queue.title",
+                            "style": "label.default",
+                            "height": 28,
+                            "shrink": 0,
+                            "grow": 1
+                          },
+                          {
+                            "id": "listening-listening-add",
+                            "type": "component",
+                            "component": "library.add",
+                            "style": "textButton.iconNeutral",
+                            "width": 36,
+                            "height": 36,
+                            "focusOrder": 110,
+                            "shrink": 0
+                          }
+                        ]
                       },
                       {
                         "id": "listening-listening-queue-count",
                         "type": "component",
                         "component": "queue.count",
                         "style": "label.data",
-                        "width": 72,
-                        "height": 24
-                      },
-                      {
-                        "id": "listening-listening-add",
-                        "type": "component",
-                        "component": "library.add",
-                        "style": "textButton.iconNeutral",
-                        "width": 36,
-                        "height": 36,
-                        "focusOrder": 110
+                        "height": 24,
+                        "shrink": 0
                       }
                     ],
                     "shrink": 0
@@ -821,35 +832,46 @@
                     "children": [
                       {
                         "id": "live-branch-00--listening-listening-queue-heading",
-                        "type": "row",
-                        "height": 40,
-                        "gap": 8,
-                        "align": "center",
+                        "type": "column",
+                        "height": 64,
+                        "gap": 4,
                         "children": [
                           {
-                            "id": "live-branch-00--listening-listening-queue-title",
-                            "type": "component",
-                            "component": "queue.title",
-                            "style": "label.default",
-                            "grow": 1,
-                            "height": 28
+                            "id": "live-branch-00--listening-listening-queue-heading-title-row",
+                            "type": "row",
+                            "height": 36,
+                            "shrink": 0,
+                            "gap": 8,
+                            "align": "center",
+                            "children": [
+                              {
+                                "id": "live-branch-00--listening-listening-queue-title",
+                                "type": "component",
+                                "component": "queue.title",
+                                "style": "label.default",
+                                "height": 28,
+                                "shrink": 0,
+                                "grow": 1
+                              },
+                              {
+                                "id": "live-branch-00--listening-listening-add",
+                                "type": "component",
+                                "component": "library.add",
+                                "style": "textButton.iconNeutral",
+                                "width": 36,
+                                "height": 36,
+                                "focusOrder": 110,
+                                "shrink": 0
+                              }
+                            ]
                           },
                           {
                             "id": "live-branch-00--listening-listening-queue-count",
                             "type": "component",
                             "component": "queue.count",
                             "style": "label.data",
-                            "width": 72,
-                            "height": 24
-                          },
-                          {
-                            "id": "live-branch-00--listening-listening-add",
-                            "type": "component",
-                            "component": "library.add",
-                            "style": "textButton.iconNeutral",
-                            "width": 36,
-                            "height": 36,
-                            "focusOrder": 110
+                            "height": 24,
+                            "shrink": 0
                           }
                         ],
                         "shrink": 0

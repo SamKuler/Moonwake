@@ -2487,7 +2487,7 @@ Suggestion: add one visible component node with component "library.add".
 
 `view.systemMediaAvailable` 蕴含 `view.systemAudio` 与 `view.liveInput`，从应用 0.12.0 起支持。系统媒体可用性由后台读取结果确认。等待结果期间，布局保留上一次已确认的来源与媒体状态，曲名和封面保持显示，来源相关控制暂时禁用；设备、音量、效果与实际输入切换即时响应。有效媒体会话立即确认，空会话经过 200ms 的连续缺失确认，首帧等待上限为 2 秒。确认缺少会话时，Default 在中间显示处理启停、状态、横向电平条与其下方的输出设备，音量位于右侧；确认媒体可用时，中间显示歌曲控制与进度，右侧显示独立处理控制。电平条仅出现在监听布局，暂停媒体保持歌曲布局。Skin Tool 的 `--system-audio` 预览无媒体会话，`--system-media` 预览已识别媒体。底栏内容切换使用 `durations.transportChange`（默认 240ms），旧位置的控件淡出、新位置的控件淡入；位置保持一致的共有控件继续显示。快速反向切换沿用各位置当前的透明度。底栏按应用提供的功能身份、renderer target 和位置匹配共有控件；快速反向切换续接当前透明度。未设置功能身份的控件沿用 Component ID；相同功能同时出现在多个位置时保留各自组件身份。歌曲播放控制与实时处理启停使用独立身份，本地和系统媒体的同类控制使用对应身份。
 
-同窗口尺寸下的页面和视图切换统一读取 `durations.pageChange`（默认 180ms）。标题、封面、歌词、列表及其他正文在目标几何下共同参与一次页面交叉淡化，留白与背景也使用同一进度。快速反向切换从当前画面继续；从 Library 返回播放器时，变更前保存的画面覆盖旧、新两侧的内容区域。底栏来源切换继续使用独立的 `durations.transportChange`。`durations.layoutMorph` 保留供既有皮肤 renderer 引用，宿主页面切换统一由 `durations.pageChange` 控制。原生插件编辑器和独立浮层保持自身的绘制与过渡；减少动态效果时即时切换。
+同窗口尺寸下的页面和视图切换统一读取 `durations.pageChange`（默认 180ms）。标题、封面、歌词、列表及其他正文，与页面导航和播放条共同参与一次页面交叉淡化，留白与背景也使用同一进度。快速反向切换从当前画面继续；从 Library 返回播放器时，变更前保存的画面覆盖旧、新两侧的内容区域。同一页面内的控件自动隐藏沿用控件浮层的过渡，底栏来源切换继续使用独立的 `durations.transportChange`。`durations.layoutMorph` 保留供既有皮肤 renderer 引用，宿主页面切换统一由 `durations.pageChange` 控制。原生插件编辑器和独立浮层保持自身的绘制与过渡；减少动态效果时即时切换。
 
 ## 在线目录与音乐来源
 

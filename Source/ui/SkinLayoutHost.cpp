@@ -992,6 +992,14 @@ struct SkinLayoutHost::MotionState
         for (const auto& group : incoming.contentGroups)
             if (! group.nativeEditor && (selectedGroups == nullptr || selectedGroups->contains (group.id)))
                 area = area.getUnion (incoming.root->getLocalArea (group.component, group.component->getLocalBounds()));
+        for (const auto& [key, group] : current.overlayGroups)
+            if (key.startsWith ("controls:"))
+                area = area.getUnion (scene.getLocalArea (group, group->getLocalBounds()));
+        for (const auto& [key, bounds] : incoming.overlayBounds)
+            if (key.startsWith ("controls:")) area = area.getUnion (bounds);
+        for (const auto& [key, drawer] : drawers)
+            if (key.startsWith ("controls:") && drawer->exit != nullptr)
+                area = area.getUnion (drawer->exit->getBounds());
         if (pageGhost != nullptr) area = area.getUnion (pageGhost->getBounds());
         area = area.getIntersection (scene.getLocalBounds());
         return area;
@@ -1004,6 +1012,11 @@ struct SkinLayoutHost::MotionState
         // Before-content notifications arrive before the destination layout is known.
         const auto area = incoming != nullptr ? pageBounds (current, *incoming, selectedGroups) : scene.getLocalBounds();
         if (area.isEmpty()) return {};
+        // Host caches regenerate whole layers, bypassing the snapshot's native-editor clip.
+        for (const auto& placement : current.placements)
+            if (placement.id == "effects.chain" && placement.visible && placement.alpha > 0)
+                for (auto* layer = placement.wrapper; layer != &scene; layer = layer->getParentComponent())
+                    layer->setBufferedToImage (false);
         const auto scale = UiMotionImage::snapshotScale (scene, area);
         juce::Image image (juce::Image::ARGB,
             juce::jmax (1, juce::roundToInt (static_cast<float> (area.getWidth()) * scale)),
@@ -1019,29 +1032,23 @@ struct SkinLayoutHost::MotionState
         };
         const auto excludeIndependentLayers = [&] (const Runtime& tree)
         {
-            for (const auto& group : tree.contentGroups)
-                if (group.nativeEditor)
-                    excludeSceneBounds (tree.root->getLocalArea (group.component, group.component->getLocalBounds()));
+            for (const auto& placement : tree.placements)
+                if (placement.id == "effects.chain" && placement.visible && placement.alpha > 0)
+                    excludeSceneBounds (tree.root->getLocalArea (placement.wrapper, placement.wrapper->getLocalBounds()));
             for (const auto& [key, bounds] : tree.overlayBounds)
-            {
-                juce::ignoreUnused (key);
-                excludeSceneBounds (bounds);
-            }
+                if (! key.startsWith ("controls:")) excludeSceneBounds (bounds);
         };
         excludeIndependentLayers (current);
         for (const auto& [key, group] : current.overlayGroups)
-        {
-            juce::ignoreUnused (key);
-            excludeSceneBounds (scene.getLocalArea (group, group->getLocalBounds()));
-        }
+            if (! key.startsWith ("controls:"))
+                excludeSceneBounds (scene.getLocalArea (group, group->getLocalBounds()));
         if (incoming != nullptr) excludeIndependentLayers (*incoming);
         for (const auto& [key, drawer] : drawers)
-        {
-            juce::ignoreUnused (key);
-            if (drawer->exit != nullptr) excludeSceneBounds (drawer->exit->getBounds());
-        }
+            if (! key.startsWith ("controls:") && drawer->exit != nullptr)
+                excludeSceneBounds (drawer->exit->getBounds());
         // Capture the complete old pixels, including blank space and ambience.
-        // Native editors and separately animated overlays remain outside this paint pass.
+        // Native editors and independent drawers remain outside this paint pass.
+        // Navigation and transport controls share the page snapshot and timeline.
         graphics.fillAll (current.backdrop);
         graphics.addTransform (toImage);
         scene.paintEntireComponent (graphics, true);
@@ -1138,13 +1145,11 @@ struct SkinLayoutHost::MotionState
                                      static_cast<float> (captured->image.getHeight()) / static_cast<float> (area.getHeight()));
                         const auto clearRegion = [&] (juce::Rectangle<int> bounds)
                         { captured->image.clear (bounds.toFloat().transformedBy (toImage).getSmallestIntegerContainer()); };
-                        for (const auto& group : next.contentGroups)
-                            if (group.nativeEditor) clearRegion (next.root->getLocalArea (group.component, group.component->getLocalBounds()));
+                        for (const auto& placement : next.placements)
+                            if (placement.id == "effects.chain" && placement.visible && placement.alpha > 0)
+                                clearRegion (next.root->getLocalArea (placement.wrapper, placement.wrapper->getLocalBounds()));
                         for (const auto& [key, bounds] : next.overlayBounds)
-                        {
-                            juce::ignoreUnused (key);
-                            clearRegion (bounds);
-                        }
+                            if (! key.startsWith ("controls:")) clearRegion (bounds);
                     }
                 }
             }
@@ -1155,6 +1160,8 @@ struct SkinLayoutHost::MotionState
         else pageAnimation.cancel();
         releasePageBuffers();
         flights.clear();
+        if (contentChanged)
+            std::erase_if (drawers, [] (const auto& entry) { return entry.first.startsWith ("controls:"); });
         for (auto& [key, drawer] : drawers)
         {
             juce::ignoreUnused (key);
@@ -1168,6 +1175,11 @@ struct SkinLayoutHost::MotionState
         }
         for (const auto& [key, group] : previous->overlayGroups)
         {
+            if (contentChanged && key.startsWith ("controls:"))
+            {
+                group->setBufferedToImage (false);
+                continue;
+            }
             auto& drawer = drawers[key];
             if (drawer == nullptr) drawer = std::make_unique<Drawer>();
             drawer->alpha = group->getAlpha();
