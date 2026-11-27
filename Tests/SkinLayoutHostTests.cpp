@@ -7,6 +7,7 @@
 #include "ui/LyricsComponent.h"
 #include "ui/SkinEffectChainViewport.h"
 #include "fixtures/NativeTestWindow.h"
+#include "fixtures/TestComponentPeer.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -1124,6 +1125,172 @@ public:
 };
 
 SkinLayoutHostTests skinLayoutHostTests;
+
+class SkinPageTransitionTests final : public juce::UnitTest
+{
+    class ColourProbe final : public juce::Component
+    {
+    public:
+        explicit ColourProbe (juce::Colour value) : colour (value) {}
+        void paint (juce::Graphics& g) override { ++paints; g.fillAll (colour); }
+        int paints = 0;
+    private:
+        juce::Colour colour;
+    };
+    class ColourLabel final : public juce::Label
+    {
+    public:
+        void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::red); }
+    };
+public:
+    SkinPageTransitionTests() : UnitTest ("SkinPageTransition", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Compile the page transition fixture");
+        const auto storage = freshHostDirectory();
+        juce::ScopeGuard cleanup ([&] { storage.deleteRecursively(); });
+        const auto source = storage.getChildFile ("source");
+        expect (juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Resources/Skins/Default").copyDirectoryTo (source));
+        auto manifest = juce::JSON::parse (source.getChildFile ("manifest.json"));
+        manifest.getDynamicObject()->setProperty ("id", "com.example.page-transition");
+        expect (source.getChildFile ("manifest.json").replaceWithText (juce::JSON::toString (manifest)));
+        auto tokens = juce::JSON::parse (source.getChildFile ("tokens.json"));
+        tokens["durations"].getDynamicObject()->setProperty ("pageChange", 1000);
+        expect (source.getChildFile ("tokens.json").replaceWithText (juce::JSON::toString (tokens)));
+        SkinValidationReport report;
+        SkinManager manager;
+        expect (manager.initialise (storage.getChildFile ("installs"), report), report.toText());
+        expect (! manager.importSkin (source).hasErrors());
+        expect (manager.activate ({ "com.example.page-transition", manifest["version"].toString() }, false, report), report.toText());
+        for (const auto bounds : { juce::Rectangle<int> (0, 0, 1040, 700), juce::Rectangle<int> (0, 0, 1240, 800) })
+            for (const auto dark : { false, true })
+            {
+                beginTest ("Page content shares one blend at " + bounds.toString() + (dark ? " dark" : " light"));
+                TestUiRoot root;
+                root.setBounds (bounds);
+                root.setVisible (true);
+                root.addToDesktop (0);
+                SkinComponentBindings bindings;
+                std::map<juce::String, std::unique_ptr<juce::Component>> controls;
+                for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+                {
+                    auto component = componentFor (descriptor.id);
+                    if (descriptor.id == "lyrics.view") component = std::make_unique<ColourProbe> (juce::Colours::red);
+                    if (descriptor.id == "artwork.cover") component = std::make_unique<ColourProbe> (juce::Colours::blue);
+                    if (descriptor.id == "nowPlaying.title") component = std::make_unique<ColourLabel>();
+                    if (descriptor.id == "effects.chain") component = std::make_unique<ColourProbe> (juce::Colours::green);
+                    root.addAndMakeVisible (*component);
+                    expect (bindings.bind (descriptor.id, *component, report), report.toText());
+                    controls.emplace (descriptor.id, std::move (component));
+                }
+                SkinLayoutHost host (manager, bindings);
+                SkinLayoutState state;
+                state.darkAppearance = dark;
+                const auto apply = [&] (ListeningView view)
+                {
+                    state.listeningView = view;
+                    expect (host.apply (SkinLayoutEntry::listening, bounds, 1, report, WorkspaceMode::listening, state), report.toText());
+                };
+                const auto expectPixelNear = [&] (juce::Colour actual, juce::Colour expected, const juce::String& message)
+                {
+                    // Native and software bitmap backends can round channels by one level.
+                    expect (std::abs (static_cast<int> (actual.getRed()) - expected.getRed()) <= 2
+                            && std::abs (static_cast<int> (actual.getGreen()) - expected.getGreen()) <= 2
+                            && std::abs (static_cast<int> (actual.getBlue()) - expected.getBlue()) <= 2,
+                            message + ": " + actual.toString() + " vs " + expected.toString());
+                };
+                const auto render = [&]
+                {
+                    juce::Image image (juce::Image::ARGB, bounds.getWidth(), bounds.getHeight(), true);
+                    juce::Graphics g (image);
+                    g.fillAll (host.backgroundColour());
+                    root.paintEntireComponent (g, true);
+                    return image;
+                };
+                apply (ListeningView::lyrics);
+                host.finishAnimations();
+                const auto target = render();
+                const auto titleBounds = rootBoundsFor (root, *controls.at ("nowPlaying.title"));
+                const auto lyricBounds = rootBoundsFor (root, *controls.at ("lyrics.view"));
+                const std::array points { titleBounds.getCentre(), lyricBounds.getCentre().withX (lyricBounds.getX() + 8),
+                                          lyricBounds.getCentre().withX (lyricBounds.getRight() - 8) };
+                apply (ListeningView::artwork);
+                host.finishAnimations();
+                const auto original = render();
+                apply (ListeningView::lyrics);
+                const auto initial = render();
+                for (const auto point : points)
+                    expectPixelNear (initial.getPixelAt (point.x, point.y), original.getPixelAt (point.x, point.y),
+                                     "Incoming region " + point.toString() + " starts on the outgoing frame");
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+                const auto during = render();
+                std::vector<float> weights;
+                for (const auto point : points)
+                {
+                    const auto before = original.getPixelAt (point.x, point.y);
+                    const auto after = target.getPixelAt (point.x, point.y);
+                    const auto current = during.getPixelAt (point.x, point.y);
+                    const std::array delta { static_cast<int> (after.getRed()) - before.getRed(),
+                        static_cast<int> (after.getGreen()) - before.getGreen(), static_cast<int> (after.getBlue()) - before.getBlue() };
+                    const std::array sample { static_cast<int> (current.getRed()) - before.getRed(),
+                        static_cast<int> (current.getGreen()) - before.getGreen(), static_cast<int> (current.getBlue()) - before.getBlue() };
+                    int squaredLength = 0, projection = 0;
+                    for (size_t channel = 0; channel < delta.size(); ++channel)
+                    {
+                        squaredLength += delta[channel] * delta[channel];
+                        projection += delta[channel] * sample[channel];
+                    }
+                    expect (squaredLength > 0);
+                    if (squaredLength > 0) weights.push_back (static_cast<float> (projection) / static_cast<float> (squaredLength));
+                }
+                expectEquals (static_cast<int> (weights.size()), 3);
+                if (weights.size() == 3)
+                {
+                    expect (weights[0] > 0 && weights[0] < 1);
+                    expectWithinAbsoluteError (weights[0], weights[1], 0.025f);
+                    expectWithinAbsoluteError (weights[0], weights[2], 0.025f);
+                }
+                expect (rootBoundsFor (root, *controls.at ("nowPlaying.title")) == titleBounds);
+                expect (rootBoundsFor (root, *controls.at ("lyrics.view")) == lyricBounds);
+                apply (ListeningView::artwork);
+                const auto reversed = render();
+                for (const auto point : points)
+                {
+                    const auto before = during.getPixelAt (point.x, point.y), after = reversed.getPixelAt (point.x, point.y);
+                    expectPixelNear (after, before, "Reversing the page transition preserves the displayed pixels");
+                }
+                host.finishAnimations();
+                expect (render().getPixelAt (points[0].x, points[0].y) == original.getPixelAt (points[0].x, points[0].y));
+                expect (host.apply (SkinLayoutEntry::effects, bounds, 1, report, WorkspaceMode::studio, state), report.toText());
+                expect (host.isAnimationDriveActive(), "An outgoing content frame overlaps the native editor during capture");
+                auto& native = dynamic_cast<ColourProbe&> (*controls.at ("effects.chain"));
+                native.paints = 0;
+                host.animateNextContentChange();
+                expectEquals (native.paints, 0, "Page capture must not paint an embedded native editor");
+                expect (native.isVisible());
+                host.finishAnimations();
+                expect (host.apply (SkinLayoutEntry::library, bounds, 1, report, WorkspaceMode::listening, state), report.toText());
+                host.finishAnimations();
+                const auto libraryFrame = render();
+                host.animateNextContentChange();
+                apply (ListeningView::lyrics);
+                const auto fromLibrary = render();
+                for (const auto point : points)
+                    expectPixelNear (fromLibrary.getPixelAt (point.x, point.y), libraryFrame.getPixelAt (point.x, point.y),
+                                     "A pre-captured Library frame covers every incoming Lyrics region");
+                host.finishAnimations();
+                expect (host.apply (SkinLayoutEntry::library, bounds, 1, report, WorkspaceMode::listening, state), report.toText());
+                host.finishAnimations();
+                host.animateNextContentChange();
+                expect (host.apply (SkinLayoutEntry::studio, bounds, 1, report, WorkspaceMode::studio, state), report.toText());
+                const auto nativePoint = rootBoundsFor (root, native).getCentre();
+                expect (render().getPixelAt (nativePoint.x, nativePoint.y) == juce::Colours::green,
+                        "A pre-captured Library frame leaves the incoming native editor unobscured");
+                host.clear();
+            }
+    }
+};
+SkinPageTransitionTests skinPageTransitionTests;
 
 class SkinPresentationAccessibilityTests final : public juce::UnitTest
 {

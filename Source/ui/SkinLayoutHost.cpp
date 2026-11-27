@@ -202,14 +202,6 @@ bool sameRectangle (juce::Rectangle<float> first, juce::Rectangle<float> second)
         && std::abs (first.getHeight() - second.getHeight()) < 0.01f;
 }
 
-bool isTextControl (const juce::Component* component)
-{
-    return dynamic_cast<const juce::Label*> (component) != nullptr
-        || dynamic_cast<const juce::Button*> (component) != nullptr
-        || dynamic_cast<const juce::ComboBox*> (component) != nullptr
-        || dynamic_cast<const juce::TextEditor*> (component) != nullptr;
-}
-
 juce::Component* commonAncestor (const std::vector<juce::Component*>& parents)
 {
     if (parents.empty() || parents.front() == nullptr) return nullptr;
@@ -279,7 +271,6 @@ struct SkinLayoutHost::Runtime
         float scaleFactor = 1.0f;
         int focusOrder = 0;
         bool visible = true;
-        bool individualFade = false;
     };
 
     Runtime (std::shared_ptr<SkinSession> sessionToUse,
@@ -550,9 +541,7 @@ private:
         placements.push_back ({ node.componentId, identity + "|" + targetName, component, wrapperPointer,
                                 node.style, node.presentation,
                                 juce::jlimit (0.0f, 1.0f, alpha), scaleFactor,
-                                node.focusOrder, visible,
-                                isTextControl (component) || dynamic_cast<juce::Slider*> (component) != nullptr
-                                    || *target == SkinRenderTarget::artwork });
+                                node.focusOrder, visible });
     }
 
     void addScroll (const SkinResolvedNode& node,
@@ -726,7 +715,6 @@ struct SkinLayoutHost::MotionState
     struct FadeStart
     {
         float alpha = 1.0f;
-        juce::String sourceId;
     };
     struct ControlFade
     {
@@ -739,7 +727,6 @@ struct SkinLayoutHost::MotionState
     {
         std::unique_ptr<Snapshot> snapshot;
         float fromAlpha = 1.0f;
-        juce::String sourceId;
     };
     explicit MotionState (juce::Component& owner) : scene (owner)
     {
@@ -833,28 +820,18 @@ struct SkinLayoutHost::MotionState
             && scene.isParentOf (focused.getComponent())) focused->grabKeyboardFocus();
         controlFades.clear();
         fadeStarts.clear();
-        fadeOutgoingIds.clear();
         fadeExits.clear();
     }
-    void stageControlFade (Runtime& previous, const Runtime& next, bool transportOnly, bool changed)
+    void stageControlFade (Runtime& previous, const Runtime& next, bool changed)
     {
         const auto previousArea = previous.transportBounds();
         const auto nextArea = next.transportBounds();
-        const auto inTransport = [] (const Runtime& tree, const Runtime::Placement& placement, juce::Rectangle<int> area)
-        {
-            const auto* node = tree.layout.component (placement.id);
-            return node != nullptr && area.contains (node->bounds.getSmallestIntegerContainer()
-                .translated (-tree.bounds.getX(), -tree.bounds.getY()));
-        };
         const auto eligible = [&] (const Runtime& tree, const Runtime::Placement& placement, juce::Rectangle<int> area)
         {
             const auto* node = tree.layout.component (placement.id);
             if (node == nullptr || node->bounds.isEmpty() || ! placement.visible || placement.alpha <= 0.0f
                 || placement.id == "effects.chain") return false;
-            // Composite content reflows within its final bounds and uses the page
-            // crossfade, preserving meter scales, table cells and internal text.
-            if (! placement.individualFade && ! inTransport (tree, placement, area)) return false;
-            if (transportOnly && ! area.contains (node->bounds.getSmallestIntegerContainer()
+            if (! area.contains (node->bounds.getSmallestIntegerContainer()
                     .translated (-tree.bounds.getX(), -tree.bounds.getY()))) return false;
             // Use the actual viewport offsets when deciding which controls are fully visible.
             for (auto* parent = placement.wrapper->getParentComponent(); parent != nullptr; parent = parent->getParentComponent())
@@ -879,7 +856,7 @@ struct SkinLayoutHost::MotionState
         for (auto& [id, exit] : exits)
         {
             exit.fromAlpha = exit.snapshot->getAlpha();
-            old[id] = { exit.fromAlpha, exit.sourceId };
+            old[id] = { exit.fromAlpha };
         }
         for (const auto& placement : previous.placements)
         {
@@ -887,7 +864,7 @@ struct SkinLayoutHost::MotionState
             const auto bounds = scene.getLocalArea (placement.wrapper, placement.wrapper->getLocalBounds()).toFloat();
             const auto alpha = placement.wrapper->getAlpha();
             const auto identity = identityFor (previous, placement);
-            old[identity] = { alpha, placement.id };
+            old[identity] = { alpha };
             if (! targets.contains (identity) && alpha > 0.0f)
             {
                 auto image = placement.wrapper->createComponentSnapshot (placement.wrapper->getLocalBounds(), true,
@@ -895,13 +872,12 @@ struct SkinLayoutHost::MotionState
                 auto ghost = std::make_unique<Snapshot> (std::move (image));
                 ghost->setBounds (bounds.getSmallestIntegerContainer());
                 ghost->setAlpha (alpha);
-                exits.insert_or_assign (identity, FadeExit { std::move (ghost), alpha, placement.id });
+                exits.insert_or_assign (identity, FadeExit { std::move (ghost), alpha });
             }
         }
         controlFadeDuration = ! changed && controlFadeAnimation.isRunning() ? controlFadeAnimation.remainingMilliseconds()
-            : duration (transportOnly ? "durations.transportChange" : "durations.layoutMorph", 240);
+            : duration ("durations.transportChange", 240);
         finishControlFade();
-        fadeTransportOnly = transportOnly;
         if (controlFadeDuration <= 0) return;
         for (const auto& [id, placement] : targets)
         {
@@ -910,17 +886,11 @@ struct SkinLayoutHost::MotionState
                 if (found->second.alpha < 1.0f)
                 {
                     fadeStarts.emplace (placement->id, found->second);
-                    fadeOutgoingIds.insert (found->second.sourceId);
                 }
             }
             else
-                fadeStarts.emplace (placement->id, FadeStart { 0.0f, {} });
+                fadeStarts.emplace (placement->id, FadeStart { 0.0f });
             exits.erase (id);
-        }
-        for (const auto& [id, exit] : exits)
-        {
-            juce::ignoreUnused (id);
-            fadeOutgoingIds.insert (exit.sourceId);
         }
         fadeExits = std::move (exits);
     }
@@ -1012,66 +982,69 @@ struct SkinLayoutHost::MotionState
                 [&group] (const auto& candidate) { return candidate.id == group.id; }))
                 animatedContentGroups.insert (group.id);
     }
-    std::unique_ptr<Snapshot> captureContent (const Runtime& current,
-                                             const std::set<juce::String>* selectedGroups = nullptr)
+    juce::Rectangle<int> pageBounds (const Runtime& current, const Runtime& incoming,
+                                      const std::set<juce::String>* selectedGroups) const
     {
-        if (reduced() || duration ("durations.pageChange", 180) <= 0) return {};
         juce::Rectangle<int> area;
         for (const auto& group : current.contentGroups)
             if (! group.nativeEditor && (selectedGroups == nullptr || selectedGroups->contains (group.id)))
                 area = area.getUnion (scene.getLocalArea (group.component, group.component->getLocalBounds()));
-        if (pageGhost != nullptr && selectedGroups == nullptr) area = area.getUnion (pageGhost->getBounds());
-        for (const auto& [key, group] : current.overlayGroups)
-        {
-            juce::ignoreUnused (key);
-            if (! key.startsWith ("controls:") && area.intersects (group->getBounds())) area.setRight (juce::jmax (area.getX(), group->getX()));
-        }
+        for (const auto& group : incoming.contentGroups)
+            if (! group.nativeEditor && (selectedGroups == nullptr || selectedGroups->contains (group.id)))
+                area = area.getUnion (incoming.root->getLocalArea (group.component, group.component->getLocalBounds()));
+        if (pageGhost != nullptr) area = area.getUnion (pageGhost->getBounds());
         area = area.getIntersection (scene.getLocalBounds());
+        return area;
+    }
+    std::unique_ptr<Snapshot> captureContent (const Runtime& current,
+                                             const std::set<juce::String>* selectedGroups = nullptr,
+                                             const Runtime* incoming = nullptr)
+    {
+        if (reduced() || duration ("durations.pageChange", 180) <= 0) return {};
+        // Before-content notifications arrive before the destination layout is known.
+        const auto area = incoming != nullptr ? pageBounds (current, *incoming, selectedGroups) : scene.getLocalBounds();
         if (area.isEmpty()) return {};
-        std::vector<juce::Component*> hidden;
-        for (const auto& placement : current.placements)
-            if (fadeOutgoingIds.contains (placement.id) && placement.wrapper->isVisible())
-            {
-                hidden.push_back (placement.wrapper);
-                placement.wrapper->setVisible (false);
-            }
         const auto scale = UiMotionImage::snapshotScale (scene, area);
         juce::Image image (juce::Image::ARGB,
             juce::jmax (1, juce::roundToInt (static_cast<float> (area.getWidth()) * scale)),
-            juce::jmax (1, juce::roundToInt (static_cast<float> (area.getHeight()) * scale)), true);
+            juce::jmax (1, juce::roundToInt (static_cast<float> (area.getHeight()) * scale)), true, juce::SoftwareImageType());
+        // Software clipping skips excluded subtrees; CoreGraphics tests only complex clip bounds.
         juce::Graphics graphics (image);
-        graphics.addTransform (juce::AffineTransform::scale (
-            static_cast<float> (image.getWidth()) / static_cast<float> (area.getWidth()),
-            static_cast<float> (image.getHeight()) / static_cast<float> (area.getHeight())));
-        graphics.setOrigin (-area.getPosition());
-        const auto paintGroup = [&] (juce::Component& component)
+        const auto toImage = juce::AffineTransform::translation (-static_cast<float> (area.getX()), -static_cast<float> (area.getY()))
+            .scaled (static_cast<float> (image.getWidth()) / static_cast<float> (area.getWidth()),
+                     static_cast<float> (image.getHeight()) / static_cast<float> (area.getHeight()));
+        const auto excludeSceneBounds = [&] (juce::Rectangle<int> bounds)
         {
-            const auto position = scene.getLocalArea (&component, component.getLocalBounds());
-            auto clip = position.getIntersection (area);
-            auto alpha = 1.0f;
-            for (auto* ancestor = &component; ancestor != &scene && ancestor != nullptr;
-                 ancestor = ancestor->getParentComponent())
-            {
-                if (! ancestor->isVisible()) return;
-                alpha *= ancestor->getAlpha();
-                clip = clip.getIntersection (scene.getLocalArea (ancestor, ancestor->getLocalBounds()));
-            }
-            if (clip.isEmpty() || alpha <= 0.0f) return;
-            const juce::Graphics::ScopedSaveState save (graphics);
-            graphics.reduceClipRegion (clip);
-            graphics.setOrigin (position.getPosition());
-            graphics.beginTransparencyLayer (alpha);
-            component.paintEntireComponent (graphics, true);
-            graphics.endTransparencyLayer();
+            graphics.excludeClipRegion (bounds.toFloat().transformedBy (toImage).getSmallestIntegerContainer());
         };
-        // Capture eligible groups directly so a reversing page ghost can expand
-        // the image bounds while native editors remain outside the paint pass.
-        for (const auto& group : current.contentGroups)
-            if (! group.nativeEditor && (selectedGroups == nullptr || selectedGroups->contains (group.id)))
-                paintGroup (*group.component);
-        if (pageGhost != nullptr) paintGroup (*pageGhost);
-        for (auto* wrapper : hidden) wrapper->setVisible (true);
-        if (! image.isValid()) return {};
+        const auto excludeIndependentLayers = [&] (const Runtime& tree)
+        {
+            for (const auto& group : tree.contentGroups)
+                if (group.nativeEditor)
+                    excludeSceneBounds (tree.root->getLocalArea (group.component, group.component->getLocalBounds()));
+            for (const auto& [key, bounds] : tree.overlayBounds)
+            {
+                juce::ignoreUnused (key);
+                excludeSceneBounds (bounds);
+            }
+        };
+        excludeIndependentLayers (current);
+        for (const auto& [key, group] : current.overlayGroups)
+        {
+            juce::ignoreUnused (key);
+            excludeSceneBounds (scene.getLocalArea (group, group->getLocalBounds()));
+        }
+        if (incoming != nullptr) excludeIndependentLayers (*incoming);
+        for (const auto& [key, drawer] : drawers)
+        {
+            juce::ignoreUnused (key);
+            if (drawer->exit != nullptr) excludeSceneBounds (drawer->exit->getBounds());
+        }
+        // Capture the complete old pixels, including blank space and ambience.
+        // Native editors and separately animated overlays remain outside this paint pass.
+        graphics.fillAll (current.backdrop);
+        graphics.addTransform (toImage);
+        scene.paintEntireComponent (graphics, true);
         auto snapshot = std::make_unique<Snapshot> (std::move (image));
         snapshot->setBounds (area);
         return snapshot;
@@ -1129,9 +1102,8 @@ struct SkinLayoutHost::MotionState
             || previous->state.miniExpanded != next.state.miniExpanded;
         const auto continuingControlFade = controlFadeAnimation.isRunning() && ! contentChanged && ! transportChanged;
         if (pendingPage == nullptr && previous->bounds == next.bounds
-            && (contentChanged || transportChanged || continuingControlFade))
-            stageControlFade (*previous, next, ! contentChanged && (! controlFadeAnimation.isRunning() || fadeTransportOnly),
-                        contentChanged || transportChanged);
+            && ! contentChanged && (transportChanged || continuingControlFade))
+            stageControlFade (*previous, next, transportChanged);
         else finishControlFade();
         carry.clear();
         continuingPage = pageAnimation.isRunning() && ! contentChanged;
@@ -1146,8 +1118,35 @@ struct SkinLayoutHost::MotionState
             auto captured = std::move (pendingPage);
             if (previous->bounds == next.bounds && pageDuration > 0)
             {
+                const auto* selectedGroups = entireContent ? nullptr : &animatedContentGroups;
                 if (captured == nullptr)
-                    captured = captureContent (*previous, entireContent ? nullptr : &animatedContentGroups);
+                    captured = captureContent (*previous, selectedGroups, &next);
+                else
+                {
+                    const auto area = pageBounds (*previous, next, selectedGroups);
+                    if (area.isEmpty()) captured.reset();
+                    else
+                    {
+                        const auto oldBounds = captured->getBounds();
+                        const auto oldToImage = juce::AffineTransform::translation (-static_cast<float> (oldBounds.getX()), -static_cast<float> (oldBounds.getY()))
+                            .scaled (static_cast<float> (captured->image.getWidth()) / static_cast<float> (oldBounds.getWidth()),
+                                     static_cast<float> (captured->image.getHeight()) / static_cast<float> (oldBounds.getHeight()));
+                        captured->image = captured->image.getClippedImage (area.toFloat().transformedBy (oldToImage).getSmallestIntegerContainer());
+                        captured->setBounds (area);
+                        const auto toImage = juce::AffineTransform::translation (-static_cast<float> (area.getX()), -static_cast<float> (area.getY()))
+                            .scaled (static_cast<float> (captured->image.getWidth()) / static_cast<float> (area.getWidth()),
+                                     static_cast<float> (captured->image.getHeight()) / static_cast<float> (area.getHeight()));
+                        const auto clearRegion = [&] (juce::Rectangle<int> bounds)
+                        { captured->image.clear (bounds.toFloat().transformedBy (toImage).getSmallestIntegerContainer()); };
+                        for (const auto& group : next.contentGroups)
+                            if (group.nativeEditor) clearRegion (next.root->getLocalArea (group.component, group.component->getLocalBounds()));
+                        for (const auto& [key, bounds] : next.overlayBounds)
+                        {
+                            juce::ignoreUnused (key);
+                            clearRegion (bounds);
+                        }
+                    }
+                }
             }
             else captured.reset();
             pageAnimation.cancel();
@@ -1193,7 +1192,6 @@ struct SkinLayoutHost::MotionState
             for (const auto& group : next.contentGroups)
             {
                 if (! animatedContentGroups.contains (group.id)) continue;
-                // Keep new content visible beneath the outgoing image, including resized mini views.
                 float alpha = 1.0f;
                 if (continuingPage)
                     if (const auto found = carry.find (group.id); found != carry.end())
@@ -1309,13 +1307,11 @@ struct SkinLayoutHost::MotionState
     std::map<juce::String, float> carry;
     std::set<juce::String> animatedContentGroups;
     std::vector<Flight> flights;
-    std::set<juce::String> fadeOutgoingIds;
     std::map<juce::String, FadeStart> fadeStarts;
     std::map<juce::String, FadeExit> fadeExits;
     std::vector<ControlFade> controlFades;
     UiValueAnimation pageAnimation, controlFadeAnimation;
     int controlFadeDuration = 240;
-    bool fadeTransportOnly = false;
     int pageDuration = 180;
     bool animate = false, contentChanged = false, continuingPage = false;
 };
