@@ -906,12 +906,9 @@ int MainComponent::panelTransitionDuration (bool entering) const
 }
 
 
-void MainComponent::showVisualizerWindow()
+void MainComponent::showVisualizerWindow (VisualiserPlot plot)
 {
     const auto session = skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer);
     if (! session) return;
-    if (! visualizerWindow) visualizerWindow = std::make_unique<AudioVisualiserWindow> (visualizerDisplay, skinRenderer);
-    visualizerWindow->applySkin (session, layoutState());
-    visualizerWindow->showTrack (visualizerDisplay.trackCaption());
-    visualizerWindow->show();
+    visualizerWindows.open (plot, controller.getVisualiserWindow (plot), session, layoutState());
 }

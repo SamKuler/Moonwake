@@ -1,12 +1,17 @@
 #include "AudioVisualiserWindow.h"
 #include "SkinLayoutHost.h"
-#include "skin/PlayerComponentCatalog.h"
 #if JUCE_MAC
 #include "NativeWindowAppearance.h"
 #endif
 
-AudioVisualiserWindow::AudioVisualiserWindow (AudioVisualiserDisplay& display, SkinRenderer& renderer)
-    : DocumentWindow ("Output visualizer", juce::Colours::black, allButtons, false),
+namespace
+{
+constexpr std::array<juce::Point<int>, 4> defaultSizes {{ {620, 320}, {440, 300}, {620, 260}, {360, 360} }};
+constexpr std::array<juce::Point<int>, 4> minimumSizes {{ {360, 216}, {320, 216}, {360, 200}, {300, 256} }};
+}
+
+AudioVisualiserWindow::AudioVisualiserWindow (VisualiserPlot kind, AudioVisualiserDisplay& display, SkinRenderer& renderer)
+    : DocumentWindow (visualiserPlotTitles[static_cast<size_t> (kind)], juce::Colours::black, allButtons, false), plot (kind),
       adapter ([this] (const juce::Component&, SkinRenderTarget target, const juce::String& name)
       {
           if (! session) return JuceSkinAdapter::RuntimeBinding {};
@@ -14,26 +19,33 @@ AudioVisualiserWindow::AudioVisualiserWindow (AudioVisualiserDisplay& display, S
           const auto style = name == "default" && it != ancillary.end() ? it->second : name;
           return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
               &session->animations(), session.get(), false, session.get() };
-      }, renderer), panel (display, adapter, AudioVisualiserComponent::Host::detached)
+      }, renderer), panel (display, adapter, kind)
 {
     setUsingNativeTitleBar (true);
     setResizable (true, true);
-    const auto minimum = PlayerComponentCatalog::dimensionsForTarget ("visualizer");
-    setResizeLimits (juce::roundToInt (minimum.minimumWidth) + 2 * contentInset,
-                     juce::roundToInt (minimum.minimumHeight) + 2 * contentInset, 8192, 8192);
     setContentNonOwned (&panel, false);
     panel.setLookAndFeel (&adapter);
     tooltip.setLookAndFeel (&adapter);
-    panel.setWindowAction ("Pin window", "Keep this window above other windows", "pin", [this]
+   #if JUCE_MAC
+    panel.onTitleDrag = [this] { if (! isFullScreen()) dragNativeWindow (*this); };
+   #endif
+    const auto size = defaultSizes[static_cast<size_t> (kind)];
+    const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForPoint (juce::Desktop::getMousePosition());
+    if (screen)
     {
-        setAlwaysOnTop (! isAlwaysOnTop());
-        panel.setWindowPinned (isAlwaysOnTop());
-    });
-    centreWithSize (1040, 620);
+        const auto area = screen->userArea;
+        const auto index = static_cast<int> (kind);
+        const auto centre = area.getPosition() + juce::Point<int> { area.getWidth() * (1 + 2 * (index % 2)) / 4,
+                                                                    area.getHeight() * (1 + 2 * (index / 2)) / 4 };
+        setBounds (juce::Rectangle<int> (size.x, size.y).withCentre (centre).constrainedWithin (area));
+    }
+    else centreWithSize (size.x, size.y);
 }
 
 AudioVisualiserWindow::~AudioVisualiserWindow()
 {
+    savePlacement();
+    restoring = true;
     setVisible (false);
     tooltip.hideTip();
     tooltip.setLookAndFeel (nullptr);
@@ -55,6 +67,7 @@ void AudioVisualiserWindow::resized()
 {
     DocumentWindow::resized();
     resolveSkin();
+    savePlacement();
 }
 
 void AudioVisualiserWindow::resolveSkin()
@@ -66,15 +79,23 @@ void AudioVisualiserWindow::resolveSkin()
     const auto state = layout.projectState (layoutState);
     const auto bounds = getLocalBounds().toFloat();
     auto selection = layout.select (bounds, resolvedScale, WorkspaceMode::listening, state);
-    const auto* plot = selection.root.visibleComponent ("visualizer.view", state);
+    const auto* plotNode = selection.root.visibleComponent ("visualizer.view", state);
     ancillary = std::move (selection.ancillary);
-    panel.getProperties().set (JuceSkinAdapter::styleProperty, plot ? plot->common.style : juce::String ("default"));
+    panel.getProperties().set (JuceSkinAdapter::styleProperty, plotNode ? plotNode->common.style : juce::String ("default"));
     setBackgroundColour (SkinLayoutHost::resolveBackdrop (*session, selection.root.common.style, bounds, resolvedScale));
     tooltip.hideTip();
     panel.sendLookAndFeelChange();
    #if JUCE_MAC
     applyNativeWindowAppearance (*this, state.darkAppearance);
+    panel.setTitleLeadingInset (std::max (0, nativeWindowControlsRight (*this) - panel.getX()));
    #endif
+    const auto floor = minimumSizes[static_cast<size_t> (plot)];
+    const auto needed = panel.minimumPlotSize();
+    const auto border = getContentComponentBorder();
+    const int w = std::max (floor.x, needed.x + border.getLeftAndRight());
+    const int h = std::max (floor.y, needed.y + border.getTopAndBottom());
+    if (! getConstrainer() || getConstrainer()->getMinimumWidth() != w || getConstrainer()->getMinimumHeight() != h)
+        setResizeLimits (w, h, 8192, 8192);
 }
 
 void AudioVisualiserWindow::refreshVisibility()
@@ -87,31 +108,105 @@ void AudioVisualiserWindow::refreshVisibility()
 
 juce::BorderSize<int> AudioVisualiserWindow::getContentComponentBorder() const
 {
-    return juce::BorderSize<int> (contentInset).addedTo (DocumentWindow::getContentComponentBorder());
+    return juce::BorderSize<int> (0, contentInset, contentInset, contentInset).addedTo (DocumentWindow::getContentComponentBorder());
 }
 
-void AudioVisualiserWindow::show()
+void AudioVisualiserWindow::show (const VisualiserWindowPlacement& placement)
 {
+    const bool opening = ! isVisible();
+    restoring = true;
     if (! isOnDesktop()) addToDesktop();
     setMinimised (false);
-    setVisible (true);
    #if JUCE_MAC
-    applyNativeWindowAppearance (*this, layoutState.darkAppearance);
+    applyIntegratedWindowTitle (*this, true);
    #endif
+    if (opening)
+    {
+        auto bounds = placement.bounds;
+        if (bounds.startsWith ("fs ")) bounds = bounds.substring (3);
+        if (bounds.isNotEmpty()) restoreWindowStateFromString (bounds);
+        setAlwaysOnTop (placement.pinned);
+    }
+    setVisible (true);
+    resolveSkin();
+    restoring = false;
     refreshVisibility();
     toFront (true);
+    savePlacement();
+}
+
+void AudioVisualiserWindow::moved()
+{
+    DocumentWindow::moved();
+    savePlacement();
+}
+
+void AudioVisualiserWindow::savePlacement()
+{
+    if (restoring || ! onPlacementChanged || ! isShowing() || isMinimised()) return;
+    auto normal = getWindowStateAsString();
+    if (normal.startsWith ("fs ")) normal = normal.substring (3);
+    onPlacementChanged ({ normal, isAlwaysOnTop() });
+}
+
+void AudioVisualiserWindow::togglePin()
+{
+    setAlwaysOnTop (! isAlwaysOnTop());
+    savePlacement();
 }
 
 void AudioVisualiserWindow::closeButtonPressed()
 {
+    savePlacement();
     tooltip.hideTip();
     setVisible (false);
     panel.refreshVisibility();
 }
 
-void AudioVisualiserWindow::showTrack (const juce::String& track)
+bool AudioVisualiserWindow::keyPressed (const juce::KeyPress& key)
 {
-    auto caption = juce::String ("Output visualizer");
-    if (track.isNotEmpty()) caption += juce::String::fromUTF8 (" — ") + track;
-    if (getName() != caption) setName (caption);
+    if (key != juce::KeyPress ('w', juce::ModifierKeys::commandModifier, 0))
+        return DocumentWindow::keyPressed (key);
+    closeButtonPressed();
+    return true;
+}
+
+AudioVisualiserWindow& AudioVisualiserWindows::open (VisualiserPlot plot, const VisualiserWindowPlacement& placement,
+                                                     std::shared_ptr<SkinSession> session, SkinLayoutState state)
+{
+    auto& window = windows[static_cast<size_t> (plot)];
+    if (! window)
+    {
+        window = std::make_unique<AudioVisualiserWindow> (plot, display, renderer);
+        window->onPlacementChanged = [this, plot] (const auto& next)
+        {
+            if (onPlacementChanged) onPlacementChanged (plot, next);
+        };
+    }
+    window->applySkin (std::move (session), state);
+    window->show (placement);
+    return *window;
+}
+
+bool AudioVisualiserWindows::isOpen (VisualiserPlot plot) const
+{
+    const auto& window = windows[static_cast<size_t> (plot)];
+    return window && window->isVisible();
+}
+
+void AudioVisualiserWindows::applySkin (std::shared_ptr<SkinSession> skin, SkinLayoutState state)
+{
+    for (auto& window : windows)
+        if (window) window->applySkin (skin, state);
+}
+
+void AudioVisualiserWindows::refreshVisibility()
+{
+    for (auto& window : windows)
+        if (window && window->isVisible()) window->refreshVisibility();
+}
+
+void AudioVisualiserWindows::closeAll()
+{
+    for (auto& window : windows) window.reset();
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/VisualiserWindows.h"
 #include "ui/AudioVisualiserToolbar.h"
 #include "ui/JuceSkinAdapter.h"
 #include "ui/UiValueAnimation.h"
@@ -9,9 +10,8 @@ class AudioVisualiserComponent final : public juce::Component,
                                       private juce::AsyncUpdater
 {
 public:
-    enum class Host { embedded, detached };
-    AudioVisualiserComponent (AudioVisualiserDisplay&, JuceSkinAdapter&, Host = Host::embedded, AudioVisualiserToolbar* navigation = nullptr);
-    AudioVisualiserToolbar& toolbar();
+    AudioVisualiserComponent (AudioVisualiserDisplay&, JuceSkinAdapter&, std::optional<VisualiserPlot> = std::nullopt, AudioVisualiserToolbar* navigation = nullptr);
+    AudioVisualiserToolbar* toolbar();
     ~AudioVisualiserComponent() override;
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -24,8 +24,10 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     bool restoreGrid();
     void refreshVisibility();
-    void setWindowAction (juce::String text, juce::String tooltip, juce::String icon, std::function<void()> action);
-    void setWindowPinned (bool pinned) { localTools.setWindowPinned (pinned); }
+    void setWindowActions (std::function<void (VisualiserPlot)> open, std::function<bool (VisualiserPlot)> isOpen);
+    juce::Point<int> minimumPlotSize();
+    void setTitleLeadingInset (int inset);
+    std::function<void()> onTitleDrag;
 
 private:
     void handleAsyncUpdate() override { refreshVisibility(); }
@@ -33,7 +35,9 @@ private:
     void refreshStyles();
     void focusPanel (int);
     void updateSpectrogram();
-    void settingsMenu (size_t);
+    void releaseSpectrogram();
+    void settingsMenu (size_t, std::optional<juce::Point<int>> screenPoint = std::nullopt);
+    juce::Rectangle<int> plotHeader (size_t) const;
     void drawPanel (juce::Graphics&, int);
     void drawCaption (juce::Graphics&, juce::StringRef, const juce::String&, juce::Rectangle<float>);
     float axisTextWidth (const juce::String&) const;
@@ -54,7 +58,10 @@ private:
     JuceSkinAdapter& adapter;
     const AudioVisualiserSnapshot& data;
     const VisualiserOptions& opts;
-    AudioVisualiserToolbar localTools;
+    const std::optional<VisualiserPlot> singlePlot;
+    std::unique_ptr<AudioVisualiserToolbar> localTools;
+    std::function<void (VisualiserPlot)> openWindow;
+    int titleLeadingInset = 0;
     AudioVisualiserToolbar* navigationTools;
     std::array<juce::TextButton, 4> focus, settings;
     std::array<juce::Rectangle<int>, 4> panels {};

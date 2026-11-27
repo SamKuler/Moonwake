@@ -49,25 +49,8 @@ void PlayerWindow::installFullScreenObserver()
 
 void PlayerWindow::applyWindowChrome()
 {
-    if (auto* peer = getPeer())
-    {
-        auto* window = [(__bridge NSView*) peer->getNativeHandle() window];
-        if (window == nil) return;
-        const auto integrated = content != nullptr && content->usesIntegratedTitleBar();
-        const auto currentMask = [window styleMask];
-        const auto mask = integrated ? currentMask | NSWindowStyleMaskFullSizeContentView
-                                     : currentMask & ~NSWindowStyleMaskFullSizeContentView;
-        if ((currentMask & NSWindowStyleMaskFullScreen) == 0 && currentMask != mask)
-        {
-            const auto frame = [window frame];
-            [window setStyleMask:mask];
-            [window setFrame:frame display:NO];
-            if (content != nullptr) setContentResizeLimits (content->windowSizing (presentation));
-        }
-        [window setTitleVisibility:integrated ? NSWindowTitleHidden : NSWindowTitleVisible];
-        [window setTitlebarAppearsTransparent:integrated];
-        [window setMovableByWindowBackground:integrated];
-    }
+    const bool integrated = content != nullptr && content->usesIntegratedTitleBar();
+    if (applyIntegratedWindowTitle (*this, integrated) && content != nullptr) setContentResizeLimits (content->windowSizing (presentation));
 }
 
 void PlayerWindow::applyAppearance (bool dark)
@@ -78,11 +61,5 @@ void PlayerWindow::applyAppearance (bool dark)
 
 void PlayerWindow::beginNativeWindowDrag()
 {
-    if (auto* peer = getPeer())
-    {
-        auto* window = [(__bridge NSView*) peer->getNativeHandle() window];
-        auto* event = [NSApp currentEvent];
-        if ([event type] == NSEventTypeLeftMouseDown && [event window] == window)
-            [window performWindowDragWithEvent:event];
-    }
+    dragNativeWindow (*this);
 }

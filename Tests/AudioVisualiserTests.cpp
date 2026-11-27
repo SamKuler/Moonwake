@@ -1,6 +1,7 @@
 #include "audio/VisualiserFrequencyScale.h"
 #include "state/VisualiserPreferences.h"
 #include "ui/VisualiserPeakStroke.h"
+#include "ui/VisualiserEnvelope.h"
 
 namespace
 {
@@ -25,6 +26,27 @@ public:
     AudioVisualiserTests() : UnitTest ("AudioVisualiser", "audio") {}
     void runTest() override
     {
+        beginTest ("A strong interval at the left edge leaves the visible waveform and automatic scale together");
+        {
+            AudioVisualiser analyser;
+            analyser.prepare (48000, juce::AudioChannelSet::stereo());
+            analyser.setActive (true);
+            juce::AudioBuffer<float> pcm (2, 5696);
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < pcm.getNumSamples(); ++i) pcm.setSample (c, i, i % 2 ? 0.9f : -0.9f);
+            analyser.push (pcm, 0, pcm.getNumSamples(), analyser.beginBlock());
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < 1600; ++i) pcm.setSample (c, i, i % 2 ? 0.2f : -0.2f);
+            for (int i = 0; i < 30; ++i)
+            {
+                analyser.push (pcm, 0, 1600, analyser.beginBlock());
+                const auto frame = waitFor (analyser, (5696 + (i + 1) * 1600) / 48000.);
+                if (i < 28) continue;
+                const auto envelope = VisualiserEnvelope::visible (frame, 1);
+                expectWithinAbsoluteError (envelope.peak(), i == 28 ? 0.9f : 0.2f, 1.e-6f);
+                expect (! envelope.rows.empty() && envelope.rows.front().seconds > envelope.beginning);
+            }
+        }
         beginTest ("Frequency coordinates and Mel filter power");
         for (double maximum : { 1500.0, 20000.0, 22050.0 })
             for (auto scale : { VisualiserScale::linear, VisualiserScale::logarithmic, VisualiserScale::mel })

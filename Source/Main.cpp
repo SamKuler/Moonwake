@@ -73,7 +73,11 @@ private:
     {
         juce::PopupMenu menu;
         menu.addItem (1, "Visualizer");
-        menu.addItem (4, "Open visualizer window");
+        juce::PopupMenu plots;
+        for (const auto plot : visualiserPlots)
+            plots.addItem (4 + static_cast<int> (plot), visualiserPlotTitles[static_cast<size_t> (plot)],
+                           mainWindow != nullptr, mainWindow && mainWindow->isVisualizerWindowOpen (plot));
+        menu.addSubMenu ("Analysis windows", plots);
         menu.addItem (2, "Online catalogue");
         menu.addItem (3, "Music sources…");
         return menu;
@@ -81,7 +85,8 @@ private:
     void menuItemSelected (int item, int) override
     {
         if (! mainWindow) return;
-        if (item == 4) mainWindow->showVisualizerWindow();
+        if (juce::isPositiveAndBelow (item - 4, static_cast<int> (visualiserPlots.size())))
+            mainWindow->showVisualizerWindow (static_cast<VisualiserPlot> (item - 4));
         if (item == 1) mainWindow->showVisualizer();
         if (item == 2) mainWindow->showOnlineCatalogue();
         if (item == 3) mainWindow->showMusicSources();

@@ -131,13 +131,14 @@ struct FrameAnalysis
 };
 
 // Mid-refresh retains the worker ring, previous and incoming snapshot. Each view
-// keeps an RGB texture (budgeted at four bytes/pixel) and its one-byte height map.
+// showing the spectrogram (overview and its single-plot window) keeps one RGB texture
+// budgeted at four bytes/pixel and its one-byte height map.
 constexpr size_t retainedBytes = historyCapacity * (3 * sizeof (VisualiserHistoryRow) + 2 * 5 * 256)
     + packetCount * sizeof (Packet) + sizeof (FrameAnalysis) + 3 * sizeof (Snapshot)
     + 2 * (Snapshot::rawCapacity + Snapshot::trailCapacity) * sizeof (Snapshot::StereoSample)
     + 48 * 1024 // Worker peak filter weights, band descriptors and projection scratch.
-    + 2 * 1024 * 1024 // Two peak strokes, including JUCE's intermediate dash paths and allocation growth.
-    + 4 * 1024 * 1024; // Two view paths, projections, lookup tables, and FFT workspace.
+    + 2 * 1024 * 1024 // Overview and Spectrum window's peak paths, including JUCE's intermediate storage.
+    + 4 * 1024 * 1024; // Serial plot drawing, projections, lookup tables, and FFT workspace.
 static_assert (retainedBytes < 32 * 1024 * 1024);
 }
 

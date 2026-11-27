@@ -65,10 +65,10 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
     }
     const auto label = [&] (juce::String text, juce::Point<float> pt)
     {
-        const float width = std::min (r.getWidth(), axisTextWidth (text));
+        const float labelWidth = std::min (r.getWidth(), axisTextWidth (text));
         const float height = std::min (r.getHeight(), axisLineHeight());
-        drawCaption (g, "plot.axis", text, { std::clamp (pt.x + 3, r.getX(), r.getRight() - width),
-                    std::clamp (pt.y + 2, r.getY(), r.getBottom() - height), width, height });
+        drawCaption (g, "plot.axis", text, { std::clamp (pt.x + 3, r.getX(), r.getRight() - labelWidth),
+                    std::clamp (pt.y + 2, r.getY(), r.getBottom() - height), labelWidth, height });
     };
     label ("Now", project (1, -0.8f, 1));
     label ("-" + juce::String (opts.historySeconds) + " s", project (1, -0.8f, -1));
@@ -204,7 +204,24 @@ int AudioVisualiserComponent::cameraPanelAt (juce::Point<int> pt) const
 }
 void AudioVisualiserComponent::mouseDown (const juce::MouseEvent& e)
 {
-    dragPanel = cameraPanelAt (e.getPosition());
+    const auto point = e.getPosition();
+    if (e.mods.isPopupMenu())
+    {
+        for (size_t i = 0; i < panels.size(); ++i)
+            if ((focusedPanel < 0 || focusedPanel == static_cast<int> (i)) && panels[i].contains (point))
+            {
+                settingsMenu (i, e.getScreenPosition());
+                break;
+            }
+        dragPanel = -1;
+        return;
+    }
+    if (singlePlot && onTitleDrag && e.mods.isLeftButtonDown() && point.y < 32)
+    {
+        onTitleDrag();
+        return;
+    }
+    dragPanel = cameraPanelAt (point);
     dragOrigin = dragPanel == 0 ? opts.waterfallCamera : opts.stereoCamera;
 }
 void AudioVisualiserComponent::mouseDrag (const juce::MouseEvent& e)

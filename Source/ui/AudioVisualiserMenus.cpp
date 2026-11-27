@@ -1,6 +1,6 @@
-#include "AudioVisualiserComponent.h"
+#include "AudioVisualiserWindow.h"
 
-void AudioVisualiserComponent::settingsMenu (size_t panel)
+void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::Point<int>> screenPoint)
 {
     juce::PopupMenu menu;
     menu.setLookAndFeel (&adapter);
@@ -107,5 +107,26 @@ void AudioVisualiserComponent::settingsMenu (size_t panel)
         choice (palette, name, opts.palettes[panel] == val, [=] (auto& n) { n.palettes[panel] = val; });
     }
     menu.addSubMenu ("Signal colours", palette);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&settings[panel]));
+    menu.addSeparator();
+    if (singlePlot)
+    {
+        if (auto* host = findParentComponentOfClass<AudioVisualiserWindow>())
+        {
+            menu.addItem ("Keep window on top", true, host->isAlwaysOnTop(), [safe]
+            {
+                if (safe)
+                    if (auto* window = safe->findParentComponentOfClass<AudioVisualiserWindow>()) window->togglePin();
+            });
+        }
+        menu.addItem ("Freeze all analysis", true, shared.isFrozen(), [safe]
+        {
+            if (safe) safe->shared.setFrozen (! safe->shared.isFrozen());
+        });
+        menu.addItem ("Clear analysis history", [safe] { if (safe) safe->shared.clear(); });
+    }
+    else if (openWindow)
+        menu.addItem ("Open in window", [safe, panel] { if (safe) safe->openWindow (static_cast<VisualiserPlot> (panel)); });
+    auto anchor = juce::PopupMenu::Options().withTargetComponent (&settings[panel]);
+    if (screenPoint) anchor = anchor.withTargetScreenArea ({ screenPoint->x, screenPoint->y, 1, 1 });
+    menu.showMenuAsync (anchor);
 }

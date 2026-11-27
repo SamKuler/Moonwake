@@ -1758,6 +1758,7 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.appearanceMode = appearanceMode;
     state.themeAccent = themeAccentColour;
     state.visualiser = visualiserOptions;
+    state.visualiserWindows = visualiserWindows;
     state.activeSkinId = skinPersistenceState.activeSkinId;
     state.activeSkinVersion = skinPersistenceState.activeSkinVersion;
     state.developerSkinDirectory =
@@ -1907,6 +1908,7 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     themeAccentColour = state.themeAccent.withAlpha (1.0f);
     darkAppearance = appearanceMode == AppearanceMode::system ? systemDarkAppearance : state.darkAppearance;
     visualiserOptions = state.visualiser;
+    visualiserWindows = state.visualiserWindows;
     setSkinPersistenceState ({ state.activeSkinId, state.activeSkinVersion,
                                juce::File (state.developerSkinDirectory) });
 

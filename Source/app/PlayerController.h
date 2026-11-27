@@ -168,6 +168,17 @@ public:
         visualiserOptions = next;
         ++stateRevision;
     }
+    const VisualiserWindowPlacement& getVisualiserWindow (VisualiserPlot plot) const
+    {
+        return visualiserWindows[static_cast<size_t> (plot)];
+    }
+    void setVisualiserWindow (VisualiserPlot plot, const VisualiserWindowPlacement& next)
+    {
+        auto& current = visualiserWindows[static_cast<size_t> (plot)];
+        if (current == next) return;
+        current = next;
+        ++stateRevision;
+    }
     void setSkinPersistenceState (SkinPersistenceState);
     juce::String setOutputLayout (OutputLayout layout);
     juce::String selectOutputDevice (const juce::String& deviceName);
@@ -345,6 +356,7 @@ private:
     AppearanceMode appearanceMode = AppearanceMode::light;
     juce::Colour themeAccentColour { 0xff60646a };
     VisualiserOptions visualiserOptions;
+    VisualiserWindowPlacements visualiserWindows;
     SkinPersistenceState skinPersistenceState;
     AudioDevicePreferences audioDevicePreferences;
     OutputLayout preferredOutputLayout = OutputLayout::stereo;

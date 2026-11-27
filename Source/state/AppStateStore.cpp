@@ -11,6 +11,8 @@
 
 namespace
 {
+constexpr std::array visualiserWindowIds { "Spectrogram", "Spectrum", "Waveform", "Stereo" };
+
 const juce::Identifier appStateType { MoonwakeIdentity::stateRootType };
 const juce::Identifier playlistType { "Playlist" };
 const juce::Identifier trackType { "Track" };
@@ -544,6 +546,17 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     root.setProperty ("appearanceMode", state.appearanceMode == AppearanceMode::system ? "system"
         : state.darkAppearance ? "dark" : "light", nullptr);
     root.appendChild (storeVisualiserPreferences (state.visualiser), nullptr);
+    juce::ValueTree windows ("VisualiserWindows");
+    for (size_t i = 0; i < state.visualiserWindows.size(); ++i)
+    {
+        const auto& placement = state.visualiserWindows[i];
+        if (placement.bounds.isEmpty() && ! placement.pinned) continue;
+        juce::ValueTree entry (visualiserWindowIds[i]);
+        entry.setProperty ("bounds", placement.bounds, nullptr);
+        entry.setProperty ("pinned", placement.pinned, nullptr);
+        windows.appendChild (entry, nullptr);
+    }
+    root.appendChild (windows, nullptr);
     root.setProperty ("themeAccent", state.themeAccent.toDisplayString (false), nullptr);
     root.setProperty (activeSkinIdProperty, state.activeSkinId, nullptr);
     root.setProperty (activeSkinVersionProperty, state.activeSkinVersion, nullptr);
@@ -685,6 +698,12 @@ PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
         : appearance == "dark" ? AppearanceMode::dark : AppearanceMode::light;
     if (state.appearanceMode != AppearanceMode::system) state.darkAppearance = state.appearanceMode == AppearanceMode::dark;
     state.visualiser = readVisualiserPreferences (tree.getChildWithName ("Visualiser"));
+    const auto windows = tree.getChildWithName ("VisualiserWindows");
+    for (size_t i = 0; i < state.visualiserWindows.size(); ++i)
+    {
+        const auto entry = windows.getChildWithName (visualiserWindowIds[i]);
+        state.visualiserWindows[i] = { entry["bounds"].toString(), entry["pinned"].toString() == "1" };
+    }
     const auto accent = tree.getProperty ("themeAccent").toString();
     if (accent.length() == 6 && accent.containsOnly ("0123456789abcdefABCDEF"))
         state.themeAccent = juce::Colour::fromString ("ff" + accent);

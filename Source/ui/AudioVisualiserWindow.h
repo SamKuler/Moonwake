@@ -8,23 +8,47 @@
 class AudioVisualiserWindow final : public juce::DocumentWindow
 {
 public:
-    AudioVisualiserWindow (AudioVisualiserDisplay&, SkinRenderer&);
+    AudioVisualiserWindow (VisualiserPlot, AudioVisualiserDisplay&, SkinRenderer&);
     ~AudioVisualiserWindow() override;
     void closeButtonPressed() override;
+    bool keyPressed (const juce::KeyPress&) override;
     void refreshVisibility();
     void applySkin (std::shared_ptr<SkinSession>, SkinLayoutState);
     void resized() override;
-    void show();
-    void showTrack (const juce::String& caption);
+    void moved() override;
+    void minimisationStateChanged (bool) override { refreshVisibility(); }
+    void show (const VisualiserWindowPlacement& = {});
+    void togglePin();
+    std::function<void (const VisualiserWindowPlacement&)> onPlacementChanged;
+
 private:
     juce::BorderSize<int> getContentComponentBorder() const override;
     static constexpr int contentInset = 12;
+    const VisualiserPlot plot;
     std::shared_ptr<SkinSession> session;
     std::map<juce::String, juce::String> ancillary;
     SkinLayoutState layoutState;
     float resolvedScale = 1.f;
+    bool restoring = true;
     void resolveSkin();
+    void savePlacement();
     JuceSkinAdapter adapter;
     AudioVisualiserComponent panel;
     AppTooltipWindow tooltip { *this };
+};
+
+class AudioVisualiserWindows
+{
+public:
+    AudioVisualiserWindows (AudioVisualiserDisplay& d, SkinRenderer& r) : display (d), renderer (r) {}
+    AudioVisualiserWindow& open (VisualiserPlot, const VisualiserWindowPlacement&, std::shared_ptr<SkinSession>, SkinLayoutState);
+    bool isOpen (VisualiserPlot) const;
+    void applySkin (std::shared_ptr<SkinSession>, SkinLayoutState);
+    void refreshVisibility();
+    void closeAll();
+    std::function<void (VisualiserPlot, const VisualiserWindowPlacement&)> onPlacementChanged;
+private:
+    AudioVisualiserDisplay& display;
+    SkinRenderer& renderer;
+    std::array<std::unique_ptr<AudioVisualiserWindow>, visualiserPlots.size()> windows;
 };

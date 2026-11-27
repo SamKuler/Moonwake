@@ -2519,7 +2519,7 @@ online 布局提供 `library.back`、`player.open`、`settings.open`、`app.stat
 
 应用 0.13.0 起，Listening 和 immersive 可在 `listeningViews` 中声明 `visualizer`。声明 `player.view.visualizer`、`visualizer.view` 或 `visualizer` renderer 的包须设置 `minAppVersion: "0.13.0"`。macOS 的 View → Visualizer 菜单打开分析页。当前皮肤缺少该视图时，应用在本页使用 Foundation，返回 Deck 后恢复当前选择。
 
-`visualizer.view` 最小尺寸为 840 × 440，建议尺寸为 940 × 480。独立窗口在组件四周保留 12 个逻辑像素，客户区最小尺寸为 864 × 464。节点使用唯一正数 `focusOrder`。内部焦点依次经过冻结、清除、通道选择器和独立窗口按钮。只有一种通道组合时，通道名称按只读文字呈现。随后按声谱图、频谱、波形和声像的顺序访问各图的设置与放大按钮。冻结期间调整历史长度只改变已保留帧的显示范围，选择其他通道对会恢复实时采样显示。Escape 恢复四图。每个交互 slot 使用所属布局解析出的 renderer 绘制焦点。
+`visualizer.view` 最小尺寸为 840 × 440，建议尺寸为 940 × 480。该尺寸用于主页面的四图总览。每个单图浮窗根据图种、标题、坐标与操作文字的实际尺寸约束客户区。节点使用唯一正数 `focusOrder`。内部焦点依次经过冻结、清除、通道选择器和独立窗口按钮。只有一种通道组合时，通道名称按只读文字呈现。随后按声谱图、频谱、波形和声像的顺序访问各图的设置与放大按钮。冻结期间调整历史长度只改变已保留帧的显示范围，选择其他通道对会恢复实时采样显示。Escape 恢复四图。每个交互 slot 使用所属布局解析出的 renderer 绘制焦点。
 
 可选公共组件 `visualizer.toolbar`（kind 与 renderer 均为 `visualizer`）将 Freeze、清除、输出通道、弹出窗口和采样状态置于布局指定位置。最小尺寸 350 × 32，建议 416 × 32，通过正数 `focusOrder` 参与键盘顺序。按钮继承当前工具栏的 toolbar slots 和弹出菜单样式；通道选择与选中状态来自共享分析显示。工具栏自身不会启动分析。
 
@@ -2533,19 +2533,19 @@ online 布局提供 `library.back`、`player.open`、`settings.open`、`app.stat
 | plot.focus | textButton | 放大和恢复的文字动作 |
 | plot.icon | textButton | 可选的紧凑图标，使用 icon.path 绘制 expandPlot、restorePlot |
 | plot.options | textButton | 可选的图表设置图标，使用 more。缺省时使用 plot.focus 文字动作 |
-| toolbar.actionIcon | textButton | 可选的工具栏图标，使用 reload、openWindow 和 pin。按钮的名称和提示由应用提供 |
-| toolbar.window | textButton | 打开独立窗口。独立窗口中用于切换置顶。缺省时沿用 toolbar.clear |
+| toolbar.actionIcon | textButton | 可选的工具栏图标，使用 reload 和 openWindow。按钮的名称和提示由应用提供 |
+| toolbar.window | textButton | 选择图种并打开或激活对应的单图浮窗。缺省时沿用 toolbar.clear |
 | toolbar.freeze | toggleButton | 冻结显示 |
 | toolbar.clear | textButton | 清除历史 |
 | toolbar.selector | comboBox | 选择实际输出通道对 |
 | toolbar.status | label | 设备、静音、单声道和中断状态 |
-| toolbar.track | label | 内嵌视图工具栏左侧的单行曲名与歌手。完整文本由 tooltip 提供。旧布局可继续使用外部曲目信息组件；省略本 slot 时，内嵌工具栏只显示操作和状态。独立窗口在原生标题栏呈现曲目 |
+| toolbar.track | label | 内嵌视图工具栏左侧的单行曲名与歌手。完整文本由 tooltip 提供。旧布局可继续使用外部曲目信息组件；省略本 slot 时，内嵌工具栏只显示操作和状态。单图浮窗的标题显示图名 |
 
 `controlStyle.padding` 与 `itemGap` 取 0–24 逻辑像素，`traceWidth` 取 0.5–6 逻辑像素。`gridColour`、`leftColour`、`rightColour` 分别设置网格、左轨和右轨颜色，`energyLow`、`energyMid`、`energyHigh` 定义声谱图的三级连续渐变。所有颜色接受颜色 token。单位与采样含义由应用定义，皮肤通过只读图形显示分析结果。
 
 声谱图支持时频图和三维瀑布，频谱支持连续曲线和 32、64、128 频带柱。Linear 和 Logarithmic 取带内最大 FFT 谱峰功率。Mel 使用 2595 log10(1 + f/700) 刻度，以等 Mel 间距的三角滤波器累计两声道平均线性功率，并按 Hann 窗等效噪声带宽归一化。声谱历史以 2049 个单边 FFT 频点保存，零码表示静音或低于 −160 dBFS 的频点，1–255 码以约 0.630 dB 的间隔覆盖 −160 至 0 dBFS，范围内最大舍入误差约 0.315 dB。超过 0 dBFS 的历史频点按 0 dBFS 保存；实时谱使用原始浮点功率。切换色系、刻度或频率上限时，可重新投影当前冻结帧的历史。
 
-波形总览显示每段采样的最小值和最大值，Scope 显示连续原始采样。声像可显示 Mid/Side、左右声道李萨如曲线、能量扇形，或以左右幅度与时间为轴的三维轨迹。扇形按 Mid/Side 角度累计能量，半径为各角度能量与当前最大角度能量之比的平方根；M 表示同相，Anti 表示反相。每幅图可以独立选择 Theme、Monochrome、Ice、Ember 或 Violet。两个三维视图支持拖动旋转、滚轮缩放，设置菜单提供正视、俯视、侧视及复位。独立窗口与主窗口共享显示选项、Freeze、Clear 和分析数据，打开状态仅在当前会话有效。
+波形总览显示每段采样的最小值和最大值，Scope 显示连续原始采样。声像可显示 Mid/Side、左右声道李萨如曲线、能量扇形，或以左右幅度与时间为轴的三维轨迹。扇形按 Mid/Side 角度累计能量，半径为各角度能量与当前最大角度能量之比的平方根；M 表示同相，Anti 表示反相。每幅图可以独立选择 Theme、Monochrome、Ice、Ember 或 Violet。两个三维视图支持拖动旋转、滚轮缩放，设置菜单提供正视、俯视、侧视及复位。每种图可各打开一个独立窗口，设置和右键菜单共用该图的选项。主总览与单图浮窗共享各图的设置、Freeze、Clear 和分析数据。浮窗的标题与选项使用当前浮窗上下文解析的 plot slots 和菜单样式。置顶只作用于当前窗口。各图的位置、大小与置顶状态会保存，应用启动时由用户选择要打开的浮窗。
 
 ## 歌词页的封面背景
 

@@ -38,8 +38,8 @@ AudioVisualiserToolbar::AudioVisualiserToolbar (AudioVisualiserDisplay& display,
     pairs.setTooltip ("Choose the output channels to analyse");
     clear.setTitle ("Clear analysis history");
     clear.setTooltip (clear.getTitle());
-    freeze.setTooltip ("Hold the displayed frame");
-    window.setTooltip ("Open the visualizer in a separate window");
+    freeze.setTooltip ("Freeze all analysis views");
+    window.setTooltip ("Choose an analysis plot to open in a window");
     clear.onClick = [this] { shared.clear(); };
     freeze.onClick = [this] { shared.setFrozen (freeze.getToggleState()); };
 
@@ -164,4 +164,16 @@ void AudioVisualiserToolbar::resized()
     status.setText (fullFits ? fullStatus : rateText, juce::dontSendNotification);
     if (&owner != this) tool = tool.removeFromRight (std::min (tool.getWidth(), fullFits ? fullWidth : rateWidth));
     status.setBounds (tool);
+}
+
+
+void AudioVisualiserToolbar::showWindowsMenu (std::function<void (VisualiserPlot)> open, std::function<bool (VisualiserPlot)> isOpen)
+{
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&adapter);
+    juce::Component::SafePointer<AudioVisualiserToolbar> safe (this);
+    for (auto plot : visualiserPlots)
+        menu.addItem (visualiserPlotTitles[static_cast<size_t> (plot)], true, isOpen (plot),
+            [safe, open, plot] { if (safe) open (plot); });
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&window));
 }

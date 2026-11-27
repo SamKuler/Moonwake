@@ -64,7 +64,8 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void importFilesAndFolders (const juce::Array<juce::File>&);
     void showVisualizer();
-    void showVisualizerWindow();
+    void showVisualizerWindow (VisualiserPlot);
+    bool isVisualizerWindowOpen (VisualiserPlot plot) const { return visualizerWindows.isOpen (plot); }
     void showOnlineCatalogue();
     void showMusicSources();
     void showStatus (const juce::String&, bool isError = false);
@@ -325,8 +326,8 @@ private:
     LyricsComponent lyricsView;
     AudioVisualiserDisplay visualizerDisplay { controller.getVisualiser() };
     AudioVisualiserToolbar visualizerTools { visualizerDisplay, skinAdapter };
-    AudioVisualiserComponent visualizerView { visualizerDisplay, skinAdapter, AudioVisualiserComponent::Host::embedded, &visualizerTools };
-    std::unique_ptr<AudioVisualiserWindow> visualizerWindow;
+    AudioVisualiserComponent visualizerView { visualizerDisplay, skinAdapter, std::nullopt, &visualizerTools };
+    AudioVisualiserWindows visualizerWindows { visualizerDisplay, skinRenderer };
     juce::TextButton lyricsToggleButton, lyricsActionsButton, lyricsFollowButton;
     juce::TextButton fullscreenButton, miniButton, restorePlayerButton, pinPlayerButton, appearanceButton;
     juce::Label nowPlayingArtistLabel, nowPlayingAlbumLabel, nowPlayingFormatLabel, nowPlayingPositionLabel;

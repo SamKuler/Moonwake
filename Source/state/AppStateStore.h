@@ -9,6 +9,7 @@
 #include "audio/AudioOutputRoute.h"
 #include "app/WorkspaceMode.h"
 #include "app/VisualiserOptions.h"
+#include "app/VisualiserWindows.h"
 #include "app/PlayerViewMode.h"
 #include "playlist/PlaylistModel.h"
 #include "library/MusicLibrary.h"
@@ -45,6 +46,7 @@ struct PlayerAppState
     WorkspaceMode workspaceMode = WorkspaceMode::listening;
     bool darkAppearance = false;
     VisualiserOptions visualiser;
+    VisualiserWindowPlacements visualiserWindows;
     AppearanceMode appearanceMode = AppearanceMode::light;
     juce::Colour themeAccent { 0xff60646a };
     juce::String activeSkinId = "builtin.default";

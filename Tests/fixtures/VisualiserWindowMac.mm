@@ -1,23 +1,24 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #import <AppKit/AppKit.h>
 
-bool checkVisualiserWindowChrome (juce::DocumentWindow& host, const juce::File& capture)
+bool checkVisualiserWindowChrome (juce::DocumentWindow& host, bool dark, const juce::File& capture)
 {
     auto* peer = host.getPeer();
     if (! peer) return false;
     NSWindow* window = [(__bridge NSView*) peer->getNativeHandle() window];
-    const auto flags = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable;
-    if (! window || (window.styleMask & flags) != flags || ! window.movable
-        || ! [window standardWindowButton:NSWindowCloseButton].enabled
-        || ! [window.title containsString:@"Harmonic sweep"]
-        || ! [window.appearance.name isEqualToString:NSAppearanceNameDarkAqua])
+    const auto flags = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView;
+    auto* close = [window standardWindowButton:NSWindowCloseButton];
+    auto* zoom = [window standardWindowButton:NSWindowZoomButton];
+    if (! window || (window.styleMask & flags) != flags || ! window.movable || ! close.enabled || ! zoom.enabled
+        || window.titleVisibility != NSWindowTitleHidden || ! window.titlebarAppearsTransparent
+        || ! [window.appearance.name isEqualToString:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua])
         return false;
     const NSRect client = window.contentView.bounds;
-    if (NSWidth (client) != 864 || NSHeight (client) != 464
-        || NSHeight (window.frame) <= NSHeight (client))
+    if (std::abs (NSWidth (client) - host.getWidth()) > 1 || std::abs (NSHeight (client) - host.getHeight()) > 1)
         return false;
-    juce::Logger::writeToLog ("Detached window frame " + juce::String (NSWidth (window.frame), 0) + " x "
-        + juce::String (NSHeight (window.frame), 0) + " pt; client 864 x 464 pt; plots 840 x 440 pt");
+    const auto controlsEnd = NSMaxX ([zoom convertRect:zoom.bounds toView:window.contentView]);
+    juce::Logger::writeToLog (host.getName() + (dark ? " dark " : " light ") + juce::String (NSWidth (client), 0)
+        + " x " + juce::String (NSHeight (client), 0) + " pt; native controls end at " + juce::String (controlsEnd, 0));
     if (capture == juce::File {}) return true;
     // Render only this fixture's NSThemeFrame, including its native title bar.
     NSView* frame = window.contentView.superview;
