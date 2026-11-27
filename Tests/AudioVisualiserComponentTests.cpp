@@ -103,6 +103,7 @@ public:
         for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
         for (const bool dark : { false, true })
         {
+            const auto capture = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_CAPTURES", {});
             const juce::Rectangle<int> bounds (0, 0, size.x, size.y);
             SkinLayoutState state;
             state.listeningView = ListeningView::visualizer;
@@ -135,6 +136,12 @@ public:
                     && artist->bounds.getY() >= node->bounds.getBottom());
             if (! dark)
             {
+                if (capture.isNotEmpty())
+                {
+                    auto held = shared.options();
+                    held.peakHold = true;
+                    shared.setOptions (held);
+                }
                 // Exercise the same PCM FIFO/FFT as playback with a deterministic swept harmonic signal.
                 juce::AudioBuffer<float> audio (4, 4096);
                 audio.clear();
@@ -158,6 +165,14 @@ public:
             juce::MessageManager::getInstance()->runDispatchLoopUntil (150);
             const auto snapshot = analyser.snapshot();
             expect (snapshot.history.size() >= 400 && snapshot.droppedFrames == 0);
+            if (capture.isNotEmpty() && ! dark)
+            {
+                expect (writePng (juce::File (capture).getChildFile ("peak-curve-" + juce::String (size.x) + ".png"),
+                                  host.createComponentSnapshot (bounds)));
+                auto live = shared.options();
+                live.peakHold = false;
+                shared.setOptions (live);
+            }
             juce::Image image (juce::Image::RGB, panel.getWidth(), panel.getHeight(), true);
             juce::Graphics graphics (image);
             graphics.fillAll (*skin->tokens.find<juce::Colour> (dark ? "colors.studio.background" : "colors.listening.background"));
@@ -167,7 +182,6 @@ public:
             const auto field = image.getPixelAt (panel.getWidth() * 9 / 10, plotTop).getBrightness();
             expect (dark ? quiet < 0.35f : quiet > 0.8f, "The spectrogram floor follows the page appearance");
             expect (std::abs (field - quiet) < 0.12f, "Quiet energy and the adjacent spectrum share a canvas");
-            const auto capture = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_CAPTURES", {});
             const auto layoutCaptures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_LAYOUT_CAPTURES", {});
             if (layoutCaptures.isNotEmpty() && ((dark && size.x == 1040) || (! dark && size.x == 1240)))
                 expect (writePng (juce::File (layoutCaptures).getChildFile ("header-" + juce::String (size.x) + ".png"),
@@ -238,6 +252,8 @@ public:
                             controls[step - 1]->moveKeyboardFocusToSibling (forward);
                             expect (dispatchNativeFocusTestEvents (host, 1));
                             expect (controls[step]->hasKeyboardFocus (true), "Tab must visit each control in declared order");
+                            if (capture.isNotEmpty() && forward && size.x == 1040 && controls[step] == controlAt<juce::Button> (panel, 5))
+                                expect (writePng (juce::File (capture).getChildFile ("state-focused.png"), host.createComponentSnapshot (bounds)));
                         }
                     }
                 }
@@ -453,6 +469,10 @@ public:
         resumed.clear();
         analyser.push (resumed, 0, resumed.getNumSamples(), analyser.beginBlock());
         juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+        bindings.find ("app.status")->setVisible (false);
+        const auto stateCaptures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_CAPTURES", {});
+        if (stateCaptures.isNotEmpty())
+            expect (writePng (juce::File (stateCaptures).getChildFile ("state-quiet.png"), host.createComponentSnapshot (host.getLocalBounds())));
         auto* freeze = controlAt<juce::ToggleButton> (panel, 1);
         expect (freeze != nullptr);
         if (freeze)
@@ -507,6 +527,16 @@ public:
         panel.refreshVisibility();
         expect (analyser.beginBlock() != 0 && analyser.beginBlock() != preceding, "Showing the peer starts a fresh epoch");
 
+        if (stateCaptures.isNotEmpty())
+        {
+            analyser.release();
+            shared.clear();
+            expect (writePng (juce::File (stateCaptures).getChildFile ("state-no-device.png"), host.createComponentSnapshot (host.getLocalBounds())));
+            navTools.setEnabled (false);
+            expect (writePng (juce::File (stateCaptures).getChildFile ("state-disabled-tools.png"), host.createComponentSnapshot (host.getLocalBounds())));
+            navTools.setEnabled (true);
+            analyser.prepare (48000, juce::AudioChannelSet::quadraphonic());
+        }
         boundary = true;
         auto state = SkinLayoutState {};
         state.darkAppearance = true;
@@ -579,7 +609,14 @@ public:
         AppTooltipWindow scopedTips (detached);
         if (clearIcon)
         {
-            expect (scopedTips.getTipFor (*clearIcon) == clearIcon->getTooltip() && clearIcon->getTooltip().isNotEmpty());
+            const bool ready = dispatchNativeFocusTestEvents (detached, 20);
+            const auto tip = scopedTips.getTipFor (*clearIcon);
+            expect (ready && tip == clearIcon->getTooltip() && clearIcon->getTooltip().isNotEmpty(),
+                    "Detached clear tooltip: foreground=" + juce::String (static_cast<int> (juce::Process::isForegroundProcess()))
+                        + ", peerFocused=" + juce::String (static_cast<int> (detached.getPeer()->isFocused()))
+                        + ", samePeer=" + juce::String (static_cast<int> (clearIcon->getPeer() == detached.getPeer()))
+                        + ", mouseDown=" + juce::String (static_cast<int> (juce::ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown()))
+                        + ", blocked=" + juce::String (static_cast<int> (clearIcon->isCurrentlyBlockedByAnotherModalComponent())));
             expect (scopedTips.getTipFor (panel).isEmpty());
         }
 

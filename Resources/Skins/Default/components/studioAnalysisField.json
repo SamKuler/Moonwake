@@ -4,20 +4,31 @@
   "layers": [
     {
       "id": "field",
-      "type": "roundedRect",
+      "type": "rect",
       "frame": {
-        "anchor": "bounds",
-        "inset": 0.5
+        "anchor": "bounds"
       },
-      "radius": 3,
       "fill": {
         "$ref": "colors.studio.analysis.field"
-      },
-      "stroke": {
-        "color": {
-          "$ref": "colors.studio.analysis.grid"
+      }
+    },
+    {
+      "id": "rule",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$context": "bounds.x"
         },
-        "width": 0.75
+        "y": {
+          "$context": "bounds.y"
+        },
+        "width": {
+          "$context": "bounds.width"
+        },
+        "height": 1
+      },
+      "fill": {
+        "$ref": "colors.studio.analysis.grid"
       }
     }
   ]

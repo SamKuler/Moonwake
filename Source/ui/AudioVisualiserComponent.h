@@ -36,6 +36,8 @@ private:
     void settingsMenu (size_t);
     void drawPanel (juce::Graphics&, int);
     void drawCaption (juce::Graphics&, juce::StringRef, const juce::String&, juce::Rectangle<float>);
+    float axisTextWidth (const juce::String&) const;
+    float axisLineHeight() const;
     void drawHistory (juce::Graphics&, juce::Rectangle<float>);
     void drawWaterfall (juce::Graphics&, juce::Rectangle<float>);
     void drawSpectrum (juce::Graphics&, juce::Rectangle<float>);
@@ -67,5 +69,6 @@ private:
     PlotCamera dragOrigin;
     bool active = false;
     SkinResolvedControlStyle style;
+    std::optional<JuceSkinAdapter::TextStyle> axisStyle;
     UiValueAnimation fade;
 };

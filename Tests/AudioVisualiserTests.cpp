@@ -320,6 +320,35 @@ public:
             expect (std::isnan (pcm.getSample (0, 0)));
         }
 
+        beginTest ("Each waveform envelope interval contains precisely the samples contributing its extrema");
+        {
+            constexpr double rate = 44117;
+            constexpr int total = n + 8824;
+            AudioVisualiser source;
+            source.prepare (rate, juce::AudioChannelSet::stereo());
+            source.setActive (true);
+            juce::AudioBuffer<float> pcm (2, total);
+            for (int j = 0; j < total; ++j)
+            {
+                pcm.setSample (0, j, static_cast<float> (j) / total);
+                pcm.setSample (1, j, -static_cast<float> (j) / total);
+            }
+            source.push (pcm, 0, total, source.beginBlock());
+            const auto frame = waitFor (source, (n + std::round (6 * rate / 30)) / rate);
+            expectEquals (static_cast<int> (frame.history.size()), 7);
+            int first = 0;
+            for (const auto& row : frame.history)
+            {
+                const int end = juce::roundToInt (row.seconds * rate);
+                expectEquals (static_cast<int> (row.sampleCount), end - first);
+                expectEquals (row.minimum[0], pcm.getSample (0, first));
+                expectEquals (row.maximum[0], pcm.getSample (0, end - 1));
+                expectEquals (row.minimum[1], pcm.getSample (1, end - 1));
+                expectEquals (row.maximum[1], pcm.getSample (1, first));
+                first = end;
+            }
+        }
+
         beginTest ("Above-full-scale waveforms retain both extrema");
         {
             AudioVisualiser scope;

@@ -67,6 +67,7 @@ void AudioVisualiserComponent::parentHierarchyChanged() { triggerAsyncUpdate(); 
 void AudioVisualiserComponent::refreshStyles()
 {
     if (getParentComponent() == nullptr) return;
+    axisStyle = adapter.slotTextStyleFor (*this, target, "plot.axis", contextFor ({ 0, 0, 256, 32 }));
     if (const auto resolved = adapter.controlStyleFor (*this, target))
     {
         if (resolved->energyLow != style.energyLow || resolved->energyMid != style.energyMid || resolved->energyHigh != style.energyHigh)
@@ -274,93 +275,121 @@ juce::String frequencyText (double hz)
 }
 }
 
+float AudioVisualiserComponent::axisTextWidth (const juce::String& text) const
+{
+    const auto font = axisStyle ? axisStyle->font : getLookAndFeel().getPopupMenuFont();
+    return std::ceil (juce::GlyphArrangement::getStringWidth (font, text) + (axisStyle ? axisStyle->horizontalInset : 0.f)) + 2;
+}
+
+float AudioVisualiserComponent::axisLineHeight() const
+{
+    return axisStyle ? std::ceil (axisStyle->font.getHeight() + axisStyle->verticalInset) + 2.f : 17.f;
+}
+
 void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
 {
     const size_t i = static_cast<size_t> (id);
     auto area = panels[i].toFloat();
     adapter.drawCustomSlot (g, *this, target, "plot.surface", SkinRenderTarget::surface, contextFor (area), titles[i]);
     area.reduce (style.padding.value_or (10), style.padding.value_or (10));
-    auto header = area.removeFromTop (32);
+    const auto header = area.removeFromTop (32);
     drawCaption (g, "plot.title", titles[i], header.withRight (static_cast<float> (settings[i].getX()) - 2));
-    area.removeFromTop (5);
-    auto footer = area.removeFromBottom (20);
+    const float lineHeight = axisLineHeight();
+    auto footer = area.removeFromBottom (lineHeight + 4).withTrimmedTop (4);
+    area.removeFromBottom (lineHeight * 0.5f);
+    area.removeFromTop (lineHeight * 0.5f + 1);
     const bool threeD = (i == 0 && opts.spectrogram == SpectrogramMode::waterfall) || (i == 3 && opts.stereo == StereoMode::trail);
     const auto& f = i == 0 ? opts.historyFrequency : opts.spectrumFrequency;
     const double high = maximumHz (f);
-    auto axis = area.removeFromLeft (threeD || i == 3 ? 0 : i == 0 ? 66 : 42);
-    auto foot = footer.withLeft (area.getX());
-    const auto caption = [&] (const juce::String& s, juce::Rectangle<float> b) { drawCaption (g, "plot.axis", s, b); };
-    const auto left = [&] (juce::String s) { caption (s, foot.removeFromLeft (std::min (76.f, foot.getWidth() / 2))); };
-    const auto right = [&] (juce::String s) { caption (s, foot.removeFromRight (std::min (76.f, foot.getWidth() / 2))); };
-    const auto yTick = [&] (juce::String s, float frac)
+    const float axisGap = std::max (4.f, style.itemGap.value_or (8.f) * 0.6f);
+    // Both plots in a column share the largest label needed by either set of axes.
+    const float gutter = i % 2 == 0
+        ? std::max ({ axisTextWidth (frequencyText (maximumHz (opts.historyFrequency))), axisTextWidth ("100 Hz"),
+                      axisTextWidth (data.channelLabels[data.pair.left]), axisTextWidth (data.channelLabels[data.pair.right]) })
+        : std::max (axisTextWidth (juce::String (-opts.spectrumFrequency.levelRange)), axisTextWidth ("0 dBFS"));
+    const auto axis = area.removeFromLeft (gutter + axisGap).withTrimmedRight (axisGap);
+    const auto caption = [&] (const juce::String& text, juce::Rectangle<float> rect) { drawCaption (g, "plot.axis", text, rect); };
+    const auto yTick = [&] (const juce::String& text, float fraction)
     {
-        auto label = axis.withHeight (16).withY (axis.getY() + (axis.getHeight() - 16) * frac);
-        caption (s, label);
+        const float y = area.getY() + fraction * area.getHeight();
+        caption (text, axis.withHeight (lineHeight).withCentre ({ axis.getCentreX(), y }));
     };
-    g.setColour (style.gridColour.value_or (juce::Colours::grey));
-    if (id == 0 && ! threeD)
+    const auto edge = [&] (const juce::String& text, bool end)
+    {
+        const auto w = axisTextWidth (text);
+        const auto x = end ? area.getRight() - w : area.getX();
+        caption (text, { x, footer.getY(), w, footer.getHeight() });
+        return end ? x : x + w;
+    };
+    const auto middle = [&] (const juce::String& text, float left, float right)
+    {
+        const float w = axisTextWidth (text);
+        if (right - left >= w + 2 * axisGap)
+            caption (text, { std::clamp (area.getCentreX() - w / 2, left + axisGap, right - axisGap - w),
+                             footer.getY(), w, footer.getHeight() });
+    };
+
+    if (i == 0 && ! threeD)
     {
         yTick (frequencyText (high), 0);
+        float lastY = area.getY();
+        for (const int hz : { 10000, 1000, 100 })
+        {
+            const auto frac = 1.f - static_cast<float> (visualiserPosition (hz, high, f.scale));
+            const float y = area.getY() + frac * area.getHeight();
+            if (y - lastY >= lineHeight && area.getBottom() - y >= lineHeight)
+            {
+                yTick (frequencyText (hz), frac);
+                lastY = y;
+            }
+        }
         yTick (frequencyText (visualiserFrequency (0, high, f.scale)), 1);
-        for (int hz : { 100, 1000, 10000 })
-        {
-            auto pos = static_cast<float> (visualiserPosition (hz, high, f.scale));
-            if (pos > 0.12f && pos < 0.86f) yTick (frequencyText (hz), 1 - pos);
-        }
+        const auto left = edge ("-" + juce::String (opts.historySeconds) + " s", false);
+        const auto right = edge ("0 s", true);
+        middle (juce::String (-f.levelRange) + " to 0 dBFS", left, right);
     }
-    if (id == 0)
+    else if (i == 0)
+        caption (frequencyText (visualiserFrequency (0, high, f.scale)) + " to " + frequencyText (high)
+                 + "    /    " + juce::String (opts.historySeconds) + " s    /    "
+                 + juce::String (-f.levelRange) + " to 0 dBFS", footer.withLeft (area.getX()));
+    else if (i == 1)
     {
-        if (threeD)
-            caption (frequencyText (visualiserFrequency (0, high, f.scale)) + " to " + frequencyText (high)
-                     + "    /    " + juce::String (opts.historySeconds) + " s history    /    "
-                     + juce::String (-f.levelRange) + " to 0 dBFS", foot);
-        else
+        const auto left = edge (frequencyText (visualiserFrequency (0, high, f.scale)), false);
+        const auto right = edge (frequencyText (high), true);
+        for (int tick = 0; tick <= 3; ++tick)
         {
-            left ("-" + juce::String (opts.historySeconds) + " s");
-            right ("0 s");
-            caption (juce::String (-f.levelRange) + " to 0 dBFS", foot);
-        }
-    }
-    if (id == 1)
-    {
-        left (frequencyText (visualiserFrequency (0, high, f.scale)));
-        right (frequencyText (high));
-        for (int j = 0; j < 4; ++j)
-        {
-            const auto frac = j / 3.f;
-            yTick (juce::String (-f.levelRange * j / 3), frac);
+            const float fraction = static_cast<float> (tick) / 3;
+            yTick (tick == 0 ? juce::String ("0 dBFS") : juce::String (-f.levelRange * tick / 3), fraction);
+            const auto y = area.getY() + area.getHeight() * fraction;
             g.setColour (style.gridColour.value_or (juce::Colours::grey));
-            g.drawHorizontalLine (juce::roundToInt (area.getY() + frac * area.getHeight()), area.getX(), area.getRight());
+            g.drawLine (area.getX(), y, area.getRight(), y, 0.65f);
         }
-        if (foot.getWidth() > 80)
-        {
-            const auto centreHz = visualiserFrequency (0.5, high, f.scale);
-            caption (frequencyText (centreHz), foot.withX (area.getCentreX() - 20).withWidth (64));
-        }
-        caption ("dBFS", axis.withHeight (16).withY (footer.getY()));
+        const double tickHz = f.scale == VisualiserScale::linear ? high * 0.5 : high >= 2000 ? 1000.0 : high * 0.5;
+        const auto label = frequencyText (tickHz);
+        const auto w = axisTextWidth (label);
+        const float x = area.getX() + area.getWidth() * static_cast<float> (visualiserPosition (tickHz, high, f.scale));
+        if (x - w * 0.5f >= left + axisGap && x + w * 0.5f <= right - axisGap)
+            caption (label, { x - w * 0.5f, footer.getY(), w, footer.getHeight() });
     }
-    if (id == 2)
+    else if (i == 2)
     {
-        const auto limit = waveformRange();
-        const auto scale = visualiserAmplitudeLabel (limit);
-        if (opts.overlay) yTick (scale, 0.5f);
-        else { yTick (data.channelLabels[data.pair.left], 0.25f); yTick (data.channelLabels[data.pair.right], 0.75f); }
-        left ("-" + (opts.waveform == WaveformMode::scope ? juce::String (scopeDuration()) + " ms" : juce::String (opts.overviewSeconds) + " s"));
-        right (opts.waveform == WaveformMode::scope ? "0 ms" : "0 s");
-        caption (scale + " FS", foot);
-    }
-    if (id == 3)
-    {
-        juce::String description;
-        switch (opts.stereo)
+        if (! opts.overlay)
         {
-            case StereoMode::midSide: description = "M / S"; break;
-            case StereoMode::lissajous: description = "L / R"; break;
-            case StereoMode::fan: description = "L   /   M   /   R"; break;
-            case StereoMode::trail: description = "L / R / time"; break;
+            yTick (data.channelLabels[data.pair.left], 0.25f);
+            yTick (data.channelLabels[data.pair.right], 0.75f);
         }
-        caption (description, foot.removeFromLeft (std::min (105.f, foot.getWidth() * 0.45f)));
-        caption (data.channelLabels.size() == 1 ? "Mono" : "Correlation  " + juce::String (data.correlation, 2), foot);
+        const auto left = edge ("-" + (opts.waveform == WaveformMode::scope ? juce::String (scopeDuration()) + " ms"
+                                                                          : juce::String (opts.overviewSeconds) + " s"), false);
+        const auto right = edge (opts.waveform == WaveformMode::scope ? "0 ms" : "0 s", true);
+        middle (visualiserAmplitudeLabel (waveformRange()) + " FS", left, right);
+    }
+    else
+    {
+        const std::array descriptions { "M / S", "L / R", "Relative energy", "L / R / time" };
+        const auto left = edge (descriptions[static_cast<size_t> (opts.stereo)], false);
+        const auto reading = data.channelLabels.size() == 1 ? juce::String ("Mono") : "Correlation  " + juce::String (data.correlation, 2);
+        const auto w = std::min (axisTextWidth (reading), std::max (0.f, area.getRight() - left - axisGap));
+        caption (reading, { area.getRight() - w, footer.getY(), w, footer.getHeight() });
     }
     juce::Graphics::ScopedSaveState saved (g);
     if (! g.reduceClipRegion (area.toNearestInt())) return;
@@ -404,19 +433,44 @@ void AudioVisualiserComponent::drawSpectrum (juce::Graphics& g, juce::Rectangle<
         juce::Path path;
         const VisualiserBandAxis axis { opts.spectrumFrequency.scale, count };
         const auto width = r.getWidth() * static_cast<float> (axis.spacing());
-        g.setColour (traceColour (1, peak));
+        const auto ink = traceColour (1, peak);
+        g.setColour (ink.withMultipliedAlpha (peak ? 0.9f : 0.78f));
         for (int i = 0; i < count; ++i)
         {
             const float x = r.getX() + r.getWidth() * static_cast<float> (axis.centre (i));
             const float y = r.getY() + r.getHeight() * std::clamp (-peakDb (levels[i]) / opts.spectrumFrequency.levelRange, 0.f, 1.f);
-            if (bars) g.fillRect (x - width * 0.44f, y, std::max (0.75f, width * 0.88f), peak ? 1.f : r.getBottom() - y);
+            if (bars)
+            {
+                const float bar = std::max (0.75f, width * 0.73f);
+                g.fillRect (x - bar * 0.5f, y, bar, peak ? 1.1f : r.getBottom() - y);
+            }
             else if (i == 0) path.startNewSubPath (x, y);
             else path.lineTo (x, y);
         }
-        if (! bars) g.strokePath (path, juce::PathStrokeType (style.traceWidth.value_or (1.5f)));
+        if (bars) return;
+        const float stroke = style.traceWidth.value_or (1.5f);
+        if (peak)
+        {
+            const float dashes[] { 3, 3 };
+            juce::Path dashed;
+            juce::PathStrokeType (std::max (0.8f, stroke * 0.8f)).createDashedStroke (dashed, path, dashes, 2);
+            g.fillPath (dashed);
+        }
+        else
+        {
+            juce::Path fill (path);
+            fill.lineTo (r.getX() + r.getWidth() * static_cast<float> (axis.centre (count - 1)), r.getBottom());
+            fill.lineTo (r.getX() + r.getWidth() * static_cast<float> (axis.centre (0)), r.getBottom());
+            fill.closeSubPath();
+            g.setGradientFill (juce::ColourGradient (ink.withMultipliedAlpha (0.21f), 0, r.getY(),
+                                                     ink.withMultipliedAlpha (0.035f), 0, r.getBottom(), false));
+            g.fillPath (fill);
+            g.setColour (ink);
+            g.strokePath (path, juce::PathStrokeType (stroke, juce::PathStrokeType::curved));
+        }
     };
-    if (opts.peakHold) draw (shared.peakSpectrum(), true);
     draw (shared.spectrum(), false);
+    if (opts.peakHold) draw (shared.peakSpectrum(), true);
 }
 
 void AudioVisualiserComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<float> r)
@@ -436,12 +490,36 @@ void AudioVisualiserComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<
         if (opts.waveform == WaveformMode::overview && ! data.history.empty())
         {
             const auto end = data.history.back().seconds;
-            for (auto it = data.history.rbegin(); it != data.history.rend() && end - it->seconds <= opts.overviewSeconds; ++it)
+            const auto beginning = end - opts.overviewSeconds;
+            const auto first = std::upper_bound (data.history.begin(), data.history.end(), beginning,
+                [] (double t, const VisualiserHistoryRow& row) { return t < row.seconds; });
+            if (first == data.history.end()) continue;
+            const auto xAt = [&] (double t)
             {
-                float x = r.getRight() - r.getWidth() * static_cast<float> ((end - it->seconds) / opts.overviewSeconds);
-                const auto width = std::max (1.f, r.getWidth() / (30 * opts.overviewSeconds));
-                g.fillRect (x - width, amplitudeY (it->maximum[c]), width, std::max (1.f, amplitudeY (it->minimum[c]) - amplitudeY (it->maximum[c])));
+                return r.getX() + r.getWidth() * static_cast<float> ((std::max (beginning, t) - beginning) / opts.overviewSeconds);
+            };
+            juce::Path envelope;
+            envelope.preallocateSpace (static_cast<int> (data.history.end() - first) * 12 + 8);
+            for (auto it = first; it != data.history.end(); ++it)
+            {
+                const auto x = xAt (it->seconds - it->sampleCount / data.sampleRate);
+                const auto y = amplitudeY (it->maximum[c]);
+                if (it == first) envelope.startNewSubPath (x, y); else envelope.lineTo (x, y);
+                envelope.lineTo (xAt (it->seconds), y);
             }
+            for (auto it = data.history.end(); it != first;)
+            {
+                --it;
+                const auto y = amplitudeY (it->minimum[c]);
+                envelope.lineTo (xAt (it->seconds), y);
+                envelope.lineTo (xAt (it->seconds - it->sampleCount / data.sampleRate), y);
+            }
+            envelope.closeSubPath();
+            const auto ink = traceColour (2, c != 0);
+            g.setColour (ink.withMultipliedAlpha (opts.overlay ? 0.31f : 0.54f));
+            g.fillPath (envelope);
+            g.setColour (ink.withMultipliedAlpha (0.88f));
+            g.strokePath (envelope, juce::PathStrokeType (std::max (0.8f, style.traceWidth.value_or (1.5f) * 0.73f)));
         }
         else if (opts.waveform == WaveformMode::scope && data.sampleRate > 0)
         {

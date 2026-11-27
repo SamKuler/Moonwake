@@ -31,7 +31,7 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
     const int slices = std::min (columns, 100);
     const VisualiserBandAxis axis { opts.historyFrequency.scale, textureBands };
     const auto palette = colours (0);
-    g.setColour (style.gridColour.value_or (juce::Colours::grey).withMultipliedAlpha (0.7f));
+    g.setColour (style.gridColour.value_or (juce::Colours::grey));
     for (int i = 0; i <= 4; ++i)
     {
         const float t = i * 0.5f - 1;
@@ -60,13 +60,15 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
             }
             else if (aboveFloor) { line.lineTo (pt); aboveFloor = false; }
         }
-        g.setColour (palette[1].interpolatedWith (palette[2], strongest).withMultipliedAlpha (0.15f + 0.62f * (z + 1) / 2));
+        g.setColour (palette[1].interpolatedWith (palette[2], strongest).withMultipliedAlpha (0.12f + 0.76f * (z + 1) / 2));
         g.strokePath (line, juce::PathStrokeType (1.f));
     }
     const auto label = [&] (juce::String text, juce::Point<float> pt)
     {
-        drawCaption (g, "plot.axis", text, { std::clamp (pt.x - 15, r.getX(), r.getRight() - 64),
-                    std::clamp (pt.y, r.getY(), r.getBottom() - 16), 64, 16 });
+        const float width = std::min (r.getWidth(), axisTextWidth (text));
+        const float height = std::min (r.getHeight(), axisLineHeight());
+        drawCaption (g, "plot.axis", text, { std::clamp (pt.x + 3, r.getX(), r.getRight() - width),
+                    std::clamp (pt.y + 2, r.getY(), r.getBottom() - height), width, height });
     };
     label ("Now", project (1, -0.8f, 1));
     label ("-" + juce::String (opts.historySeconds) + " s", project (1, -0.8f, -1));
@@ -84,16 +86,11 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
     if (opts.stereo == StereoMode::trail)
     {
         const Projection project (r.reduced (12, 8), opts.stereoCamera);
-        const auto axis = [&] (juce::Point<float> a, juce::Point<float> b, const char* name)
-        {
-            g.setColour (grid);
-            g.drawLine ({ a, b });
-            drawCaption (g, "plot.axis", name, { std::clamp (b.x, r.getX(), r.getRight() - 32),
-                std::clamp (b.y - 8, r.getY(), r.getBottom() - 16), 32, 16 });
-        };
-        axis (project (-1, 0, 1), project (1, 0, 1), "L");
-        axis (project (0, -1, 1), project (0, 1, 1), "R");
-        axis (project (-0.95f, -0.8f, -1), project (-0.95f, -0.8f, 1), "Now");
+        const auto axes = std::array { juce::Line<float> (project (-1, 0, 1), project (1, 0, 1)),
+                                      juce::Line<float> (project (0, -1, 1), project (0, 1, 1)),
+                                      juce::Line<float> (project (-0.95f, -0.8f, -1), project (-0.95f, -0.8f, 1)) };
+        g.setColour (grid);
+        for (auto axis : axes) g.drawLine (axis, 0.8f);
         const double span = data.sampleRate * opts.trailMs / (1000.0 * data.trailStride);
         const auto count = std::min (data.trail.size(), static_cast<size_t> (std::ceil (span)));
         if (count < 2) return;
@@ -118,6 +115,19 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
             const float age = static_cast<float> (j + 1) / slices;
             g.setColour (ink.withMultipliedAlpha (0.07f + 0.72f * age * age));
             g.strokePath (path, juce::PathStrokeType (1.f));
+        }
+        const std::array names { "L", "R", "Now" };
+        const float labelH = std::min (r.getHeight(), axisLineHeight());
+        for (size_t i = 0; i < axes.size(); ++i)
+        {
+            const auto at = axes[i].getEnd();
+            const auto vector = at - axes[i].getStart();
+            const auto length = vector.getDistanceFromOrigin();
+            const auto direction = length > 0.5f ? vector / length : juce::Point<float> (0, 1);
+            const float labelW = std::min (r.getWidth(), axisTextWidth (names[i]));
+            const juce::Point<float> offset { direction.x * (labelW * 0.5f + 7), direction.y * (labelH * 0.5f + 7) };
+            const auto bounds = juce::Rectangle<float> (labelW, labelH).withCentre (at + offset).constrainedWithin (r);
+            drawCaption (g, "plot.axis", names[i], bounds);
         }
         return;
     }
@@ -167,15 +177,23 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         g.drawLine (centre.x - h, centre.y - h * d, centre.x + h, centre.y + h * d);
     g.drawLine (centre.x - h, centre.y, centre.x + h, centre.y);
     g.drawLine (centre.x, centre.y - h, centre.x, centre.y + h);
-    g.setColour (ink.withMultipliedAlpha (0.8f));
-    juce::Path points;
-    for (const auto& xy : data.xy)
+    const auto position = [&] (const AudioVisualiserSnapshot::StereoSample& xy)
     {
-        float x = centre.x + h * std::clamp (ms ? (xy[1] - xy[0]) * 0.5f : xy[0], -1.f, 1.f);
-        float y = centre.y - h * std::clamp (ms ? (xy[0] + xy[1]) * 0.5f : xy[1], -1.f, 1.f);
-        points.addEllipse (x - 1, y - 1, 2, 2);
+        const float x = ms ? (xy[1] - xy[0]) * 0.5f : xy[0];
+        const float y = ms ? (xy[0] + xy[1]) * 0.5f : xy[1];
+        return centre + juce::Point<float> (h * std::clamp (x, -1.f, 1.f), -h * std::clamp (y, -1.f, 1.f));
+    };
+    constexpr size_t sections = 4;
+    for (size_t j = 0; j < sections; ++j)
+    {
+        const size_t first = j * (data.xy.size() - 1) / sections;
+        const size_t last = (j + 1) * (data.xy.size() - 1) / sections;
+        juce::Path trace;
+        trace.startNewSubPath (position (data.xy[first]));
+        for (size_t k = first + 1; k <= last; ++k) trace.lineTo (position (data.xy[k]));
+        g.setColour (ink.withMultipliedAlpha (0.32f + 0.2f * static_cast<float> (j)));
+        g.strokePath (trace, juce::PathStrokeType (style.traceWidth.value_or (1.5f), juce::PathStrokeType::curved));
     }
-    g.fillPath (points);
 }
 
 int AudioVisualiserComponent::cameraPanelAt (juce::Point<int> pt) const

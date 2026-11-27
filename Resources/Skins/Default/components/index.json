@@ -119,7 +119,9 @@
     "listeningLyricsDetail": "components/listeningLyricsDetail.json",
     "studioLyricsDetail": "components/studioLyricsDetail.json",
     "listeningAmbientTime": "components/listeningAmbientTime.json",
-    "studioAmbientTime": "components/studioAmbientTime.json"
+    "studioAmbientTime": "components/studioAmbientTime.json",
+    "listeningAnalysisTitle": "components/listeningAnalysisTitle.json",
+    "studioAnalysisTitle": "components/studioAnalysisTitle.json"
   },
   "textButton": {
     "studio": "components/studio-button.json",
@@ -1281,7 +1283,7 @@
       "renderer": "components/visualizer-listening.json",
       "slots": {
         "plot.surface": "surface.listeningAnalysisField",
-        "plot.title": "label.listeningSection",
+        "plot.title": "label.listeningAnalysisTitle",
         "plot.axis": "label.listeningData",
         "plot.focus": "textButton.listening",
         "toolbar.freeze": "toggleButton.listening",
@@ -1299,7 +1301,7 @@
       "renderer": "components/visualizer-studio.json",
       "slots": {
         "plot.surface": "surface.studioAnalysisField",
-        "plot.title": "label.studioSection",
+        "plot.title": "label.studioAnalysisTitle",
         "plot.axis": "label.studioData",
         "plot.focus": "textButton.studio",
         "toolbar.freeze": "toggleButton.studio",

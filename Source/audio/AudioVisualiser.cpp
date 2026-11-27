@@ -28,7 +28,7 @@ struct FrameAnalysis
     std::array<float, n * 2> scratch {};
     std::array<float, 2> lo {}, hi {};
     int cursor = 0, warmup = 0;
-    uint64_t samples = 0, nextFrame = 0, frameNumber = 0;
+    uint64_t samples = 0, previousMeasurement = 0, nextFrame = 0, frameNumber = 0;
     std::array<Snapshot::StereoSample, Snapshot::rawCapacity> raw {};
     std::array<Snapshot::StereoSample, Snapshot::trailCapacity> trail {};
     uint64_t trailWritten = 0;
@@ -37,7 +37,7 @@ struct FrameAnalysis
     void clear (double rate)
     {
         cursor = warmup = 0;
-        samples = frameNumber = nextFrame = trailWritten = 0;
+        samples = previousMeasurement = frameNumber = nextFrame = trailWritten = 0;
         trailStride = std::max (1, static_cast<int> (std::ceil (2.0 * rate / Snapshot::trailCapacity)));
         lo.fill (std::numeric_limits<float>::infinity());
         hi.fill (-std::numeric_limits<float>::infinity());
@@ -83,6 +83,8 @@ struct FrameAnalysis
     {
         VisualiserHistoryRow row;
         row.seconds = seconds;
+        row.sampleCount = static_cast<uint32_t> (samples - previousMeasurement);
+        previousMeasurement = samples;
         row.minimum = lo;
         row.maximum = hi;
         lo.fill (std::numeric_limits<float>::infinity());

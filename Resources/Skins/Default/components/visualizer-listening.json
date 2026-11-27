@@ -3,17 +3,17 @@
   "target": "visualizer",
   "layers": [],
   "controlStyle": {
-    "padding": 10,
-    "itemGap": 8,
-    "traceWidth": 1.5,
+    "padding": 12,
+    "itemGap": 10,
+    "traceWidth": 1.35,
     "gridColour": {
       "$ref": "colors.listening.analysis.grid"
     },
     "leftColour": {
-      "$ref": "colors.listening.text"
+      "$ref": "colors.listening.analysis.primary"
     },
     "rightColour": {
-      "$ref": "colors.listening.muted"
+      "$ref": "colors.listening.analysis.secondary"
     },
     "energyLow": {
       "$ref": "colors.listening.analysis.field"

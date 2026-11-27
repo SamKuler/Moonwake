@@ -22,6 +22,7 @@ struct VisualiserHistoryRow
     static constexpr float floorDb = -160.f, floorPower = 1.e-16f;
     std::array<uint8_t, bands> spectrum {};
     std::array<float, 2> minimum {}, maximum {};
+    uint32_t sampleCount = 0;
     double seconds = 0.0;
 };
 
