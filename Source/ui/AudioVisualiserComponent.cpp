@@ -1,4 +1,5 @@
 #include "AudioVisualiserComponent.h"
+#include "VisualiserPeakStroke.h"
 #include "SourcePanelActions.h"
 
 namespace
@@ -451,10 +452,7 @@ void AudioVisualiserComponent::drawSpectrum (juce::Graphics& g, juce::Rectangle<
         const float stroke = style.traceWidth.value_or (1.5f);
         if (peak)
         {
-            const float dashes[] { 3, 3 };
-            juce::Path dashed;
-            juce::PathStrokeType (std::max (0.8f, stroke * 0.8f)).createDashedStroke (dashed, path, dashes, 2);
-            g.fillPath (dashed);
+            g.fillPath (VisualiserPeakStroke::create (path, std::max (0.8f, stroke * 0.8f)));
         }
         else
         {

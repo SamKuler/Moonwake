@@ -1,5 +1,6 @@
 #include "audio/VisualiserFrequencyScale.h"
 #include "state/VisualiserPreferences.h"
+#include "ui/VisualiserPeakStroke.h"
 
 namespace
 {
@@ -393,4 +394,75 @@ public:
     }
 };
 static AudioVisualiserTests audioVisualiserTests;
+
+class VisualiserPeakGeometryTests final : public juce::UnitTest
+{
+public:
+    VisualiserPeakGeometryTests() : UnitTest ("Visualiser peak geometry", "audio") {}
+    void runTest() override
+    {
+        beginTest ("Schroeder-phase PCM bounds the expanded peak stroke at maximum focused size");
+        constexpr double rate = 48000, maximumHz = 20000;
+        constexpr int tones = 128, bands = 256;
+        AudioVisualiser analyser;
+        analyser.prepare (rate, juce::AudioChannelSet::stereo());
+        analyser.setActive (true);
+        analyser.configurePeakHold (VisualiserScale::linear, maximumHz, bands);
+        juce::AudioBuffer<float> pcm (2, n);
+        pcm.clear();
+        for (int j = 0; j < tones; ++j)
+        {
+            const auto bin = std::round ((2 * j + 0.5) * maximumHz * n / (bands * rate));
+            const auto phase = juce::MathConstants<double>::pi * j * (j - 1) / tones;
+            for (int i = 0; i < n; ++i)
+                pcm.addSample (0, i, static_cast<float> (std::cos (juce::MathConstants<double>::twoPi * bin * i / n + phase) / 19.0));
+        }
+        pcm.copyFrom (1, 0, pcm, 0, 0, n);
+        const float amplitude = pcm.getMagnitude (0, 0, n);
+        expect (amplitude > 0.9f && amplitude < 1.0f);
+        analyser.push (pcm, 0, n, analyser.beginBlock());
+        const auto frame = waitFor (analyser, n / rate);
+        expectEquals (static_cast<int> (frame.history.size()), 1);
+        const VisualiserBandAxis axis { VisualiserScale::linear, bands };
+        for (const float height : { 48.f, 2500.f, 8192.f })
+        {
+            juce::Path curve;
+            for (int i = 0; i < bands; ++i)
+            {
+                const auto power = frame.peakBands[static_cast<size_t> (i)];
+                const float db = juce::Decibels::gainToDecibels (std::sqrt (power), -120.f);
+                const float y = height * std::clamp (-db / 120.f, 0.f, 1.f);
+                const float x = (height == 48.f ? 1024.f : 8192.f) * static_cast<float> (axis.centre (i));
+                if (i == 0) curve.startNewSubPath (x, y); else curve.lineTo (x, y);
+            }
+            const auto outline = VisualiserPeakStroke::create (curve, 1.f);
+            if (height == 48.f)
+            {
+                const float originalPattern[] { 3, 3 };
+                juce::Path original;
+                juce::PathStrokeType (1.f).createDashedStroke (original, curve, originalPattern, 2);
+                expect (outline == original, "The ordinary 3-point pattern should remain identical");
+            }
+            else
+            {
+                const auto length = curve.getLength();
+                expect (length > height * 190, "The real spectrum must exercise long alternating peaks");
+                int contours = 0, words = 0;
+                constexpr std::array wordsPerElement { 3, 3, 5, 7, 1 }; // Command marker plus coordinate pairs.
+                juce::Path::Iterator commands (outline);
+                while (commands.next())
+                {
+                    if (commands.elementType == juce::Path::Iterator::startNewSubPath) ++contours;
+                    words += wordsPerElement[static_cast<size_t> (commands.elementType)];
+                }
+                expect (contours > 0 && contours <= VisualiserPeakStroke::maximumDashes);
+                expect (static_cast<size_t> (words) * sizeof (float) < 192 * 1024);
+                logMessage ("Height " + juce::String (height, 0) + " pt, span " + juce::String (length, 1)
+                    + " pt, " + juce::String (contours) + " drawn dashes, "
+                    + juce::String (words * static_cast<int> (sizeof (float))) + " outline bytes");
+            }
+        }
+    }
+};
+static VisualiserPeakGeometryTests visualiserPeakGeometryTests;
 }

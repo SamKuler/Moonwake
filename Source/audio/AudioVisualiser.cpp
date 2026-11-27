@@ -136,6 +136,7 @@ constexpr size_t retainedBytes = historyCapacity * (3 * sizeof (VisualiserHistor
     + packetCount * sizeof (Packet) + sizeof (FrameAnalysis) + 3 * sizeof (Snapshot)
     + 2 * (Snapshot::rawCapacity + Snapshot::trailCapacity) * sizeof (Snapshot::StereoSample)
     + 48 * 1024 // Worker peak filter weights, band descriptors and projection scratch.
+    + 2 * 1024 * 1024 // Two peak strokes, including JUCE's intermediate dash paths and allocation growth.
     + 4 * 1024 * 1024; // Two view paths, projections, lookup tables, and FFT workspace.
 static_assert (retainedBytes < 32 * 1024 * 1024);
 }
