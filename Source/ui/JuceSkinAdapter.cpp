@@ -315,29 +315,6 @@ NullFaultSink& nullFaultSink()
     return sink;
 }
 
-float renderingScaleFactorFor (const juce::Component& component)
-{
-    const auto overrideValue = static_cast<double> (
-        component.getProperties().getWithDefault (
-            JuceSkinAdapter::scaleFactorProperty, 0.0));
-    if (std::isfinite (overrideValue) && overrideValue > 0.0)
-        return static_cast<float> (overrideValue);
-
-    const auto componentScale =
-        juce::Component::getApproximateScaleFactorForComponent (&component);
-    auto platformScale = component.getPeer() != nullptr
-        ? component.getPeer()->getPlatformScaleFactor() : 1.0;
-    if (component.getPeer() == nullptr)
-    {
-        if (const auto* display = juce::Desktop::getInstance().getDisplays()
-                                      .getDisplayForPoint (juce::Desktop::getMousePosition()))
-            platformScale = display->scale;
-    }
-    const auto result = static_cast<double> (componentScale) * platformScale;
-    return static_cast<float> (
-        std::isfinite (result) && result > 0.0 ? result : 1.0);
-}
-
 juce::Component& tableStyleOwner (juce::TableHeaderComponent& header)
 {
     for (auto* component = header.getParentComponent(); component != nullptr;
@@ -517,6 +494,29 @@ juce::Rectangle<float> resolvedFrameFor (
     return context.bounds;
 }
 } // namespace
+
+float JuceSkinAdapter::renderingScaleFactorFor (const juce::Component& component)
+{
+    const auto overrideValue = static_cast<double> (
+        component.getProperties().getWithDefault (
+            JuceSkinAdapter::scaleFactorProperty, 0.0));
+    if (std::isfinite (overrideValue) && overrideValue > 0.0)
+        return static_cast<float> (overrideValue);
+
+    const auto componentScale =
+        juce::Component::getApproximateScaleFactorForComponent (&component);
+    auto platformScale = component.getPeer() != nullptr
+        ? component.getPeer()->getPlatformScaleFactor() : 1.0;
+    if (component.getPeer() == nullptr)
+    {
+        if (const auto* display = juce::Desktop::getInstance().getDisplays()
+                                      .getDisplayForPoint (juce::Desktop::getMousePosition()))
+            platformScale = display->scale;
+    }
+    const auto result = static_cast<double> (componentScale) * platformScale;
+    return static_cast<float> (
+        std::isfinite (result) && result > 0.0 ? result : 1.0);
+}
 
 JuceSkinAdapter::JuceSkinAdapter (StyleProvider provider, SkinRenderer& rendererToUse)
     : styleProvider (std::move (provider)), renderer (rendererToUse),

@@ -1,7 +1,21 @@
 #include "AudioVisualiserToolbar.h"
 #include "SourcePanelActions.h"
 
-namespace { constexpr auto target = SkinRenderTarget::visualizer; }
+namespace
+{
+constexpr auto target = SkinRenderTarget::visualizer;
+
+int textWidth (JuceSkinAdapter& adapter, juce::Component& c, SkinRenderTarget type, const juce::String& text)
+{
+    SkinRenderContext context;
+    context.bounds = context.contentBounds = { 0, 0, 512, 32 };
+    context.primaryText = text;
+    const auto style = adapter.textStyleFor (c, type, context);
+    const auto font = style ? style->font : c.getLookAndFeel().getPopupMenuFont();
+    const auto inset = style ? style->horizontalInset : 8.0f;
+    return static_cast<int> (std::ceil (juce::GlyphArrangement::getStringWidth (font, text) + inset)) + 2;
+}
+}
 
 AudioVisualiserToolbar::AudioVisualiserToolbar (AudioVisualiserDisplay& display, JuceSkinAdapter& skin,
                                                 const juce::Component* styleOwner, bool showTrack)
@@ -75,14 +89,16 @@ void AudioVisualiserToolbar::refresh()
         resized();
     }
     const auto selected = std::find (choices.begin(), choices.end(), data.pair);
-    pairs.setSelectedItemIndex (selected == choices.end() ? -1 : static_cast<int> (selected - choices.begin()), juce::dontSendNotification);
+    const auto index = selected == choices.end() ? -1 : static_cast<int> (selected - choices.begin());
+    const bool pairChanged = index != pairs.getSelectedItemIndex();
+    pairs.setSelectedItemIndex (index, juce::dontSendNotification);
     auto message = data.sampleRate > 0 ? juce::String (data.sampleRate / 1000.0, 1) + " kHz" : juce::String ("No output device");
     if (data.sampleRate > 0 && data.history.empty()) message = "Waiting for output  /  " + message;
     else if (! data.history.empty() && *std::max_element (data.spectrumPower.begin(), data.spectrumPower.end()) < 1e-10f)
         message = "Quiet output  /  " + message;
     if (data.droppedFrames) message = "Interrupted  /  " + message;
     const auto rate = data.sampleRate > 0 ? juce::String (data.sampleRate / 1000.0, 1) + " kHz" : juce::String ("No device");
-    if (fullStatus != message || rateText != rate)
+    if (pairChanged || fullStatus != message || rateText != rate)
     {
         fullStatus = message;
         rateText = rate;
@@ -104,35 +120,48 @@ void AudioVisualiserToolbar::resized()
     adapter.applySlotStyle (pairs, owner, target, "toolbar.selector");
     adapter.applySlotStyle (status, owner, target, "toolbar.status");
     const auto style = adapter.controlStyleFor (owner, target);
-    const int gap = juce::roundToInt (style ? style->itemGap.value_or (8) : 8);
+    const int requestedGap = juce::roundToInt (style ? style->itemGap.value_or (8) : 8);
     auto tool = getLocalBounds();
     const bool multiple = choices.size() > 1;
-    const int pairWidth = multiple ? 108 : 48;
-    const int actions = sourceActionWidth (adapter, freeze, 32) + sourceActionWidth (adapter, clear, 32)
-        + pairWidth + sourceActionWidth (adapter, window, 32) + 4 * gap;
-    const int available = juce::jmax (0, tool.getWidth() - actions);
-    const int preferred = juce::jmax (68, 7 * fullStatus.length() + 12);
-    const auto text = preferred <= available ? fullStatus : rateText;
-    status.setText (text, juce::dontSendNotification);
-    const int statusWidth = juce::jmin (available, juce::jmax (68, 7 * text.length() + 12));
-    const bool navigation = &owner == this;
-    if (! navigation) status.setBounds (tool.removeFromRight (statusWidth));
+    const int preferredPair = multiple ? 108 : 48;
+    const int minimumPair = multiple ? std::clamp (textWidth (adapter, pairs, SkinRenderTarget::comboBox, pairs.getText()), 40, preferredPair)
+                                     : std::clamp (textWidth (adapter, pairLabel, SkinRenderTarget::label, pairLabel.getText()), 32, preferredPair);
+    const int freezeWidth = sourceActionWidth (adapter, freeze, 32);
+    const int clearWidth = sourceActionWidth (adapter, clear, 32);
+    const int windowWidth = sourceActionWidth (adapter, window, 32);
+    const int buttons = freezeWidth + clearWidth + windowWidth;
+    // Size the controls from the rate field, which remains stable as signal/transport status changes.
+    const int rateWidth = textWidth (adapter, status, SkinRenderTarget::label, rateText);
+    const int minimumStatus = std::min (rateWidth, std::max (0, tool.getWidth() - 3 * 32 - minimumPair));
+    const int gap = std::clamp ((tool.getWidth() - buttons - minimumPair - minimumStatus) / 4, 0, requestedGap);
+    const int pairWidth = std::clamp (tool.getWidth() - buttons - 4 * gap - minimumStatus, minimumPair, preferredPair);
+    const int actionWidth = std::min (buttons + pairWidth + 3 * gap, std::max (0, tool.getWidth() - minimumStatus - gap));
     if (trackLabel.isVisible())
     {
-        trackLabel.setBounds (tool.removeFromLeft (juce::jmax (0, tool.getWidth() - actions)));
-        tool.removeFromLeft (gap);
+        const int remainder = std::max (0, tool.getWidth() - actionWidth - gap);
+        const int statusSlot = std::min (remainder, std::max (minimumStatus, tool.getWidth() / 3));
+        trackLabel.setBounds (tool.removeFromLeft (remainder - statusSlot));
     }
-    placeSourceActions (adapter, tool, gap, { &freeze, &clear });
-    tool.removeFromLeft (gap);
+
     pairs.setVisible (multiple);
     pairLabel.setVisible (! multiple);
-    auto pairBounds = tool.removeFromLeft (pairWidth);
-    (multiple ? static_cast<juce::Component&> (pairs) : static_cast<juce::Component&> (pairLabel)).setBounds (pairBounds);
-    tool.removeFromLeft (gap);
-    placeSourceActions (adapter, tool, gap, { &window });
-    if (navigation)
+    auto& pair = multiple ? static_cast<juce::Component&> (pairs) : static_cast<juce::Component&> (pairLabel);
+    juce::FlexBox actions;
+    const auto add = [&] (juce::Component& c, int preferred, int minimum)
     {
-        tool.removeFromLeft (gap);
-        status.setBounds (tool.removeFromLeft (statusWidth));
-    }
+        auto item = juce::FlexItem (c).withFlex (0, 1, static_cast<float> (preferred)).withMinWidth (static_cast<float> (minimum));
+        item.margin.left = actions.items.isEmpty() ? 0.f : static_cast<float> (gap);
+        actions.items.add (item);
+    };
+    add (freeze, freezeWidth, 32);
+    add (clear, clearWidth, 32);
+    add (pair, pairWidth, minimumPair);
+    add (window, windowWidth, 32);
+    actions.performLayout (tool.removeFromLeft (actionWidth));
+    tool.removeFromLeft (gap);
+    const int fullWidth = textWidth (adapter, status, SkinRenderTarget::label, fullStatus);
+    const bool fullFits = fullWidth <= tool.getWidth();
+    status.setText (fullFits ? fullStatus : rateText, juce::dontSendNotification);
+    if (&owner != this) tool = tool.removeFromRight (std::min (tool.getWidth(), fullFits ? fullWidth : rateWidth));
+    status.setBounds (tool);
 }

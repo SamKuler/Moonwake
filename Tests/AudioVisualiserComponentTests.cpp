@@ -7,6 +7,7 @@
 
 #if JUCE_MAC
 bool checkVisualiserWindowChrome (juce::DocumentWindow&, const juce::File& capture);
+bool changeVisualiserFixtureFullscreen (juce::DocumentWindow&, bool enter);
 #endif
 
 namespace
@@ -634,5 +635,194 @@ public:
 
     }
 };
+class VisualiserHostContexts final : public juce::UnitTest
+{
+public:
+    VisualiserHostContexts() : UnitTest ("Visualiser host contexts", "skin") {}
+    void runTest() override
+    {
+        beginTest ("A text-only toolbar at its declared minimum displays actions, the selected surround pair and device status");
+        juce::TemporaryFile temp;
+        SkinManager manager;
+        SkinValidationReport report;
+        const auto example = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("docs/skin-api/examples/CompleteThirdParty");
+        if (! manager.initialise (temp.getFile(), report) || ! manager.setDeveloperDirectory (example, report)
+            || ! manager.reloadDeveloperSkin (report)) { expect (false, report.toText()); return; }
+        auto skin = std::make_shared<CompiledSkin> (*manager.activeSession()->compiledSkin());
+        auto& textTools = skin->renderers.at ("visualizer.default");
+        textTools.slotStyles.erase ("toolbar.actionIcon");
+        textTools.slotStyles.erase ("toolbar.window");
+        auto session = std::make_shared<SkinSession> (skin, false);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, style), &session->animations(),
+                                                    session.get(), false, session.get() };
+        }, renderer);
+        AudioVisualiser analyser;
+        AudioVisualiserDisplay display (analyser);
+        struct Plot : AudioVisualiserDisplay::Consumer { void displayChanged() override {} } plot;
+        juce::Component host;
+        AudioVisualiserToolbar toolbar (display, adapter);
+        host.setLookAndFeel (&adapter);
+        host.addAndMakeVisible (toolbar);
+        const auto* descriptor = PlayerComponentCatalog::find ("visualizer.toolbar");
+        toolbar.setSize (juce::roundToInt (descriptor->dimensions->minimumWidth), 32);
+        toolbar.setWindowAction ("Open window", "Open the visualizer", "openWindow", [] {});
+        display.setVisible (plot, true);
+        for (int gap : { 8, 24 })
+        {
+            textTools.renderer.controlStyle->properties.at ("itemGap").value = SkinCompiledRenderValue (static_cast<double> (gap));
+            for (int hz : { 48000, 192000 })
+            {
+                analyser.prepare (hz, juce::AudioChannelSet::create5point1());
+                display.selectPair ({ 4, 5 });
+                toolbar.refresh();
+                toolbar.resized();
+                std::vector<juce::Rectangle<int>> regions;
+                juce::String geometry;
+                for (auto* child : toolbar.getChildren())
+                {
+                    if (! child->isVisible()) continue;
+                    const auto bounds = child->getBounds();
+                    expect (toolbar.getLocalBounds().contains (bounds) && bounds.getHeight() == 32 && bounds.getWidth() >= 32);
+                    for (const auto previous : regions) expect (! previous.intersects (bounds));
+                    regions.push_back (bounds);
+                    juce::String value;
+                    auto target = SkinRenderTarget::label;
+                    if (auto* button = dynamic_cast<juce::Button*> (child))
+                    {
+                        value = button->getButtonText();
+                        target = dynamic_cast<juce::ToggleButton*> (button) ? SkinRenderTarget::toggleButton : SkinRenderTarget::textButton;
+                    }
+                    else if (auto* pair = dynamic_cast<juce::ComboBox*> (child))
+                    {
+                        target = SkinRenderTarget::comboBox;
+                        value = pair->getText();
+                        expect (pair->getNumItems() == 15 && pair->getSelectedItemIndex() == 14);
+                    }
+                    else if (auto* label = dynamic_cast<juce::Label*> (child))
+                    {
+                        value = label->getText();
+                        expectWithinAbsoluteError (value.getDoubleValue() * 1000, static_cast<double> (hz), 0.1);
+                        expect (label->getTooltip().contains ("Waiting for output"));
+                    }
+                    SkinRenderContext context;
+                    context.bounds = context.contentBounds = child->getLocalBounds().toFloat();
+                    context.primaryText = value;
+                    if (const auto type = adapter.textStyleFor (*child, target, context))
+                        expect (juce::GlyphArrangement::getStringWidth (type->font, value) <= type->bounds.getWidth(),
+                                value + " must fit its actual text renderer at the public minimum");
+                    geometry += value + "=" + juce::String (bounds.getWidth()) + "  ";
+                }
+                expectEquals (static_cast<int> (regions.size()), 5);
+                logMessage ("350pt toolbar, " + juce::String (gap) + "pt requested gap: " + geometry);
+            }
+        }
+        const auto positions = [&]
+        {
+            std::vector<juce::Rectangle<int>> result;
+            for (auto* child : toolbar.getChildren())
+                if (child->getExplicitFocusOrder() > 0) result.push_back (child->getBounds());
+            return result;
+        };
+        const auto actions = positions();
+        const auto checkStatus = [&] (const juce::String& reason)
+        {
+            display.setFrozen (true);
+            display.setFrozen (false);
+            toolbar.refresh();
+            for (auto* child : toolbar.getChildren())
+                if (auto* label = dynamic_cast<juce::Label*> (child); label && label->isVisible() && label->getTooltip().isNotEmpty())
+                {
+                    expect (label->getTooltip().contains (reason) && label->getWidth() > 0 && label->getText().isNotEmpty());
+                    return;
+                }
+            expect (false, "The status field must remain available for its tooltip");
+        };
+        juce::AudioBuffer<float> pcm (6, 4096 * 256);
+        pcm.clear();
+        analyser.push (pcm, 0, 8192, analyser.beginBlock());
+        for (int i = 0; i < 100 && analyser.snapshot().history.empty(); ++i) juce::Thread::sleep (2);
+        checkStatus ("Quiet output");
+        expect (positions() == actions, "Silence must leave the action group in place");
+        analyser.push (pcm, 0, pcm.getNumSamples(), analyser.beginBlock());
+        double previous = analyser.snapshot().rawEndSeconds;
+        for (int attempt = 0; attempt < 100; ++attempt)
+        {
+            juce::Thread::sleep (10);
+            const auto next = analyser.snapshot().rawEndSeconds;
+            if (previous == next) break;
+            previous = next;
+        }
+        analyser.push (pcm, 0, 64, analyser.beginBlock());
+        for (int i = 0; i < 100 && analyser.snapshot().droppedFrames == 0; ++i) juce::Thread::sleep (2);
+        checkStatus ("Interrupted");
+        expect (positions() == actions, "An interruption must leave the action group in place");
+        analyser.release();
+        checkStatus ("No output device");
+        display.setVisible (plot, false);
+        host.setLookAndFeel (nullptr);
+
+        beginTest ("Fullscreen breakpoints follow the detached native peer while the other player window changes state");
+        auto& layout = skin->layouts.at (SkinLayoutEntry::listening);
+        const auto normal = layout.select ({ 0, 0, 1040, 700 }, 1, WorkspaceMode::listening, [] {
+            SkinLayoutState state; state.listeningView = ListeningView::visualizer; return state; }()).root;
+        layout.base = normal;
+        layout.base.common.style = "surface.canvas";
+        layout.breakpoints.clear();
+        SkinLayoutDefinition::Breakpoint fullscreen;
+        fullscreen.stateCondition = SkinExpression::compile ("window.fullscreen", skinLayoutContextTypes(), skin->tokens, report, "layout.json", "/when");
+        fullscreen.root = normal;
+        fullscreen.root.common.style = "surface.card";
+        layout.breakpoints.push_back (std::move (fullscreen));
+        const auto canvas = SkinLayoutHost::resolveBackdrop (*session, "surface.canvas", { 0, 0, 1040, 620 }, 1);
+        const auto card = SkinLayoutHost::resolveBackdrop (*session, "surface.card", { 0, 0, 1040, 620 }, 1);
+        expect (canvas != card);
+        juce::DocumentWindow player ("Fixture player", canvas, juce::DocumentWindow::allButtons, false);
+        player.setUsingNativeTitleBar (true);
+        player.setResizable (true, true);
+        player.centreWithSize (600, 300);
+        player.addToDesktop();
+        player.setVisible (true);
+        AudioVisualiserWindow detached (display, renderer);
+        SkinLayoutState playerState;
+        const auto applyPlayerState = [&]
+        {
+            playerState.fullscreen = player.isFullScreen();
+            detached.applySkin (session, playerState);
+            detached.refreshVisibility();
+        };
+        const auto changeFullscreen = [&] (juce::DocumentWindow& window, bool enter)
+        {
+           #if JUCE_MAC
+            expect (changeVisualiserFixtureFullscreen (window, enter), "The fixture native transition must complete");
+           #else
+            window.setFullScreen (enter);
+            expect (window.isFullScreen() == enter);
+           #endif
+        };
+        detached.show();
+        const auto scale = static_cast<float> (detached.getPeer()->getPlatformScaleFactor())
+            * juce::Component::getApproximateScaleFactorForComponent (&detached);
+        layout.breakpoints.front().scaleFactors.minimum = scale - 0.01f;
+        layout.breakpoints.front().scaleFactors.maximum = scale + 0.01f;
+        changeFullscreen (player, true);
+        applyPlayerState();
+        expect (! detached.isFullScreen() && detached.getBackgroundColour() == canvas);
+        changeFullscreen (player, false);
+        applyPlayerState();
+        changeFullscreen (detached, true);
+        detached.refreshVisibility();
+        expect (! player.isFullScreen() && detached.getBackgroundColour() == card);
+        changeFullscreen (detached, false);
+        detached.refreshVisibility();
+        expect (detached.getBackgroundColour() == canvas);
+        detached.closeButtonPressed();
+        player.setVisible (false);
+    }
+};
+
+static VisualiserHostContexts visualiserHostContexts;
 static AudioVisualiserComponentTests audioVisualiserComponentTests;
 }

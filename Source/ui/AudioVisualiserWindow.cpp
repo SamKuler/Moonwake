@@ -44,6 +44,7 @@ AudioVisualiserWindow::~AudioVisualiserWindow()
 void AudioVisualiserWindow::applySkin (std::shared_ptr<SkinSession> next, SkinLayoutState state)
 {
     state.listeningView = ListeningView::visualizer;
+    state.fullscreen = isFullScreen();
     if (session == next && layoutState == state) return;
     session = std::move (next);
     layoutState = state;
@@ -60,18 +61,28 @@ void AudioVisualiserWindow::resolveSkin()
 {
     if (! session || getLocalBounds().isEmpty()) return;
     const auto& layout = session->compiledSkin()->layouts.at (SkinLayoutEntry::listening);
+    layoutState.fullscreen = isFullScreen();
+    resolvedScale = JuceSkinAdapter::renderingScaleFactorFor (*this);
     const auto state = layout.projectState (layoutState);
     const auto bounds = getLocalBounds().toFloat();
-    auto selection = layout.select (bounds, 1.f, WorkspaceMode::listening, state);
+    auto selection = layout.select (bounds, resolvedScale, WorkspaceMode::listening, state);
     const auto* plot = selection.root.visibleComponent ("visualizer.view", state);
     ancillary = std::move (selection.ancillary);
     panel.getProperties().set (JuceSkinAdapter::styleProperty, plot ? plot->common.style : juce::String ("default"));
-    setBackgroundColour (SkinLayoutHost::resolveBackdrop (*session, selection.root.common.style, bounds, 1.f));
+    setBackgroundColour (SkinLayoutHost::resolveBackdrop (*session, selection.root.common.style, bounds, resolvedScale));
     tooltip.hideTip();
     panel.sendLookAndFeelChange();
    #if JUCE_MAC
     applyNativeWindowAppearance (*this, state.darkAppearance);
    #endif
+}
+
+void AudioVisualiserWindow::refreshVisibility()
+{
+    panel.refreshVisibility();
+    if (isShowing() && session && (layoutState.fullscreen != isFullScreen()
+        || ! juce::approximatelyEqual (resolvedScale, JuceSkinAdapter::renderingScaleFactorFor (*this))))
+        resolveSkin();
 }
 
 juce::BorderSize<int> AudioVisualiserWindow::getContentComponentBorder() const
@@ -87,7 +98,7 @@ void AudioVisualiserWindow::show()
    #if JUCE_MAC
     applyNativeWindowAppearance (*this, layoutState.darkAppearance);
    #endif
-    panel.refreshVisibility();
+    refreshVisibility();
     toFront (true);
 }
 

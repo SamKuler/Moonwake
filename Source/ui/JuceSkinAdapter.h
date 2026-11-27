@@ -37,6 +37,7 @@ public:
 
     static const juce::Identifier styleProperty;
     static const juce::Identifier scaleFactorProperty;
+    [[nodiscard]] static float renderingScaleFactorFor (const juce::Component&);
     static const juce::Identifier presentationProperty;
     static const juce::Identifier focusVisibleProperty;
     [[nodiscard]] static bool hasVisibleKeyboardFocus (const juce::Component&, bool includeChildren = false);

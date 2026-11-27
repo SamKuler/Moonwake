@@ -11,7 +11,7 @@ public:
     AudioVisualiserWindow (AudioVisualiserDisplay&, SkinRenderer&);
     ~AudioVisualiserWindow() override;
     void closeButtonPressed() override;
-    void refreshVisibility() { panel.refreshVisibility(); }
+    void refreshVisibility();
     void applySkin (std::shared_ptr<SkinSession>, SkinLayoutState);
     void resized() override;
     void show();
@@ -22,6 +22,7 @@ private:
     std::shared_ptr<SkinSession> session;
     std::map<juce::String, juce::String> ancillary;
     SkinLayoutState layoutState;
+    float resolvedScale = 1.f;
     void resolveSkin();
     JuceSkinAdapter adapter;
     AudioVisualiserComponent panel;
