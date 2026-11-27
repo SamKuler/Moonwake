@@ -6,6 +6,11 @@
 #include <mutex>
 #include <thread>
 
+float AudioVisualiserSnapshot::maximumSampleMagnitude() noexcept
+{
+    return std::sqrt (std::numeric_limits<float>::max()) / (4 * fftSize);
+}
+
 namespace
 {
 using Snapshot = AudioVisualiserSnapshot;
@@ -59,7 +64,7 @@ struct FrameAnalysis
         // bound only the analysis copy so the unscaled FFT and squared magnitudes stay finite.
         const auto safeSample = [] (float sample)
         {
-            static const auto limit = std::sqrt (std::numeric_limits<float>::max()) / (4 * n);
+            static const auto limit = AudioVisualiserSnapshot::maximumSampleMagnitude();
             return std::isfinite (sample) ? std::clamp (sample, -limit, limit) : 0.0f;
         };
         const std::array values { safeSample (left), safeSample (right) };

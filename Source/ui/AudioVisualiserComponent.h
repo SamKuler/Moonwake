@@ -27,7 +27,7 @@ public:
     void setWindowActions (std::function<void (VisualiserPlot)> open, std::function<bool (VisualiserPlot)> isOpen);
     juce::Point<int> minimumPlotSize();
     void setTitleLeadingInset (int inset);
-    std::function<void()> onTitleDrag;
+    std::function<void()> onTitleDrag, onReadoutLayoutChanged;
 
 private:
     void handleAsyncUpdate() override { refreshVisibility(); }
@@ -40,6 +40,15 @@ private:
     juce::Rectangle<int> plotHeader (size_t) const;
     void drawPanel (juce::Graphics&, int);
     void drawCaption (juce::Graphics&, juce::StringRef, const juce::String&, juce::Rectangle<float>);
+    struct Footer
+    {
+        juce::String left, middle, right;
+        std::optional<double> middlePosition;
+    };
+    Footer plotFooter (size_t plot) const;
+    float axisGutter (size_t plot) const;
+    float axisSpacing() const;
+    float minimumFooterWidth (size_t plot);
     float axisTextWidth (const juce::String&) const;
     float axisLineHeight() const;
     void drawHistory (juce::Graphics&, juce::Rectangle<float>);
@@ -77,5 +86,6 @@ private:
     bool active = false;
     SkinResolvedControlStyle style;
     std::optional<JuceSkinAdapter::TextStyle> axisStyle;
+    std::optional<float> widestMeterLabel;
     UiValueAnimation fade;
 };

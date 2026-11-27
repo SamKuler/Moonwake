@@ -204,6 +204,7 @@ int AudioVisualiserComponent::cameraPanelAt (juce::Point<int> pt) const
 }
 void AudioVisualiserComponent::mouseDown (const juce::MouseEvent& e)
 {
+    dragPanel = -1;
     const auto point = e.getPosition();
     if (e.mods.isPopupMenu())
     {
@@ -213,12 +214,11 @@ void AudioVisualiserComponent::mouseDown (const juce::MouseEvent& e)
                 settingsMenu (i, e.getScreenPosition());
                 break;
             }
-        dragPanel = -1;
         return;
     }
-    if (singlePlot && onTitleDrag && e.mods.isLeftButtonDown() && point.y < 32)
+    if (singlePlot && e.mods.isLeftButtonDown() && point.y < 32)
     {
-        onTitleDrag();
+        if (onTitleDrag) onTitleDrag();
         return;
     }
     dragPanel = cameraPanelAt (point);

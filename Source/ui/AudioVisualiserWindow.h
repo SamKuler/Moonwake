@@ -31,6 +31,7 @@ private:
     float resolvedScale = 1.f;
     bool restoring = true;
     void resolveSkin();
+    void updateResizeLimits();
     void savePlacement();
     JuceSkinAdapter adapter;
     AudioVisualiserComponent panel;
@@ -41,6 +42,8 @@ class AudioVisualiserWindows
 {
 public:
     AudioVisualiserWindows (AudioVisualiserDisplay& d, SkinRenderer& r) : display (d), renderer (r) {}
+    void requestOpen (VisualiserPlot);
+    void setOpenAction (std::function<void (VisualiserPlot)>);
     AudioVisualiserWindow& open (VisualiserPlot, const VisualiserWindowPlacement&, std::shared_ptr<SkinSession>, SkinLayoutState);
     bool isOpen (VisualiserPlot) const;
     void applySkin (std::shared_ptr<SkinSession>, SkinLayoutState);
@@ -50,5 +53,7 @@ public:
 private:
     AudioVisualiserDisplay& display;
     SkinRenderer& renderer;
+    std::function<void (VisualiserPlot)> openAfterRestore;
+    std::array<bool, visualiserPlots.size()> pending {};
     std::array<std::unique_ptr<AudioVisualiserWindow>, visualiserPlots.size()> windows;
 };

@@ -64,7 +64,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void importFilesAndFolders (const juce::Array<juce::File>&);
     void showVisualizer();
-    void showVisualizerWindow (VisualiserPlot);
+    void showVisualizerWindow (VisualiserPlot plot) { visualizerWindows.requestOpen (plot); }
     bool isVisualizerWindowOpen (VisualiserPlot plot) const { return visualizerWindows.isOpen (plot); }
     void showOnlineCatalogue();
     void showMusicSources();
@@ -172,6 +172,7 @@ private:
     void handleAutoSaveCompletion (uint64_t revision,
                                    bool saved,
                                    const juce::String& errorMessage);
+    void enableVisualizerWindows();
     void finishStateRestore (StateRestoreResult);
     void setRestoreControlsEnabled (bool);
     [[nodiscard]] juce::File getStateDirectory() const;

@@ -1,5 +1,6 @@
 #include "ui/AudioVisualiserWindow.h"
 #include "app/PlayerController.h"
+#include "state/StateRestoreService.h"
 #include "fixtures/LibraryAudioBackend.h"
 #include "skin/SkinLayoutEngine.h"
 #include "skin/SkinManager.h"
@@ -1001,6 +1002,156 @@ public:
         player.setVisible (false);
     }
 };
+
+class VisualiserWindowRecoveryTests final : public juce::UnitTest
+{
+public:
+    VisualiserWindowRecoveryTests() : UnitTest ("Visualiser window recovery", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Compile a third-party skin with wide Foundation labels");
+        juce::TemporaryFile temp;
+        const auto root = temp.getFile();
+        expect (root.createDirectory());
+        SkinManager manager;
+        SkinValidationReport report;
+        const auto repo = juce::File (MOONWAKE_SOURCE_DIR);
+        const auto package = root.getChildFile ("skin");
+        expect (repo.getChildFile ("docs/skin-api/examples/CompleteThirdParty").copyDirectoryTo (package));
+        const auto indexFile = package.getChildFile ("components/index.json");
+        auto index = juce::JSON::parse (indexFile);
+        index["label"].getDynamicObject()->setProperty ("data", "components/wide-data.json");
+        expect (indexFile.replaceWithText (juce::JSON::toString (index)));
+        auto label = juce::JSON::parse (repo.getChildFile ("Resources/Skins/Foundation/components/data-label.json"));
+        label["layers"][0].getDynamicObject()->setProperty ("fontSize", 20);
+        expect (package.getChildFile ("components/wide-data.json").replaceWithText (juce::JSON::toString (label)));
+        if (! manager.initialise (root.getChildFile ("installed"), report)
+            || ! manager.setDeveloperDirectory (package, report) || ! manager.reloadDeveloperSkin (report))
+        {
+            expect (false, report.toText());
+            return;
+        }
+        const auto session = manager.activeSession();
+        SkinRenderer renderer;
+        SkinLayoutState view;
+        view.listeningView = ListeningView::visualizer;
+        PlayerController player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("artwork"), root.getChildFile ("cache"),
+                                 MusicSourceStore (root.getChildFile ("sources.xml")));
+        AudioVisualiserDisplay display (player.getVisualiser());
+        beginTest ("A request before asynchronous startup restore retains saved placement on close and save");
+        const auto available = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea;
+        const auto bounds = juce::Rectangle<int> (462, 316).withCentre (available.getCentre());
+        const auto plot = VisualiserPlot::stereo;
+        PlayerAppState saved;
+        auto& expected = saved.visualiserWindows[static_cast<size_t> (plot)];
+        expected = { bounds.toString(), true };
+        const auto archive = root.getChildFile ("state.xml"), plugins = root.getChildFile ("plugins.xml");
+        juce::String error;
+        expect (AppStateStore::writeAtomically (saved, archive, error), error);
+        AudioVisualiserWindows windows (display, renderer);
+        windows.onPlacementChanged = [&] (auto kind, const auto& next) { player.setVisualiserWindow (kind, next); };
+        AudioVisualiserWindow* opened = nullptr;
+        int opens = 0;
+        const auto open = [&] (auto kind)
+        {
+            ++opens;
+            opened = &windows.open (kind, player.getVisualiserWindow (kind), session, view);
+        };
+        bool complete = false;
+        StateRestoreService restore (root.getChildFile ("artwork"));
+        expect (restore.start (archive, plugins, [&] (StateRestoreResult result)
+        {
+            expect (player.applyPreparedState (std::move (result)));
+            windows.setOpenAction (open);
+            complete = true;
+        }));
+        windows.requestOpen (plot);
+        windows.requestOpen (plot);
+        expect (! windows.isOpen (plot), "Pending requests must not create a default-placement window");
+        const auto timeout = juce::Time::getMillisecondCounterHiRes() + 4000;
+        while (! complete && juce::Time::getMillisecondCounterHiRes() < timeout)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        expect (complete && opened && opens == 1, "Drain only explicitly requested plots once");
+        if (opened)
+        {
+            expect (opened->getBounds() == bounds && opened->isAlwaysOnTop(), "Open with restored normal geometry and pin");
+            opened->closeButtonPressed();
+        }
+        expect (player.saveState (archive, plugins));
+        PlayerAppState reread;
+        expect (AppStateStore::readFromFile (archive, reread, error), error);
+        expect (reread.visualiserWindows == saved.visualiserWindows, "Closing and saving must retain the original placement");
+
+        beginTest ("Wide Foundation axis typography keeps the entire waterfall readout at minimum client width");
+        AudioVisualiserWindow history (VisualiserPlot::spectrogram, display, renderer);
+        history.applySkin (session, view);
+        history.show();
+        auto* chart = history.getContentComponent();
+        const auto* limits = history.getConstrainer();
+        history.setBoundsConstrained (history.getBounds().withSize (limits->getMinimumWidth(), 320));
+        const int before = history.getWidth();
+        auto options = display.options();
+        options.spectrogram = SpectrogramMode::waterfall;
+        options.historySeconds = 60;
+        options.historyFrequency = { VisualiserScale::logarithmic, 20000, 120 };
+        display.setOptions (options);
+        const int minimum = history.getWidth();
+        const auto footerPixels = [&]
+        {
+            const auto img = chart->createComponentSnapshot (chart->getLocalBounds());
+            int count = 0;
+            for (int y = img.getHeight() - 40; y < img.getHeight() - 8; ++y)
+            {
+                const auto bg = img.getPixelAt (15, y);
+                for (int x = 25; x < img.getWidth() - 12; ++x)
+                    if (std::abs (img.getPixelAt (x, y).getBrightness() - bg.getBrightness()) > 0.18f) ++count;
+            }
+            return count;
+        };
+        const int compact = footerPixels();
+        history.setBoundsConstrained (history.getBounds().withWidth (1100));
+        const int full = footerPixels();
+        logMessage ("Waterfall client " + juce::String (before) + " to " + juce::String (minimum)
+            + " pt; minimum and 1100pt footer ink " + juce::String (compact) + "/" + juce::String (full));
+        expect (minimum > before, "The mode change must grow the current minimum window");
+        expect (full > 500 && std::abs (compact - full) <= full / 50, "All glyphs must render at both widths");
+        options.historySeconds = 5;
+        display.setOptions (options);
+        const int shortHistory = limits->getMinimumWidth();
+        options.historyFrequency.levelRange = 60;
+        display.setOptions (options);
+        const int shortRange = limits->getMinimumWidth();
+        expect (shortRange < shortHistory && shortHistory < minimum, "Each shorter readout changes the same waterfall's limit");
+        expectEquals (history.getWidth(), 1100); // Updating the lower limit preserves the user's larger width.
+       #if JUCE_MAC
+        beginTest ("Fullscreen title drag following a plot rotation leaves the camera fixed");
+        history.toFront (true);
+        chart->getChildComponent (0)->grabKeyboardFocus();
+        expect (dispatchNativeFocusTestEvents (history, 30), "Focus the shown test window before switching Spaces");
+        expect (changeVisualiserFixtureFullscreen (history, true));
+        const auto drag = [&] (juce::Point<float> from, juce::Point<float> to)
+        {
+            const auto when = juce::Time::getCurrentTime();
+            const auto event = [&] (auto point, bool moved)
+            {
+                return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), point,
+                    juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, chart, chart, when, from, when, 1, moved);
+            };
+            chart->mouseDown (event (from, false));
+            chart->mouseDrag (event (to, true));
+        };
+        const auto initial = display.options().waterfallCamera;
+        drag ({ 150, 160 }, { 210, 185 });
+        const auto rotated = display.options().waterfallCamera;
+        expect (rotated != initial);
+        drag ({ 180, 15 }, { 200, 24 });
+        expect (display.options().waterfallCamera == rotated, "Title drag reused the preceding plot gesture");
+        expect (changeVisualiserFixtureFullscreen (history, false));
+       #endif
+        history.closeButtonPressed();
+    }
+};
+static VisualiserWindowRecoveryTests visualiserWindowRecoveryTests;
 
 static VisualiserHostContexts visualiserHostContexts;
 static AudioVisualiserComponentTests audioVisualiserComponentTests;

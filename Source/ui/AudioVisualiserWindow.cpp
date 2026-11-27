@@ -21,6 +21,7 @@ AudioVisualiserWindow::AudioVisualiserWindow (VisualiserPlot kind, AudioVisualis
               &session->animations(), session.get(), false, session.get() };
       }, renderer), panel (display, adapter, kind)
 {
+    panel.onReadoutLayoutChanged = [this] { updateResizeLimits(); };
     setUsingNativeTitleBar (true);
     setResizable (true, true);
     setContentNonOwned (&panel, false);
@@ -89,6 +90,12 @@ void AudioVisualiserWindow::resolveSkin()
     applyNativeWindowAppearance (*this, state.darkAppearance);
     panel.setTitleLeadingInset (std::max (0, nativeWindowControlsRight (*this) - panel.getX()));
    #endif
+    updateResizeLimits();
+}
+
+void AudioVisualiserWindow::updateResizeLimits()
+{
+    if (! session) return;
     const auto floor = minimumSizes[static_cast<size_t> (plot)];
     const auto needed = panel.minimumPlotSize();
     const auto border = getContentComponentBorder();
@@ -169,6 +176,19 @@ bool AudioVisualiserWindow::keyPressed (const juce::KeyPress& key)
         return DocumentWindow::keyPressed (key);
     closeButtonPressed();
     return true;
+}
+
+void AudioVisualiserWindows::requestOpen (VisualiserPlot kind)
+{
+    if (openAfterRestore) openAfterRestore (kind);
+    else pending[static_cast<size_t> (kind)] = true;
+}
+
+void AudioVisualiserWindows::setOpenAction (std::function<void (VisualiserPlot)> open)
+{
+    openAfterRestore = std::move (open);
+    for (auto kind : visualiserPlots)
+        if (std::exchange (pending[static_cast<size_t> (kind)], false)) openAfterRestore (kind);
 }
 
 AudioVisualiserWindow& AudioVisualiserWindows::open (VisualiserPlot plot, const VisualiserWindowPlacement& placement,

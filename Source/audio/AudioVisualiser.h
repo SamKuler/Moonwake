@@ -29,6 +29,7 @@ struct VisualiserHistoryRow
 struct AudioVisualiserSnapshot
 {
     static constexpr int fftSize = 4096, framesPerSecond = 30, maxHistorySeconds = 60;
+    static float maximumSampleMagnitude() noexcept;
     double sampleRate = 0;
     juce::StringArray channelLabels;
     VisualiserChannelPair pair;

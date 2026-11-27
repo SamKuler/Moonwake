@@ -906,9 +906,11 @@ int MainComponent::panelTransitionDuration (bool entering) const
 }
 
 
-void MainComponent::showVisualizerWindow (VisualiserPlot plot)
+void MainComponent::enableVisualizerWindows()
 {
-    const auto session = skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer);
-    if (! session) return;
-    visualizerWindows.open (plot, controller.getVisualiserWindow (plot), session, layoutState());
+    visualizerWindows.setOpenAction ([this] (VisualiserPlot plot)
+    {
+        const auto session = skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer);
+        if (session) visualizerWindows.open (plot, controller.getVisualiserWindow (plot), session, layoutState());
+    });
 }

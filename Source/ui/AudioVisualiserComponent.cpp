@@ -6,6 +6,7 @@
 namespace
 {
 constexpr auto target = SkinRenderTarget::visualizer;
+constexpr float minimumAutoAmplitude = 0.01f;
 auto peakDb (float power) { return juce::Decibels::gainToDecibels (std::sqrt (power), -120.0f); }
 SkinRenderContext contextFor (juce::Rectangle<float> bounds)
 {
@@ -79,7 +80,10 @@ void AudioVisualiserComponent::parentHierarchyChanged() { triggerAsyncUpdate(); 
 void AudioVisualiserComponent::refreshStyles()
 {
     if (getParentComponent() == nullptr) return;
-    axisStyle = adapter.slotTextStyleFor (*this, target, "plot.axis", contextFor ({ 0, 0, 256, 32 }));
+    auto nextAxis = adapter.slotTextStyleFor (*this, target, "plot.axis", contextFor ({ 0, 0, 256, 32 }));
+    if (! nextAxis || ! axisStyle || axisStyle->font != nextAxis->font || axisStyle->horizontalInset != nextAxis->horizontalInset)
+        widestMeterLabel.reset();
+    axisStyle = std::move (nextAxis);
     if (const auto resolved = adapter.controlStyleFor (*this, target))
     {
         if (resolved->energyLow != style.energyLow || resolved->energyMid != style.energyMid || resolved->energyHigh != style.energyHigh)
@@ -106,10 +110,18 @@ void AudioVisualiserComponent::displayChanged()
         || cachedOptions.historyFrequency != opts.historyFrequency || cachedOptions.palettes[0] != opts.palettes[0]
         || cachedOptions.historySeconds != opts.historySeconds)
         spectrogram = {};
+    const auto geometry = [] (const VisualiserOptions& o)
+    {
+        return std::tie (o.spectrogram, o.historyFrequency, o.spectrumFrequency, o.historySeconds, o.waveform,
+                         o.overviewSeconds, o.scopeMs, o.amplitude, o.stereo);
+    };
+    const bool newLayout = onReadoutLayoutChanged && (epoch != data.epoch || cachedRate != data.sampleRate
+                                                       || geometry (cachedOptions) != geometry (opts));
     cachedRate = data.sampleRate;
     cachedOptions = opts;
     epoch = data.epoch;
     dropped = data.droppedFrames;
+    if (newLayout) onReadoutLayoutChanged();
     if (focusedPanel <= 0) updateSpectrogram();
     repaint();
 }
@@ -209,7 +221,7 @@ juce::Point<int> AudioVisualiserComponent::minimumPlotSize()
     const int titleWidth = juce::GlyphArrangement::getStringWidthInt (font, visualiserPlotTitles[i])
         + juce::roundToInt (title ? title->horizontalInset : 0.f);
     const auto action = sourceActionWidth (adapter, settings[i], 32);
-    const auto axes = juce::roundToInt (axisTextWidth ("20 kHz") + axisTextWidth ("0 dBFS") + axisTextWidth ("-120") + 90);
+    const int axes = static_cast<int> (std::ceil (axisGutter (i) + axisSpacing() + minimumFooterWidth (i)));
     return { std::max (std::max (padding, titleLeadingInset) + titleWidth + 8 + action + padding, 2 * padding + axes),
              32 + padding + juce::roundToInt (3 * axisLineHeight()) + 80 };
 }
@@ -313,7 +325,7 @@ int AudioVisualiserComponent::scopeDuration() const
 float AudioVisualiserComponent::waveformRange() const
 {
     if (opts.amplitude > 0) return opts.amplitude;
-    float max = 0.01f;
+    float max = minimumAutoAmplitude;
     if (opts.waveform == WaveformMode::scope)
     {
         const auto count = std::min (data.raw.size(), static_cast<size_t> (std::ceil (scopeDuration() * data.sampleRate / 1000)));
@@ -345,6 +357,88 @@ float AudioVisualiserComponent::axisLineHeight() const
     return axisStyle ? std::ceil (axisStyle->font.getHeight() + axisStyle->verticalInset) + 2.f : 17.f;
 }
 
+float AudioVisualiserComponent::axisSpacing() const
+{
+    return std::max (4.f, style.itemGap.value_or (8.f) * 0.6f);
+}
+
+float AudioVisualiserComponent::axisGutter (size_t plot) const
+{
+    // Paired plots in the overview share the same left axis width.
+    if (plot % 2 == 0)
+        return std::max ({ axisTextWidth (frequencyText (maximumHz (opts.historyFrequency))), axisTextWidth ("100 Hz"),
+                           axisTextWidth (data.channelLabels[data.pair.left]), axisTextWidth (data.channelLabels[data.pair.right]) });
+    return std::max (axisTextWidth (juce::String (-opts.spectrumFrequency.levelRange)), axisTextWidth ("0 dBFS"));
+}
+
+AudioVisualiserComponent::Footer AudioVisualiserComponent::plotFooter (size_t plot) const
+{
+    if (plot < 2)
+    {
+        const auto& f = plot == 0 ? opts.historyFrequency : opts.spectrumFrequency;
+        const double high = maximumHz (f);
+        const auto lowText = frequencyText (visualiserFrequency (0, high, f.scale));
+        if (plot == 1)
+        {
+            const double tick = f.scale != VisualiserScale::linear && high >= 2000 ? 1000.0 : high * 0.5;
+            return { lowText, frequencyText (tick), frequencyText (high), visualiserPosition (tick, high, f.scale) };
+        }
+        const auto duration = juce::String (opts.historySeconds) + " s";
+        const auto range = juce::String (-f.levelRange) + " to 0 dBFS";
+        if (opts.spectrogram == SpectrogramMode::waterfall)
+            return { {}, lowText + " to " + frequencyText (high) + "    /    " + duration + "    /    " + range, {}, {} };
+        return { "-" + duration, range, "0 s", {} };
+    }
+    if (plot == 2)
+    {
+        const bool scope = opts.waveform == WaveformMode::scope;
+        return { "-" + juce::String (scope ? scopeDuration() : opts.overviewSeconds) + (scope ? " ms" : " s"),
+                 visualiserAmplitudeLabel (waveformRange()) + " FS", scope ? "0 ms" : "0 s", {} };
+    }
+    static constexpr std::array descriptions { "M / S", "L / R", "Relative energy", "L / R / time" };
+    return { descriptions[static_cast<size_t> (opts.stereo)], {},
+             data.channelLabels.size() == 1 ? juce::String ("Mono") : "Correlation  " + juce::String (data.correlation, 2), {} };
+}
+
+float AudioVisualiserComponent::minimumFooterWidth (size_t plot)
+{
+    const auto text = plotFooter (plot);
+    const auto gap = axisSpacing();
+    float middle = axisTextWidth (text.middle);
+    if (text.left.isEmpty()) return middle;
+    const auto left = axisTextWidth (text.left);
+    float right = axisTextWidth (text.right);
+    // Meter readings can change every frame. Reserve their full display range at the current font.
+    if (plot == 3 && data.channelLabels.size() != 1)
+    {
+        if (! widestMeterLabel)
+        {
+            float width = axisTextWidth ("Correlation  -0.00");
+            for (int hundredths = -100; hundredths <= 100; ++hundredths)
+                width = std::max (width, axisTextWidth ("Correlation  " + juce::String (hundredths / 100.0, 2)));
+            widestMeterLabel = width;
+        }
+        right = *widestMeterLabel;
+    }
+    if (text.middle.isEmpty()) return left + gap + right;
+    if (plot == 2 && opts.amplitude == 0)
+    {
+        if (! widestMeterLabel)
+        {
+            const int lowest = static_cast<int> (std::ceil (std::log2 (minimumAutoAmplitude)));
+            const int highest = static_cast<int> (std::ceil (std::log2 (AudioVisualiserSnapshot::maximumSampleMagnitude())));
+            float width = 0;
+            for (int exponent = lowest; exponent <= highest; ++exponent)
+                width = std::max (width, axisTextWidth (visualiserAmplitudeLabel (std::exp2 (static_cast<float> (exponent))) + " FS"));
+            widestMeterLabel = width;
+        }
+        middle = *widestMeterLabel;
+    }
+    if (const auto pos = text.middlePosition; pos && *pos > 0 && *pos < 1)
+        return static_cast<float> (std::max ((left + gap + middle * 0.5f) / *pos, (right + gap + middle * 0.5f) / (1.0 - *pos)));
+    return left + gap + middle + gap + right;
+}
+
 void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
 {
     const size_t i = static_cast<size_t> (id);
@@ -362,12 +456,8 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
     const bool threeD = (i == 0 && opts.spectrogram == SpectrogramMode::waterfall) || (i == 3 && opts.stereo == StereoMode::trail);
     const auto& f = i == 0 ? opts.historyFrequency : opts.spectrumFrequency;
     const double high = maximumHz (f);
-    const float axisGap = std::max (4.f, style.itemGap.value_or (8.f) * 0.6f);
-    // Both plots in a column share the largest label needed by either set of axes.
-    const float gutter = i % 2 == 0
-        ? std::max ({ axisTextWidth (frequencyText (maximumHz (opts.historyFrequency))), axisTextWidth ("100 Hz"),
-                      axisTextWidth (data.channelLabels[data.pair.left]), axisTextWidth (data.channelLabels[data.pair.right]) })
-        : std::max (axisTextWidth (juce::String (-opts.spectrumFrequency.levelRange)), axisTextWidth ("0 dBFS"));
+    const float axisGap = axisSpacing();
+    const float gutter = axisGutter (i);
     const auto axis = area.removeFromLeft (gutter + axisGap).withTrimmedRight (axisGap);
     const auto caption = [&] (const juce::String& text, juce::Rectangle<float> rect) { drawCaption (g, "plot.axis", text, rect); };
     const auto yTick = [&] (const juce::String& text, float fraction)
@@ -405,18 +495,9 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
             }
         }
         yTick (frequencyText (visualiserFrequency (0, high, f.scale)), 1);
-        const auto left = edge ("-" + juce::String (opts.historySeconds) + " s", false);
-        const auto right = edge ("0 s", true);
-        middle (juce::String (-f.levelRange) + " to 0 dBFS", left, right);
     }
-    else if (i == 0)
-        caption (frequencyText (visualiserFrequency (0, high, f.scale)) + " to " + frequencyText (high)
-                 + "    /    " + juce::String (opts.historySeconds) + " s    /    "
-                 + juce::String (-f.levelRange) + " to 0 dBFS", footer.withLeft (area.getX()));
     else if (i == 1)
     {
-        const auto left = edge (frequencyText (visualiserFrequency (0, high, f.scale)), false);
-        const auto right = edge (frequencyText (high), true);
         for (int tick = 0; tick <= 3; ++tick)
         {
             const float fraction = static_cast<float> (tick) / 3;
@@ -425,32 +506,36 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
             g.setColour (style.gridColour.value_or (juce::Colours::grey));
             g.drawLine (area.getX(), y, area.getRight(), y, 0.65f);
         }
-        const double tickHz = f.scale == VisualiserScale::linear ? high * 0.5 : high >= 2000 ? 1000.0 : high * 0.5;
-        const auto label = frequencyText (tickHz);
-        const auto w = axisTextWidth (label);
-        const float x = area.getX() + area.getWidth() * static_cast<float> (visualiserPosition (tickHz, high, f.scale));
-        if (x - w * 0.5f >= left + axisGap && x + w * 0.5f <= right - axisGap)
-            caption (label, { x - w * 0.5f, footer.getY(), w, footer.getHeight() });
     }
-    else if (i == 2)
+    else if (i == 2 && ! opts.overlay)
     {
-        if (! opts.overlay)
-        {
-            yTick (data.channelLabels[data.pair.left], 0.25f);
-            yTick (data.channelLabels[data.pair.right], 0.75f);
-        }
-        const auto left = edge ("-" + (opts.waveform == WaveformMode::scope ? juce::String (scopeDuration()) + " ms"
-                                                                          : juce::String (opts.overviewSeconds) + " s"), false);
-        const auto right = edge (opts.waveform == WaveformMode::scope ? "0 ms" : "0 s", true);
-        middle (visualiserAmplitudeLabel (waveformRange()) + " FS", left, right);
+        yTick (data.channelLabels[data.pair.left], 0.25f);
+        yTick (data.channelLabels[data.pair.right], 0.75f);
     }
+
+    const auto text = plotFooter (i);
+    if (text.left.isEmpty())
+        caption (text.middle, footer.withLeft (area.getX()));
     else
     {
-        const std::array descriptions { "M / S", "L / R", "Relative energy", "L / R / time" };
-        const auto left = edge (descriptions[static_cast<size_t> (opts.stereo)], false);
-        const auto reading = data.channelLabels.size() == 1 ? juce::String ("Mono") : "Correlation  " + juce::String (data.correlation, 2);
-        const auto w = std::min (axisTextWidth (reading), std::max (0.f, area.getRight() - left - axisGap));
-        caption (reading, { area.getRight() - w, footer.getY(), w, footer.getHeight() });
+        const auto left = edge (text.left, false);
+        if (text.middle.isEmpty())
+        {
+            const auto w = std::min (axisTextWidth (text.right), std::max (0.f, area.getRight() - left - axisGap));
+            caption (text.right, { area.getRight() - w, footer.getY(), w, footer.getHeight() });
+        }
+        else
+        {
+            const auto right = edge (text.right, true);
+            if (text.middlePosition)
+            {
+                const float w = axisTextWidth (text.middle);
+                const float x = area.getX() + area.getWidth() * static_cast<float> (*text.middlePosition);
+                if (x - w * 0.5f >= left + axisGap && x + w * 0.5f <= right - axisGap)
+                    caption (text.middle, { x - w * 0.5f, footer.getY(), w, footer.getHeight() });
+            }
+            else middle (text.middle, left, right);
+        }
     }
     juce::Graphics::ScopedSaveState saved (g);
     if (! g.reduceClipRegion (area.toNearestInt())) return;

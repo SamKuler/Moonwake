@@ -1282,6 +1282,7 @@ MainComponent::MainComponent()
         restoreStatus = RestoreStatus::failed;
         setRestoreControlsEnabled (true);
         updateTransportState();
+        enableVisualizerWindows();
         showStatus ("Could not start restoring the saved library. Saved data was preserved.", true);
     }
 }
@@ -1387,6 +1388,7 @@ void MainComponent::finishStateRestore (StateRestoreResult result)
     else if (! controller.getRestoreDiagnostics().isEmpty() || skinReport.hasErrors())
         showStatus (controller.getRestoreDiagnostics().joinIntoString (" ")
                     + (skinReport.hasErrors() ? " " + skinReport.toText() : juce::String{}), true);
+    enableVisualizerWindows();
     startLibraryImport ({});
     dispatchQueuedTransportCommands();
 }
