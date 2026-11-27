@@ -573,6 +573,7 @@ bool GaplessAudioSource::setUpcoming (std::vector<AudioPlaybackItem> upcoming,
         rendering->nativeStream = std::move (prior->nativeStream);
         rendering->resampler = std::move (prior->resampler);
         rendering->producedFrames = prior->producedFrames;
+        rendering->futureCutoverFrame = prior->futureCutoverFrame;
         rendering->producerSequence = prior->producerSequence - current.progress.sequence;
         if (rendering->decoder) rendering->decoder->boundary.sequence -= current.progress.sequence;
         for (auto& span : rendering->nativeStream->spans) span.boundary.sequence -= current.progress.sequence;
