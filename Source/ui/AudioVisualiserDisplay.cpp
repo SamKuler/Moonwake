@@ -41,7 +41,9 @@ void AudioVisualiserDisplay::updateSpectrum (bool rebuild)
 {
     if (rebuild)
     {
-        bandCount = preferences.spectrum == SpectrumMode::bars ? static_cast<size_t> (preferences.bands) : levels.size();
+        // Mel sums a fixed-width triangular band; retain its analysis bandwidth.
+        bandCount = preferences.spectrum == SpectrumMode::bars ? static_cast<size_t> (preferences.bands)
+            : preferences.spectrumFrequency.scale == VisualiserScale::mel ? AudioVisualiserSnapshot::melBands : levels.size();
         const auto& f = preferences.spectrumFrequency;
         bank.prepare (frame.sampleRate, f.maximumHz, f.scale, static_cast<int> (bandCount));
     }

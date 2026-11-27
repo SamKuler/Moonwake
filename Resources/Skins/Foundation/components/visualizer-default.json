@@ -5,15 +5,15 @@
   "controlStyle": {
     "padding": 10,
     "itemGap": 8,
-    "traceWidth": 1.5,
+    "traceWidth": 1.05,
     "gridColour": {
       "$ref": "colors.border"
     },
     "leftColour": {
-      "$ref": "colors.text"
+      "$ref": "colors.visualizer.energyHigh"
     },
     "rightColour": {
-      "$ref": "colors.textMuted"
+      "$ref": "colors.visualizer.energyMid"
     },
     "energyLow": {
       "$ref": "colors.visualizer.energyLow"

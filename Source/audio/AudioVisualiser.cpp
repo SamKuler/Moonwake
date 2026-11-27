@@ -214,7 +214,7 @@ struct AudioVisualiser::Impl
                 static_cast<double> (p.position - firstPosition + idx + 1) / current.sampleRate);
             if (peakCount > 0)
             {
-                std::array<float, 256> projected;
+                std::array<float, Snapshot::curveBands> projected;
                 const auto bands = std::span (projected).first (static_cast<size_t> (peakCount));
                 peakBank.project (current.spectrumPower, bands);
                 for (size_t k = 0; k < bands.size(); ++k) current.peakBands[k] = std::max (current.peakBands[k], bands[k]);

@@ -30,7 +30,7 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
     const int width = spectrogram.getWidth();
     const int slices = std::min (columns, 100);
     const VisualiserBandAxis axis { opts.historyFrequency.scale, textureBands };
-    const auto palette = colours (0);
+    const bool lightCanvas = colours (0)[0].getPerceivedBrightness() >= 0.5f;
     g.setColour (style.gridColour.value_or (juce::Colours::grey));
     for (int i = 0; i <= 4; ++i)
     {
@@ -46,13 +46,12 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
         juce::Path line;
         float strongest = 0;
         bool aboveFloor = false;
-        for (int b = 0; b < 128; ++b)
+        for (int b = 0; b < textureBands; ++b)
         {
-            const auto offset = static_cast<size_t> (column * textureBands + 2 * b);
-            const int peak = heights[offset + 1] > heights[offset] ? 1 : 0;
-            const float level = heights[offset + static_cast<size_t> (peak)] / 255.f;
+            const auto offset = static_cast<size_t> (column * textureBands + b);
+            const float level = heights[offset] / 255.f;
             strongest = std::max (strongest, level);
-            const auto pt = project (static_cast<float> (2 * axis.centre (2 * b + peak) - 1), 2 * level - 0.8f, z);
+            const auto pt = project (static_cast<float> (2 * axis.centre (b) - 1), 2 * level - 0.8f, z);
             if (level > 0)
             {
                 if (! aboveFloor) line.startNewSubPath (pt); else line.lineTo (pt);
@@ -60,8 +59,11 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
             }
             else if (aboveFloor) { line.lineTo (pt); aboveFloor = false; }
         }
-        g.setColour (palette[1].interpolatedWith (palette[2], strongest).withMultipliedAlpha (0.12f + 0.76f * (z + 1) / 2));
-        g.strokePath (line, juce::PathStrokeType (1.f));
+        auto ink = energyColour (0, strongest);
+        if (lightCanvas && (opts.palettes[0] == SignalPalette::inferno || opts.palettes[0] == SignalPalette::viridis))
+            ink = ink.darker (0.6f);
+        g.setColour (ink.withMultipliedAlpha (0.16f + 0.72f * (z + 1) / 2));
+        g.strokePath (line, juce::PathStrokeType (style.traceWidth.value_or (1.05f) * 0.85f, juce::PathStrokeType::curved));
     }
     const auto label = [&] (juce::String text, juce::Point<float> pt)
     {
@@ -114,7 +116,7 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
             }
             const float age = static_cast<float> (j + 1) / slices;
             g.setColour (ink.withMultipliedAlpha (0.07f + 0.72f * age * age));
-            g.strokePath (path, juce::PathStrokeType (1.f));
+            g.strokePath (path, juce::PathStrokeType (style.traceWidth.value_or (1.05f) * 0.85f, juce::PathStrokeType::curved));
         }
         const std::array names { "L", "R", "Now" };
         const float labelH = std::min (r.getHeight(), axisLineHeight());
@@ -165,10 +167,10 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
             fan.lineTo (origin.getPointOnCircumference (radius * length, angle));
         }
         fan.closeSubPath();
-        g.setColour (ink.withMultipliedAlpha (0.24f));
+        g.setColour (ink.withMultipliedAlpha (0.16f));
         g.fillPath (fan);
         g.setColour (ink);
-        g.strokePath (fan, juce::PathStrokeType (1.25f));
+        g.strokePath (fan, juce::PathStrokeType (style.traceWidth.value_or (1.05f), juce::PathStrokeType::curved));
         return;
     }
     const bool ms = opts.stereo == StereoMode::midSide;
@@ -192,7 +194,7 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         trace.startNewSubPath (position (data.xy[first]));
         for (size_t k = first + 1; k <= last; ++k) trace.lineTo (position (data.xy[k]));
         g.setColour (ink.withMultipliedAlpha (0.32f + 0.2f * static_cast<float> (j)));
-        g.strokePath (trace, juce::PathStrokeType (style.traceWidth.value_or (1.5f), juce::PathStrokeType::curved));
+        g.strokePath (trace, juce::PathStrokeType (style.traceWidth.value_or (1.05f), juce::PathStrokeType::curved));
     }
 }
 

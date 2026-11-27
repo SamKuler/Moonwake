@@ -62,6 +62,7 @@ private:
     double maximumHz (const FrequencyOptions&) const;
     std::array<juce::Colour, 3> colours (size_t) const;
     juce::Colour traceColour (size_t, bool secondary = false) const;
+    juce::Colour energyColour (size_t, float level) const;
 
     AudioVisualiserDisplay& shared;
     JuceSkinAdapter& adapter;

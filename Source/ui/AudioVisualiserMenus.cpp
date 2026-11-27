@@ -101,7 +101,7 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
     }
     juce::PopupMenu palette;
     int colour = 0;
-    for (auto name : { "Theme", "Monochrome", "Ice", "Ember", "Violet" })
+    for (auto name : { "Theme", "Monochrome", "Ice", "Ember", "Violet", "Inferno", "Viridis", "Phosphor" })
     {
         const auto val = static_cast<SignalPalette> (colour++);
         choice (palette, name, opts.palettes[panel] == val, [=] (auto& n) { n.palettes[panel] = val; });

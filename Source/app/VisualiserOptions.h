@@ -2,7 +2,7 @@
 
 #include "audio/VisualiserFrequencyScale.h"
 
-enum class SignalPalette { theme, monochrome, ice, ember, violet };
+enum class SignalPalette { theme, monochrome, ice, ember, violet, inferno, viridis, phosphor };
 enum class SpectrogramMode { flat, waterfall };
 enum class SpectrumMode { curve, bars };
 enum class WaveformMode { overview, scope };

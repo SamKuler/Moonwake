@@ -36,7 +36,8 @@ struct AudioVisualiserSnapshot
     int historySeconds = maxHistorySeconds;
     uint64_t epoch = 0, droppedFrames = 0;
     std::array<float, fftSize / 2 + 1> spectrumPower {};
-    std::array<float, 256> peakBands {};
+    static constexpr int curveBands = 1024, melBands = 256;
+    std::array<float, curveBands> peakBands {};
     std::array<std::array<float, 2>, 256> xy {};
     static constexpr int rawCapacity = 32768, trailCapacity = 16384;
     using StereoSample = std::array<float, 2>;

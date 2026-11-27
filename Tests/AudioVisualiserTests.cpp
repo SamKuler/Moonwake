@@ -2,6 +2,8 @@
 #include "state/VisualiserPreferences.h"
 #include "ui/VisualiserPeakStroke.h"
 #include "ui/VisualiserEnvelope.h"
+#include "ui/VisualiserTrace.h"
+#include "ui/AudioVisualiserDisplay.h"
 
 namespace
 {
@@ -26,6 +28,82 @@ public:
     AudioVisualiserTests() : UnitTest ("AudioVisualiser", "audio") {}
     void runTest() override
     {
+        beginTest ("Screen-column reduction preserves transients and sample order");
+        {
+            std::array<float, 33> signal {};
+            signal[3] = 0.9f;
+            signal[4] = -0.8f;
+            signal[21] = -0.7f;
+            signal[24] = 0.6f;
+            for (size_t columns : { 1u, 3u, 100u })
+            {
+                std::vector<size_t> emitted;
+                VisualiserTrace::forEachExtremum (signal.size(), columns, [&] (size_t i) { return signal[i]; },
+                    [&] (size_t i) { emitted.push_back (i); });
+                expect (std::is_sorted (emitted.begin(), emitted.end()));
+                expect (emitted.front() == 0 && emitted.back() == signal.size() - 1);
+                const auto step = std::max<size_t> (1, (signal.size() + columns - 1) / columns);
+                for (size_t i = 1; i < signal.size(); i += step)
+                {
+                    auto first = signal.begin() + static_cast<ptrdiff_t> (i);
+                    auto last = signal.begin() + static_cast<ptrdiff_t> (std::min (signal.size(), i + step));
+                    for (auto wanted : { *std::min_element (first, last), *std::max_element (first, last) })
+                        expect (std::any_of (emitted.begin(), emitted.end(), [&] (size_t sample)
+                            { return sample >= i && sample < std::min (signal.size(), i + step) && signal[sample] == wanted; }));
+                }
+            }
+        }
+
+        beginTest ("Continuous projection retains FFT detail and peak history while Mel keeps its bandwidth");
+        for (auto scale : { VisualiserScale::linear, VisualiserScale::logarithmic, VisualiserScale::mel })
+        {
+            AudioVisualiser source;
+            source.prepare (48000, juce::AudioChannelSet::stereo());
+            AudioVisualiserDisplay display (source);
+            struct Consumer : AudioVisualiserDisplay::Consumer { void displayChanged() override {} } consumer;
+            auto options = display.options();
+            options.spectrumFrequency.scale = scale;
+            options.peakHold = true;
+            display.setOptions (options);
+            display.setVisible (consumer, true);
+            const int bands = scale == VisualiserScale::mel ? 256 : 1024;
+            juce::AudioBuffer<float> pcm (2, n * 4);
+            pcm.clear();
+            for (int i = 0; i < n; ++i)
+                for (int ch = 0; ch < 2; ++ch)
+                    pcm.setSample (ch, i, 0.5f * std::sin (juce::MathConstants<float>::twoPi * 768.f * static_cast<float> (i) / n));
+            source.push (pcm, 0, n, source.beginBlock());
+            const auto loud = waitFor (source, n / 48000.0);
+            display.setFrozen (true);
+            display.setFrozen (false);
+            expectEquals (static_cast<int> (display.spectrum().size()), bands);
+            VisualiserFilterBank bank;
+            bank.prepare (48000, 20000, scale, bands);
+            std::vector<float> expected (static_cast<size_t> (bands));
+            bank.project (loud.spectrumPower, expected);
+            expect (std::equal (expected.begin(), expected.end(), display.spectrum().begin()));
+            const auto peak = static_cast<size_t> (std::max_element (expected.begin(), expected.end()) - expected.begin());
+            expect (expected[peak] > 0.05f);
+            expectWithinAbsoluteError (display.peakSpectrum()[peak], expected[peak], 1.e-6f);
+            pcm.clear();
+            source.push (pcm, 0, pcm.getNumSamples(), source.beginBlock());
+            waitFor (source, (n + 10 * 1600) / 48000.0);
+            display.setFrozen (true);
+            display.setFrozen (false);
+            expect (display.spectrum()[peak] < 1.e-9f);
+            expectWithinAbsoluteError (display.peakSpectrum()[peak], expected[peak], 1.e-6f);
+            display.setVisible (consumer, false);
+        }
+
+        beginTest ("All signal palettes persist independently with stable legacy choices");
+        for (auto palette : { SignalPalette::theme, SignalPalette::monochrome, SignalPalette::ice, SignalPalette::ember,
+                              SignalPalette::violet, SignalPalette::inferno, SignalPalette::viridis, SignalPalette::phosphor })
+        {
+            VisualiserOptions options;
+            options.palettes.fill (palette);
+            expect (readVisualiserPreferences (storeVisualiserPreferences (options)) == options);
+        }
+
         beginTest ("A strong interval at the left edge leaves the visible waveform and automatic scale together");
         {
             AudioVisualiser analyser;

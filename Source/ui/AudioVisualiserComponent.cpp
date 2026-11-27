@@ -1,6 +1,8 @@
 #include "AudioVisualiserComponent.h"
 #include "VisualiserPeakStroke.h"
 #include "VisualiserEnvelope.h"
+#include "VisualiserColourMaps.h"
+#include "VisualiserTrace.h"
 #include "SourcePanelActions.h"
 
 namespace
@@ -236,9 +238,18 @@ std::array<juce::Colour, 3> AudioVisualiserComponent::colours (size_t plot) cons
     {
         case SignalPalette::theme: return { floor, style.energyMid.value_or (juce::Colours::grey), style.energyHigh.value_or (ink) };
         case SignalPalette::monochrome: middle = floor.interpolatedWith (ink, 0.55f); high = ink; break;
-        case SignalPalette::ice: middle = juce::Colour (0xff4695af); high = juce::Colour (dark ? 0xffbdf5fd : 0xff005470); break;
-        case SignalPalette::ember: middle = juce::Colour (0xffca7042); high = juce::Colour (dark ? 0xffffd5a3 : 0xff862d10); break;
-        case SignalPalette::violet: middle = juce::Colour (0xff9474bd); high = juce::Colour (dark ? 0xffe8ccff : 0xff602c88); break;
+        case SignalPalette::ice: middle = juce::Colour (dark ? 0xff4eabc4 : 0xff28778f); high = juce::Colour (dark ? 0xffbdf5fd : 0xff005470); break;
+        case SignalPalette::ember: middle = juce::Colour (dark ? 0xffed9358 : 0xffb4562a); high = juce::Colour (dark ? 0xffffd5a3 : 0xff862d10); break;
+        case SignalPalette::violet: middle = juce::Colour (dark ? 0xffb08cda : 0xff8750ae); high = juce::Colour (dark ? 0xffe8ccff : 0xff602c88); break;
+        case SignalPalette::inferno:
+            middle = juce::Colour (VisualiserColourMaps::inferno[dark ? 160 : 120]);
+            high = juce::Colour (VisualiserColourMaps::inferno[dark ? 220 : 150]); break;
+        case SignalPalette::viridis:
+            middle = juce::Colour (VisualiserColourMaps::viridis[dark ? 128 : 80]);
+            high = juce::Colour (VisualiserColourMaps::viridis[dark ? 224 : 120]); break;
+        case SignalPalette::phosphor:
+            middle = juce::Colour (dark ? 0xff3dbe68 : 0xff267b3e);
+            high = juce::Colour (dark ? 0xffa9f879 : 0xff176734); break;
     }
     return { floor, middle, high };
 }
@@ -248,6 +259,20 @@ juce::Colour AudioVisualiserComponent::traceColour (size_t plot, bool secondary)
     if (opts.palettes[plot] == SignalPalette::theme)
         return (secondary ? style.rightColour : style.leftColour).value_or (juce::Colours::grey);
     return colours (plot)[secondary ? 1 : 2];
+}
+
+juce::Colour AudioVisualiserComponent::energyColour (size_t plot, float level) const
+{
+    const auto tones = colours (plot);
+    const auto palette = opts.palettes[plot];
+    if (palette == SignalPalette::inferno || palette == SignalPalette::viridis)
+    {
+        const auto& map = palette == SignalPalette::inferno ? VisualiserColourMaps::inferno : VisualiserColourMaps::viridis;
+        const auto colour = juce::Colour (map[static_cast<size_t> (juce::roundToInt (255 * level))]);
+        // Blend the lowest 8% of the displayed range into the canvas; retain the map above it.
+        return level < 0.08f ? tones[0].interpolatedWith (colour, level / 0.08f) : colour;
+    }
+    return level < 0.5f ? tones[0].interpolatedWith (tones[1], 2 * level) : tones[1].interpolatedWith (tones[2], 2 * level - 1);
 }
 
 double AudioVisualiserComponent::maximumHz (const FrequencyOptions& f) const
@@ -279,12 +304,11 @@ void AudioVisualiserComponent::updateSpectrogram()
     auto it = std::upper_bound (first, data.history.end(), lastSeconds,
         [] (double t, const VisualiserHistoryRow& row) { return t < row.seconds; });
     if (it == data.history.end()) return;
-    const auto tones = colours (0);
     std::array<juce::Colour, 256> palette;
     for (size_t i = 0; i < palette.size(); ++i)
     {
         float t = static_cast<float> (i) / 255;
-        palette[i] = t < 0.5f ? tones[0].interpolatedWith (tones[1], 2 * t) : tones[1].interpolatedWith (tones[2], 2 * t - 1);
+        palette[i] = energyColour (0, t);
     }
     juce::Image::BitmapData pixels (spectrogram, juce::Image::BitmapData::readWrite);
     std::array<float, textureBands> power;
@@ -555,6 +579,7 @@ void AudioVisualiserComponent::drawHistory (juce::Graphics& g, juce::Rectangle<f
     const float inset = r.getHeight() * static_cast<float> (axis.centre (0) - axis.spacing() / 2);
     r = r.reduced (0.f, inset);
     juce::Graphics::ScopedSaveState saved (g);
+    g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
     g.addTransform (juce::AffineTransform::scale (r.getWidth() / static_cast<float> (width), r.getHeight() / textureBands)
                         .translated (r.getX(), r.getY()));
     int cursor = width - columns;
@@ -581,20 +606,31 @@ void AudioVisualiserComponent::drawSpectrum (juce::Graphics& g, juce::Rectangle<
         const auto width = r.getWidth() * static_cast<float> (axis.spacing());
         const auto ink = traceColour (1, peak);
         g.setColour (ink.withMultipliedAlpha (peak ? 0.9f : 0.78f));
-        for (int i = 0; i < count; ++i)
+        const auto point = [&] (size_t i)
         {
-            const float x = r.getX() + r.getWidth() * static_cast<float> (axis.centre (i));
-            const float y = r.getY() + r.getHeight() * std::clamp (-peakDb (levels[i]) / opts.spectrumFrequency.levelRange, 0.f, 1.f);
-            if (bars)
+            return juce::Point<float> (r.getX() + r.getWidth() * static_cast<float> (axis.centre (static_cast<int> (i))),
+                r.getY() + r.getHeight() * std::clamp (-peakDb (levels[i]) / opts.spectrumFrequency.levelRange, 0.f, 1.f));
+        };
+        if (bars)
+        {
+            for (size_t i = 0; i < levels.size(); ++i)
             {
-                const float bar = std::max (0.75f, width * 0.73f);
-                g.fillRect (x - bar * 0.5f, y, bar, peak ? 1.1f : r.getBottom() - y);
+                const auto p = point (i);
+                const float bar = std::max (0.75f, width - std::min (2.0f, width * 0.27f));
+                if (! peak)
+                    g.setGradientFill (juce::ColourGradient (ink.withMultipliedAlpha (0.86f), 0, p.y,
+                                                            ink.withMultipliedAlpha (0.28f), 0, r.getBottom(), false));
+                g.fillRect (p.x - bar * 0.5f, p.y, bar, peak ? 1.0f : r.getBottom() - p.y);
             }
-            else if (i == 0) path.startNewSubPath (x, y);
-            else path.lineTo (x, y);
+        }
+        else
+        {
+            const auto pixels = static_cast<size_t> (std::clamp (std::ceil (r.getWidth() * g.getInternalContext().getPhysicalPixelScaleFactor()), 1.f, 4096.f));
+            VisualiserTrace::forEachExtremum (levels.size(), pixels, [&] (size_t i) { return levels[i]; },
+                [&] (size_t i) { if (i == 0) path.startNewSubPath (point (i)); else path.lineTo (point (i)); });
         }
         if (bars) return;
-        const float stroke = style.traceWidth.value_or (1.5f);
+        const float stroke = style.traceWidth.value_or (1.05f);
         if (peak)
         {
             g.fillPath (VisualiserPeakStroke::create (path, std::max (0.8f, stroke * 0.8f)));
@@ -605,8 +641,8 @@ void AudioVisualiserComponent::drawSpectrum (juce::Graphics& g, juce::Rectangle<
             fill.lineTo (r.getX() + r.getWidth() * static_cast<float> (axis.centre (count - 1)), r.getBottom());
             fill.lineTo (r.getX() + r.getWidth() * static_cast<float> (axis.centre (0)), r.getBottom());
             fill.closeSubPath();
-            g.setGradientFill (juce::ColourGradient (ink.withMultipliedAlpha (0.21f), 0, r.getY(),
-                                                     ink.withMultipliedAlpha (0.035f), 0, r.getBottom(), false));
+            g.setGradientFill (juce::ColourGradient (ink.withMultipliedAlpha (0.13f), 0, r.getY(),
+                                                     ink.withMultipliedAlpha (0.015f), 0, r.getBottom(), false));
             g.fillPath (fill);
             g.setColour (ink);
             g.strokePath (path, juce::PathStrokeType (stroke, juce::PathStrokeType::curved));
@@ -658,10 +694,10 @@ void AudioVisualiserComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<
             }
             envelope.closeSubPath();
             const auto ink = traceColour (2, c != 0);
-            g.setColour (ink.withMultipliedAlpha (opts.overlay ? 0.31f : 0.54f));
+            g.setColour (ink.withMultipliedAlpha (opts.overlay ? 0.16f : 0.25f));
             g.fillPath (envelope);
-            g.setColour (ink.withMultipliedAlpha (0.88f));
-            g.strokePath (envelope, juce::PathStrokeType (std::max (0.8f, style.traceWidth.value_or (1.5f) * 0.73f)));
+            g.setColour (ink.withMultipliedAlpha (0.84f));
+            g.strokePath (envelope, juce::PathStrokeType (std::max (0.8f, style.traceWidth.value_or (1.05f) * 0.73f)));
         }
         else if (opts.waveform == WaveformMode::scope && data.sampleRate > 0)
         {
@@ -675,24 +711,10 @@ void AudioVisualiserComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<
                                            amplitudeY (data.raw[first + i][c]));
             };
             if (count == 0) continue;
-            path.startNewSubPath (point (0));
-            // At most two extrema per visible pixel. Both points retain their original sample time and order.
-            const auto pixelCount = static_cast<size_t> (std::clamp (juce::roundToInt (r.getWidth()), 1, 4096));
-            const auto step = std::max<size_t> (1, (count + pixelCount - 1) / pixelCount);
-            for (size_t i = 1; i < count; i += step)
-            {
-                const auto end = std::min (count, i + step);
-                size_t lo = i, hi = i;
-                for (size_t j = i + 1; j < end; ++j)
-                {
-                    if (data.raw[first + j][c] < data.raw[first + lo][c]) lo = j;
-                    if (data.raw[first + j][c] > data.raw[first + hi][c]) hi = j;
-                }
-                path.lineTo (point (std::min (lo, hi)));
-                if (hi != lo) path.lineTo (point (std::max (lo, hi)));
-            }
-            path.lineTo (point (count - 1));
-            g.strokePath (path, juce::PathStrokeType (style.traceWidth.value_or (1.5f)));
+            const auto pixels = static_cast<size_t> (std::clamp (std::ceil (r.getWidth() * g.getInternalContext().getPhysicalPixelScaleFactor()), 1.f, 4096.f));
+            VisualiserTrace::forEachExtremum (count, pixels, [&] (size_t i) { return data.raw[first + i][c]; },
+                [&] (size_t i) { if (i == 0) path.startNewSubPath (point (i)); else path.lineTo (point (i)); });
+            g.strokePath (path, juce::PathStrokeType (style.traceWidth.value_or (1.05f)));
         }
     }
 }

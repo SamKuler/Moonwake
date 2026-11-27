@@ -5,7 +5,7 @@
   "controlStyle": {
     "padding": 12,
     "itemGap": 10,
-    "traceWidth": 1.35,
+    "traceWidth": 1.05,
     "gridColour": {
       "$ref": "colors.listening.analysis.grid"
     },

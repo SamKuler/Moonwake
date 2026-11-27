@@ -40,8 +40,8 @@ private:
     AudioVisualiserSnapshot frame;
     VisualiserOptions preferences;
     VisualiserFilterBank bank;
-    std::array<float, 256> levels {}, peaks {};
-    size_t bandCount = 256;
+    std::array<float, AudioVisualiserSnapshot::curveBands> levels {}, peaks {};
+    size_t bandCount = levels.size();
     std::set<Consumer*> visible;
     juce::ListenerList<Consumer> observers;
     juce::String track;
