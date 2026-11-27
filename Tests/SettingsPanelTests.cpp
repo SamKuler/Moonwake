@@ -1242,14 +1242,17 @@ public:
             static_cast<void> (root.deleteRecursively());
         }
 
-        beginTest ("Classic Settings retains its continuous layout and nested page scrolling");
+        beginTest ("Third-party continuous Settings retains nested page scrolling");
         {
             const auto rootDirectory = freshPanelDirectory ("layout-host");
             SkinManager manager;
             SkinValidationReport report;
             expect (manager.initialise (rootDirectory.getChildFile ("installed"), report),
                     report.toText());
-            expect (manager.activate ({ "builtin.classic", "1.0.0" }, false, report), report.toText());
+            const auto continuousFixture = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/skins/continuous-settings");
+            const auto importedContinuous = manager.importSkin (continuousFixture);
+            expect (! importedContinuous.hasErrors(), importedContinuous.toText());
+            expect (manager.activate ({ "com.example.continuous-settings", "1.0.0" }, false, report), report.toText());
             PlayerController controller (std::make_unique<PanelAudioBackend>());
             expect (controller.selectOutputDevice ("Aggregate 10ch").isEmpty());
             expect (controller.setOutputLayout (OutputLayout::sevenOneTwo).isEmpty());
@@ -1485,8 +1488,7 @@ public:
 
             beginTest ("Continuous Settings fits visible directory rows and leaves legacy fixed lists at their authored height");
             const auto continuous = rootDirectory.getChildFile ("continuous");
-            const auto classic = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Resources/Skins/Classic");
-            expect (classic.copyDirectoryTo (continuous));
+            expect (continuousFixture.copyDirectoryTo (continuous));
             auto manifestFile = continuous.getChildFile ("manifest.json");
             auto manifest = juce::JSON::parse (manifestFile);
             manifest.getDynamicObject()->setProperty ("id", "com.example.continuous-directories");
@@ -1519,7 +1521,7 @@ public:
             {
                 expect (host.apply (SkinLayoutEntry::settings, root.getLocalBounds(), 1.0f, report), report.toText());
             };
-            for (const auto& skin : { SkinSelection { "com.example.continuous-directories", "1.0.0" }, SkinSelection { "builtin.classic", "1.0.0" } })
+            for (const auto& skin : { SkinSelection { "com.example.continuous-directories", "1.0.0" }, SkinSelection { "com.example.continuous-settings", "1.0.0" } })
             {
                 expect (manager.activate (skin, false, report), report.toText());
                 music.refresh ({ watched.front() });
@@ -1528,7 +1530,7 @@ public:
                 if (! directories) continue;
                 const int one = directories->getHeight();
                 music.refresh (watched);
-                if (skin.id == "builtin.classic") expectEquals (directories->getHeight(), one);
+                if (skin.id == "com.example.continuous-settings") expectEquals (directories->getHeight(), one);
                 else expect (directories->getHeight() > one, "A continuous Settings page grows its visible fitRows list");
                 directories->selectRow (11);
                 expect (directories->getViewport()->getViewPositionY() > 0);

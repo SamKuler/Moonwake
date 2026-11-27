@@ -1626,7 +1626,8 @@ void JuceSkinAdapter::drawListBoxRow (
     const auto durationDrawn = drawCell (cells.duration, "duration", durationText, "right");
     const auto artistDrawn = drawCell (cells.artist, "artist", artist, "left");
     const auto albumDrawn = drawCell (cells.album, "album", album, "left");
-    if (! surfaceDrawn && ! titleDrawn && ! locationDrawn && ! durationDrawn && ! artistDrawn && ! albumDrawn)
+    const auto indexDrawn = drawCell (cells.index, "index", juce::String (rowNumber + 1), "right");
+    if (! surfaceDrawn && ! titleDrawn && ! locationDrawn && ! durationDrawn && ! artistDrawn && ! albumDrawn && ! indexDrawn)
         drawBinding (graphics, list, SkinRenderTarget::table, std::move (context));
 }
 

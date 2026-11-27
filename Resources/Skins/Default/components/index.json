@@ -121,11 +121,23 @@
     "listeningAmbientTime": "components/listeningAmbientTime.json",
     "studioAmbientTime": "components/studioAmbientTime.json",
     "listeningAnalysisTitle": "components/listeningAnalysisTitle.json",
-    "studioAnalysisTitle": "components/studioAnalysisTitle.json"
+    "studioAnalysisTitle": "components/studioAnalysisTitle.json",
+    "lyricsAnnotation": {
+      "renderer": "components/lyricsAnnotation.json"
+    },
+    "lyricsImmersiveAnnotation": {
+      "renderer": "components/lyricsImmersiveAnnotation.json"
+    },
+    "darkLyricsImmersiveAnnotation": {
+      "renderer": "components/darkLyricsImmersiveAnnotation.json"
+    },
+    "darkLyricsAnnotation": {
+      "renderer": "components/darkLyricsAnnotation.json"
+    }
   },
   "textButton": {
     "studio": "components/studio-button.json",
-    "studioNeutral": "components/studio-button.json",
+    "studioNeutral": "components/studioFieldAction.json",
     "studioPrimary": "components/studio-primary-button.json",
     "studioIconNeutral": {
       "renderer": "components/studio-icon-button.json",
@@ -190,7 +202,7 @@
       }
     },
     "listening": "components/listening-button.json",
-    "listeningNeutral": "components/listening-button.json",
+    "listeningNeutral": "components/listeningFieldAction.json",
     "listeningPrimary": "components/listening-primary-button.json",
     "listeningIconNeutral": {
       "renderer": "components/listening-icon-button.json",
@@ -692,7 +704,8 @@
         "cell.location": "label.listeningTable",
         "cell.duration": "label.listeningTable",
         "cell.artist": "label.listeningTable",
-        "cell.album": "label.listeningTable"
+        "cell.album": "label.listeningTable",
+        "cell.index": "label.listeningTable"
       }
     },
     "studioSourceItems": {
@@ -705,7 +718,8 @@
         "cell.location": "label.studioTable",
         "cell.duration": "label.studioTable",
         "cell.artist": "label.studioTable",
-        "cell.album": "label.studioTable"
+        "cell.album": "label.studioTable",
+        "cell.index": "label.studioTable"
       }
     }
   },
@@ -839,6 +853,20 @@
       "slots": {
         "frame.background": "surface.studioLyricsBase",
         "frame.overlay": "surface.studioLyricsVeil"
+      }
+    },
+    "listeningFocus": {
+      "renderer": "components/listening-focus-artwork.json",
+      "slots": {
+        "frame.background": "surface.artworkOverlay",
+        "frame.overlay": "surface.artworkOverlay"
+      }
+    },
+    "studioFocus": {
+      "renderer": "components/studio-focus-artwork.json",
+      "slots": {
+        "frame.background": "surface.artworkOverlay",
+        "frame.overlay": "surface.artworkOverlay"
       }
     }
   },
@@ -1234,7 +1262,9 @@
       "slots": {
         "line.text": "label.lyricsDocumentLine",
         "empty.title": "label.lyricsEmptyTitle",
-        "empty.detail": "label.lyricsEmptyDetail"
+        "empty.detail": "label.lyricsEmptyDetail",
+        "line.romanization": "label.lyricsAnnotation",
+        "line.translation": "label.lyricsAnnotation"
       }
     },
     "immersive": {
@@ -1242,7 +1272,9 @@
       "slots": {
         "line.text": "label.lyricsImmersiveLine",
         "empty.title": "label.lyricsEmptyTitle",
-        "empty.detail": "label.lyricsEmptyDetail"
+        "empty.detail": "label.lyricsEmptyDetail",
+        "line.romanization": "label.lyricsImmersiveAnnotation",
+        "line.translation": "label.lyricsImmersiveAnnotation"
       }
     },
     "line": {
@@ -1266,7 +1298,9 @@
       "slots": {
         "line.text": "label.darkLyricsImmersiveLine",
         "empty.title": "label.darkLyricsEmptyTitle",
-        "empty.detail": "label.darkLyricsEmptyDetail"
+        "empty.detail": "label.darkLyricsEmptyDetail",
+        "line.romanization": "label.darkLyricsImmersiveAnnotation",
+        "line.translation": "label.darkLyricsImmersiveAnnotation"
       }
     },
     "darkDocument": {
@@ -1274,7 +1308,9 @@
       "slots": {
         "line.text": "label.darkLyricsDocumentLine",
         "empty.title": "label.darkLyricsEmptyTitle",
-        "empty.detail": "label.darkLyricsEmptyDetail"
+        "empty.detail": "label.darkLyricsEmptyDetail",
+        "line.romanization": "label.darkLyricsAnnotation",
+        "line.translation": "label.darkLyricsAnnotation"
       }
     }
   },
@@ -1325,7 +1361,9 @@
         "action": "textButton.listeningNeutral",
         "results": "table.listeningSourceItems",
         "status": "label.listeningMuted",
-        "action.icon": "textButton.listeningTaskIcon"
+        "action.icon": "textButton.listeningTaskIcon",
+        "action.primary": "textButton.listeningPrimary",
+        "action.secondary": "textButton.listeningFieldAction"
       }
     },
     "studio": {
@@ -1336,7 +1374,9 @@
         "action": "textButton.studioNeutral",
         "results": "table.studioSourceItems",
         "status": "label.studioMuted",
-        "action.icon": "textButton.studioTaskIcon"
+        "action.icon": "textButton.studioTaskIcon",
+        "action.primary": "textButton.studioPrimary",
+        "action.secondary": "textButton.studioFieldAction"
       }
     }
   },

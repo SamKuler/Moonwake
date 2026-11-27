@@ -451,8 +451,10 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForTarget (
             addContext (result, {
                 { "lyrics.synced", Type::boolean }, { "lyrics.following", Type::boolean },
                 { "lyrics.hasText", Type::boolean }, { "lyrics.presentation", Type::string },
+                { "lyrics.showTranslation", Type::boolean }, { "lyrics.showRomanization", Type::boolean },
                 { "line.index", Type::number }, { "line.active", Type::boolean },
-                { "line.past", Type::boolean }, { "line.timeSeconds", Type::number }
+                { "line.past", Type::boolean }, { "line.timeSeconds", Type::number },
+                { "line.role", Type::string }, { "line.synced", Type::boolean }
             });
             break;
 
@@ -573,8 +575,10 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForCompositeSlot (
             addContext (result, {
                 { "lyrics.synced", Type::boolean }, { "lyrics.following", Type::boolean },
                 { "lyrics.hasText", Type::boolean }, { "lyrics.presentation", Type::string },
+                { "lyrics.showTranslation", Type::boolean }, { "lyrics.showRomanization", Type::boolean },
                 { "line.index", Type::number }, { "line.active", Type::boolean },
-                { "line.past", Type::boolean }, { "line.timeSeconds", Type::number }
+                { "line.past", Type::boolean }, { "line.timeSeconds", Type::number },
+                { "line.role", Type::string }, { "line.synced", Type::boolean }
             });
             break;
 

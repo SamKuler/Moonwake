@@ -4,6 +4,7 @@
 #include <string_view>
 
 enum class AppearanceMode { light, dark, system };
+enum class ArtworkStyle { cover, vinyl };
 
 enum class ListeningView { deck, artwork, lyrics, visualizer };
 enum class SettingsSection { audio, calibration, loudness, music, plugins, appearance, sources };

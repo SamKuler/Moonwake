@@ -15,14 +15,23 @@
       "opacity": 1
     },
     {
+      "id": "interaction",
+      "type": "ellipse",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 1
+      },
+      "fill": {
+        "$ref": "colors.listening.text"
+      },
+      "opacity": 0
+    },
+    {
       "id": "focus",
       "type": "ellipse",
       "frame": {
         "anchor": "bounds",
         "inset": 3
-      },
-      "visible": {
-        "$context": "state.focused"
       },
       "fill": "#00000000",
       "stroke": {
@@ -30,18 +39,31 @@
           "$context": "appearance.onAccentLight"
         },
         "width": 1.4
-      }
+      },
+      "opacity": 0
     }
   ],
   "variants": {
     "hover": {
-      "body.opacity": 0.9
+      "interaction.opacity": {
+        "$ref": "metrics.controlHoverOpacity"
+      }
     },
     "pressed": {
-      "body.opacity": 0.75
+      "interaction.opacity": {
+        "$ref": "metrics.controlPressedOpacity"
+      }
     },
     "disabled": {
-      "body.opacity": 0.25
+      "body.opacity": 0.6,
+      "focus.opacity": 0,
+      "body.fill": {
+        "$ref": "colors.listening.control"
+      },
+      "interaction.opacity": 0
+    },
+    "focused": {
+      "focus.opacity": 1
     }
   },
   "transitions": {
@@ -51,7 +73,37 @@
       },
       "easing": "easeOut",
       "properties": [
-        "body.opacity"
+        "interaction.opacity"
+      ]
+    },
+    "pressed": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "interaction.opacity"
+      ]
+    },
+    "disabled": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.fill",
+        "body.opacity",
+        "focus.opacity",
+        "interaction.opacity"
+      ]
+    },
+    "focused": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "focus.opacity"
       ]
     }
   },

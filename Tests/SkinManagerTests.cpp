@@ -174,7 +174,8 @@ public:
             const auto entries = registry.entries();
             expectEquals (countSelection (entries, "builtin.foundation"), 1);
             expectEquals (countSelection (entries, "builtin.default"), 1);
-            expectEquals (countSelection (entries, "builtin.classic"), 1);
+            expectEquals (static_cast<int> (std::count_if (entries.begin(), entries.end(),
+                [] (const auto& entry) { return entry.builtIn; })), 2);
             expectEquals (countSelection (entries, "com.example.manager"), 2);
             expect (registry.contains ({ "com.example.manager", "2.0.0" }));
             const auto metadata = std::find_if (
@@ -446,6 +447,26 @@ public:
             expectEquals (fatalCallbacks, 1);
         }
 
+        beginTest ("unavailable saved skins retain the initial default session and report the missing selection");
+        {
+            for (const auto* missingId : { "builtin.classic", "com.example.removed" })
+            {
+                const auto root = freshDirectory ("missing-saved-skin");
+                SkinManager manager;
+                SkinValidationReport report;
+                expect (manager.initialise (root.getChildFile ("installs"), report), report.toText());
+                const auto initialSession = manager.activeSession();
+                const auto initialSelection = manager.activeSelection();
+                expect (! manager.activate ({ missingId, "1.0.0" }, false, report));
+                expect (report.hasCode ("RUNTIME005"), report.toText());
+                expect (manager.activeSession() == initialSession);
+                expect (manager.activeSelection() == initialSelection);
+                expect (manager.committedSelection() == initialSelection);
+                expectEquals (initialSelection.id, juce::String ("builtin.default"));
+                static_cast<void> (root.deleteRecursively());
+            }
+        }
+
         beginTest ("Foundation remains an internal fallback and old selections restore the default skin");
         {
             const auto root = freshDirectory ("internal-foundation");
@@ -460,11 +481,9 @@ public:
                     != installed.end());
 
             const auto choices = manager.selectableSkinDescriptions();
-            expectEquals (static_cast<int> (choices.size()), 2);
+            expectEquals (static_cast<int> (choices.size()), 1);
             expect (std::any_of (choices.begin(), choices.end(), [&] (const auto& choice)
                 { return choice.selection == defaultSkin; }));
-            expect (std::any_of (choices.begin(), choices.end(), [] (const auto& choice)
-                { return choice.selection.id == "builtin.classic" && choice.name == "Classic" && choice.builtIn; }));
             expect (std::none_of (choices.begin(), choices.end(), [&] (const auto& choice)
                 { return choice.selection == foundation; }));
             expect (manager.activate ({ "builtin.default", "1.0.0" }, false, report), report.toText());
@@ -477,7 +496,7 @@ public:
             expect (manager.activeSelection() == foundation);
             expect (manager.activeSession()->health() == SkinSessionHealth::healthy);
             const auto fallbackChoices = manager.selectableSkinDescriptions();
-            expectEquals (static_cast<int> (fallbackChoices.size()), 2);
+            expectEquals (static_cast<int> (fallbackChoices.size()), 1);
             expect (std::none_of (fallbackChoices.begin(), fallbackChoices.end(), [&] (const auto& choice)
                 { return choice.selection == foundation; }));
             expect (manager.preview (defaultSkin, report), report.toText());

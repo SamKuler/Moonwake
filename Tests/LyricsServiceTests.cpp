@@ -343,6 +343,136 @@ public:
             expect (embeddedTrack.file.replaceWithText ("audio placeholder"));
         }
 
+        beginTest ("Source translations and readings survive a cache restart and retain word-timed payload");
+        {
+            auto remote = track;
+            remote.source.kind = TrackSource::Kind::catalog;
+            remote.source.provider = "archive";
+            remote.source.itemId = "multilingual";
+            const auto sourceCache = directory.getChildFile ("multilingual-cache");
+            std::atomic<int> sourceRequests { 0 };
+            const LyricsBundle bundle {
+                juce::String::fromUTF8 ("[00:01]空を見る"),
+                juce::String::fromUTF8 ("[00:01.000]仰望天空"),
+                "[00:01.00]sora o miru",
+                juce::String::fromUTF8 ("[00:01.000]<0,200>空<200,100>を<300,400>見る")
+            };
+            const auto lookup = [&] (const std::atomic_bool&, LyricsBundle& output)
+            { ++sourceRequests; output = bundle; return juce::Result::ok(); };
+            const auto verify = [&]
+            {
+                if (! waitLoaded()) return;
+                expect (loaded->state == LyricsLoadResult::State::ready);
+                expectEquals (static_cast<int> (loaded->document.lines.size()), 1);
+                if (! loaded->document.lines.empty())
+                {
+                    expectEquals (loaded->document.lines[0].romanization, juce::String ("sora o miru"));
+                    expectEquals (loaded->document.lines[0].translation, juce::String::fromUTF8 ("仰望天空"));
+                    expectWithinAbsoluteError (loaded->document.lines[0].timeSeconds, 1.0, 0.000001);
+                }
+            };
+            {
+                LyricsService service (sourceCache, http);
+                loaded.reset();
+                service.loadSource (remote, "source-revision-1", std::make_shared<std::atomic_bool> (false), lookup, receive);
+                verify();
+            }
+            const auto saved = juce::JSON::parse (sourceCache.getChildFile (LyricsService::trackKey (remote) + ".cache.json"));
+            expectEquals (saved["lxlyric"].toString(), bundle.lxlyric);
+            {
+                LyricsService service (sourceCache, http);
+                expect (service.setOnlineLookupEnabled (false).wasOk());
+                loaded.reset();
+                service.loadSource (remote, "source-revision-1", std::make_shared<std::atomic_bool> (false), lookup, receive);
+                verify();
+                expectEquals (sourceRequests.load(), 1);
+            }
+            auto legacy = saved.clone();
+            legacy.getDynamicObject()->setProperty ("version", 1);
+            for (auto field : { "tlyric", "rlyric", "lxlyric" }) legacy.getDynamicObject()->removeProperty (field);
+            const auto cacheFile = sourceCache.getChildFile (LyricsService::trackKey (remote) + ".cache.json");
+            expect (cacheFile.replaceWithText (juce::JSON::toString (legacy)));
+            {
+                LyricsService service (sourceCache, http);
+                loaded.reset();
+                service.loadSource (remote, "source-revision-1", std::make_shared<std::atomic_bool> (false), lookup, receive);
+                if (waitLoaded()) expectEquals (loaded->document.lines.front().text, juce::String::fromUTF8 ("空を見る"));
+                expectEquals (sourceRequests.load(), 1);
+                expect (service.setOnlineLookupEnabled (true).wasOk());
+                beginTest ("Failed online source upgrades retain valid identity-matched cached lyrics");
+                const auto oldCache = cacheFile.loadFileAsString();
+                std::atomic<int> failedRequests { 0 };
+                const auto unavailable = [&] (const std::atomic_bool&, LyricsBundle&)
+                { ++failedRequests; return juce::Result::fail ("Source unavailable"); };
+                loaded.reset();
+                service.loadSource (remote, "source-revision-1", std::make_shared<std::atomic_bool> (false), unavailable, receive);
+                if (waitLoaded())
+                {
+                    expect (loaded->state == LyricsLoadResult::State::ready);
+                    expectEquals (loaded->document.plainText, juce::String::fromUTF8 ("空を見る"));
+                    expectEquals (loaded->error, juce::String ("Source unavailable"));
+                }
+                expectEquals (failedRequests.load(), 1);
+                expectEquals (cacheFile.loadFileAsString(), oldCache);
+                loaded.reset();
+                service.loadSource (remote, "source-revision-1", std::make_shared<std::atomic_bool> (false),
+                    [] (const std::atomic_bool&, LyricsBundle& output)
+                    { output = {}; return juce::Result::ok(); }, receive);
+                if (waitLoaded())
+                {
+                    expect (loaded->state == LyricsLoadResult::State::ready);
+                    expectEquals (loaded->document.plainText, juce::String::fromUTF8 ("空を見る"));
+                    expect (loaded->error.isNotEmpty());
+                }
+                expectEquals (cacheFile.loadFileAsString(), oldCache);
+                loaded.reset();
+                service.loadSource (remote, "source-revision-2", std::make_shared<std::atomic_bool> (false), unavailable, receive);
+                if (waitLoaded())
+                {
+                    expect (loaded->state == LyricsLoadResult::State::networkError);
+                    expect (loaded->document.lines.empty() && loaded->document.plainText.isEmpty());
+                }
+                expectEquals (cacheFile.loadFileAsString(), oldCache);
+                beginTest ("A recovered source replaces its legacy cache with complete streams");
+                loaded.reset();
+                service.loadSource (remote, "source-revision-1", std::make_shared<std::atomic_bool> (false), lookup, receive);
+                verify();
+                expectEquals (sourceRequests.load(), 2);
+                const auto upgraded = juce::JSON::parse (cacheFile);
+                expectEquals (static_cast<int> (upgraded["version"]), 2);
+                expectEquals (upgraded["rlyric"].toString(), bundle.rlyric);
+                beginTest ("Explicit source refresh failures retain complete cached translations and the error");
+                loaded.reset();
+                service.loadSource (remote, "source-revision-1", std::make_shared<std::atomic_bool> (false), unavailable, receive, true);
+                verify();
+                if (loaded) expectEquals (loaded->error, juce::String ("Source unavailable"));
+                expectEquals (failedRequests.load(), 3);
+            }
+        }
+        beginTest ("Translation and reading visibility persist without overwriting online lookup");
+        {
+            const auto settingsCache = directory.getChildFile ("annotation-settings");
+            {
+                LyricsService service (settingsCache, http);
+                expect (service.isTranslationVisible() && service.isRomanizationVisible());
+                expect (service.setTranslationVisible (false).wasOk());
+                expect (service.setOnlineLookupEnabled (false).wasOk());
+                expect (service.setRomanizationVisible (false).wasOk());
+            }
+            {
+                LyricsService service (settingsCache, http);
+                expect (! service.isOnlineLookupEnabled());
+                expect (! service.isTranslationVisible() && ! service.isRomanizationVisible());
+                expect (service.setTranslationVisible (true).wasOk());
+                expect (! service.isOnlineLookupEnabled() && ! service.isRomanizationVisible());
+            }
+            const auto legacySettings = settingsCache.getChildFile ("settings.json");
+            expect (legacySettings.replaceWithText ("{\"online\":false}"));
+            LyricsService legacy (settingsCache, http);
+            expect (! legacy.isOnlineLookupEnabled());
+            expect (legacy.isTranslationVisible() && legacy.isRomanizationVisible());
+        }
+
         beginTest ("An offline refresh keeps the previously downloaded document");
         {
             auto refreshTrack = track; refreshTrack.libraryId = "refresh";

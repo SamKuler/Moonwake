@@ -1,0 +1,429 @@
+#include "ui/OnlineMusicPanel.h"
+#include "app/PlayerController.h"
+#include "fixtures/LibraryAudioBackend.h"
+#include "fixtures/LoopbackHttp.h"
+#include "fixtures/SkinTestControl.h"
+#include "fixtures/TestComponentPeer.h"
+#include "fixtures/WavServer.h"
+#include "ui/SkinLayoutHost.h"
+#include "skin/SkinBuiltInPackages.h"
+#include "skin/SkinCompiler.h"
+
+#if JUCE_MAC
+namespace
+{
+bool awaitCollections (const std::function<bool()>& finished)
+{
+    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 10000;
+    while (! finished() && juce::Time::getMillisecondCounterHiRes() < deadline)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+    return finished();
+}
+
+template<class T> T* collectionControl (juce::Component& root, const juce::String& title)
+{
+    for (auto* child : root.getChildren())
+    {
+        if (auto* result = dynamic_cast<T*> (child); result && (child->getTitle() == title
+            || (dynamic_cast<juce::Button*> (child) && dynamic_cast<juce::Button*> (child)->getButtonText() == title))) return result;
+        if (auto* result = collectionControl<T> (*child, title)) return result;
+    }
+    return nullptr;
+}
+
+class CollectionPlayer final : public PlayerController
+{
+public:
+    using PlayerController::PlayerController;
+    std::vector<LiveInputDevice> getAudioInputDevices() const override { return {}; }
+};
+
+class OnlineCollectionBrowsingTests final : public juce::UnitTest
+{
+public:
+    OnlineCollectionBrowsingTests() : UnitTest ("Online collection browsing", "ui") {}
+    void runTest() override
+    {
+        beginTest ("A declared collection catalogue returns charts and playlists with independent pagination");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        const juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        WavServer audio;
+        juce::WaitableEvent entered, release;
+        LoopbackHttp gate ([&] (juce::StreamingSocket& socket)
+        {
+            entered.signal(); release.wait (3000);
+            LoopbackHttp::reply ("200 OK", "ready") (socket);
+        });
+        auto script = root.getChildFile ("collections.js");
+        const auto code = juce::String (R"JS(
+moonwake.register({name:'Collection fixture',version:'1',providers:[
+  {id:'archive',name:'Field archive',actions:['collections','playlist','search','resolve'],qualities:['original']},
+  {id:'cycle',name:'Cursor fixture',actions:['collections','playlist']},
+  {id:'duplicates',name:'Identity fixture',actions:['collections','playlist']},
+  {id:'legacy',name:'Search archive',actions:['search','playlist']},
+  {id:'slow',name:'Delayed fixture',actions:['collections','playlist']}
+]},async ({provider,action,params})=>{
+  const track=id=>({id,title:id==='one'?'Night crossing':id==='two'?'Harbour lights':'Quiet morning',
+    artists:['Field Ensemble'],album:'Harbour sessions',durationSeconds:183});
+  if(action==='resolve')return {url:'AUDIO_URL',version:'fixture'};
+  if(action==='collections'){
+    if(params.limit!==50)throw Error('Missing bounded page size');
+    if(provider==='slow')await new Promise((resolve,reject)=>moonwake.request('GATE_URL',{},error=>error?reject(error):resolve()));
+    if(provider==='cycle')return {items:[{id:params.cursor?'second':'first',name:'Cursor page',kind:'chart'}],nextCursor:'again'};
+    if(provider==='duplicates')return {items:[{id:'repeated',name:'Repeated set',kind:'playlist'}],nextCursor:params.cursor?null:'next'};
+    return {items:params.cursor?[{id:'archive-set',name:'Archive sessions',kind:'playlist'}]:[
+      {id:'weekly',name:'Weekly recordings',kind:'chart',description:'Recordings ordered by the archive'},
+      {id:'evening',name:'Evening sessions',kind:'playlist'}],nextCursor:params.cursor?null:'more',total:3};
+  }
+  if(action==='playlist'){
+    if(!['weekly','evening','archive-set'].includes(params.input))throw Error('Unknown stable collection ID');
+    return {id:params.input,name:params.input==='weekly'?'Weekly recordings':'Evening sessions',
+      items:params.cursor?[track('three')]:[track('one'),track('two')],nextCursor:params.cursor?null:'end',total:3};
+  }
+  return {items:[track('one')],nextCursor:null,total:1};
+})
+)JS").replace ("AUDIO_URL", "http://127.0.0.1:" + juce::String (audio.listener.getBoundPort()) + "/music.wav")
+             .replace ("GATE_URL", gate.address());
+        expect (script.replaceWithText (code));
+        PluginScannerConfiguration scanner;
+        scanner.candidateProvider = [] (const juce::String&, const juce::FileSearchPath&) { return juce::StringArray {}; };
+        auto backend = std::make_unique<LibraryAudioBackend>();
+        auto* device = backend.get();
+        CollectionPlayer player (std::move (backend), scanner, root.getChildFile ("art"), root.getChildFile ("audio"),
+            MusicSourceStore (root.getChildFile ("sources.xml")), MusicSourceRuntime (juce::File (MOONWAKE_RUNNER_PATH)));
+        const auto initialSetupChanges = device->setupChanges;
+        auto& api = player.musicSources();
+        const auto completed = [&]
+        {
+            const auto done = awaitCollections ([&] { return ! api.view().busy; });
+            expect (done && api.view().error.isEmpty(), api.view().error);
+            return done && api.view().error.isEmpty();
+        };
+        api.inspect (script);
+        if (! completed() || ! api.view().inspected) return;
+        expect (api.acceptInspected().wasOk());
+        const auto id = api.view().configuration.importedSources.back().id;
+        expect (api.setEnabled (id, true).wasOk());
+        api.collections (id, "archive");
+        if (! completed() || ! api.view().collections) return;
+        expectEquals (static_cast<int> (api.view().collections->items.size()), 2);
+        expect (! api.view().page);
+        api.collections (id, "archive", true);
+        if (! completed()) return;
+        expectEquals (static_cast<int> (api.view().collections->items.size()), 3);
+        expect (api.view().collections->nextCursor.isEmpty());
+        const auto listing = api.view().collections;
+        api.playlist (id, "archive", listing->items.front().id);
+        if (! completed() || ! api.view().page) return;
+        expectEquals (api.view().page->playlistId, juce::String ("weekly"));
+        api.nextPage();
+        if (! completed()) return;
+        expect (api.view().collections == listing && api.view().page->items.size() == 1);
+        api.previousPage();
+        if (! completed()) return;
+
+        beginTest ("Invalid collection continuations retain the last valid list");
+        for (const auto* provider : { "cycle", "duplicates" })
+        {
+            api.collections (id, provider);
+            if (! completed()) return;
+            const auto valid = api.view().collections;
+            api.collections (id, provider, true);
+            expect (awaitCollections ([&] { return ! api.view().busy; }));
+            expect (api.view().error.isNotEmpty() && api.view().collections == valid);
+        }
+        beginTest ("Superseded requests and disabled sources cannot publish collection data");
+        api.collections (id, "slow");
+        expect (entered.wait (3000));
+        api.collections (id, "archive");
+        release.signal();
+        if (! completed()) return;
+        expect (api.view().collections && api.view().collections->provider == "archive");
+        api.collections (id, "slow");
+        expect (api.setEnabled (id, false).wasOk());
+        expect (! api.view().busy && ! api.view().collections);
+        expect (api.setEnabled (id, true).wasOk());
+        api.collections (id, "archive");
+        if (! completed()) return;
+        beginTest ("Installing another extension revision invalidates its collection list");
+        expect (script.replaceWithText (code.replace ("version:'1'", "version:'2'")));
+        api.inspect (script);
+        if (! completed()) return;
+        expect (api.acceptInspected (id).wasOk());
+        expect (! api.view().collections && ! api.view().page);
+
+        beginTest ("The Online page loads a selected category and exposes five actual table columns");
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        SkinLayoutHost* activeLayout = nullptr;
+        bool dark = false;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            const auto name = style == "default" && activeLayout ? activeLayout->ancillaryStyleFor (target) : style;
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, name),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        TestUiRoot host;
+        host.setLookAndFeel (&adapter);
+        // TestUiRoot creates TestComponentPeer with no native handle or window operations.
+        host.addToDesktop (0);
+        host.setVisible (true);
+        OnlineMusicPanel panel (player, adapter);
+        expect (! api.view().busy && ! api.view().collections);
+        panel.refresh();
+        expect (! api.view().busy && ! api.view().collections);
+        SkinComponentBindings bindings;
+        std::vector<std::unique_ptr<juce::Component>> controls;
+        double progress = 0;
+        const std::map<juce::String, juce::String> navigationText {
+            { "player.open", "Now playing" }, { "library.open", "Library" }, { "library.online", "Online" },
+            { "library.browseFavourites", "Favourites" }, { "library.back", "Back" },
+            { "settings.open", "Settings" }, { "effects.open", "Effects" },
+            { "player.fullscreen", "Full screen" }, { "player.mini", "Mini player" },
+            { "player.appearance", "Dark appearance" }
+        };
+        for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+        {
+            juce::Component* component;
+            if (descriptor.kind == SkinComponentKind::onlineCatalog) component = &panel;
+            else { controls.push_back (makeSkinTestControl (descriptor.kind, progress)); component = controls.back().get(); }
+            if (auto* button = dynamic_cast<juce::Button*> (component))
+            {
+                if (const auto text = navigationText.find (descriptor.id); text != navigationText.end())
+                    button->setButtonText (text->second);
+                button->setToggleState (descriptor.id == "library.online", juce::dontSendNotification);
+                if (descriptor.id == "library.back")
+                {
+                    button->setTitle ("Back to library");
+                    button->setTooltip ("Back to library");
+                }
+            }
+            if (auto* label = dynamic_cast<juce::Label*> (component))
+                label->setText (descriptor.id == "app.brand.title" ? "Moonwake" : descriptor.id == "app.brand.eyebrow" ? "by Sam Kuler"
+                    : descriptor.id == "library.breadcrumb" ? "Online catalogue" : juce::String {}, juce::dontSendNotification);
+            if (component == &panel) host.addChildComponent (component);
+            else host.addAndMakeVisible (component);
+            expect (bindings.bind (descriptor.id, *component, report), report.toText());
+        }
+        SkinLayoutHost layout (manager, bindings);
+        activeLayout = &layout;
+        const auto apply = [&] (int width, bool useDark)
+        {
+            dark = useDark;
+            host.setSize (width, width == 1240 ? 800 : 700);
+            SkinLayoutState state; state.darkAppearance = dark;
+            expect (layout.apply (SkinLayoutEntry::online, host.getLocalBounds(), 1, report,
+                                  WorkspaceMode::listening, state, session), report.toText());
+            bindings.find ("app.status")->setVisible (false);
+            panel.refresh();
+        };
+        beginTest ("Hidden Online refreshes leave source work idle and showing loads collections once");
+        panel.refresh();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
+        expect (! api.view().busy && ! api.view().collections);
+        host.removeChildComponent (&panel);
+        host.addAndMakeVisible (panel);
+        expect (awaitCollections ([&] { return api.view().collections && ! api.view().busy; }));
+        if (! completed() || ! api.view().collections) return;
+        const auto shownList = api.view().collections;
+        const auto shownRevision = api.view().revision;
+        panel.refresh(); panel.refresh();
+        panel.setVisible (false); panel.refresh(); panel.setVisible (true);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        expect (! api.view().busy && api.view().collections == shownList && api.view().revision == shownRevision);
+        apply (1240, false);
+        panel.refresh();
+        auto* list = collectionControl<juce::ListBox> (panel, "Charts and playlists");
+        auto* type = collectionControl<juce::ComboBox> (panel, "Collection type");
+        auto* table = collectionControl<SourceItemTable> (panel, "Catalogue results");
+        auto* providers = collectionControl<juce::ComboBox> (panel, "Catalogue provider and extension");
+        expect (list && type && table && providers);
+        if (! list || ! type || ! table || ! providers) return;
+        expect (list->isVisible() && list->getModel()->getNumRows() == 2);
+        type->setSelectedId (2, juce::sendNotificationSync);
+        expectEquals (list->getModel()->getNumRows(), 1);
+        list->selectRow (0);
+        if (! completed()) return;
+        panel.refresh();
+        expect (api.view().page && api.view().page->playlistId == "weekly");
+        expectEquals (table->getHeader().getNumColumns (true), 5);
+        for (int column = 0; column < 5; ++column)
+            expectEquals (table->getHeader().getColumnIdOfIndex (column, true), std::array<int, 5> { 5, 1, 2, 4, 3 }[static_cast<size_t> (column)]);
+        table->selectRow (0);
+        const auto invoke = [&] (const char* title)
+        {
+            auto* button = collectionControl<juce::Button> (panel, title);
+            expect (button && button->isVisible() && button->isEnabled(), title);
+            if (button && button->isVisible() && button->isEnabled()) button->onClick();
+        };
+        invoke ("Add to queue");
+        expectEquals (player.getPlaylist().size(), 1);
+        invoke ("Play selected track");
+        expect (awaitCollections ([&] { return ! player.getViewState().loading; }));
+        expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
+        expect (player.getLoadedTrackId().isNotEmpty());
+        invoke ("Save as new");
+        if (! completed()) return;
+        panel.refresh();
+        expectEquals (static_cast<int> (player.getLibrary().getPlaylists().size()), 1);
+        if (! player.getLibrary().getPlaylists().empty())
+        {
+            const auto& saved = player.getLibrary().getPlaylists().front();
+            expect (saved.catalogSourceId == id && saved.catalogPlaylistId == "weekly" && saved.entries.size() == 3);
+        }
+        expectEquals (device->setupChanges, initialSetupChanges);
+
+        beginTest ("The collection sidebar and selected track fit supported window sizes and appearances");
+        const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_COLLECTION_CAPTURES", {});
+        if (captures.isNotEmpty()) expect (juce::File (captures).createDirectory().wasOk());
+        for (const auto width : { 1040, 1240 })
+            for (const auto useDark : { false, true })
+            {
+                apply (width, useDark);
+                expect (list->getRight() < table->getX());
+                expect (table->getWidth() >= 348 && table->getHeight() > table->getRowHeight() + table->getHeaderHeight());
+                for (auto* control : panel.getChildren())
+                {
+                    if (! control->isVisible() || dynamic_cast<UiContentTransition*> (control)) continue;
+                    expect (panel.getLocalBounds().contains (control->getBounds()), control->getTitle());
+                }
+                if (captures.isNotEmpty())
+                {
+                    auto file = juce::File (captures).getChildFile ("online-collections-" + juce::String (width) + (useDark ? "-dark.png" : "-light.png"));
+                    auto stream = file.createOutputStream();
+                    expect (stream && stream->setPosition (0) && stream->truncate().wasOk()
+                        && juce::PNGImageFormat().writeImageToStream (host.createComponentSnapshot (host.getLocalBounds()), *stream),
+                        "Write catalogue preview " + file.getFileName());
+                }
+            }
+        beginTest ("Search-only catalogues retain search while releasing the collection sidebar width");
+        for (int i = 0; i < providers->getNumItems(); ++i)
+            if (providers->getItemText (i).startsWith ("Search archive")) providers->setSelectedItemIndex (i, juce::sendNotificationSync);
+        panel.refresh();
+        expect (! list->isVisible() && ! type->isVisible());
+        auto* query = collectionControl<juce::TextEditor> (panel, "Search terms or playlist link");
+        expect (query != nullptr);
+        if (query)
+        {
+            query->setText ("harbour");
+            expect (awaitCollections ([&]
+            {
+                const auto* search = collectionControl<juce::Button> (panel, "Search catalogue");
+                return search && search->isEnabled();
+            }));
+            invoke ("Search catalogue");
+            if (! completed()) return;
+            panel.refresh();
+            expect (api.view().page && api.view().page->provider == "legacy" && api.view().page->items.size() == 1);
+        }
+        host.setLookAndFeel (nullptr);
+        verifyCellContexts();
+    }
+
+    void verifyCellContexts()
+    {
+        beginTest ("Third-party index, artist, album and duration renderers receive their actual cell and row contexts");
+        SkinValidationReport report;
+        const auto foundationPackage = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
+        const auto foundation = foundationPackage ? SkinCompiler::compile (*foundationPackage, {}, report) : nullptr;
+        expect (foundation != nullptr, report.toText());
+        if (! foundation) return;
+        const auto bytes = [] (const juce::String& text) { return juce::MemoryBlock (text.toRawUTF8(), text.getNumBytesAsUTF8()); };
+        const auto rendererFor = [] (bool rowContext)
+        {
+            auto document = juce::JSON::parse (R"({"apiVersion":1,"target":"label","layers":[]})");
+            const juce::String common = rowContext
+                ? "row.index == 0 and row.selected and row.available and not row.playing and not row.animating and "
+                  "row.playbackSeconds == 0 and not row.favourite and row.dropEdge == 0 and value.normalized == 0 and "
+                  "row.title == 'Title' and row.location == 'Artist' and row.artist == 'Artist' and row.album == 'Album' and "
+                  "row.duration == '3:03' and not state.focused and " : juce::String {};
+            const std::array<std::tuple<const char*, const char*, const char*>, 4> cells {{
+                { "index", "1", "#11AA22FF" }, { "artist", "Artist", "#11AACCFF" },
+                { "album", "Album", "#2244EEFF" }, { "duration", "3:03", "#EE8822FF" }
+            }};
+            for (const auto& [column, text, colour] : cells)
+            {
+                auto layer = juce::JSON::parse (R"({"id":"cell","type":"rect","frame":{"anchor":"bounds"},"fill":"#FFFFFFFF","visible":{"$expr":"true"}})");
+                layer.getDynamicObject()->setProperty ("id", column);
+                layer.getDynamicObject()->setProperty ("fill", colour);
+                layer["visible"].getDynamicObject()->setProperty ("$expr", common
+                    + (rowContext ? "column.id == '" + juce::String (column) + "' and " : juce::String {})
+                    + "text.primary == '" + juce::String (text) + "'");
+                document["layers"].getArray()->add (layer);
+            }
+            return juce::JSON::toString (document);
+        };
+        for (const bool legacy : { false, true })
+        {
+            auto index = juce::JSON::parse (R"({"table":{"fixture":{"renderer":"components/table.json","slots":{"row.surface":"surface.blank","cell.duration":"label.context"}}},"label":{"default":"components/generic.json","context":"components/context.json"},"surface":{"blank":"components/surface.json"}})");
+            if (! legacy)
+                for (const auto* slot : { "cell.index", "cell.artist", "cell.album" })
+                    index["table"]["fixture"]["slots"].getDynamicObject()->setProperty (slot, "label.context");
+            std::vector<SkinPackage::EmbeddedFile> files {
+                { "manifest.json", bytes (R"({"skinApi":1,"id":"com.example.collection-cells","name":"Collection cells","version":"1.0.0","author":{"name":"Tests"},"minAppVersion":"0.13.0","extends":"builtin.foundation","capabilities":["renderers"],"entrypoints":{"components":"components/index.json"}})") },
+                { "components/index.json", bytes (juce::JSON::toString (index)) },
+                { "components/table.json", bytes (R"({"apiVersion":1,"target":"table","layers":[{"id":"body","type":"rect","frame":{"anchor":"bounds"},"fill":"#00000000"}]})") },
+                { "components/surface.json", bytes (R"({"apiVersion":1,"target":"surface","layers":[{"id":"body","type":"rect","frame":{"anchor":"bounds"},"fill":"#00000000"}]})") },
+                { "components/context.json", bytes (rendererFor (true)) },
+                { "components/generic.json", bytes (rendererFor (false)) }
+            };
+            const auto package = SkinPackage::fromEmbedded ("com.example.collection-cells", std::move (files), report);
+            const auto skin = package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+            expect (skin != nullptr, report.toText());
+            if (! skin) return;
+            struct Faults final : SkinRuntimeFaultSink
+            {
+                juce::StringArray errors;
+                void reportRenderFault (const SkinDiagnostic& diagnostic, SkinRenderStatus status) override
+                { if (status != SkinRenderStatus::ok) errors.add (diagnostic.message); }
+            } faults;
+            SkinRenderer renderer;
+            JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+            {
+                return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target,
+                    target == SkinRenderTarget::table && style == "default" ? "table.fixture" : style), nullptr, &faults, true };
+            }, renderer);
+            TestUiRoot host;
+            host.setLookAndFeel (&adapter);
+            host.setSize (720, 180);
+            // The fixture peer has no native window, activation or keyboard focus operations.
+            host.addToDesktop (0);
+            host.setVisible (true);
+            SourceItemTable table (adapter, "Title", "Artist", "Time");
+            table.getHeader().addColumn ("Album", 4, 150, 70, -1);
+            table.showPageRowNumbers();
+            table.rowCount = [] { return 1; };
+            table.row = [] (int) { return SourceItemTable::Row { "Title", "Artist", "3:03", "Album", "Archive" }; };
+            host.addAndMakeVisible (table);
+            table.setBounds (10, 10, 700, 150);
+            table.updateContent();
+            table.selectRow (0);
+            table.getProperties().set (JuceSkinAdapter::focusVisibleProperty, false);
+            table.grabKeyboardFocus();
+            expect (table.hasKeyboardFocus (true));
+            expect (! JuceSkinAdapter::hasVisibleKeyboardFocus (table, true));
+            const auto image = table.createComponentSnapshot (table.getLocalBounds());
+            const std::array<std::pair<int, juce::Colour>, 4> expected {{
+                { 5, juce::Colour (0xff11aa22) }, { 2, juce::Colour (0xff11aacc) },
+                { 4, juce::Colour (0xff2244ee) }, { 3, juce::Colour (0xffee8822) }
+            }};
+            for (const auto& [column, colour] : expected)
+            {
+                const auto centre = table.getCellPosition (column, 0, true).getCentre();
+                expect (image.getPixelAt (centre.x, centre.y) == colour,
+                        juce::String (legacy ? "Legacy fallback column " : "Explicit renderer column ") + juce::String (column));
+            }
+            expect (faults.errors.isEmpty(), faults.errors.joinIntoString ("\n"));
+            host.setLookAndFeel (nullptr);
+        }
+    }
+};
+static OnlineCollectionBrowsingTests onlineCollectionBrowsingTests;
+}
+#endif

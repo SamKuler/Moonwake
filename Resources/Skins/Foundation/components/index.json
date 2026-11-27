@@ -17,7 +17,13 @@
     "miniTitle": "components/miniTitle.json",
     "miniArtist": "components/miniArtist.json",
     "playerNotice": "components/playerNotice.json",
-    "miniNotice": "components/miniNotice.json"
+    "miniNotice": "components/miniNotice.json",
+    "lyricsAnnotation": {
+      "renderer": "components/lyricsAnnotation.json"
+    },
+    "lyricsImmersiveAnnotation": {
+      "renderer": "components/lyricsImmersiveAnnotation.json"
+    }
   },
   "textButton": {
     "defaultCompact": "components/default-compact-button.json",
@@ -396,7 +402,9 @@
       "slots": {
         "line.text": "label.lyricsDocumentLine",
         "empty.title": "label.lyricsEmptyTitle",
-        "empty.detail": "label.lyricsEmptyDetail"
+        "empty.detail": "label.lyricsEmptyDetail",
+        "line.romanization": "label.lyricsAnnotation",
+        "line.translation": "label.lyricsAnnotation"
       }
     },
     "immersive": {
@@ -404,7 +412,9 @@
       "slots": {
         "line.text": "label.lyricsImmersiveLine",
         "empty.title": "label.lyricsEmptyTitle",
-        "empty.detail": "label.lyricsEmptyDetail"
+        "empty.detail": "label.lyricsEmptyDetail",
+        "line.romanization": "label.lyricsImmersiveAnnotation",
+        "line.translation": "label.lyricsImmersiveAnnotation"
       }
     },
     "line": {
@@ -420,7 +430,9 @@
       "slots": {
         "line.text": "label.lyricsDocumentLine",
         "empty.title": "label.lyricsEmptyTitle",
-        "empty.detail": "label.lyricsEmptyDetail"
+        "empty.detail": "label.lyricsEmptyDetail",
+        "line.romanization": "label.lyricsAnnotation",
+        "line.translation": "label.lyricsAnnotation"
       }
     }
   },
@@ -451,7 +463,9 @@
         "query": "textEditor.default",
         "action": "textButton.default",
         "results": "table.default",
-        "status": "label.default"
+        "status": "label.default",
+        "action.primary": "textButton.primary",
+        "action.secondary": "textButton.default"
       }
     }
   },

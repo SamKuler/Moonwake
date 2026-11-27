@@ -25,11 +25,20 @@ moonwake.register({
 | 操作 | 参数 | 结果 |
 | --- | --- | --- |
 | `search` | `query, cursor?, limit` | `{ items, nextCursor, total? }` |
+| `collections` | `cursor?, limit` | `{ items, nextCursor, total? }`，榜单或歌单目录 |
 | `playlist` | `input, cursor?, limit` | `{ id, name, description?, artworkUrl?, items, nextCursor, total? }` |
 | `details` | `ids` | `{ items }` |
 | `lyrics` | `id, publicMusicInfo?` | `{ lyric, tlyric?, rlyric?, lxlyric? }` |
 | `artwork` | `id, publicMusicInfo?` | `{ url }` |
 | `resolve` | `id, quality?, publicMusicInfo?` | `{ url, headers?, version?, mimeType?, sizeBytes? }` |
+
+歌词响应中的 `lyric` 是原文字符串；`tlyric` 是译文，`rlyric` 是读音文本，`lxlyric` 是兼容逐字歌词。三个可选字段接受省略、`null` 或空字符串。原文可为空，此时至少另一路包含可读内容。每路解析文本最多 1 MiB。来源缓存保留四路原始文本，离线读取也保留译文与读音。
+
+LRC 时间戳支持 0 至 3 位小数，各路 `[offset:毫秒]` 独立应用后按整数毫秒合并；例如 `.2`、`.20` 与 `.200` 指向同一组。对应组按原文、读音、译文呈现，并使用原句的跳转时间。来源本身存在时间错位时，未匹配行按各自时间保留，Moonwake 按提供的时间轴呈现。没有时间轴的整路文本或混合流中的无轴段作为完整附加段显示。
+
+兼容逐字格式为 `[分钟:秒.毫秒]<句内开始毫秒,持续毫秒>文字`；Enhanced LRC 可在句内使用 `<分钟:秒.毫秒>`。Moonwake 当前移除这些显示标签并使用句时间同步，完整逐字源文本保留在缓存中。来源应把 QRC、KRC、TTML 或 Lyricsfile YAML 等其他格式转换为上述文本格式。译文与读音由来源提供，Moonwake 直接展示其内容。普通 LRC 的同时间多行缺少角色标记时，会完整保留为原文多行。
+
+`collections` 为可选能力，同一提供方同时声明 `playlist`。每页最多 50 个目录条目，条目包含稳定字符串 `id`（最长 256）、`name`（最长 1024）和 `kind`（`chart` 或 `playlist`），可选 `description`（最长 4096）及 HTTP(S) `artworkUrl`。同页和后续分页中的 ID 保持唯一；`nextCursor` 使用字符串或末页 `null`，游标不可循环，`total` 为可选非负整数。点击目录条目后，将该 `id` 作为既有 `playlist.input` 读取曲目。未声明此能力的扩展继续使用搜索和歌单链接预览。
 
 曲目条目包含 `id`、`title`、`artists` 字符串数组、`album`、非负 `durationSeconds`，可选 `artworkUrl`、`externalUrl` 和对象 `publicMusicInfo`。每页及每次详情查询最多 50 条，下一页游标最多 1024 个字符，末页返回 `nextCursor: null`。歌单 `id` 应支持再次作为 `playlist.input` 刷新。曲目 ID 使用稳定字符串，保留前导零和完整精度。提供方决定 ID 的语义。共享同一提供方的目录与播放扩展须使用一致的曲目标识。自定义服务使用自己的提供方命名空间；改用不兼容的 ID 语义时，须分配新的提供方 ID。
 
@@ -37,9 +46,9 @@ moonwake.register({
 
 ## 兼容脚本协议
 
-`lx.env` 为 `desktop`，`lx.version` 为字符串 `2.0.0`。文件开头的 JSDoc 注释承载 `@name` 和可选 `@author`、`@version`、`@description`、`@homepage`。`lx.currentScriptInfo` 提供这些字段及 `rawScript`。通过 `lx.on(lx.EVENT_NAMES.request, handler)` 安装异步处理函数，以 `lx.send(lx.EVENT_NAMES.inited, { sources })` 声明能力。`lx.EVENT_NAMES.updateAlert` 接受一次 `{ log, updateUrl? }`，日志与更新链接各限 1024 个字符。来源详情保留当前脚本版本最新的一条提示，相同提示合并。用户可点击 HTTP(S) 更新链接或清单主页。
+`lx.env` 为 `desktop`，`lx.version` 为字符串 `2.0.0`。文件开头的块注释（`/** … */`、`/*! … */` 或 `/* … */`）承载 `@name` 和可选 `@author`、`@version`、`@description`、`@homepage`。`lx.currentScriptInfo` 提供这些字段及 `rawScript`。通过 `lx.on(lx.EVENT_NAMES.request, handler)` 安装异步处理函数，以 `lx.send(lx.EVENT_NAMES.inited, { sources })` 声明能力。`lx.EVENT_NAMES.updateAlert` 接受一次 `{ log, updateUrl? }`，日志与更新链接各限 1024 个字符。来源详情保留当前脚本版本最新的一条提示，相同提示合并。用户可点击 HTTP(S) 更新链接或清单主页。
 
-`sources` 每个条目的 `type` 为 `music`，`name` 可选，`actions` 和 `qualitys` 为数组。在线提供方的音质可取 `128k`、`320k`、`flac`、`flac24bit`；local 使用空数组。回调收到 `{ source, action, info }`，其中 `info.musicInfo` 保持目录传入的 `publicMusicInfo` 对象以及字段类型。`musicUrl` 另含 `info.type`，在线来源取选定音质，local 取 `null`。`musicUrl` 和 `pic` 返回地址字符串，`lyric` 返回歌词对象。
+`sources` 每个条目的 `type` 为 `music`，`name` 可选，`actions` 和 `qualitys` 为数组。提供方键与音质标识允许 ASCII 字母、数字及 `-_.~`，长度为 1–128 个字符。在线提供方声明最多 32 个互不重复的自有音质标识，Moonwake 按声明呈现并原样传递；local 使用空数组。提供方 ID 原样采用脚本声明的键，回调的 `source` 使用同一个值。目录来源与播放来源通过相同的提供方 ID 配对。回调收到 `{ source, action, info }`，其中 `info.musicInfo` 保持目录传入的 `publicMusicInfo` 对象以及字段类型。`musicUrl` 另含 `info.type`，在线来源取选定音质，local 取 `null`。`musicUrl` 和 `pic` 返回地址字符串，`lyric` 返回歌词对象。
 
 ## HTTP 与数据工具
 
@@ -59,6 +68,6 @@ moonwake.register({
 | `crypto.rsaEncrypt(bytes, publicKey)` | 使用临时导入的 RSA 公钥进行 PKCS#1 v1.5 加密，返回 Uint8Array。可使用 PKCS#1 RSA PUBLIC KEY PEM。 |
 | `zlib.inflate(bytes)`、`zlib.deflate(bytes)` | 输入和输出采用 zlib 包装格式，返回 Promise&lt;Uint8Array&gt;。 |
 
-脚本运行于系统 JavaScriptCore。支持 ECMAScript 与 Promise，console 接受常用日志调用并丢弃日志内容。DOM、Node.js、模块加载、系统文件、shell、应用凭据、定时器和 DevTools 均在支持范围以外。
+脚本运行于系统 JavaScriptCore，支持 ECMAScript 与 Promise。`console` 提供标准日志、分组、计数和计时方法，日志内容不输出或保存。`setTimeout(callback, delay, ...args)` 返回数字 ID，`clearTimeout(id)` 取消回调；回调在 JavaScript 所属线程的后续轮询中按到期时间执行，使用单调时钟，递归零延迟回调会让出执行机会供 HTTP 完成。定时器沿用每项工作的期限与资源限制，工作结束后释放。DOM、Node.js、模块加载、系统文件、shell、应用凭据、`setInterval` 和 DevTools 均在支持范围以外。
 
 每项工作使用独立进程，同时最多运行 2 个进程，每进程最多 4 个 HTTP 请求。单个脚本上限 2 MiB，JSON 与单次 HTTP 内容上限 8 MiB，解压上限 16 MiB，父进程同时监督常驻内存（RSS）和操作系统计入进程的物理内存占用（含压缩或换出的私有页）。父进程每 5 ms 采样一次，发现任一指标超过 256 MiB 后终止进程；采样与调度间隔内可能短暂超限，单次工作期限为 20 秒。输入脚本按精确字节校验摘要，替换后须重新导入。返回的 JSON 最多嵌套 64 层，每个对象最多 512 个字段，整个结果最多包含 65,536 个节点。容器、属性名和标量各计一个节点。整数范围为有符号 64 位，浮点数须有限。

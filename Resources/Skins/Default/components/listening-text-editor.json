@@ -79,5 +79,26 @@
     "caretColour": {
       "$ref": "colors.listening.text"
     }
+  },
+  "transitions": {
+    "focused": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.stroke.color"
+      ]
+    },
+    "disabled": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.opacity",
+        "label.opacity"
+      ]
+    }
   }
 }

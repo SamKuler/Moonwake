@@ -2,6 +2,7 @@
 #include "sources/SourceScriptResult.h"
 #include <juce_events/juce_events.h>
 #include <future>
+#include <tuple>
 #include "fixtures/LoopbackHttp.h"
 #if JUCE_MAC
  #include <Security/Security.h>
@@ -102,6 +103,9 @@ private:
                       juce::String ("Field take"));
         expectEquals (runtime.invoke (legacy.value, "local", "artwork", params, cancelled).value["url"].toString(),
                       juce::String ("https://example.test/photo"));
+        declaredLxCapabilities (runtime, fixtures, cancelled);
+        headerAndConsole (runtime, fixtures, cancelled);
+        timers (runtime, fixtures, cancelled);
         utilities (runtime, fixtures, cancelled);
         network (runtime, fixtures, cancelled);
         lifecycle (runtime, fixtures, cancelled);
@@ -109,6 +113,164 @@ private:
             + " bytes, peak physical footprint " + juce::String (native.peakPhysicalFootprintBytes) + " bytes");
     }
     static juce::var object() { return juce::var (new juce::DynamicObject); }
+
+    void declaredLxCapabilities (MusicSourceRuntime& runtime, const juce::File& fixtures, const std::atomic_bool& cancelled)
+    {
+        beginTest ("LX provider IDs, declared qualities and implemented actions reach the original source");
+        const auto fixture = fixtures.getChildFile ("declared-lx.js");
+        auto inspected = runtime.inspect (fixture, cancelled);
+        expect (inspected.status.wasOk(), inspected.status.getErrorMessage());
+        if (inspected.status.failed()) return;
+        inspected.value.enabled = true;
+        const auto info = juce::JSON::parse (R"({"id":"00017","title":"Field take"})");
+        TrackSource track;
+        track.kind = TrackSource::Kind::catalog;
+        track.itemId = "00017";
+        for (const auto& [provider, original, quality] : {
+            std::tuple { "git", "git", "hires" }, std::tuple { "git", "git", "atmos" },
+            std::tuple { "performances", "performances", "studio.master-24_96~" }, std::tuple { "sessions", "sessions", "hires" } })
+        {
+            track.provider = provider;
+            const auto resolved = runtime.resolve (inspected.value, track, quality, info, cancelled);
+            expect (resolved.status.wasOk(), resolved.status.getErrorMessage());
+            expectEquals (resolved.value.url.toString (true),
+                "https://example.test/" + juce::String (original) + "/" + quality + "/00017");
+        }
+        track.provider = "git";
+        expect (runtime.resolve (inspected.value, track, "undeclared", info, cancelled).status.failed());
+        auto params = object();
+        params.getDynamicObject()->setProperty ("publicMusicInfo", info);
+        for (const auto& [provider, original] : { std::pair { "git", "git" }, std::pair { "sessions", "sessions" } })
+        {
+            const auto lyric = runtime.invoke (inspected.value, provider, "lyrics", params, cancelled);
+            expect (lyric.status.wasOk(), lyric.status.getErrorMessage());
+            expectEquals (lyric.value["lyric"].toString(), "[00:00.00]" + juce::String (original) + ": Field take");
+            const auto cover = runtime.invoke (inspected.value, provider, "artwork", params, cancelled);
+            expect (cover.status.wasOk(), cover.status.getErrorMessage());
+            expectEquals (cover.value["url"].toString(), "https://example.test/" + juce::String (original) + "/cover");
+        }
+
+        beginTest ("LX declarations retain quality bounds, local semantics and unambiguous routing");
+        const auto inspectSources = [&] (const juce::var& sources)
+        {
+            juce::TemporaryFile script (".js");
+            expect (script.getFile().replaceWithText ("/** @name LX declaration fixture */\nglobalThis.fixtureSources="
+                + juce::JSON::toString (sources, true) + ";\n" + fixture.loadFileAsString()));
+            return runtime.inspect (script.getFile(), cancelled);
+        };
+        auto declarations = juce::JSON::parse (R"({"git":{"type":"music","actions":["musicUrl"],"qualitys":["hires"]}})");
+        auto* provider = declarations["git"].getDynamicObject();
+        juce::Array<juce::var> invalidQualities {
+            juce::JSON::parse (R"(["bad/name"])"), juce::JSON::parse (R"(["hires","hires"])"),
+            juce::var (juce::Array<juce::var> { juce::String::repeatedString ("q", 129) }) };
+        juce::Array<juce::var> excessive;
+        for (int i = 0; i < 33; ++i) excessive.add (juce::String (i));
+        invalidQualities.add (juce::var (excessive));
+        for (const auto& values : invalidQualities)
+        {
+            provider->setProperty ("qualitys", values);
+            expectEquals (inspectSources (declarations).status.getErrorMessage(), juce::String ("Invalid LX qualities"));
+        }
+        provider->setProperty ("qualitys", juce::JSON::parse (R"(["hires"])"));
+        provider->setProperty ("actions", juce::JSON::parse (R"(["upload"])"));
+        expectEquals (inspectSources (declarations).status.getErrorMessage(), juce::String ("Invalid LX actions"));
+        expectEquals (inspectSources (juce::JSON::parse (
+            R"({"local":{"type":"music","actions":["musicUrl"],"qualitys":["hires"]}})")).status.getErrorMessage(),
+            juce::String ("Invalid LX qualities"));
+        provider->setProperty ("actions", juce::JSON::parse (R"(["musicUrl"])"));
+        beginTest ("LX preserves every two-letter provider key without aliases");
+        for (int offset = 0; offset < 26 * 26; offset += 64)
+        {
+            auto sources = object();
+            juce::StringArray ids;
+            for (int i = offset; i < juce::jmin (offset + 64, 26 * 26); ++i)
+            {
+                const auto id = juce::String::charToString (static_cast<juce::juce_wchar> ('a' + i / 26))
+                              + juce::String::charToString (static_cast<juce::juce_wchar> ('a' + i % 26));
+                ids.add (id);
+                sources.getDynamicObject()->setProperty (id, declarations["git"]);
+            }
+            const auto result = inspectSources (sources);
+            expect (result.status.wasOk(), result.status.getErrorMessage());
+            expectEquals (static_cast<int> (result.value.providers.size()), ids.size());
+            for (const auto& id : ids) expect (result.value.providers.contains (id), "Missing provider " + id);
+        }
+    }
+
+    void headerAndConsole (MusicSourceRuntime& runtime, const juce::File& fixtures, const std::atomic_bool& cancelled)
+    {
+        beginTest ("Block-comment script metadata and grouped console calls preserve HTTP playback resolution");
+        const auto authored = fixtures.getChildFile ("legacy-header.js").loadFileAsString();
+        for (const auto opener : { "/*!", "/**", "/*" })
+        {
+            juce::TemporaryFile script (".js");
+            expect (script.getFile().replaceWithText (juce::String (opener) + authored.substring (3)));
+            auto inspected = runtime.inspect (script.getFile(), cancelled);
+            expect (inspected.status.wasOk(), inspected.status.getErrorMessage());
+            if (inspected.status.failed()) continue;
+            expectEquals (inspected.value.name, juce::String ("Archive recordings"));
+            expectEquals (inspected.value.version, juce::String ("1.0.0"));
+            expectEquals (inspected.value.author, juce::String ("Moonwake Tests"));
+            inspected.value.enabled = true;
+            LoopbackHttp server (LoopbackHttp::reply ("200 OK", R"({"url":"https://example.test/recording.wav"})",
+                                                     "Content-Type: application/json\r\n"));
+            TrackSource track;
+            track.kind = TrackSource::Kind::catalog; track.provider = "performances"; track.itemId = "00Archive";
+            auto info = object();
+            info.getDynamicObject()->setProperty ("endpoint", server.address());
+            info.getDynamicObject()->setProperty ("songmid", track.itemId);
+            const auto resolved = runtime.resolve (inspected.value, track, "320k", info, cancelled);
+            expect (resolved.status.wasOk(), resolved.status.getErrorMessage());
+            expectEquals (resolved.value.url.toString (true), juce::String ("https://example.test/recording.wav"));
+            expect (server.waitForRequest().startsWith ("GET /performances/00Archive/320k "));
+        }
+    }
+
+    void timers (MusicSourceRuntime& runtime, const juce::File& fixtures, const std::atomic_bool& cancelled)
+    {
+        beginTest ("Timers register asynchronously and preserve callback arguments, order and cancellation");
+        auto script = runtime.inspect (fixtures.getChildFile ("timers.js"), cancelled);
+        expect (script.status.wasOk(), script.status.getErrorMessage());
+        if (script.status.failed()) return;
+        script.value.enabled = true;
+        const auto invoke = [&] (const juce::String& mode)
+        {
+            auto params = object(); params.getDynamicObject()->setProperty ("mode", mode);
+            return runtime.invoke (script.value, "fixture", "details", params, cancelled);
+        };
+        const auto ordered = invoke ({});
+        expect (ordered.status.wasOk(), ordered.status.getErrorMessage());
+        expectEquals (ordered.value["order"].size(), 2);
+        expectEquals (ordered.value["order"][0].toString(), juce::String ("outer-argument"));
+        expectEquals (ordered.value["order"][1].toString(), juce::String ("peer"));
+        const auto overdue = invoke ("overdue");
+        expect (overdue.status.wasOk(), overdue.status.getErrorMessage());
+        expectEquals (overdue.value["order"][0].toString(), juce::String ("earlier"));
+        expectEquals (overdue.value["order"][1].toString(), juce::String ("later"));
+        expectEquals (invoke ("error").status.getErrorMessage(), juce::String ("Timer callback failed"));
+
+        beginTest ("Recursive zero-delay timers yield to HTTP and pending timers respect task cancellation");
+        LoopbackHttp server ([] (juce::StreamingSocket& socket)
+        {
+            std::this_thread::sleep_for (std::chrono::milliseconds (40));
+            LoopbackHttp::reply ("200 OK", "ready") (socket);
+        });
+        auto params = object();
+        params.getDynamicObject()->setProperty ("mode", "http");
+        params.getDynamicObject()->setProperty ("url", server.address());
+        const auto http = runtime.invoke (script.value, "fixture", "details", params, cancelled);
+        expect (http.status.wasOk(), http.status.getErrorMessage());
+        expectEquals (static_cast<int> (http.value["status"]), 200);
+        expect (static_cast<int> (http.value["ticks"]) > 0);
+        std::atomic_bool stop { false };
+        params.getDynamicObject()->setProperty ("mode", "wait");
+        auto pending = std::async (std::launch::async, [&]
+            { return runtime.invoke (script.value, "fixture", "details", params, stop); });
+        expect (pending.wait_for (std::chrono::milliseconds (40)) == std::future_status::timeout);
+        stop.store (true);
+        const auto stopped = pending.get();
+        expectEquals (stopped.status.getErrorMessage(), juce::String ("Source job cancelled."));
+    }
 
     void resultReader()
     {
@@ -290,6 +452,27 @@ private:
         result = call (delayed, juce::JSON::parse (R"({"options":{"timeout":40}})"));
         expect (result.value["error"].toString().containsIgnoreCase ("timed out"), result.value.toString());
         expectEquals (static_cast<int> (result.value["callbackCount"]), 1);
+        beginTest ("Transport failures remain visible when source callbacks throw");
+        for (const auto* requestApi : { "moonwake", "lx" })
+        {
+            LoopbackHttp callbackTimeout (slow);
+            auto params = juce::JSON::parse (R"({"options":{"timeout":40},"throwInCallback":true})");
+            params.getDynamicObject()->setProperty ("requestApi", requestApi);
+            const auto callbackFailure = call (callbackTimeout, params);
+            expect (callbackFailure.status.failed());
+            expectEquals (callbackFailure.status.getErrorMessage(),
+                juce::String ("The source request timed out. Source HTTP callback failed: Callback fixture failed"));
+        }
+        LoopbackHttp forwardedTimeout (slow);
+        const auto forwardedFailure = call (forwardedTimeout,
+            juce::JSON::parse (R"({"options":{"timeout":40},"rethrowTransport":true})"));
+        expectEquals (forwardedFailure.status.getErrorMessage(), juce::String ("The source request timed out."));
+        LoopbackHttp successfulCallback (LoopbackHttp::reply ("200 OK", "ready", "Content-Type: text/plain\r\n"));
+        const auto successfulCallbackFailure = call (successfulCallback,
+            juce::JSON::parse (R"({"throwInCallback":true})"));
+        expectEquals (successfulCallbackFailure.status.getErrorMessage(), juce::String ("Callback fixture failed"));
+
+        beginTest ("HTTP cancellation, four-request limit and bounded incoming body");
         LoopbackHttp cancelledServer (slow);
         result = call (cancelledServer, juce::JSON::parse (R"({"cancel":true})"));
         expect (result.value["error"].toString().containsIgnoreCase ("cancel"));

@@ -8,7 +8,7 @@
 class AudioVisualiserWindow final : public juce::DocumentWindow
 {
 public:
-    AudioVisualiserWindow (VisualiserPlot, AudioVisualiserDisplay&, SkinRenderer&);
+    AudioVisualiserWindow (VisualiserWindowState, AudioVisualiserFeed&, SkinRenderer&);
     ~AudioVisualiserWindow() override;
     void closeButtonPressed() override;
     bool keyPressed (const juce::KeyPress&) override;
@@ -19,12 +19,19 @@ public:
     void minimisationStateChanged (bool) override { refreshVisibility(); }
     void show (const VisualiserWindowPlacement& = {});
     void togglePin();
-    std::function<void (const VisualiserWindowPlacement&)> onPlacementChanged;
+    void setPlot (VisualiserPlot);
+    void setOptions (const VisualiserOptions& options) { display.setOptions (options); }
+    void setFrozen (bool frozen) { display.setFrozen (frozen); }
+    bool isFrozen() const { return display.isFrozen(); }
+    const VisualiserWindowState& state() const { return saved; }
+    std::function<void (const VisualiserWindowState&)> onStateChanged;
+    std::function<void()> onClosed;
 
 private:
     juce::BorderSize<int> getContentComponentBorder() const override;
     static constexpr int contentInset = 12;
-    const VisualiserPlot plot;
+    VisualiserWindowState saved;
+    AudioVisualiserDisplay display;
     std::shared_ptr<SkinSession> session;
     std::map<juce::String, juce::String> ancillary;
     SkinLayoutState layoutState;
@@ -38,22 +45,30 @@ private:
     AppTooltipWindow tooltip { *this };
 };
 
-class AudioVisualiserWindows
+class AudioVisualiserWindows final : private juce::AsyncUpdater
 {
 public:
-    AudioVisualiserWindows (AudioVisualiserDisplay& d, SkinRenderer& r) : display (d), renderer (r) {}
-    void requestOpen (VisualiserPlot);
-    void setOpenAction (std::function<void (VisualiserPlot)>);
-    AudioVisualiserWindow& open (VisualiserPlot, const VisualiserWindowPlacement&, std::shared_ptr<SkinSession>, SkinLayoutState);
-    bool isOpen (VisualiserPlot) const;
+    AudioVisualiserWindows (AudioVisualiserFeed& f, SkinRenderer& r) : feed (f), renderer (r) {}
+    ~AudioVisualiserWindows() override;
+    void requestOpen (VisualiserPlot, std::optional<VisualiserOptions> = std::nullopt);
+    void setOpenAction (std::function<void (VisualiserPlot, std::optional<VisualiserOptions>)>);
+    void setRecords (std::vector<VisualiserWindowState>);
+    const std::vector<VisualiserWindowState>& records() const { return saved; }
+    AudioVisualiserWindow& open (const VisualiserWindowState&, std::shared_ptr<SkinSession>, SkinLayoutState);
+    bool isOpen (const juce::String& id) const;
+    void forget (const juce::String& id);
     void applySkin (std::shared_ptr<SkinSession>, SkinLayoutState);
     void refreshVisibility();
     void closeAll();
-    std::function<void (VisualiserPlot, const VisualiserWindowPlacement&)> onPlacementChanged;
+    std::function<void (const std::vector<VisualiserWindowState>&)> onRecordsChanged;
 private:
-    AudioVisualiserDisplay& display;
+    void updateRecord (const VisualiserWindowState&);
+    void handleAsyncUpdate() override;
+    AudioVisualiserFeed& feed;
     SkinRenderer& renderer;
-    std::function<void (VisualiserPlot)> openAfterRestore;
-    std::array<bool, visualiserPlots.size()> pending {};
-    std::array<std::unique_ptr<AudioVisualiserWindow>, visualiserPlots.size()> windows;
+    std::function<void (VisualiserPlot, std::optional<VisualiserOptions>)> openAfterRestore;
+    std::vector<std::pair<VisualiserPlot, std::optional<VisualiserOptions>>> pending;
+    std::vector<VisualiserWindowState> saved;
+    std::map<juce::String, std::unique_ptr<AudioVisualiserWindow>> windows;
+    juce::StringArray closing;
 };

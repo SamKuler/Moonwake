@@ -160,8 +160,9 @@ void MainComponent::initialiseListeningControls()
         return true;
     };
     lyricsService = std::make_unique<LyricsService> (ProductPaths::applicationDataRoot().getChildFile ("Lyrics"));
+    lyricsView.setAnnotationsVisible (lyricsService->isTranslationVisible(), lyricsService->isRomanizationVisible());
     for (auto* component : std::initializer_list<juce::Component*> {
-             &outputTitleLabel, &appearanceHeading, &appearanceModeLabel, &appearanceModeBox, &themeAccentLabel, &themeAccentBox, &themeAccentCustomButton, &visualizerView, &visualizerTools, &lyricsView, &lyricsToggleButton, &lyricsActionsButton, &lyricsFollowButton,
+             &outputTitleLabel, &appearanceHeading, &appearanceModeLabel, &appearanceModeBox, &themeAccentLabel, &themeAccentBox, &themeAccentCustomButton, &visualizerView, &visualizerTools, &lyricsView, &lyricsToggleButton, &lyricsActionsButton, &lyricsFollowButton, &artworkActionsButton,
              &fullscreenButton, &miniButton, &restorePlayerButton, &pinPlayerButton, &appearanceButton, &nowPlayingArtistLabel, &nowPlayingAlbumLabel, &nowPlayingFormatLabel,
              &nowPlayingPositionLabel, &nowPlayingFavourite, &miniExpandButton, &miniOptionsButton,
              &effectsBrowserOpenButton, &effectsBrowserCloseButton, &transportArtwork, &transportTitleLabel, &transportArtistLabel })
@@ -169,7 +170,7 @@ void MainComponent::initialiseListeningControls()
     lyricsToggleButton.setButtonText ("Lyrics");
     lyricsToggleButton.setTooltip ("Show or hide lyrics");
     lyricsActionsButton.setButtonText ("Lyrics options");
-    lyricsActionsButton.setTooltip ("Find, import or adjust lyrics");
+    lyricsActionsButton.setTooltip ("Translation, pronunciation, sources and lyric timing");
     lyricsFollowButton.setButtonText ("Follow playback");
     lyricsFollowButton.setTooltip ("Return to the current lyric");
     appearanceButton.setButtonText ("Dark appearance");
@@ -191,6 +192,8 @@ void MainComponent::initialiseListeningControls()
     nowPlayingArtistLabel.setInterceptsMouseClicks (false, false);
     lyricsToggleButton.onClick = [this] { setLyricsOpen (! lyricsOpen); };
     lyricsActionsButton.onClick = [this] { showLyricsActions(); };
+    artworkActionsButton.setTooltip ("Choose cover or vinyl artwork");
+    artworkActionsButton.onClick = [this] { showArtworkActions(); };
     lyricsFollowButton.onClick = [this] { lyricsView.setFollowing (true); };
     fullscreenButton.onClick = [this] { requestPresentation (PlayerPresentation::immersive); };
     miniButton.onClick = [this] { requestPresentation (PlayerPresentation::mini); };
@@ -519,6 +522,10 @@ void MainComponent::updateLyricsControls()
 {
     const auto ready = restoreStatus != RestoreStatus::loading;
     lyricsView.setSeekEnabled (canSeekLyrics());
+    const auto focusedArtwork = activeLayoutState.listeningView == ListeningView::artwork
+        && (activeSkinLayoutEntry == SkinLayoutEntry::listening || activeSkinLayoutEntry == SkinLayoutEntry::immersive);
+    albumArtwork.setArtworkStyle (focusedArtwork ? controller.getArtworkStyle() : ArtworkStyle::cover);
+    artworkActionsButton.setEnabled (ready && focusedArtwork);
     lyricsView.setDescription (playerPresentation == PlayerPresentation::mini
         ? "Open the full lyrics view."
         : "Use arrow keys to browse lyrics, Enter to seek, and Home to follow playback.");
@@ -808,6 +815,22 @@ void MainComponent::changeLyricsOffset (TrackItem track, double seconds)
         });
 }
 
+void MainComponent::showArtworkActions()
+{
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&artworkActionsButton.getLookAndFeel());
+    const auto style = controller.getArtworkStyle();
+    menu.addItem (1, "Cover", true, style == ArtworkStyle::cover);
+    menu.addItem (2, "Vinyl", true, style == ArtworkStyle::vinyl);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&artworkActionsButton),
+        [safe = juce::Component::SafePointer<MainComponent> (this)] (int action)
+        {
+            if (! safe || (action != 1 && action != 2)) return;
+            safe->controller.setArtworkStyle (action == 2 ? ArtworkStyle::vinyl : ArtworkStyle::cover);
+            safe->updateLyricsControls();
+        });
+}
+
 void MainComponent::showMiniOptions()
 {
     juce::PopupMenu menu;
@@ -844,6 +867,9 @@ void MainComponent::showLyricsActions()
         menu.addItem (99, lyricsDocument->sourceLabel, false);
         menu.addSeparator();
     }
+    menu.addItem (9, "Show translation", true, lyricsService->isTranslationVisible());
+    menu.addItem (10, "Show pronunciation", true, lyricsService->isRomanizationVisible());
+    menu.addSeparator();
     menu.addItem (1, "Find lyrics online...");
     menu.addItem (2, "Import LRC or text...");
     menu.addItem (3, "Reload lyrics", ! lyricsLoading);
@@ -883,6 +909,17 @@ void MainComponent::showLyricsActions()
                     else safe->reloadLyrics();
                     break;
                 }
+                case 9:
+                case 10:
+                {
+                    const auto result = action == 9
+                        ? safe->lyricsService->setTranslationVisible (! safe->lyricsService->isTranslationVisible())
+                        : safe->lyricsService->setRomanizationVisible (! safe->lyricsService->isRomanizationVisible());
+                    if (result.failed()) safe->showStatus (result.getErrorMessage(), true);
+                    else safe->lyricsView.setAnnotationsVisible (safe->lyricsService->isTranslationVisible(),
+                                                                safe->lyricsService->isRomanizationVisible());
+                    break;
+                }
                 default: break;
             }
         });
@@ -908,9 +945,45 @@ int MainComponent::panelTransitionDuration (bool entering) const
 
 void MainComponent::enableVisualizerWindows()
 {
-    visualizerWindows.setOpenAction ([this] (VisualiserPlot plot)
+    visualizerWindows.setOpenAction ([this] (VisualiserPlot plot, std::optional<VisualiserOptions> options)
     {
+        if (! options)
+            for (const auto& panel : visualizerView.panels())
+                if (panel.plot == plot) { options = panel.options; break; }
         const auto session = skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer);
-        if (session) visualizerWindows.open (plot, controller.getVisualiserWindow (plot), session, layoutState());
+        if (session) visualizerWindows.open ({ makeVisualiserPanel (plot, options.value_or (VisualiserOptions {})), {} },
+                                             session, layoutState());
     });
+}
+
+void MainComponent::showVisualizerWindowsMenu()
+{
+    auto safe = juce::Component::SafePointer<MainComponent> (this);
+    juce::PopupMenu menu, create;
+    menu.setLookAndFeel (&visualizerTools.getLookAndFeel());
+    for (auto plot : visualiserPlots)
+        create.addItem (visualiserPlotTitles[static_cast<size_t> (plot)], [safe, plot]
+            { if (safe) safe->visualizerWindows.requestOpen (plot); });
+    menu.addSubMenu ("New window", create);
+    const auto records = visualizerWindows.records();
+    if (! records.empty()) menu.addSeparator();
+    std::array<int, visualiserPlots.size()> totals {}, ordinals {};
+    for (const auto& record : records) ++totals[static_cast<size_t> (record.panel.plot)];
+    for (const auto& record : records)
+    {
+        const auto plot = static_cast<size_t> (record.panel.plot);
+        auto title = juce::String (visualiserPlotTitles[plot]);
+        if (totals[plot] > 1) title += " " + juce::String (++ordinals[plot]);
+        juce::PopupMenu item;
+        item.addItem ("Open", true, visualizerWindows.isOpen (record.panel.id), [safe, record]
+        {
+            if (! safe) return;
+            const auto session = safe->skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer);
+            if (session) safe->visualizerWindows.open (record, session, safe->layoutState());
+        });
+        item.addItem ("Remove saved window", [safe, id = record.panel.id]
+            { if (safe) safe->visualizerWindows.forget (id); });
+        menu.addSubMenu (title, item);
+    }
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (visualizerView.toolbar()));
 }

@@ -672,12 +672,15 @@ bool validateSlotStyles (const CompiledSkin& skin, SkinValidationReport& report,
             }
             if (resolved != nullptr)
             {
-                if (style.renderer.target == SkinRenderTarget::lyrics && slotName == "line.text"
+                const auto lyricAnnotation = style.renderer.target == SkinRenderTarget::lyrics
+                    && (slotName == "line.romanization" || slotName == "line.translation")
+                    && style.slotStyles.contains (slotName);
+                if (style.renderer.target == SkinRenderTarget::lyrics && (slotName == "line.text" || lyricAnnotation)
                     && std::none_of (resolved->renderer.baseLayers.begin(), resolved->renderer.baseLayers.end(),
                         [] (const auto& layer) { return layer.id == "label" && layer.primitive == SkinPrimitive::text; }))
                 {
                     report.addError ("RENDER004", "components/index.json", styleName + "/" + slotName,
-                                     "Lyrics line.text requires a root Text layer named label for font and wrapping measurement.");
+                                     "Lyric text slots require a root Text layer named label for font and wrapping measurement.");
                     ok = false;
                 }
                 const auto allowed = skinRenderContextForCompositeSlot (
@@ -692,7 +695,7 @@ bool validateSlotStyles (const CompiledSkin& skin, SkinValidationReport& report,
                             + "' that is unavailable for this owner and slot.");
                     ok = false;
                 }
-                else if (slotOwnsKeyboardFocus (style.renderer.target, slotName, expected)
+                else if ((slotOwnsKeyboardFocus (style.renderer.target, slotName, expected) || lyricAnnotation)
                          && ! styleValidation.hasVisibleFocus (*resolved, allowed))
                 {
                     report.addError (

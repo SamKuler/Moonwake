@@ -18,6 +18,21 @@ bool optionalUrl (const juce::var& record, const juce::Identifier& key, juce::St
     return true;
 }
 
+juce::Result parseContinuation (const juce::var& value, juce::String& nextCursor, std::optional<juce::int64>& total)
+{
+    if (! value.hasProperty ("nextCursor") || (! value["nextCursor"].isVoid() && ! string (value["nextCursor"], 1024)))
+        return juce::Result::fail ("Invalid catalogue continuation cursor.");
+    nextCursor = value["nextCursor"].toString();
+    if (value.hasProperty ("total"))
+    {
+        const auto count = value["total"];
+        if ((! count.isInt() && ! count.isInt64()) || static_cast<juce::int64> (count) < 0)
+            return juce::Result::fail ("Invalid catalogue total.");
+        total = static_cast<juce::int64> (count);
+    }
+    return juce::Result::ok();
+}
+
 juce::Result parseTrack (const juce::String& provider, const juce::var& v, CatalogTrack& item)
 {
     auto& track = item.track;
@@ -66,18 +81,7 @@ juce::Result OnlineMusicCatalog::parsePage (const juce::String& provider, const 
     page.provider = provider;
     page.action = action;
     if (action != "details")
-    {
-        if (! v.hasProperty ("nextCursor") || (! v["nextCursor"].isVoid() && ! string (v["nextCursor"], 1024)))
-            return juce::Result::fail ("Invalid catalogue continuation cursor.");
-        page.nextCursor = v["nextCursor"].toString();
-        if (v.hasProperty ("total"))
-        {
-            const auto total = v["total"];
-            if ((! total.isInt() && ! total.isInt64()) || static_cast<juce::int64> (total) < 0)
-                return juce::Result::fail ("Invalid catalogue total.");
-            page.total = static_cast<juce::int64> (total);
-        }
-    }
+        if (auto parsed = parseContinuation (v, page.nextCursor, page.total); parsed.failed()) return parsed;
     if (action == "playlist")
     {
         if (! string (v["id"], 256) || ! TrackSource::isValidIdentifier (v["id"].toString())
@@ -91,6 +95,52 @@ juce::Result OnlineMusicCatalog::parsePage (const juce::String& provider, const 
         if (auto result = parseTrack (provider, raw, page.items.emplace_back()); result.failed()) return result;
     output = std::move (page);
     return juce::Result::ok();
+}
+
+juce::Result OnlineMusicCatalog::parseCollections (const juce::String& provider, const juce::var& value,
+                                                     int limit, CatalogCollectionPage& output)
+{
+    const auto* items = value["items"].getArray();
+    if (! TrackSource::isValidIdentifier (provider) || limit < 1 || limit > 50 || ! items || items->size() > limit)
+        return juce::Result::fail ("Invalid catalogue collection page or item limit.");
+    CatalogCollectionPage page;
+    page.provider = provider;
+    if (auto parsed = parseContinuation (value, page.nextCursor, page.total); parsed.failed()) return parsed;
+    juce::StringArray ids;
+    for (const auto& item : *items)
+    {
+        CatalogCollection collection;
+        if (! string (item["id"], 256) || ! TrackSource::isValidIdentifier (item["id"].toString())
+            || ! string (item["name"], 1024) || ! item["kind"].isString()
+            || (item["kind"].toString() != "chart" && item["kind"].toString() != "playlist")
+            || (item.hasProperty ("description") && ! string (item["description"], 4096, true))
+            || ! optionalUrl (item, "artworkUrl", collection.artworkUrl))
+            return juce::Result::fail ("Invalid catalogue collection metadata.");
+        collection.id = item["id"].toString();
+        if (ids.contains (collection.id)) return juce::Result::fail ("Catalogue returned a repeated collection ID.");
+        ids.add (collection.id);
+        collection.name = item["name"].toString();
+        collection.kind = item["kind"].toString();
+        collection.description = item["description"].toString();
+        page.items.push_back (std::move (collection));
+    }
+    output = std::move (page);
+    return juce::Result::ok();
+}
+
+juce::Result OnlineMusicCatalog::collections (const ImportedMusicSource& source, const juce::String& provider,
+    const juce::String& cursor, const std::atomic_bool& cancelled, CatalogCollectionPage& result) const
+{
+    if (cursor.length() > 1024 || ! supports (source, provider, "playlist"))
+        return juce::Result::fail ("Collection browsing requires playlist access and a valid cursor.");
+    juce::var params (new juce::DynamicObject);
+    params.getDynamicObject()->setProperty ("limit", 50);
+    if (cursor.isNotEmpty()) params.getDynamicObject()->setProperty ("cursor", cursor);
+    auto reply = runtime.invoke (source, provider, "collections", params, cancelled);
+    if (reply.status.failed()) return reply.status;
+    auto status = parseCollections (provider, reply.value, 50, result);
+    if (status.wasOk()) { result.sourceId = source.id; result.digest = source.digest; result.cursor = cursor; }
+    return status;
 }
 
 bool OnlineMusicCatalog::supports (const ImportedMusicSource& source, const juce::String& provider, const juce::String& action)
@@ -217,9 +267,15 @@ juce::Result OnlineMusicCatalog::content (const MusicSourceConfiguration& config
     }
     else if (action == "lyrics")
     {
-        if (! string (result.value["lyric"], 512 * 1024)) return juce::Result::fail ("Invalid source lyrics.");
+        if (! string (result.value["lyric"], 512 * 1024, true)) return juce::Result::fail ("Invalid source lyrics.");
+        bool readable = result.value["lyric"].toString().trim().isNotEmpty();
         for (auto key : { "tlyric", "rlyric", "lxlyric" })
-            if (result.value.hasProperty (key) && ! string (result.value[key], 512 * 1024, true)) return juce::Result::fail ("Invalid alternate lyrics.");
+        {
+            if (result.value[key].isVoid()) continue;
+            if (! string (result.value[key], 512 * 1024, true)) return juce::Result::fail ("Invalid alternate lyrics.");
+            readable = readable || result.value[key].toString().trim().isNotEmpty();
+        }
+        if (! readable) return juce::Result::fail ("The source returned empty lyrics.");
     }
     value = std::move (result.value);
     return juce::Result::ok();

@@ -24,8 +24,21 @@
             "width": 0,
             "placement": "inside"
           },
-          "visible": {
-            "$expr": "state.hover or state.focused or state.pressed"
+          "opacity": 0
+        },
+        {
+          "id": "interaction",
+          "type": "roundedRect",
+          "frame": {
+            "anchor": "bounds",
+            "inset": 0.5
+          },
+          "fill": {
+            "$ref": "colors.listening.text"
+          },
+          "opacity": 0,
+          "radius": {
+            "$ref": "metrics.controlRadius"
           }
         },
         {
@@ -82,24 +95,76 @@
   ],
   "variants": {
     "hover": {
-      "body.opacity": 0.9
+      "body.opacity": 1,
+      "interaction.opacity": {
+        "$ref": "metrics.controlHoverOpacity"
+      }
     },
     "pressed": {
-      "body.opacity": 0.76
+      "body.opacity": 1,
+      "interaction.opacity": {
+        "$ref": "metrics.controlPressedOpacity"
+      }
     },
     "focused": {
       "body.fill": {
         "$expr": "mix(token.colors.listening.control, appearance.accentLight, 0.22)"
-      }
+      },
+      "body.opacity": 1
     },
     "disabled": {
-      "body.opacity": 0.4,
+      "body.opacity": 0,
       "label.opacity": {
         "$ref": "metrics.disabledTextOpacity"
       },
       "chevron.opacity": {
         "$ref": "metrics.disabledTextOpacity"
-      }
+      },
+      "interaction.opacity": 0
+    }
+  },
+  "transitions": {
+    "hover": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.opacity",
+        "interaction.opacity"
+      ]
+    },
+    "pressed": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.opacity",
+        "interaction.opacity"
+      ]
+    },
+    "focused": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.fill",
+        "body.opacity"
+      ]
+    },
+    "disabled": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.opacity",
+        "chevron.opacity",
+        "interaction.opacity",
+        "label.opacity"
+      ]
     }
   }
 }

@@ -15,8 +15,21 @@
       "fill": {
         "$ref": "colors.listening.control"
       },
-      "visible": {
-        "$expr": "state.selected or state.hover or state.pressed"
+      "opacity": 0
+    },
+    {
+      "id": "interaction",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "fill": {
+        "$ref": "colors.listening.text"
+      },
+      "opacity": 0,
+      "radius": {
+        "$ref": "metrics.controlRadius"
       }
     },
     {
@@ -29,11 +42,14 @@
       "radius": {
         "$ref": "metrics.controlRadius"
       },
-      "fill": {
-        "$expr": "alpha(appearance.accentLight,0.16)"
-      },
-      "visible": {
-        "$context": "state.focused"
+      "fill": "#00000000",
+      "opacity": 0,
+      "stroke": {
+        "color": {
+          "$context": "appearance.accentLight"
+        },
+        "width": 1.25,
+        "placement": "inside"
       }
     },
     {
@@ -89,14 +105,86 @@
   ],
   "variants": {
     "disabled": {
-      "body.opacity": 0.4,
+      "body.opacity": 0,
       "icon.opacity": 0.4,
-      "text.opacity": 0.4
+      "text.opacity": 0.4,
+      "focus.opacity": 0,
+      "interaction.opacity": 0
     },
     "selected": {
       "body.fill": {
         "$ref": "colors.listening.selection"
+      },
+      "body.opacity": 1
+    },
+    "hover": {
+      "body.opacity": 1,
+      "interaction.opacity": {
+        "$ref": "metrics.controlHoverOpacity"
       }
+    },
+    "pressed": {
+      "body.opacity": 1,
+      "interaction.opacity": {
+        "$ref": "metrics.controlPressedOpacity"
+      }
+    },
+    "focused": {
+      "focus.opacity": 1
+    }
+  },
+  "transitions": {
+    "disabled": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.opacity",
+        "focus.opacity",
+        "icon.opacity",
+        "interaction.opacity",
+        "text.opacity"
+      ]
+    },
+    "selected": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.fill",
+        "body.opacity"
+      ]
+    },
+    "hover": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.opacity",
+        "interaction.opacity"
+      ]
+    },
+    "pressed": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.opacity",
+        "interaction.opacity"
+      ]
+    },
+    "focused": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "focus.opacity"
+      ]
     }
   }
 }

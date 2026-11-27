@@ -1,6 +1,7 @@
 #include "LyricsComponent.h"
 
 #include "JuceSkinAdapter.h"
+#include "UiContentTransition.h"
 
 #include <cmath>
 
@@ -22,6 +23,7 @@ void LyricsComponent::setDocument (std::shared_ptr<const LyricsDocument> next)
 {
     if (document == next) return;
     stopTimer();
+    if (annotationTransition) annotationTransition->finish();
     followResumeTime = 0;
     document = std::move (next);
     activeLine = document ? document->activeLineAt (playbackPosition) : -1;
@@ -73,24 +75,93 @@ void LyricsComponent::setSeekEnabled (bool enabled)
     repaint();
 }
 
-SkinRenderContext LyricsComponent::contextFor (int index, juce::Rectangle<float> bounds) const
+const char* LyricsComponent::roleName (Role role)
+{
+    switch (role)
+    {
+        case Role::original: return "original";
+        case Role::romanization: return "romanization";
+        case Role::translation: return "translation";
+    }
+    return "original";
+}
+
+juce::String LyricsComponent::slotFor (Role role) const
+{
+    if (! compact() && role != Role::original)
+        if (const auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
+        {
+            const auto slot = "line." + juce::String (roleName (role));
+            if (adapter->hasSlotStyle (*this, SkinRenderTarget::lyrics, slot)) return slot;
+        }
+    return "line.text";
+}
+
+bool LyricsComponent::hasTranslation() const
+{
+    return document && (document->plainTranslation.isNotEmpty()
+        || std::any_of (document->lines.begin(), document->lines.end(), [] (const auto& line) { return line.translation.isNotEmpty(); }));
+}
+
+bool LyricsComponent::hasRomanization() const
+{
+    return document && (document->plainRomanization.isNotEmpty()
+        || std::any_of (document->lines.begin(), document->lines.end(), [] (const auto& line) { return line.romanization.isNotEmpty(); }));
+}
+
+void LyricsComponent::setAnnotationsVisible (bool translation, bool romanization)
+{
+    if (showTranslation == translation && showRomanization == romanization) return;
+    const auto change = [&]
+    {
+        showTranslation = translation;
+        showRomanization = romanization;
+        rebuildRows();
+        repaint();
+    };
+    if (annotationTransition && ! compact()) annotationTransition->replace (getLocalBounds(), change);
+    else change();
+}
+
+juce::String LyricsComponent::rowText (int index) const
+{
+    if (! juce::isPositiveAndBelow (index, static_cast<int> (rows.size()))) return {};
+    juce::StringArray text;
+    for (const auto& part : rows[static_cast<size_t> (index)].parts) text.add (part.text);
+    return text.joinIntoString ("\n");
+}
+
+SkinRenderContext LyricsComponent::contextFor (int index, juce::Rectangle<float> bounds, int part) const
 {
     SkinRenderContext context;
     context.bounds = context.contentBounds = bounds;
     context.state.selected = index >= 0 && index == activeLine;
     context.state.hover = index >= 0 && index == hoveredLine;
     const auto focusedLine = keyboardLine >= 0 ? keyboardLine : juce::jmax (0, activeLine);
-    context.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus (*this)
+    context.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus (*this) && part <= 0
         && ((index >= 0 && index == focusedLine) || (index < 0 && rows.empty()));
     context.state.enabled = isEnabled();
-    if (index >= 0 && index < static_cast<int> (rows.size()))
-        context.primaryText = rows[static_cast<size_t> (index)].text;
-    context.extraLookup = [this, index] (std::string_view path) -> std::optional<SkinExpressionValue>
+    auto role = Role::original;
+    if (juce::isPositiveAndBelow (index, static_cast<int> (rows.size())))
+    {
+        const auto& row = rows[static_cast<size_t> (index)];
+        context.primaryText = row.text;
+        if (juce::isPositiveAndBelow (part, static_cast<int> (row.parts.size())))
+        {
+            context.primaryText = row.parts[static_cast<size_t> (part)].text;
+            role = row.parts[static_cast<size_t> (part)].role;
+        }
+    }
+    context.extraLookup = [this, index, role] (std::string_view path) -> std::optional<SkinExpressionValue>
     {
         if (path == "lyrics.synced") return document && document->isSynced();
         if (path == "lyrics.following") return following;
         if (path == "lyrics.hasText") return ! rows.empty();
         if (path == "lyrics.presentation") return juce::String (compact() ? "line" : "document");
+        if (path == "lyrics.showTranslation") return showTranslation;
+        if (path == "lyrics.showRomanization") return showRomanization;
+        if (path == "line.role") return juce::String (roleName (role));
+        if (path == "line.synced") return document && document->isSynced() && juce::isPositiveAndBelow (index, static_cast<int> (document->lines.size()));
         if (path == "line.index") return static_cast<double> (index);
         if (path == "line.active") return index >= 0 && index == activeLine;
         if (path == "line.past") return index >= 0 && index < activeLine;
@@ -115,10 +186,23 @@ void LyricsComponent::rebuildRows()
     followDurationMs = *controls->followDurationMs;
     rebuildEdgeMasks (controls->edgeFadeHeight.value_or (0.0f));
     if (! document) return;
+    const auto makeRow = [&] (const juce::String& original, const juce::String& romanization, const juce::String& translation)
+    {
+        Row row { original, 0, 0, {} };
+        const auto append = [&] (const juce::String& text, Role role)
+        { if (text.isNotEmpty()) row.parts.push_back ({ text, role, 0, 0 }); };
+        append (original, Role::original);
+        if (showRomanization) append (romanization, Role::romanization);
+        if (showTranslation) append (translation, Role::translation);
+        rows.push_back (std::move (row));
+    };
     if (document->isSynced())
-        for (const auto& line : document->lines) rows.push_back ({ line.text, 0, 0 });
+        for (const auto& line : document->lines) makeRow (line.text, line.romanization, line.translation);
     else if (document->plainText.isNotEmpty())
-        for (const auto& text : juce::StringArray::fromLines (document->plainText)) rows.push_back ({ text, 0, 0 });
+        for (const auto& text : juce::StringArray::fromLines (document->plainText)) makeRow (text, {}, {});
+    if (document->isSynced() && document->untimedOriginal.isNotEmpty()) makeRow (document->untimedOriginal, {}, {});
+    if (showRomanization && document->plainRomanization.isNotEmpty()) makeRow ({}, document->plainRomanization, {});
+    if (showTranslation && document->plainTranslation.isNotEmpty()) makeRow ({}, {}, document->plainTranslation);
 
     const auto width = juce::jmax (1.0f, static_cast<float> (getWidth()) - padding * 2);
     auto y = document->isSynced() && ! compact() ? static_cast<float> (getHeight()) * followAnchor : padding;
@@ -126,26 +210,37 @@ void LyricsComponent::rebuildRows()
     {
         auto& row = rows[i];
         row.y = y;
-        for (const auto selected : { false, true })
+        for (size_t part = 0; part < row.parts.size(); ++part)
         {
-            auto context = contextFor (static_cast<int> (i), { padding, 0, width, static_cast<float> (getHeight()) });
-            context.state.selected = selected;
-            const auto lookup = context.extraLookup;
-            context.extraLookup = [lookup, selected] (std::string_view path) -> std::optional<SkinExpressionValue>
+            auto& segment = row.parts[part];
+            segment.y = row.height;
+            for (const auto selected : { false, true })
             {
-                if (path == "line.active") return selected;
-                return lookup (path);
-            };
-            if (const auto style = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, "line.text", context))
-            {
-                const juce::detail::ShapedText shaped (row.text, juce::detail::ShapedText::Options {}
-                    .withFont (style->font).withWordWrapWidth (juce::jmax (1.0f, style->bounds.getWidth()))
-                    .withTrailingWhitespacesShouldFit (false));
-                const auto lines = juce::jmax (size_t (1), shaped.getLineTextRanges().getRanges().size());
-                row.height = juce::jmax (row.height, std::ceil (style->font.getHeight() * static_cast<float> (lines)));
+                auto context = contextFor (static_cast<int> (i), { padding, 0, width, static_cast<float> (getHeight()) }, static_cast<int> (part));
+                context.state.selected = selected;
+                const auto lookup = context.extraLookup;
+                context.extraLookup = [lookup, selected] (std::string_view path) -> std::optional<SkinExpressionValue>
+                {
+                    if (path == "line.active") return selected;
+                    return lookup (path);
+                };
+                if (const auto style = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, slotFor (segment.role), context))
+                {
+                    const juce::detail::ShapedText shaped (segment.text, juce::detail::ShapedText::Options {}
+                        .withFont (style->font).withWordWrapWidth (juce::jmax (1.0f, style->bounds.getWidth()))
+                        .withTrailingWhitespacesShouldFit (false));
+                    const auto lines = juce::jmax (size_t (1), shaped.getLineTextRanges().getRanges().size());
+                    segment.height = juce::jmax (segment.height, std::ceil (style->font.getHeight() * static_cast<float> (lines)));
+                }
             }
+            row.height += segment.height;
+            if (part + 1 < row.parts.size()) row.height += lineGap * 0.25f;
         }
-        y += row.height + lineGap;
+        // Empty timed cues keep their identity without introducing a blank primary line.
+        if (row.parts.empty() && ! document->isSynced())
+            if (const auto style = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, "line.text", contextFor (static_cast<int> (i), { padding, 0, width, 1 })))
+                row.height = style->font.getHeight();
+        y += row.height + (row.height > 0 ? lineGap : 0);
     }
     documentHeight = y + (document->isSynced() && ! compact()
         ? static_cast<float> (getHeight()) * (1.0f - followAnchor) : padding);
@@ -221,7 +316,14 @@ void LyricsComponent::timerCallback()
 }
 
 void LyricsComponent::resized() { rebuildRows(); }
-void LyricsComponent::lookAndFeelChanged() { rebuildRows(); repaint(); }
+void LyricsComponent::lookAndFeelChanged()
+{
+    annotationTransition.reset();
+    if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
+        annotationTransition = std::make_unique<UiContentTransition> (*this, *adapter, SkinRenderTarget::lyrics);
+    rebuildRows();
+    repaint();
+}
 void LyricsComponent::focusGained (FocusChangeType) { repaint(); }
 void LyricsComponent::focusLost (FocusChangeType) { repaint(); }
 
@@ -240,12 +342,13 @@ void LyricsComponent::paint (juce::Graphics& graphics)
             adapter->drawCustomSlot (graphics, *this, SkinRenderTarget::lyrics, "empty.detail", SkinRenderTarget::label, context);
         return;
     }
-    const auto drawRow = [&] (int index, juce::Rectangle<float> bounds)
+    const auto drawPart = [&] (int index, int part, juce::Rectangle<float> bounds)
     {
-        if (index < 0 || index >= static_cast<int> (rows.size())) return;
-        auto context = contextFor (index, bounds);
+        const auto& segment = rows[static_cast<size_t> (index)].parts[static_cast<size_t> (part)];
+        const auto slot = slotFor (segment.role);
+        auto context = contextFor (index, bounds, part);
         if (! compact())
-            if (const auto textStyle = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, "line.text", context))
+            if (const auto textStyle = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, slot, context))
             {
                 const juce::detail::ShapedText shaped (context.primaryText, juce::detail::ShapedText::Options {}
                     .withFont (textStyle->font).withWordWrapWidth (juce::jmax (1.0f, textStyle->bounds.getWidth()))
@@ -264,18 +367,20 @@ void LyricsComponent::paint (juce::Graphics& graphics)
                             + static_cast<float> (start) * textStyle->font.getHeight())
                             .withHeight (std::ceil (static_cast<float> (end - start) * textStyle->font.getHeight()));
                         if (context.bounds.intersects (getLocalBounds().toFloat()))
-                            adapter->drawCustomSlot (graphics, *this, SkinRenderTarget::lyrics, "line.text", SkinRenderTarget::label,
-                                context, "line:" + juce::String (index) + ":" + juce::String (static_cast<int> (start)));
+                            adapter->drawCustomSlot (graphics, *this, SkinRenderTarget::lyrics, slot, SkinRenderTarget::label,
+                                context, "line:" + juce::String (index) + ":" + roleName (segment.role) + ":" + juce::String (static_cast<int> (start)));
                     }
                     return;
                 }
             }
-        adapter->drawCustomSlot (graphics, *this, SkinRenderTarget::lyrics, "line.text", SkinRenderTarget::label,
-                                std::move (context), "line:" + juce::String (index));
+        adapter->drawCustomSlot (graphics, *this, SkinRenderTarget::lyrics, slot, SkinRenderTarget::label,
+                                std::move (context), "line:" + juce::String (index) + ":" + roleName (segment.role));
     };
     if (compact())
     {
-        drawRow (document->isSynced() ? activeLine : 0, getLocalBounds().toFloat().reduced (padding));
+        const auto index = document->isSynced() ? activeLine : 0;
+        if (juce::isPositiveAndBelow (index, static_cast<int> (rows.size())) && ! rows[static_cast<size_t> (index)].parts.empty())
+            drawPart (index, 0, getLocalBounds().toFloat().reduced (padding));
         return;
     }
     juce::Graphics::ScopedSaveState saved (graphics);
@@ -291,14 +396,22 @@ void LyricsComponent::paint (juce::Graphics& graphics)
         const auto& row = rows[i];
         const juce::Rectangle<float> bounds (padding, row.y - scrollPosition, width, row.height);
         if (bounds.getBottom() >= 0 && bounds.getY() < static_cast<float> (getHeight()))
-            drawRow (static_cast<int> (i), bounds);
+            for (size_t part = 0; part < row.parts.size(); ++part)
+            {
+                const auto& segment = row.parts[part];
+                const auto partBounds = bounds.withY (bounds.getY() + segment.y).withHeight (segment.height);
+                if (partBounds.intersects (getLocalBounds().toFloat()))
+                    drawPart (static_cast<int> (i), static_cast<int> (part), partBounds);
+            }
     }
 }
 
 bool LyricsComponent::seekToLine (int index)
 {
     if (! seekEnabled || ! document || ! document->isSynced() || ! onSeek
-        || index < 0 || index >= static_cast<int> (document->lines.size())) return false;
+        || ! juce::isPositiveAndBelow (index, static_cast<int> (document->lines.size()))
+        || ! juce::isPositiveAndBelow (index, static_cast<int> (rows.size()))
+        || rows[static_cast<size_t> (index)].parts.empty()) return false;
     const auto time = document->lines[static_cast<size_t> (index)].timeSeconds;
     if (! onSeek (time)) return false;
     setPlaybackPosition (time);
@@ -344,7 +457,9 @@ void LyricsComponent::mouseDown (const juce::MouseEvent& event)
 
 void LyricsComponent::mouseMove (const juce::MouseEvent& event)
 {
-    const auto next = seekEnabled && onSeek && document && document->isSynced() ? rowAt (event.position) : -1;
+    const auto candidate = rowAt (event.position);
+    const auto next = seekEnabled && onSeek && document && document->isSynced()
+        && juce::isPositiveAndBelow (candidate, static_cast<int> (document->lines.size())) ? candidate : -1;
     if (next == hoveredLine) return;
     hoveredLine = next;
     setMouseCursor (next >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
@@ -377,8 +492,14 @@ bool LyricsComponent::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::upKey || key == juce::KeyPress::downKey)
     {
         const auto start = keyboardLine >= 0 ? keyboardLine : juce::jmax (0, activeLine);
-        keyboardLine = juce::jlimit (0, static_cast<int> (rows.size()) - 1, start + (key == juce::KeyPress::upKey ? -1 : 1));
-        scrollTo (rows[static_cast<size_t> (keyboardLine)].y - static_cast<float> (getHeight()) * followAnchor);
+        const auto direction = key == juce::KeyPress::upKey ? -1 : 1;
+        for (auto next = start + direction; juce::isPositiveAndBelow (next, static_cast<int> (rows.size())); next += direction)
+            if (! rows[static_cast<size_t> (next)].parts.empty())
+            {
+                keyboardLine = next;
+                scrollTo (rows[static_cast<size_t> (next)].y - static_cast<float> (getHeight()) * followAnchor);
+                break;
+            }
         return true;
     }
     if (key == juce::KeyPress::pageUpKey || key == juce::KeyPress::pageDownKey)
@@ -407,9 +528,11 @@ std::unique_ptr<juce::AccessibilityHandler> LyricsComponent::createAccessibility
         if (document->isSynced())
         {
             const auto index = keyboardLine >= 0 ? keyboardLine : activeLine;
-            return index >= 0 ? document->lines[static_cast<size_t> (index)].text : juce::String ("Lyrics have not started");
+            return index >= 0 ? rowText (index) : juce::String ("Lyrics have not started");
         }
-        return document->plainText;
+        juce::StringArray text;
+        for (size_t i = 0; i < rows.size(); ++i) text.add (rowText (static_cast<int> (i)));
+        return text.joinIntoString ("\n");
     });
     juce::AccessibilityActions actions;
     if (compact())

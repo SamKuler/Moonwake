@@ -54,7 +54,7 @@ public:
     // their captured track. All confirmed writes finish and report success/failure
     // even after navigation; writes for an older song leave the current read intact.
     void load (TrackItem, LoadCallback, bool refreshOnline = false);
-    using SourceLookup = std::function<juce::Result (const std::atomic_bool&, juce::String&)>;
+    using SourceLookup = std::function<juce::Result (const std::atomic_bool&, LyricsBundle&)>;
     void loadSource (TrackItem, juce::String cacheIdentity, std::shared_ptr<std::atomic_bool>,
                      SourceLookup, LoadCallback, bool refresh = false);
     void importFile (TrackItem, juce::File lyricsFile, LoadCallback);
@@ -68,6 +68,10 @@ public:
     void setTimingOffset (TrackItem, double seconds, SaveCallback = {});
     [[nodiscard]] bool isOnlineLookupEnabled() const noexcept;
     juce::Result setOnlineLookupEnabled (bool);
+    [[nodiscard]] bool isTranslationVisible() const noexcept;
+    [[nodiscard]] bool isRomanizationVisible() const noexcept;
+    juce::Result setTranslationVisible (bool);
+    juce::Result setRomanizationVisible (bool);
     [[nodiscard]] static juce::String trackKey (const TrackItem&);
 
 private:

@@ -18,62 +18,61 @@ SkinRenderContext contextFor (juce::Rectangle<float> bounds)
 }
 }
 
-AudioVisualiserComponent::AudioVisualiserComponent (AudioVisualiserDisplay& display, JuceSkinAdapter& skin, std::optional<VisualiserPlot> plot, AudioVisualiserToolbar* navigation)
-    : shared (display), adapter (skin), data (display.snapshot()), opts (display.options()),
-      singlePlot (plot), navigationTools (navigation)
+AudioVisualiserComponent::AudioVisualiserComponent (AudioVisualiserDisplay& display, JuceSkinAdapter& skin, VisualiserPlot plot)
+    : shared (display), adapter (skin), opts (display.options()), currentPlot (plot)
 {
-    setName ("Output visualizer");
-    if (singlePlot)
-    {
-        focusedPanel = static_cast<int> (*singlePlot);
-        setName (visualiserPlotTitles[static_cast<size_t> (*singlePlot)]);
-    }
-    else
-    {
-        localTools = std::make_unique<AudioVisualiserToolbar> (display, skin, this, true);
-        addAndMakeVisible (*localTools);
-        localTools->setExplicitFocusOrder (1);
-    }
-    for (size_t i = 0; i < focus.size(); ++i)
-    {
-        if (singlePlot && i != static_cast<size_t> (*singlePlot)) continue;
-        addAndMakeVisible (settings[i]);
-        settings[i].setButtonText ("Options");
-        settings[i].setTitle (juce::String (visualiserPlotTitles[i]) + " options");
-        settings[i].setTooltip (settings[i].getTitle());
-        settings[i].setExplicitFocusOrder (5 + 2 * static_cast<int> (i));
-        settings[i].onClick = [this, i] { settingsMenu (i); };
-        if (singlePlot) continue;
-        addAndMakeVisible (focus[i]);
-        focus[i].setExplicitFocusOrder (6 + 2 * static_cast<int> (i));
-        focus[i].onClick = [this, i] { focusPanel (focusedPanel == static_cast<int> (i) ? -1 : static_cast<int> (i)); };
-    }
+    setName (visualiserPlotTitles[static_cast<size_t> (plot)]);
+    addAndMakeVisible (settings);
+    addChildComponent (expand);
+    settings.setButtonText ("Options");
+    settings.setExplicitFocusOrder (1);
+    settings.onClick = [this] { settingsMenu (static_cast<size_t> (currentPlot)); };
+    expand.setExplicitFocusOrder (2);
+    expand.onClick = [this] { if (expand.isEnabled() && onExpand) onExpand(); };
 }
 
 AudioVisualiserComponent::~AudioVisualiserComponent() { shared.setVisible (*this, false); }
 
-void AudioVisualiserComponent::setWindowActions (std::function<void (VisualiserPlot)> open, std::function<bool (VisualiserPlot)> isOpen)
+void AudioVisualiserComponent::setPlot (VisualiserPlot next)
 {
-    openWindow = open;
-    for (auto* tools : { navigationTools, localTools.get() })
-        if (tools) tools->setWindowAction ("Open window", "Choose an analysis plot to open in a window", "openWindow",
-            [tools, open, isOpen] { tools->showWindowsMenu (open, isOpen); });
+    if (currentPlot == next) return;
+    contentTransition.replace (plotBounds(), [this, next]
+    {
+        currentPlot = next;
+        setName (visualiserPlotTitles[static_cast<size_t> (next)]);
+        releaseSpectrogram();
+        polarSampleImage = {};
+        widestMeterLabel.reset();
+        resized();
+        repaint();
+    });
+    if (onReadoutLayoutChanged) onReadoutLayoutChanged();
 }
 
-AudioVisualiserToolbar* AudioVisualiserComponent::toolbar()
+void AudioVisualiserComponent::setExpanded (bool value)
 {
-    return navigationTools && getProperties()[JuceSkinAdapter::presentationProperty].toString() == "plotsOnly"
-        ? navigationTools : localTools.get();
+    if (expanded == value) return;
+    expanded = value;
+    resized();
 }
 
 void AudioVisualiserComponent::refreshVisibility()
 {
     auto* peer = getPeer();
-    const bool showing = isShowing() && peer && peer->isShowing() && ! peer->isMinimised() && ! getLocalBounds().isEmpty();
+    auto visibleArea = getLocalBounds();
+    for (auto* ancestor = getParentComponent(); ancestor != nullptr && ! visibleArea.isEmpty(); ancestor = ancestor->getParentComponent())
+        visibleArea = visibleArea.getIntersection (getLocalArea (ancestor, ancestor->getLocalBounds()));
+    const bool showing = isShowing() && peer && peer->isShowing() && ! peer->isMinimised() && ! visibleArea.isEmpty();
+    if (! active) opts = shared.options();
     if (active == showing) return;
     active = showing;
+    if (showing) opts = shared.options();
     shared.setVisible (*this, showing);
-    if (! showing) releaseSpectrogram();
+    if (! showing)
+    {
+        releaseSpectrogram();
+        polarSampleImage = {};
+    }
 }
 
 void AudioVisualiserComponent::visibilityChanged() { triggerAsyncUpdate(); }
@@ -92,14 +91,15 @@ void AudioVisualiserComponent::refreshStyles()
             spectrogram = {};
         style = *resolved;
     }
-    for (size_t i = 0; i < focus.size(); ++i)
-    {
-        if (singlePlot && i != static_cast<size_t> (*singlePlot)) continue;
-        adapter.applyActionIcon (settings[i], *this, target, "plot.options", "plot.focus", "more");
-        if (singlePlot) continue;
-        adapter.applyActionIcon (focus[i], *this, target, "plot.icon", "plot.focus",
-                                 focusedPanel == static_cast<int> (i) ? "restorePlot" : "expandPlot");
-    }
+    settings.setTitle (getName() + " options");
+    settings.setTooltip (currentPlot == VisualiserPlot::stereo && isPolarStereoMode (opts.stereo)
+        ? settings.getTitle() + "\n0 dBFS: equal full-scale L/R. Inner arcs: -6 and -12 dBFS. M: equal L/R. Outside the L/R guides: opposite polarity."
+        : settings.getTitle());
+    adapter.applyActionIcon (settings, *this, target, "plot.options", "plot.focus", "more");
+    expand.setButtonText (expanded ? "Restore" : "Expand");
+    expand.setTitle (expand.getButtonText() + " " + getName());
+    expand.setTooltip (expand.getTitle());
+    adapter.applyActionIcon (expand, *this, target, "plot.icon", "plot.focus", expanded ? "restorePlot" : "expandPlot");
 }
 void AudioVisualiserComponent::lookAndFeelChanged()
 {
@@ -108,101 +108,53 @@ void AudioVisualiserComponent::lookAndFeelChanged()
 }
 void AudioVisualiserComponent::displayChanged()
 {
-    if (cachedRate != data.sampleRate || epoch != data.epoch || dropped != data.droppedFrames
-        || cachedOptions.historyFrequency != opts.historyFrequency || cachedOptions.palettes[0] != opts.palettes[0]
-        || cachedOptions.historySeconds != opts.historySeconds)
-        spectrogram = {};
-    const auto geometry = [] (const VisualiserOptions& o)
+    const auto& data = shared.snapshot();
+    const auto& next = shared.options();
+    const auto modes = [] (const VisualiserOptions& o) { return std::tie (o.spectrogram, o.spectrum, o.waveform, o.stereo); };
+    const bool modeChanged = modes (opts) != modes (next);
+    const auto update = [&]
     {
-        return std::tie (o.spectrogram, o.historyFrequency, o.spectrumFrequency, o.historySeconds, o.waveform,
-                         o.overviewSeconds, o.scopeMs, o.amplitude, o.stereo);
+        opts = next;
+        refreshStyles();
+        if (cachedRate != data.sampleRate || epoch != data.epoch || dropped != data.droppedFrames
+            || cachedOptions.historyFrequency != opts.historyFrequency || cachedOptions.palettes[0] != opts.palettes[0]
+            || cachedOptions.historySeconds != opts.historySeconds)
+            spectrogram = {};
+        const auto geometry = [] (const VisualiserOptions& o)
+        {
+            return std::tie (o.spectrogram, o.historyFrequency, o.spectrumFrequency, o.historySeconds, o.waveform,
+                             o.overviewSeconds, o.scopeMs, o.amplitude, o.stereo);
+        };
+        const bool newLayout = onReadoutLayoutChanged && (epoch != data.epoch || cachedRate != data.sampleRate
+                                                           || geometry (cachedOptions) != geometry (opts));
+        cachedRate = data.sampleRate;
+        cachedOptions = opts;
+        epoch = data.epoch;
+        dropped = data.droppedFrames;
+        if (newLayout) onReadoutLayoutChanged();
+        if (currentPlot == VisualiserPlot::spectrogram && active) updateSpectrogram();
+        repaint();
     };
-    const bool newLayout = onReadoutLayoutChanged && (epoch != data.epoch || cachedRate != data.sampleRate
-                                                       || geometry (cachedOptions) != geometry (opts));
-    cachedRate = data.sampleRate;
-    cachedOptions = opts;
-    epoch = data.epoch;
-    dropped = data.droppedFrames;
-    if (newLayout) onReadoutLayoutChanged();
-    if (focusedPanel <= 0) updateSpectrogram();
-    repaint();
+    if (modeChanged) contentTransition.replace (plotBounds(), update);
+    else update();
 }
 
-void AudioVisualiserComponent::focusPanel (int panel)
-{
-    focusedPanel = panel;
-    if (focusedPanel > 0) releaseSpectrogram();
-    resized();
-    const auto reduce = adapter.reduceMotionFor (*this, target);
-    fade.start (reduce ? 1.0f : 0.5f, 1.0f, reduce ? 0 : 125, [this] (float opacity) { setAlpha (opacity); });
-}
-bool AudioVisualiserComponent::restoreGrid()
-{
-    if (singlePlot || focusedPanel < 0) return false;
-    focusPanel (-1);
-    return true;
-}
 void AudioVisualiserComponent::resized()
 {
-    // The layout host installs the renderer and scale before requesting layout.
+    if (! active) opts = shared.options();
     refreshStyles();
-    if (active && focusedPanel <= 0) updateSpectrogram();
-    const int gap = juce::roundToInt (style.itemGap.value_or (8));
-    auto area = getLocalBounds();
-    if (auto* tools = toolbar())
-    {
-        localTools->setVisible (tools == localTools.get());
-        if (localTools->isVisible())
-        {
-            localTools->setBounds (area.removeFromTop (32));
-            localTools->resized();
-            area.removeFromTop (gap);
-        }
-        tools->refresh();
-    }
-    if (singlePlot)
-    {
-        const auto i = static_cast<size_t> (*singlePlot);
-        panels[i] = area;
-        auto h = plotHeader (i);
-        placeSourceActions (adapter, h, 0, { &settings[i] }, true);
-        return;
-    }
-    const auto allPlots = area;
-    const int rowsHeight = std::max (0, area.getHeight() - gap);
-    const int minimumRow = 2 * juce::roundToInt (style.padding.value_or (10)) + 32 + 6 + 20 + 80;
-    const int preferredTop = juce::roundToInt (static_cast<float> (rowsHeight) * 0.58f);
-    auto top = area.removeFromTop (std::min (preferredTop, std::max (rowsHeight / 2, rowsHeight - minimumRow)));
-    area.removeFromTop (gap);
-    auto divide = [gap] (juce::Rectangle<int>& row)
-    {
-        auto wide = row.removeFromLeft ((row.getWidth() - gap) * 2 / 3);
-        row.removeFromLeft (gap);
-        return wide;
-    };
-    const auto upper = divide (top), lower = divide (area);
-    panels = { upper, top, lower, area };
-    if (focusedPanel >= 0) panels[static_cast<size_t> (focusedPanel)] = allPlots;
-    for (size_t i = 0; i < focus.size(); ++i)
-    {
-        const bool focused = focusedPanel == static_cast<int> (i);
-        focus[i].setVisible (focusedPanel < 0 || focused);
-        settings[i].setVisible (focus[i].isVisible());
-        if (! focus[i].isVisible()) continue;
-        auto h = plotHeader (i);
-        focus[i].setButtonText (focused ? "Restore" : "Expand");
-        focus[i].setTitle (focus[i].getButtonText() + " " + visualiserPlotTitles[i]);
-        focus[i].setTooltip (focus[i].getTitle());
-        placeSourceActions (adapter, h, 2, { &settings[i], &focus[i] }, true);
-    }
+    expand.setVisible (onExpand != nullptr);
+    auto header = plotHeader (static_cast<size_t> (currentPlot));
+    if (expand.isVisible()) placeSourceActions (adapter, header, 2, { &settings, &expand }, true);
+    else placeSourceActions (adapter, header, 0, { &settings }, true);
+    if (active && currentPlot == VisualiserPlot::spectrogram) updateSpectrogram();
 }
 
-
-juce::Rectangle<int> AudioVisualiserComponent::plotHeader (size_t i) const
+juce::Rectangle<int> AudioVisualiserComponent::plotHeader (size_t) const
 {
     const auto padding = juce::roundToInt (style.padding.value_or (10));
-    auto area = panels[i].reduced (padding, singlePlot ? 0 : padding);
-    return area.removeFromTop (32).withTrimmedLeft (singlePlot ? std::max (0, titleLeadingInset - padding) : 0);
+    return getLocalBounds().reduced (padding, 0).removeFromTop (32)
+        .withTrimmedLeft (std::max (0, titleLeadingInset - padding));
 }
 
 void AudioVisualiserComponent::setTitleLeadingInset (int inset)
@@ -214,15 +166,15 @@ void AudioVisualiserComponent::setTitleLeadingInset (int inset)
 
 juce::Point<int> AudioVisualiserComponent::minimumPlotSize()
 {
-    jassert (singlePlot);
-    const auto i = static_cast<size_t> (*singlePlot);
+    const auto i = static_cast<size_t> (currentPlot);
     const int padding = juce::roundToInt (style.padding.value_or (10));
     const auto header = plotHeader (i).toFloat().withSizeKeepingCentre (512, 32);
     const auto title = adapter.slotTextStyleFor (*this, target, "plot.title", contextFor (header));
     const auto font = title ? title->font : getLookAndFeel().getPopupMenuFont();
     const int titleWidth = juce::GlyphArrangement::getStringWidthInt (font, visualiserPlotTitles[i])
         + juce::roundToInt (title ? title->horizontalInset : 0.f);
-    const auto action = sourceActionWidth (adapter, settings[i], 32);
+    const auto action = sourceActionWidth (adapter, settings, 32)
+        + (onExpand ? 2 + sourceActionWidth (adapter, expand, 32) : 0);
     const int axes = static_cast<int> (std::ceil (axisGutter (i) + axisSpacing() + minimumFooterWidth (i)));
     return { std::max (std::max (padding, titleLeadingInset) + titleWidth + 8 + action + padding, 2 * padding + axes),
              32 + padding + juce::roundToInt (3 * axisLineHeight()) + 80 };
@@ -277,6 +229,7 @@ juce::Colour AudioVisualiserComponent::energyColour (size_t plot, float level) c
 
 double AudioVisualiserComponent::maximumHz (const FrequencyOptions& f) const
 {
+    const auto& data = shared.snapshot();
     return std::min (data.sampleRate > 0 ? data.sampleRate / 2 : 20000.0, static_cast<double> (f.maximumHz));
 }
 
@@ -289,6 +242,9 @@ void AudioVisualiserComponent::releaseSpectrogram()
 
 void AudioVisualiserComponent::updateSpectrogram()
 {
+    const auto& data = shared.snapshot();
+    const auto history = shared.history();
+    if (history.empty()) { releaseSpectrogram(); return; }
     const auto& f = opts.historyFrequency;
     const int width = opts.historySeconds * AudioVisualiserSnapshot::framesPerSecond;
     if (spectrogram.isNull())
@@ -299,11 +255,10 @@ void AudioVisualiserComponent::updateSpectrogram()
         columns = nextColumn = 0;
         lastSeconds = -1;
     }
-    if (data.history.empty()) return;
-    const auto first = data.history.end() - std::min<size_t> (data.history.size(), static_cast<size_t> (width));
-    auto it = std::upper_bound (first, data.history.end(), lastSeconds,
+    const auto first = history.end() - std::min<size_t> (history.size(), static_cast<size_t> (width));
+    auto it = std::upper_bound (first, history.end(), lastSeconds,
         [] (double t, const VisualiserHistoryRow& row) { return t < row.seconds; });
-    if (it == data.history.end()) return;
+    if (it == history.end()) return;
     std::array<juce::Colour, 256> palette;
     for (size_t i = 0; i < palette.size(); ++i)
     {
@@ -312,7 +267,7 @@ void AudioVisualiserComponent::updateSpectrogram()
     }
     juce::Image::BitmapData pixels (spectrogram, juce::Image::BitmapData::readWrite);
     std::array<float, textureBands> power;
-    for (; it != data.history.end(); ++it)
+    for (; it != history.end(); ++it)
     {
         historyBank.project (*it, power);
         for (size_t b = 0; b < power.size(); ++b)
@@ -336,11 +291,12 @@ void AudioVisualiserComponent::drawCaption (juce::Graphics& g, juce::StringRef s
 
 void AudioVisualiserComponent::paint (juce::Graphics& g)
 {
-    for (int i = 0; i < 4; ++i) if (focusedPanel < 0 || focusedPanel == i) drawPanel (g, i);
+    drawPanel (g, static_cast<int> (currentPlot));
 }
 
 int AudioVisualiserComponent::scopeDuration() const
 {
+    const auto& data = shared.snapshot();
     for (int ms : { 100, 50, 20, 10, 5 })
         if (ms <= opts.scopeMs && data.sampleRate * ms / 1000 <= AudioVisualiserSnapshot::rawCapacity) return ms;
     return std::max (1, static_cast<int> (1000 * AudioVisualiserSnapshot::rawCapacity / data.sampleRate));
@@ -348,15 +304,17 @@ int AudioVisualiserComponent::scopeDuration() const
 
 float AudioVisualiserComponent::waveformRange() const
 {
+    const auto& data = shared.snapshot();
+    const auto raw = shared.raw();
     if (opts.amplitude > 0) return opts.amplitude;
     float max = minimumAutoAmplitude;
     if (opts.waveform == WaveformMode::scope)
     {
-        const auto count = std::min (data.raw.size(), static_cast<size_t> (std::ceil (scopeDuration() * data.sampleRate / 1000)));
-        for (auto it = data.raw.end() - count; it != data.raw.end(); ++it)
+        const auto count = std::min (raw.size(), static_cast<size_t> (std::ceil (scopeDuration() * data.sampleRate / 1000)));
+        for (auto it = raw.end() - count; it != raw.end(); ++it)
             max = std::max ({ max, std::abs ((*it)[0]), std::abs ((*it)[1]) });
     }
-    else max = std::max (max, VisualiserEnvelope::visible (data, opts.overviewSeconds).peak());
+    else max = std::max (max, VisualiserEnvelope::visible (shared.history(), data.sampleRate, opts.overviewSeconds).peak());
     return std::exp2 (std::ceil (std::log2 (max)));
 }
 
@@ -388,15 +346,17 @@ float AudioVisualiserComponent::axisSpacing() const
 
 float AudioVisualiserComponent::axisGutter (size_t plot) const
 {
-    // Paired plots in the overview share the same left axis width.
-    if (plot % 2 == 0)
-        return std::max ({ axisTextWidth (frequencyText (maximumHz (opts.historyFrequency))), axisTextWidth ("100 Hz"),
-                           axisTextWidth (data.channelLabels[data.pair.left]), axisTextWidth (data.channelLabels[data.pair.right]) });
+    const auto& data = shared.snapshot();
+    if (plot == 0)
+        return std::max (axisTextWidth (frequencyText (maximumHz (opts.historyFrequency))), axisTextWidth ("100 Hz"));
+    if (plot == 2)
+        return opts.overlay ? 0.f : std::max (axisTextWidth (data.channelLabels[data.pair.left]), axisTextWidth (data.channelLabels[data.pair.right]));
     return std::max (axisTextWidth (juce::String (-opts.spectrumFrequency.levelRange)), axisTextWidth ("0 dBFS"));
 }
 
 AudioVisualiserComponent::Footer AudioVisualiserComponent::plotFooter (size_t plot) const
 {
+    const auto& data = shared.snapshot();
     if (plot < 2)
     {
         const auto& f = plot == 0 ? opts.historyFrequency : opts.spectrumFrequency;
@@ -419,13 +379,14 @@ AudioVisualiserComponent::Footer AudioVisualiserComponent::plotFooter (size_t pl
         return { "-" + juce::String (scope ? scopeDuration() : opts.overviewSeconds) + (scope ? " ms" : " s"),
                  visualiserAmplitudeLabel (waveformRange()) + " FS", scope ? "0 ms" : "0 s", {} };
     }
-    static constexpr std::array descriptions { "M / S", "L / R", "Relative energy", "L / R / time" };
+    static constexpr std::array descriptions { "M / S", "L / R", "Relative energy", "L / R / time", "Polar sample", "Polar level (peak)" };
     return { descriptions[static_cast<size_t> (opts.stereo)], {},
-             data.channelLabels.size() == 1 ? juce::String ("Mono") : "Correlation  " + juce::String (data.correlation, 2), {} };
+             data.channelLabels.size() == 1 ? juce::String ("Mono") : "Correlation  " + juce::String (shared.correlation(), 2), {} };
 }
 
 float AudioVisualiserComponent::minimumFooterWidth (size_t plot)
 {
+    const auto& data = shared.snapshot();
     const auto text = plotFooter (plot);
     const auto gap = axisSpacing();
     float middle = axisTextWidth (text.middle);
@@ -465,14 +426,15 @@ float AudioVisualiserComponent::minimumFooterWidth (size_t plot)
 
 void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
 {
+    const auto& data = shared.snapshot();
     const size_t i = static_cast<size_t> (id);
-    auto area = panels[i].toFloat();
+    auto area = getLocalBounds().toFloat();
     adapter.drawCustomSlot (g, *this, target, "plot.surface", SkinRenderTarget::surface, contextFor (area), visualiserPlotTitles[i]);
     const auto header = plotHeader (i).toFloat();
     const auto padding = style.padding.value_or (10);
-    area = area.reduced (padding, 0).withTrimmedTop (singlePlot ? 0.f : padding).withTrimmedBottom (padding);
+    area = area.reduced (padding, 0).withTrimmedBottom (padding);
     area.removeFromTop (32);
-    drawCaption (g, "plot.title", visualiserPlotTitles[i], header.withRight (static_cast<float> (settings[i].getX()) - 2));
+    drawCaption (g, "plot.title", visualiserPlotTitles[i], header.withRight (static_cast<float> (settings.getX()) - 2));
     const float lineHeight = axisLineHeight();
     auto footer = area.removeFromBottom (lineHeight + 4).withTrimmedTop (4);
     area.removeFromBottom (lineHeight * 0.5f);
@@ -537,6 +499,21 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
         yTick (data.channelLabels[data.pair.right], 0.75f);
     }
 
+    if (i == 3 && isPolarStereoMode (opts.stereo))
+    {
+        const auto polar = polarPlotBounds (area);
+        const auto levelTick = [&] (const juce::String& label, float amplitude)
+        {
+            caption (label, axis.withHeight (lineHeight).withCentre ({ axis.getCentreX(), polar.getBottom() - amplitude * polar.getHeight() }));
+        };
+        levelTick ("0 dBFS", 1.f);
+        if (polar.getHeight() * 0.25f >= lineHeight + axisGap)
+        {
+            levelTick ("-6", 0.5f);
+            levelTick ("-12", 0.25f);
+        }
+    }
+
     const auto text = plotFooter (i);
     if (text.left.isEmpty())
         caption (text.middle, footer.withLeft (area.getX()));
@@ -596,7 +573,8 @@ void AudioVisualiserComponent::drawHistory (juce::Graphics& g, juce::Rectangle<f
 
 void AudioVisualiserComponent::drawSpectrum (juce::Graphics& g, juce::Rectangle<float> r)
 {
-    if (data.history.empty()) return;
+    const auto history = shared.history();
+    if (history.empty()) return;
     const bool bars = opts.spectrum == SpectrumMode::bars;
     const auto draw = [&] (std::span<const float> levels, bool peak)
     {
@@ -654,6 +632,9 @@ void AudioVisualiserComponent::drawSpectrum (juce::Graphics& g, juce::Rectangle<
 
 void AudioVisualiserComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<float> r)
 {
+    const auto& data = shared.snapshot();
+    const auto raw = shared.raw();
+    const auto history = shared.history();
     const auto limit = waveformRange();
     for (size_t c = 0; c < 2; ++c)
     {
@@ -666,9 +647,9 @@ void AudioVisualiserComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<
         g.setColour (style.gridColour.value_or (juce::Colours::grey));
         g.drawHorizontalLine (juce::roundToInt (zero), r.getX(), r.getRight());
         g.setColour (traceColour (2, c != 0));
-        if (opts.waveform == WaveformMode::overview && ! data.history.empty())
+        if (opts.waveform == WaveformMode::overview && ! history.empty())
         {
-            const auto visible = VisualiserEnvelope::visible (data, opts.overviewSeconds);
+            const auto visible = VisualiserEnvelope::visible (shared.history(), data.sampleRate, opts.overviewSeconds);
             if (visible.rows.empty()) continue;
             const auto beginning = visible.beginning;
             const auto first = visible.rows.begin();
@@ -702,17 +683,17 @@ void AudioVisualiserComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<
         else if (opts.waveform == WaveformMode::scope && data.sampleRate > 0)
         {
             const auto samples = std::max (1, juce::roundToInt (data.sampleRate * scopeDuration() / 1000));
-            const auto count = std::min (data.raw.size(), static_cast<size_t> (samples));
+            const auto count = std::min (raw.size(), static_cast<size_t> (samples));
             juce::Path path;
-            const auto first = data.raw.size() - count;
+            const auto first = raw.size() - count;
             const auto point = [&] (size_t i)
             {
                 return juce::Point<float> (r.getRight() - r.getWidth() * static_cast<float> (count - i - 1) / samples,
-                                           amplitudeY (data.raw[first + i][c]));
+                                           amplitudeY (raw[first + i][c]));
             };
             if (count == 0) continue;
             const auto pixels = static_cast<size_t> (std::clamp (std::ceil (r.getWidth() * g.getInternalContext().getPhysicalPixelScaleFactor()), 1.f, 4096.f));
-            VisualiserTrace::forEachExtremum (count, pixels, [&] (size_t i) { return data.raw[first + i][c]; },
+            VisualiserTrace::forEachExtremum (count, pixels, [&] (size_t i) { return raw[first + i][c]; },
                 [&] (size_t i) { if (i == 0) path.startNewSubPath (point (i)); else path.lineTo (point (i)); });
             g.strokePath (path, juce::PathStrokeType (style.traceWidth.value_or (1.05f)));
         }

@@ -11,7 +11,6 @@
 
 namespace
 {
-constexpr std::array visualiserWindowIds { "Spectrogram", "Spectrum", "Waveform", "Stereo" };
 
 const juce::Identifier appStateType { MoonwakeIdentity::stateRootType };
 const juce::Identifier playlistType { "Playlist" };
@@ -545,19 +544,9 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     root.setProperty ("darkAppearance", state.darkAppearance, nullptr);
     root.setProperty ("appearanceMode", state.appearanceMode == AppearanceMode::system ? "system"
         : state.darkAppearance ? "dark" : "light", nullptr);
-    root.appendChild (storeVisualiserPreferences (state.visualiser), nullptr);
-    juce::ValueTree windows ("VisualiserWindows");
-    for (size_t i = 0; i < state.visualiserWindows.size(); ++i)
-    {
-        const auto& placement = state.visualiserWindows[i];
-        if (placement.bounds.isEmpty() && ! placement.pinned) continue;
-        juce::ValueTree entry (visualiserWindowIds[i]);
-        entry.setProperty ("bounds", placement.bounds, nullptr);
-        entry.setProperty ("pinned", placement.pinned, nullptr);
-        windows.appendChild (entry, nullptr);
-    }
-    root.appendChild (windows, nullptr);
+    root.appendChild (storeVisualiserWorkspace (state.visualiserWorkspace), nullptr);
     root.setProperty ("themeAccent", state.themeAccent.toDisplayString (false), nullptr);
+    root.setProperty ("artworkStyle", state.artworkStyle == ArtworkStyle::vinyl ? "vinyl" : "cover", nullptr);
     root.setProperty (activeSkinIdProperty, state.activeSkinId, nullptr);
     root.setProperty (activeSkinVersionProperty, state.activeSkinVersion, nullptr);
     if (state.developerSkinDirectory.isNotEmpty())
@@ -697,13 +686,9 @@ PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
     state.appearanceMode = appearance == "system" ? AppearanceMode::system
         : appearance == "dark" ? AppearanceMode::dark : AppearanceMode::light;
     if (state.appearanceMode != AppearanceMode::system) state.darkAppearance = state.appearanceMode == AppearanceMode::dark;
-    state.visualiser = readVisualiserPreferences (tree.getChildWithName ("Visualiser"));
-    const auto windows = tree.getChildWithName ("VisualiserWindows");
-    for (size_t i = 0; i < state.visualiserWindows.size(); ++i)
-    {
-        const auto entry = windows.getChildWithName (visualiserWindowIds[i]);
-        state.visualiserWindows[i] = { entry["bounds"].toString(), entry["pinned"].toString() == "1" };
-    }
+    state.visualiserWorkspace = readVisualiserWorkspace (tree);
+    state.artworkStyle = tree.getProperty ("artworkStyle").toString() == "vinyl"
+        ? ArtworkStyle::vinyl : ArtworkStyle::cover;
     const auto accent = tree.getProperty ("themeAccent").toString();
     if (accent.length() == 6 && accent.containsOnly ("0123456789abcdefABCDEF"))
         state.themeAccent = juce::Colour::fromString ("ff" + accent);

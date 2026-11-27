@@ -6,6 +6,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <memory>
 
+class UiContentTransition;
+
 class LyricsComponent final : public juce::Component, private juce::Timer
 {
 public:
@@ -17,6 +19,11 @@ public:
     void setStatus (juce::String title, juce::String detail);
     void setFollowing (bool);
     void setSeekEnabled (bool);
+    void setAnnotationsVisible (bool translation, bool romanization);
+    [[nodiscard]] bool isTranslationVisible() const noexcept { return showTranslation; }
+    [[nodiscard]] bool isRomanizationVisible() const noexcept { return showRomanization; }
+    [[nodiscard]] bool hasTranslation() const;
+    [[nodiscard]] bool hasRomanization() const;
     [[nodiscard]] bool isFollowing() const noexcept { return following; }
 
     std::function<bool (double)> onSeek;
@@ -38,9 +45,15 @@ public:
 
 private:
     friend class LyricsComponentTests;
-    struct Row { juce::String text; float y = 0, height = 0; };
+    friend class LyricsMultilingualTests;
+    enum class Role { original, romanization, translation };
+    struct Part { juce::String text; Role role = Role::original; float y = 0, height = 0; };
+    struct Row { juce::String text; float y = 0, height = 0; std::vector<Part> parts; };
+    [[nodiscard]] static const char* roleName (Role);
+    [[nodiscard]] juce::String slotFor (Role) const;
+    [[nodiscard]] juce::String rowText (int index) const;
     [[nodiscard]] bool compact() const;
-    [[nodiscard]] SkinRenderContext contextFor (int index, juce::Rectangle<float>) const;
+    [[nodiscard]] SkinRenderContext contextFor (int index, juce::Rectangle<float>, int part = -1) const;
     [[nodiscard]] int rowAt (juce::Point<float>) const;
     [[nodiscard]] float maximumScroll() const;
     void rebuildRows();
@@ -60,5 +73,7 @@ private:
     juce::Image topEdgeMask, bottomEdgeMask;
     float edgeFadeHeight = 0;
     bool following = true, seekEnabled = true;
+    bool showTranslation = true, showRomanization = true;
+    std::unique_ptr<UiContentTransition> annotationTransition;
     double lastAnimationTime = 0, followResumeTime = 0;
 };

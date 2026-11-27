@@ -91,7 +91,8 @@
       "slots": {
         "cell.artist": "label.default",
         "cell.album": "label.default",
-        "cell.title": "label.playbackTitle"
+        "cell.title": "label.playbackTitle",
+        "cell.index": "label.default"
       }
     }
   },
@@ -179,7 +180,9 @@
       "slots": {
         "line.text": "label.lyricsDocumentLine",
         "empty.title": "label.lyricsEmptyTitle",
-        "empty.detail": "label.lyricsEmptyDetail"
+        "empty.detail": "label.lyricsEmptyDetail",
+        "line.romanization": "label.lyricsDocumentLine",
+        "line.translation": "label.lyricsDocumentLine"
       }
     },
     "immersive": {
@@ -187,7 +190,9 @@
       "slots": {
         "line.text": "label.lyricsImmersiveLine",
         "empty.title": "label.lyricsEmptyTitle",
-        "empty.detail": "label.lyricsEmptyDetail"
+        "empty.detail": "label.lyricsEmptyDetail",
+        "line.romanization": "label.lyricsImmersiveLine",
+        "line.translation": "label.lyricsImmersiveLine"
       }
     },
     "line": {
@@ -195,7 +200,9 @@
       "slots": {
         "line.text": "label.lyricsLineLine",
         "empty.title": "label.lyricsMiniStatus",
-        "empty.detail": "label.lyricsEmptyDetail"
+        "empty.detail": "label.lyricsEmptyDetail",
+        "line.romanization": "label.lyricsLineLine",
+        "line.translation": "label.lyricsLineLine"
       }
     }
   },
@@ -226,7 +233,9 @@
         "query": "textEditor.default",
         "action": "textButton.default",
         "results": "table.default",
-        "status": "label.default"
+        "status": "label.default",
+        "action.primary": "textButton.primary",
+        "action.secondary": "textButton.default"
       }
     }
   },

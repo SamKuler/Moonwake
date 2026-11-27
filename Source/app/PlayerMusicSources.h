@@ -18,6 +18,7 @@ struct MusicSourceView
     MusicSourceConfiguration configuration;
     std::optional<ImportedMusicSource> inspected;
     std::shared_ptr<const CatalogPage> page;
+    std::shared_ptr<const CatalogCollectionPage> collections;
     juce::String error, message, directory, browsedConnectionId;
     std::vector<WebDavEntry> entries;
     bool busy = false, canGoBack = false;
@@ -50,6 +51,7 @@ public:
     void browse (WebDavDraft, juce::String directory = {});
     void importFile (const juce::String& connectionId, const WebDavEntry&, juce::String targetCollection = "all");
     void importDirectory (juce::String connectionId, juce::String directory, juce::String targetCollection = "all");
+    void collections (juce::String sourceId, juce::String provider, bool loadMore = false);
     void search (juce::String sourceId, juce::String provider, juce::String query);
     void playlist (juce::String sourceId, juce::String provider, juce::String input);
     void nextPage();

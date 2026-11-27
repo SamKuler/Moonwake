@@ -1,0 +1,84 @@
+{
+  "apiVersion": 1,
+  "target": "label",
+  "layers": [
+    {
+      "id": "label",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds"
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceLyricsBody"
+      },
+      "fontSize": {
+        "$expr": "max(14, token.metrics.lyricsImmersiveText * 0.72)"
+      },
+      "color": {
+        "$ref": "colors.listening.text"
+      },
+      "align": "left",
+      "maxLines": 32,
+      "overflow": "clip",
+      "opacity": 0.7
+    },
+    {
+      "id": "focus",
+      "type": "rect",
+      "visible": {
+        "$context": "state.focused"
+      },
+      "frame": {
+        "x": {
+          "$expr": "contentBounds.x"
+        },
+        "y": {
+          "$expr": "contentBounds.y + contentBounds.height - token.metrics.controlBorderWidth"
+        },
+        "width": {
+          "$ref": "metrics.lyricsText"
+        },
+        "height": {
+          "$ref": "metrics.controlBorderWidth"
+        }
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      }
+    }
+  ],
+  "variants": {
+    "selected": {
+      "label.opacity": 1
+    },
+    "hover": {
+      "label.opacity": 1
+    },
+    "focused": {
+      "label.opacity": 1
+    }
+  },
+  "transitions": {
+    "selected": {
+      "durationMs": {
+        "$ref": "durations.lyricsEmphasis"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "label.opacity"
+      ]
+    },
+    "hover": {
+      "durationMs": {
+        "$ref": "durations.lyricsEmphasis"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "label.opacity"
+      ]
+    }
+  }
+}

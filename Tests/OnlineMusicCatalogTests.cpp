@@ -24,6 +24,30 @@ public:
             expect (first.publicMusicInfo["flag"].isBool());
         }
         expectEquals (parsed.nextCursor, juce::String ("opaque/2"));
+        beginTest ("Collection pages preserve chart and playlist identity without synthesising tracks");
+        auto collectionPage = juce::JSON::parse (R"({"items":[{"id":"weekly","name":"Weekly recordings","kind":"chart"},{"id":"evening","name":"Evening set","kind":"playlist","description":"Live recordings","artworkUrl":"https://example.invalid/cover.png"}],"nextCursor":null,"total":2})");
+        CatalogCollectionPage collections;
+        expect (OnlineMusicCatalog::parseCollections ("archive", collectionPage, 50, collections).wasOk());
+        expectEquals (collections.provider, juce::String ("archive"));
+        expectEquals (static_cast<int> (collections.items.size()), 2);
+        if (collections.items.size() == 2)
+        {
+            expectEquals (collections.items[0].kind, juce::String ("chart"));
+            expectEquals (collections.items[1].id, juce::String ("evening"));
+            expectEquals (collections.items[1].description, juce::String ("Live recordings"));
+        }
+        expect (collections.nextCursor.isEmpty() && collections.total == 2);
+        beginTest ("Collection response validation rejects unsupported kinds, duplicates and unsafe artwork");
+        expect (OnlineMusicCatalog::parseCollections ("archive", collectionPage, 1, collections).failed());
+        auto first = collectionPage["items"].getArray()->getReference (0);
+        first.getDynamicObject()->setProperty ("kind", "album");
+        expect (OnlineMusicCatalog::parseCollections ("archive", collectionPage, 50, collections).failed());
+        first.getDynamicObject()->setProperty ("kind", "chart");
+        first.getDynamicObject()->setProperty ("id", "evening");
+        expect (OnlineMusicCatalog::parseCollections ("archive", collectionPage, 50, collections).failed());
+        first.getDynamicObject()->setProperty ("id", "weekly");
+        first.getDynamicObject()->setProperty ("artworkUrl", "file:///private/cover.png");
+        expect (OnlineMusicCatalog::parseCollections ("archive", collectionPage, 50, collections).failed());
         beginTest ("Invalid duration, identity, public addresses and page budgets reject the response");
         item.getDynamicObject()->setProperty ("id", "bad/id");
         expect (OnlineMusicCatalog::parsePage ("personal", "search", page, 50, parsed).failed());
@@ -231,6 +255,11 @@ public:
         api.loadLyrics (lyrics, track, done);
         expect (await ([&] { return loaded.has_value(); }));
         expect (loaded && loaded->document.lines.size() == 1 && loaded->document.lines.front().text == "Source lyric");
+        if (loaded && ! loaded->document.lines.empty())
+        {
+            expectEquals (loaded->document.lines.front().translation, juce::String::fromUTF8 ("来源歌词"));
+            expectEquals (loaded->document.lines.front().romanization, juce::String ("yuan lai ge ci"));
+        }
         beginTest ("Slow active content survives an unrelated saved WebDAV connection");
         TrackItem slow = track;
         slow.id = juce::Uuid().toString(); slow.source.itemId = "slow";

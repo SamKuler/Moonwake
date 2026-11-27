@@ -2,6 +2,7 @@
 #include "skin/SkinManager.h"
 #include "ui/JuceSkinAdapter.h"
 #include "ui/SkinLayoutHost.h"
+#include "ui/UiMotionImage.h"
 #include "ui/SkinTableListBox.h"
 #include "ui/OutputMixerComponent.h"
 #include "ui/LyricsComponent.h"
@@ -1186,6 +1187,7 @@ public:
                     auto component = componentFor (descriptor.id);
                     if (descriptor.id == "artwork.ambience") component = std::make_unique<ColourProbe> (juce::Colours::green);
                     if (descriptor.id == "transport.time") component = std::make_unique<TransportTimeProbe>();
+                    if (descriptor.id == "settings.sources.panel") component = std::make_unique<ColourProbe> (juce::Colours::red);
                     if (descriptor.id == "lyrics.view") component = std::make_unique<ColourProbe> (juce::Colours::red);
                     if (descriptor.id == "artwork.cover") component = std::make_unique<ColourProbe> (juce::Colours::blue);
                     if (descriptor.id == "nowPlaying.title") component = std::make_unique<ColourLabel>();
@@ -1225,9 +1227,10 @@ public:
                 const auto lyricBounds = rootBoundsFor (root, *controls.at ("lyrics.view"));
                 const auto timeBounds = rootBoundsFor (root, *controls.at ("transport.time"));
                 const auto playBounds = rootBoundsFor (root, *controls.at ("transport.playPause"));
+                const auto backgroundPoint = playBounds.getTopLeft().translated (-8, -4);
                 const std::array points { titleBounds.getCentre(), lyricBounds.getCentre().withX (lyricBounds.getX() + 8),
                     lyricBounds.getCentre().withX (lyricBounds.getRight() - 8),
-                    timeBounds.getCentre().withX (timeBounds.getX() + 5), playBounds.getTopLeft().translated (-8, -4) };
+                    timeBounds.getCentre().withX (timeBounds.getX() + 5), backgroundPoint };
                 apply (ListeningView::artwork);
                 host.finishAnimations();
                 const auto original = render();
@@ -1244,6 +1247,12 @@ public:
                     const auto before = original.getPixelAt (point.x, point.y);
                     const auto after = target.getPixelAt (point.x, point.y);
                     const auto current = during.getPixelAt (point.x, point.y);
+                    if (point == backgroundPoint)
+                    {
+                        expectPixelNear (after, before, "Focused pages share the same artwork background");
+                        expectPixelNear (current, before, "The shared artwork background stays constant during the fade");
+                        continue;
+                    }
                     const std::array delta { static_cast<int> (after.getRed()) - before.getRed(),
                         static_cast<int> (after.getGreen()) - before.getGreen(), static_cast<int> (after.getBlue()) - before.getBlue() };
                     const std::array sample { static_cast<int> (current.getRed()) - before.getRed(),
@@ -1257,8 +1266,8 @@ public:
                     expect (squaredLength > 0);
                     if (squaredLength > 0) weights.push_back (static_cast<float> (projection) / static_cast<float> (squaredLength));
                 }
-                expectEquals (static_cast<int> (weights.size()), static_cast<int> (points.size()));
-                if (weights.size() == points.size())
+                expectEquals (static_cast<int> (weights.size()), static_cast<int> (points.size() - 1));
+                if (weights.size() == points.size() - 1)
                 {
                     expect (weights[0] > 0 && weights[0] < 1);
                     for (size_t i = 1; i < weights.size(); ++i)
@@ -1301,6 +1310,50 @@ public:
                 const auto nativePoint = rootBoundsFor (root, native).getCentre();
                 expect (render().getPixelAt (nativePoint.x, nativePoint.y) == juce::Colours::green,
                         "A pre-captured Library frame leaves the incoming native editor unobscured");
+
+                beginTest ("Sources uses the settings page fade at " + bounds.toString() + (dark ? " dark" : " light"));
+                const auto settings = [&] (SettingsSection section)
+                {
+                    state.settingsSection = section;
+                    expect (host.apply (SkinLayoutEntry::settings, bounds, 1, report,
+                                        WorkspaceMode::listening, state), report.toText());
+                };
+                settings (SettingsSection::sources);
+                host.finishAnimations();
+                const auto sourcePoint = rootBoundsFor (root, *controls.at ("settings.sources.panel")).getCentre();
+                const auto sourceScale = UiMotionImage::snapshotScale (root, bounds);
+                const auto pixel = [&]
+                {
+                    // Keep the live and captured frames on the same device-pixel grid.
+                    juce::Image image (juce::Image::ARGB, juce::roundToInt (static_cast<float> (bounds.getWidth()) * sourceScale),
+                        juce::roundToInt (static_cast<float> (bounds.getHeight()) * sourceScale), true, juce::SoftwareImageType());
+                    juce::Graphics g (image);
+                    g.fillAll (host.backgroundColour());
+                    g.addTransform (juce::AffineTransform::scale (sourceScale));
+                    root.paintEntireComponent (g, true);
+                    return image.getPixelAt (juce::roundToInt (static_cast<float> (sourcePoint.x) * sourceScale),
+                                             juce::roundToInt (static_cast<float> (sourcePoint.y) * sourceScale));
+                };
+                const auto sourcePixel = pixel();
+                settings (SettingsSection::audio);
+                host.finishAnimations();
+                const auto audioPixel = pixel();
+                expect (sourcePixel != audioPixel);
+                settings (SettingsSection::sources);
+                expect (host.isAnimationDriveActive());
+                expectPixelNear (pixel(), audioPixel, "Sources begins with the outgoing settings pixels");
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+                const auto middle = pixel();
+                expect (middle != sourcePixel && middle != audioPixel, "Sources paints an intermediate blended frame");
+                settings (SettingsSection::audio);
+                expectPixelNear (pixel(), middle, "Reversing Sources keeps the current blended frame");
+                host.finishAnimations();
+                expectPixelNear (pixel(), audioPixel, "The previous settings section is restored");
+                manager.activeSession()->animations().setReduceMotionEnabled (true);
+                settings (SettingsSection::sources);
+                expect (! host.isAnimationDriveActive());
+                expectPixelNear (pixel(), sourcePixel, "Reduced motion applies the target immediately");
+                manager.activeSession()->animations().setReduceMotionEnabled (false);
                 host.clear();
             }
 
@@ -1436,7 +1489,9 @@ public:
         root.setSize (420, 172);
         expect (host.apply (SkinLayoutEntry::mini, root.getLocalBounds(), 1.0f, report), report.toText());
         expect (! lyrics->isShowing(), "The compact default Mini opens lyrics through its options menu.");
-        expect (manager.preview ({ "builtin.classic", "1.0.0" }, report), report.toText());
+        const auto imported = manager.importSkin (juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/skins/third-party-complete"));
+        expect (! imported.hasErrors(), imported.toText());
+        expect (manager.preview ({ "com.example.complete-third-party", "1.0.0" }, report), report.toText());
         expect (host.apply (SkinLayoutEntry::mini, root.getLocalBounds(), 1.0f, report), report.toText());
         handler = lyrics->getAccessibilityHandler();
         expect (handler && handler->getRole() == juce::AccessibilityRole::button);

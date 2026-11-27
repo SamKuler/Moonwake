@@ -11,7 +11,11 @@ inline juce::String visualiserAmplitudeLabel (float limit)
     return juce::String::fromUTF8 ("±") + juce::String (limit, 6).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
 }
 
-enum class StereoMode { midSide, lissajous, fan, trail };
+enum class StereoMode { midSide, lissajous, fan, trail, polarSample, polarLevel };
+inline bool isPolarStereoMode (StereoMode mode)
+{
+    return mode == StereoMode::polarSample || mode == StereoMode::polarLevel;
+}
 
 struct PlotCamera
 {

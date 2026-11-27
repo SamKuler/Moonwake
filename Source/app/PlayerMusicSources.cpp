@@ -374,6 +374,17 @@ struct PlayerMusicSources::Impl
                 state.page.reset(); history.clear(); state.canGoBack = false;
             }
         }
+        if (state.collections)
+        {
+            const auto& page = *state.collections;
+            const auto installed = byId (state.configuration.importedSources, page.sourceId);
+            const auto choice = preferredCatalog (state.configuration, page.provider);
+            const bool changedCatalog = choice.isNotEmpty() && choice != page.sourceId && choice != preferredCatalog (previous, page.provider);
+            if (installed == state.configuration.importedSources.end() || ! installed->enabled || installed->digest != page.digest || changedCatalog)
+            {
+                state.collections.reset(); collectionCursors.clear();
+            }
+        }
         if (state.browsedConnectionId.isNotEmpty())
         {
             const auto old = byId (previous.webDavConnections, state.browsedConnectionId);
@@ -444,7 +455,7 @@ struct PlayerMusicSources::Impl
     OnlineMusicCatalog catalog;
     std::shared_ptr<SourceCredentials> credentials;
     MusicSourceView state;
-    juce::StringArray history;
+    juce::StringArray history, collectionCursors;
     std::shared_ptr<PublicInfoCache> publicInfo = std::make_shared<PublicInfoCache>();
     std::shared_ptr<SourceWorker> foreground, artwork;
     Flag lyricFlag;
@@ -716,6 +727,46 @@ void PlayerMusicSources::importFile (const juce::String& id, const WebDavEntry& 
     impl->report (Status::ok());
 }
 
+void PlayerMusicSources::collections (juce::String id, juce::String provider, bool loadMore)
+{
+    auto installed = byId (impl->state.configuration.importedSources, id);
+    if (installed == impl->state.configuration.importedSources.end()
+        || ! OnlineMusicCatalog::supports (*installed, provider, "collections")
+        || ! OnlineMusicCatalog::supports (*installed, provider, "playlist"))
+    { impl->finish (Status::fail ("Choose an enabled source with collection browsing and playlist access.")); return; }
+    const auto previous = loadMore ? impl->state.collections : nullptr;
+    if (loadMore && (! previous || previous->sourceId != id || previous->provider != provider
+        || previous->digest != installed->digest || previous->nextCursor.isEmpty()))
+    { impl->finish (Status::fail ("The collection list has no next page.")); return; }
+    const auto cursor = previous ? previous->nextCursor : juce::String {};
+    const auto prior = previous ? impl->collectionCursors : juce::StringArray {};
+    if (! previous) { impl->state.collections.reset(); impl->collectionCursors.clear(); }
+    impl->begin ([this, service = impl->catalog, source = *installed, provider, cursor, previous, prior] (const Flag& flag)
+    {
+        CatalogCollectionPage page;
+        auto status = service.collections (source, provider, cursor, *flag, page);
+        if (status.wasOk() && page.nextCursor.isNotEmpty() && (page.nextCursor == cursor || prior.contains (page.nextCursor)))
+            status = Status::fail ("Catalogue returned a repeated collection cursor.");
+        if (status.wasOk() && previous)
+        {
+            for (const auto& item : page.items)
+                if (std::any_of (previous->items.begin(), previous->items.end(), [&] (const auto& old) { return old.id == item.id; }))
+                { status = Status::fail ("Catalogue returned a repeated collection ID."); break; }
+            if (status.wasOk()) page.items.insert (page.items.begin(), previous->items.begin(), previous->items.end());
+        }
+        post (flag, [this, status, cursor, prior, received = std::move (page)] () mutable
+        {
+            if (status.wasOk())
+            {
+                impl->state.collections = std::make_shared<const CatalogCollectionPage> (std::move (received));
+                impl->collectionCursors = prior;
+                impl->collectionCursors.add (cursor);
+            }
+            impl->finish (status);
+        });
+    }, sourceBinding (*installed, impl->state.configuration, provider));
+}
+
 void PlayerMusicSources::search (juce::String id, juce::String provider, juce::String input)
 {
     impl->state.page.reset(); impl->state.canGoBack = false;
@@ -945,11 +996,12 @@ void PlayerMusicSources::loadLyrics (LyricsService& lyrics, TrackItem track, Lyr
     const auto cacheId = contentIdentity (config, track, "lyrics");
     impl->lyricsBinding = [track, cacheId] (const MusicSourceConfiguration& next)
         { return contentIdentity (next, track, "lyrics") == cacheId; };
-    auto lookup = [service = impl->catalog, config, source = track.source, info = impl->publicInfo] (const auto& flag, juce::String& text)
+    auto lookup = [service = impl->catalog, config, source = track.source, info = impl->publicInfo] (const auto& flag, LyricsBundle& bundle)
     {
         juce::var value;
         auto result = service.content (config, source, "lyrics", info->get (config, source), flag, value);
-        if (result.wasOk()) text = value["lyric"].toString();
+        if (result.wasOk()) bundle = { value["lyric"].toString(), value["tlyric"].toString(),
+                                       value["rlyric"].toString(), value["lxlyric"].toString() };
         return result;
     };
     lyrics.loadSource (std::move (track), cacheId, impl->lyricFlag, std::move (lookup), std::move (callback), refresh);

@@ -41,8 +41,7 @@ std::span<const SkinBuiltInPackages::Descriptor> SkinBuiltInPackages::descriptor
 {
     static constexpr Descriptor packages[] {
         { Package::foundation, "builtin.foundation", "Foundation/" },
-        { Package::defaultSkin, "builtin.default", "Default/" },
-        { Package::classic, "builtin.classic", "Classic/" }
+        { Package::defaultSkin, "builtin.default", "Default/" }
     };
     return packages;
 }

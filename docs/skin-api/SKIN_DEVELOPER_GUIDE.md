@@ -638,7 +638,7 @@ Style 的完整名称为 target.variant，例如 textButton.primary。布局绑�
 | popupMenu | 背景、item、separator 或 sectionHeader 各一次 | menu.part、menu.itemIndex、text.primary、text.secondary、text.align、icon.name、state.enabled、state.selected | 无 |
 | tooltip | 每个原生 tooltip 一次 | text.primary、text.align | 无 |
 | surface | 每个 container 或 visual 节点一次 | bounds.* | 无 |
-| table | 表主体一次 | table.rowCount、table.columnCount | header.surface、header.text、row.surface、cell.title、cell.location、cell.duration、cell.artist、cell.album |
+| table | 表主体一次 | table.rowCount、table.columnCount | header.surface、header.text、row.surface、cell.title、cell.location、cell.duration、cell.artist、cell.album、cell.index |
 | artwork | 封面组件一次 | artwork.hasTrack、artwork.hasImage、artwork.aspectRatio | frame.background、frame.overlay |
 | effectChain | 链主体一次；每个动态槽分别调用 slots | 主体：chain.slotCount；slots：chain.slotCount、slot.index、slot.bypassed、slot.expanded、slot.hasError、slot.name、slot.byline | slot.surface、slot.name、slot.bypass、slot.editor、slot.remove、slot.dragIndicator；可选 slot.scope（应用 0.4.0 起）、slot.expand（应用 0.10.0 起） |
 | outputStage | 输出级每帧一次 | text.primary（曲目标题）、text.secondary（当前设备名）、meter.*、output.* | 无 |
@@ -1435,11 +1435,13 @@ workspace.studio 与 workspace.listening 由应用保持互斥 selected 状态�
 - row.artist：字符串；没有艺术家元数据时为空。
 - row.album：字符串；没有专辑元数据时为空。
 - row.duration：字符串。
-- column.id：title、location、duration、artist 或 album，仅在 cell.* slots 中提供。
+- column.id：title、location、duration、artist、album 或 index，仅在 cell.* slots 中提供。
 
 引用 `row.playing`、`row.favourite` 或 `row.dropEdge` 的皮肤须将 `minAppVersion` 设为 `0.7.0` 或更高；引用 `row.animating` 或 `row.playbackSeconds` 时须为 `0.11.0` 或更高。播放期间应用仅刷新可见的当前播放行。播放状态改变后，声明的 `value` transition 可继续绘制至结束；结束后停止动画刷新。隐藏列表停止刷新，Reduce Motion 跳过受其控制的过渡。完整示例通过同一组条形的缩放过渡衔接播放和暂停。
 
 表格不向皮肤暴露文件对象；`row.location` 保持 Skin API 1 的原始绝对路径语义。`cell.location` 的 `text.primary` 与 `row.location` 始终是同一个绝对路径，`column.id` 仍为 `location`。Default 内置皮肤的专用 location label renderer 显式读取 `row.artist` 与 `row.album`，二者都为空时回退到 `text.primary`。第三方皮肤可以选择元数据字段，但不能把 `row.location` 或 `text.primary` 重新解释为艺术家/专辑。字符串内容及是否脱敏由应用决定，皮肤只决定是否以及如何绘制。
+
+Online 的歌曲表格显示页内序号、歌名、歌手、专辑与时长。可选 `cell.index` slot 的 `text.primary` 为从 1 开始的本页序号，`column.id` 为 `index`；`row.index` 仍从 0 开始，`row.duration` 保持实际时长。`cell.artist`、`cell.album` 分别接收对应元数据。省略任一单元格 slot 时使用当前皮肤的 `label.default`。这些单元格沿用完整的 `row.*` 上下文与统一的可见键盘焦点状态。
 
 `library.tracks` 与 `queue.table` 的 table presentation 支持可选的 `cell.artist` 与 `cell.album` 独立列（0.7.0 起）。rowLayout 同时声明这两个 slot 时，应用用 Artist、Album 两列替代合并元数据列；各自的 `text.primary` 是对应字段。省略时保留 `cell.location` 的原有行为。list presentation 仍使用紧凑布局。列宽、行高和字体由皮肤决定，列排序由应用实现。
 
@@ -1451,6 +1453,7 @@ workspace.studio 与 workspace.listening 由应用保持互斥 selected 状态�
 |---|---|---|---|
 | artwork.cover | artwork | 可选 | 应用生成或读取的封面 |
 | artwork.ambience | artwork | 0.13.0 起，可选 | 当前封面的柔化背景，presentation 为 `ambience` |
+| artwork.actions | textButton | 0.13.0 起，可选 | Focused Artwork 的 Cover / Vinyl 菜单；icon.more；最小尺寸 28 × 28，建议 32 × 32，焦点顺序在视图切换之后 |
 | artwork.metadata | label | 可选 | 位深、采样率、声道摘要 |
 | nowPlaying.eyebrow | label | 可选 | NOW PLAYING 等提示 |
 | nowPlaying.title | label | 可选 | 当前曲目标题 |
@@ -1458,6 +1461,8 @@ workspace.studio 与 workspace.listening 由应用保持互斥 selected 状态�
 | nowPlaying.artist | label | 可选；0.10.0 起 | 当前曲目艺术家 |
 
 artwork renderer 可装饰 frame、background 和 overlay，但实际封面内容由组件提供，皮肤不能替换当前曲目的业务数据。`presentation: "contain"` 保留完整图片，`presentation: "cover"` 填满目标矩形并允许裁切。绘制顺序固定为 frame.background、可选封面氛围、artwork renderer、实际图片、frame.overlay；overlay 只负责图片之上的描边或装饰，不会反向裁切已经绘制的图片。
+
+Focused Artwork 的展示方式由应用持久化。`Cover` 保留封面比例，`Vinyl` 在同一图片区域绘制黑胶与封面中心标签；本地或外部媒体实际播放时旋转，暂停、隐藏与系统减少动态效果时保持静止。缩略图、曲库封面和歌词配图继续显示原始封面。`artwork.actions` 使用当前 layout 的 popupMenu 样式。应用在切换 Cover / Vinyl 时复用页面淡化，布局边界保持稳定。整页封面背景可复用 `artwork.ambience`，清晰图片使用 `artwork.lyricsCover` 保持透明留白。
 
 若要声明实际图片的目标矩形和圆角裁切，artwork renderer 可提供一个顶层 `roundedRect` layer，ID 固定为 `image-clip`：
 
@@ -1517,13 +1522,19 @@ artwork renderer 还可声明一个顶层 `roundedRect` layer，ID 为 `image-am
 
 | slot | target | 内容 |
 |---|---|---|
-| line.text | label | `text.primary` 为单段歌词；同时间的多语文本可以包含换行 |
+| line.text | label | 原文段；`text.primary` 为完整文本，可包含换行 |
+| line.romanization | label | 可选读音段；省略时使用 line.text |
+| line.translation | label | 可选译文段；省略时使用 line.text |
 | empty.title | label | `text.primary` 为加载、无歌词、纯音乐或错误状态标题 |
 | empty.detail | label | `text.secondary` 为状态说明与可用恢复动作提示 |
 
-`line.text` 的字体测量使用其根层 ID 为 `label` 的 Text layer（缺失时报告 `RENDER004`）；该 layer 的 frame 定义文本宽度，字号不会因长文本而缩小。正文样式宜使用 `maxLines: 32`、`overflow: "clip"`，单行呈现宜使用 `maxLines: 1`、`overflow: "ellipsis"`。正文组件使用应用计算的行 bounds 绘制每个 slot，皮肤决定字体、颜色、对齐与状态；空态 slot 接收整个内容区域，可自行安排标题和说明的 frame。
+`line.text` 与已声明的辅助文字 slot 的字体测量使用其根层 ID 为 `label` 的 Text layer（缺失时报告 `RENDER004`）；该 layer 的 frame 定义文本宽度，字号不会因长文本而缩小。正文样式宜使用 `maxLines: 32`、`overflow: "clip"`，单行呈现宜使用 `maxLines: 1`、`overflow: "ellipsis"`。正文组件使用应用计算的行 bounds 绘制每个 slot，皮肤决定字体、颜色、对齐与状态；空态 slot 接收整个内容区域，可自行安排标题和说明的 frame。
 
-主体和 slots 均可访问 `lyrics.synced`、`lyrics.following`、`lyrics.hasText`（boolean），以及 `lyrics.presentation`（`document` / `line`）。行 slot 另提供 `line.index`、`line.timeSeconds`（number）、`line.active`、`line.past`（boolean）；主体与空态中的 line.index 为 -1、timeSeconds 为 0、active/past 为 false。行的 `state.selected` 表示当前播放行，hover 表示可跳转的鼠标指向行，focused 表示键盘浏览行；尚未浏览时对应当前播放行或首行。键盘焦点由 `line.text` 的文字颜色变化表现，空态由 `empty.title` 表现；这两个 slot 必须通过可见焦点验证。主体不绘制焦点框或整块背景高亮，文字字形度量在获得焦点时保持稳定。
+主体和 slots 均可访问 `lyrics.synced`、`lyrics.following`、`lyrics.hasText`（boolean），以及 `lyrics.presentation`（`document` / `line`）。`lyrics.showTranslation` 与 `lyrics.showRomanization` 表示两类辅助文字的显示偏好。行 slot 提供 `line.index`、`line.timeSeconds`（number），`line.active`、`line.past`、`line.synced`（boolean），以及 `line.role`（`original` / `romanization` / `translation`）。主体与空态中的 line.index 为 -1、timeSeconds 为 0、active/past/synced 为 false，role 为 original。
+
+同步歌词按原文、读音、译文排列在同一个时间组内。可选的 `line.romanization`、`line.translation` label slot 分别绘制读音与译文；省略时沿用 `line.text`。各 slot 的 `text.primary` 始终是当前段的完整文本，`line.index` 和 `line.timeSeconds` 仍指向同一组。组内间距取 `controlStyle.lineGap` 的四分之一，组间使用完整 lineGap；每一段独立换行，并预留普通与 selected 样式中的较大高度。原文为空的辅助时间组按实际内容显示。混合流中的无轴原文，以及没有时间轴的完整辅助文本，在同步正文之后分段呈现，line.synced 为 false、timeSeconds 为 0，支持阅读与显示开关。
+
+行的 `state.selected` 表示当前播放组，hover 表示可跳转的鼠标指向组，focused 表示键盘浏览组；尚未浏览时对应当前播放组或首组。同组各段同时高亮，并使用同一跳转时间；键盘焦点只赋给首个可见段，避免多重焦点标记。正文焦点由行文字呈现，空态由 `empty.title` 呈现。主体不绘制焦点框或整块背景高亮，文字字形度量在获得焦点时保持稳定。
 
 同步正文跟随当前时间；滚轮、上下方向键与 Page Up / Page Down 暂停跟随，连续 5 秒没有新的浏览操作后自动恢复。Home 或 `lyrics.follow` 可立即恢复跟随。默认皮肤使用自动恢复行为；第三方皮肤可继续绑定 `lyrics.follow`。点击同步行或在键盘浏览后按 Enter 请求跳到原始时间戳，应用统一处理用户保存的时间偏移。请求被接受后立即高亮目标行并恢复跟随；请求失败时保留浏览位置。纯文本提供滚动阅读，时间跳转要求同步歌词与可跳转的播放来源。System audio 使用当前外部播放器的歌曲信息、时间和跳转能力；来源改变或等待媒体信息时清除旧歌词，硬件输入显示对应空态。暂停状态下跳转保持暂停。`line` 呈现只显示当前同步行；纯文本显示首段，尚未到第一条时间戳时不伪造活动行。
 
@@ -1754,7 +1765,7 @@ Studio 可直接绑定 effects.chain 及添加插件组件，和 Output／Mixer 
 
 格式开关使用 `state.selected` 显示当前偏好，扫描期间 disabled；开关关闭后不再扫描该格式，也不能新增该格式的插件。偏好随会话保存，旧会话默认启用 AU 和 VST3。已加载效果继续处理音频，已保存效果链恢复时仍允许载入原有实例。显示格式筛选只影响列表，本次扫描范围不会修改格式启用偏好。关闭两种格式后扫描入口 disabled；目录管理在空闲时仍可使用，扫描期间禁用。AU 从系统注册表发现，自定义目录只用于 VST3。取消扫描保留已有记录与本次已完成的有效结果。筛选组件采用标准 comboBox/textEditor 的最小尺寸和焦点行为；内置 Effects 筛选焦点顺序为搜索、类型、厂商、格式、插件目录，Settings 为格式开关、筛选、清单和扫描动作。旧布局缺少 scanScope 时，本次扫描使用已启用格式，隐藏的单格式选择不会限制扫描。皮肤预览保留可见筛选控件的值，进入缺少相应控件的旧布局时清除不可操作的条件。
 
-内置可选皮肤为 Moonwake Listening Room（`builtin.default`）和 Classic（`builtin.classic`）。Classic 保留蓝灰配色与原版布局，通过同一套预览、应用和取消流程切换，应用后的选择随会话保存。切换仅替换皮肤会话，音频设备、播放进度、队列和效果链保持连续。内置皮肤的 remove 始终 disabled。Foundation 仅用于继承与运行时故障回退，不出现在可选皮肤列表中；旧会话保存的 Foundation 选择在启动时恢复为默认皮肤。故障回退后仍可通过皮肤列表预览并应用其他皮肤。`builtin.foundation` 的继承契约保持有效。音频设备选项由 CoreAudio 提供；皮肤不能添加虚假设备或改变设备配置值。
+内置可选皮肤为 Moonwake Listening Room（`builtin.default`）。第三方皮肤通过预览、应用和取消流程切换，应用后的选择随会话保存。切换仅替换皮肤会话，音频设备、播放进度、队列和效果链保持连续。内置皮肤的 remove 始终 disabled。Foundation 仅用于继承与运行时故障回退，不出现在可选皮肤列表中；旧会话保存的 Foundation 选择在启动时恢复为默认皮肤。保存的皮肤已不可用时，启动会保留默认皮肤并报告恢复诊断。故障回退后仍可通过皮肤列表预览并应用其他皮肤。`builtin.foundation` 的继承契约保持有效。音频设备选项由 CoreAudio 提供；皮肤不能添加虚假设备或改变设备配置值。
 
 `settings.skins.library` 的 slots 语义固定如下：
 
@@ -2502,6 +2513,8 @@ Suggestion: add one visible component node with component "library.add".
 
 0.13 的 Sources 复合组件支持可选的 `heading`、`section`（label）、`navigation`、`action.primary`、`action.secondary`（textButton）及 `notice`（textEditor）。正常尺寸以 navigation 绘制 WebDAV、Extensions 与 Cache 三个互斥按钮，应用提供选中状态。紧凑尺寸或未提供 navigation 的皮肤使用 selector。heading、section 回退到 field.label，操作回退到 action，允许选取和复制更新说明的只读 notice 回退到 field.editor。
 
+`onlineCatalog` 支持可选的 `action.primary` 与 `action.secondary`（textButton）。空目录页的 Import extension 使用主操作，Music sources 使用次操作；预览、入队、保存与加载更多等文字动作使用次操作。省略这两个 slot 时分别回退到既有 `action`。主次操作应在 normal 状态提供可识别的底色或边界，`status` 保持只读说明；`action.icon` 与导航可使用紧凑透明样式。
+
 `settings.appearance.heading` 和 `settings.plugins.scanStatus` 是可选的 0.13 label。插件扫描分区采用阶段布局时，空闲阶段可以显示状态文字，运行阶段须提供进度及取消操作。`settings.music.directories` 的可选 `fitRows` 呈现使用目录 renderer 的行高与行距计算自然高度，空列表预留一行。用节点 minHeight 与 maxHeight 限定可见区域，超出高度的目录继续在列表内滚动。现有固定高度布局继续按声明值呈现。
 
 Settings 的分区布局可以使用 `view.settingsTaskActive` 切换初始与运行阶段。Music、Plug-ins、Loudness 在初始阶段分别提供 Scan now、Scan 和 Analyze library，运行期间提供对应的取消操作。Appearance 在普通阶段提供 Preview，预览阶段同时提供 Apply 和 Cancel preview。分区采用阶段切换时，每个生效的布局根都须提供当前阶段可到达的动作。使用断点分别声明闲置与运行布局时，只需在相应根中放置该阶段的动作。0.12 布局继续按原有的必需动作规则验证。开发目录预览期间由应用禁用 Apply。`view.customAccent` 可用于在当前颜色为自定义值时显示编辑入口。这两个条件均适用于 0.13.0 及以上的 Settings 布局。
@@ -2521,11 +2534,11 @@ online 布局提供 `library.back`、`player.open`、`settings.open`、`app.stat
 
 应用 0.13.0 起，Listening 和 immersive 可在 `listeningViews` 中声明 `visualizer`。声明 `player.view.visualizer`、`visualizer.view` 或 `visualizer` renderer 的包须设置 `minAppVersion: "0.13.0"`。macOS 的 View → Visualizer 菜单打开分析页。当前皮肤缺少该视图时，应用在本页使用 Foundation，返回 Deck 后恢复当前选择。
 
-`visualizer.view` 最小尺寸为 840 × 440，建议尺寸为 940 × 480。该尺寸用于主页面的四图总览。每个单图浮窗根据图种、标题、坐标与操作文字的实际尺寸约束客户区。节点使用唯一正数 `focusOrder`。内部焦点依次经过冻结、清除、通道选择器和独立窗口按钮。只有一种通道组合时，通道名称按只读文字呈现。随后按声谱图、频谱、波形和声像的顺序访问各图的设置与放大按钮。冻结期间调整历史长度只改变已保留帧的显示范围，选择其他通道对会恢复实时采样显示。Escape 恢复四图。每个交互 slot 使用所属布局解析出的 renderer 绘制焦点。
+`visualizer.view` 最小尺寸为 840 × 440，建议尺寸为 940 × 480。主页面默认包含四种图表，可添加同类实例、复制、删除和改变图种。面板按可用尺寸及坐标文字的实际最小尺寸自动排布，剩余空间不足时使用宽度稳定的滚动区域。每个浮窗独立约束客户区。节点使用唯一正数 `focusOrder`；工具栏依次提供添加、冻结、清除、通道与窗口操作，各面板按当前顺序访问设置和展开按钮。只有一种输出通道组合时，通道名称按只读文字呈现。Escape 返回面板布局。每个交互 slot 使用所属布局解析出的 renderer 绘制焦点。
 
-可选公共组件 `visualizer.toolbar`（kind 与 renderer 均为 `visualizer`）将 Freeze、清除、输出通道、弹出窗口和采样状态置于布局指定位置。最小尺寸 350 × 32，建议 416 × 32，通过正数 `focusOrder` 参与键盘顺序。按钮继承当前工具栏的 toolbar slots 和弹出菜单样式；通道选择与选中状态来自共享分析显示。工具栏自身不会启动分析。
+可选公共组件 `visualizer.toolbar`（kind 与 renderer 均为 `visualizer`）将 Add panel、Freeze、清除、输出通道、窗口菜单和采样状态置于布局指定位置。最小尺寸 350 × 32，建议 416 × 32，通过正数 `focusOrder` 参与键盘顺序。按钮继承当前工具栏的 toolbar slots 和弹出菜单样式；通道选择来自共享分析信号，页面冻结状态来自该页的实例集合。工具栏自身不会启动分析。
 
-在 `visualizer.view` 上指定 `presentation: "plotsOnly"`，组件的整个高度用于四幅图。此呈现要求同布局提供 `visualizer.toolbar`；沉浸模式可随导航一起隐藏工具。省略 presentation 时，组件自带操作栏。Default 把工具放入 Listening 和 immersive 的导航，把曲名与歌手放入底部播放条。Foundation 可单独使用原有自含视图。上述组件与呈现适用于最低版本 0.13.0 的包。
+在 `visualizer.view` 上指定 `presentation: "plotsOnly"`，组件的整个高度用于可增删的图表面板。此呈现要求同布局提供 `visualizer.toolbar`；沉浸模式可随导航一起隐藏工具。省略 presentation 时，组件自带操作栏。Default 把工具放入 Listening 和 immersive 的导航，把曲名与歌手放入底部播放条。Foundation 可单独使用原有自含视图。上述组件与呈现适用于最低版本 0.13.0 的包。
 
 | Slot | Target | 用途 |
 | --- | --- | --- |
@@ -2535,10 +2548,10 @@ online 布局提供 `library.back`、`player.open`、`settings.open`、`app.stat
 | plot.focus | textButton | 放大和恢复的文字动作 |
 | plot.icon | textButton | 可选的紧凑图标，使用 icon.path 绘制 expandPlot、restorePlot |
 | plot.options | textButton | 可选的图表设置图标，使用 more。缺省时使用 plot.focus 文字动作 |
-| toolbar.actionIcon | textButton | 可选的工具栏图标，使用 reload 和 openWindow。按钮的名称和提示由应用提供 |
-| toolbar.window | textButton | 选择图种并打开或激活对应的单图浮窗。缺省时沿用 toolbar.clear |
-| toolbar.freeze | toggleButton | 冻结显示 |
-| toolbar.clear | textButton | 清除历史 |
+| toolbar.actionIcon | textButton | 可选的工具栏图标，使用 add、reload 和 openWindow。按钮的名称和提示由应用提供 |
+| toolbar.window | textButton | 新建或管理按实例保存的独立窗口，同类图种可重复打开。缺省时沿用 toolbar.clear |
+| toolbar.freeze | toggleButton | 冻结或恢复当前页面全部面板 |
+| toolbar.clear | textButton | 清除当前页面各实例的历史 |
 | toolbar.selector | comboBox | 选择实际输出通道对 |
 | toolbar.status | label | 设备、静音、单声道和中断状态 |
 | toolbar.track | label | 内嵌视图工具栏左侧的单行曲名与歌手。完整文本由 tooltip 提供。旧布局可继续使用外部曲目信息组件；省略本 slot 时，内嵌工具栏只显示操作和状态。单图浮窗的标题显示图名 |
@@ -2547,7 +2560,19 @@ online 布局提供 `library.back`、`player.open`、`settings.open`、`app.stat
 
 声谱图支持时频图和三维瀑布，频谱支持连续曲线和 32、64、128 频带柱。Linear 和 Logarithmic 取带内最大 FFT 谱峰功率，连续曲线投影为 1024 点；Mel 连续曲线保留 256 个三角滤波器。曲线绘制按物理像素保留局部极值及其原始位置，FFT 固定为 4096 点。Mel 使用 2595 log10(1 + f/700) 刻度，以等 Mel 间距的三角滤波器累计两声道平均线性功率，并按 Hann 窗等效噪声带宽归一化。声谱历史以 2049 个单边 FFT 频点保存，零码表示静音或低于 −160 dBFS 的频点，1–255 码以约 0.630 dB 的间隔覆盖 −160 至 0 dBFS，范围内最大舍入误差约 0.315 dB。超过 0 dBFS 的历史频点按 0 dBFS 保存；实时谱使用原始浮点功率。切换色系、刻度或频率上限时，可重新投影当前冻结帧的历史。
 
-波形总览显示每段采样的最小值和最大值，Scope 显示连续原始采样。声像可显示 Mid/Side、左右声道李萨如曲线、能量扇形，或以左右幅度与时间为轴的三维轨迹。扇形按 Mid/Side 角度累计能量，半径为各角度能量与当前最大角度能量之比的平方根；M 表示同相，Anti 表示反相。每幅图可以独立选择 Theme、Monochrome、Ice、Ember、Violet、Inferno、Viridis 或 Phosphor。Inferno 与 Viridis 使用原作者发布的 CC0 色表；声谱图在显示范围最低 8% 内衔接画布底色，浅色画布中的曲线与三维细线使用较深的同色系颜色。两个三维视图支持拖动旋转、滚轮缩放，设置菜单提供正视、俯视、侧视及复位。每种图可各打开一个独立窗口，设置和右键菜单共用该图的选项。主总览与单图浮窗共享各图的设置、Freeze、Clear 和分析数据。浮窗的标题与选项使用当前浮窗上下文解析的 plot slots 和菜单样式。置顶只作用于当前窗口。各图的位置、大小与置顶状态会保存，应用启动时由用户选择要打开的浮窗。
+波形总览显示每段采样的最小值和最大值，Scope 显示连续原始采样。声像可显示 Mid/Side、左右声道李萨如曲线、相对能量扇形、Polar Sample、Polar Level（Peak），或以左右幅度与时间为轴的三维轨迹。Relative energy fan 按 Mid/Side 角度累计能量，半径为各角度能量与当前最大角度能量之比的平方根；M 表示同相，Anti 表示反相。
+
+两种 Polar 使用固定幅度标尺。令 M=(L+R)/2、S=(R−L)/2，将相反极性的向量折叠到上半平面，半径为 √(M²+S²)。相同左右声道的满幅峰值对应外圈 0 dBFS，内圈标示约 −6 与 −12 dBFS；小尺寸总览保留 0 dBFS，设置按钮的 tooltip 说明标尺基准。L/R 位于左右 45°，反相信号位于两侧 90°。
+
+- Polar Sample 将逐样本位置保存为固定大小的点迹栅格，历史亮度每 0.45 秒减半。
+- Polar Level 使用方向峰值检波，以每秒 24 dB 释放，半径随实际幅度变化。
+- 同一实例的两种 Polar 模式共用其历史与单调计时。Freeze 保持画面；恢复时从当前显示间隔继续。Clear 仅清理该实例；实时实例在通道、采样率或数据连续性变化时重置相应历史。
+
+每幅图可以独立选择 Theme、Monochrome、Ice、Ember、Violet、Inferno、Viridis 或 Phosphor。Inferno 与 Viridis 使用原作者发布的 CC0 色表；声谱图在显示范围最低 8% 内衔接画布底色，浅色画布中的曲线与三维细线使用较深的同色系颜色。
+
+两个三维视图支持拖动旋转、滚轮缩放，设置菜单提供正视、俯视、侧视及复位。每个面板和浮窗分别保存图种、显示选项、相机、冻结帧与 Clear 边界。相同图种可存在多个实例。浮窗的标题与选项使用当前浮窗上下文解析的 plot slots 和菜单样式，置顶只作用于当前窗口。位置、大小、设置与实例身份会保存，应用启动时由用户选择重开浮窗。
+
+分析器统一采集 FFT、原始样本和历史，各实例共享不可变快照。频谱峰值在分析 worker 内按实例配置投影每个有效分析帧。关闭窗口、删除面板和隐藏图表会释放相应订阅或绘制资源；最后一个可见消费者离开后暂停采集。单实例 Freeze 与 Clear 保持其它实例的显示状态；修改范围或配色会重新投影本实例的有效历史。
 
 ## 歌词页的封面背景
 

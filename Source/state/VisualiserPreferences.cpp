@@ -1,4 +1,7 @@
 #include "VisualiserPreferences.h"
+#include <algorithm>
+#include <cmath>
+#include <optional>
 
 namespace
 {
@@ -48,6 +51,16 @@ juce::ValueTree storeVisualiserPreferences (const VisualiserOptions& o)
     };
     frequency ("HistoryFrequency", o.historyFrequency);
     frequency ("SpectrumFrequency", o.spectrumFrequency);
+    const auto camera = [&] (const char* name, PlotCamera c)
+    {
+        juce::ValueTree child (name);
+        child.setProperty ("yaw", c.yaw, nullptr);
+        child.setProperty ("pitch", c.pitch, nullptr);
+        child.setProperty ("zoom", c.zoom, nullptr);
+        t.appendChild (child, nullptr);
+    };
+    camera ("WaterfallCamera", o.waterfallCamera);
+    camera ("StereoCamera", o.stereoCamera);
     return t;
 }
 
@@ -57,7 +70,7 @@ VisualiserOptions readVisualiserPreferences (const juce::ValueTree& t)
     o.spectrogram = enumChoice (t, "spectrogram", o.spectrogram, 2);
     o.spectrum = enumChoice (t, "spectrum", o.spectrum, 2);
     o.waveform = enumChoice (t, "waveform", o.waveform, 2);
-    o.stereo = enumChoice (t, "stereo", o.stereo, 4);
+    o.stereo = enumChoice (t, "stereo", o.stereo, 6);
     o.historySeconds = choice (t, "history", o.historySeconds, { 5, 15, 30, 60 });
     o.bands = choice (t, "bands", o.bands, { 32, 64, 128 });
     o.overviewSeconds = choice (t, "overview", o.overviewSeconds, { 1, 5, 15, 30, 60 });
@@ -82,5 +95,88 @@ VisualiserOptions readVisualiserPreferences (const juce::ValueTree& t)
     };
     frequency ("HistoryFrequency", o.historyFrequency);
     frequency ("SpectrumFrequency", o.spectrumFrequency);
+    const auto camera = [&] (const char* name, PlotCamera& c)
+    {
+        const auto child = t.getChildWithName (name);
+        const auto read = [&] (const char* key, float fallback, float low, float high)
+        {
+            const auto value = static_cast<float> (child.getProperty (key, fallback));
+            return std::isfinite (value) ? std::clamp (value, low, high) : fallback;
+        };
+        c.yaw = read ("yaw", c.yaw, -juce::MathConstants<float>::pi, juce::MathConstants<float>::pi);
+        c.pitch = read ("pitch", c.pitch, -1.5f, 1.5f);
+        c.zoom = read ("zoom", c.zoom, 0.4f, 2.5f);
+    };
+    camera ("WaterfallCamera", o.waterfallCamera);
+    camera ("StereoCamera", o.stereoCamera);
     return o;
+}
+
+
+juce::ValueTree storeVisualiserWorkspace (const VisualiserWorkspaceState& state)
+{
+    juce::ValueTree workspace ("VisualiserWorkspace"), panels ("Panels"), windows ("Windows");
+    const auto record = [] (const VisualiserPanelState& panel, const char* type)
+    {
+        juce::ValueTree item (type);
+        item.setProperty ("id", panel.id, nullptr);
+        item.setProperty ("plot", static_cast<int> (panel.plot), nullptr);
+        item.appendChild (storeVisualiserPreferences (panel.options), nullptr);
+        return item;
+    };
+    for (const auto& panel : state.panels) panels.appendChild (record (panel, "Panel"), nullptr);
+    for (const auto& window : state.windows)
+    {
+        auto item = record (window.panel, "Window");
+        item.setProperty ("bounds", window.placement.bounds, nullptr);
+        item.setProperty ("pinned", window.placement.pinned, nullptr);
+        windows.appendChild (item, nullptr);
+    }
+    workspace.appendChild (panels, nullptr);
+    workspace.appendChild (windows, nullptr);
+    return workspace;
+}
+
+VisualiserWorkspaceState readVisualiserWorkspace (const juce::ValueTree& appState)
+{
+    VisualiserWorkspaceState state;
+    const auto workspace = appState.getChildWithName ("VisualiserWorkspace");
+    if (! workspace.isValid())
+    {
+        const auto legacy = readVisualiserPreferences (appState.getChildWithName ("Visualiser"));
+        state.panels = defaultVisualiserPanels (legacy);
+        constexpr std::array keys { "Spectrogram", "Spectrum", "Waveform", "Stereo" };
+        const auto windows = appState.getChildWithName ("VisualiserWindows");
+        for (size_t i = 0; i < keys.size(); ++i)
+        {
+            const auto entry = windows.getChildWithName (keys[i]);
+            if (entry.isValid()) state.windows.push_back ({
+                { "window-" + juce::String (static_cast<int> (i)), static_cast<VisualiserPlot> (i), legacy },
+                { entry["bounds"].toString(), entry["pinned"].toString() == "1" } });
+        }
+        return state;
+    }
+    state.panels.clear();
+    juce::StringArray ids;
+    const auto readPanel = [&] (const juce::ValueTree& item) -> std::optional<VisualiserPanelState>
+    {
+        const auto id = item["id"].toString();
+        if (id.isEmpty() || ids.contains (id)) return std::nullopt;
+        const auto value = item["plot"].toString();
+        for (auto plot : visualiserPlots)
+            if (value == juce::String (static_cast<int> (plot)))
+            {
+                ids.add (id);
+                return VisualiserPanelState { id, plot, readVisualiserPreferences (item.getChildWithName ("Visualiser")) };
+            }
+        return std::nullopt;
+    };
+    for (const auto& item : workspace.getChildWithName ("Panels"))
+        if (item.hasType ("Panel"))
+            if (auto panel = readPanel (item)) state.panels.push_back (std::move (*panel));
+    for (const auto& item : workspace.getChildWithName ("Windows"))
+        if (item.hasType ("Window"))
+            if (auto panel = readPanel (item)) state.windows.push_back ({ std::move (*panel),
+                { item["bounds"].toString(), item["pinned"].toString() == "1" } });
+    return state;
 }

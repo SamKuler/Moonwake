@@ -18,6 +18,29 @@ public:
         setMultipleSelectionEnabled (false);
     }
     ~SourceItemTable() override { setModel (nullptr); }
+    void showPageRowNumbers()
+    {
+        if (numberedRows) return;
+        resetPresentation();
+        numberedRows = true;
+        getHeader().addColumn ("#", 5, 40, 40, 40, juce::TableHeaderComponent::visible, 0);
+        getHeader().moveColumn (4, 3);
+        getHeader().setStretchToFitActive (true);
+        resized();
+    }
+    void resized() override
+    {
+        if (! numberedRows) { SkinTableListBox::resized(); return; }
+        juce::TableListBox::resized();
+        if (const auto layout = resolvedRowLayout())
+        {
+            const auto rowHeight = juce::roundToInt (layout->rowHeight + layout->rowGap);
+            const auto headerHeight = juce::roundToInt (layout->headerHeight);
+            if (getRowHeight() != rowHeight) setRowHeight (rowHeight);
+            if (getHeaderHeight() != headerHeight) setHeaderHeight (headerHeight);
+        }
+        getHeader().resizeAllColumnsToFit (getVisibleContentWidth());
+    }
     std::function<int()> rowCount;
     std::function<Row(int)> row;
     std::function<void()> selectionChanged, activate;
@@ -27,8 +50,15 @@ private:
     {
         if (! row || ! juce::isPositiveAndBelow (index, getNumRows())) return;
         const auto item = row (index);
+        auto cells = rowGeometry (height);
+        const auto column = [&] (int id)
+        {
+            const auto position = getHeader().getIndexOfColumnId (id, true);
+            return position < 0 ? juce::Rectangle<float> {} : getHeader().getColumnPosition (position).withY (0).withHeight (height).toFloat();
+        };
+        if (numberedRows) cells = { column (1), {}, column (3), column (2), column (4), column (5) };
         adapter.drawListBoxRow (g, *this, index, width, height, selected, item.title,
-            item.location, item.detail, rowGeometry (height), false, false, true, item.location, item.album);
+            item.location, item.detail, cells, false, false, true, item.location, item.album);
     }
     void paintCell (juce::Graphics&, int, int, int, int, bool) override {}
     juce::String getCellTooltip (int index, int) override
@@ -43,4 +73,5 @@ private:
     void returnKeyPressed (int) override { if (activate) activate(); }
     void cellDoubleClicked (int, int, const juce::MouseEvent&) override { if (activate) activate(); }
     JuceSkinAdapter& adapter;
+    bool numberedRows = false;
 };

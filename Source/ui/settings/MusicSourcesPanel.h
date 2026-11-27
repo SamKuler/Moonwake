@@ -3,6 +3,7 @@
 #include "app/PlayerMusicSources.h"
 #include "ui/SourceItemTable.h"
 #include "ui/SkinScrollViewport.h"
+#include "ui/UiContentTransition.h"
 
 class MusicSourcesPanel final : public juce::Component
 {
@@ -16,6 +17,7 @@ public:
     void lookAndFeelChanged() override;
 private:
     enum Area { webDav = 1, extensions, cache };
+    void refreshContent();
     void switchArea();
     void selectConnection();
     WebDavDraft draft() const;
@@ -58,4 +60,8 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     bool browsing = false, tested = false, updating = false, cacheReadPending = false;
     juce::String completedBeforeCache;
+    std::vector<WebDavEntry> displayedEntries;
+    juce::String displayedContent;
+    juce::Rectangle<int> contentBounds;
+    UiContentTransition contentTransition { *this, adapter, SkinRenderTarget::musicSources };
 };

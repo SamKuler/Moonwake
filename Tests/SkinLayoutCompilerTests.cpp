@@ -203,7 +203,7 @@ public:
                 expect (! compileLayout (document, SkinLayoutEntry::settings, missingCancel)
                     && missingCancel.hasCode ("COMPONENT004"), task.cancel);
             }
-            auto legacy = juce::JSON::parse (skins.getChildFile ("Classic/layouts/settings.json"));
+            auto legacy = juce::JSON::parse (juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/skins/continuous-settings/layouts/settings.json"));
             SkinValidationReport oldValid, oldMissing;
             expect (compileLayout (legacy, SkinLayoutEntry::settings, oldValid, false).has_value(), oldValid.toText());
             removeControl (removeControl, legacy.getProperty ("root", {}), "settings.plugins.cancel");

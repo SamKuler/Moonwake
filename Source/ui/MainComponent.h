@@ -19,6 +19,7 @@
 #include "LoudnessControls.h"
 #include "LyricsComponent.h"
 #include "AudioVisualiserWindow.h"
+#include "AudioVisualiserDashboard.h"
 #include "AppTooltipWindow.h"
 #include "PlayerPresentation.h"
 #include "lyrics/LyricsService.h"
@@ -65,7 +66,6 @@ public:
     void importFilesAndFolders (const juce::Array<juce::File>&);
     void showVisualizer();
     void showVisualizerWindow (VisualiserPlot plot) { visualizerWindows.requestOpen (plot); }
-    bool isVisualizerWindowOpen (VisualiserPlot plot) const { return visualizerWindows.isOpen (plot); }
     void showOnlineCatalogue();
     void showMusicSources();
     void showStatus (const juce::String&, bool isError = false);
@@ -108,6 +108,7 @@ private:
     LyricsService::LoadCallback lyricsActionCallback (const TrackItem&);
     void showLyricsActions();
     void showMiniOptions();
+    void showArtworkActions();
     void chooseLyricsFile (TrackItem);
     void searchLyrics (TrackItem);
     void changeLyricsOffset (TrackItem, double seconds);
@@ -173,6 +174,7 @@ private:
                                    bool saved,
                                    const juce::String& errorMessage);
     void enableVisualizerWindows();
+    void showVisualizerWindowsMenu();
     void finishStateRestore (StateRestoreResult);
     void setRestoreControlsEnabled (bool);
     [[nodiscard]] juce::File getStateDirectory() const;
@@ -325,11 +327,12 @@ private:
     OutputMixerComponent outputMixer;
     OutputCalibrationComponent outputCalibration;
     LyricsComponent lyricsView;
-    AudioVisualiserDisplay visualizerDisplay { controller.getVisualiser() };
-    AudioVisualiserToolbar visualizerTools { visualizerDisplay, skinAdapter };
-    AudioVisualiserComponent visualizerView { visualizerDisplay, skinAdapter, std::nullopt, &visualizerTools };
-    AudioVisualiserWindows visualizerWindows { visualizerDisplay, skinRenderer };
+    AudioVisualiserFeed visualizerFeed { controller.getVisualiser() };
+    AudioVisualiserToolbar visualizerTools { visualizerFeed, skinAdapter };
+    AudioVisualiserDashboard visualizerView { visualizerFeed, skinAdapter, &visualizerTools };
+    AudioVisualiserWindows visualizerWindows { visualizerFeed, skinRenderer };
     juce::TextButton lyricsToggleButton, lyricsActionsButton, lyricsFollowButton;
+    juce::TextButton artworkActionsButton { "Artwork options" };
     juce::TextButton fullscreenButton, miniButton, restorePlayerButton, pinPlayerButton, appearanceButton;
     juce::Label nowPlayingArtistLabel, nowPlayingAlbumLabel, nowPlayingFormatLabel, nowPlayingPositionLabel;
     juce::ToggleButton nowPlayingFavourite { "Favourite" };

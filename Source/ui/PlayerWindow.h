@@ -15,7 +15,6 @@ public:
     void showMusicSources() { if (content) content->showMusicSources(); }
     void showOnlineCatalogue() { if (content) content->showOnlineCatalogue(); }
     void showVisualizerWindow (VisualiserPlot plot) { if (content) content->showVisualizerWindow (plot); }
-    bool isVisualizerWindowOpen (VisualiserPlot plot) const { return content && content->isVisualizerWindowOpen (plot); }
     void showVisualizer() { if (content) content->showVisualizer(); }
     void importCommandLine (const juce::String&);
     void showStatus (const juce::String&, bool isError = false);

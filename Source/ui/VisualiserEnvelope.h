@@ -10,14 +10,19 @@ struct VisualiserEnvelope
 
     static VisualiserEnvelope visible (const AudioVisualiserSnapshot& data, int seconds)
     {
-        if (data.history.empty()) return {};
+        return visible (data.history, data.sampleRate, seconds);
+    }
+
+    static VisualiserEnvelope visible (std::span<const VisualiserHistoryRow> rows, double sampleRate, int seconds)
+    {
+        if (rows.empty()) return {};
         // Row timestamps are integer sample positions / rate. Subtract the window in samples
         // before division so an interval ending exactly at the left edge has zero visible width.
-        const double lastSample = std::round (data.history.back().seconds * data.sampleRate);
-        const double start = (lastSample - seconds * data.sampleRate) / data.sampleRate;
-        const auto first = std::upper_bound (data.history.begin(), data.history.end(), start,
+        const double lastSample = std::round (rows.back().seconds * sampleRate);
+        const double start = (lastSample - seconds * sampleRate) / sampleRate;
+        const auto first = std::upper_bound (rows.begin(), rows.end(), start,
             [] (double t, const VisualiserHistoryRow& row) { return t < row.seconds; });
-        return { start, { first, data.history.end() } };
+        return { start, { first, rows.end() } };
     }
 
     float peak() const

@@ -1,0 +1,19 @@
+{
+  "skinApi": 1,
+  "id": "com.example.continuous-settings",
+  "name": "Continuous Settings Fixture",
+  "version": "1.0.0",
+  "author": {
+    "name": "Tests"
+  },
+  "minAppVersion": "0.12.0",
+  "extends": "builtin.foundation",
+  "capabilities": [
+    "layouts"
+  ],
+  "entrypoints": {
+    "layouts": {
+      "settings": "layouts/settings.json"
+    }
+  }
+}

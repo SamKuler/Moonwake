@@ -1092,9 +1092,7 @@ struct SkinLayoutHost::MotionState
         const auto miniChange = previous != nullptr
             && ((previous->entry != next.entry && (previous->entry == SkinLayoutEntry::mini || next.entry == SkinLayoutEntry::mini))
                 || (next.entry == SkinLayoutEntry::mini && previous->state.miniExpanded != next.state.miniExpanded));
-        const auto sourceForm = [] (const Runtime& r)
-        { return r.entry == SkinLayoutEntry::settings && r.state.settingsSection == SettingsSection::sources; };
-        animate = previous != nullptr && ! sourceForm (*previous) && ! sourceForm (next) && previous->session == next.session && ! reduced()
+        animate = previous != nullptr && previous->session == next.session && ! reduced()
             && (previous->bounds == next.bounds || miniChange)
             && previous->state.fullscreen == next.state.fullscreen;
         if (! animate) { reset(); contentChanged = false; return; }
@@ -1154,6 +1152,26 @@ struct SkinLayoutHost::MotionState
                 }
             }
             else captured.reset();
+            if (captured != nullptr)
+            {
+                const auto area = captured->getBounds();
+                const auto toImage = juce::AffineTransform::translation (-static_cast<float> (area.getX()), -static_cast<float> (area.getY()))
+                    .scaled (static_cast<float> (captured->image.getWidth()) / static_cast<float> (area.getWidth()),
+                             static_cast<float> (captured->image.getHeight()) / static_cast<float> (area.getHeight()));
+                // Shared transport controls stay live as playback advances during a page fade.
+                for (const auto& old : previous->placements)
+                {
+                    if (! old.id.startsWith ("transport.") || ! old.visible || old.alpha <= 0.0f) continue;
+                    const auto found = std::find_if (next.placements.begin(), next.placements.end(),
+                        [&old] (const auto& item) { return item.id == old.id; });
+                    if (found == next.placements.end() || ! found->visible || found->style != old.style
+                        || found->presentation != old.presentation || ! juce::approximatelyEqual (found->alpha, old.alpha)) continue;
+                    const auto before = scene.getLocalArea (old.wrapper, old.wrapper->getLocalBounds());
+                    const auto after = next.root->getLocalArea (found->wrapper, found->wrapper->getLocalBounds());
+                    if (before == after)
+                        captured->image.clear (before.toFloat().transformedBy (toImage).getSmallestIntegerContainer());
+                }
+            }
             pageAnimation.cancel();
             pageGhost = std::move (captured);
         }

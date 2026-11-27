@@ -1,6 +1,9 @@
 #include "AlbumArtworkComponent.h"
 
 #include "JuceSkinAdapter.h"
+#include "UiContentTransition.h"
+
+#include <cmath>
 
 AlbumArtworkComponent::AlbumArtworkComponent (Display mode) : display (mode)
 {
@@ -10,6 +13,8 @@ AlbumArtworkComponent::AlbumArtworkComponent (Display mode) : display (mode)
         setAccessible (false);
     }
 }
+
+AlbumArtworkComponent::~AlbumArtworkComponent() = default;
 
 juce::Image AlbumArtworkComponent::blendedAmbience (juce::Rectangle<float> bounds) const
 {
@@ -51,7 +56,9 @@ void AlbumArtworkComponent::setImage (juce::String id, juce::String name, juce::
     aspectRatio = ratio;
     stableId = std::move (id);
     title = std::move (name);
+    if (artwork != cover) vinyl = {};
     artwork = std::move (cover);
+    updateRotationTimer();
     if (ambience != blur)
     {
         auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
@@ -133,13 +140,121 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
             clipPath.addRoundedRectangle (imageBounds, imageStyle->cornerRadius);
             graphics.reduceClipRegion (clipPath);
         }
-        graphics.drawImageTransformed (
-            artwork,
-            placement.getTransformToFit (artwork.getBounds().toFloat(), imageBounds),
-            false);
+        if (artworkStyle == ArtworkStyle::vinyl)
+            drawVinyl (graphics, imageBounds);
+        else
+            graphics.drawImageTransformed (
+                artwork,
+                placement.getTransformToFit (artwork.getBounds().toFloat(), imageBounds),
+                false);
     }
 
     static_cast<void> (adapter->drawCustomSlot (
         graphics, *this, SkinRenderTarget::artwork, "frame.overlay",
         SkinRenderTarget::surface, std::move (context), "cover:overlay"));
+}
+
+void AlbumArtworkComponent::setArtworkStyle (ArtworkStyle style)
+{
+    if (artworkStyle == style) return;
+    const auto change = [this, style]
+    {
+        artworkStyle = style;
+        updateRotationTimer();
+        repaint();
+    };
+    auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
+    if (skin != nullptr && isShowing())
+    {
+        if (styleTransition == nullptr)
+            styleTransition = std::make_unique<UiContentTransition> (*this, *skin, SkinRenderTarget::artwork);
+        styleTransition->replace (getLocalBounds(), change);
+    }
+    else change();
+}
+
+void AlbumArtworkComponent::setPlaybackActive (bool active)
+{
+    playbackActive = active;
+    updateRotationTimer();
+}
+
+void AlbumArtworkComponent::visibilityChanged() { updateRotationTimer(); }
+void AlbumArtworkComponent::parentHierarchyChanged() { updateRotationTimer(); }
+void AlbumArtworkComponent::lookAndFeelChanged()
+{
+    styleTransition.reset();
+    updateRotationTimer();
+}
+
+void AlbumArtworkComponent::updateRotationTimer()
+{
+    const auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
+    const auto rotating = display == Display::cover && artworkStyle == ArtworkStyle::vinyl
+        && playbackActive && artwork.isValid() && isShowing() && skin != nullptr
+        && ! skin->reduceMotionFor (*this, SkinRenderTarget::artwork);
+    if (rotating && ! isTimerRunning())
+    {
+        lastRotationTick = juce::Time::getMillisecondCounterHiRes();
+        startTimerHz (60);
+    }
+    else if (! rotating) stopTimer();
+}
+
+void AlbumArtworkComponent::timerCallback()
+{
+    updateRotationTimer();
+    if (! isTimerRunning()) return;
+    const auto now = juce::Time::getMillisecondCounterHiRes();
+    constexpr auto radiansPerMillisecond = juce::MathConstants<double>::twoPi / 1800.0;
+    rotation = std::fmod (rotation + (now - lastRotationTick) * radiansPerMillisecond,
+                         juce::MathConstants<double>::twoPi);
+    lastRotationTick = now;
+    repaint();
+}
+
+void AlbumArtworkComponent::drawVinyl (juce::Graphics& graphics, juce::Rectangle<float> bounds)
+{
+    const auto diameter = std::min (bounds.getWidth(), bounds.getHeight());
+    const auto size = juce::jlimit (1, 2048, juce::roundToInt (diameter * 2.0f));
+    if (vinyl.isNull() || vinyl.getWidth() != size)
+    {
+        vinyl = juce::Image (juce::Image::ARGB, size, size, true, juce::SoftwareImageType());
+        juce::Graphics g (vinyl);
+        const auto side = static_cast<float> (size);
+        const auto centre = side * 0.5f;
+        const auto disc = vinyl.getBounds().toFloat().reduced (2.0f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff383b40), centre * 0.62f, centre * 0.45f,
+                                               juce::Colour (0xff0a0b0e), side, side, false));
+        g.fillEllipse (disc);
+        g.setColour (juce::Colour (0xff62666c).withAlpha (0.5f));
+        g.drawEllipse (disc.reduced (1.0f), 1.5f);
+        for (int groove = 0; groove < 36; ++groove)
+        {
+            const auto radius = side * (0.195f + static_cast<float> (groove) * 0.0081f);
+            g.setColour (juce::Colour (groove % 3 == 0 ? 0xff45494e : 0xff17191c).withAlpha (0.64f));
+            g.drawEllipse (centre - radius, centre - radius, 2 * radius, 2 * radius, 1.0f);
+        }
+        const auto label = disc.withSizeKeepingCentre (side * 0.35f, side * 0.35f);
+        {
+            juce::Graphics::ScopedSaveState save (g);
+            juce::Path circle;
+            circle.addEllipse (label);
+            g.reduceClipRegion (circle);
+            g.drawImageTransformed (artwork, juce::RectanglePlacement (juce::RectanglePlacement::fillDestination)
+                .getTransformToFit (artwork.getBounds().toFloat(), label), false);
+        }
+        g.setColour (juce::Colour (0xffb2b6bc).withAlpha (0.32f));
+        g.drawEllipse (label, 1.0f);
+        const auto spindle = side * 0.012f;
+        g.setColour (juce::Colour (0xff08090b));
+        g.fillEllipse (centre - spindle, centre - spindle, spindle * 2, spindle * 2);
+        g.setColour (juce::Colour (0xff898d94));
+        g.drawEllipse (centre - spindle, centre - spindle, spindle * 2, spindle * 2, 1.0f);
+    }
+    const auto area = bounds.withSizeKeepingCentre (diameter, diameter);
+    const auto transform = juce::AffineTransform::rotation (static_cast<float> (rotation), static_cast<float> (size) * 0.5f, static_cast<float> (size) * 0.5f)
+        .followedBy (juce::RectanglePlacement (juce::RectanglePlacement::centred)
+            .getTransformToFit (vinyl.getBounds().toFloat(), area));
+    graphics.drawImageTransformed (vinyl, transform, false);
 }

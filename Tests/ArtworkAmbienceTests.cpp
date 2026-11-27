@@ -282,11 +282,15 @@ private:
         aspectContext (skin, renderer, report, portrait, art);
         SkinLayoutState legacy;
         legacy.listeningView = ListeningView::lyrics;
-        expect (manager.activate ({ "builtin.classic", "1.0.0" }, false, report), report.toText());
-        const auto classic = manager.activeSession()->compiledSkin();
-        const auto old = SkinLayoutEngine::resolve (classic->layouts.at (SkinLayoutEntry::listening), window.getLocalBounds().toFloat(),
-            1, report, WorkspaceMode::listening, classic.get(), legacy);
-        expect (old && old->component ("artwork.ambience") == nullptr);
+        legacy.lyricsOpen = true;
+        const auto imported = manager.importSkin (juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/skins/continuous-settings"));
+        expect (! imported.hasErrors(), imported.toText());
+        expect (manager.activate ({ "com.example.continuous-settings", "1.0.0" }, false, report), report.toText());
+        const auto legacySkin = manager.activeSession()->compiledSkin();
+        const auto old = SkinLayoutEngine::resolve (legacySkin->layouts.at (SkinLayoutEntry::listening), window.getLocalBounds().toFloat(),
+            1, report, WorkspaceMode::listening, legacySkin.get(), legacy);
+        expect (old && old->component ("lyrics.view") != nullptr
+                && old->component ("artwork.ambience") == nullptr);
         host.clear();
         window.removeFromDesktop();
         window.setLookAndFeel (nullptr);

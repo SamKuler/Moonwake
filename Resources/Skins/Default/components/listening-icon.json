@@ -40,11 +40,6 @@
         "$context": "appearance.onAccentLight"
       }
     },
-    "pressed": {
-      "icon.transform.translateY": {
-        "$expr": "bounds.y + 1"
-      }
-    },
     "disabled": {
       "icon.opacity": 0.55
     }

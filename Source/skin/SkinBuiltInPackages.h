@@ -7,7 +7,7 @@
 class SkinBuiltInPackages
 {
 public:
-    enum class Package { foundation, defaultSkin, classic };
+    enum class Package { foundation, defaultSkin };
 
     struct Descriptor
     {

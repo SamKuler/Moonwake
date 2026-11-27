@@ -5,9 +5,6 @@
     {
       "id": "focus",
       "type": "roundedRect",
-      "visible": {
-        "$expr": "state.hover or state.focused"
-      },
       "frame": {
         "anchor": "bounds",
         "inset": 1
@@ -15,7 +12,8 @@
       "radius": 2,
       "fill": {
         "$expr": "alpha(appearance.accentDark,token.metrics.focusOverlayOpacity)"
-      }
+      },
+      "opacity": 0
     },
     {
       "id": "restore",
@@ -37,5 +35,33 @@
         }
       }
     }
-  ]
+  ],
+  "variants": {
+    "hover": {
+      "focus.opacity": 1
+    },
+    "focused": {
+      "focus.opacity": 1
+    }
+  },
+  "transitions": {
+    "hover": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "focus.opacity"
+      ]
+    },
+    "focused": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "focus.opacity"
+      ]
+    }
+  }
 }

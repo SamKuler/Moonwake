@@ -114,10 +114,10 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     { label (*l, name); box->setTitle (name); }
     items.setTitle ("WebDAV directory");
     items.getViewport()->setScrollBarsShown (true, false);
-    items.rowCount = [this] { return browsing ? static_cast<int> (sources.view().entries.size()) : 0; };
+    items.rowCount = [this] { return static_cast<int> (displayedEntries.size()); };
     items.row = [this] (int i)
     {
-        const auto& e = sources.view().entries[static_cast<size_t> (i)];
+        const auto& e = displayedEntries[static_cast<size_t> (i)];
         return SourceItemTable::Row { e.displayName, e.path, e.directory ? "Folder" : "File", {}, {} };
     };
     items.selectionChanged = [this]
@@ -206,13 +206,16 @@ WebDavDraft MusicSourcesPanel::draft() const
 }
 void MusicSourcesPanel::selectConnection()
 {
-    connectionId = connectionIds[connections.getSelectedItemIndex()];
-    const auto& all = sources.view().configuration.webDavConnections;
-    const auto found = std::find_if (all.begin(), all.end(), [this] (const auto& c) { return c.id == connectionId; });
-    const auto c = found != all.end() ? *found : WebDavConnection {};
-    juce::StringArray values { c.name, c.baseUrl, c.rootPath, c.username, juce::String {} };
-    for (size_t i = 0; i < fields.size(); ++i) fields[i].setText (values[static_cast<int> (i)], false);
-    browsing = tested = false; items.deselectAllRows(); refresh();
+    contentTransition.replace (contentBounds, [this]
+    {
+        connectionId = connectionIds[connections.getSelectedItemIndex()];
+        const auto& all = sources.view().configuration.webDavConnections;
+        const auto found = std::find_if (all.begin(), all.end(), [this] (const auto& c) { return c.id == connectionId; });
+        const auto c = found != all.end() ? *found : WebDavConnection {};
+        juce::StringArray values { c.name, c.baseUrl, c.rootPath, c.username, juce::String {} };
+        for (size_t i = 0; i < fields.size(); ++i) fields[i].setText (values[static_cast<int> (i)], false);
+        browsing = tested = false; items.deselectAllRows(); refresh();
+    });
 }
 void MusicSourcesPanel::browse (juce::String path, bool showEntries)
 {
@@ -363,6 +366,37 @@ void MusicSourcesPanel::preferencesChanged()
 }
 void MusicSourcesPanel::refresh()
 {
+    const auto& v = sources.view();
+    const auto& imported = v.configuration.importedSources;
+    const auto selectedExtension = std::find_if (imported.begin(), imported.end(),
+        [this] (const auto& source) { return source.id == extensionId; });
+    const auto nextExtension = selectedExtension != imported.end() ? extensionId
+        : imported.empty() ? juce::String {} : imported.front().id;
+    const auto selectedArea = area.getSelectedId();
+    auto identity = juce::String (selectedArea);
+    if (selectedArea == webDav)
+        identity += ":" + juce::String (static_cast<int> (browsing)) + ":" + connectionId + ":" + v.directory;
+    else if (selectedArea == extensions)
+        identity += ":" + nextExtension + ":" + (v.inspected ? v.inspected->digest : juce::String {});
+    const auto sameEntry = [] (const WebDavEntry& a, const WebDavEntry& b)
+    { return a.path == b.path && a.displayName == b.displayName && a.directory == b.directory; };
+    const bool entriesChanged = selectedArea == webDav && browsing
+        && ! std::equal (displayedEntries.begin(), displayedEntries.end(), v.entries.begin(), v.entries.end(), sameEntry);
+    const bool changed = displayedContent.isNotEmpty() && (displayedContent != identity || entriesChanged);
+    const auto update = [&]
+    {
+        displayedContent = identity;
+        extensionId = nextExtension;
+        if (! browsing) displayedEntries.clear();
+        else if (entriesChanged) displayedEntries = v.entries;
+        refreshContent();
+    };
+    if (changed) contentTransition.replace (contentBounds, update);
+    else update();
+}
+
+void MusicSourcesPanel::refreshContent()
+{
     const juce::ScopedValueSetter<bool> guard (updating, true);
     const auto& v = sources.view();
     if (cacheReadPending && ! v.busy)
@@ -386,7 +420,6 @@ void MusicSourcesPanel::refresh()
     save.setEnabled (! v.busy && hasServer && fields[0].getText().trim().isNotEmpty());
     extensionIds.clear(); names.clear();
     for (const auto& s : config.importedSources) { names.add (s.name); extensionIds.add (s.id); }
-    if (! extensionIds.contains (extensionId)) extensionId = extensionIds[0];
     populate (installed, names, extensionIds.indexOf (extensionId));
     installed.setTextWhenNothingSelected ("No imported extensions");
     auto* source = extension();
@@ -474,8 +507,8 @@ void MusicSourcesPanel::resized()
     const bool directoryVisible = area.getSelectedId() == webDav && browsing;
     const bool busy = sources.view().busy;
     const bool hasFeedback = busy || status.getText().isNotEmpty();
-    const int feedbackHeight = busy ? juce::jmax (32, 18 + gap + 6) : 26;
-    const int feedbackSpace = hasFeedback ? feedbackHeight + gap : 0;
+    const int feedbackHeight = juce::jmax (32, 18 + gap + 6);
+    const int feedbackSpace = feedbackHeight + gap;
     const int viewHeight = getHeight() - feedbackSpace;
     const int tableMinimum = items.getHeaderHeight() + items.getRowHeight() + 2 * items.getOutlineThickness();
     const int controlHeight = 32;
@@ -655,6 +688,8 @@ void MusicSourcesPanel::resized()
     const int contentBottom = directoryVisible ? viewHeight : y + pad;
     scroll.setBounds (0, 0, getWidth(), viewHeight);
     form.setSize (available + 2 * pad, juce::jmax (viewHeight, contentBottom));
+    contentBounds = getLocalBounds().withTrimmedTop (juce::jlimit (0, getHeight(),
+        getLocalPoint (&form, juce::Point<int> (0, bodyTop)).y));
     feedback.setVisible (hasFeedback);
     if (hasFeedback)
     {

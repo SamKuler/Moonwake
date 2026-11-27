@@ -319,6 +319,8 @@ set(MOONWAKE_SOURCES
     Source/ui/AudioVisualiserComponent.cpp
     Source/ui/AudioVisualiserToolbar.cpp
     Source/ui/AudioVisualiserDisplay.cpp
+    Source/ui/AudioVisualiserFeed.cpp
+    Source/ui/AudioVisualiserDashboard.cpp
     Source/ui/AudioVisualiserMenus.cpp
     Source/ui/AudioVisualiserSpatial.cpp
     Source/ui/AudioVisualiserWindow.cpp
@@ -612,6 +614,8 @@ add_executable(MoonwakeTests
         Source/ui/AudioVisualiserComponent.cpp
         Source/ui/AudioVisualiserToolbar.cpp
         Source/ui/AudioVisualiserDisplay.cpp
+        Source/ui/AudioVisualiserFeed.cpp
+        Source/ui/AudioVisualiserDashboard.cpp
         Source/ui/AudioVisualiserMenus.cpp
         Source/ui/AudioVisualiserSpatial.cpp
         Source/ui/AudioVisualiserWindow.cpp
@@ -657,6 +661,8 @@ add_executable(MoonwakeTests
         Tests/SkinEditableComboTests.cpp
         Tests/MusicLibraryTests.cpp
         Tests/OnlineMusicCatalogTests.cpp
+        Tests/OnlineCollectionBrowsingTests.cpp
+        Tests/SourcePanelMotionTests.cpp
         Tests/MusicSourcePageTests.cpp
         Tests/MusicSourceRuntimeTests.cpp
         Tests/MusicSourceTests.cpp
@@ -693,6 +699,14 @@ add_executable(MoonwakeTests
         Tests/TrackMetadataReaderTests.cpp
         Tests/SystemNowPlayingProjectionTests.cpp
         Tests/ArtworkAmbienceTests.cpp
+        Tests/ArtworkPresentationTests.cpp
+        Tests/FocusedTransportTests.cpp
+        Tests/NavigationAlignmentTests.cpp
+        Tests/LyricsMultilingualTests.cpp
+        Tests/SourceActionHierarchyTests.cpp
+        Tests/AudioVisualiserInstanceTests.cpp
+        Tests/AudioVisualiserDashboardTests.cpp
+        Tests/VisualiserWorkspaceTests.cpp
         Tests/ArtworkExtractorTests.cpp
         Tests/AutoSaveSchedulerTests.cpp
         Tests/StateSaveServiceTests.cpp
@@ -724,7 +738,7 @@ target_compile_definitions(MoonwakeTests
 
 if (APPLE)
     add_dependencies(MoonwakeTests MoonwakeSourceRunner)
-    set_property(SOURCE Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp Tests/MusicSourcePageTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    set_property(SOURCE Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp Tests/MusicSourcePageTests.cpp Tests/OnlineCollectionBrowsingTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         MOONWAKE_RUNNER_PATH="$<TARGET_FILE:MoonwakeSourceRunner>")
 endif()
 

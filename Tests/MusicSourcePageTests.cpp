@@ -909,7 +909,9 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         SettingsSection focusSection = SettingsSection::plugins;
         for (auto* task : { &plugins.taskButtons, &folders.taskButtons, &loudness.taskButtons })
             task->onPhaseChanged = [&] { page (true, false, focusSection); };
-        for (const auto& skin : { SkinSelection { "builtin.default", "1.1.0" }, SkinSelection { "builtin.classic", "1.0.0" } })
+        const auto importedContinuous = manager.importSkin (juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/skins/continuous-settings"));
+        expect (! importedContinuous.hasErrors(), importedContinuous.toText());
+        for (const auto& skin : { SkinSelection { "builtin.default", "1.1.0" }, SkinSelection { "com.example.continuous-settings", "1.0.0" } })
         {
             expect (manager.activate (skin, false, report), report.toText());
             session = manager.activeSession();

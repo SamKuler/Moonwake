@@ -45,9 +45,9 @@ struct PlayerAppState
     AudioDevicePreferences audioDevice;
     WorkspaceMode workspaceMode = WorkspaceMode::listening;
     bool darkAppearance = false;
-    VisualiserOptions visualiser;
-    VisualiserWindowPlacements visualiserWindows;
+    VisualiserWorkspaceState visualiserWorkspace;
     AppearanceMode appearanceMode = AppearanceMode::light;
+    ArtworkStyle artworkStyle = ArtworkStyle::cover;
     juce::Colour themeAccent { 0xff60646a };
     juce::String activeSkinId = "builtin.default";
     juce::String activeSkinVersion;

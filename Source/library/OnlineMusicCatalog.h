@@ -17,6 +17,18 @@ struct CatalogPage
     std::vector<CatalogTrack> items;
 };
 
+struct CatalogCollection
+{
+    juce::String id, name, kind, description, artworkUrl;
+};
+
+struct CatalogCollectionPage
+{
+    juce::String sourceId, digest, provider, cursor, nextCursor;
+    std::optional<juce::int64> total;
+    std::vector<CatalogCollection> items;
+};
+
 class OnlineMusicCatalog
 {
 public:
@@ -24,6 +36,9 @@ public:
     explicit OnlineMusicCatalog (MusicSourceRuntime r = {}, Notice n = {}) : runtime (std::move (r)), notice (std::move (n)) {}
     static juce::Result parsePage (const juce::String& provider, const juce::String& action,
                                    const juce::var&, int limit, CatalogPage&);
+    static juce::Result parseCollections (const juce::String& provider, const juce::var&, int limit, CatalogCollectionPage&);
+    juce::Result collections (const ImportedMusicSource&, const juce::String& provider, const juce::String& cursor,
+                              const std::atomic_bool&, CatalogCollectionPage&) const;
     static bool validItemId (const juce::String&);
     static bool supports (const ImportedMusicSource&, const juce::String& provider, const juce::String& action);
     static const ImportedMusicSource* selected (const MusicSourceConfiguration&, const juce::String& provider, bool playback);

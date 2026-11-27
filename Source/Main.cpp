@@ -75,8 +75,8 @@ private:
         menu.addItem (1, "Visualizer");
         juce::PopupMenu plots;
         for (const auto plot : visualiserPlots)
-            plots.addItem (4 + static_cast<int> (plot), visualiserPlotTitles[static_cast<size_t> (plot)],
-                           mainWindow != nullptr, mainWindow && mainWindow->isVisualizerWindowOpen (plot));
+            plots.addItem (4 + static_cast<int> (plot), "New " + juce::String (visualiserPlotTitles[static_cast<size_t> (plot)]) + " window",
+                           mainWindow != nullptr);
         menu.addSubMenu ("Analysis windows", plots);
         menu.addItem (2, "Online catalogue");
         menu.addItem (3, juce::String::fromUTF8 ("Music sources…"));

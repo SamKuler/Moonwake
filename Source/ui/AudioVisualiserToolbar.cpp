@@ -17,12 +17,12 @@ int textWidth (JuceSkinAdapter& adapter, juce::Component& c, SkinRenderTarget ty
 }
 }
 
-AudioVisualiserToolbar::AudioVisualiserToolbar (AudioVisualiserDisplay& display, JuceSkinAdapter& skin,
+AudioVisualiserToolbar::AudioVisualiserToolbar (AudioVisualiserFeed& display, JuceSkinAdapter& skin,
                                                 const juce::Component* styleOwner, bool showTrack)
     : shared (display), adapter (skin), owner (styleOwner ? *styleOwner : *this), allowTrack (showTrack)
 {
     int order = 1;
-    for (auto* c : std::initializer_list<juce::Component*> { &freeze, &clear, &pairs, &window })
+    for (auto* c : std::initializer_list<juce::Component*> { &addPanel, &freeze, &clear, &pairs, &window })
     {
         addAndMakeVisible (c);
         c->setExplicitFocusOrder (order++);
@@ -36,23 +36,28 @@ AudioVisualiserToolbar::AudioVisualiserToolbar (AudioVisualiserDisplay& display,
     addAndMakeVisible (pairLabel);
     pairs.setTitle ("Output channel pair");
     pairs.setTooltip ("Choose the output channels to analyse");
-    clear.setTitle ("Clear analysis history");
+    clear.setTitle ("Clear all panels on this page");
     clear.setTooltip (clear.getTitle());
-    freeze.setTooltip ("Freeze all analysis views");
+    freeze.setTitle ("Freeze all panels on this page");
+    freeze.setTooltip (freeze.getTitle());
+    addPanel.setTitle ("Add analysis panel");
+    addPanel.setTooltip ("Add another chart to this page");
+    addPanel.onClick = [this] { showAddPanelMenu(); };
     window.setTooltip ("Choose an analysis plot to open in a window");
-    clear.onClick = [this] { shared.clear(); };
-    freeze.onClick = [this] { shared.setFrozen (freeze.getToggleState()); };
+    clear.onClick = [this] { if (clear.isEnabled() && clearAll) clearAll(); };
+    freeze.onClick = [this] { if (freeze.isEnabled() && freezeAll) freezeAll(); refresh(); };
 
     pairs.onChange = [this]
     {
+        if (! pairs.isEnabled()) { refresh(); return; }
         const int i = pairs.getSelectedItemIndex();
         if (juce::isPositiveAndBelow (i, static_cast<int> (choices.size())))
             shared.selectPair (choices[static_cast<size_t> (i)]);
     };
-    shared.addObserver (*this);
+    shared.addConsumer (*this);
 }
 
-AudioVisualiserToolbar::~AudioVisualiserToolbar() { shared.removeObserver (*this); }
+AudioVisualiserToolbar::~AudioVisualiserToolbar() { shared.removeConsumer (*this); }
 
 void AudioVisualiserToolbar::setWindowAction (const juce::String& name, const juce::String& tip,
                                              const juce::String& icon, std::function<void()> action)
@@ -61,14 +66,14 @@ void AudioVisualiserToolbar::setWindowAction (const juce::String& name, const ju
     window.setButtonText (name);
     window.setTitle (name);
     window.setTooltip (tip);
-    window.onClick = std::move (action);
+    window.onClick = [this, action = std::move (action)] { if (window.isEnabled() && action) action(); };
     resized();
 }
 
 void AudioVisualiserToolbar::refresh()
 {
     const auto& data = shared.snapshot();
-    freeze.setToggleState (shared.isFrozen(), juce::dontSendNotification);
+    freeze.setToggleState (allFrozen && allFrozen(), juce::dontSendNotification);
     if (allowTrack && trackLabel.getText() != shared.trackCaption())
     {
         trackLabel.setText (shared.trackCaption(), juce::dontSendNotification);
@@ -111,6 +116,7 @@ void AudioVisualiserToolbar::resized()
 {
     if (getParentComponent() == nullptr) return;
     adapter.applySlotStyle (freeze, owner, target, "toolbar.freeze");
+    adapter.applyActionIcon (addPanel, owner, target, "toolbar.actionIcon", "toolbar.clear", "add");
     adapter.applyActionIcon (clear, owner, target, "toolbar.actionIcon", "toolbar.clear", "reload");
     adapter.applyActionIcon (window, owner, target, "toolbar.actionIcon",
         adapter.hasSlotStyle (owner, target, "toolbar.window") ? "toolbar.window" : "toolbar.clear", windowIcon);
@@ -129,13 +135,16 @@ void AudioVisualiserToolbar::resized()
     const int freezeWidth = sourceActionWidth (adapter, freeze, 32);
     const int clearWidth = sourceActionWidth (adapter, clear, 32);
     const int windowWidth = sourceActionWidth (adapter, window, 32);
-    const int buttons = freezeWidth + clearWidth + windowWidth;
-    // Size the controls from the rate field, which remains stable as signal/transport status changes.
+    const int addWidth = sourceActionWidth (adapter, addPanel, 32);
     const int rateWidth = textWidth (adapter, status, SkinRenderTarget::label, rateText);
-    const int minimumStatus = std::min (rateWidth, std::max (0, tool.getWidth() - 3 * 32 - minimumPair));
-    const int gap = std::clamp ((tool.getWidth() - buttons - minimumPair - minimumStatus) / 4, 0, requestedGap);
-    const int pairWidth = std::clamp (tool.getWidth() - buttons - 4 * gap - minimumStatus, minimumPair, preferredPair);
-    const int actionWidth = std::min (buttons + pairWidth + 3 * gap, std::max (0, tool.getWidth() - minimumStatus - gap));
+    window.setVisible (freezeWidth + clearWidth + windowWidth + addWidth + minimumPair + rateWidth <= tool.getWidth());
+    const int buttonCount = window.isVisible() ? 4 : 3;
+    const int buttons = freezeWidth + clearWidth + addWidth + (window.isVisible() ? windowWidth : 0);
+    // Size the controls from the rate field, which remains stable as signal/transport status changes.
+    const int minimumStatus = std::min (rateWidth, std::max (0, tool.getWidth() - buttonCount * 32 - minimumPair));
+    const int gap = std::clamp ((tool.getWidth() - buttons - minimumPair - minimumStatus) / (buttonCount + 1), 0, requestedGap);
+    const int pairWidth = std::clamp (tool.getWidth() - buttons - (buttonCount + 1) * gap - minimumStatus, minimumPair, preferredPair);
+    const int actionWidth = std::min (buttons + pairWidth + buttonCount * gap, std::max (0, tool.getWidth() - minimumStatus - gap));
     if (trackLabel.isVisible())
     {
         const int remainder = std::max (0, tool.getWidth() - actionWidth - gap);
@@ -147,16 +156,17 @@ void AudioVisualiserToolbar::resized()
     pairLabel.setVisible (! multiple);
     auto& pair = multiple ? static_cast<juce::Component&> (pairs) : static_cast<juce::Component&> (pairLabel);
     juce::FlexBox actions;
-    const auto add = [&] (juce::Component& c, int preferred, int minimum)
+    const auto place = [&] (juce::Component& c, int preferred, int minimum)
     {
         auto item = juce::FlexItem (c).withFlex (0, 1, static_cast<float> (preferred)).withMinWidth (static_cast<float> (minimum));
         item.margin.left = actions.items.isEmpty() ? 0.f : static_cast<float> (gap);
         actions.items.add (item);
     };
-    add (freeze, freezeWidth, 32);
-    add (clear, clearWidth, 32);
-    add (pair, pairWidth, minimumPair);
-    add (window, windowWidth, 32);
+    place (addPanel, addWidth, 32);
+    place (freeze, freezeWidth, 32);
+    place (clear, clearWidth, 32);
+    place (pair, pairWidth, minimumPair);
+    if (window.isVisible()) place (window, windowWidth, 32);
     actions.performLayout (tool.removeFromLeft (actionWidth));
     tool.removeFromLeft (gap);
     const int fullWidth = textWidth (adapter, status, SkinRenderTarget::label, fullStatus);
@@ -169,11 +179,42 @@ void AudioVisualiserToolbar::resized()
 
 void AudioVisualiserToolbar::showWindowsMenu (std::function<void (VisualiserPlot)> open, std::function<bool (VisualiserPlot)> isOpen)
 {
+    if (! isEnabled()) return;
     juce::PopupMenu menu;
     menu.setLookAndFeel (&adapter);
     juce::Component::SafePointer<AudioVisualiserToolbar> safe (this);
     for (auto plot : visualiserPlots)
         menu.addItem (visualiserPlotTitles[static_cast<size_t> (plot)], true, isOpen (plot),
-            [safe, open, plot] { if (safe) open (plot); });
+            [safe, open, plot] { if (safe && safe->isEnabled()) open (plot); });
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&window));
+}
+
+void AudioVisualiserToolbar::setPanelActions (std::function<void (VisualiserPlot)> addAction,
+                                             std::function<void()> freezeAction, std::function<void()> clearAction,
+                                             std::function<bool()> frozenState)
+{
+    add = std::move (addAction);
+    freezeAll = std::move (freezeAction);
+    clearAll = std::move (clearAction);
+    allFrozen = std::move (frozenState);
+    addPanel.setEnabled (add != nullptr);
+    freeze.setEnabled (freezeAll != nullptr);
+    clear.setEnabled (clearAll != nullptr);
+    refresh();
+}
+
+void AudioVisualiserToolbar::showAddPanelMenu (juce::Component* anchor)
+{
+    if (! isEnabled()) return;
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&adapter);
+    juce::Component::SafePointer<AudioVisualiserToolbar> safe (this);
+    for (auto plot : visualiserPlots)
+        menu.addItem (visualiserPlotTitles[static_cast<size_t> (plot)], [safe, plot] { if (safe && safe->isEnabled() && safe->add) safe->add (plot); });
+    if (! window.isVisible() && window.onClick)
+    {
+        menu.addSeparator();
+        menu.addItem (window.getButtonText(), [safe] { if (safe && safe->isEnabled() && safe->window.onClick) safe->window.onClick(); });
+    }
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (anchor ? anchor : &addPanel));
 }

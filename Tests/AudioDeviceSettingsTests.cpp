@@ -5,6 +5,7 @@
 #include "skin/SkinSession.h"
 #include "skin/SkinLayoutEngine.h"
 #include "ui/settings/SkinLibraryPanel.h"
+#include "ui/JuceSkinAdapter.h"
 
 #include <juce_core/juce_core.h>
 
@@ -1121,31 +1122,38 @@ public:
     }
 };
 
-class ClassicSkinSwitchTests final : public juce::UnitTest
+class SkinPlaybackContinuityTests final : public juce::UnitTest
 {
 public:
-    ClassicSkinSwitchTests() : UnitTest ("ClassicSkinSwitch", "skin") {}
+    SkinPlaybackContinuityTests() : UnitTest ("SkinPlaybackContinuity", "skin") {}
 
     void runTest() override
     {
-        beginTest ("Classic keeps its original typography and all player layouts");
+        beginTest ("Third-party typography and inherited layouts remain available during skin changes");
         const auto root = juce::File::getCurrentWorkingDirectory().getChildFile ("build")
-            .getNonexistentChildFile ("classic-skin-switch", {});
+            .getNonexistentChildFile ("skin-playback-continuity", {});
         expect (root.createDirectory());
         SkinManager manager;
         SkinValidationReport report;
         expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
-        const SkinSelection classic { "builtin.classic", "1.0.0" };
+        const auto defaultCompiled = manager.activeSession()->compiledSkin();
+        const auto imported = manager.importSkin (juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/skins/third-party-complete"));
+        expect (! imported.hasErrors(), imported.toText());
+        const SkinSelection thirdParty { "com.example.complete-third-party", "1.0.0" };
         const auto modern = manager.activeSelection();
-        expect (manager.preview (classic, report), report.toText());
+        expect (manager.preview (thirdParty, report), report.toText());
         const auto compiled = manager.activeSession()->compiledSkin();
-        expectEquals (compiled->manifest.name, juce::String ("Classic"));
-        const auto* background = compiled->tokens.find<juce::Colour> ("colors.studio.background");
-        expect (background != nullptr && *background == juce::Colour (0xff101820));
-        const auto* body = compiled->tokens.find<SkinFontValue> ("fonts.workspaceBody");
-        expect (body != nullptr && body->families[0] == "Avenir Next"
-                && body->weight == 400 && body->sizeUnit == SkinFontValue::SizeUnit::height);
-        expectEquals (static_cast<int> (compiled->layouts.size()), 8);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { manager.activeSession()->compiledSkin()->resolveStyle (target, style) };
+        }, renderer);
+        juce::TextButton sample;
+        SkinRenderContext textContext;
+        textContext.bounds = textContext.contentBounds = { 0, 0, 200, 40 };
+        textContext.primaryText = "Preview";
+        const auto thirdPartyText = adapter.textStyleFor (sample, SkinRenderTarget::textButton, textContext, "textButton.neutral");
+        expect (thirdPartyText.has_value());
         for (const auto& [entry, layout] : compiled->layouts)
             for (const auto bounds : { juce::Rectangle<float> (0, 0, 1040, 700),
                                        juce::Rectangle<float> (0, 0, 1240, 800) })
@@ -1154,6 +1162,11 @@ public:
                         entry == SkinLayoutEntry::mini ? juce::Rectangle<float> (0, 0, 480, 200) : bounds,
                         1.0f, report, workspace, compiled.get()).has_value(), report.toText());
         manager.cancelPreview();
+        const auto defaultText = adapter.textStyleFor (sample, SkinRenderTarget::textButton, textContext, "textButton.listening");
+        expect (defaultText.has_value());
+        if (thirdPartyText && defaultText)
+            expect (std::abs (thirdPartyText->font.getHeight() - defaultText->font.getHeight()) > 0.5f,
+                    "Skin changes preserve each renderer's authored text sizing.");
 
         beginTest ("Appearance preview apply and cancel preserve live and paused playback");
         const auto file = root.getChildFile ("signal.wav");
@@ -1214,7 +1227,7 @@ public:
             for (const bool playing : { true, false })
             {
                 expect (controller.setPlaying (playing));
-                for (const auto& selection : { classic, modern })
+                for (const auto& selection : { thirdParty, modern })
                 {
                     render();
                     const auto position = controller.getCurrentPositionSeconds();
@@ -1232,8 +1245,8 @@ public:
                     panel.applyControl().onClick();
                     expect (manager.committedSelection() == selection);
                     expectEquals (saves, beforeSaves + 1);
-                    if (selection == classic)
-                        expect (manager.activeSession()->compiledSkin() == compiled,
+                    if (selection == modern)
+                        expect (manager.activeSession()->compiledSkin() == defaultCompiled,
                                 "Repeated switches reuse the immutable bundled package.");
                     expect (controller.isPlaying() == playing);
                     expectWithinAbsoluteError (controller.getCurrentPositionSeconds(), position, 0.000001);
@@ -1268,8 +1281,8 @@ public:
                 expect (controller.getEffectChainRevision() == effects);
                 expect (controller.areAllEffectsBypassed());
             }
-            beginTest ("Applied Classic selection survives saving and reopening the session");
-            expect (panel.selectSkin (classic));
+            beginTest ("Applied third-party selection survives saving and reopening the session");
+            expect (panel.selectSkin (thirdParty));
             panel.previewControl().onClick();
             panel.applyControl().onClick();
             const auto stateFile = root.getChildFile ("state.xml");
@@ -1277,20 +1290,20 @@ public:
             PlayerAppState saved;
             juce::String error;
             expect (AppStateStore::readFromFile (stateFile, saved, error), error);
-            expectEquals (saved.activeSkinId, classic.id);
-            expectEquals (saved.activeSkinVersion, classic.version);
+            expectEquals (saved.activeSkinId, thirdParty.id);
+            expectEquals (saved.activeSkinVersion, thirdParty.version);
             expectWithinAbsoluteError (saved.playbackPositionSeconds, controller.getCurrentPositionSeconds(), 0.000001);
             SkinManager reopened;
             expect (reopened.initialise (root.getChildFile ("skins"), report), report.toText());
             expect (reopened.activate ({ saved.activeSkinId, saved.activeSkinVersion }, false, report), report.toText());
-            expect (reopened.activeSelection() == classic);
+            expect (reopened.activeSelection() == thirdParty);
             manager.setPersistenceCallback ({});
         }
         expect (root.deleteRecursively());
     }
 };
 
-ClassicSkinSwitchTests classicSkinSwitchTests;
+SkinPlaybackContinuityTests skinPlaybackContinuityTests;
 
 AudioDeviceSettingsTests audioDeviceSettingsTests;
 } // namespace

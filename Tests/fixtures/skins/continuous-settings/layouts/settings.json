@@ -1,0 +1,415 @@
+{
+  "apiVersion": 1,
+  "root": {
+    "id": "continuous-settings-root",
+    "type": "column",
+    "style": "surface.canvas",
+    "padding": 16,
+    "gap": 12,
+    "children": [
+      {
+        "id": "navigation",
+        "type": "row",
+        "height": 40,
+        "shrink": 0,
+        "gap": 8,
+        "children": [
+          {
+            "id": "continuous-library-open",
+            "type": "component",
+            "component": "library.open",
+            "height": 36,
+            "shrink": 0,
+            "focusOrder": 1,
+            "grow": 1
+          },
+          {
+            "id": "continuous-player-open",
+            "type": "component",
+            "component": "player.open",
+            "height": 36,
+            "shrink": 0,
+            "focusOrder": 2,
+            "grow": 1
+          },
+          {
+            "id": "continuous-library-add",
+            "type": "component",
+            "component": "library.add",
+            "height": 36,
+            "shrink": 0,
+            "focusOrder": 3,
+            "grow": 1
+          },
+          {
+            "id": "continuous-settings-open",
+            "type": "component",
+            "component": "settings.open",
+            "height": 36,
+            "shrink": 0,
+            "focusOrder": 4,
+            "grow": 1
+          }
+        ]
+      },
+      {
+        "id": "continuous-page",
+        "type": "scroll",
+        "grow": 1,
+        "direction": "vertical",
+        "child": {
+          "id": "continuous-content",
+          "type": "column",
+          "padding": {
+            "top": 24,
+            "right": 24,
+            "bottom": 24,
+            "left": 24
+          },
+          "gap": 8,
+          "children": [
+            {
+              "id": "continuous-settings-title",
+              "type": "component",
+              "component": "settings.title",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 5
+            },
+            {
+              "id": "continuous-settings-audio-heading",
+              "type": "component",
+              "component": "settings.audio.heading",
+              "height": 30,
+              "shrink": 0,
+              "focusOrder": 6
+            },
+            {
+              "id": "continuous-settings-audio-device",
+              "type": "component",
+              "component": "settings.audio.device",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 7
+            },
+            {
+              "id": "continuous-settings-audio-sampleRate",
+              "type": "component",
+              "component": "settings.audio.sampleRate",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 8
+            },
+            {
+              "id": "continuous-settings-audio-bufferSize",
+              "type": "component",
+              "component": "settings.audio.bufferSize",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 9
+            },
+            {
+              "id": "continuous-settings-audio-channelLayout",
+              "type": "component",
+              "component": "settings.audio.channelLayout",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 10
+            },
+            {
+              "id": "continuous-settings-audio-routing",
+              "type": "component",
+              "component": "settings.audio.routing",
+              "height": 220,
+              "shrink": 0,
+              "focusOrder": 11
+            },
+            {
+              "id": "continuous-listeningPreset-select",
+              "type": "component",
+              "component": "listeningPreset.select",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 12
+            },
+            {
+              "id": "continuous-listeningPreset-actions",
+              "type": "component",
+              "component": "listeningPreset.actions",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 13
+            },
+            {
+              "id": "continuous-settings-calibration-title",
+              "type": "component",
+              "component": "settings.calibration.title",
+              "height": 30,
+              "shrink": 0,
+              "focusOrder": 14
+            },
+            {
+              "id": "continuous-output-calibration",
+              "type": "component",
+              "component": "output.calibration",
+              "height": 180,
+              "shrink": 0,
+              "focusOrder": 15
+            },
+            {
+              "id": "continuous-output-reset",
+              "type": "component",
+              "component": "output.reset",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 16
+            },
+            {
+              "id": "continuous-settings-loudness-heading",
+              "type": "component",
+              "component": "settings.loudness.heading",
+              "height": 30,
+              "shrink": 0,
+              "focusOrder": 17
+            },
+            {
+              "id": "continuous-settings-loudness-mode",
+              "type": "component",
+              "component": "settings.loudness.mode",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 18
+            },
+            {
+              "id": "continuous-settings-loudness-target",
+              "type": "component",
+              "component": "settings.loudness.target",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 19
+            },
+            {
+              "id": "continuous-settings-loudness-preventClipping",
+              "type": "component",
+              "component": "settings.loudness.preventClipping",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 20
+            },
+            {
+              "id": "continuous-settings-loudness-analyze",
+              "type": "component",
+              "component": "settings.loudness.analyze",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 21
+            },
+            {
+              "id": "continuous-settings-loudness-cancel",
+              "type": "component",
+              "component": "settings.loudness.cancel",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 22
+            },
+            {
+              "id": "continuous-settings-loudness-status",
+              "type": "component",
+              "component": "settings.loudness.status",
+              "height": 30,
+              "shrink": 0,
+              "focusOrder": 23
+            },
+            {
+              "id": "continuous-settings-music-heading",
+              "type": "component",
+              "component": "settings.music.heading",
+              "height": 30,
+              "shrink": 0,
+              "focusOrder": 24
+            },
+            {
+              "id": "continuous-settings-music-directories",
+              "type": "component",
+              "component": "settings.music.directories",
+              "height": 112,
+              "shrink": 0,
+              "focusOrder": 25
+            },
+            {
+              "id": "continuous-settings-music-add",
+              "type": "component",
+              "component": "settings.music.add",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 26
+            },
+            {
+              "id": "continuous-settings-music-scan",
+              "type": "component",
+              "component": "settings.music.scan",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 27
+            },
+            {
+              "id": "continuous-settings-music-cancel",
+              "type": "component",
+              "component": "settings.music.cancel",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 28
+            },
+            {
+              "id": "continuous-settings-music-remove",
+              "type": "component",
+              "component": "settings.music.remove",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 29
+            },
+            {
+              "id": "continuous-settings-music-automatic",
+              "type": "component",
+              "component": "settings.music.automatic",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 30
+            },
+            {
+              "id": "continuous-settings-music-status",
+              "type": "component",
+              "component": "settings.music.status",
+              "height": 30,
+              "shrink": 0,
+              "focusOrder": 31
+            },
+            {
+              "id": "continuous-settings-plugins-formats",
+              "type": "component",
+              "component": "settings.plugins.formats",
+              "height": 30,
+              "shrink": 0,
+              "focusOrder": 32
+            },
+            {
+              "id": "continuous-settings-plugins-enableVst3",
+              "type": "component",
+              "component": "settings.plugins.enableVst3",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 33
+            },
+            {
+              "id": "continuous-settings-plugins-enableAu",
+              "type": "component",
+              "component": "settings.plugins.enableAu",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 34
+            },
+            {
+              "id": "continuous-settings-plugins-knownList",
+              "type": "component",
+              "component": "settings.plugins.knownList",
+              "height": 220,
+              "shrink": 0,
+              "focusOrder": 35
+            },
+            {
+              "id": "continuous-settings-plugins-scanAll",
+              "type": "component",
+              "component": "settings.plugins.scanAll",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 36
+            },
+            {
+              "id": "continuous-settings-plugins-scanFolder",
+              "type": "component",
+              "component": "settings.plugins.scanFolder",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 37
+            },
+            {
+              "id": "continuous-settings-plugins-cancel",
+              "type": "component",
+              "component": "settings.plugins.cancel",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 38
+            },
+            {
+              "id": "continuous-settings-plugins-progress",
+              "type": "component",
+              "component": "settings.plugins.progress",
+              "height": 12,
+              "shrink": 0,
+              "focusOrder": 39
+            },
+            {
+              "id": "continuous-settings-skins-heading",
+              "type": "component",
+              "component": "settings.skins.heading",
+              "height": 30,
+              "shrink": 0,
+              "focusOrder": 40
+            },
+            {
+              "id": "continuous-settings-skins-library",
+              "type": "component",
+              "component": "settings.skins.library",
+              "height": 112,
+              "shrink": 0,
+              "focusOrder": 41
+            },
+            {
+              "id": "continuous-settings-skins-import",
+              "type": "component",
+              "component": "settings.skins.import",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 42
+            },
+            {
+              "id": "continuous-settings-skins-preview",
+              "type": "component",
+              "component": "settings.skins.preview",
+              "height": 36,
+              "shrink": 0,
+              "focusOrder": 43
+            },
+            {
+              "id": "appearance-actions",
+              "type": "row",
+              "height": 40,
+              "shrink": 0,
+              "gap": 8,
+              "children": [
+                {
+                  "id": "continuous-settings-skins-apply",
+                  "type": "component",
+                  "component": "settings.skins.apply",
+                  "height": 36,
+                  "shrink": 0,
+                  "focusOrder": 44,
+                  "grow": 1
+                },
+                {
+                  "id": "continuous-settings-skins-cancelPreview",
+                  "type": "component",
+                  "component": "settings.skins.cancelPreview",
+                  "height": 36,
+                  "shrink": 0,
+                  "focusOrder": 45,
+                  "grow": 1
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

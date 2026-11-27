@@ -237,7 +237,7 @@ MusicSourceJobResult<ImportedMusicSource> MusicSourceRuntime::inspect (const juc
     auto* providers = manifest["providers"].getArray();
     if (source.name.trim().isEmpty() || source.name.length() > 256 || ! providers || providers->isEmpty() || providers->size() > 64)
         return fail<ImportedMusicSource> ("Invalid source name or provider list.");
-    const juce::StringArray knownActions { "resolve", "lyrics", "artwork", "search", "playlist", "details" };
+    const juce::StringArray knownActions { "resolve", "lyrics", "artwork", "search", "playlist", "details", "collections" };
     for (const auto& item : *providers)
     {
         const auto id = item["id"].toString();
@@ -249,6 +249,8 @@ MusicSourceJobResult<ImportedMusicSource> MusicSourceRuntime::inspect (const juc
             || ! stringList (item["actions"], descriptor.actions) || descriptor.actions.isEmpty()
             || ! stringList (item["qualities"], descriptor.qualities))
             return fail<ImportedMusicSource> ("Invalid source provider descriptor.");
+        if (descriptor.actions.contains ("collections") && ! descriptor.actions.contains ("playlist"))
+            return fail<ImportedMusicSource> ("Collection browsing requires the playlist action.");
         for (const auto& action : descriptor.actions)
             if (! knownActions.contains (action)) return fail<ImportedMusicSource> ("Unsupported source action.");
     }

@@ -13,15 +13,27 @@
         "$ref": "metrics.controlRadius"
       },
       "fill": {
-        "$context": "appearance.accentDark"
+        "$expr": "mix(appearance.accentDark, token.colors.studio.text, token.metrics.primaryAccentLift)"
+      }
+    },
+    {
+      "id": "interaction",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "fill": {
+        "$ref": "colors.studio.text"
+      },
+      "opacity": 0,
+      "radius": {
+        "$ref": "metrics.controlRadius"
       }
     },
     {
       "id": "focus",
       "type": "roundedRect",
-      "visible": {
-        "$context": "state.focused"
-      },
       "frame": {
         "anchor": "bounds",
         "inset": 0.5
@@ -35,7 +47,8 @@
           "$context": "appearance.onAccentDark"
         },
         "width": 2
-      }
+      },
+      "opacity": 0
     },
     {
       "id": "glyph",
@@ -74,16 +87,26 @@
       }
     },
     "hover": {
-      "body.opacity": 0.9,
-      "glyph.stroke.width": 1.75
+      "interaction.opacity": {
+        "$ref": "metrics.controlHoverOpacity"
+      }
     },
     "pressed": {
-      "body.opacity": 0.76,
-      "glyph.stroke.width": 1.75
+      "interaction.opacity": {
+        "$ref": "metrics.controlPressedOpacity"
+      }
     },
     "disabled": {
-      "body.opacity": 0.4,
-      "glyph.opacity": 0.35
+      "body.opacity": 0.6,
+      "glyph.opacity": 0.35,
+      "focus.opacity": 0,
+      "body.fill": {
+        "$ref": "colors.studio.control"
+      },
+      "interaction.opacity": 0
+    },
+    "focused": {
+      "focus.opacity": 1
     }
   },
   "transitions": {
@@ -93,8 +116,7 @@
       },
       "easing": "easeOut",
       "properties": [
-        "body.opacity",
-        "glyph.stroke.width"
+        "interaction.opacity"
       ]
     },
     "selected": {
@@ -104,7 +126,39 @@
       "easing": "easeOut",
       "properties": [
         "body.fill",
+        "focus.stroke.color",
         "glyph.stroke.color"
+      ]
+    },
+    "pressed": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "interaction.opacity"
+      ]
+    },
+    "disabled": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.fill",
+        "body.opacity",
+        "focus.opacity",
+        "glyph.opacity",
+        "interaction.opacity"
+      ]
+    },
+    "focused": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "focus.opacity"
       ]
     }
   }

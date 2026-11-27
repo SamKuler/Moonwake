@@ -161,22 +161,17 @@ public:
     [[nodiscard]] std::vector<OutputChannelMix> getOutputChannelMix() const { return audioEngine.getOutputChannelMix(); }
     bool setOutputChannelMix (juce::AudioChannelSet::ChannelType, float gain, bool muted, bool solo);
     void resetOutputChannelMix();
-    const VisualiserOptions& getVisualiserOptions() const { return visualiserOptions; }
-    void setVisualiserOptions (const VisualiserOptions& next)
+    const VisualiserWorkspaceState& getVisualiserWorkspace() const { return visualiserWorkspace; }
+    void setVisualiserPanels (const std::vector<VisualiserPanelState>& next)
     {
-        if (visualiserOptions == next) return;
-        visualiserOptions = next;
+        if (visualiserWorkspace.panels == next) return;
+        visualiserWorkspace.panels = next;
         ++stateRevision;
     }
-    const VisualiserWindowPlacement& getVisualiserWindow (VisualiserPlot plot) const
+    void setVisualiserWindows (const std::vector<VisualiserWindowState>& next)
     {
-        return visualiserWindows[static_cast<size_t> (plot)];
-    }
-    void setVisualiserWindow (VisualiserPlot plot, const VisualiserWindowPlacement& next)
-    {
-        auto& current = visualiserWindows[static_cast<size_t> (plot)];
-        if (current == next) return;
-        current = next;
+        if (visualiserWorkspace.windows == next) return;
+        visualiserWorkspace.windows = next;
         ++stateRevision;
     }
     void setSkinPersistenceState (SkinPersistenceState);
@@ -194,6 +189,8 @@ public:
     void setAppearanceMode (AppearanceMode);
     void setSystemDarkAppearance (bool);
     void setThemeAccentColour (juce::Colour);
+    void setArtworkStyle (ArtworkStyle);
+    [[nodiscard]] ArtworkStyle getArtworkStyle() const noexcept { return artworkStyle; }
     [[nodiscard]] AppearanceMode getAppearanceMode() const noexcept { return appearanceMode; }
     [[nodiscard]] bool isDarkAppearance() const noexcept { return darkAppearance; }
     [[nodiscard]] juce::Colour getThemeAccentColour() const noexcept { return themeAccentColour; }
@@ -354,9 +351,9 @@ private:
     bool darkAppearance = false;
     bool systemDarkAppearance = false;
     AppearanceMode appearanceMode = AppearanceMode::light;
+    ArtworkStyle artworkStyle = ArtworkStyle::cover;
     juce::Colour themeAccentColour { 0xff60646a };
-    VisualiserOptions visualiserOptions;
-    VisualiserWindowPlacements visualiserWindows;
+    VisualiserWorkspaceState visualiserWorkspace;
     SkinPersistenceState skinPersistenceState;
     AudioDevicePreferences audioDevicePreferences;
     OutputLayout preferredOutputLayout = OutputLayout::stereo;

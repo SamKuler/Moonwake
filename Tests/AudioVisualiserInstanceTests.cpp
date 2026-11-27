@@ -1,0 +1,442 @@
+#include "ui/AudioVisualiserDisplay.h"
+
+namespace
+{
+using Frame = AudioVisualiserSnapshot;
+constexpr int fftSamples = Frame::fftSize;
+constexpr double sampleRate = 48000;
+struct PlotConsumer : AudioVisualiserDisplay::Consumer
+{
+    int updates = 0;
+    void displayChanged() override { ++updates; }
+};
+Frame waitForSamples (AudioVisualiser& source, uint64_t nextSample)
+{
+    Frame frame;
+    for (int attempt = 0; attempt < 1000; ++attempt)
+    {
+        frame = source.snapshot();
+        if (! frame.raw.empty()
+            && frame.streamStartSample + static_cast<uint64_t> (std::llround (frame.rawEndSeconds * frame.sampleRate)) + 1 >= nextSample)
+            break;
+        juce::Thread::sleep (1);
+    }
+    return frame;
+}
+void fillTone (juce::AudioBuffer<float>& pcm, double frequency, uint64_t first, float polarity = 1.f)
+{
+    for (int i = 0; i < pcm.getNumSamples(); ++i)
+    {
+        const float value = frequency == 0 ? 0.f : static_cast<float> (0.5 * std::sin (
+            juce::MathConstants<double>::twoPi * frequency * static_cast<double> (first + static_cast<unsigned> (i)) / sampleRate));
+        pcm.setSample (0, i, value);
+        pcm.setSample (1, i, value * polarity);
+    }
+}
+float largest (std::span<const float> values)
+{
+    return values.empty() ? 0.f : *std::max_element (values.begin(), values.end());
+}
+
+class AudioVisualiserInstanceTests final : public juce::UnitTest
+{
+public:
+    AudioVisualiserInstanceTests() : UnitTest ("AudioVisualiser instances", "audio") {}
+    void runTest() override
+    {
+        beginTest ("Independent subscriptions preserve exact frame peaks while UI collection pauses");
+        {
+            AudioVisualiser source;
+            source.prepare (sampleRate, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (source);
+            AudioVisualiserDisplay mel (feed), linear (feed);
+            PlotConsumer melView, linearView;
+            auto options = mel.options();
+            options.peakHold = true;
+            options.spectrum = SpectrumMode::bars;
+            options.bands = 32;
+            options.spectrumFrequency.scale = VisualiserScale::mel;
+            mel.setOptions (options);
+            options.bands = 64;
+            options.spectrumFrequency.scale = VisualiserScale::linear;
+            linear.setOptions (options);
+            mel.setVisible (melView, true);
+            linear.setVisible (linearView, true);
+            VisualiserFilterBank melBank, linearBank;
+            melBank.prepare (sampleRate, 20000, VisualiserScale::mel, 32);
+            linearBank.prepare (sampleRate, 20000, VisualiserScale::linear, 64);
+            std::array<float, 32> melExpected {}, melFrame {}, mergedProjection {};
+            std::array<float, 64> linearExpected {}, linearFrame {};
+            std::array<float, Frame::fftSize / 2 + 1> mergedBins {};
+            uint64_t input = 0;
+            for (int step = 0; step < 25; ++step)
+            {
+                juce::AudioBuffer<float> pcm (2, step == 0 ? fftSamples : 1600);
+                const auto frequency = step < 4 ? 10125.0 : step >= 9 && step < 14 ? 10500.0 : 0.0;
+                fillTone (pcm, frequency, input);
+                source.push (pcm, 0, pcm.getNumSamples(), source.beginBlock());
+                input += static_cast<unsigned> (pcm.getNumSamples());
+                const auto frame = waitForSamples (source, input);
+                expectEquals (static_cast<int> (frame.history.size()), step + 1);
+                melBank.project (frame.spectrumPower, melFrame);
+                linearBank.project (frame.spectrumPower, linearFrame);
+                for (size_t i = 0; i < melExpected.size(); ++i) melExpected[i] = std::max (melExpected[i], melFrame[i]);
+                for (size_t i = 0; i < linearExpected.size(); ++i) linearExpected[i] = std::max (linearExpected[i], linearFrame[i]);
+                for (size_t i = 0; i < mergedBins.size(); ++i) mergedBins[i] = std::max (mergedBins[i], frame.spectrumPower[i]);
+            }
+            feed.poll();
+            expect (&mel.snapshot() == &linear.snapshot(), "Live displays retain the same immutable frame");
+            expect (largest (mel.spectrum()) < 1.e-10f && largest (linear.spectrum()) < 1.e-10f);
+            for (size_t i = 0; i < melExpected.size(); ++i) expectWithinAbsoluteError (mel.peakSpectrum()[i], melExpected[i], 1.e-7f);
+            for (size_t i = 0; i < linearExpected.size(); ++i) expectWithinAbsoluteError (linear.peakSpectrum()[i], linearExpected[i], 1.e-7f);
+            melBank.project (mergedBins, mergedProjection);
+            expect (largest (mergedProjection) > largest (melExpected) * 1.2f, "The separated tones distinguish exact band peaks from merged FFT-bin peaks");
+            const auto kept = std::vector<float> (linear.peakSpectrum().begin(), linear.peakSpectrum().end());
+            auto changed = mel.options();
+            changed.bands = 16;
+            changed.spectrumFrequency.maximumHz = 5000;
+            mel.setOptions (changed);
+            feed.poll();
+            expectEquals (static_cast<int> (mel.peakSpectrum().size()), 16);
+            expect (largest (mel.peakSpectrum()) < 1.e-10f);
+            expect (std::equal (kept.begin(), kept.end(), linear.peakSpectrum().begin()));
+            mel.clear();
+            feed.poll();
+            expect (largest (mel.peakSpectrum()) == 0.f);
+            expect (std::equal (kept.begin(), kept.end(), linear.peakSpectrum().begin()));
+        }
+
+        beginTest ("Freeze and clear retain independent frames and exclude all pre-clear samples");
+        {
+            AudioVisualiser source;
+            source.prepare (sampleRate, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (source);
+            AudioVisualiserDisplay first (feed), second (feed);
+            PlotConsumer firstView, secondView;
+            auto options = first.options();
+            options.peakHold = true;
+            options.stereo = StereoMode::polarSample;
+            first.setOptions (options);
+            second.setOptions (options);
+            first.setVisible (firstView, true);
+            second.setVisible (secondView, true);
+            juce::AudioBuffer<float> pcm (2, fftSamples);
+            fillTone (pcm, 750, 0);
+            source.push (pcm, 0, fftSamples, source.beginBlock());
+            waitForSamples (source, fftSamples);
+            feed.poll();
+            first.setFrozen (true);
+            const auto* frozenFrame = &first.snapshot();
+            const auto frozenRevision = first.polarHistory().revision();
+            fillTone (pcm, 1500, fftSamples);
+            source.push (pcm, 0, fftSamples, source.beginBlock());
+            waitForSamples (source, fftSamples * 2);
+            feed.poll();
+            expect (&first.snapshot() == frozenFrame && &second.snapshot() != frozenFrame);
+            expectEquals (first.polarHistory().revision(), frozenRevision);
+            const auto epoch = second.snapshot().epoch;
+            const auto retainedHistory = second.history().size();
+            const auto retainedPeak = largest (second.peakSpectrum());
+            first.clear();
+            expect (first.isFrozen());
+            expect (first.history().empty() && first.raw().empty() && first.trail().empty() && first.xy().empty());
+            expect (first.correlation() == 0.f && largest (first.spectrum()) == 0.f && largest (first.peakSpectrum()) == 0.f);
+            expectEquals (second.snapshot().epoch, epoch);
+            expectEquals (second.history().size(), retainedHistory);
+            expectWithinAbsoluteError (largest (second.peakSpectrum()), retainedPeak, 1.e-7f);
+            options.palettes[0] = SignalPalette::ember;
+            options.historySeconds = 60;
+            options.stereo = StereoMode::polarLevel;
+            first.setOptions (options);
+            feed.poll();
+            expect (first.history().empty() && first.raw().empty() && largest (first.polarHistory().levels()) == 0.f);
+            first.setVisible (firstView, false);
+            expect (source.beginBlock() != 0);
+            first.setVisible (firstView, true);
+            first.setFrozen (false);
+            juce::AudioBuffer<float> postClear (2, 128);
+            for (int i = 0; i < 128; ++i) { postClear.setSample (0, i, 0.25f); postClear.setSample (1, i, -0.25f); }
+            source.push (postClear, 0, 128, source.beginBlock());
+            waitForSamples (source, fftSamples * 2 + 128);
+            feed.poll();
+            expectEquals (first.raw().size(), size_t { 128 });
+            expectEquals (first.xy().size(), size_t { 128 });
+            expectWithinAbsoluteError (first.correlation(), -1.f, 1.e-7f);
+            expect (first.history().empty() && largest (first.spectrum()) == 0.f && largest (first.peakSpectrum()) == 0.f);
+            expect (second.raw().size() > first.raw().size());
+            expect (largest (first.polarHistory().levels()) > 0.24f);
+        }
+
+        beginTest ("Visible instances own activity and release subscriptions on destruction");
+        {
+            AudioVisualiser source;
+            source.prepare (sampleRate, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (source);
+            PlotConsumer a, b;
+            auto first = std::make_unique<AudioVisualiserDisplay> (feed);
+            auto second = std::make_unique<AudioVisualiserDisplay> (feed);
+            auto options = first->options(); options.peakHold = true;
+            first->setOptions (options); second->setOptions (options);
+            expect (source.beginBlock() == 0 && source.snapshot().peakHolds.size() == 2);
+            first->setVisible (a, true); second->setVisible (b, true);
+            const auto ticket = source.beginBlock();
+            expect (ticket != 0 && feed.visibleConsumers() == 2);
+            first->setVisible (a, false);
+            expect (source.beginBlock() == ticket && feed.visibleConsumers() == 1);
+            juce::AudioBuffer<float> pcm (2, fftSamples); pcm.clear();
+            source.push (pcm, 0, fftSamples, source.beginBlock());
+            waitForSamples (source, fftSamples); feed.poll();
+            expect (&first->snapshot() == &second->snapshot(), "Hidden live instances release superseded shared frames");
+            first.reset();
+            expect (source.beginBlock() == ticket && source.snapshot().peakHolds.size() == 1);
+            second->setFrozen (true);
+            second.reset();
+            expect (source.beginBlock() == 0 && feed.visibleConsumers() == 0 && source.snapshot().peakHolds.empty());
+        }
+
+        beginTest ("Freezing a hidden instance captures the current shared signal and its exact peaks");
+        {
+            AudioVisualiser source;
+            source.prepare (sampleRate, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (source);
+            AudioVisualiserDisplay hidden (feed), live (feed);
+            PlotConsumer hiddenView, liveView;
+            auto options = hidden.options(); options.peakHold = true; options.stereo = StereoMode::polarLevel;
+            hidden.setOptions (options); live.setOptions (options);
+            hidden.setVisible (hiddenView, true); live.setVisible (liveView, true);
+            juce::AudioBuffer<float> pcm (2, fftSamples);
+            fillTone (pcm, 750, 0);
+            source.push (pcm, 0, fftSamples, source.beginBlock());
+            waitForSamples (source, fftSamples); feed.poll();
+            hidden.setVisible (hiddenView, false);
+            fillTone (pcm, 1500, fftSamples);
+            source.push (pcm, 0, fftSamples, source.beginBlock());
+            waitForSamples (source, fftSamples * 2); feed.poll();
+            hidden.setFrozen (true);
+            expect (std::equal (hidden.spectrum().begin(), hidden.spectrum().end(), live.spectrum().begin()));
+            expect (std::equal (hidden.peakSpectrum().begin(), hidden.peakSpectrum().end(), live.peakSpectrum().begin()));
+            expect (largest (hidden.polarHistory().levels()) > 0.45f);
+            const auto* held = &hidden.snapshot();
+            hidden.setVisible (hiddenView, true);
+            feed.poll();
+            expect (&hidden.snapshot() == held && &live.snapshot() != held);
+        }
+
+        beginTest ("Batch freeze and clear consume one immutable frame and one feed notification");
+        {
+            AudioVisualiser source;
+            source.prepare (sampleRate, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (source);
+            struct Counter : AudioVisualiserFeed::Consumer
+            {
+                int calls = 0;
+                void feedChanged() override { ++calls; }
+            } counter;
+            feed.addConsumer (counter);
+            std::array<PlotConsumer, 3> views;
+            std::array<std::unique_ptr<AudioVisualiserDisplay>, 3> displays;
+            for (size_t i = 0; i < displays.size(); ++i)
+            {
+                displays[i] = std::make_unique<AudioVisualiserDisplay> (feed);
+                auto options = displays[i]->options();
+                options.peakHold = true;
+                options.spectrum = SpectrumMode::bars;
+                options.bands = 64;
+                options.spectrumFrequency.scale = VisualiserScale::linear;
+                displays[i]->setOptions (options);
+                displays[i]->setVisible (views[i], true);
+            }
+            juce::AudioBuffer<float> pcm (2, fftSamples);
+            fillTone (pcm, 750, 0);
+            source.push (pcm, 0, fftSamples, source.beginBlock());
+            waitForSamples (source, fftSamples);
+            counter.calls = 0;
+            feed.poll();
+            const auto frozenFrame = feed.snapshotPtr();
+            for (auto& display : displays) display->setFrozen (true);
+            expectEquals (counter.calls, 1);
+            for (auto& display : displays) expect (&display->snapshot() == frozenFrame.get());
+
+            counter.calls = 0;
+            feed.poll();
+            const auto clearFrame = feed.snapshotPtr();
+            // Audio accepted after capture belongs after the shared clear boundary.
+            juce::AudioBuffer<float> recent (2, 2000);
+            for (int ch = 0; ch < 2; ++ch) std::fill_n (recent.getWritePointer (ch), recent.getNumSamples(), 0.5f);
+            source.push (recent, 0, recent.getNumSamples(), source.beginBlock());
+            waitForSamples (source, fftSamples + 2000);
+            for (auto& display : displays) display->clear();
+            expectEquals (counter.calls, 1);
+            for (auto& display : displays)
+            {
+                expect (&display->snapshot() == clearFrame.get());
+                expect (display->history().empty() && display->raw().empty() && largest (display->peakSpectrum()) == 0.f);
+            }
+            expect (! clearFrame->history.empty(), "Instance clears preserve the captured shared source history");
+
+            juce::AudioBuffer<float> silence (2, 2800); silence.clear();
+            source.push (silence, 0, silence.getNumSamples(), source.beginBlock());
+            waitForSamples (source, fftSamples + 4800);
+            counter.calls = 0;
+            feed.poll();
+            const auto resumedFrame = feed.snapshotPtr();
+            for (auto& display : displays) display->setFrozen (false);
+            expectEquals (counter.calls, 1);
+            for (auto& display : displays)
+            {
+                expect (&display->snapshot() == resumedFrame.get());
+                expectEquals (display->raw().size(), size_t { 4800 });
+                expectEquals (display->history().size(), size_t { 1 });
+                expect (largest (display->peakSpectrum()) > 0.0001f);
+                expect (std::equal (display->peakSpectrum().begin(), display->peakSpectrum().end(), displays[0]->peakSpectrum().begin()));
+            }
+            feed.removeConsumer (counter);
+        }
+
+        beginTest ("Captured Clear retains every complete post-boundary transient after the latest FFT is silent");
+        {
+            AudioVisualiser source;
+            source.prepare (sampleRate, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (source);
+            std::array<PlotConsumer, 3> views;
+            std::array<std::unique_ptr<AudioVisualiserDisplay>, 3> displays;
+            for (size_t i = 0; i < displays.size(); ++i)
+            {
+                displays[i] = std::make_unique<AudioVisualiserDisplay> (feed);
+                auto options = displays[i]->options(); options.peakHold = true;
+                options.spectrum = SpectrumMode::bars; options.bands = 64;
+                options.spectrumFrequency.scale = VisualiserScale::linear;
+                displays[i]->setOptions (options);
+                displays[i]->setVisible (views[i], true);
+            }
+            juce::AudioBuffer<float> warmup (2, fftSamples); warmup.clear();
+            source.push (warmup, 0, fftSamples, source.beginBlock());
+            waitForSamples (source, fftSamples); feed.poll();
+            const auto captured = feed.snapshotPtr();
+            uint64_t input = fftSamples;
+            juce::AudioBuffer<float> pcm (2, fftSamples * 3);
+            for (int interval = 0; interval < 2; ++interval)
+            {
+                fillTone (pcm, interval == 0 ? 750.0 : 3000.0, input);
+                source.push (pcm, 0, pcm.getNumSamples(), source.beginBlock());
+                input += static_cast<unsigned> (pcm.getNumSamples());
+                waitForSamples (source, input);
+                pcm.clear();
+                source.push (pcm, 0, pcm.getNumSamples(), source.beginBlock());
+                input += static_cast<unsigned> (pcm.getNumSamples());
+                const auto silent = waitForSamples (source, input);
+                expect (largest (silent.spectrumPower) < 1.e-12f);
+                displays[static_cast<size_t> (interval)]->clear();
+                expect (&displays[static_cast<size_t> (interval)]->snapshot() == captured.get());
+            }
+            feed.poll();
+            const auto expected = displays[2]->peakSpectrum();
+            expect (largest (expected) > 0.2f);
+            for (size_t i = 0; i < 2; ++i)
+            {
+                expect (! displays[i]->history().empty());
+                expect (largest (displays[i]->spectrum()) < 1.e-12f);
+                for (size_t band = 0; band < expected.size(); ++band)
+                    expectWithinAbsoluteError (displays[i]->peakSpectrum()[band], expected[band], 1.e-7f);
+            }
+        }
+
+        beginTest ("Reconfiguring or enabling peaks retains the original Clear boundary with stopped input");
+        {
+            AudioVisualiser source;
+            source.prepare (sampleRate, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (source);
+            AudioVisualiserDisplay display (feed);
+            PlotConsumer view;
+            auto options = display.options(); options.peakHold = true;
+            options.spectrum = SpectrumMode::bars; options.bands = 64;
+            options.spectrumFrequency.scale = VisualiserScale::linear;
+            display.setOptions (options); display.setVisible (view, true);
+            juce::AudioBuffer<float> pcm (2, fftSamples);
+            fillTone (pcm, 750, 0);
+            source.push (pcm, 0, pcm.getNumSamples(), source.beginBlock());
+            waitForSamples (source, fftSamples); feed.poll(); display.clear();
+            options.peakHold = false; display.setOptions (options);
+            options.peakHold = true; display.setOptions (options); feed.poll();
+            expect (largest (display.peakSpectrum()) == 0.f && largest (display.spectrum()) == 0.f);
+            pcm.setSize (2, fftSamples * 3);
+            fillTone (pcm, 1500, fftSamples);
+            source.push (pcm, 0, pcm.getNumSamples(), source.beginBlock());
+            waitForSamples (source, fftSamples * 4); feed.poll();
+            for (auto scale : { VisualiserScale::linear, VisualiserScale::logarithmic, VisualiserScale::mel })
+            {
+                options.bands /= 2;
+                options.spectrumFrequency.scale = scale;
+                display.setOptions (options);
+                feed.poll();
+                expect (largest (display.spectrum()) > 0.01f);
+                for (size_t band = 0; band < display.spectrum().size(); ++band)
+                    expectWithinAbsoluteError (display.peakSpectrum()[band], display.spectrum()[band], 1.e-7f);
+            }
+            options.peakHold = false; display.setOptions (options);
+            options.peakHold = true; display.setOptions (options); feed.poll();
+            expect (largest (display.peakSpectrum()) > 0.01f);
+            for (size_t band = 0; band < display.spectrum().size(); ++band)
+                expectWithinAbsoluteError (display.peakSpectrum()[band], display.spectrum()[band], 1.e-7f);
+        }
+
+        beginTest ("Peak checkpoints follow configuration and reset with channel epochs and sample rates");
+        for (int boundary = 0; boundary < 3; ++boundary)
+        {
+            AudioVisualiser source;
+            source.prepare (sampleRate, juce::AudioChannelSet::stereo());
+            source.setActive (true);
+            const auto token = source.addPeakHold (VisualiserScale::linear, 20000, 64);
+            (void) source.capture();
+            juce::AudioBuffer<float> pcm (2, fftSamples * 3);
+            fillTone (pcm, 1500, 0);
+            source.push (pcm, 0, pcm.getNumSamples(), source.beginBlock());
+            const auto measured = waitForSamples (source, static_cast<uint64_t> (pcm.getNumSamples()));
+            VisualiserFilterBank bank;
+            bank.prepare (sampleRate, 20000, VisualiserScale::mel, 32);
+            std::array<float, 32> expected {};
+            bank.project (measured.spectrumPower, expected);
+            const auto configured = source.updatePeakHold (token, VisualiserScale::mel, 20000, 32);
+            const auto cleared = source.clearPeakHold (token);
+            const auto projected = source.snapshot();
+            expect (cleared > configured && projected.peakHolds.front().revision == cleared);
+            expect (largest (expected) > 0.01f);
+            for (size_t band = 0; band < expected.size(); ++band)
+                expectWithinAbsoluteError (projected.peakHolds.front().bands[band], expected[band], 1.e-7f);
+            if (boundary == 0) source.reset();
+            if (boundary == 1) source.configure ({ 1, 0 }, Frame::maxHistorySeconds);
+            if (boundary == 2) source.prepare (96000, juce::AudioChannelSet::stereo());
+            (void) source.clearPeakHold (token);
+            const auto reset = source.snapshot();
+            expect (reset.epoch != measured.epoch && reset.history.empty() && reset.raw.empty());
+            expect (largest (reset.peakHolds.front().bands) == 0.f);
+        }
+
+        beginTest ("Channel epochs and sample-rate changes renew live instance analysis");
+        {
+            AudioVisualiser source;
+            source.prepare (sampleRate, juce::AudioChannelSet::create5point1());
+            AudioVisualiserFeed feed (source);
+            AudioVisualiserDisplay display (feed);
+            PlotConsumer view;
+            auto options = display.options(); options.peakHold = true; options.stereo = StereoMode::polarLevel;
+            display.setOptions (options); display.setVisible (view, true);
+            juce::AudioBuffer<float> pcm (6, fftSamples); pcm.clear();
+            for (int i = 0; i < fftSamples; ++i) { pcm.setSample (0, i, 0.5f); pcm.setSample (1, i, 0.5f); }
+            source.push (pcm, 0, fftSamples, source.beginBlock());
+            waitForSamples (source, fftSamples); feed.poll();
+            display.clear();
+            const auto epoch = display.snapshot().epoch;
+            feed.selectPair ({ 2, 3 });
+            expect (display.snapshot().epoch != epoch && display.history().empty() && display.raw().empty());
+            source.push (pcm, 0, fftSamples, source.beginBlock());
+            waitForSamples (source, fftSamples * 2); feed.poll();
+            expect (! display.history().empty() && largest (display.peakSpectrum()) == 0.f);
+            source.prepare (96000, juce::AudioChannelSet::stereo()); feed.poll();
+            expectEquals (display.snapshot().sampleRate, 96000.0);
+            expect (display.history().empty() && display.raw().empty() && largest (display.polarHistory().levels()) == 0.f);
+        }
+    }
+};
+AudioVisualiserInstanceTests audioVisualiserInstanceTests;
+}

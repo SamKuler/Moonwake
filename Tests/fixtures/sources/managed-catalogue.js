@@ -16,7 +16,7 @@ moonwake.register({
     if (action === 'search' && params.query.startsWith('http://127.0.0.1:') || action === 'lyrics' && params.id === 'slow')
         await new Promise((resolve, reject) => moonwake.request(action === 'search' ? params.query : 'LYRIC_URL', {},
             (error, response) => error ? reject(error) : resolve(response)))
-    if (action === 'lyrics') return {lyric:'[00:00.00]Source lyric'}
+    if (action === 'lyrics') return {lyric:'[00:00.00]Source lyric',tlyric:'[00:00.000]来源歌词',rlyric:'[00:00]yuan lai ge ci',lxlyric:null}
     if (action === 'artwork') return {url:'ART_URL'}
     if (action === 'details') return {items: params.ids.map(track)}
     if (action === 'playlist') {

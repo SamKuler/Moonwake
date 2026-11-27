@@ -30,6 +30,21 @@
           }
         },
         {
+          "id": "interaction",
+          "type": "roundedRect",
+          "frame": {
+            "anchor": "bounds",
+            "inset": 0.5
+          },
+          "fill": {
+            "$ref": "colors.listening.text"
+          },
+          "opacity": 0,
+          "radius": {
+            "$ref": "metrics.controlRadius"
+          }
+        },
+        {
           "id": "label",
           "type": "text",
           "frame": {
@@ -83,10 +98,14 @@
   ],
   "variants": {
     "hover": {
-      "body.opacity": 0.9
+      "interaction.opacity": {
+        "$ref": "metrics.controlHoverOpacity"
+      }
     },
     "pressed": {
-      "body.opacity": 0.76
+      "interaction.opacity": {
+        "$ref": "metrics.controlPressedOpacity"
+      }
     },
     "focused": {
       "body.stroke.color": {
@@ -100,7 +119,49 @@
       },
       "chevron.opacity": {
         "$ref": "metrics.disabledTextOpacity"
-      }
+      },
+      "interaction.opacity": 0
+    }
+  },
+  "transitions": {
+    "hover": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "interaction.opacity"
+      ]
+    },
+    "pressed": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "interaction.opacity"
+      ]
+    },
+    "focused": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.stroke.color"
+      ]
+    },
+    "disabled": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.opacity",
+        "chevron.opacity",
+        "interaction.opacity",
+        "label.opacity"
+      ]
     }
   }
 }

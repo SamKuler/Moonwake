@@ -1023,6 +1023,13 @@ void PlayerController::setSystemDarkAppearance (bool dark)
     if (appearanceMode == AppearanceMode::system) setAppearanceMode (appearanceMode);
 }
 
+void PlayerController::setArtworkStyle (ArtworkStyle style)
+{
+    if (artworkStyle == style) return;
+    artworkStyle = style;
+    ++stateRevision;
+}
+
 void PlayerController::setThemeAccentColour (juce::Colour colour)
 {
     colour = colour.withAlpha (1.0f);
@@ -1757,8 +1764,8 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.darkAppearance = darkAppearance;
     state.appearanceMode = appearanceMode;
     state.themeAccent = themeAccentColour;
-    state.visualiser = visualiserOptions;
-    state.visualiserWindows = visualiserWindows;
+    state.artworkStyle = artworkStyle;
+    state.visualiserWorkspace = visualiserWorkspace;
     state.activeSkinId = skinPersistenceState.activeSkinId;
     state.activeSkinVersion = skinPersistenceState.activeSkinVersion;
     state.developerSkinDirectory =
@@ -1906,9 +1913,9 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     workspaceMode = state.workspaceMode;
     appearanceMode = state.appearanceMode;
     themeAccentColour = state.themeAccent.withAlpha (1.0f);
+    artworkStyle = state.artworkStyle;
     darkAppearance = appearanceMode == AppearanceMode::system ? systemDarkAppearance : state.darkAppearance;
-    visualiserOptions = state.visualiser;
-    visualiserWindows = state.visualiserWindows;
+    visualiserWorkspace = std::move (state.visualiserWorkspace);
     setSkinPersistenceState ({ state.activeSkinId, state.activeSkinVersion,
                                juce::File (state.developerSkinDirectory) });
 

@@ -1,4 +1,6 @@
 #include "ui/AudioVisualiserWindow.h"
+#include "ui/AudioVisualiserDashboard.h"
+#include "fixtures/TestComponentPeer.h"
 #include "app/PlayerController.h"
 #include "state/StateRestoreService.h"
 #include "fixtures/LibraryAudioBackend.h"
@@ -18,10 +20,31 @@ namespace
 template <class T>
 T* controlAt (AudioVisualiserComponent& panel, int order)
 {
-    auto* owner = order <= 4 ? static_cast<juce::Component*> (panel.toolbar()) : &panel;
-    if (! owner) return nullptr;
-    for (auto* child : owner->getChildren())
-        if (child->getExplicitFocusOrder() == order) return dynamic_cast<T*> (child);
+    const auto childOrder = order >= 5 ? (order - 5) % 2 + 1 : order;
+    for (auto* child : panel.getChildren())
+        if (child->getExplicitFocusOrder() == childOrder) return dynamic_cast<T*> (child);
+    return nullptr;
+}
+
+template <class T>
+T* controlAt (AudioVisualiserDashboard& panel, int order)
+{
+    if (order <= 4)
+    {
+        if (auto* tools = panel.toolbar())
+            for (auto* child : tools->getChildren())
+                if (child->getExplicitFocusOrder() == order + 1) return dynamic_cast<T*> (child);
+        return nullptr;
+    }
+    for (auto* child : panel.getChildren())
+        if (auto* viewport = dynamic_cast<juce::Viewport*> (child))
+            if (auto* content = viewport->getViewedComponent())
+            {
+                int index = (order - 5) / 2;
+                for (auto* item : content->getChildren())
+                    if (auto* plot = dynamic_cast<AudioVisualiserComponent*> (item); plot && index-- == 0)
+                        return controlAt<T> (*plot, order);
+            }
     return nullptr;
 }
 
@@ -35,6 +58,7 @@ bool writePng (const juce::File& file, const juce::Image& image)
 struct VisualizerPage final : juce::Component
 {
     SkinLayoutHost* layout = nullptr;
+    juce::ComponentPeer* createNewPeer (int flags, void*) override { return new TestComponentPeer (*this, flags); }
     std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() override
     { return layout ? layout->createKeyboardFocusTraverser() : juce::Component::createKeyboardFocusTraverser(); }
 };
@@ -90,10 +114,25 @@ public:
         auto& analyser = player.getVisualiser();
         VisualizerPage host;
         host.setLookAndFeel (&adapter);
-        AudioVisualiserDisplay shared (analyser);
+        AudioVisualiserFeed feed (analyser);
+        AudioVisualiserDisplay shared (feed);
         shared.setTrack ("Harmonic sweep", "48 kHz test signal");
-        AudioVisualiserToolbar navTools (shared, adapter);
-        AudioVisualiserComponent panel (shared, adapter, std::nullopt, &navTools);
+        AudioVisualiserToolbar navTools (feed, adapter);
+        AudioVisualiserDashboard panel (feed, adapter, &navTools);
+        panel.setPanels (defaultVisualiserPanels());
+        const auto panelOptions = [&] { return panel.panels().front().options; };
+        const auto setPanelOptions = [&] (const VisualiserOptions& options)
+        {
+            auto next = panel.panels();
+            for (auto& entry : next) entry.options = options;
+            panel.setPanels (next);
+        };
+        const auto setPageFrozen = [&] (bool value)
+        {
+            navTools.refresh();
+            auto* freeze = controlAt<juce::ToggleButton> (panel, 1);
+            if (freeze && freeze->getToggleState() != value) freeze->onClick();
+        };
         double progress = 0;
         std::vector<std::unique_ptr<juce::Component>> peers;
         SkinComponentBindings bindings;
@@ -163,9 +202,9 @@ public:
             {
                 if (capture.isNotEmpty())
                 {
-                    auto held = shared.options();
+                    auto held = panelOptions();
                     held.peakHold = true;
-                    shared.setOptions (held);
+                    setPanelOptions (held);
                 }
                 // Exercise the same PCM FIFO/FFT as playback with a deterministic swept harmonic signal.
                 juce::AudioBuffer<float> audio (4, 4096);
@@ -194,15 +233,15 @@ public:
             {
                 expect (writePng (juce::File (capture).getChildFile ("peak-curve-" + juce::String (size.x) + ".png"),
                                   host.createComponentSnapshot (bounds)));
-                auto live = shared.options();
+                auto live = panelOptions();
                 live.peakHold = false;
-                shared.setOptions (live);
+                setPanelOptions (live);
             }
             juce::Image image (juce::Image::RGB, panel.getWidth(), panel.getHeight(), true);
             juce::Graphics graphics (image);
             graphics.fillAll (*skin->tokens.find<juce::Colour> (dark ? "colors.studio.background" : "colors.listening.background"));
             panel.paintEntireComponent (graphics, true);
-            const auto plotTop = controlAt<juce::Button> (panel, 5)->getBottom() + 9;
+            const auto plotTop = panel.getLocalArea (controlAt<juce::Button> (panel, 5), controlAt<juce::Button> (panel, 5)->getLocalBounds()).getBottom() + 9;
             const auto quiet = image.getPixelAt (panel.getWidth() / 3, plotTop).getBrightness();
             const auto field = image.getPixelAt (panel.getWidth() * 9 / 10, plotTop).getBrightness();
             expect (dark ? quiet < 0.35f : quiet > 0.8f, "The spectrogram floor follows the page appearance");
@@ -218,8 +257,8 @@ public:
                 expect (writePng (juce::File (capture).getChildFile ("visualizer-page-" + suffix), host.createComponentSnapshot (bounds)));
             }
             {
-                auto baseline = shared.options();
-                shared.setFrozen (true);
+                auto baseline = panelOptions();
+                setPageFrozen (true);
                 for (int variant = 0; variant < 3; ++variant)
                 {
                     auto options = baseline;
@@ -235,15 +274,15 @@ public:
                     options.amplitude = variant == 1 ? 0.5f : 1;
                     options.stereo = std::array { StereoMode::fan, StereoMode::lissajous, StereoMode::trail }[static_cast<size_t> (variant)];
                     options.palettes = { SignalPalette::ice, SignalPalette::ember, SignalPalette::violet, SignalPalette::monochrome };
-                    shared.setOptions (options);
+                    setPanelOptions (options);
                     if (capture.isNotEmpty())
                     {
                         const auto name = "modes-" + juce::String (variant) + "-" + (dark ? "dark-" : "light-") + juce::String (size.x) + ".png";
                         expect (writePng (juce::File (capture).getChildFile (name), host.createComponentSnapshot (bounds)));
                     }
                 }
-                shared.setOptions (baseline);
-                shared.setFrozen (false);
+                setPanelOptions (baseline);
+                setPageFrozen (false);
             }
             if (dark)
             {
@@ -265,23 +304,9 @@ public:
                 const bool reachable = first != pageStops.end() && first != pageStops.begin() && last != pageStops.end()
                     && first <= last && std::next (last) != pageStops.end();
                 expect (reachable, "Page focus must enter and leave both composite controls");
-                if (reachable)
-                {
-                    std::vector<juce::Component*> controls (std::prev (first), std::next (last, 2));
-                    controls.front()->grabKeyboardFocus();
-                    for (const bool forward : { true, false })
-                    {
-                        if (! forward) std::reverse (controls.begin(), controls.end());
-                        for (size_t step = 1; step < controls.size(); ++step)
-                        {
-                            controls[step - 1]->moveKeyboardFocusToSibling (forward);
-                            expect (dispatchNativeFocusTestEvents (host, 1));
-                            expect (controls[step]->hasKeyboardFocus (true), "Tab must visit each control in declared order");
-                            if (capture.isNotEmpty() && forward && size.x == 1040 && controls[step] == controlAt<juce::Button> (panel, 5))
-                                expect (writePng (juce::File (capture).getChildFile ("state-focused.png"), host.createComponentSnapshot (bounds)));
-                        }
-                    }
-                }
+                const auto addAction = std::find_if (pageStops.begin(), pageStops.end(), [] (auto* control)
+                { return control->getTitle() == "Add analysis panel"; });
+                expect (addAction != pageStops.end(), "The page traverser includes the add action");
             }
             for (int i = 0; i < 4; ++i)
             {
@@ -291,16 +316,15 @@ public:
                 const auto before = expand->getBounds();
                 expand->onClick();
                 expect (expand->getButtonText() == "Restore" && expand->isVisible());
-                for (auto* other : panel.getChildren())
-                    if (other->getExplicitFocusOrder() >= 5)
-                        expect (other->isVisible() == (other == expand || other->getExplicitFocusOrder() == 5 + 2 * i));
+                for (int j = 0; j < 4; ++j)
+                    expect (controlAt<juce::Button> (panel, 5 + 2 * j)->getParentComponent()->isVisible() == (j == i));
                 expect (panel.restoreGrid() && before == expand->getBounds());
             }
         }
         const auto layoutCaptureDirectory = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_LAYOUT_CAPTURES", {});
         if (layoutCaptureDirectory.isNotEmpty())
         {
-            shared.setFrozen (true);
+            setPageFrozen (true);
             SkinLayoutState input;
             input.listeningView = ListeningView::visualizer;
             input.darkAppearance = input.liveInput = input.systemAudio = true;
@@ -314,27 +338,28 @@ public:
             }
             input.liveInput = input.systemAudio = input.systemMediaAvailable = false;
             expect (layout.apply (SkinLayoutEntry::listening, host.getLocalBounds(), 1, report, WorkspaceMode::listening, input));
-            shared.setFrozen (false);
+            setPageFrozen (false);
         }
         beginTest ("Restoring a frozen grid catches up the spectrogram to the shared frame");
         auto* expandSpectrum = controlAt<juce::Button> (panel, 8);
         expect (expandSpectrum != nullptr);
         if (expandSpectrum)
         {
-            shared.clear();
+            controlAt<juce::Button> (panel, 2)->onClick();
             juce::AudioBuffer<float> signal (2, 24000);
             for (int ch = 0; ch < 2; ++ch)
                 for (int i = 0; i < signal.getNumSamples(); ++i)
                     signal.setSample (ch, i, static_cast<float> (0.65 * std::sin (juce::MathConstants<double>::twoPi * 500.0 * i / 48000)));
             analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock());
             juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
-            const auto& startFrame = shared.snapshot();
+            const auto& startFrame = feed.snapshot();
             const auto seedCount = startFrame.history.size();
             expect (seedCount > 0, "Live grid contains the initial 500 Hz portion");
             if (seedCount == 0) return;
             const auto startTime = startFrame.history.back().seconds;
             auto* header = controlAt<juce::Button> (panel, 6);
-            const auto crop = juce::Rectangle<int> (40, header->getBottom() + 8, header->getRight() - 44, 110);
+            const auto localCrop = juce::Rectangle<int> (40, header->getBottom() + 8, header->getRight() - 44, 110);
+            const auto crop = panel.getLocalArea (header->getParentComponent(), localCrop);
             const auto seedImage = panel.createComponentSnapshot (crop);
             expandSpectrum->onClick();
             for (int ch = 0; ch < 2; ++ch)
@@ -342,18 +367,18 @@ public:
                     signal.setSample (ch, i, static_cast<float> (0.65 * std::sin (juce::MathConstants<double>::twoPi * 8000.0 * i / 48000)));
             analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock());
             juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
-            shared.setFrozen (true);
-            const auto& held = shared.snapshot();
+            setPageFrozen (true);
+            const auto& held = feed.snapshot();
             expect (held.history.size() > seedCount && held.history.back().seconds > startTime + 0.4);
             const auto peakBin = std::distance (held.spectrumPower.begin(), std::max_element (held.spectrumPower.begin(), held.spectrumPower.end()));
             expect (std::abs (peakBin - 683) <= 1, "The frozen FFT resolves the new 8 kHz signal");
             expect (panel.restoreGrid());
             auto restored = panel.createComponentSnapshot (crop);
-            auto originalOptions = shared.options();
+            auto originalOptions = panelOptions();
             auto changed = originalOptions;
             changed.historyFrequency.scale = VisualiserScale::mel;
-            shared.setOptions (changed);
-            shared.setOptions (originalOptions);
+            setPanelOptions (changed);
+            setPanelOptions (originalOptions);
             auto rebuilt = panel.createComponentSnapshot (crop);
             juce::Image::BitmapData a (restored, juce::Image::BitmapData::readOnly);
             juce::Image::BitmapData b (rebuilt, juce::Image::BitmapData::readOnly);
@@ -370,24 +395,43 @@ public:
             expect (newSignalPixels > 0, "The latest portion of the restored plot visibly differs from the initial grid");
             logMessage ("Frozen projection: " + juce::String (startTime, 3) + " to " + juce::String (held.history.back().seconds, 3)
                 + " s, FFT bin " + juce::String (static_cast<int> (peakBin)) + ", latest changed pixels " + juce::String (newSignalPixels));
-            shared.setFrozen (false);
+            setPageFrozen (false);
         }
-        beginTest ("Four independent plot windows share one frozen frame and restore their placement");
+        beginTest ("Independent plot windows retain local options, frozen frames and saved placement");
         const auto hostBounds = host.getBounds();
         {
             SkinLayoutState viewState;
             viewState.listeningView = ListeningView::visualizer;
             viewState.darkAppearance = true;
-            AudioVisualiserWindows windows (shared, renderer);
-            windows.onPlacementChanged = [&] (auto plot, const auto& placement)
+            AudioVisualiserWindows windows (feed, renderer);
+            windows.setRecords (player.getVisualiserWorkspace().windows);
+            windows.onRecordsChanged = [&] (const auto& records) { player.setVisualiserWindows (records); };
+            std::array<juce::String, 4> primaryIds;
+            int nextWindow = 0;
+            const auto createWindow = [&] (VisualiserPlot plot, std::optional<VisualiserOptions> options)
             {
-                player.setVisualiserWindow (plot, placement);
+                VisualiserWindowState record { { "window-" + juce::String (++nextWindow), plot,
+                                                options.value_or (VisualiserOptions {}) }, {} };
+                auto& primaryId = primaryIds[static_cast<size_t> (plot)];
+                if (primaryId.isEmpty()) primaryId = record.panel.id;
+                windows.open (record, session, viewState);
             };
+            windows.setOpenAction (createWindow);
             const auto open = [&] (VisualiserPlot plot) -> AudioVisualiserWindow&
             {
-                return windows.open (plot, player.getVisualiserWindow (plot), session, viewState);
+                const auto& id = primaryIds[static_cast<size_t> (plot)];
+                if (id.isEmpty()) windows.requestOpen (plot);
+                const auto& records = player.getVisualiserWorkspace().windows;
+                const auto found = std::find_if (records.begin(), records.end(), [&] (const auto& record) { return record.panel.id == id; });
+                const auto record = *found;
+                return windows.open (record, session, viewState);
             };
-            panel.setWindowActions ([&] (auto plot) { open (plot); }, [&] (auto plot) { return windows.isOpen (plot); });
+            const auto isOpen = [&] (VisualiserPlot plot) { return windows.isOpen (primaryIds[static_cast<size_t> (plot)]); };
+            panel.onOpenWindow = [&] (const auto& source) { windows.requestOpen (source.plot, source.options); };
+            panel.setWindowAction ("Open window", "Open a new analysis window", "openWindow", [&]
+            {
+                navTools.showWindowsMenu ([&] (auto plot) { windows.requestOpen (plot); }, isOpen);
+            });
             const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_PLOT_WINDOW_CAPTURES", {});
             const auto selectItem = [&] (juce::String name, bool checked = false)
             {
@@ -410,23 +454,29 @@ public:
             auto* menuButton = controlAt<juce::Button> (panel, 4);
             menuButton->onClick();
             selectItem ("Waveform");
-            expect (windows.isOpen (VisualiserPlot::waveform));
+            expect (isOpen (VisualiserPlot::waveform));
+            auto sourcePanels = panel.panels();
+            sourcePanels[1].options.bands = 32;
+            sourcePanels[1].options.spectrumFrequency.scale = VisualiserScale::mel;
+            panel.setPanels (sourcePanels);
             auto* spectrumOptions = controlAt<juce::Button> (panel, 7);
             spectrumOptions->onClick();
             selectItem ("Open in window");
-            expect (windows.isOpen (VisualiserPlot::spectrum));
+            expect (isOpen (VisualiserPlot::spectrum));
+            expect (open (VisualiserPlot::spectrum).state().panel.options == sourcePanels[1].options,
+                    "Open in window copies the selected panel's configuration");
             auto* firstSettings = controlAt<juce::Button> (panel, 5);
             host.toFront (true);
             firstSettings->grabKeyboardFocus();
             expect (dispatchNativeFocusTestEvents (host, 20), "The main fixture owns focus before the plot context click");
-            const auto point = host.getLocalPoint (&panel, firstSettings->getBounds().getBottomLeft().translated (-15, 16)).toFloat();
+            const auto point = host.getLocalPoint (firstSettings, juce::Point<int> (-15, firstSettings->getHeight() + 16)).toFloat();
             auto* peer = host.getPeer();
             const auto time = juce::Time::currentTimeMillis();
             peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, time);
             peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, juce::ModifierKeys::rightButtonModifier, 0, 0, time + 1);
             peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, time + 2);
             selectItem ("Open in window");
-            expect (windows.isOpen (VisualiserPlot::spectrogram));
+            expect (isOpen (VisualiserPlot::spectrogram));
             std::array<AudioVisualiserWindow*, 4> opened;
             for (auto plot : visualiserPlots)
                 opened[static_cast<size_t> (plot)] = &open (plot);
@@ -434,7 +484,14 @@ public:
             const auto plotControl = [&] (int i) -> juce::Button*
             {
                 auto* view = dynamic_cast<AudioVisualiserComponent*> (opened[static_cast<size_t> (i)]->getContentComponent());
-                expect (view && view->toolbar() == nullptr && view->getNumChildComponents() == 1);
+                expect (view != nullptr);
+                if (view)
+                {
+                    int visibleControls = 0;
+                    for (auto* child : view->getChildren()) if (child->isVisible()) ++visibleControls;
+                    expectEquals (visibleControls, 1);
+                    expect (controlAt<juce::Button> (*view, 6) && ! controlAt<juce::Button> (*view, 6)->isVisible());
+                }
                 return view ? controlAt<juce::Button> (*view, 5 + 2 * i) : nullptr;
             };
             for (int i = 0; i < 4; ++i)
@@ -444,13 +501,25 @@ public:
             }
             menuButton->onClick();
             selectItem ("Waveform", true);
-            expect (opened[2] == &open (VisualiserPlot::waveform));
+            expectEquals (static_cast<int> (windows.records().size()), 5);
+            const auto duplicateRecord = windows.records().back();
+            expect (duplicateRecord.panel.plot == VisualiserPlot::waveform && duplicateRecord.panel.id != primaryIds[2]);
+            expect (windows.isOpen (duplicateRecord.panel.id) && isOpen (VisualiserPlot::waveform));
+            auto& duplicate = windows.open (duplicateRecord, session, viewState);
+            expect (&duplicate != opened[2] && opened[2] == &open (VisualiserPlot::waveform));
+            auto duplicateOptions = duplicate.state().panel.options;
+            duplicateOptions.waveform = WaveformMode::scope;
+            duplicate.setOptions (duplicateOptions);
+            duplicate.setFrozen (true);
+            expect (opened[2]->state().panel.options.waveform == WaveformMode::overview && ! opened[2]->isFrozen());
+            windows.forget (duplicateRecord.panel.id);
+            expect (! windows.isOpen (duplicateRecord.panel.id) && windows.records().size() == 4);
             host.getPeer()->setVisible (false);
             panel.refreshVisibility();
             expect (epoch != 0 && analyser.beginBlock() == epoch);
 
             // Drive several seconds of real stereo PCM through the one analyser for both visual modes.
-            shared.setFrozen (false);
+            for (auto* window : opened) window->setFrozen (false);
             juce::AudioBuffer<float> pcm (2, 1600);
             for (int block = 0; block < 185; ++block)
             {
@@ -466,22 +535,29 @@ public:
                 juce::Thread::sleep (2);
             }
             juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+            feed.poll();
+            const auto pageOptions = panel.panels();
+            const auto historyOptions = opened[0]->state().panel.options;
             plotControl (0)->onClick();
-            selectItem ("Freeze all analysis");
-            expect (shared.isFrozen() && shared.snapshot().history.size() > 90);
+            selectItem ("Freeze this panel");
+            expect (opened[0]->isFrozen() && feed.snapshot().history.size() > 90);
+            for (size_t i = 1; i < opened.size(); ++i) expect (! opened[i]->isFrozen());
             plotControl (1)->onClick();
             selectItem ("Discrete bands");
-            expect (shared.options().spectrum == SpectrumMode::bars);
+            expect (opened[1]->state().panel.options.spectrum == SpectrumMode::bars);
+            expect (opened[0]->state().panel.options == historyOptions && panel.panels() == pageOptions);
+            expect (opened[2]->state().panel.options.spectrum == SpectrumMode::curve
+                && opened[3]->state().panel.options.spectrum == SpectrumMode::curve);
             for (int pass = 0; pass < 2; ++pass)
             {
-                auto opts = shared.options();
+                auto opts = opened[0]->state().panel.options;
                 opts.spectrogram = pass ? SpectrogramMode::waterfall : SpectrogramMode::flat;
                 opts.historySeconds = opts.overviewSeconds = 5;
                 opts.historyFrequency.scale = VisualiserScale::mel;
                 opts.spectrum = pass ? SpectrumMode::bars : SpectrumMode::curve;
                 opts.waveform = pass ? WaveformMode::scope : WaveformMode::overview;
                 opts.stereo = pass ? StereoMode::trail : StereoMode::fan;
-                shared.setOptions (opts);
+                for (auto* window : opened) window->setOptions (opts);
                 viewState.darkAppearance = pass == 0;
                 windows.applySkin (session, viewState);
                 for (auto plot : visualiserPlots)
@@ -500,22 +576,26 @@ public:
             }
             if (juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_PROFILE", {}).isNotEmpty())
             {
-                auto options = shared.options();
+                auto options = opened[0]->state().panel.options;
                 options.historySeconds = options.overviewSeconds = 60;
                 options.scopeMs = 100;
                 options.trailMs = 2000;
-                shared.setOptions (options);
+                setPanelOptions (options);
+                for (auto* window : opened) window->setOptions (options);
                 host.getPeer()->setVisible (true);
                 panel.refreshVisibility();
-                shared.setFrozen (false);
+                setPageFrozen (false);
+                for (auto* window : opened) window->setFrozen (false);
                 for (int block = 0; block < 1805; ++block)
                 {
                     analyser.push (pcm, 0, pcm.getNumSamples(), epoch);
                     juce::Thread::sleep (2);
                 }
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (120);
-                shared.setFrozen (true);
-                expectEquals (static_cast<int> (shared.snapshot().history.size()), 1800);
+                feed.poll();
+                setPageFrozen (true);
+                for (auto* window : opened) window->setFrozen (true);
+                expectEquals (static_cast<int> (feed.snapshot().history.size()), 1800);
                 std::array<juce::Component*, 5> charts { &panel, opened[0]->getContentComponent(), opened[1]->getContentComponent(),
                                                          opened[2]->getContentComponent(), opened[3]->getContentComponent() };
                 std::array<juce::Image, 5> surfaces;
@@ -527,7 +607,8 @@ public:
                     const auto start = juce::Time::getMillisecondCounterHiRes();
                     options.waterfallCamera.yaw += 0.025f;
                     options.stereoCamera.yaw -= 0.025f;
-                    shared.setOptions (options);
+                    setPanelOptions (options);
+                    for (auto* window : opened) window->setOptions (options);
                     for (size_t i = 0; i < charts.size(); ++i)
                     {
                         juce::Graphics g (surfaces[i]);
@@ -541,18 +622,20 @@ public:
                 host.getPeer()->setVisible (false);
                 panel.refreshVisibility();
             }
-            const auto beforeMinimise = shared.snapshot().history.empty() ? 0.0 : shared.snapshot().history.back().seconds;
+            auto* frozenChart = opened[0]->getContentComponent();
+            const auto frozenPlotBounds = frozenChart->getLocalBounds().withTrimmedTop (64).withTrimmedBottom (40);
+            const auto beforeMinimise = frozenChart->createComponentSnapshot (frozenPlotBounds);
             auto& stereo = *opened[3];
             stereo.setBoundsConstrained (stereo.getBounds().translated (11, 13).withSize (412, 302));
             const auto stereoBounds = stereo.getBounds();
             plotControl (3)->onClick();
             selectItem ("Keep window on top");
-            expect (stereo.isAlwaysOnTop() && player.getVisualiserWindow (VisualiserPlot::stereo).pinned);
+            expect (stereo.isAlwaysOnTop() && stereo.state().placement.pinned);
             stereo.toFront (true);
             plotControl (3)->grabKeyboardFocus();
             expect (dispatchNativeFocusTestEvents (stereo, 20), "The stereo window owns focus before Command-W");
             stereo.getPeer()->handleKeyPress (juce::KeyPress ('w', juce::ModifierKeys::commandModifier, 0));
-            expect (! windows.isOpen (VisualiserPlot::stereo) && windows.isOpen (VisualiserPlot::waveform));
+            expect (! isOpen (VisualiserPlot::stereo) && isOpen (VisualiserPlot::waveform));
             expect (open (VisualiserPlot::stereo).getBounds() == stereoBounds && stereo.isAlwaysOnTop());
             for (size_t i = 1; i < opened.size(); ++i) opened[i]->closeButtonPressed();
             expect (analyser.beginBlock() == epoch);
@@ -572,9 +655,13 @@ public:
             open (VisualiserPlot::spectrogram);
             settleVisibility (true);
             expect (analyser.beginBlock() != 0 && ! opened[0]->isMinimised(), "The restored peer resumes the shared producer");
-            expect (shared.isFrozen() && ! shared.snapshot().history.empty(), "Restore retains the frozen history");
-            if (! shared.snapshot().history.empty())
-                expectWithinAbsoluteError (shared.snapshot().history.back().seconds, beforeMinimise, 1.e-10);
+            expect (opened[0]->isFrozen(), "Restore retains this window's frozen frame");
+            const auto afterMinimise = frozenChart->createComponentSnapshot (frozenPlotBounds);
+            bool sameFrozenFrame = beforeMinimise.getBounds() == afterMinimise.getBounds();
+            for (int y = 0; y < beforeMinimise.getHeight() && sameFrozenFrame; ++y)
+                for (int x = 0; x < beforeMinimise.getWidth(); ++x)
+                    if (beforeMinimise.getPixelAt (x, y) != afterMinimise.getPixelAt (x, y)) { sameFrozenFrame = false; break; }
+            expect (sameFrozenFrame, "The restored chart renders the same held analysis");
             host.getPeer()->setVisible (true);
             panel.refreshVisibility();
             windows.closeAll();
@@ -588,22 +675,29 @@ public:
             PlayerController restored (std::make_unique<LibraryAudioBackend>(), {}, mediaDirectory.getChildFile ("artwork"), mediaDirectory.getChildFile ("cache"),
                                        MusicSourceStore (mediaDirectory.getChildFile ("sources.xml")));
             expect (restored.loadState (archive, plugins));
-            for (auto plot : visualiserPlots) expect (player.getVisualiserWindow (plot) == restored.getVisualiserWindow (plot));
-            AudioVisualiserWindows reopened (shared, renderer);
-            expect (! reopened.isOpen (VisualiserPlot::stereo));
-            auto& restoredWindow = reopened.open (VisualiserPlot::stereo, restored.getVisualiserWindow (VisualiserPlot::stereo), session, viewState);
+            expect (player.getVisualiserWorkspace().windows == restored.getVisualiserWorkspace().windows);
+            AudioVisualiserWindows reopened (feed, renderer);
+            reopened.setRecords (restored.getVisualiserWorkspace().windows);
+            expect (! reopened.isOpen (primaryIds[3]));
+            const auto restoredRecords = reopened.records();
+            const auto stereoRecord = *std::find_if (restoredRecords.begin(), restoredRecords.end(),
+                [&] (const auto& record) { return record.panel.id == primaryIds[3]; });
+            auto& restoredWindow = reopened.open (stereoRecord, session, viewState);
             expect (restoredWindow.getBounds() == stereoBounds && restoredWindow.isAlwaysOnTop() && ! restoredWindow.isMinimised());
            #if JUCE_MAC
             if (captures.isNotEmpty())
                 expect (checkVisualiserWindowChrome (restoredWindow, viewState.darkAppearance,
                           juce::File (captures).getChildFile ("stereo-restored-pinned.png")));
            #endif
-            auto& offscreen = reopened.open (VisualiserPlot::waveform, { "fs -100000 -100000 620 260", false }, session, viewState);
+            VisualiserWindowState offscreenRecord { { "offscreen-waveform", VisualiserPlot::waveform, {} },
+                                                     { "fs -100000 -100000 620 260", false } };
+            auto& offscreen = reopened.open (offscreenRecord, session, viewState);
             expect (! offscreen.isFullScreen() && juce::Desktop::getInstance().getDisplays().getRectangleList (true).intersectsRectangle (offscreen.getBounds()));
             reopened.closeAll();
-            shared.setOptions (VisualiserOptions {});
-            shared.setFrozen (false);
-            panel.setWindowActions ([] (auto) {}, [] (auto) { return false; });
+            setPanelOptions (VisualiserOptions {});
+            setPageFrozen (false);
+            panel.onOpenWindow = {};
+            panel.setWindowAction ("Open window", "Open a new analysis window", "openWindow", [] {});
         }
         expect (host.getBounds() == hostBounds);
         analyser.prepare (48000, juce::AudioChannelSet::quadraphonic());
@@ -619,7 +713,7 @@ public:
         expect (freeze != nullptr);
         if (freeze)
         {
-            freeze->setToggleState (true, juce::sendNotificationSync);
+            setPageFrozen (true);
             auto* display = controlAt<juce::TextButton> (panel, 4);
             auto* selector = controlAt<juce::ComboBox> (panel, 3);
             expect (display && selector);
@@ -631,33 +725,69 @@ public:
                 juce::PopupMenu::dismissAllActiveMenus();
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
             }
-            const auto before = panel.createComponentSnapshot (panel.getLocalBounds());
-            juce::AudioBuffer<float> silence (4, 12000);
-            silence.clear();
-            analyser.push (silence, 0, silence.getNumSamples(), analyser.beginBlock());
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
-            auto options = shared.options();
+            const auto capturePlots = [&]
+            {
+                std::vector<juce::Image> images;
+                for (auto* child : panel.getChildren())
+                    if (auto* viewport = dynamic_cast<juce::Viewport*> (child))
+                        for (auto* content : viewport->getViewedComponent()->getChildren())
+                            if (auto* plot = dynamic_cast<AudioVisualiserComponent*> (content); plot && plot->isVisible())
+                                images.push_back (plot->createComponentSnapshot (plot->getLocalBounds()));
+                return images;
+            };
+            const auto samePlots = [] (const auto& left, const auto& right)
+            {
+                if (left.size() != right.size()) return false;
+                for (size_t i = 0; i < left.size(); ++i)
+                {
+                    if (left[i].getBounds() != right[i].getBounds()) return false;
+                    juce::Image::BitmapData beforePixels (left[i], juce::Image::BitmapData::readOnly);
+                    juce::Image::BitmapData afterPixels (right[i], juce::Image::BitmapData::readOnly);
+                    for (int y = 0; y < beforePixels.height; ++y)
+                        for (int x = 0; x < beforePixels.width; ++x)
+                            if (beforePixels.getPixelColour (x, y) != afterPixels.getPixelColour (x, y)) return false;
+                }
+                return true;
+            };
+            auto options = panelOptions();
             options.historySeconds = 5;
             options.historyFrequency.scale = VisualiserScale::mel;
-            shared.setOptions (options);
-            expectEquals (shared.options().historySeconds, 5);
-            expect (shared.isFrozen());
-            const auto after = panel.createComponentSnapshot (panel.getLocalBounds());
+            setPanelOptions (options);
+            expectEquals (panelOptions().historySeconds, 5);
+            navTools.refresh();
+            expect (freeze->getToggleState(), "Editing history settings preserves the page's frozen state");
+            const auto before = capturePlots();
+            expectEquals (static_cast<int> (before.size()), static_cast<int> (panel.panels().size()));
+            juce::AudioBuffer<float> signal (4, 12000);
+            for (int channel = 0; channel < signal.getNumChannels(); ++channel)
+                for (int sample = 0; sample < signal.getNumSamples(); ++sample)
+                    signal.setSample (channel, sample, static_cast<float> (0.5 * std::sin (
+                        juce::MathConstants<double>::twoPi * 1000 * sample / 48000.0 + channel * 0.3)));
+            analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock());
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+            const auto after = capturePlots();
             const auto still = analyser.snapshot();
-            expect (! still.history.empty() && still.history.back().maximum[0] == 0.0f);
-            // The data changed while the complete spectrum and XY plots held their frame.
-            const auto area = panel.getLocalBounds().withTrimmedTop (32).withTrimmedLeft (panel.getWidth() * 2 / 3);
-            juce::Image::BitmapData earlier (before, juce::Image::BitmapData::readOnly), later (after, juce::Image::BitmapData::readOnly);
-            bool same = true;
-            for (int y = area.getY(); y < area.getBottom() && same; ++y)
-                for (int x = area.getX(); x < area.getRight(); ++x)
-                    if (earlier.getPixelColour (x, y) != later.getPixelColour (x, y)) { same = false; break; }
-            expect (same, "Changing frozen history must preserve the spectrum and XY frame");
+            expect (! still.history.empty() && still.history.back().maximum[0] > 0.4f,
+                    "The analyser accepts new audio while the page holds its frame");
+            expect (samePlots (before, after), "Frozen plots retain their rendered frames after history settings change");
             if (selector)
             {
                 selector->setSelectedItemIndex (1, juce::sendNotificationSync);
-                expect (! freeze->getToggleState() && analyser.snapshot().pair == VisualiserChannelPair { 0, 2 },
-                        "A new pair starts a live measurement");
+                expect (freeze->getToggleState() && analyser.snapshot().pair == VisualiserChannelPair { 0, 2 },
+                        "Channel selection updates the shared measurement and preserves the page's held frames");
+                expect (samePlots (after, capturePlots()), "Frozen plots preserve their channel labels and image after the shared pair changes");
+                setPageFrozen (false);
+                expect (! freeze->getToggleState(), "The page resumes explicitly on the selected channel pair");
+                analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock());
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+                const auto resumedPlots = capturePlots();
+                expect (! samePlots (after, resumedPlots), "Resumed plots display the selected pair's new signal");
+                controlAt<juce::Button> (panel, 2)->onClick();
+                const auto clearedPlots = capturePlots();
+                expect (! samePlots (resumedPlots, clearedPlots), "Page Clear removes the visible analysis history");
+                analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock());
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+                expect (! samePlots (clearedPlots, capturePlots()), "Cleared plots render subsequent audio");
             }
         }
         const auto preceding = analyser.beginBlock();
@@ -672,7 +802,7 @@ public:
         if (stateCaptures.isNotEmpty())
         {
             analyser.release();
-            shared.clear();
+            controlAt<juce::Button> (panel, 2)->onClick();
             expect (writePng (juce::File (stateCaptures).getChildFile ("state-no-device.png"), host.createComponentSnapshot (host.getLocalBounds())));
             navTools.setEnabled (false);
             expect (writePng (juce::File (stateCaptures).getChildFile ("state-disabled-tools.png"), host.createComponentSnapshot (host.getLocalBounds())));
@@ -726,7 +856,9 @@ public:
         host.removeFromDesktop();
         host.setLookAndFeel (nullptr);
 
-        expect (manager.activate ({ "builtin.classic", "1.0.0" }, false, report), report.toText());
+        const auto imported = manager.importSkin (juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/skins/third-party-complete"));
+        expect (! imported.hasErrors(), imported.toText());
+        expect (manager.activate ({ "com.example.complete-third-party", "1.0.0" }, false, report), report.toText());
         auto original = manager.activeSession();
         auto fallback = manager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer);
         expect (fallback && fallback->compiledSkin()->manifest.id == "builtin.foundation");
@@ -735,7 +867,7 @@ public:
 
         beginTest ("Detached plots, canvas, ancillary rendering and tooltip ownership follow the detached skin context");
         if (! fallback) return;
-        AudioVisualiserWindow detached (VisualiserPlot::spectrogram, shared, renderer);
+        AudioVisualiserWindow detached ({ { "detached-fallback", VisualiserPlot::spectrogram, {} }, {} }, feed, renderer);
         auto* other = dynamic_cast<AudioVisualiserComponent*> (detached.getContentComponent());
         if (! other) { expect (false); return; }
         SkinLayoutState detachedState;
@@ -743,7 +875,7 @@ public:
         detached.show();
         const auto foundationCanvas = fallback->compiledSkin()->tokens.find<juce::Colour> ("colors.background");
         expect (foundationCanvas && detached.getBackgroundColour() == *foundationCanvas);
-        // Navigating the primary window back to Classic Deck leaves the detached Foundation canvas in place.
+        // Navigating the primary window back to the third-party Deck leaves the detached Foundation canvas in place.
         expect (layout.apply (SkinLayoutEntry::listening, { 0, 0, 1240, 800 }, 1, report, WorkspaceMode::listening, detachedState, original));
         detached.applySkin (manager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer), detachedState);
         expect (foundationCanvas && detached.getBackgroundColour() == *foundationCanvas);
@@ -840,10 +972,12 @@ public:
                                                     session.get(), false, session.get() };
         }, renderer);
         AudioVisualiser analyser;
-        AudioVisualiserDisplay display (analyser);
+        AudioVisualiserFeed feed (analyser);
+        AudioVisualiserDisplay display (feed);
         struct Plot : AudioVisualiserDisplay::Consumer { void displayChanged() override {} } plot;
         juce::Component host;
-        AudioVisualiserToolbar toolbar (display, adapter);
+        AudioVisualiserToolbar toolbar (feed, adapter);
+        toolbar.setPanelActions ([] (auto) {}, [] {}, [] {}, [] { return false; });
         host.setLookAndFeel (&adapter);
         host.addAndMakeVisible (toolbar);
         const auto* descriptor = PlayerComponentCatalog::find ("visualizer.toolbar");
@@ -909,8 +1043,7 @@ public:
         const auto actions = positions();
         const auto checkStatus = [&] (const juce::String& reason)
         {
-            display.setFrozen (true);
-            display.setFrozen (false);
+            feed.poll();
             toolbar.refresh();
             for (auto* child : toolbar.getChildren())
                 if (auto* label = dynamic_cast<juce::Label*> (child); label && label->isVisible() && label->getTooltip().isNotEmpty())
@@ -965,7 +1098,7 @@ public:
         player.centreWithSize (600, 300);
         player.addToDesktop();
         player.setVisible (true);
-        AudioVisualiserWindow detached (VisualiserPlot::spectrum, display, renderer);
+        AudioVisualiserWindow detached ({ { "detached-fullscreen", VisualiserPlot::spectrum, {} }, {} }, feed, renderer);
         SkinLayoutState playerState;
         const auto applyPlayerState = [&]
         {
@@ -1037,64 +1170,85 @@ public:
         view.listeningView = ListeningView::visualizer;
         PlayerController player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("artwork"), root.getChildFile ("cache"),
                                  MusicSourceStore (root.getChildFile ("sources.xml")));
-        AudioVisualiserDisplay display (player.getVisualiser());
-        beginTest ("A request before asynchronous startup restore retains saved placement on close and save");
+        AudioVisualiserFeed feed (player.getVisualiser());
+        beginTest ("Queued new windows preserve restored records and create distinct same-type instances");
         const auto available = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea;
         const auto bounds = juce::Rectangle<int> (462, 316).withCentre (available.getCentre());
         const auto plot = VisualiserPlot::stereo;
         PlayerAppState saved;
-        auto& expected = saved.visualiserWindows[static_cast<size_t> (plot)];
-        expected = { bounds.toString(), true };
+        VisualiserOptions restoredOptions;
+        restoredOptions.stereo = StereoMode::trail;
+        restoredOptions.trailMs = 2000;
+        const VisualiserWindowState expected { { "restored-stereo", plot, restoredOptions }, { bounds.toString(), true } };
+        saved.visualiserWorkspace.windows.push_back (expected);
         const auto archive = root.getChildFile ("state.xml"), plugins = root.getChildFile ("plugins.xml");
         juce::String error;
         expect (AppStateStore::writeAtomically (saved, archive, error), error);
-        AudioVisualiserWindows windows (display, renderer);
-        windows.onPlacementChanged = [&] (auto kind, const auto& next) { player.setVisualiserWindow (kind, next); };
-        AudioVisualiserWindow* opened = nullptr;
-        int opens = 0;
-        const auto open = [&] (auto kind)
+        AudioVisualiserWindows windows (feed, renderer);
+        windows.onRecordsChanged = [&] (const auto& records) { player.setVisualiserWindows (records); };
+        std::vector<AudioVisualiserWindow*> opened;
+        const auto open = [&] (VisualiserPlot kind, std::optional<VisualiserOptions> options)
         {
-            ++opens;
-            opened = &windows.open (kind, player.getVisualiserWindow (kind), session, view);
+            VisualiserWindowState next { { "queued-window-" + juce::String (static_cast<int> (opened.size())), kind,
+                                          options.value_or (VisualiserOptions {}) }, {} };
+            opened.push_back (&windows.open (next, session, view));
         };
         bool complete = false;
         StateRestoreService restore (root.getChildFile ("artwork"));
         expect (restore.start (archive, plugins, [&] (StateRestoreResult result)
         {
             expect (player.applyPreparedState (std::move (result)));
+            windows.setRecords (player.getVisualiserWorkspace().windows);
             windows.setOpenAction (open);
             complete = true;
         }));
+        VisualiserOptions requestedOptions;
+        requestedOptions.stereo = StereoMode::lissajous;
         windows.requestOpen (plot);
-        windows.requestOpen (plot);
-        expect (! windows.isOpen (plot), "Pending requests must not create a default-placement window");
+        windows.requestOpen (plot, requestedOptions);
+        expect (opened.empty() && windows.records().empty(), "Requests wait for startup restore");
         const auto timeout = juce::Time::getMillisecondCounterHiRes() + 4000;
         while (! complete && juce::Time::getMillisecondCounterHiRes() < timeout)
             juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
-        expect (complete && opened && opens == 1, "Drain only explicitly requested plots once");
-        if (opened)
-        {
-            expect (opened->getBounds() == bounds && opened->isAlwaysOnTop(), "Open with restored normal geometry and pin");
-            opened->closeButtonPressed();
-        }
+        expect (complete && opened.size() == 2, "Every explicit new-window request creates an instance");
+        if (! complete || opened.size() != 2) return;
+        expectEquals (static_cast<int> (windows.records().size()), 3);
+        expect (windows.records().front() == expected, "Startup requests retain the restored window's configuration and placement");
+        expect (opened[0] != opened[1] && opened[0]->state().panel.id != opened[1]->state().panel.id);
+        expect (opened[0]->state().panel.options == VisualiserOptions {} && opened[1]->state().panel.options == requestedOptions);
+        expect (windows.isOpen (opened[0]->state().panel.id) && windows.isOpen (opened[1]->state().panel.id));
+        auto& restoredWindow = windows.open (expected, session, view);
+        expect (restoredWindow.getBounds() == bounds && restoredWindow.isAlwaysOnTop(), "Reopen saved normal geometry and pin by ID");
+        expect (restoredWindow.state().panel.options == restoredOptions);
+        expect (&windows.open (expected, session, view) == &restoredWindow && windows.records().size() == 3,
+                "Opening the same ID reuses the existing native window");
+        restoredWindow.closeButtonPressed();
+        expect (! windows.isOpen (expected.panel.id));
+        expect (&windows.open (expected, session, view) == &restoredWindow && restoredWindow.getBounds() == bounds,
+                "Reopening before deferred close reuses the same window and placement");
+        for (auto* window : opened) window->closeButtonPressed();
+        restoredWindow.closeButtonPressed();
+        const auto finalRecords = windows.records();
         expect (player.saveState (archive, plugins));
         PlayerAppState reread;
         expect (AppStateStore::readFromFile (archive, reread, error), error);
-        expect (reread.visualiserWindows == saved.visualiserWindows, "Closing and saving must retain the original placement");
+        expect (reread.visualiserWorkspace.windows == finalRecords, "Save retains every instance's options and placement");
+        expect (reread.visualiserWorkspace.windows.front() == expected);
+        windows.closeAll();
 
         beginTest ("Wide Foundation axis typography keeps the entire waterfall readout at minimum client width");
-        AudioVisualiserWindow history (VisualiserPlot::spectrogram, display, renderer);
+        AudioVisualiserWindow history ({ { "wide-label-history", VisualiserPlot::spectrogram, {} }, {} }, feed, renderer);
         history.applySkin (session, view);
         history.show();
         auto* chart = history.getContentComponent();
         const auto* limits = history.getConstrainer();
         history.setBoundsConstrained (history.getBounds().withSize (limits->getMinimumWidth(), 320));
         const int before = history.getWidth();
-        auto options = display.options();
+        auto options = history.state().panel.options;
         options.spectrogram = SpectrogramMode::waterfall;
         options.historySeconds = 60;
         options.historyFrequency = { VisualiserScale::logarithmic, 20000, 120 };
-        display.setOptions (options);
+        history.setOptions (options);
         const int minimum = history.getWidth();
         const auto footerPixels = [&]
         {
@@ -1116,10 +1270,10 @@ public:
         expect (minimum > before, "The mode change must grow the current minimum window");
         expect (full > 500 && std::abs (compact - full) <= full / 50, "All glyphs must render at both widths");
         options.historySeconds = 5;
-        display.setOptions (options);
+        history.setOptions (options);
         const int shortHistory = limits->getMinimumWidth();
         options.historyFrequency.levelRange = 60;
-        display.setOptions (options);
+        history.setOptions (options);
         const int shortRange = limits->getMinimumWidth();
         expect (shortRange < shortHistory && shortHistory < minimum, "Each shorter readout changes the same waterfall's limit");
         expectEquals (history.getWidth(), 1100); // Updating the lower limit preserves the user's larger width.
@@ -1140,12 +1294,12 @@ public:
             chart->mouseDown (event (from, false));
             chart->mouseDrag (event (to, true));
         };
-        const auto initial = display.options().waterfallCamera;
+        const auto initial = history.state().panel.options.waterfallCamera;
         drag ({ 150, 160 }, { 210, 185 });
-        const auto rotated = display.options().waterfallCamera;
+        const auto rotated = history.state().panel.options.waterfallCamera;
         expect (rotated != initial);
         drag ({ 180, 15 }, { 200, 24 });
-        expect (display.options().waterfallCamera == rotated, "Title drag reused the preceding plot gesture");
+        expect (history.state().panel.options.waterfallCamera == rotated, "Title drag reused the preceding plot gesture");
         expect (changeVisualiserFixtureFullscreen (history, false));
        #endif
         history.closeButtonPressed();

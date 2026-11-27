@@ -10,8 +10,9 @@ constexpr std::array<juce::Point<int>, 4> defaultSizes {{ {620, 320}, {440, 300}
 constexpr std::array<juce::Point<int>, 4> minimumSizes {{ {360, 216}, {320, 216}, {360, 200}, {300, 256} }};
 }
 
-AudioVisualiserWindow::AudioVisualiserWindow (VisualiserPlot kind, AudioVisualiserDisplay& display, SkinRenderer& renderer)
-    : DocumentWindow (visualiserPlotTitles[static_cast<size_t> (kind)], juce::Colours::black, allButtons, false), plot (kind),
+AudioVisualiserWindow::AudioVisualiserWindow (VisualiserWindowState record, AudioVisualiserFeed& feed, SkinRenderer& renderer)
+    : DocumentWindow (visualiserPlotTitles[static_cast<size_t> (record.panel.plot)], juce::Colours::black, allButtons, false),
+      saved (std::move (record)), display (feed),
       adapter ([this] (const juce::Component&, SkinRenderTarget target, const juce::String& name)
       {
           if (! session) return JuceSkinAdapter::RuntimeBinding {};
@@ -19,8 +20,15 @@ AudioVisualiserWindow::AudioVisualiserWindow (VisualiserPlot kind, AudioVisualis
           const auto style = name == "default" && it != ancillary.end() ? it->second : name;
           return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
               &session->animations(), session.get(), false, session.get() };
-      }, renderer), panel (display, adapter, kind)
+      }, renderer), panel (display, adapter, saved.panel.plot)
 {
+    display.setOptions (saved.panel.options);
+    display.onOptionsChanged = [this] (const auto& options)
+    {
+        saved.panel.options = options;
+        if (onStateChanged) onStateChanged (saved);
+    };
+    panel.onPlotChanged = [this] (VisualiserPlot plot) { setPlot (plot); };
     panel.onReadoutLayoutChanged = [this] { updateResizeLimits(); };
     setUsingNativeTitleBar (true);
     setResizable (true, true);
@@ -30,12 +38,12 @@ AudioVisualiserWindow::AudioVisualiserWindow (VisualiserPlot kind, AudioVisualis
    #if JUCE_MAC
     panel.onTitleDrag = [this] { if (! isFullScreen()) dragNativeWindow (*this); };
    #endif
-    const auto size = defaultSizes[static_cast<size_t> (kind)];
+    const auto size = defaultSizes[static_cast<size_t> (saved.panel.plot)];
     const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForPoint (juce::Desktop::getMousePosition());
     if (screen)
     {
         const auto area = screen->userArea;
-        const auto index = static_cast<int> (kind);
+        const auto index = static_cast<int> (saved.panel.plot);
         const auto centre = area.getPosition() + juce::Point<int> { area.getWidth() * (1 + 2 * (index % 2)) / 4,
                                                                     area.getHeight() * (1 + 2 * (index / 2)) / 4 };
         setBounds (juce::Rectangle<int> (size.x, size.y).withCentre (centre).constrainedWithin (area));
@@ -96,7 +104,7 @@ void AudioVisualiserWindow::resolveSkin()
 void AudioVisualiserWindow::updateResizeLimits()
 {
     if (! session) return;
-    const auto floor = minimumSizes[static_cast<size_t> (plot)];
+    const auto floor = minimumSizes[static_cast<size_t> (saved.panel.plot)];
     const auto needed = panel.minimumPlotSize();
     const auto border = getContentComponentBorder();
     const int w = std::max (floor.x, needed.x + border.getLeftAndRight());
@@ -150,10 +158,13 @@ void AudioVisualiserWindow::moved()
 
 void AudioVisualiserWindow::savePlacement()
 {
-    if (restoring || ! onPlacementChanged || ! isShowing() || isMinimised()) return;
+    if (restoring || ! isShowing() || isMinimised()) return;
     auto normal = getWindowStateAsString();
     if (normal.startsWith ("fs ")) normal = normal.substring (3);
-    onPlacementChanged ({ normal, isAlwaysOnTop() });
+    const VisualiserWindowPlacement placement { normal, isAlwaysOnTop() };
+    if (saved.placement == placement) return;
+    saved.placement = placement;
+    if (onStateChanged) onStateChanged (saved);
 }
 
 void AudioVisualiserWindow::togglePin()
@@ -168,6 +179,7 @@ void AudioVisualiserWindow::closeButtonPressed()
     tooltip.hideTip();
     setVisible (false);
     panel.refreshVisibility();
+    if (onClosed) onClosed();
 }
 
 bool AudioVisualiserWindow::keyPressed (const juce::KeyPress& key)
@@ -178,55 +190,120 @@ bool AudioVisualiserWindow::keyPressed (const juce::KeyPress& key)
     return true;
 }
 
-void AudioVisualiserWindows::requestOpen (VisualiserPlot kind)
+void AudioVisualiserWindow::setPlot (VisualiserPlot plot)
 {
-    if (openAfterRestore) openAfterRestore (kind);
-    else pending[static_cast<size_t> (kind)] = true;
+    if (saved.panel.plot == plot) return;
+    saved.panel.plot = plot;
+    panel.setPlot (plot);
+    setName (visualiserPlotTitles[static_cast<size_t> (plot)]);
+    updateResizeLimits();
+    if (onStateChanged) onStateChanged (saved);
 }
 
-void AudioVisualiserWindows::setOpenAction (std::function<void (VisualiserPlot)> open)
+AudioVisualiserWindows::~AudioVisualiserWindows()
+{
+    cancelPendingUpdate();
+    closeAll();
+}
+
+void AudioVisualiserWindows::requestOpen (VisualiserPlot kind, std::optional<VisualiserOptions> options)
+{
+    if (openAfterRestore) openAfterRestore (kind, options);
+    else pending.emplace_back (kind, std::move (options));
+}
+
+void AudioVisualiserWindows::setOpenAction (std::function<void (VisualiserPlot, std::optional<VisualiserOptions>)> open)
 {
     openAfterRestore = std::move (open);
-    for (auto kind : visualiserPlots)
-        if (std::exchange (pending[static_cast<size_t> (kind)], false)) openAfterRestore (kind);
+    const auto requests = std::exchange (pending, {});
+    for (const auto& [kind, options] : requests) openAfterRestore (kind, options);
 }
 
-AudioVisualiserWindow& AudioVisualiserWindows::open (VisualiserPlot plot, const VisualiserWindowPlacement& placement,
+void AudioVisualiserWindows::setRecords (std::vector<VisualiserWindowState> records)
+{
+    saved = std::move (records);
+}
+
+void AudioVisualiserWindows::updateRecord (const VisualiserWindowState& record)
+{
+    const auto found = std::find_if (saved.begin(), saved.end(), [&] (const auto& old) { return old.panel.id == record.panel.id; });
+    if (found != saved.end())
+    {
+        if (*found == record) return;
+        *found = record;
+    }
+    else saved.push_back (record);
+    if (onRecordsChanged) onRecordsChanged (saved);
+}
+
+AudioVisualiserWindow& AudioVisualiserWindows::open (const VisualiserWindowState& record,
                                                      std::shared_ptr<SkinSession> session, SkinLayoutState state)
 {
-    auto& window = windows[static_cast<size_t> (plot)];
+    updateRecord (record);
+    auto& window = windows[record.panel.id];
     if (! window)
     {
-        window = std::make_unique<AudioVisualiserWindow> (plot, display, renderer);
-        window->onPlacementChanged = [this, plot] (const auto& next)
+        window = std::make_unique<AudioVisualiserWindow> (record, feed, renderer);
+        window->onStateChanged = [this] (const auto& next) { updateRecord (next); };
+        window->onClosed = [this, id = record.panel.id]
         {
-            if (onPlacementChanged) onPlacementChanged (plot, next);
+            closing.addIfNotAlreadyThere (id);
+            triggerAsyncUpdate();
         };
     }
+    window->setPlot (record.panel.plot);
+    window->setOptions (record.panel.options);
     window->applySkin (std::move (session), state);
-    window->show (placement);
+    window->show (window->state().placement);
     return *window;
 }
 
-bool AudioVisualiserWindows::isOpen (VisualiserPlot plot) const
+bool AudioVisualiserWindows::isOpen (const juce::String& id) const
 {
-    const auto& window = windows[static_cast<size_t> (plot)];
-    return window && window->isVisible();
+    const auto found = windows.find (id);
+    return found != windows.end() && found->second->isVisible();
+}
+
+void AudioVisualiserWindows::handleAsyncUpdate()
+{
+    const auto closed = std::exchange (closing, {});
+    for (const auto& id : closed)
+        if (! isOpen (id)) windows.erase (id);
+}
+
+void AudioVisualiserWindows::forget (const juce::String& id)
+{
+    if (const auto found = windows.find (id); found != windows.end())
+    {
+        found->second->onStateChanged = {};
+        found->second->onClosed = {};
+        windows.erase (found);
+    }
+    std::erase_if (saved, [&] (const auto& record) { return record.panel.id == id; });
+    if (onRecordsChanged) onRecordsChanged (saved);
 }
 
 void AudioVisualiserWindows::applySkin (std::shared_ptr<SkinSession> skin, SkinLayoutState state)
 {
-    for (auto& window : windows)
-        if (window) window->applySkin (skin, state);
+    for (auto& [id, window] : windows)
+    {
+        juce::ignoreUnused (id);
+        window->applySkin (skin, state);
+    }
 }
 
 void AudioVisualiserWindows::refreshVisibility()
 {
-    for (auto& window : windows)
-        if (window && window->isVisible()) window->refreshVisibility();
+    for (auto& [id, window] : windows)
+    {
+        juce::ignoreUnused (id);
+        if (window->isVisible()) window->refreshVisibility();
+    }
 }
 
 void AudioVisualiserWindows::closeAll()
 {
-    for (auto& window : windows) window.reset();
+    cancelPendingUpdate();
+    closing.clear();
+    windows.clear();
 }

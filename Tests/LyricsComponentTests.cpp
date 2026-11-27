@@ -461,9 +461,17 @@ public:
                             {
                                 expect (layout->component ("lyrics.actions") == nullptr,
                                         "Artwork and Visualizer omit the lyrics action from the resolved focus tree");
-                                if (! lyricsActionBounds.isEmpty())
+                                if (view == ListeningView::artwork)
+                                {
+                                    const auto* artworkActions = layout->component ("artwork.actions");
+                                    expect (artworkActions && artworkActions->visible && artworkActions->focusOrder > 0);
+                                    if (artworkActions && ! lyricsActionBounds.isEmpty())
+                                        expect (artworkActions->bounds == lyricsActionBounds,
+                                                "Artwork options use the same reserved action area");
+                                }
+                                else if (! lyricsActionBounds.isEmpty())
                                     expect (! hasInteractiveTargetAt (layout->root, lyricsActionBounds.getCentre()),
-                                            "The reserved lyrics action area has no hidden hit target");
+                                            "The unused action area has no hidden hit target");
                             }
 
                             if (view == ListeningView::visualizer)
@@ -528,13 +536,12 @@ public:
         if (! foundation) return;
         std::vector<std::shared_ptr<const CompiledSkin>> skins { foundation };
         std::shared_ptr<const CompiledSkin> defaultSkin;
-        for (const auto packageId : { SkinBuiltInPackages::Package::defaultSkin, SkinBuiltInPackages::Package::classic })
         {
-            const auto package = SkinBuiltInPackages::create (packageId, report);
+            const auto package = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::defaultSkin, report);
             const auto skin = package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
             expect (skin != nullptr, report.toText());
             if (skin) skins.push_back (skin);
-            if (packageId == SkinBuiltInPackages::Package::defaultSkin) defaultSkin = skin;
+            defaultSkin = skin;
         }
         const auto source = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("docs/skin-api/examples/CompleteThirdParty");
         std::vector<SkinPackage::EmbeddedFile> files;
@@ -688,3 +695,50 @@ private:
 };
 
 static ListeningQueueAndViewActionsLayoutTests listeningQueueAndViewActionsLayoutTests;
+
+class GlobalOnlineNavigationTests final : public juce::UnitTest
+{
+public:
+    GlobalOnlineNavigationTests() : UnitTest ("Global online navigation", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Online remains reachable across pages, workspaces, appearances and input sources");
+        SkinValidationReport report;
+        const auto foundationPackage = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
+        const auto foundation = foundationPackage ? SkinCompiler::compile (*foundationPackage, {}, report) : nullptr;
+        const auto package = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::defaultSkin, report);
+        const auto skin = foundation && package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+        expect (skin != nullptr, report.toText());
+        if (! skin) return;
+        for (const auto entry : { SkinLayoutEntry::listening, SkinLayoutEntry::studio, SkinLayoutEntry::effects,
+                                 SkinLayoutEntry::library, SkinLayoutEntry::collection, SkinLayoutEntry::settings,
+                                 SkinLayoutEntry::online })
+            for (const auto workspace : { WorkspaceMode::listening, WorkspaceMode::studio })
+                for (const bool dark : { false, true })
+                    for (const int width : { 1040, 1240 })
+                        for (const int input : { 0, 1, 2 })
+                        {
+                            SkinLayoutState state;
+                            state.darkAppearance = dark;
+                            state.liveInput = input > 0;
+                            state.systemAudio = state.systemMediaAvailable = input == 2;
+                            const juce::Rectangle<float> bounds (0, 0, static_cast<float> (width), width == 1040 ? 700.f : 800.f);
+                            SkinValidationReport geometry;
+                            const auto layout = SkinLayoutEngine::resolve (skin->layouts.at (entry), bounds, 1,
+                                geometry, workspace, skin.get(), state);
+                            expect (layout.has_value(), geometry.toText());
+                            if (! layout) continue;
+                            const auto* online = layout->component ("library.online");
+                            const auto* favourite = layout->component ("library.browseFavourites");
+                            expect (online && favourite, skinLayoutEntryName (entry));
+                            if (! online || ! favourite) continue;
+                            expect (bounds.contains (online->bounds) && online->clipBounds.contains (online->bounds));
+                            expect (online->bounds.getWidth() >= 28 && online->bounds.getHeight() >= 28);
+                            expect (online->bounds.getBottom() <= favourite->bounds.getY());
+                            expect (online->bounds.getX() == favourite->bounds.getX()
+                                    && online->bounds.getWidth() == favourite->bounds.getWidth());
+                            expect (online->focusOrder < favourite->focusOrder);
+                        }
+    }
+};
+static GlobalOnlineNavigationTests globalOnlineNavigationTests;

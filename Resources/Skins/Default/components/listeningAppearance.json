@@ -19,16 +19,26 @@
         "color": "#00000000",
         "width": 0
       },
-      "visible": {
-        "$expr": "state.hover or state.pressed"
+      "opacity": 0
+    },
+    {
+      "id": "interaction",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "fill": {
+        "$ref": "colors.listening.text"
+      },
+      "opacity": 0,
+      "radius": {
+        "$ref": "metrics.controlRadius"
       }
     },
     {
       "id": "focus",
       "type": "roundedRect",
-      "visible": {
-        "$context": "state.focused"
-      },
       "frame": {
         "anchor": "bounds",
         "inset": 0.5
@@ -36,17 +46,20 @@
       "radius": {
         "$ref": "metrics.controlRadius"
       },
-      "fill": {
-        "$expr": "alpha(appearance.accentLight, token.metrics.focusOverlayOpacity)"
+      "fill": "#00000000",
+      "opacity": 0,
+      "stroke": {
+        "color": {
+          "$context": "appearance.accentLight"
+        },
+        "width": 1.25,
+        "placement": "inside"
       }
     },
     {
       "id": "moon",
       "type": "path",
       "data": "M20 14 A8 8 0 1 1 10 4 A6 6 0 0 0 20 14 Z",
-      "visible": {
-        "$expr": "not state.selected"
-      },
       "stroke": {
         "color": {
           "$ref": "colors.listening.text"
@@ -60,15 +73,13 @@
         "translateY": {
           "$expr": "(bounds.height-24)*0.5"
         }
-      }
+      },
+      "opacity": 1
     },
     {
       "id": "sun",
       "type": "path",
       "data": "M12 7 A5 5 0 1 0 12 17 A5 5 0 1 0 12 7 M12 2 L12 4 M12 20 L12 22 M2 12 L4 12 M20 12 L22 12 M5 5 L6 6 M18 18 L19 19 M5 19 L6 18 M18 6 L19 5",
-      "visible": {
-        "$context": "state.selected"
-      },
       "stroke": {
         "color": {
           "$ref": "colors.listening.text"
@@ -82,7 +93,8 @@
         "translateY": {
           "$expr": "(bounds.height-24)*0.5"
         }
-      }
+      },
+      "opacity": 0
     }
   ],
   "variants": {
@@ -90,18 +102,31 @@
       "body.fill": {
         "$ref": "colors.listening.control"
       },
-      "focus.fill": {
-        "$expr": "alpha(appearance.onAccentLight, token.metrics.focusOverlayOpacity)"
+      "moon.opacity": 0,
+      "sun.opacity": 1,
+      "focus.stroke.color": {
+        "$context": "appearance.onAccentLight"
       }
     },
     "hover": {
-      "body.opacity": 0.9
+      "body.opacity": 1,
+      "interaction.opacity": {
+        "$ref": "metrics.controlHoverOpacity"
+      }
     },
     "pressed": {
-      "body.opacity": 0.76
+      "body.opacity": 1,
+      "interaction.opacity": {
+        "$ref": "metrics.controlPressedOpacity"
+      }
     },
     "disabled": {
-      "body.opacity": 0.4
+      "body.opacity": 0,
+      "focus.opacity": 0,
+      "interaction.opacity": 0
+    },
+    "focused": {
+      "focus.opacity": 1
     }
   },
   "transitions": {
@@ -111,7 +136,50 @@
       },
       "easing": "easeOut",
       "properties": [
-        "body.opacity"
+        "body.opacity",
+        "interaction.opacity"
+      ]
+    },
+    "selected": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.fill",
+        "focus.stroke.color",
+        "moon.opacity",
+        "sun.opacity"
+      ]
+    },
+    "pressed": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.opacity",
+        "interaction.opacity"
+      ]
+    },
+    "disabled": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.opacity",
+        "focus.opacity",
+        "interaction.opacity"
+      ]
+    },
+    "focused": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "focus.opacity"
       ]
     }
   },

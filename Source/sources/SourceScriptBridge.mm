@@ -127,6 +127,8 @@ NSData* runSourceScript (NSString* source, NSString* job)
         if (message.length) uncaught = message;
     };
     NSMutableDictionary* host = [sourceScript::utilityFunctions() mutableCopy];
+    host[@"now"] = ^double ()
+        { return std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now().time_since_epoch()).count(); };
     host[@"http"] = ^JSValue* (JSValue* metadata, JSValue* bytes, JSValue* callback)
         { return networkPtr->start (metadata, bytes, callback); };
     host[@"cancel"] = ^(int id) { networkPtr->cancel (id); };

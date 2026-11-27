@@ -222,7 +222,7 @@ SkinComponentDescriptor makeTrackTable (juce::String id, std::set<SkinLayoutEntr
             { "header.surface", "surface" }, { "header.text", "label" },
             { "row.surface", "surface" }, { "cell.title", "label" },
             { "cell.location", "label" }, { "cell.duration", "label" },
-            { "cell.artist", "label" }, { "cell.album", "label" }
+            { "cell.artist", "label" }, { "cell.album", "label" }, { "cell.index", "label" }
         });
     result.requiredAlternatives = std::move (alternatives);
     return result;
@@ -304,6 +304,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
              button.dimensions = SkinComponentDimensions { 68, 28, 96, 32 }; return button; }(),
         version013Descriptor (makeDescriptor ("library.online.panel", Kind::onlineCatalog, { Entry::online }, {}, {}, {
             { "provider", "comboBox" }, { "query", "textEditor" }, { "action", "textButton" }, { "action.icon", "textButton", false },
+            { "action.primary", "textButton", false }, { "action.secondary", "textButton", false },
             { "results", "table" }, { "status", "label" }
         })),
         makeDescriptor ("library.gridSearch", Kind::textEditor),
@@ -351,6 +352,8 @@ const std::vector<SkinComponentDescriptor>& catalog()
             backdrop.dimensions = SkinComponentDimensions {};
             return backdrop;
         }(),
+        [] { auto button = version013Descriptor (makeIconDescriptor ("artwork.actions", "more"));
+             button.dimensions = SkinComponentDimensions { 28, 28, 32, 32 }; return button; }(),
         makeLabelDescriptor ("artwork.metadata", "center"),
         makeLabelDescriptor ("nowPlaying.eyebrow"),
         makeLabelDescriptor ("nowPlaying.title"),
@@ -366,8 +369,8 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeViewDescriptor ("library.breadcrumb", Kind::label),
         makeDescriptor ("lyrics.view", Kind::lyrics, {}, { "document", "line" },
                         { { "document", "lyrics" }, { "line", "lyrics" } }, {
-            Slot { "line.text", "label" }, Slot { "empty.title", "label" },
-            Slot { "empty.detail", "label" }
+            Slot { "line.text", "label" }, Slot { "line.romanization", "label" }, Slot { "line.translation", "label" },
+            Slot { "empty.title", "label" }, Slot { "empty.detail", "label" }
         }),
         makeIconDescriptor ("lyrics.toggle", "lyrics"),
         makeIconDescriptor ("lyrics.actions", "more"),

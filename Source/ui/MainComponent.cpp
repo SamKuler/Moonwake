@@ -499,13 +499,14 @@ MainComponent::MainComponent()
           { return ArtworkStore (ProductPaths::artworkCacheRoot()).loadImage (file, &invalid); }),
       skinLayoutHost (skinManager, skinBindings)
 {
-    visualizerView.setWindowActions ([this] (auto plot) { showVisualizerWindow (plot); },
-                                    [this] (auto plot) { return isVisualizerWindowOpen (plot); });
-    visualizerWindows.onPlacementChanged = [this] (auto plot, const auto& placement)
-    {
-        controller.setVisualiserWindow (plot, placement);
-    };
-    visualizerDisplay.onOptionsChanged = [this] (const VisualiserOptions& options) { controller.setVisualiserOptions (options); };
+    visualizerView.setPanels (controller.getVisualiserWorkspace().panels);
+    visualizerView.onPanelsChanged = [this] (const auto& panels) { controller.setVisualiserPanels (panels); };
+    visualizerView.onOpenWindow = [this] (const VisualiserPanelState& panel)
+        { visualizerWindows.requestOpen (panel.plot, panel.options); };
+    visualizerWindows.setRecords (controller.getVisualiserWorkspace().windows);
+    visualizerWindows.onRecordsChanged = [this] (const auto& records) { controller.setVisualiserWindows (records); };
+    visualizerView.setWindowAction ("Analysis windows", "Open or manage analysis windows", "openWindow",
+                                    [this] { showVisualizerWindowsMenu(); });
 
     workspaceMode = controller.getViewState().workspaceMode;
     SkinValidationReport skinReport;
@@ -1327,6 +1328,7 @@ void MainComponent::setRestoreControlsEnabled (bool enabled)
     musicLibraryPanel.setEnabled (enabled);
     onlineMusicPanel.setEnabled (enabled);
     musicSourcesPanel.setEnabled (enabled);
+    visualizerView.setEditingEnabled (enabled);
     for (auto* component : std::initializer_list<juce::Component*> {
              &studioModeButton, &listeningModeButton, &settingsButton,
              &effectsButton, &volumeSlider,
@@ -1337,7 +1339,11 @@ void MainComponent::setRestoreControlsEnabled (bool enabled)
 void MainComponent::finishStateRestore (StateRestoreResult result)
 {
     const auto restoredState = controller.applyPreparedState (std::move (result));
-    if (restoredState) visualizerDisplay.setOptions (controller.getVisualiserOptions());
+    if (restoredState)
+    {
+        visualizerView.setPanels (controller.getVisualiserWorkspace().panels);
+        visualizerWindows.setRecords (controller.getVisualiserWorkspace().windows);
+    }
     restoreStatus = restoredState ? RestoreStatus::ready : RestoreStatus::failed;
     if (statusLabel.getText().startsWith ("Restoring library")) showStatus ({});
     setRestoreControlsEnabled (true);
@@ -1429,6 +1435,7 @@ void MainComponent::bindSkinComponents()
         { "queue.moveUp", &moveTrackUpButton },
         { "queue.moveDown", &moveTrackDownButton },
         { "artwork.cover", &albumArtwork },
+        { "artwork.actions", &artworkActionsButton },
         { "artwork.ambience", &lyricsAmbience },
         { "artwork.metadata", &artworkMetaLabel },
         { "nowPlaying.eyebrow", &nowPlayingEyebrowLabel },
@@ -3013,6 +3020,8 @@ void MainComponent::updateTransportState()
     const auto systemMedia = systemNowPlayingService.snapshot();
     const auto hasSystemMedia = state.liveInputSelected && systemMedia->hasMedia();
     const auto mediaPending = systemAudioSelected && ! systemMedia->availabilityResolved;
+    albumArtwork.setPlaybackActive (hasSystemMedia ? systemMedia->playing
+        : ! state.liveInputSelected && state.isPlaying);
     if (! mediaPending)
     {
         systemPreviousButton.setEnabled (hasSystemMedia && systemMedia->canSkip);
@@ -3297,7 +3306,7 @@ void MainComponent::updateTransportState()
         transportArtistLabel.setText (nowPlayingArtistLabel.getText(), juce::dontSendNotification);
         transportArtistLabel.setTooltip (nowPlayingArtistLabel.getText());
     }
-    visualizerDisplay.setTrack (transportTitleLabel.getText(), transportArtistLabel.getText());
+    visualizerFeed.setTrack (transportTitleLabel.getText(), transportArtistLabel.getText());
     refreshPresetControls();
 
     const auto hasSelection = playlistTable.getSelectedRow() >= 0;

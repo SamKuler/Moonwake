@@ -79,7 +79,11 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
 
 void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<float> r)
 {
-    if (data.channelLabels.size() < 2 || data.history.empty()) return;
+    const auto& data = shared.snapshot();
+    const auto raw = shared.raw();
+    const auto trail = shared.trail();
+    const auto xy = shared.xy();
+    if (data.channelLabels.size() < 2 || shared.history().empty()) return;
     auto square = r.withSizeKeepingCentre (std::min (r.getWidth(), r.getHeight()), std::min (r.getWidth(), r.getHeight()));
     auto centre = square.getCentre();
     float h = square.getHeight() * 0.45f;
@@ -94,7 +98,7 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         g.setColour (grid);
         for (auto axis : axes) g.drawLine (axis, 0.8f);
         const double span = data.sampleRate * opts.trailMs / (1000.0 * data.trailStride);
-        const auto count = std::min (data.trail.size(), static_cast<size_t> (std::ceil (span)));
+        const auto count = std::min (trail.size(), static_cast<size_t> (std::ceil (span)));
         if (count < 2) return;
 
         // Leave gaps between age slices so repeated cycles reveal the time axis.
@@ -109,7 +113,7 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
             juce::Path path;
             for (auto i = first; i <= end; ++i)
             {
-                auto xy = data.trail[data.trail.size() - count + i];
+                auto xy = trail[trail.size() - count + i];
                 const float z = static_cast<float> (1.0 - 2 * ((count - 1 - i) / span + (data.rawEndSeconds - data.trailEndSeconds) * 1000 / opts.trailMs));
                 const auto pt = project (std::clamp (xy[0], -1.f, 1.f), std::clamp (xy[1], -1.f, 1.f), z);
                 if (i == first) path.startNewSubPath (pt); else path.lineTo (pt);
@@ -134,13 +138,18 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         return;
     }
 
+    if (isPolarStereoMode (opts.stereo))
+    {
+        drawPolar (g, r);
+        return;
+    }
     if (opts.stereo == StereoMode::fan)
     {
         // Fold antipodal samples together: angle zero is in-phase, either horizontal endpoint is antiphase.
         std::array<double, 65> energy {};
         constexpr float pi = juce::MathConstants<float>::pi;
-        const size_t samples = std::min<size_t> (4096, data.raw.size());
-        for (auto it = data.raw.end() - samples; it != data.raw.end(); ++it)
+        const size_t samples = std::min<size_t> (4096, raw.size());
+        for (auto it = raw.end() - samples; it != raw.end(); ++it)
         {
             auto mid = ((*it)[0] + (*it)[1]) * 0.5f, side = ((*it)[1] - (*it)[0]) * 0.5f;
             const auto angle = std::remainder (std::atan2 (side, mid), pi);
@@ -185,40 +194,103 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         const float y = ms ? (xy[0] + xy[1]) * 0.5f : xy[1];
         return centre + juce::Point<float> (h * std::clamp (x, -1.f, 1.f), -h * std::clamp (y, -1.f, 1.f));
     };
+    if (xy.size() < 2) return;
     constexpr size_t sections = 4;
     for (size_t j = 0; j < sections; ++j)
     {
-        const size_t first = j * (data.xy.size() - 1) / sections;
-        const size_t last = (j + 1) * (data.xy.size() - 1) / sections;
+        const size_t first = j * (xy.size() - 1) / sections;
+        const size_t last = (j + 1) * (xy.size() - 1) / sections;
         juce::Path trace;
-        trace.startNewSubPath (position (data.xy[first]));
-        for (size_t k = first + 1; k <= last; ++k) trace.lineTo (position (data.xy[k]));
+        trace.startNewSubPath (position (xy[first]));
+        for (size_t k = first + 1; k <= last; ++k) trace.lineTo (position (xy[k]));
         g.setColour (ink.withMultipliedAlpha (0.32f + 0.2f * static_cast<float> (j)));
         g.strokePath (trace, juce::PathStrokeType (style.traceWidth.value_or (1.05f), juce::PathStrokeType::curved));
     }
 }
 
+juce::Rectangle<float> AudioVisualiserComponent::polarPlotBounds (juce::Rectangle<float> r) const
+{
+    const auto radius = std::max (1.f, std::min (r.getWidth() * 0.42f, r.getHeight() - axisLineHeight() - 5));
+    return { r.getCentreX() - radius, r.getBottom() - 3 - radius, 2 * radius, radius };
+}
+
+void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<float> r)
+{
+    const auto& history = shared.polarHistory();
+    const auto ink = traceColour (3);
+    const auto grid = style.gridColour.value_or (juce::Colours::grey);
+    const auto labelHeight = axisLineHeight();
+    const auto plot = polarPlotBounds (r);
+    const auto radius = plot.getHeight();
+    const juce::Point<float> origin { plot.getCentreX(), plot.getBottom() };
+    constexpr float pi = juce::MathConstants<float>::pi;
+    g.setColour (grid);
+    for (float amplitude : { 0.25f, 0.5f, 1.f })
+    {
+        juce::Path arc;
+        arc.addCentredArc (origin.x, origin.y, radius * amplitude, radius * amplitude, 0, -pi * 0.5f, pi * 0.5f, true);
+        g.strokePath (arc, juce::PathStrokeType (0.65f));
+    }
+    for (int i = 0; i <= 4; ++i)
+    {
+        const auto angle = (static_cast<float> (i) / 4.f - 0.5f) * pi;
+        const auto edge = origin.getPointOnCircumference (radius, angle);
+        g.setColour (grid);
+        g.drawLine ({ origin, edge }, i == 1 || i == 3 ? 0.8f : 0.55f);
+        const juce::String label = i == 0 || i == 4 ? "Anti" : i == 1 ? "L" : i == 3 ? "R" : "M";
+        const auto width = axisTextWidth (label);
+        drawCaption (g, "plot.axis", label,
+            juce::Rectangle<float> (width, labelHeight).withCentre ({ edge.x, edge.y - labelHeight * 0.6f }).constrainedWithin (r));
+    }
+    if (opts.stereo == StereoMode::polarSample)
+    {
+        if (polarSampleImage.isNull() || polarImageRevision != history.revision() || polarImageColour != ink)
+        {
+            if (polarSampleImage.isNull())
+                polarSampleImage = juce::Image (juce::Image::ARGB, VisualiserPolarHistory::width, VisualiserPolarHistory::height, true, juce::SoftwareImageType());
+            juce::Image::BitmapData pixels (polarSampleImage, juce::Image::BitmapData::writeOnly);
+            const auto& intensity = history.sampleIntensities();
+            std::array<juce::Colour, 256> shades;
+            for (size_t i = 0; i < shades.size(); ++i) shades[i] = ink.withMultipliedAlpha (static_cast<float> (i) / 255.f);
+            for (int y = 0; y < VisualiserPolarHistory::height; ++y)
+                for (int x = 0; x < VisualiserPolarHistory::width; ++x)
+                    pixels.setPixelColour (x, y, shades[static_cast<size_t> (juce::roundToInt (255 * intensity[static_cast<size_t> (y * VisualiserPolarHistory::width + x)]))]);
+            polarImageRevision = history.revision();
+            polarImageColour = ink;
+        }
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        g.drawImage (polarSampleImage, juce::Rectangle<float> (origin.x - radius, origin.y - radius, 2 * radius, radius));
+    }
+    else
+    {
+        g.setColour (ink.withMultipliedAlpha (0.86f));
+        const auto& levels = history.levels();
+        for (size_t i = 0; i < levels.size(); ++i)
+        {
+            const auto angle = (static_cast<float> (i) / static_cast<float> (levels.size() - 1) - 0.5f) * pi;
+            const auto edge = origin.getPointOnCircumference (radius * std::min (1.f, levels[i]), angle);
+            g.drawLine ({ origin, edge }, std::max (0.75f, style.traceWidth.value_or (1.05f) * 0.8f));
+        }
+    }
+}
+
 int AudioVisualiserComponent::cameraPanelAt (juce::Point<int> pt) const
 {
-    if ((focusedPanel < 0 || focusedPanel == 0) && opts.spectrogram == SpectrogramMode::waterfall && panels[0].contains (pt)) return 0;
-    if ((focusedPanel < 0 || focusedPanel == 3) && opts.stereo == StereoMode::trail && panels[3].contains (pt)) return 3;
+    if ((currentPlot == VisualiserPlot::spectrogram) && opts.spectrogram == SpectrogramMode::waterfall && getLocalBounds().contains (pt)) return 0;
+    if ((currentPlot == VisualiserPlot::stereo) && opts.stereo == StereoMode::trail && getLocalBounds().contains (pt)) return 3;
     return -1;
 }
 void AudioVisualiserComponent::mouseDown (const juce::MouseEvent& e)
 {
     dragPanel = -1;
+    if (! isEnabled()) return;
     const auto point = e.getPosition();
     if (e.mods.isPopupMenu())
     {
-        for (size_t i = 0; i < panels.size(); ++i)
-            if ((focusedPanel < 0 || focusedPanel == static_cast<int> (i)) && panels[i].contains (point))
-            {
-                settingsMenu (i, e.getScreenPosition());
-                break;
-            }
+        settingsMenu (static_cast<size_t> (currentPlot), e.getScreenPosition());
         return;
     }
-    if (singlePlot && e.mods.isLeftButtonDown() && point.y < 32)
+    if (onTitleDrag && e.mods.isLeftButtonDown() && point.y < 32)
     {
         if (onTitleDrag) onTitleDrag();
         return;
@@ -228,7 +300,7 @@ void AudioVisualiserComponent::mouseDown (const juce::MouseEvent& e)
 }
 void AudioVisualiserComponent::mouseDrag (const juce::MouseEvent& e)
 {
-    if (dragPanel < 0) return;
+    if (! isEnabled() || dragPanel < 0) return;
     auto next = opts;
     auto& camera = dragPanel == 0 ? next.waterfallCamera : next.stereoCamera;
     camera.yaw = std::remainder (dragOrigin.yaw + e.getDistanceFromDragStartX() * 0.008f, juce::MathConstants<float>::twoPi);
@@ -237,6 +309,7 @@ void AudioVisualiserComponent::mouseDrag (const juce::MouseEvent& e)
 }
 void AudioVisualiserComponent::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
+    if (! isEnabled()) return;
     const int panel = cameraPanelAt (e.getPosition());
     if (panel < 0) { juce::Component::mouseWheelMove (e, wheel); return; }
     auto next = opts;
@@ -246,5 +319,10 @@ void AudioVisualiserComponent::mouseWheelMove (const juce::MouseEvent& e, const 
 }
 bool AudioVisualiserComponent::keyPressed (const juce::KeyPress& key)
 {
-    return key == juce::KeyPress::escapeKey && restoreGrid();
+    if (isEnabled() && key == juce::KeyPress::escapeKey && expanded && onExpand)
+    {
+        onExpand();
+        return true;
+    }
+    return false;
 }

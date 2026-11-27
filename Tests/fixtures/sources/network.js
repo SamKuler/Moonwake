@@ -10,8 +10,11 @@ moonwake.register({ name:'Network fixtures', providers:[{ id:'fixture', name:'Tr
             return
         }
         let callbackCount = 0
-        const cancel = moonwake.request(params.url, params.options || {}, (err, resp, value) => {
+        const request = params.requestApi === 'lx' ? lx.request : moonwake.request
+        const cancel = request(params.url, params.options || {}, (err, resp, value) => {
             ++callbackCount
+            if (params.throwInCallback) throw Error('Callback fixture failed')
+            if (params.rethrowTransport && err) throw err
             if (err) return resolve({ error:err.message, callbackCount })
             if (value !== resp.body) return reject(Error('Body mismatch'))
             resolve({ value:value instanceof Uint8Array ? moonwake.utils.buffer.bufToString(value, 'hex') : value,

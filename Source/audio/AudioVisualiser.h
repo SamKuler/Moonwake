@@ -26,6 +26,15 @@ struct VisualiserHistoryRow
     double seconds = 0.0;
 };
 
+using VisualiserPeakToken = uint64_t;
+
+struct VisualiserPeakSnapshot
+{
+    VisualiserPeakToken token = 0;
+    uint64_t revision = 0;
+    std::vector<float> bands;
+};
+
 struct AudioVisualiserSnapshot
 {
     static constexpr int fftSize = 4096, framesPerSecond = 30, maxHistorySeconds = 60;
@@ -35,9 +44,10 @@ struct AudioVisualiserSnapshot
     VisualiserChannelPair pair;
     int historySeconds = maxHistorySeconds;
     uint64_t epoch = 0, droppedFrames = 0;
+    uint64_t streamStartSample = 0, nextInputSample = 0;
     std::array<float, fftSize / 2 + 1> spectrumPower {};
     static constexpr int curveBands = 1024, melBands = 256;
-    std::array<float, curveBands> peakBands {};
+    std::vector<VisualiserPeakSnapshot> peakHolds;
     std::array<std::array<float, 2>, 256> xy {};
     static constexpr int rawCapacity = 32768, trailCapacity = 16384;
     using StereoSample = std::array<float, 2>;
@@ -60,10 +70,17 @@ public:
     void setActive (bool);
     void configure (VisualiserChannelPair, int historySeconds);
     void reset();
-    void configurePeakHold (VisualiserScale, double maximumHz, int bands);
+    using PeakToken = VisualiserPeakToken;
+    [[nodiscard]] PeakToken addPeakHold (VisualiserScale, double maximumHz, int bands, uint64_t firstSample = 0);
+    [[nodiscard]] uint64_t updatePeakHold (PeakToken, VisualiserScale, double maximumHz, int bands);
+    // Clear retains complete analysis frames after the latest shared capture.
+    [[nodiscard]] uint64_t clearPeakHold (PeakToken);
+    void removePeakHold (PeakToken);
     [[nodiscard]] uint64_t beginBlock() const noexcept;
     void push (const juce::AudioBuffer<float>&, int start, int count, uint64_t epoch) noexcept;
     [[nodiscard]] AudioVisualiserSnapshot snapshot() const;
+    // Capture publishes one frame and starts its per-token post-boundary peak interval.
+    [[nodiscard]] AudioVisualiserSnapshot capture();
 
 private:
     struct Impl;

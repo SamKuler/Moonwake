@@ -14,6 +14,8 @@ namespace
 {
 constexpr int maximumLyricsBytes = 1024 * 1024;
 constexpr int maximumResponseBytes = 2 * maximumLyricsBytes;
+// Four bounded streams plus JSON escaping and cache metadata.
+constexpr int maximumStoredBytes = 24 * maximumLyricsBytes + 4096;
 constexpr int networkTimeoutMs = 8000;
 using State = LyricsLoadResult::State;
 
@@ -101,6 +103,16 @@ juce::var storedDocument (const juce::String& text, const LyricsDocument& docume
     return juce::var (value);
 }
 
+juce::var storedDocument (const LyricsBundle& bundle, const LyricsDocument& document)
+{
+    auto value = storedDocument (bundle.lyric, document);
+    value.getDynamicObject()->setProperty ("version", 2);
+    value.getDynamicObject()->setProperty ("tlyric", bundle.tlyric);
+    value.getDynamicObject()->setProperty ("rlyric", bundle.rlyric);
+    value.getDynamicObject()->setProperty ("lxlyric", bundle.lxlyric);
+    return value;
+}
+
 juce::String downloadIdentity (const TrackItem& track)
 {
     const juce::Array<juce::var> metadata {
@@ -112,20 +124,23 @@ juce::String downloadIdentity (const TrackItem& track)
 }
 
 juce::Result readDocument (const juce::File& file, LyricsDocument& document,
-                           const juce::String& expectedIdentity = {})
+                           const juce::String& expectedIdentity = {}, int* storedVersion = nullptr)
 {
     juce::String text;
-    auto result = readText (file, text, maximumResponseBytes);
+    auto result = readText (file, text, maximumStoredBytes);
     if (result.failed()) return result;
     juce::var json;
     result = juce::JSON::parse (text, json);
-    if (result.failed() || ! json.isObject() || static_cast<int> (json["version"]) != 1)
+    const auto version = static_cast<int> (json["version"]);
+    if (result.failed() || ! json.isObject() || version < 1 || version > 2)
         return juce::Result::fail ("The saved lyrics file is invalid.");
     if (expectedIdentity.isNotEmpty() && json["lookupIdentity"].toString() != expectedIdentity)
         return juce::Result::fail ("The downloaded lyrics do not match the current track metadata.");
     if (static_cast<bool> (json["instrumental"])) document.instrumental = true;
-    else if ((result = parseLyrics (json["text"].toString(), document)).failed()) return result;
+    else if ((result = parseLyricsBundle ({ json["text"].toString(), json["tlyric"].toString(),
+                                            json["rlyric"].toString(), json["lxlyric"].toString() }, document)).failed()) return result;
     document.sourceLabel = json["source"].toString();
+    if (storedVersion) *storedVersion = version;
     return juce::Result::ok();
 }
 }
@@ -152,6 +167,8 @@ struct LyricsService::Impl final : private juce::Timer
             const auto read = readText (settings, text, 4096);
             const auto json = juce::JSON::parse (text);
             online.store (read.wasOk() && json["online"].isBool() && static_cast<bool> (json["online"]));
+            translationVisible = ! json["translationVisible"].isBool() || static_cast<bool> (json["translationVisible"]);
+            romanizationVisible = ! json["romanizationVisible"].isBool() || static_cast<bool> (json["romanizationVisible"]);
         }
         startTimer (50);
         worker = std::thread ([this] { run(); });
@@ -398,21 +415,44 @@ struct LyricsService::Impl final : private juce::Timer
         {
             if (isCancelled() || ! lookup || ! sourceCancelled || *sourceCancelled) return result;
             const auto cache = file (track, ".cache.json");
-            if ((! refresh || ! online.load()) && cache.existsAsFile() && readDocument (cache, result.document, sourceIdentity).wasOk())
-            { result.state = State::ready; return result; }
+            LyricsDocument cached;
+            int cacheVersion = 0;
+            const bool hasCache = cache.existsAsFile()
+                && readDocument (cache, cached, sourceIdentity, &cacheVersion).wasOk();
+            if (hasCache && ((! refresh && cacheVersion >= 2) || ! online.load() || ! allowNetwork))
+            {
+                result.document = std::move (cached);
+                result.state = State::ready;
+                return result;
+            }
             if (! online.load() || ! allowNetwork) return result;
-            juce::String text;
-            auto status = lookup (*sourceCancelled, text);
+            LyricsBundle bundle;
+            auto status = lookup (*sourceCancelled, bundle);
             if (isCancelled() || *sourceCancelled) return result;
-            if (status.failed()) { result.state = State::networkError; result.error = status.getErrorMessage(); return result; }
-            if (text.getNumBytesAsUTF8() > maximumLyricsBytes) status = juce::Result::fail ("Source lyrics exceed the size limit.");
-            else status = parseLyrics (text, result.document);
-            if (status.failed()) { result.state = State::invalid; result.error = status.getErrorMessage(); return result; }
-            result.document.sourceLabel = "Music source";
-            auto value = storedDocument (text, result.document);
-            value.getDynamicObject()->setProperty ("lookupIdentity", sourceIdentity);
-            result.error = writeJson (cache, value).getErrorMessage();
-            result.state = State::ready;
+            if (status.failed())
+            {
+                result.state = State::networkError;
+                result.error = status.getErrorMessage();
+            }
+            else if ((status = parseLyricsBundle (bundle, result.document)).failed())
+            {
+                result.state = State::invalid;
+                result.error = status.getErrorMessage();
+            }
+            else
+            {
+                result.document.sourceLabel = "Music source";
+                auto value = storedDocument (bundle, result.document);
+                value.getDynamicObject()->setProperty ("lookupIdentity", sourceIdentity);
+                result.error = writeJson (cache, value).getErrorMessage();
+                result.state = State::ready;
+                return result;
+            }
+            if (hasCache)
+            {
+                result.document = std::move (cached);
+                result.state = State::ready;
+            }
             return result;
         }
         const auto sidecar = track.file == juce::File {} ? juce::File {} : track.file.withFileExtension ("lrc");
@@ -509,10 +549,26 @@ struct LyricsService::Impl final : private juce::Timer
         return result;
     }
 
+    juce::Result saveSettings (bool onlineValue, bool translationValue, bool romanizationValue)
+    {
+        auto* value = new juce::DynamicObject();
+        value->setProperty ("online", onlineValue);
+        value->setProperty ("translationVisible", translationValue);
+        value->setProperty ("romanizationVisible", romanizationValue);
+        const auto saved = writeJson (root.getChildFile ("settings.json"), juce::var (value));
+        if (saved.wasOk())
+        {
+            translationVisible = translationValue;
+            romanizationVisible = romanizationValue;
+            if (online.exchange (onlineValue) && ! onlineValue) nextRequest();
+        }
+        return saved;
+    }
+
     juce::File root;
     HttpGet http;
     std::shared_ptr<Lifetime> lifetime = std::make_shared<Lifetime>();
-    std::atomic<bool> online { true };
+    std::atomic<bool> online { true }, translationVisible { true }, romanizationVisible { true };
     std::mutex mutex, networkMutex;
     std::condition_variable condition;
     std::deque<Work> queue;
@@ -651,15 +707,18 @@ bool LyricsService::isOnlineLookupEnabled() const noexcept { return impl->online
 
 juce::Result LyricsService::setOnlineLookupEnabled (bool enabled)
 {
-    auto* value = new juce::DynamicObject();
-    value->setProperty ("online", enabled);
-    const auto saved = writeJson (impl->root.getChildFile ("settings.json"), juce::var (value));
-    if (saved.wasOk())
-    {
-        impl->online = enabled;
-        if (! enabled) impl->nextRequest();
-    }
-    return saved;
+    return impl->saveSettings (enabled, impl->translationVisible, impl->romanizationVisible);
+}
+
+bool LyricsService::isTranslationVisible() const noexcept { return impl->translationVisible.load(); }
+bool LyricsService::isRomanizationVisible() const noexcept { return impl->romanizationVisible.load(); }
+juce::Result LyricsService::setTranslationVisible (bool enabled)
+{
+    return impl->saveSettings (impl->online, enabled, impl->romanizationVisible);
+}
+juce::Result LyricsService::setRomanizationVisible (bool enabled)
+{
+    return impl->saveSettings (impl->online, impl->translationVisible, enabled);
 }
 
 juce::String LyricsService::trackKey (const TrackItem& track)

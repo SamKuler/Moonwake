@@ -134,6 +134,7 @@ public:
         juce::Rectangle<float> duration;
         juce::Rectangle<float> artist {};
         juce::Rectangle<float> album {};
+        juce::Rectangle<float> index {};
     };
 
     struct ArtworkImageStyle

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 namespace
 {
@@ -27,6 +28,28 @@ bool timestamp (const juce::String& text, double& seconds)
     seconds = static_cast<double> (minutes.getIntValue() * 60000 + whole.getIntValue() * 1000 + milliseconds) / 1000.0;
     return true;
 }
+
+juce::String readableWords (const juce::String& text)
+{
+    juce::String result;
+    int position = 0;
+    while (position < text.length())
+    {
+        const auto open = text.indexOfChar (position, '<');
+        if (open < 0) { result += text.substring (position); break; }
+        result += text.substring (position, open);
+        const auto close = text.indexOfChar (open + 1, '>');
+        if (close < 0) { result += text.substring (open); break; }
+        const auto tag = text.substring (open + 1, close);
+        double seconds = 0;
+        const auto comma = tag.indexOfChar (',');
+        const bool relativeWord = comma > 0 && decimal (tag.substring (0, comma))
+            && decimal (tag.substring (comma + 1));
+        if (timestamp (tag, seconds) || relativeWord) position = close + 1;
+        else { result += '<'; position = open + 1; }
+    }
+    return result;
+}
 }
 
 int LyricsDocument::activeLineAt (double positionSeconds) const noexcept
@@ -37,7 +60,9 @@ int LyricsDocument::activeLineAt (double positionSeconds) const noexcept
     return next == lines.begin() ? -1 : static_cast<int> (next - lines.begin() - 1);
 }
 
-juce::Result parseLyrics (const juce::String& input, LyricsDocument& document)
+namespace
+{
+juce::Result parseStream (const juce::String& input, LyricsDocument& document, bool allowEmpty)
 {
     document = {};
     if (input.getNumBytesAsUTF8() > 1024 * 1024)
@@ -47,7 +72,7 @@ juce::Result parseLyrics (const juce::String& input, LyricsDocument& document)
     const auto rows = juce::StringArray::fromLines (text);
     if (rows.size() > 20000) return juce::Result::fail ("Lyrics contain too many lines.");
     LyricsDocument parsed;
-    juce::StringArray plain;
+    juce::StringArray plain, untimedRows;
     double offsetSeconds = 0.0;
     bool malformedTiming = false;
     for (auto row : rows)
@@ -87,7 +112,9 @@ juce::Result parseLyrics (const juce::String& input, LyricsDocument& document)
         }
         if (badTiming && times.empty()) continue;
         if (metadata && times.empty() && row.isEmpty()) continue;
+        row = readableWords (row);
         plain.add (row);
+        if (times.empty()) untimedRows.add (row);
         for (const auto time : times)
         {
             if (parsed.lines.size() >= 20000) return juce::Result::fail ("Lyrics contain too many timestamps.");
@@ -95,7 +122,7 @@ juce::Result parseLyrics (const juce::String& input, LyricsDocument& document)
         }
     }
     parsed.plainText = plain.joinIntoString ("\n").trim();
-    if (parsed.plainText.isEmpty() || (malformedTiming && parsed.lines.empty()))
+    if ((! allowEmpty && parsed.plainText.isEmpty()) || (malformedTiming && parsed.lines.empty()))
         return juce::Result::fail ("No readable lyrics were found.");
     std::stable_sort (parsed.lines.begin(), parsed.lines.end(),
         [] (const auto& a, const auto& b) { return a.timeSeconds < b.timeSeconds; });
@@ -111,6 +138,71 @@ juce::Result parseLyrics (const juce::String& input, LyricsDocument& document)
         else grouped.push_back (std::move (line));
     }
     parsed.lines = std::move (grouped);
+    if (parsed.isSynced()) parsed.untimedOriginal = untimedRows.joinIntoString ("\n").trim();
     document = std::move (parsed);
+    return juce::Result::ok();
+}
+
+}
+
+juce::Result parseLyrics (const juce::String& input, LyricsDocument& document)
+{
+    return parseStream (input, document, false);
+}
+
+juce::Result parseLyricsBundle (const LyricsBundle& bundle, LyricsDocument& document)
+{
+    document = {};
+    LyricsDocument original, wordTimed, reading, translation;
+    auto primaryStatus = parseStream (bundle.lyric, original, true);
+    auto wordStatus = parseStream (bundle.lxlyric, wordTimed, true);
+    if (wordStatus.failed()) return wordStatus;
+    // A synchronized word-timed stream supplies sentence timing when the original
+    // is absent or only plain text. Its untouched source remains in the cache.
+    if (wordTimed.isSynced() && (! original.isSynced() || original.plainText.isEmpty())) original = std::move (wordTimed);
+    else if (primaryStatus.failed()) return primaryStatus;
+    if (auto status = parseStream (bundle.rlyric, reading, true); status.failed()) return status;
+    if (auto status = parseStream (bundle.tlyric, translation, true); status.failed()) return status;
+
+    if (original.plainText.isEmpty() && reading.plainText.isEmpty() && translation.plainText.isEmpty())
+        return juce::Result::fail ("No readable lyrics were found.");
+
+    if (! original.isSynced() && original.plainText.isNotEmpty())
+    {
+        original.plainRomanization = reading.plainText;
+        original.plainTranslation = translation.plainText;
+        document = std::move (original);
+        return juce::Result::ok();
+    }
+
+    std::map<int64_t, LyricLine> groups;
+    for (auto& line : original.lines)
+    {
+        const auto time = static_cast<int64_t> (std::llround (line.timeSeconds * 1000.0));
+        line.timeSeconds = static_cast<double> (time) / 1000.0;
+        groups.emplace (time, std::move (line));
+    }
+    const auto attach = [&] (const LyricsDocument& stream, juce::String LyricLine::* role)
+    {
+        for (const auto& line : stream.lines)
+        {
+            if (line.text.isEmpty()) continue;
+            const auto time = static_cast<int64_t> (std::llround (line.timeSeconds * 1000.0));
+            auto& group = groups[time];
+            group.timeSeconds = static_cast<double> (time) / 1000.0;
+            group.*role = line.text;
+        }
+    };
+    attach (reading, &LyricLine::romanization);
+    attach (translation, &LyricLine::translation);
+    original.lines.clear();
+    for (auto& [time, line] : groups)
+    {
+        juce::ignoreUnused (time);
+        original.lines.push_back (std::move (line));
+    }
+    original.plainRomanization = reading.isSynced() ? reading.untimedOriginal : reading.plainText;
+    original.plainTranslation = translation.isSynced() ? translation.untimedOriginal : translation.plainText;
+    document = std::move (original);
     return juce::Result::ok();
 }

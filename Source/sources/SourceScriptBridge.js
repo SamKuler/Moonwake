@@ -80,7 +80,14 @@
         }
         const id = host.http(JSON.stringify({ url, headers, method: options.method || 'GET', timeout: options.timeout ?? 10000 }), body,
             (error, statusCode, responseHeaders, data) => {
-                if (error) return callback(Error(error), null, null)
+                if (error) {
+                    const transportError = Error(error)
+                    try { return callback(transportError, null, null) }
+                    catch (callbackError) {
+                        if (callbackError === transportError) throw callbackError
+                        throw Error(error + ' Source HTTP callback failed: ' + errorText(callbackError))
+                    }
+                }
                 const type = Object.entries(responseHeaders).find(([k]) => k.toLowerCase() === 'content-type')?.[1] || ''
                 let content = data
                 try {
@@ -94,12 +101,12 @@
 
     const EVENT_NAMES = Object.freeze({ inited:'inited', request:'request', updateAlert:'updateAlert' })
     const header = { name:'', description:'', version:'', author:'', homepage:'' }
-    const comment = /^\s*\/\*\*([\s\S]*?)\*\//.exec(rawScript)
+    const comment = /^\s*\/\*([\s\S]*?)\*\//.exec(rawScript)
     if (comment) for (const line of comment[1].split(/\r?\n/)) {
         const match = /^\s*\*?\s*@(name|description|version|author|homepage)\s+(.+?)\s*$/.exec(line)
         if (match) header[match[1]] = match[2]
     }
-    const actions = ['search','playlist','details','lyrics','artwork','resolve']
+    const actions = ['search','playlist','collections','details','lyrics','artwork','resolve']
     const lxActions = { musicUrl:'resolve', lyric:'lyrics', pic:'artwork' }
     let manifest, handler, lxHandler, updateLog, updateUrl, failure, started = false, outcome
     const optional = (value,max,field) => value == null ? '' : string(value,max,field)
@@ -151,8 +158,8 @@
             check(event === EVENT_NAMES.inited && record(payload?.sources), 'Invalid LX initialization')
             const providers = Object.entries(payload.sources).map(([key,p]) => {
                 check(p?.type === 'music', 'Invalid LX provider type')
-                const declared = list(p.actions, key === 'local' ? Object.keys(lxActions) : ['musicUrl'], 'LX actions')
-                const qualities = list(p.qualitys, key === 'local' ? [] : ['128k','320k','flac','flac24bit'], 'LX qualities')
+                const declared = list(p.actions, Object.keys(lxActions), 'LX actions')
+                const qualities = list(p.qualitys, key === 'local' ? [] : null, 'LX qualities')
                 return { id:key, name:p.name || key, actions:declared.map(a => lxActions[a]), qualities }
             })
             register('lxDesktop', { ...header, providers }, async ({ provider, action, params }) => {
@@ -168,7 +175,31 @@
             })
         }
     })
-    globalThis.console = Object.freeze({ log(){}, info(){}, warn(){}, error(){}, debug(){} })
+    const consoleMethods = ['assert','clear','debug','error','info','log','table','trace','warn','dir','dirxml',
+        'count','countReset','group','groupCollapsed','groupEnd','time','timeLog','timeEnd']
+    globalThis.console = Object.freeze(Object.fromEntries(consoleMethods.map(name => [name, () => {}])))
+    const timers = new Map()
+    let nextTimerId = 1
+    globalThis.setTimeout = (callback, delay, ...args) => {
+        check(typeof callback === 'function', 'Expected a timer callback')
+        const id = nextTimerId++
+        timers.set(id, { callback, args, due:host.now() + Math.max(0, Number(delay) | 0) })
+        return id
+    }
+    globalThis.clearTimeout = id => { timers.delete(Number(id) | 0) }
+    const runTimers = () => {
+        const now = host.now()
+        // Snapshot IDs so callbacks can cancel peers and schedule work for the next poll.
+        const ready = [...timers].filter(([,timer]) => timer.due <= now)
+            .sort((a,b) => a[1].due - b[1].due).map(([id]) => id)
+        for (const id of ready) {
+            const timer = timers.get(id)
+            if (!timer) continue
+            timers.delete(id)
+            const { callback, args } = timer
+            callback(...args)
+        }
+    }
     const errorText = e => String(e?.message || e || 'Source script failed').slice(0,1024)
     const serialize = value => {
         const text = JSON.stringify(value)
@@ -176,7 +207,8 @@
         return text
     }
     return function poll() {
-        if (failure) return JSON.stringify({ error:failure })
+        if (!failure && outcome === undefined) runTimers()
+        if (failure) { timers.clear(); return JSON.stringify({ error:failure }) }
         if (manifest && !started) {
             started = true
             try {
@@ -197,7 +229,8 @@
                 }
             } catch (error) { failure = errorText(error) }
         }
-        if (failure) return JSON.stringify({ error:failure })
+        if (failure) { timers.clear(); return JSON.stringify({ error:failure }) }
+        if (outcome !== undefined) timers.clear()
         return outcome
     }
 })

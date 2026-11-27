@@ -22,12 +22,166 @@ Snapshot waitFor (AudioVisualiser& analyser, double seconds)
     return analyser.snapshot();
 }
 
+std::span<const float> peakBands (const Snapshot& frame, AudioVisualiser::PeakToken token)
+{
+    for (const auto& peak : frame.peakHolds)
+        if (peak.token == token) return peak.bands;
+    return {};
+}
+
 class AudioVisualiserTests final : public juce::UnitTest
 {
 public:
     AudioVisualiserTests() : UnitTest ("AudioVisualiser", "audio") {}
     void runTest() override
     {
+        beginTest ("Polar coordinates retain channel direction and absolute amplitude");
+        {
+            constexpr float radians = 180.f / juce::MathConstants<float>::pi;
+            for (auto [left, right, angle] : std::initializer_list<std::array<float, 3>> {
+                    { 0.8f, 0.f, -45.f }, { 0.f, 0.8f, 45.f }, { 0.8f, 0.8f, 0.f },
+                    { 0.8f, -0.8f, -90.f }, { -0.8f, 0.8f, 90.f } })
+            {
+                const auto p = VisualiserPolarHistory::project (left, right);
+                const auto quiet = VisualiserPolarHistory::project (left * 0.5f, right * 0.5f);
+                expectWithinAbsoluteError (p.angle * radians, angle, 0.0001f);
+                expectWithinAbsoluteError (quiet.radius, p.radius * 0.5f, 1.e-6f);
+                expectWithinAbsoluteError (quiet.angle, p.angle, 1.e-6f);
+            }
+            for (float amplitude : { 0.8f, 0.4f })
+            {
+                VisualiserPolarHistory history;
+                Snapshot frame;
+                frame.sampleRate = 48000;
+                frame.raw.assign (1600, { amplitude, amplitude });
+                frame.rawEndSeconds = 1599.0 / frame.sampleRate;
+                history.update (frame, 0);
+                expectWithinAbsoluteError (*std::max_element (history.levels().begin(), history.levels().end()), amplitude, 1.e-6f);
+                const auto row = static_cast<size_t> (std::lround ((1.f - amplitude) * (VisualiserPolarHistory::height - 1)));
+                expectWithinAbsoluteError (history.sampleIntensities()[row * VisualiserPolarHistory::width + VisualiserPolarHistory::width / 2], 1.f, 1.e-6f);
+            }
+        }
+
+        beginTest ("Polar history consumes snapshots once and releases by elapsed time");
+        {
+            VisualiserPolarHistory history;
+            Snapshot frame;
+            frame.sampleRate = 48000;
+            frame.raw.assign (1600, { 0.5f, 0.5f });
+            frame.rawEndSeconds = 1599.0 / frame.sampleRate;
+            history.update (frame, 0);
+            const auto index = static_cast<size_t> ((VisualiserPolarHistory::height - 1) / 2 * VisualiserPolarHistory::width + VisualiserPolarHistory::width / 2);
+            history.update (frame, 0);
+            expectWithinAbsoluteError (history.levels()[VisualiserPolarHistory::bands / 2], 0.5f, 1.e-6f);
+            expectWithinAbsoluteError (history.sampleIntensities()[index], 1.f, 1.e-6f);
+            history.update (frame, 0.25);
+            const auto released = 0.5f * std::pow (10.f, -6.f / 20.f);
+            expectWithinAbsoluteError (history.levels()[VisualiserPolarHistory::bands / 2], released, 1.e-6f);
+            history.update (frame, VisualiserPolarHistory::sampleHalfLifeSeconds);
+            expectWithinAbsoluteError (history.sampleIntensities()[index], 0.5f, 1.e-6f);
+            const auto frozenPeak = history.levels()[VisualiserPolarHistory::bands / 2];
+            history.resume (100);
+            frame.raw.assign (1600, {});
+            frame.rawEndSeconds += 100;
+            history.update (frame, 100);
+            expectWithinAbsoluteError (history.levels()[VisualiserPolarHistory::bands / 2], frozenPeak, 1.e-6f);
+            expectWithinAbsoluteError (history.sampleIntensities()[index], 0.5f, 1.e-6f);
+            history.update (frame, 104);
+            expect (*std::max_element (history.sampleIntensities().begin(), history.sampleIntensities().end()) == 0);
+            expect (*std::max_element (history.levels().begin(), history.levels().end()) < 0.00001f);
+        }
+
+        beginTest ("Polar reset boundaries discard the previous stream");
+        for (int boundary : { 0, 1, 2 })
+        {
+            VisualiserPolarHistory history;
+            Snapshot frame;
+            frame.sampleRate = 48000;
+            frame.raw.assign (1600, { 0.5f, 0.5f });
+            frame.rawEndSeconds = 1599.0 / frame.sampleRate;
+            history.update (frame, 0);
+            frame.raw.assign (1600, {});
+            if (boundary == 0) ++frame.epoch;
+            if (boundary == 1) ++frame.droppedFrames;
+            if (boundary == 2) frame.sampleRate = 96000;
+            history.update (frame, 0.1);
+            expect (*std::max_element (history.levels().begin(), history.levels().end()) == 0);
+            expect (*std::max_element (history.sampleIntensities().begin(), history.sampleIntensities().end()) == 0);
+        }
+
+        beginTest ("Polar consumes early transients from production snapshots at high sample rates");
+        for (double rate : { 48000.0, 192000.0, 384000.0 })
+        {
+            AudioVisualiser source;
+            source.prepare (rate, juce::AudioChannelSet::stereo());
+            source.setActive (true);
+            const auto interval = static_cast<int> (std::ceil (rate / Snapshot::framesPerSecond));
+            juce::AudioBuffer<float> pcm (2, interval);
+            pcm.clear();
+            pcm.setSample (0, 0, 0.5f);
+            source.push (pcm, 0, interval, source.beginBlock());
+            Snapshot frame;
+            for (int i = 0; i < 500; ++i)
+            {
+                frame = source.snapshot();
+                if (frame.raw.size() == static_cast<size_t> (interval)) break;
+                juce::Thread::sleep (2);
+            }
+            expectEquals (static_cast<int> (frame.raw.size()), interval);
+            expectEquals (static_cast<int> (frame.droppedFrames), 0);
+            expectWithinAbsoluteError (frame.rawEndSeconds, (interval - 1.0) / rate, 1.e-9);
+            VisualiserPolarHistory history;
+            history.update (frame, 0);
+            const auto peak = std::max_element (history.levels().begin(), history.levels().end());
+            expectEquals (static_cast<int> (peak - history.levels().begin()), (VisualiserPolarHistory::bands - 1) / 4);
+            const auto amplitude = std::sqrt (0.125) * std::pow (10.0, -VisualiserPolarHistory::levelReleaseDbPerSecond * (interval - 1.0) / rate / 20.0);
+            expectWithinAbsoluteError (*peak, static_cast<float> (amplitude), 1.e-6f);
+            expect (*std::max_element (history.sampleIntensities().begin(), history.sampleIntensities().end()) > 0.94f);
+        }
+
+        beginTest ("Shared Polar display freezes, resumes and clears through the existing lifecycle");
+        {
+            AudioVisualiser source;
+            source.prepare (48000, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (source);
+            AudioVisualiserDisplay display (feed);
+            struct Consumer : AudioVisualiserDisplay::Consumer { void displayChanged() override {} } consumer;
+            auto options = display.options();
+            options.stereo = StereoMode::polarSample;
+            display.setOptions (options);
+            display.setVisible (consumer, true);
+            juce::AudioBuffer<float> pcm (2, n);
+            for (int ch = 0; ch < 2; ++ch) std::fill_n (pcm.getWritePointer (ch), n, 0.5f);
+            source.push (pcm, 0, n, source.beginBlock());
+            waitFor (source, n / 48000.0);
+            feed.poll();
+            display.setFrozen (true);
+            display.setFrozen (false);
+            display.setFrozen (true);
+            const auto peak = *std::max_element (display.polarHistory().levels().begin(), display.polarHistory().levels().end());
+            expect (peak > 0.49f);
+            const auto revision = display.polarHistory().revision();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+            expectEquals (display.polarHistory().revision(), revision);
+            options.stereo = StereoMode::polarLevel;
+            display.setOptions (options);
+            expectEquals (display.polarHistory().revision(), revision);
+            display.clear();
+            expect (*std::max_element (display.polarHistory().levels().begin(), display.polarHistory().levels().end()) == 0);
+            expect (*std::max_element (display.polarHistory().sampleIntensities().begin(), display.polarHistory().sampleIntensities().end()) == 0);
+            display.setVisible (consumer, false);
+            expect (source.beginBlock() == 0);
+        }
+
+        beginTest ("Stereo modes retain their stored identities across reloads");
+        for (int stored = 0; stored < 6; ++stored)
+        {
+            VisualiserOptions options;
+            options.stereo = static_cast<StereoMode> (stored);
+            const auto tree = storeVisualiserPreferences (options);
+            expect (readVisualiserPreferences (tree) == options);
+        }
+
         beginTest ("Screen-column reduction preserves transients and sample order");
         {
             std::array<float, 33> signal {};
@@ -59,7 +213,8 @@ public:
         {
             AudioVisualiser source;
             source.prepare (48000, juce::AudioChannelSet::stereo());
-            AudioVisualiserDisplay display (source);
+            AudioVisualiserFeed feed (source);
+            AudioVisualiserDisplay display (feed);
             struct Consumer : AudioVisualiserDisplay::Consumer { void displayChanged() override {} } consumer;
             auto options = display.options();
             options.spectrumFrequency.scale = scale;
@@ -74,6 +229,7 @@ public:
                     pcm.setSample (ch, i, 0.5f * std::sin (juce::MathConstants<float>::twoPi * 768.f * static_cast<float> (i) / n));
             source.push (pcm, 0, n, source.beginBlock());
             const auto loud = waitFor (source, n / 48000.0);
+            feed.poll();
             display.setFrozen (true);
             display.setFrozen (false);
             expectEquals (static_cast<int> (display.spectrum().size()), bands);
@@ -88,6 +244,7 @@ public:
             pcm.clear();
             source.push (pcm, 0, pcm.getNumSamples(), source.beginBlock());
             waitFor (source, (n + 10 * 1600) / 48000.0);
+            feed.poll();
             display.setFrozen (true);
             display.setFrozen (false);
             expect (display.spectrum()[peak] < 1.e-9f);
@@ -200,7 +357,9 @@ public:
             AudioVisualiser source;
             source.prepare (rate, juce::AudioChannelSet::stereo());
             source.setActive (true);
-            source.configurePeakHold (VisualiserScale::mel, 20000, 32);
+            const auto peakToken = source.addPeakHold (VisualiserScale::mel, 20000, 32);
+            const auto otherPeak = source.addPeakHold (VisualiserScale::linear, 16000, 64);
+            (void) source.capture();
             juce::AudioBuffer<float> pcm (2, n * 6);
             pcm.clear();
             for (int i = 0; i < n; ++i)
@@ -222,7 +381,7 @@ public:
             }
             const size_t b = static_cast<size_t> (std::max_element (expected.begin(), expected.end()) - expected.begin());
             expect (expected[b] > 0.05f && frame.spectrumPower[864] == 0);
-            expectWithinAbsoluteError (10.f * std::log10 (frame.peakBands[b] / expected[b]), 0.f, 0.316f);
+            expectWithinAbsoluteError (10.f * std::log10 (peakBands (frame, peakToken)[b] / expected[b]), 0.f, 0.316f);
 
             // An oversized callback fills the bounded FIFO before the worker can finish its FFTs.
             juce::AudioBuffer<float> flood (2, n * 256);
@@ -247,7 +406,11 @@ public:
             expect (after.droppedFrames > 0 && after.raw.size() == 64 && after.history.empty());
             expect (after.correlation == 0 && *std::max_element (after.spectrumPower.begin(), after.spectrumPower.end()) == 0);
             expect (std::all_of (after.xy.begin(), after.xy.end(), [] (const auto& x) { return x[0] == 0 && x[1] == 0; }));
-            expect (*std::max_element (after.peakBands.begin(), after.peakBands.end()) == 0);
+            (void) source.clearPeakHold (peakToken);
+            (void) source.clearPeakHold (otherPeak);
+            after = source.snapshot();
+            expect (*std::max_element (peakBands (after, peakToken).begin(), peakBands (after, peakToken).end()) == 0);
+            expect (*std::max_element (peakBands (after, otherPeak).begin(), peakBands (after, otherPeak).end()) == 0);
         }
 
         beginTest ("Waveform limits round-trip at the quietest automatic scales");
@@ -507,7 +670,7 @@ public:
         AudioVisualiser analyser;
         analyser.prepare (rate, juce::AudioChannelSet::stereo());
         analyser.setActive (true);
-        analyser.configurePeakHold (VisualiserScale::linear, maximumHz, bands);
+        const auto peakToken = analyser.addPeakHold (VisualiserScale::linear, maximumHz, bands);
         juce::AudioBuffer<float> pcm (2, n);
         pcm.clear();
         for (int j = 0; j < tones; ++j)
@@ -529,7 +692,7 @@ public:
             juce::Path curve;
             for (int i = 0; i < bands; ++i)
             {
-                const auto power = frame.peakBands[static_cast<size_t> (i)];
+                const auto power = peakBands (frame, peakToken)[static_cast<size_t> (i)];
                 const float db = juce::Decibels::gainToDecibels (std::sqrt (power), -120.f);
                 const float y = height * std::clamp (-db / 120.f, 0.f, 1.f);
                 const float x = (height == 48.f ? 1024.f : 8192.f) * static_cast<float> (axis.centre (i));

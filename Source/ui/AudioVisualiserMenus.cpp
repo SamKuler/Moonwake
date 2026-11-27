@@ -2,6 +2,8 @@
 
 void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::Point<int>> screenPoint)
 {
+    if (! isEnabled()) return;
+    const auto& data = shared.snapshot();
     juce::PopupMenu menu;
     menu.setLookAndFeel (&adapter);
     auto safe = juce::Component::SafePointer<AudioVisualiserComponent> (this);
@@ -9,7 +11,7 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
     {
         group.addItem (std::move (label), enabled, checked, [safe, edit]
         {
-            if (safe == nullptr) return;
+            if (safe == nullptr || ! safe->isEnabled()) return;
             auto next = safe->opts;
             edit (next);
             safe->shared.setOptions (next);
@@ -85,7 +87,7 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
     }
     if (panel == 3)
     {
-        modes (&VisualiserOptions::stereo, { "Mid / Side", "Lissajous (L / R)", "Relative energy fan", "3D time trail" });
+        modes (&VisualiserOptions::stereo, { "Mid / Side", "Lissajous (L / R)", "Relative energy fan", "3D time trail", "Polar Sample", "Polar Level (Peak)" });
         if (opts.stereo == StereoMode::trail)
             range ("Trail length", &VisualiserOptions::trailMs, { 100, 500, 1000, 2000 }, " ms");
     }
@@ -108,25 +110,35 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
     }
     menu.addSubMenu ("Signal colours", palette);
     menu.addSeparator();
-    if (singlePlot)
-    {
-        if (auto* host = findParentComponentOfClass<AudioVisualiserWindow>())
+    juce::PopupMenu plots;
+    for (auto plot : visualiserPlots)
+        plots.addItem (visualiserPlotTitles[static_cast<size_t> (plot)], true, plot == currentPlot, [safe, plot]
         {
-            menu.addItem ("Keep window on top", true, host->isAlwaysOnTop(), [safe]
-            {
-                if (safe)
-                    if (auto* window = safe->findParentComponentOfClass<AudioVisualiserWindow>()) window->togglePin();
-            });
-        }
-        menu.addItem ("Freeze all analysis", true, shared.isFrozen(), [safe]
-        {
-            if (safe) safe->shared.setFrozen (! safe->shared.isFrozen());
+            if (! safe || ! safe->isEnabled()) return;
+            safe->setPlot (plot);
+            if (safe->onPlotChanged) safe->onPlotChanged (plot);
         });
-        menu.addItem ("Clear analysis history", [safe] { if (safe) safe->shared.clear(); });
+    menu.addSubMenu ("Chart type", plots);
+    if (onOpenWindow) menu.addItem ("Open in window", [safe] { if (safe && safe->isEnabled() && safe->onOpenWindow) safe->onOpenWindow(); });
+    if (onDuplicate) menu.addItem ("Duplicate panel", [safe] { if (safe && safe->isEnabled() && safe->onDuplicate) safe->onDuplicate(); });
+    if (auto* host = findParentComponentOfClass<AudioVisualiserWindow>())
+        menu.addItem ("Keep window on top", true, host->isAlwaysOnTop(), [safe]
+        {
+            if (safe && safe->isEnabled())
+                if (auto* window = safe->findParentComponentOfClass<AudioVisualiserWindow>()) window->togglePin();
+        });
+    menu.addSeparator();
+    menu.addItem ("Freeze this panel", true, shared.isFrozen(), [safe]
+    {
+        if (safe && safe->isEnabled()) safe->shared.setFrozen (! safe->shared.isFrozen());
+    });
+    menu.addItem ("Clear this panel", [safe] { if (safe && safe->isEnabled()) safe->shared.clear(); });
+    if (onRemove)
+    {
+        menu.addSeparator();
+        menu.addItem ("Remove panel", [safe] { if (safe && safe->isEnabled() && safe->onRemove) safe->onRemove(); });
     }
-    else if (openWindow)
-        menu.addItem ("Open in window", [safe, panel] { if (safe) safe->openWindow (static_cast<VisualiserPlot> (panel)); });
-    auto anchor = juce::PopupMenu::Options().withTargetComponent (&settings[panel]);
+    auto anchor = juce::PopupMenu::Options().withTargetComponent (&settings);
     if (screenPoint) anchor = anchor.withTargetScreenArea ({ screenPoint->x, screenPoint->y, 1, 1 });
     menu.showMenuAsync (anchor);
 }
