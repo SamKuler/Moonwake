@@ -824,7 +824,7 @@ juce::String AudioEngine::replaceEffectPlugins (std::vector<PreparedEffect> effe
 juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConfiguration& configuration,
                                                        std::vector<PreparedEffect> effects)
 {
-    if (! initialised || ! deviceBackend) return "Audio is not initialised.";
+    if (! initialised) return "Audio is not initialised.";
     if (std::none_of (outputLayouts().begin(), outputLayouts().end(), [&] (const auto& layout)
         { return layout.layout == configuration.layout; })) return "The requested output layout is unavailable.";
     if (! std::isfinite (configuration.sampleRate) || configuration.sampleRate < 0.0 || configuration.bufferSize < 0)
@@ -1177,7 +1177,7 @@ juce::String AudioEngine::applyOutputDevice (const juce::String& deviceName,
                                              juce::String* routingWarning)
 {
     if (routingWarning != nullptr) routingWarning->clear();
-    if (! initialised || ! deviceBackend)
+    if (! initialised)
         return "Audio is not initialised.";
     const auto devices = deviceBackend->getOutputDeviceNames();
     if (! devices.contains (deviceName))
@@ -1252,7 +1252,7 @@ juce::String AudioEngine::applyOutputDevice (const juce::String& deviceName,
 
 juce::String AudioEngine::setOutputRouting (const std::vector<int>& physicalOutputs)
 {
-    if (! initialised || ! deviceBackend)
+    if (! initialised)
         return "Audio is not initialised.";
     const auto state = deviceBackend->getCurrentDeviceState();
     juce::BigInteger mask;
@@ -1341,7 +1341,7 @@ juce::String AudioEngine::openDeviceConfiguration()
 
 juce::String AudioEngine::setSampleRate (double sampleRate)
 {
-    if (! initialised || ! deviceBackend)
+    if (! initialised)
         return "Audio is not initialised.";
     const auto state = deviceBackend->getCurrentDeviceState();
     if (! state.open) return "No audio output device is active.";
@@ -1514,7 +1514,7 @@ void AudioEngine::RoutedSourcePlayer::audioDeviceIOCallbackWithContext (
 
 juce::String AudioEngine::setBufferSize (int bufferSize)
 {
-    if (! initialised || ! deviceBackend)
+    if (! initialised)
         return "Audio is not initialised.";
     const auto state = deviceBackend->getCurrentDeviceState();
     if (! state.open) return "No audio output device is active.";

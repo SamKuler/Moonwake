@@ -608,6 +608,9 @@ public:
                         root.getProperty ("children", {}).getArray()->add (
                             componentNode (juce::String ("rack-") + id, id, focus++));
                 }
+                if (descriptor.id == "visualizer.view" && presentation == "plotsOnly")
+                    root.getProperty ("children", {}).getArray()->add (
+                        componentNode ("presentation-toolbar", "visualizer.toolbar", 210));
                 SkinValidationReport report;
                 expect (compileLayout (layoutDocument (std::move (root)),
                                        SkinLayoutEntry::listening, report).has_value(),

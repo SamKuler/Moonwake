@@ -9,6 +9,14 @@
 
 namespace
 {
+bool schemaScalarsEqual (const juce::var& value, const juce::var& expected)
+{
+    if (expected.isInt() || expected.isInt64() || expected.isDouble())
+        return (value.isInt() || value.isInt64() || value.isDouble())
+            && juce::exactlyEqual (static_cast<double> (value), static_cast<double> (expected));
+    return value.equalsWithSameType (expected);
+}
+
 bool isSafePackagePath (const juce::String& value)
 {
     if (value.isEmpty() || value.startsWithChar ('/') || value.containsChar ('\\'))
@@ -60,13 +68,13 @@ public:
         }
 
         if (schema.getDynamicObject()->hasProperty ("const")
-            && value != schema.getProperty ("const", {}))
+            && ! schemaScalarsEqual (value, schema.getProperty ("const", {})))
             return fail ("SCHEMA003", pointer, "Value does not match the required constant.");
 
         if (const auto choices = schema.getProperty ("enum", {}); choices.isArray())
         {
             const auto found = std::any_of (choices.getArray()->begin(), choices.getArray()->end(),
-                                            [&] (const auto& choice) { return value == choice; });
+                                            [&] (const auto& choice) { return schemaScalarsEqual (value, choice); });
             if (! found)
                 return fail ("SCHEMA003", pointer, "Value is not a recognised enum member.");
         }

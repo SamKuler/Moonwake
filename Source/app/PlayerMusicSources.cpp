@@ -731,7 +731,6 @@ void PlayerMusicSources::nextPage()
     if (! impl->state.page || impl->state.page->nextCursor.isEmpty()) return;
     const auto& p = *impl->state.page;
     auto history = impl->history;
-    if (history.size() >= 200) { impl->finish (Status::fail ("Catalogue page history is full.")); return; }
     history.add (p.cursor);
     impl->fetch (p.sourceId, p.provider, p.action, p.input, p.nextCursor, std::move (history));
 }

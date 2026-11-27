@@ -107,7 +107,13 @@ public:
         const auto fixtures = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/sources");
         auto script = root.getChildFile ("source.js");
         auto code = fixtures.getChildFile ("managed-catalogue.js").loadFileAsString()
-            .replace ("AUDIO_URL", base + "/music.wav").replace ("ART_URL", image.address()).replace ("LYRIC_URL", lyricGate.address());
+            .replace ("AUDIO_URL", base + "/music.wav").replace ("ART_URL", image.address()).replace ("LYRIC_URL", lyricGate.address())
+            .replace ("if (params.query === 'pending')", R"JS(
+    if (params.query === 'page-history') {
+        const page = Number(params.cursor || '1')
+        return {items:[track(String(page))], nextCursor:page === 203 ? '100' : String(page + 1)}
+    }
+    if (params.query === 'pending'))JS");
         expect (script.replaceWithText (code));
         MusicSourceStore store (root.getChildFile ("sources.xml"));
         MusicSourceConfiguration savedConnections;
@@ -123,9 +129,10 @@ public:
         auto& api = player.musicSources();
         const auto completed = [&]
         {
-            expect (await ([&] { return ! api.view().busy; }));
+            const auto finished = await ([&] { return ! api.view().busy; });
+            expect (finished);
             expect (api.view().error.isEmpty(), api.view().error);
-            return api.view().error.isEmpty();
+            return finished && api.view().error.isEmpty();
         };
         auto install = [&] (juce::File from)
         {
@@ -150,6 +157,31 @@ public:
         expectEquals (api.view().page->items.front().track.source.itemId, juce::String ("02"));
         api.previousPage(); completed();
         expect (! api.view().canGoBack);
+        beginTest ("Catalogue navigation reaches page 202, returns to the previous page and rejects a cursor cycle");
+        api.search (native, "performances", "page-history");
+        if (! completed()) return;
+        for (int page = 2; page <= 202; ++page)
+        {
+            api.nextPage();
+            if (! completed()) return;
+        }
+        const auto currentItem = [&]
+        {
+            const auto& page = api.view().page;
+            return page && page->items.size() == 1 ? page->items.front().track.source.itemId : juce::String {};
+        };
+        expectEquals (currentItem(), juce::String ("202"));
+        api.previousPage();
+        if (! completed()) return;
+        expectEquals (currentItem(), juce::String ("201"));
+        api.nextPage();
+        if (! completed()) return;
+        expectEquals (currentItem(), juce::String ("202"));
+        const auto lastGoodPage = api.view().page;
+        api.nextPage();
+        expect (await ([&] { return ! api.view().busy; }));
+        expect (api.view().page == lastGoodPage);
+        expectEquals (api.view().error, juce::String ("Catalogue returned a repeated page cursor."));
         beginTest ("Rejected details supersede an in-flight search and keep its validation error");
         {
             juce::WaitableEvent entered, release;

@@ -17,7 +17,6 @@ struct PluginScanProcessResult
 {
     PluginScanProcessOutcome outcome = PluginScanProcessOutcome::launchFailed;
     juce::uint32 exitCode = 0;
-    juce::String output;
     juce::String diagnostic;
 };
 

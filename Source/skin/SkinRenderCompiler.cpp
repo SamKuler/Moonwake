@@ -82,28 +82,11 @@ public:
         }
 
         const auto& root = document.value();
-        const auto parsedTarget = skinRenderTargetFromName (
-            root.getProperty ("target", {}).toString());
-        if (! parsedTarget)
-        {
-            fail ("RENDER001", "/target", "Renderer target is unknown.");
-            return std::nullopt;
-        }
-        target = *parsedTarget;
+        target = *skinRenderTargetFromName (root.getProperty ("target", {}).toString());
 
         SkinRenderProgram result;
         result.target = target;
         const auto* layers = root.getProperty ("layers", {}).getArray();
-        if (layers == nullptr)
-        {
-            fail ("RENDER004", "/layers", "Renderer layers must be an array.");
-            return std::nullopt;
-        }
-        if (layers->size() > SkinRenderLimits::maximumRootLayers)
-        {
-            fail ("RENDER010", "/layers", "Renderer has more than 1024 root layers.");
-            return std::nullopt;
-        }
 
         for (int i = 0; i < layers->size(); ++i)
         {
@@ -333,11 +316,6 @@ private:
         const juce::var& raw, const juce::String& pointer, int depth,
         bool nestedBelowRepeat, std::optional<juce::String> activeRepeatSource)
     {
-        if (! raw.isObject() || raw.isArray())
-        {
-            fail ("RENDER004", pointer, "Layer must be an object.");
-            return std::nullopt;
-        }
         if (++declaredNodes > SkinRenderLimits::maximumDeclaredNodes
             || depth > SkinRenderLimits::maximumLayerDepth)
         {
@@ -346,24 +324,14 @@ private:
         }
 
         const auto id = raw.getProperty ("id", {}).toString();
-        if (id.isEmpty())
-        {
-            fail ("RENDER004", pointer + "/id", "Layer ID is required.");
-            return std::nullopt;
-        }
         if (! layerIds.insert (id).second)
         {
             fail ("RENDER003", pointer + "/id", "Layer ID is duplicated: " + id + ".");
             return std::nullopt;
         }
 
-        const auto parsedPrimitive = skinPrimitiveFromName (raw.getProperty ("type", {}).toString());
-        if (! parsedPrimitive)
-        {
-            fail ("RENDER002", pointer + "/type", "Layer primitive is unknown.");
-            return std::nullopt;
-        }
-        if (nestedBelowRepeat && *parsedPrimitive == SkinPrimitive::repeat)
+        const auto primitive = *skinPrimitiveFromName (raw.getProperty ("type", {}).toString());
+        if (nestedBelowRepeat && primitive == SkinPrimitive::repeat)
         {
             fail ("RENDER008", pointer, "repeat.template cannot contain another repeat.");
             return std::nullopt;
@@ -371,7 +339,7 @@ private:
 
         SkinRenderLayer layer;
         layer.id = id;
-        layer.primitive = *parsedPrimitive;
+        layer.primitive = primitive;
         validateTopLevelFields (raw, layer.primitive, pointer);
         if (report.hasErrors()) return std::nullopt;
 
@@ -721,12 +689,6 @@ private:
                           const std::optional<juce::String>& repeatSource)
     {
         const auto* children = raw.getProperty ("children", {}).getArray();
-        if (children == nullptr
-            || children->size() > SkinRenderLimits::maximumChildrenPerGroup)
-        {
-            fail ("RENDER004", pointer + "/children", "Group children must be an array of at most 1024 layers.");
-            return false;
-        }
         for (int i = 0; i < children->size(); ++i)
         {
             auto child = compileLayer (children->getReference (i),

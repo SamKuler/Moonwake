@@ -270,6 +270,47 @@ public:
 
     void runTest() override
     {
+        beginTest ("Device transactions follow failed initialisation, recovery and shutdown");
+        {
+            auto backend = std::make_unique<FakeAudioDeviceBackend>();
+            auto* fake = backend.get();
+            fake->initialiseError = "Output device unavailable";
+            AudioEngine engine (std::move (backend));
+            const auto expectTransactionsRejected = [&]
+            {
+                const auto setup = fake->setup;
+                const auto setCalls = fake->setSetupCalls;
+                const auto addCalls = fake->addCallbackCalls;
+                const auto removeCalls = fake->removeCallbackCalls;
+                ListeningOutputConfiguration configuration;
+                configuration.deviceName = "Built-in Output";
+                configuration.sampleRate = 44100.0;
+                configuration.bufferSize = 128;
+                configuration.routing = { 1, 0 };
+                expect (engine.applyListeningConfiguration (configuration, {}).isNotEmpty());
+                expect (engine.selectOutputDevice ("Aggregate 10ch").isNotEmpty());
+                expect (engine.setOutputRouting ({ 1, 0 }).isNotEmpty());
+                expect (engine.setSampleRate (44100.0).isNotEmpty());
+                expect (engine.setBufferSize (128).isNotEmpty());
+                expect (fake->setup == setup);
+                expectEquals (fake->setSetupCalls, setCalls);
+                expectEquals (fake->addCallbackCalls, addCalls);
+                expectEquals (fake->removeCallbackCalls, removeCalls);
+            };
+            expect (engine.initialise().isNotEmpty());
+            expectEquals (fake->addCallbackCalls, 0);
+            expectTransactionsRejected();
+
+            fake->initialiseError.clear();
+            expect (engine.initialise().isEmpty());
+            expect (engine.setSampleRate (44100.0).isEmpty());
+            expectWithinAbsoluteError (fake->setup.sampleRate, 44100.0, 0.01);
+            expect (fake->attachedCallback.load() != nullptr);
+            engine.shutdown();
+            expect (fake->attachedCallback.load() == nullptr);
+            expectTransactionsRejected();
+        }
+
         beginTest ("Default output changes use the device transaction and preserve the preference");
         {
             auto backend = std::make_unique<FakeAudioDeviceBackend>();

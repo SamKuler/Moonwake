@@ -320,12 +320,6 @@ struct SkinLayoutHost::Runtime
 
     bool prepare (SkinValidationReport& report)
     {
-        if (session == nullptr || session->compiledSkin() == nullptr)
-        {
-            report.addError ("RUNTIME007", {}, {},
-                             "Active skin session is unavailable for layout.");
-            return false;
-        }
         buildNode (layout.root, *root, bounds.getPosition().toFloat(),
                    layout.root.clipBounds, true, 1.0f, report);
         std::map<juce::String, int> identityCounts;
@@ -1438,8 +1432,7 @@ void SkinLayoutHost::restoreOriginalStates (const Runtime* next)
 void SkinLayoutHost::detachRuntime (Runtime& value)
 {
     for (const auto& placement : value.placements)
-        if (placement.component != nullptr
-            && placement.component->getParentComponent() != nullptr)
+        if (placement.component->getParentComponent() != nullptr)
             placement.component->getParentComponent()->removeChildComponent (
                 placement.component);
     for (const auto& [key, group] : value.overlayGroups)
@@ -1456,12 +1449,6 @@ bool SkinLayoutHost::attachRuntime (Runtime& value,
 {
     try
     {
-        if (value.hostParent == nullptr)
-        {
-            report.addError ("COMPONENT007", "layout", {},
-                             "Bound components do not share a host parent.");
-            return false;
-        }
         if (scene->getParentComponent() != value.hostParent)
         {
             if (scene->getParentComponent() != nullptr)
@@ -1478,8 +1465,6 @@ bool SkinLayoutHost::attachRuntime (Runtime& value,
 
         for (const auto& placement : value.placements)
         {
-            if (placement.component == nullptr || placement.wrapper == nullptr)
-                throw std::runtime_error ("invalid component placement");
             placement.wrapper->addAndMakeVisible (*placement.component);
             placement.component->setAlpha (placement.alpha);
             placement.component->setExplicitFocusOrder (placement.focusOrder);

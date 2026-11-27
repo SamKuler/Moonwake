@@ -56,7 +56,5 @@ PluginScanProcessResult PluginScanProcess::run (
     result.outcome = PluginScanProcessOutcome::failed;
     result.diagnostic = "Plug-in scanner exited with code "
                       + juce::String (static_cast<int> (result.exitCode)) + ".";
-    if (result.output.isNotEmpty())
-        result.diagnostic += " " + result.output.trim();
     return result;
 }

@@ -41,5 +41,4 @@ private:
     juce::String sourceId, providerId, selectedResource;
     std::shared_ptr<const CatalogPage> displayedPage;
     juce::StringArray matchingPlaylists;
-    bool selecting = false;
 };

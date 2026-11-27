@@ -17,7 +17,7 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
     results.setTitle ("Catalogue results");
     results.getHeader().addColumn ("Album", 4, 160, 70, -1);
     results.setPresentation ("table");
-    provider.onChange = [this] { if (! selecting) chooseProvider(); };
+    provider.onChange = [this] { chooseProvider(); };
     query.onTextChange = [this] { updateActions(); };
     query.onReturnKey = [this] { if (search.isEnabled()) submit (false); };
     search.onClick = [this] { submit (false); };
@@ -90,7 +90,6 @@ void OnlineMusicPanel::changePage (bool forward)
 
 void OnlineMusicPanel::refresh()
 {
-    const juce::ScopedValueSetter<bool> guard (selecting, true);
     const auto& config = sources.view().configuration;
     std::vector<Provider> available;
     for (const auto& source : config.importedSources)

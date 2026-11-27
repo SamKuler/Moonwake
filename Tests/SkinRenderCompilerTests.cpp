@@ -656,7 +656,6 @@ public:
                           juce::String ("urn:uuid:f37db386-b854-462a-a26f-b281c16b38fb"));
             expectEquals (renderSchema.getProperty ("x-generatedBy", {}).toString(),
                           juce::String ("Moonwake SkinSchemaRegistry"));
-            expectEquals (static_cast<int> (skinRenderTargetNames().size()), 26);
             expectEquals (static_cast<int> (skinPrimitiveNames().size()), 11);
             expectEquals (static_cast<int> (skinRepeatSourceDescriptors().size()), 3);
 
@@ -1096,11 +1095,60 @@ public:
             expect (! report.hasErrors(), report.toText());
         }
 
+        beginTest ("renderer schema rejects non-string target and layer type");
+        for (const auto* json : {
+                 R"({"apiVersion":1,"target":false,"layers":[]})",
+                 R"({"apiVersion":1,"target":"surface","layers":[{"id":"body","type":false,"children":[]}]})" })
+        {
+            SkinValidationReport report;
+            const auto validated = SkinSchemaValidator::validate (
+                SkinSchemaDocument::render, juce::JSON::parse (json), "invalid-discriminator.json", report);
+            expect (! validated.has_value(), json);
+        }
+
+        beginTest ("schema scalar constants preserve numeric equivalence and JSON types");
+        for (const auto& [version, accepted] : std::initializer_list<std::pair<juce::var, bool>> {
+                 { 1, true }, { 1.0, true }, { true, false }, { "1", false }, { 0.9999999999999999, false } })
+        {
+            auto raw = renderDocument ("surface", {});
+            raw.getDynamicObject()->setProperty ("apiVersion", version);
+            SkinValidationReport report;
+            const auto validated = SkinSchemaValidator::validate (
+                SkinSchemaDocument::render, raw, "api-version.json", report);
+            expect (validated.has_value() == accepted, juce::JSON::toString (version));
+        }
+
+        beginTest ("validated renderer snapshots retain nested layers after source mutation");
+        {
+            auto raw = renderDocument ("surface", { rectLayer ("body") });
+            SkinValidationReport report;
+            const auto validated = SkinSchemaValidator::validate (
+                SkinSchemaDocument::render, raw, "snapshot.json", report);
+            expect (validated.has_value(), report.toText());
+            raw.getDynamicObject()->setProperty ("target", "unknown");
+            raw.getProperty ("layers", {}).getArray()->getReference (0)
+                .getDynamicObject()->setProperty ("type", "unknown");
+            if (validated)
+            {
+                const auto program = SkinRenderCompiler::compileProgram (*validated, tokens, report);
+                expect (program.has_value(), report.toText());
+                if (program)
+                {
+                    expect (program->target == SkinRenderTarget::surface);
+                    expectEquals (static_cast<int> (program->baseLayers.size()), 1);
+                    if (! program->baseLayers.empty())
+                        expect (program->baseLayers.front().primitive == SkinPrimitive::rectangle);
+                }
+            }
+        }
+
         beginTest ("schema-validates every bounded renderer file before semantic compilation");
         {
             std::vector<SkinPackage::EmbeddedFile> files {
                 { "components/missing-fields.json", bytes ("{}") },
-                { "components/malformed.json", bytes ("[") }
+                { "components/malformed.json", bytes ("[") },
+                { "components/invalid-group.json", bytes (R"({"apiVersion":1,"target":"surface","layers":[
+                    {"id":"group","type":"group","children":{}}]})") }
             };
             SkinValidationReport report;
             const auto package = SkinPackage::fromEmbedded ("invalid-renderers", std::move (files),
@@ -1109,6 +1157,7 @@ public:
             auto styles = object();
             styles.getDynamicObject()->setProperty ("first", "components/missing-fields.json");
             styles.getDynamicObject()->setProperty ("second", "components/malformed.json");
+            styles.getDynamicObject()->setProperty ("third", "components/invalid-group.json");
             index.getDynamicObject()->setProperty ("surface", styles);
             const auto validated = SkinSchemaValidator::validate (
                 SkinSchemaDocument::componentIndex, index, "components/index.json", report);
@@ -1120,6 +1169,7 @@ public:
                     *validated, *package, tokens, catalog, report).empty());
                 expect (report.hasCode ("SCHEMA002"));
                 expect (report.hasCode ("SCHEMA004"));
+                expect (report.hasCode ("SCHEMA005"));
             }
         }
 

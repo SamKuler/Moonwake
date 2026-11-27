@@ -148,8 +148,7 @@ public:
             result.preferredSize = juce::Point<float> (number (size, "width", 0), number (size, "height", 0));
         }
         TreeState baseState;
-        auto base = parseNode (document.getProperty ("root", {}), 1, {}, baseState,
-                               true, 1.0f, false);
+        auto base = parseNode (document.getProperty ("root", {}), 1, {}, baseState);
         if (! base) return std::nullopt;
         result.base = std::move (*base);
         if (result.preferredSize && (result.preferredSize->x < result.base.common.minWidth
@@ -202,8 +201,7 @@ public:
                     return std::nullopt;
                 }
                 TreeState state;
-                auto root = parseNode (raw.getProperty ("root", {}), 1, {}, state,
-                                       true, 1.0f, false);
+                auto root = parseNode (raw.getProperty ("root", {}), 1, {}, state);
                 if (! root) return std::nullopt;
                 breakpoint.root = std::move (*root);
                 result.breakpoints.push_back (std::move (breakpoint));
@@ -419,8 +417,7 @@ private:
     }
 
     std::optional<SkinLayoutNode> parseNode (
-        const juce::var& value, int depth, ParentContext parent, TreeState& state,
-        bool ancestorVisible, float ancestorOpacity, bool ancestorZero)
+        const juce::var& value, int depth, ParentContext parent, TreeState& state)
     {
         if (depth > 32)
         {
@@ -458,12 +455,6 @@ private:
         if (parent.kind == ParentKind::stack && ! validateStackAnchors (node.common))
             return std::nullopt;
 
-        const auto visible = ancestorVisible && node.common.visible
-            && viewState.matches (node.common.visibleWhen);
-        const auto opacity = ancestorOpacity * node.common.opacity;
-        const auto zero = ancestorZero || isExplicitZero (node.common.width)
-                       || isExplicitZero (node.common.height)
-                       || node.common.maxWidth == 0.0f || node.common.maxHeight == 0.0f;
         const auto type = value.getProperty ("type", {}).toString();
         if (type == "row" || type == "column")
         {
@@ -475,7 +466,7 @@ private:
                                        SkinAlign::stretch);
             layout.justify = parseJustify (value.getProperty ("justify", "start").toString());
             if (! parseChildren (value.getProperty ("children", {}), depth, { ParentKind::flex },
-                                 state, visible, opacity, zero, layout.children))
+                                 state, layout.children))
                 return std::nullopt;
             node.payload = std::move (layout);
         }
@@ -493,7 +484,7 @@ private:
                                          static_cast<int> (layout.columns.size()),
                                          static_cast<int> (layout.rows.size()) };
             if (! parseChildren (value.getProperty ("children", {}), depth, childContext,
-                                 state, visible, opacity, zero, layout.children))
+                                 state, layout.children))
                 return std::nullopt;
             node.payload = std::move (layout);
         }
@@ -502,7 +493,7 @@ private:
             node.nodeType = SkinLayoutNodeType::stack;
             SkinStackLayout layout;
             if (! parseChildren (value.getProperty ("children", {}), depth, { ParentKind::stack },
-                                 state, visible, opacity, zero, layout.children))
+                                 state, layout.children))
                 return std::nullopt;
             node.payload = std::move (layout);
         }
@@ -513,7 +504,7 @@ private:
             layout.direction = value.getProperty ("direction", {}).toString() == "horizontal"
                 ? SkinScrollLayout::Direction::horizontal : SkinScrollLayout::Direction::vertical;
             auto child = parseNode (value.getProperty ("child", {}), depth + 1,
-                                    { ParentKind::scroll }, state, visible, opacity, zero);
+                                    { ParentKind::scroll }, state);
             if (! child) return std::nullopt;
             layout.child = std::make_unique<SkinLayoutNode> (std::move (*child));
             node.payload = std::move (layout);
@@ -528,7 +519,7 @@ private:
                 statePaths.insert ("view.effectsBrowserOpen");
             layout.presentation = value.getProperty ("presentation", {}).toString();
             layout.focusOrder = static_cast<int> (value.getProperty ("focusOrder", 0));
-            if (! validateComponent (node.common, layout, state, visible, opacity, zero))
+            if (! validateComponent (node.common, layout, state))
                 return std::nullopt;
             node.payload = std::move (layout);
         }
@@ -626,16 +617,14 @@ private:
     }
 
     bool parseChildren (const juce::var& raw, int parentDepth, ParentContext parent,
-                        TreeState& state, bool visible, float opacity, bool zero,
-                        std::vector<SkinLayoutNode>& result)
+                        TreeState& state, std::vector<SkinLayoutNode>& result)
     {
         const auto* children = raw.getArray();
         jassert (children != nullptr);
         if (children == nullptr) return false;
         for (const auto& child : *children)
         {
-            auto parsed = parseNode (child, parentDepth + 1, parent, state,
-                                     visible, opacity, zero);
+            auto parsed = parseNode (child, parentDepth + 1, parent, state);
             if (! parsed) return false;
             result.push_back (std::move (*parsed));
         }
@@ -674,7 +663,7 @@ private:
     }
 
     bool validateComponent (const SkinLayoutCommon& common, const SkinComponentLayout& component,
-                            TreeState& state, bool visible, float opacity, bool zero)
+                            TreeState& state)
     {
         const auto* descriptor = PlayerComponentCatalog::find (component.componentId);
         if (descriptor == nullptr)
@@ -721,8 +710,6 @@ private:
                 return false;
             }
         }
-        if (visible && opacity > 0.0f && ! zero)
-            state.visibleComponents.insert (component.componentId);
         return true;
     }
 
