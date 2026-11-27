@@ -79,7 +79,7 @@ private:
                            mainWindow != nullptr, mainWindow && mainWindow->isVisualizerWindowOpen (plot));
         menu.addSubMenu ("Analysis windows", plots);
         menu.addItem (2, "Online catalogue");
-        menu.addItem (3, "Music sources…");
+        menu.addItem (3, juce::String::fromUTF8 ("Music sources…"));
         return menu;
     }
     void menuItemSelected (int item, int) override
