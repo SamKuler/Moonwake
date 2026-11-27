@@ -26,6 +26,8 @@ public:
     void finishAnimations();
     void refreshAppearance();
     [[nodiscard]] juce::Colour backgroundColour() const;
+    static juce::Colour resolveBackdrop (SkinSession&, const juce::String& rootStyle,
+                                         juce::Rectangle<float> bounds, float scaleFactor);
     void animateContentReplacement (juce::Component& outgoing, const std::function<void()>& replace);
     [[nodiscard]] std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() const;
     [[nodiscard]] bool isAnimationDriveActive() const noexcept;

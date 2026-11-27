@@ -253,6 +253,62 @@ public:
                 expect (panel.restoreGrid() && before == expand->getBounds());
             }
         }
+        beginTest ("Restoring a frozen grid catches up the spectrogram to the shared frame");
+        auto* expandSpectrum = controlAt<juce::Button> (panel, 8);
+        expect (expandSpectrum != nullptr);
+        if (expandSpectrum)
+        {
+            shared.clear();
+            juce::AudioBuffer<float> signal (2, 24000);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < signal.getNumSamples(); ++i)
+                    signal.setSample (ch, i, static_cast<float> (0.65 * std::sin (juce::MathConstants<double>::twoPi * 500.0 * i / 48000)));
+            analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock());
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+            const auto& startFrame = shared.snapshot();
+            const auto seedCount = startFrame.history.size();
+            expect (seedCount > 0, "Live grid contains the initial 500 Hz portion");
+            if (seedCount == 0) return;
+            const auto startTime = startFrame.history.back().seconds;
+            auto* header = controlAt<juce::Button> (panel, 6);
+            const auto crop = juce::Rectangle<int> (40, header->getBottom() + 8, header->getRight() - 44, 110);
+            const auto seedImage = panel.createComponentSnapshot (crop);
+            expandSpectrum->onClick();
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < signal.getNumSamples(); ++i)
+                    signal.setSample (ch, i, static_cast<float> (0.65 * std::sin (juce::MathConstants<double>::twoPi * 8000.0 * i / 48000)));
+            analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock());
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+            shared.setFrozen (true);
+            const auto& held = shared.snapshot();
+            expect (held.history.size() > seedCount && held.history.back().seconds > startTime + 0.4);
+            const auto peakBin = std::distance (held.spectrumPower.begin(), std::max_element (held.spectrumPower.begin(), held.spectrumPower.end()));
+            expect (std::abs (peakBin - 683) <= 1, "The frozen FFT resolves the new 8 kHz signal");
+            expect (panel.restoreGrid());
+            auto restored = panel.createComponentSnapshot (crop);
+            auto originalOptions = shared.options();
+            auto changed = originalOptions;
+            changed.historyFrequency.scale = VisualiserScale::mel;
+            shared.setOptions (changed);
+            shared.setOptions (originalOptions);
+            auto rebuilt = panel.createComponentSnapshot (crop);
+            juce::Image::BitmapData a (restored, juce::Image::BitmapData::readOnly);
+            juce::Image::BitmapData b (rebuilt, juce::Image::BitmapData::readOnly);
+            bool equal = true;
+            for (int y = 0; y < crop.getHeight() && equal; ++y)
+                equal = std::memcmp (a.getLinePointer (y), b.getLinePointer (y), static_cast<size_t> (crop.getWidth() * a.pixelStride)) == 0;
+            expect (equal, "Restored frozen texture must match a fresh projection of the same snapshot");
+            juce::Image::BitmapData seed (seedImage, juce::Image::BitmapData::readOnly);
+            int newSignalPixels = 0;
+            for (int y = 0; y < a.height; ++y)
+                for (int x = juce::jmax (0, a.width - 16); x < a.width; ++x)
+                    if (std::abs (a.getPixelColour (x, y).getBrightness() - seed.getPixelColour (x, y).getBrightness()) > 0.1f)
+                        ++newSignalPixels;
+            expect (newSignalPixels > 0, "The latest portion of the restored plot visibly differs from the initial grid");
+            logMessage ("Frozen projection: " + juce::String (startTime, 3) + " to " + juce::String (held.history.back().seconds, 3)
+                + " s, FFT bin " + juce::String (static_cast<int> (peakBin)) + ", latest changed pixels " + juce::String (newSignalPixels));
+            shared.setFrozen (false);
+        }
         beginTest ("A detached viewer shares the frozen frame and controls the producer with its host");
         const auto hostBounds = host.getBounds();
         {
@@ -260,7 +316,7 @@ public:
             SkinLayoutState state;
             state.listeningView = ListeningView::visualizer;
             state.darkAppearance = true;
-            detached.applySkin (session, state, juce::Colour (0xff242424));
+            detached.applySkin (session, state);
             detached.showTrack (shared.trackCaption());
             detached.show();
             const auto beforeHide = analyser.beginBlock();
@@ -482,6 +538,79 @@ public:
         expect (fallback && fallback->compiledSkin()->manifest.id == "builtin.foundation");
         expect (manager.activeSession() == original && manager.sessionForListeningView (
             SkinLayoutEntry::listening, ListeningView::deck) == original);
+
+        beginTest ("Detached plots, canvas, ancillary rendering and tooltip ownership follow the detached skin context");
+        if (! fallback) return;
+        AudioVisualiserWindow detached (shared, renderer);
+        auto* other = dynamic_cast<AudioVisualiserComponent*> (detached.getContentComponent());
+        if (! other) { expect (false); return; }
+        SkinLayoutState detachedState;
+        detached.applySkin (fallback, detachedState);
+        detached.show();
+        const auto foundationCanvas = fallback->compiledSkin()->tokens.find<juce::Colour> ("colors.background");
+        expect (foundationCanvas && detached.getBackgroundColour() == *foundationCanvas);
+        // Navigating the primary window back to Classic Deck leaves the detached Foundation canvas in place.
+        expect (layout.apply (SkinLayoutEntry::listening, { 0, 0, 1240, 800 }, 1, report, WorkspaceMode::listening, detachedState, original));
+        detached.applySkin (manager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer), detachedState);
+        expect (foundationCanvas && detached.getBackgroundColour() == *foundationCanvas);
+        auto* clearIcon = controlAt<juce::TextButton> (*other, 2);
+        AppTooltipWindow scopedTips (detached);
+        if (clearIcon)
+        {
+            expect (scopedTips.getTipFor (*clearIcon) == clearIcon->getTooltip() && clearIcon->getTooltip().isNotEmpty());
+            expect (scopedTips.getTipFor (panel).isEmpty());
+        }
+
+        auto conditionalSkin = std::make_shared<CompiledSkin> (*skin);
+        auto& listening = conditionalSkin->layouts.at (SkinLayoutEntry::listening);
+        const auto makeRoot = [] (juce::String canvas, juce::String style)
+        {
+            SkinLayoutNode node;
+            node.nodeType = SkinLayoutNodeType::component;
+            node.common.style = std::move (style);
+            node.payload = SkinComponentLayout { "visualizer.view", {}, 1 };
+            SkinLayoutNode root;
+            root.nodeType = SkinLayoutNodeType::stack;
+            root.common.style = std::move (canvas);
+            root.payload = SkinStackLayout { { node } };
+            return root;
+        };
+        listening.base = makeRoot ("surface.listeningCanvas", "visualizer.listening");
+        listening.ancillaryStyles["tooltip"] = "tooltip.listening";
+        listening.breakpoints.clear();
+        SkinLayoutDefinition::Breakpoint narrowLive;
+        narrowLive.widths.maximum = 900;
+        narrowLive.stateCondition = SkinExpression::compile ("view.liveInput", skinLayoutContextTypes(), conditionalSkin->tokens,
+                                                             report, "layout.json", "/when");
+        narrowLive.root = makeRoot ("surface.studioCanvas", "visualizer.studio");
+        narrowLive.ancillaryStyles["tooltip"] = "tooltip.studio";
+        listening.breakpoints.push_back (std::move (narrowLive));
+        auto conditionalSession = std::make_shared<SkinSession> (conditionalSkin, false);
+        detached.setSize (864, 464);
+        detached.applySkin (conditionalSession, detachedState);
+        const auto light = detached.getBackgroundColour();
+        const auto tooltipPixels = [&]
+        {
+            juce::Image img (juce::Image::ARGB, 240, 40, true);
+            juce::Graphics g (img);
+            other->getLookAndFeel().drawTooltip (g, "Scope", 240, 40);
+            return img.getPixelAt (12, 10);
+        };
+        const auto lightTip = tooltipPixels();
+        auto plotColour = [&]
+        {
+            auto& look = dynamic_cast<JuceSkinAdapter&> (other->getLookAndFeel());
+            return look.controlStyleFor (*other, SkinRenderTarget::visualizer)->energyLow;
+        };
+        const auto lightPlot = plotColour();
+        detachedState.liveInput = true;
+        detached.applySkin (conditionalSession, detachedState);
+        expect (detached.getBackgroundColour() != light && tooltipPixels() != lightTip && plotColour() != lightPlot);
+        detached.setSize (1040, 620);
+        expect (detached.getBackgroundColour() == light && tooltipPixels() == lightTip && plotColour() == lightPlot);
+        detached.closeButtonPressed();
+        layout.clear();
+
     }
 };
 static AudioVisualiserComponentTests audioVisualiserComponentTests;

@@ -305,24 +305,7 @@ struct SkinLayoutHost::Runtime
 
     void refreshAppearance()
     {
-        backdrop = juce::Colours::black;
-        const auto skin = session->compiledSkin();
-        if (const auto* colour = skin->tokens.find<juce::Colour> ("colors.background"))
-            backdrop = colour->withAlpha (1.0f);
-        if (const auto* style = skin->resolveStyle (SkinRenderTarget::surface, layout.root.style))
-        {
-            SkinRenderContext context;
-            session->applyAppearance (context);
-            context.bounds = context.contentBounds = root->getLocalBounds().toFloat();
-            context.scaleFactor = scaleFactor;
-            juce::Image sample (juce::Image::ARGB, 1, 1, true);
-            juce::Graphics graphics (sample);
-            graphics.addTransform (juce::AffineTransform::scale (
-                1.0f / static_cast<float> (juce::jmax (1, root->getWidth())),
-                1.0f / static_cast<float> (juce::jmax (1, root->getHeight()))));
-            SkinRenderer (style->assets).draw (graphics, style->renderer, context, false, *session);
-            backdrop = backdrop.overlaidWith (sample.getPixelAt (0, 0)).withAlpha (1.0f);
-        }
+        backdrop = SkinLayoutHost::resolveBackdrop (*session, layout.root.style, root->getLocalBounds().toFloat(), scaleFactor);
         root->repaint();
     }
 
@@ -1749,6 +1732,30 @@ void SkinLayoutHost::refreshAppearance()
 {
     finishAnimations();
     if (runtime != nullptr) runtime->refreshAppearance();
+}
+
+juce::Colour SkinLayoutHost::resolveBackdrop (SkinSession& session, const juce::String& rootStyle,
+                                             juce::Rectangle<float> bounds, float scaleFactor)
+{
+    auto backdrop = juce::Colours::black;
+    const auto skin = session.compiledSkin();
+    if (const auto* colour = skin->tokens.find<juce::Colour> ("colors.background"))
+        backdrop = colour->withAlpha (1.0f);
+    if (const auto* style = skin->resolveStyle (SkinRenderTarget::surface, rootStyle))
+    {
+        SkinRenderContext context;
+        session.applyAppearance (context);
+        context.bounds = context.contentBounds = bounds;
+        context.scaleFactor = scaleFactor;
+        juce::Image sample (juce::Image::ARGB, 1, 1, true);
+        juce::Graphics graphics (sample);
+        graphics.addTransform (juce::AffineTransform::scale (
+            1.0f / juce::jmax (1.f, bounds.getWidth()),
+            1.0f / juce::jmax (1.f, bounds.getHeight())));
+        SkinRenderer (style->assets).draw (graphics, style->renderer, context, false, session);
+        backdrop = backdrop.overlaidWith (sample.getPixelAt (0, 0)).withAlpha (1.0f);
+    }
+    return backdrop;
 }
 
 juce::Colour SkinLayoutHost::backgroundColour() const

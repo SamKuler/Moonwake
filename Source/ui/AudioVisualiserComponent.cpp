@@ -179,7 +179,7 @@ void AudioVisualiserComponent::resized()
 {
     // The layout host installs the renderer and scale before requesting layout.
     refreshStyles();
-    if (active && focusedPanel <= 0 && spectrogram.isNull()) updateSpectrogram();
+    if (active && focusedPanel <= 0) updateSpectrogram();
     const int gap = juce::roundToInt (style.itemGap.value_or (8));
     auto area = getLocalBounds();
     auto tool = area.removeFromTop (32);
@@ -415,7 +415,7 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
     if (id == 2)
     {
         const auto limit = waveformRange();
-        const auto scale = juce::String::fromUTF8 ("±") + juce::String (limit, limit >= 1 ? 0 : 2);
+        const auto scale = visualiserAmplitudeLabel (limit);
         if (opts.overlay) yTick (scale, 0.5f);
         else { yTick (labels[data.pair.left], 0.25f); yTick (labels[data.pair.right], 0.75f); }
         left ("-" + (opts.waveform == WaveformMode::scope ? juce::String (scopeDuration()) + " ms" : juce::String (opts.overviewSeconds) + " s"));
@@ -449,14 +449,18 @@ void AudioVisualiserComponent::drawHistory (juce::Graphics& g, juce::Rectangle<f
     if (spectrogram.isNull() || columns == 0) return;
     const auto width = spectrogram.getWidth();
     const int first = (nextColumn - columns + width) % width;
+    const VisualiserBandAxis axis { opts.historyFrequency.scale, textureBands };
+    const float inset = r.getHeight() * static_cast<float> (axis.centre (0) - axis.spacing() / 2);
+    r = r.reduced (0.f, inset);
+    juce::Graphics::ScopedSaveState saved (g);
+    g.addTransform (juce::AffineTransform::scale (r.getWidth() / static_cast<float> (width), r.getHeight() / textureBands)
+                        .translated (r.getX(), r.getY()));
     int cursor = width - columns;
     const auto draw = [&] (int start, int count)
     {
         if (count <= 0) return;
-        const int x = juce::roundToInt (r.getX() + r.getWidth() * cursor / width);
+        g.drawImage (spectrogram, cursor, 0, count, textureBands, start, 0, count, textureBands);
         cursor += count;
-        const int end = juce::roundToInt (r.getX() + r.getWidth() * cursor / width);
-        g.drawImage (spectrogram, x, juce::roundToInt (r.getY()), end - x, juce::roundToInt (r.getHeight()), start, 0, count, textureBands);
     };
     const auto count = std::min (width - first, columns);
     draw (first, count);
@@ -471,11 +475,12 @@ void AudioVisualiserComponent::drawSpectrum (juce::Graphics& g, juce::Rectangle<
     {
         const auto count = static_cast<int> (levels.size());
         juce::Path path;
-        const auto width = r.getWidth() / static_cast<float> (count);
+        const VisualiserBandAxis axis { opts.spectrumFrequency.scale, count };
+        const auto width = r.getWidth() * static_cast<float> (axis.spacing());
         g.setColour (traceColour (1, peak));
         for (int i = 0; i < count; ++i)
         {
-            const float x = r.getX() + width * (i + 0.5f);
+            const float x = r.getX() + r.getWidth() * static_cast<float> (axis.centre (i));
             const float y = r.getY() + r.getHeight() * std::clamp (-peakDb (levels[i]) / opts.spectrumFrequency.levelRange, 0.f, 1.f);
             if (bars) g.fillRect (x - width * 0.44f, y, std::max (0.75f, width * 0.88f), peak ? 1.f : r.getBottom() - y);
             else if (i == 0) path.startNewSubPath (x, y);

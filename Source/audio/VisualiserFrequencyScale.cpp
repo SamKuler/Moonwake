@@ -31,11 +31,13 @@ void VisualiserFilterBank::prepare (double rate, double maximum, VisualiserScale
     if (rate <= 0 || count <= 0) return;
     maximum = std::min (maximum, rate / 2);
     const auto binAt = [=] (double position) { return visualiserFrequency (position, maximum, scale) * fftSize / rate; };
+    const VisualiserBandAxis axis { scale, count };
+    const double halfSupport = axis.spacing() * (mel ? 1.0 : 0.5);
     for (int i = 0; i < count; ++i)
     {
-        const double divisor = mel ? count + 1 : count;
-        const double low = binAt (i / divisor), high = binAt ((i + (mel ? 2 : 1)) / divisor);
-        const double centre = binAt ((i + (mel ? 1.0 : 0.5)) / divisor);
+        const double position = axis.centre (i);
+        const double low = binAt (position - halfSupport), high = binAt (position + halfSupport);
+        const double centre = binAt (position);
         const int first = static_cast<int> (std::ceil (low));
         const int last = std::min (fftSize / 2 + 1, i == count - 1 ? static_cast<int> (std::floor (high)) + 1 : static_cast<int> (std::ceil (high)));
         bands.push_back ({ first, last, static_cast<float> (centre), weights.size() });
@@ -75,7 +77,7 @@ void VisualiserFilterBank::project (const VisualiserHistoryRow& row, std::span<f
     static const auto power = []
     {
         std::array<float, 256> result {};
-        for (size_t i = 1; i < result.size(); ++i) result[i] = std::pow (10.0f, (static_cast<float> (i) * 120.0f / 255.0f - 120.0f) / 10.0f);
+        for (size_t i = 1; i < result.size(); ++i) result[i] = std::pow (10.0f, (VisualiserHistoryRow::floorDb * (1.f - static_cast<float> (i - 1) / 254.f)) / 10.0f);
         return result;
     }();
     projectBins ([&] (int k) { return power[row.spectrum[static_cast<size_t> (k)]]; }, output);

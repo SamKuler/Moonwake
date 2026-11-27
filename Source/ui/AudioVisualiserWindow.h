@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AudioVisualiserComponent.h"
+#include "AppTooltipWindow.h"
 #include "skin/SkinManager.h"
 #include "skin/SkinLayoutEngine.h"
 
@@ -11,7 +12,8 @@ public:
     ~AudioVisualiserWindow() override;
     void closeButtonPressed() override;
     void refreshVisibility() { panel.refreshVisibility(); }
-    void applySkin (std::shared_ptr<SkinSession>, SkinLayoutState, juce::Colour background);
+    void applySkin (std::shared_ptr<SkinSession>, SkinLayoutState);
+    void resized() override;
     void show();
     void showTrack (const juce::String& caption);
 private:
@@ -19,7 +21,9 @@ private:
     static constexpr int contentInset = 12;
     std::shared_ptr<SkinSession> session;
     std::map<juce::String, juce::String> ancillary;
-    bool dark = false;
+    SkinLayoutState layoutState;
+    void resolveSkin();
     JuceSkinAdapter adapter;
     AudioVisualiserComponent panel;
+    AppTooltipWindow tooltip { *this };
 };

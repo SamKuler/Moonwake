@@ -1,4 +1,5 @@
 #include "AudioVisualiserWindow.h"
+#include "SkinLayoutHost.h"
 #include "skin/PlayerComponentCatalog.h"
 #if JUCE_MAC
 #include "NativeWindowAppearance.h"
@@ -22,6 +23,7 @@ AudioVisualiserWindow::AudioVisualiserWindow (AudioVisualiserDisplay& display, S
                      juce::roundToInt (minimum.minimumHeight) + 2 * contentInset, 8192, 8192);
     setContentNonOwned (&panel, false);
     panel.setLookAndFeel (&adapter);
+    tooltip.setLookAndFeel (&adapter);
     panel.setWindowAction ("Pin window", "Keep this window above other windows", "pin", [this]
     {
         setAlwaysOnTop (! isAlwaysOnTop());
@@ -33,34 +35,42 @@ AudioVisualiserWindow::AudioVisualiserWindow (AudioVisualiserDisplay& display, S
 AudioVisualiserWindow::~AudioVisualiserWindow()
 {
     setVisible (false);
+    tooltip.hideTip();
+    tooltip.setLookAndFeel (nullptr);
     clearContentComponent();
     panel.setLookAndFeel (nullptr);
 }
 
-void AudioVisualiserWindow::applySkin (std::shared_ptr<SkinSession> next, SkinLayoutState state, juce::Colour background)
+void AudioVisualiserWindow::applySkin (std::shared_ptr<SkinSession> next, SkinLayoutState state)
 {
-    const bool changed = session != next || dark != state.darkAppearance;
+    state.listeningView = ListeningView::visualizer;
+    if (session == next && layoutState == state) return;
     session = std::move (next);
-    if (! session) return;
-    dark = state.darkAppearance;
-    setBackgroundColour (background);
-    if (changed)
-    {
-        state.listeningView = ListeningView::visualizer;
-        const auto skin = session->compiledSkin();
-        const auto& layout = skin->layouts.at (SkinLayoutEntry::listening);
-        SkinValidationReport report;
-        const auto resolved = SkinLayoutEngine::resolve (layout, { 0, 0, 1240, 800 }, 1, report, WorkspaceMode::listening, skin.get(), state);
-        if (resolved)
-        {
-            ancillary = resolved->ancillaryStyles;
-            if (const auto* node = resolved->component ("visualizer.view"))
-                panel.getProperties().set (JuceSkinAdapter::styleProperty, node->style);
-        }
-        panel.sendLookAndFeelChange();
-    }
+    layoutState = state;
+    resolveSkin();
+}
+
+void AudioVisualiserWindow::resized()
+{
+    DocumentWindow::resized();
+    resolveSkin();
+}
+
+void AudioVisualiserWindow::resolveSkin()
+{
+    if (! session || getLocalBounds().isEmpty()) return;
+    const auto& layout = session->compiledSkin()->layouts.at (SkinLayoutEntry::listening);
+    const auto state = layout.projectState (layoutState);
+    const auto bounds = getLocalBounds().toFloat();
+    auto selection = layout.select (bounds, 1.f, WorkspaceMode::listening, state);
+    const auto* plot = selection.root.visibleComponent ("visualizer.view", state);
+    ancillary = std::move (selection.ancillary);
+    panel.getProperties().set (JuceSkinAdapter::styleProperty, plot ? plot->common.style : juce::String ("default"));
+    setBackgroundColour (SkinLayoutHost::resolveBackdrop (*session, selection.root.common.style, bounds, 1.f));
+    tooltip.hideTip();
+    panel.sendLookAndFeelChange();
    #if JUCE_MAC
-    applyNativeWindowAppearance (*this, dark);
+    applyNativeWindowAppearance (*this, state.darkAppearance);
    #endif
 }
 
@@ -75,7 +85,7 @@ void AudioVisualiserWindow::show()
     setMinimised (false);
     setVisible (true);
    #if JUCE_MAC
-    applyNativeWindowAppearance (*this, dark);
+    applyNativeWindowAppearance (*this, layoutState.darkAppearance);
    #endif
     panel.refreshVisibility();
     toFront (true);
@@ -83,6 +93,7 @@ void AudioVisualiserWindow::show()
 
 void AudioVisualiserWindow::closeButtonPressed()
 {
+    tooltip.hideTip();
     setVisible (false);
     panel.refreshVisibility();
 }

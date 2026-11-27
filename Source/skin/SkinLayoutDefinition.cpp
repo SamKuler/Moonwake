@@ -157,3 +157,35 @@ SkinLayoutNodeType SkinLayoutNode::type() const
 {
     return nodeType;
 }
+
+SkinLayoutDefinition::Selection SkinLayoutDefinition::select (juce::Rectangle<float> bounds, float scale,
+                                                             WorkspaceMode mode, const SkinLayoutState& state) const
+{
+    for (const auto& bp : breakpoints)
+        if ((! bp.workspace || *bp.workspace == mode) && state.matches (bp.stateCondition)
+            && bp.widths.contains (bounds.getWidth()) && bp.heights.contains (bounds.getHeight())
+            && bp.scaleFactors.contains (scale))
+        {
+            auto styles = ancillaryStyles;
+            for (const auto& [target, style] : bp.ancillaryStyles) styles.insert_or_assign (target, style);
+            return { bp.root, std::move (styles) };
+        }
+    return { base, ancillaryStyles };
+}
+
+const SkinLayoutNode* SkinLayoutNode::visibleComponent (const juce::String& id, const SkinLayoutState& state) const
+{
+    if (! common.visible || ! state.matches (common.visibleWhen)) return nullptr;
+    return std::visit ([&] (const auto& content) -> const SkinLayoutNode*
+    {
+        using T = std::decay_t<decltype (content)>;
+        if constexpr (std::is_same_v<T, SkinComponentLayout>)
+            return content.componentId == id ? this : nullptr;
+        else if constexpr (std::is_same_v<T, SkinScrollLayout>)
+            return content.child ? content.child->visibleComponent (id, state) : nullptr;
+        else if constexpr (requires { content.children; })
+            for (const auto& child : content.children)
+                if (const auto* found = child.visibleComponent (id, state)) return found;
+        return nullptr;
+    }, payload);
+}

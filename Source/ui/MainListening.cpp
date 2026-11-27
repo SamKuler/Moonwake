@@ -911,7 +911,7 @@ void MainComponent::showVisualizerWindow()
     const auto session = skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer);
     if (! session) return;
     if (! visualizerWindow) visualizerWindow = std::make_unique<AudioVisualiserWindow> (visualizerDisplay, skinRenderer);
-    visualizerWindow->applySkin (session, layoutState(), windowBackgroundColour());
+    visualizerWindow->applySkin (session, layoutState());
     visualizerWindow->showTrack (visualizerDisplay.trackCaption());
     visualizerWindow->show();
 }

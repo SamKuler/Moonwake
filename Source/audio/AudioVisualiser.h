@@ -7,6 +7,8 @@
 #include <memory>
 #include <vector>
 
+enum class VisualiserScale;
+
 struct VisualiserChannelPair
 {
     int left = 0, right = 1;
@@ -16,7 +18,8 @@ struct VisualiserChannelPair
 struct VisualiserHistoryRow
 {
     static constexpr int bands = 2049;
-    // One-sided FFT bins from DC to Nyquist, quantised from -120 to 0 dBFS.
+    // Code 0 is silence/below -160 dBFS. Finite codes 1..255 span -160..0 dBFS.
+    static constexpr float floorDb = -160.f, floorPower = 1.e-16f;
     std::array<uint8_t, bands> spectrum {};
     std::array<float, 2> minimum {}, maximum {};
     double seconds = 0.0;
@@ -31,6 +34,7 @@ struct AudioVisualiserSnapshot
     int historySeconds = maxHistorySeconds;
     uint64_t epoch = 0, droppedFrames = 0;
     std::array<float, fftSize / 2 + 1> spectrumPower {};
+    std::array<float, 256> peakBands {};
     std::array<std::array<float, 2>, 256> xy {};
     static constexpr int rawCapacity = 32768, trailCapacity = 16384;
     using StereoSample = std::array<float, 2>;
@@ -53,6 +57,7 @@ public:
     void setActive (bool);
     void configure (VisualiserChannelPair, int historySeconds);
     void reset();
+    void configurePeakHold (VisualiserScale, double maximumHz, int bands);
     [[nodiscard]] uint64_t beginBlock() const noexcept;
     void push (const juce::AudioBuffer<float>&, int start, int count, uint64_t epoch) noexcept;
     [[nodiscard]] AudioVisualiserSnapshot snapshot() const;

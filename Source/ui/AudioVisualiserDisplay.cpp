@@ -30,13 +30,13 @@ void AudioVisualiserDisplay::setVisible (Consumer& consumer, bool showing)
 void AudioVisualiserDisplay::sample()
 {
     auto next = analyser.snapshot();
-    const bool reset = next.epoch != frame.epoch || next.droppedFrames != frame.droppedFrames;
     const bool rebuild = next.sampleRate != frame.sampleRate;
     frame = std::move (next);
-    updateSpectrum (reset, rebuild);
+    updateSpectrum (rebuild);
+    peaks = frame.peakBands;
 }
 
-void AudioVisualiserDisplay::updateSpectrum (bool reset, bool rebuild)
+void AudioVisualiserDisplay::updateSpectrum (bool rebuild)
 {
     if (rebuild)
     {
@@ -45,9 +45,6 @@ void AudioVisualiserDisplay::updateSpectrum (bool reset, bool rebuild)
         bank.prepare (frame.sampleRate, f.maximumHz, f.scale, static_cast<int> (bandCount));
     }
     bank.project (frame.spectrumPower, std::span (levels).first (bandCount));
-    if (reset) peaks = levels;
-    if (preferences.peakHold)
-        for (size_t i = 0; i < bandCount; ++i) peaks[i] = std::max (peaks[i], levels[i]);
 }
 
 void AudioVisualiserDisplay::timerCallback()
@@ -70,7 +67,13 @@ void AudioVisualiserDisplay::setOptions (const VisualiserOptions& next)
         || preferences.spectrumFrequency.maximumHz != next.spectrumFrequency.maximumHz;
     const bool reset = rebuild || preferences.peakHold != next.peakHold;
     preferences = next;
-    if (reset) updateSpectrum (true, rebuild);
+    if (reset)
+    {
+        updateSpectrum (rebuild);
+        peaks = levels;
+        const auto& f = next.spectrumFrequency;
+        analyser.configurePeakHold (f.scale, f.maximumHz, next.peakHold ? static_cast<int> (bandCount) : 0);
+    }
     if (onOptionsChanged) onOptionsChanged (preferences);
     notify();
 }

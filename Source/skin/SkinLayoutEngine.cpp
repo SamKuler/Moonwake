@@ -98,20 +98,9 @@ public:
             return std::nullopt;
         }
 
-        const SkinLayoutNode* selected = &definition.base;
-        auto ancillaryStyles = definition.ancillaryStyles;
-        for (const auto& breakpoint : definition.breakpoints)
-            if ((! breakpoint.workspace || *breakpoint.workspace == workspace)
-                && state.matches (breakpoint.stateCondition)
-                && breakpoint.widths.contains (bounds.getWidth())
-                && breakpoint.heights.contains (bounds.getHeight())
-                && breakpoint.scaleFactors.contains (scaleFactor))
-            {
-                selected = &breakpoint.root;
-                for (const auto& [target, style] : breakpoint.ancillaryStyles)
-                    ancillaryStyles.insert_or_assign (target, style);
-                break;
-            }
+        auto selection = definition.select (bounds, scaleFactor, workspace, state);
+        const auto* selected = &selection.root;
+        auto& ancillaryStyles = selection.ancillary;
 
         if (skin != nullptr)
         {

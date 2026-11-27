@@ -19,6 +19,7 @@
 #include "LoudnessControls.h"
 #include "LyricsComponent.h"
 #include "AudioVisualiserWindow.h"
+#include "AppTooltipWindow.h"
 #include "PlayerPresentation.h"
 #include "lyrics/LyricsService.h"
 #include "SkinFallbackDiagnostic.h"
@@ -353,19 +354,6 @@ private:
     PresetControls effectPresetControls { "Effect preset" };
     SkinFallbackDiagnostic skinFallbackDiagnostic;
     SkinLayoutHost skinLayoutHost;
-    class AppTooltipWindow final : public juce::TooltipWindow
-    {
-    public:
-        explicit AppTooltipWindow (juce::Component& content)
-            : TooltipWindow (nullptr, 600), owner (content) {}
-        juce::String getTipFor (juce::Component& component) override
-        {
-            return owner.getPeer() != nullptr && component.getPeer() == owner.getPeer()
-                ? TooltipWindow::getTipFor (component) : juce::String {};
-        }
-    private:
-        juce::Component& owner;
-    };
     AppTooltipWindow tooltipWindow { *this };
 
     WorkspaceMode workspaceMode = WorkspaceMode::listening;

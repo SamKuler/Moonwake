@@ -69,8 +69,8 @@ VisualiserOptions readVisualiserPreferences (const juce::ValueTree& t)
     if (cursor.isEmpty() && amplitude.isNotEmpty())
         for (float value : { 0.f, 0.25f, 0.5f, 1.f })
             if (parsed == value) o.amplitude = value;
-    o.overlay = t.getProperty ("overlay", o.overlay);
-    o.peakHold = t.getProperty ("peakHold", o.peakHold);
+    o.overlay = choice (t, "overlay", 0, { 0, 1 }) == 1;
+    o.peakHold = choice (t, "peakHold", 0, { 0, 1 }) == 1;
     for (size_t i = 0; i < o.palettes.size(); ++i)
         o.palettes[i] = enumChoice (t, "palette" + juce::String (static_cast<int> (i)), o.palettes[i], 5);
     const auto frequency = [&] (const char* name, FrequencyOptions& f)

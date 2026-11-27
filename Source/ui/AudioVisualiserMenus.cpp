@@ -76,7 +76,7 @@ void AudioVisualiserComponent::settingsMenu (size_t panel)
             range ("Time range", &VisualiserOptions::scopeMs, { 5, 10, 20, 50, 100 }, " ms");
         juce::PopupMenu amplitude, channels;
         for (float v : { 0.f, 1.f, 0.5f, 0.25f })
-            choice (amplitude, v == 0 ? juce::String ("Auto") : juce::String::fromUTF8 ("±") + juce::String (v),
+            choice (amplitude, v == 0 ? juce::String ("Auto") : visualiserAmplitudeLabel (v),
                     opts.amplitude == v, [=] (auto& next) { next.amplitude = v; });
         choice (channels, "Separate channels", ! opts.overlay, [] (auto& n) { n.overlay = false; });
         choice (channels, "Overlay channels", opts.overlay, [] (auto& n) { n.overlay = true; });

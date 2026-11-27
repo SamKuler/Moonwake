@@ -33,7 +33,7 @@ private:
     void timerCallback() override;
     void sample();
     void notify();
-    void updateSpectrum (bool resetPeaks, bool rebuild);
+    void updateSpectrum (bool rebuild);
     AudioVisualiser& analyser;
     AudioVisualiserSnapshot frame;
     VisualiserOptions preferences;

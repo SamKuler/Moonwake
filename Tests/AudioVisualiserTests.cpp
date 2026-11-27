@@ -54,17 +54,123 @@ public:
             expectEquals (energy.back(), 0.25f);
         }
 
+        beginTest ("Mel centres align with the axis and weak broadband power survives history quantisation");
+        {
+            constexpr double rate = 48000, maximum = 20000;
+            const VisualiserBandAxis axis { VisualiserScale::mel, 32 };
+            for (int b : { 0, 31 })
+            {
+                const auto expected = 700.0 * (std::pow (1.0 + maximum / 700, (b + 1) / 33.0) - 1);
+                expectWithinAbsoluteError (visualiserFrequency (axis.centre (b), maximum, axis.scale), expected, 1.e-8);
+            }
+            AudioVisualiser source;
+            source.prepare (rate, juce::AudioChannelSet::stereo());
+            source.setActive (true);
+            VisualiserFilterBank bank;
+            bank.prepare (rate, maximum, VisualiserScale::mel, 256);
+            for (float binDb : { -119.9f, -125.f, -161.f })
+            {
+                source.reset();
+                juce::AudioBuffer<float> pcm (2, n);
+                pcm.clear();
+                // An impulse at the Hann maximum produces the same magnitude in each interior bin.
+                const auto impulse = std::pow (10.f, binDb / 20) * (n - 1) / 4.f;
+                for (int ch = 0; ch < 2; ++ch) pcm.setSample (ch, n / 2, impulse);
+                source.push (pcm, 0, n, source.beginBlock());
+                const auto frame = waitFor (source, n / rate);
+                expect (! frame.history.empty());
+                if (frame.history.empty()) continue;
+                std::array<float, 256> live {}, replay {};
+                bank.project (frame.spectrumPower, live);
+                bank.project (frame.history.back(), replay);
+                const auto liveDb = 10 * std::log10 (live[254]);
+                if (binDb > -160.f)
+                {
+                    expect (liveDb > -120 && replay[254] > 0);
+                    expectWithinAbsoluteError (10.f * std::log10 (replay[254]), liveDb, 0.316f);
+                }
+                else expect (replay[254] == 0 && liveDb < -120);
+            }
+        }
+
+        beginTest ("Peak hold consumes every projected frame, then clears all measurements at a FIFO gap");
+        {
+            constexpr double rate = 48000;
+            AudioVisualiser source;
+            source.prepare (rate, juce::AudioChannelSet::stereo());
+            source.setActive (true);
+            source.configurePeakHold (VisualiserScale::mel, 20000, 32);
+            juce::AudioBuffer<float> pcm (2, n * 6);
+            pcm.clear();
+            for (int i = 0; i < n; ++i)
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    pcm.setSample (ch, i, static_cast<float> (0.5 * std::sin (juce::MathConstants<double>::twoPi * 10125 * i / rate)));
+                    pcm.setSample (ch, 2 * n + i, static_cast<float> (0.5 * std::sin (juce::MathConstants<double>::twoPi * 10500 * i / rate)));
+                }
+            source.push (pcm, 0, pcm.getNumSamples(), source.beginBlock());
+            const auto frame = waitFor (source, (n + 12 * 1600) / rate);
+            expect (frame.history.size() >= 13);
+            VisualiserFilterBank bank;
+            bank.prepare (rate, 20000, VisualiserScale::mel, 32);
+            std::array<float, 32> expected {}, projected {};
+            for (const auto& row : frame.history)
+            {
+                bank.project (row, projected);
+                for (size_t b = 0; b < expected.size(); ++b) expected[b] = std::max (projected[b], expected[b]);
+            }
+            const size_t b = static_cast<size_t> (std::max_element (expected.begin(), expected.end()) - expected.begin());
+            expect (expected[b] > 0.05f && frame.spectrumPower[864] == 0);
+            expectWithinAbsoluteError (10.f * std::log10 (frame.peakBands[b] / expected[b]), 0.f, 0.316f);
+
+            // An oversized callback fills the bounded FIFO before the worker can finish its FFTs.
+            juce::AudioBuffer<float> flood (2, n * 256);
+            for (int ch = 0; ch < 2; ++ch) std::fill_n (flood.getWritePointer (ch), flood.getNumSamples(), 0.25f);
+            source.push (flood, 0, flood.getNumSamples(), source.beginBlock());
+            auto prev = source.snapshot().rawEndSeconds;
+            for (int attempt = 0; attempt < 100; ++attempt)
+            {
+                juce::Thread::sleep (10);
+                const auto end = source.snapshot().rawEndSeconds;
+                if (end == prev) break;
+                prev = end;
+            }
+            pcm.clear();
+            source.push (pcm, 0, 64, source.beginBlock());
+            auto after = source.snapshot();
+            for (int attempt = 0; after.droppedFrames == 0 && attempt < 200; ++attempt)
+            {
+                juce::Thread::sleep (2);
+                after = source.snapshot();
+            }
+            expect (after.droppedFrames > 0 && after.raw.size() == 64 && after.history.empty());
+            expect (after.correlation == 0 && *std::max_element (after.spectrumPower.begin(), after.spectrumPower.end()) == 0);
+            expect (std::all_of (after.xy.begin(), after.xy.end(), [] (const auto& x) { return x[0] == 0 && x[1] == 0; }));
+            expect (*std::max_element (after.peakBands.begin(), after.peakBands.end()) == 0);
+        }
+
+        beginTest ("Waveform limits round-trip at the quietest automatic scales");
+        for (int exponent = -6; exponent <= 4; ++exponent)
+        {
+            const auto limit = std::exp2 (static_cast<float> (exponent));
+            expectEquals (visualiserAmplitudeLabel (limit).substring (1).getFloatValue(), limit);
+        }
+
         beginTest ("Stored plot settings survive reload and invalid fields retain their defaults");
         {
             VisualiserOptions options;
             options.palettes[2] = SignalPalette::violet;
             options.waveform = WaveformMode::scope;
             options.amplitude = 0.25f;
+            options.peakHold = options.overlay = true;
             options.spectrumFrequency.scale = VisualiserScale::mel;
             auto tree = storeVisualiserPreferences (options);
             auto xml = tree.createXml();
             expect (xml != nullptr);
             if (xml) expect (readVisualiserPreferences (juce::ValueTree::fromXml (*xml)) == options);
+            tree.setProperty ("peakHold", "2", nullptr);
+            tree.setProperty ("overlay", "-1", nullptr);
+            options.peakHold = options.overlay = false;
             tree.setProperty ("spectrum", "unknown", nullptr);
             tree.setProperty ("scope", 999, nullptr);
             tree.setProperty ("palette2", -5, nullptr);

@@ -1,4 +1,5 @@
 #include "audio/AudioVisualiser.h"
+#include "audio/VisualiserFrequencyScale.h"
 
 #include <juce_dsp/juce_dsp.h>
 #include <condition_variable>
@@ -103,8 +104,11 @@ struct FrameAnalysis
         for (size_t i = 0; i < row.spectrum.size(); ++i)
         {
             const auto power = out.spectrumPower[i];
-            const auto db = juce::Decibels::gainToDecibels (std::sqrt (power), -120.0f);
-            row.spectrum[i] = static_cast<uint8_t> (std::lround (juce::jlimit (0.0f, 1.0f, (db + 120.0f) / 120.0f) * 255));
+            if (power >= VisualiserHistoryRow::floorPower)
+            {
+                const auto db = juce::Decibels::gainToDecibels (std::sqrt (power), VisualiserHistoryRow::floorDb);
+                row.spectrum[i] = static_cast<uint8_t> (1 + std::lround (std::clamp (1.f - db / VisualiserHistoryRow::floorDb, 0.f, 1.f) * 254));
+            }
         }
         double cross = 0, ll = 0, rr = 0;
         for (size_t i = 0; i < n; ++i)
@@ -129,6 +133,7 @@ struct FrameAnalysis
 constexpr size_t retainedBytes = historyCapacity * (3 * sizeof (VisualiserHistoryRow) + 2 * 5 * 256)
     + packetCount * sizeof (Packet) + sizeof (FrameAnalysis) + 3 * sizeof (Snapshot)
     + 2 * (Snapshot::rawCapacity + Snapshot::trailCapacity) * sizeof (Snapshot::StereoSample)
+    + 48 * 1024 // Worker peak filter weights, band descriptors and projection scratch.
     + 4 * 1024 * 1024; // Two view paths, projections, lookup tables, and FFT workspace.
 static_assert (retainedBytes < 32 * 1024 * 1024);
 }
@@ -145,6 +150,10 @@ struct AudioVisualiser::Impl
     bool received = false;
     FrameAnalysis dsp;
     Snapshot current;
+    VisualiserFilterBank peakBank;
+    VisualiserScale peakScale = VisualiserScale::logarithmic;
+    double peakMaximum = 20000;
+    int peakCount = 0;
     std::vector<VisualiserHistoryRow> rows = std::vector<VisualiserHistoryRow> (historyCapacity);
     int written = 0, valid = 0;
     mutable std::mutex mutex;
@@ -157,16 +166,21 @@ struct AudioVisualiser::Impl
         wake.notify_one();
         worker.join();
     }
-    void renew()
+    void resetMeasurements()
     {
-        current.epoch = ++generation;
-        current.droppedFrames = 0;
+        current.peakBands.fill (0);
         current.spectrumPower.fill (0);
         current.xy = {};
         current.correlation = 0;
         valid = written = 0;
-        received = false;
         dsp.clear (current.sampleRate);
+    }
+    void renew()
+    {
+        current.epoch = ++generation;
+        current.droppedFrames = 0;
+        received = false;
+        resetMeasurements();
         const auto pair = current.pair;
         ticket.store (! active || current.sampleRate <= 0 ? 0 : generation * generationStep + enabled
                      + static_cast<unsigned> (pair.left * 16 + pair.right));
@@ -179,8 +193,7 @@ struct AudioVisualiser::Impl
         else if (p.position != expectedPosition)
         {
             current.droppedFrames += p.position - expectedPosition;
-            dsp.clear (current.sampleRate);
-            valid = written = 0;
+            resetMeasurements();
         }
         received = true;
         expectedPosition = p.position + static_cast<unsigned> (p.count);
@@ -190,6 +203,13 @@ struct AudioVisualiser::Impl
             if (! dsp.append (p.channels[0][idx], p.channels[1][idx], current.sampleRate)) continue;
             rows[static_cast<size_t> (written)] = dsp.measure (current,
                 static_cast<double> (p.position - firstPosition + idx + 1) / current.sampleRate);
+            if (peakCount > 0)
+            {
+                std::array<float, 256> projected;
+                const auto bands = std::span (projected).first (static_cast<size_t> (peakCount));
+                peakBank.project (current.spectrumPower, bands);
+                for (size_t k = 0; k < bands.size(); ++k) current.peakBands[k] = std::max (current.peakBands[k], bands[k]);
+            }
             written = (written + 1) % historyCapacity;
             valid = std::min (valid + 1, current.historySeconds * Snapshot::framesPerSecond);
         }
@@ -232,6 +252,7 @@ void AudioVisualiser::prepare (double rate, const juce::AudioChannelSet& layout)
     for (auto channel : layout.getChannelTypes())
         s.channelLabels.add (juce::AudioChannelSet::getAbbreviatedChannelTypeName (channel));
     s.sampleRate = s.channelLabels.isEmpty() ? 0.0 : rate;
+    impl->peakBank.prepare (s.sampleRate, impl->peakMaximum, impl->peakScale, impl->peakCount);
     s.pair = { std::clamp (s.pair.left, 0, std::max (0, layout.size() - 1)),
                std::clamp (s.pair.right, 0, std::max (0, layout.size() - 1)) };
     if (layout.size() > 1 && s.pair.left == s.pair.right) s.pair = { 0, 1 };
@@ -239,6 +260,16 @@ void AudioVisualiser::prepare (double rate, const juce::AudioChannelSet& layout)
 }
 void AudioVisualiser::release() { prepare (0, {}); }
 void AudioVisualiser::reset() { std::lock_guard lock (impl->mutex); impl->renew(); }
+
+void AudioVisualiser::configurePeakHold (VisualiserScale scale, double maximumHz, int bands)
+{
+    std::lock_guard lock (impl->mutex);
+    impl->peakCount = std::clamp (bands, 0, static_cast<int> (impl->current.peakBands.size()));
+    impl->peakScale = scale;
+    impl->peakMaximum = maximumHz;
+    impl->peakBank.prepare (impl->current.sampleRate, maximumHz, scale, impl->peakCount);
+    impl->peakBank.project (impl->current.spectrumPower, impl->current.peakBands);
+}
 
 void AudioVisualiser::setActive (bool active)
 {

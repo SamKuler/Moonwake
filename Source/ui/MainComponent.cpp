@@ -1665,7 +1665,7 @@ void MainComponent::resized()
         activeLayoutState = effectiveState;
         if (visualizerWindow)
             visualizerWindow->applySkin (skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer),
-                                         effectiveState, windowBackgroundColour());
+                                         layoutState());
         appliedWorkspaceMode = workspaceMode;
         if (sessionChanged)
             for (const auto& id : skinBindings.ids())

@@ -139,6 +139,7 @@ struct SkinLayoutNode
                  SkinScrollLayout, SkinComponentLayout, SkinVisualLayout> payload;
 
     [[nodiscard]] SkinLayoutNodeType type() const;
+    const SkinLayoutNode* visibleComponent (const juce::String& id, const SkinLayoutState&) const;
 };
 
 struct SkinLayoutDefinition
@@ -161,6 +162,13 @@ struct SkinLayoutDefinition
         SkinLayoutNode root;
         std::map<juce::String, juce::String> ancillaryStyles;
     };
+
+    struct Selection
+    {
+        const SkinLayoutNode& root;
+        std::map<juce::String, juce::String> ancillary;
+    };
+    Selection select (juce::Rectangle<float>, float scaleFactor, WorkspaceMode, const SkinLayoutState&) const;
 
     std::optional<juce::Point<float>> preferredSize;
     std::optional<juce::Point<float>> expandedSize;

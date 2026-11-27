@@ -6,6 +6,11 @@ enum class SignalPalette { theme, monochrome, ice, ember, violet };
 enum class SpectrogramMode { flat, waterfall };
 enum class SpectrumMode { curve, bars };
 enum class WaveformMode { overview, scope };
+inline juce::String visualiserAmplitudeLabel (float limit)
+{
+    return juce::String::fromUTF8 ("±") + juce::String (limit, 6).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+}
+
 enum class StereoMode { midSide, lissajous, fan, trail };
 
 struct PlotCamera

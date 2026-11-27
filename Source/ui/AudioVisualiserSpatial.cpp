@@ -29,6 +29,7 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
     const Projection project (r, opts.waterfallCamera);
     const int width = spectrogram.getWidth();
     const int slices = std::min (columns, 100);
+    const VisualiserBandAxis axis { opts.historyFrequency.scale, textureBands };
     const auto palette = colours (0);
     g.setColour (style.gridColour.value_or (juce::Colours::grey).withMultipliedAlpha (0.7f));
     for (int i = 0; i <= 4; ++i)
@@ -48,9 +49,10 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
         for (int b = 0; b < 128; ++b)
         {
             const auto offset = static_cast<size_t> (column * textureBands + 2 * b);
-            const float level = std::max (heights[offset], heights[offset + 1]) / 255.f;
+            const int peak = heights[offset + 1] > heights[offset] ? 1 : 0;
+            const float level = heights[offset + static_cast<size_t> (peak)] / 255.f;
             strongest = std::max (strongest, level);
-            const auto pt = project (2.f * b / 127 - 1, 2 * level - 0.8f, z);
+            const auto pt = project (static_cast<float> (2 * axis.centre (2 * b + peak) - 1), 2 * level - 0.8f, z);
             if (level > 0)
             {
                 if (! aboveFloor) line.startNewSubPath (pt); else line.lineTo (pt);
