@@ -1,4 +1,5 @@
 #include "skin/SkinLayoutEngine.h"
+#include "skin/SkinManager.h"
 
 #include <juce_core/juce_core.h>
 
@@ -68,6 +69,43 @@ public:
 
     void runTest() override
     {
+        beginTest ("Visualizer navigation and transport fit both player sizes for queue, media and monitor input");
+        {
+            juce::TemporaryFile temp;
+            SkinManager manager;
+            SkinValidationReport report;
+            expect (manager.initialise (temp.getFile(), report), report.toText());
+            const auto skin = manager.activeSession()->compiledSkin();
+            for (auto entry : { SkinLayoutEntry::listening, SkinLayoutEntry::immersive })
+                for (float width : { 1040.f, 1240.f })
+                    for (const bool dark : { false, true })
+                    for (int input = 0; input < 3; ++input)
+                    {
+                        SkinLayoutState state;
+                        state.listeningView = ListeningView::visualizer;
+                        state.fullscreen = entry == SkinLayoutEntry::immersive;
+                        state.darkAppearance = dark;
+                        state.liveInput = state.systemAudio = input != 0;
+                        state.systemMediaAvailable = input == 1;
+                        const auto page = SkinLayoutEngine::resolve (skin->layouts.at (entry), { 0, 0, width, width == 1040 ? 700.f : 800.f },
+                                                                    1, report, WorkspaceMode::listening, skin.get(), state);
+                        expect (page.has_value(), report.toText());
+                        if (! page) continue;
+                        const auto* tools = page->component ("visualizer.toolbar");
+                        const auto* plot = page->component ("visualizer.view");
+                        const auto* back = page->component ("player.view.deck");
+                        const auto* tab = page->component ("player.view.artwork");
+                        expect (plot && tools && back && tab && plot->presentation == "plotsOnly"
+                                && tools->bounds.getWidth() >= 350 && tools->bounds.getHeight() == 32
+                                && back->bounds.getRight() <= tools->bounds.getX() && tools->bounds.getRight() <= tab->bounds.getX()
+                                && tools->bounds.getBottom() <= plot->bounds.getY());
+                        const auto* title = page->component ("transport.title");
+                        const auto* artist = page->component ("transport.artist");
+                        if (input == 2) expect (! title && ! artist);
+                        else expect (plot && title && artist && title->bounds.getY() >= plot->bounds.getBottom()
+                                     && artist->bounds.getY() >= title->bounds.getBottom());
+                    }
+        }
         beginTest ("conditional subtrees reclaim width and gap without modifying the definition");
         {
             auto content = visual ("content");

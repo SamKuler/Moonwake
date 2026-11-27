@@ -15,38 +15,14 @@ SkinRenderContext contextFor (juce::Rectangle<float> bounds)
 }
 }
 
-AudioVisualiserComponent::AudioVisualiserComponent (AudioVisualiserDisplay& display, JuceSkinAdapter& skin, Host hostType)
-    : host (hostType), shared (display), adapter (skin), data (display.snapshot()), opts (display.options())
+AudioVisualiserComponent::AudioVisualiserComponent (AudioVisualiserDisplay& display, JuceSkinAdapter& skin, Host hostType, AudioVisualiserToolbar* navigation)
+    : shared (display), adapter (skin), data (display.snapshot()), opts (display.options()),
+      localTools (display, skin, this, hostType == Host::embedded), navigationTools (navigation)
 {
     setName ("Output visualizer");
-    int order = 1;
-    for (auto* c : std::initializer_list<juce::Component*> { &freeze, &clear, &pairs, &window })
-    {
-        addAndMakeVisible (c);
-        c->setExplicitFocusOrder (order++);
-    }
-    if (host == Host::embedded)
-    {
-        trackLabel.setTitle ("Current track");
-        addAndMakeVisible (trackLabel);
-    }
-    addAndMakeVisible (status);
-    addAndMakeVisible (pairLabel);
-    pairs.setTitle ("Output channel pair");
-    pairs.setTooltip ("Choose the output channels to analyse");
-    clear.setTitle ("Clear analysis history");
-    clear.setTooltip (clear.getTitle());
-    freeze.setTooltip ("Hold the displayed frame");
-    window.setTooltip ("Open the visualizer in a separate window");
-    clear.onClick = [this] { shared.clear(); };
-    freeze.onClick = [this] { shared.setFrozen (freeze.getToggleState()); };
-    window.onClick = [this] { if (windowAction) windowAction(); };
-    pairs.onChange = [this]
-    {
-        const int i = pairs.getSelectedItemIndex();
-        if (juce::isPositiveAndBelow (i, static_cast<int> (choices.size())))
-            shared.selectPair (choices[static_cast<size_t> (i)]);
-    };
+    addAndMakeVisible (localTools);
+    localTools.setExplicitFocusOrder (1);
+    int order = 5;
     for (size_t i = 0; i < focus.size(); ++i)
     {
         addAndMakeVisible (settings[i]);
@@ -65,12 +41,14 @@ AudioVisualiserComponent::~AudioVisualiserComponent() { shared.setVisible (*this
 
 void AudioVisualiserComponent::setWindowAction (juce::String name, juce::String tooltip, juce::String icon, std::function<void()> action)
 {
-    windowIcon = std::move (icon);
-    window.setButtonText (name);
-    window.setTitle (name);
-    window.setTooltip (tooltip);
-    windowAction = std::move (action);
-    resized();
+    if (navigationTools) navigationTools->setWindowAction (name, tooltip, icon, action);
+    localTools.setWindowAction (name, tooltip, icon, std::move (action));
+}
+
+AudioVisualiserToolbar& AudioVisualiserComponent::toolbar()
+{
+    return navigationTools && getProperties()[JuceSkinAdapter::presentationProperty].toString() == "plotsOnly"
+        ? *navigationTools : localTools;
 }
 
 void AudioVisualiserComponent::refreshVisibility()
@@ -95,15 +73,6 @@ void AudioVisualiserComponent::refreshStyles()
             spectrogram = {};
         style = *resolved;
     }
-    adapter.applySlotStyle (freeze, *this, target, "toolbar.freeze");
-    adapter.applyActionIcon (clear, *this, target, "toolbar.actionIcon", "toolbar.clear", "reload");
-    adapter.applyActionIcon (window, *this, target, "toolbar.actionIcon",
-        adapter.hasSlotStyle (*this, target, "toolbar.window") ? "toolbar.window" : "toolbar.clear", windowIcon);
-    adapter.applySlotStyle (pairLabel, *this, target, "toolbar.status");
-    trackLabel.setVisible (host == Host::embedded && adapter.hasSlotStyle (*this, target, "toolbar.track"));
-    if (trackLabel.isVisible()) adapter.applySlotStyle (trackLabel, *this, target, "toolbar.track");
-    adapter.applySlotStyle (pairs, *this, target, "toolbar.selector");
-    adapter.applySlotStyle (status, *this, target, "toolbar.status");
     for (size_t i = 0; i < focus.size(); ++i)
     {
         adapter.applyActionIcon (settings[i], *this, target, "plot.options", "plot.focus", "more");
@@ -126,38 +95,6 @@ void AudioVisualiserComponent::displayChanged()
     cachedOptions = opts;
     epoch = data.epoch;
     dropped = data.droppedFrames;
-    freeze.setToggleState (shared.isFrozen(), juce::dontSendNotification);
-    if (host == Host::embedded && trackLabel.getText() != shared.trackCaption())
-    {
-        trackLabel.setText (shared.trackCaption(), juce::dontSendNotification);
-        trackLabel.setTooltip (shared.trackCaption());
-    }
-    if (labels != data.channelLabels)
-    {
-        labels = data.channelLabels;
-        choices.clear();
-        pairs.clear (juce::dontSendNotification);
-        for (int l = 0; l < labels.size(); ++l)
-            for (int r = labels.size() == 1 ? l : l + 1; r < labels.size(); ++r)
-            {
-                choices.push_back ({ l, r });
-                pairs.addItem (labels[l] + (l == r ? "" : " / " + labels[r]), static_cast<int> (choices.size()));
-            }
-        pairLabel.setText (choices.empty() ? juce::String {} : pairs.getItemText (0), juce::dontSendNotification);
-        resized();
-    }
-    const auto selected = std::find (choices.begin(), choices.end(), data.pair);
-    pairs.setSelectedItemIndex (selected == choices.end() ? -1 : static_cast<int> (selected - choices.begin()), juce::dontSendNotification);
-    auto message = data.sampleRate > 0 ? juce::String (data.sampleRate / 1000.0, 1) + " kHz" : juce::String ("No output device");
-    if (data.sampleRate > 0 && data.history.empty()) message = "Waiting for output  /  " + message;
-    else if (! data.history.empty() && *std::max_element (data.spectrumPower.begin(), data.spectrumPower.end()) < 1e-10f)
-        message = "Quiet output  /  " + message;
-    if (data.droppedFrames) message = "Interrupted  /  " + message;
-    if (status.getText() != message)
-    {
-        status.setText (message, juce::dontSendNotification);
-        resized();
-    }
     if (focusedPanel <= 0) updateSpectrogram();
     repaint();
 }
@@ -182,27 +119,17 @@ void AudioVisualiserComponent::resized()
     if (active && focusedPanel <= 0) updateSpectrogram();
     const int gap = juce::roundToInt (style.itemGap.value_or (8));
     auto area = getLocalBounds();
-    auto tool = area.removeFromTop (32);
-    const bool multiple = choices.size() > 1;
-    const int pairWidth = multiple ? 110 : 52;
-    const int statusWidth = juce::jmin (tool.getWidth(), juce::jmax (70, 7 * status.getText().length() + 16));
-    status.setBounds (tool.removeFromRight (statusWidth));
-    const int actionWidth = sourceActionWidth (adapter, freeze, 32) + sourceActionWidth (adapter, clear, 32)
-        + pairWidth + sourceActionWidth (adapter, window, 32) + 4 * gap;
-    if (trackLabel.isVisible())
+    auto& activeTools = toolbar();
+    const bool usesLocalTools = &activeTools == &localTools;
+    localTools.setVisible (usesLocalTools);
+    if (usesLocalTools)
     {
-        trackLabel.setBounds (tool.removeFromLeft (juce::jmax (0, tool.getWidth() - actionWidth)));
-        tool.removeFromLeft (gap);
+        localTools.setBounds (area.removeFromTop (32));
+        localTools.resized();
+        area.removeFromTop (gap);
     }
-    placeSourceActions (adapter, tool, gap, { &freeze, &clear });
-    tool.removeFromLeft (gap);
-    pairs.setVisible (multiple);
-    pairLabel.setVisible (! multiple);
-    auto pairBounds = tool.removeFromLeft (pairWidth);
-    (multiple ? static_cast<juce::Component&> (pairs) : static_cast<juce::Component&> (pairLabel)).setBounds (pairBounds);
-    tool.removeFromLeft (gap);
-    placeSourceActions (adapter, tool, gap, { &window });
-    area.removeFromTop (gap);
+    activeTools.refresh();
+    const auto allPlots = area;
     const int rowsHeight = std::max (0, area.getHeight() - gap);
     const int minimumRow = 2 * juce::roundToInt (style.padding.value_or (10)) + 32 + 6 + 20 + 80;
     const int preferredTop = juce::roundToInt (static_cast<float> (rowsHeight) * 0.58f);
@@ -216,7 +143,7 @@ void AudioVisualiserComponent::resized()
     };
     const auto upper = divide (top), lower = divide (area);
     panels = { upper, top, lower, area };
-    if (focusedPanel >= 0) panels[static_cast<size_t> (focusedPanel)] = getLocalBounds().withTrimmedTop (32 + gap);
+    if (focusedPanel >= 0) panels[static_cast<size_t> (focusedPanel)] = allPlots;
     for (size_t i = 0; i < focus.size(); ++i)
     {
         const bool focused = focusedPanel == static_cast<int> (i);
@@ -417,7 +344,7 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
         const auto limit = waveformRange();
         const auto scale = visualiserAmplitudeLabel (limit);
         if (opts.overlay) yTick (scale, 0.5f);
-        else { yTick (labels[data.pair.left], 0.25f); yTick (labels[data.pair.right], 0.75f); }
+        else { yTick (data.channelLabels[data.pair.left], 0.25f); yTick (data.channelLabels[data.pair.right], 0.75f); }
         left ("-" + (opts.waveform == WaveformMode::scope ? juce::String (scopeDuration()) + " ms" : juce::String (opts.overviewSeconds) + " s"));
         right (opts.waveform == WaveformMode::scope ? "0 ms" : "0 s");
         caption (scale + " FS", foot);
@@ -433,7 +360,7 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
             case StereoMode::trail: description = "L / R / time"; break;
         }
         caption (description, foot.removeFromLeft (std::min (105.f, foot.getWidth() * 0.45f)));
-        caption (labels.size() == 1 ? "Mono" : "Correlation  " + juce::String (data.correlation, 2), foot);
+        caption (data.channelLabels.size() == 1 ? "Mono" : "Correlation  " + juce::String (data.correlation, 2), foot);
     }
     juce::Graphics::ScopedSaveState saved (g);
     if (! g.reduceClipRegion (area.toNearestInt())) return;

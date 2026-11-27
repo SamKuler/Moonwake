@@ -317,6 +317,7 @@ set(MOONWAKE_SOURCES
     Source/ui/LoudnessControls.cpp
     Source/ui/LyricsComponent.cpp
     Source/ui/AudioVisualiserComponent.cpp
+    Source/ui/AudioVisualiserToolbar.cpp
     Source/ui/AudioVisualiserDisplay.cpp
     Source/ui/AudioVisualiserMenus.cpp
     Source/ui/AudioVisualiserSpatial.cpp
@@ -609,6 +610,7 @@ add_executable(MoonwakeTests
         Source/ui/LoudnessControls.cpp
         Source/ui/LyricsComponent.cpp
         Source/ui/AudioVisualiserComponent.cpp
+        Source/ui/AudioVisualiserToolbar.cpp
         Source/ui/AudioVisualiserDisplay.cpp
         Source/ui/AudioVisualiserMenus.cpp
         Source/ui/AudioVisualiserSpatial.cpp

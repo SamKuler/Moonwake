@@ -324,7 +324,8 @@ private:
     OutputCalibrationComponent outputCalibration;
     LyricsComponent lyricsView;
     AudioVisualiserDisplay visualizerDisplay { controller.getVisualiser() };
-    AudioVisualiserComponent visualizerView { visualizerDisplay, skinAdapter };
+    AudioVisualiserToolbar visualizerTools { visualizerDisplay, skinAdapter };
+    AudioVisualiserComponent visualizerView { visualizerDisplay, skinAdapter, AudioVisualiserComponent::Host::embedded, &visualizerTools };
     std::unique_ptr<AudioVisualiserWindow> visualizerWindow;
     juce::TextButton lyricsToggleButton, lyricsActionsButton, lyricsFollowButton;
     juce::TextButton fullscreenButton, miniButton, restorePlayerButton, pinPlayerButton, appearanceButton;

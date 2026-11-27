@@ -1473,7 +1473,7 @@ void MainComponent::bindSkinComponents()
         { "output.mixer", &outputMixer },
         { "output.calibration", &outputCalibration },
         { "lyrics.view", &lyricsView },
-        { "visualizer.view", &visualizerView },
+        { "visualizer.view", &visualizerView }, { "visualizer.toolbar", &visualizerTools },
         { "lyrics.toggle", &lyricsToggleButton },
         { "lyrics.actions", &lyricsActionsButton },
         { "lyrics.follow", &lyricsFollowButton },
@@ -1920,7 +1920,7 @@ void MainComponent::timerCallback (int timerID)
             if (queueOpen && ! playlistTable.isShowing()) setQueueOpen (false);
             if (effectsBrowserOpen && ! effectsBrowserCloseButton.isShowing()) setEffectsBrowserOpen (false);
         }
-        const auto canHide = focusedPresentation && ! visualizerView.hasKeyboardFocus (true) && ! queueOpen && ! effectsBrowserOpen
+        const auto canHide = focusedPresentation && ! visualizerView.hasKeyboardFocus (true) && ! visualizerTools.hasKeyboardFocus (true) && ! queueOpen && ! effectsBrowserOpen
             && canChangePresentation() && ! seekGestureInProgress && ! systemSeekGestureInProgress
             && ! juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown();
         if (canHide && controlsVisible && juce::Time::getMillisecondCounterHiRes() - lastPlayerInteraction > 4000)
@@ -3214,6 +3214,7 @@ void MainComponent::updateTransportState()
         }
 
         transportTitleLabel.setText (nowPlayingLabel.getText(), juce::dontSendNotification);
+        transportTitleLabel.setTooltip (nowPlayingLabel.getText());
     }
 
     const auto gain = static_cast<float> (state.volume);
@@ -3288,6 +3289,7 @@ void MainComponent::updateTransportState()
     if (! mediaPending)
     {
         transportArtistLabel.setText (nowPlayingArtistLabel.getText(), juce::dontSendNotification);
+        transportArtistLabel.setTooltip (nowPlayingArtistLabel.getText());
     }
     visualizerDisplay.setTrack (transportTitleLabel.getText(), transportArtistLabel.getText());
     if (visualizerWindow) visualizerWindow->showTrack (visualizerDisplay.trackCaption());

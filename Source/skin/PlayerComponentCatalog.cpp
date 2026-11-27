@@ -269,6 +269,13 @@ const std::map<juce::String, juce::String>& iconPathData()
     return paths;
 }
 
+std::vector<SkinComponentDescriptor::Slot> visualiserToolbarSlots()
+{
+    return { { "toolbar.window", "textButton", false }, { "toolbar.actionIcon", "textButton", false },
+             { "toolbar.freeze", "toggleButton" }, { "toolbar.clear", "textButton" },
+             { "toolbar.selector", "comboBox" }, { "toolbar.status", "label" } };
+}
+
 const std::vector<SkinComponentDescriptor>& catalog()
 {
     using Kind = SkinComponentKind;
@@ -373,12 +380,19 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeViewDescriptor ("player.view.artwork"),
         makeViewDescriptor ("player.view.lyrics"),
         version013Descriptor (makeDescriptor ("player.view.visualizer", Kind::textButton)),
-        version013Descriptor (makeDescriptor ("visualizer.view", Kind::visualizer, {}, {}, {}, {
-            { "plot.surface", "surface" }, { "plot.title", "label" }, { "plot.axis", "label" },
-            { "plot.focus", "textButton" }, { "plot.icon", "textButton", false }, { "plot.options", "textButton", false },
-            { "toolbar.window", "textButton", false }, { "toolbar.actionIcon", "textButton", false }, { "toolbar.freeze", "toggleButton" }, { "toolbar.clear", "textButton" },
-            { "toolbar.selector", "comboBox" }, { "toolbar.status", "label" }, { "toolbar.track", "label", false }
-        })),
+        [] {
+            auto slots = visualiserToolbarSlots();
+            slots.insert (slots.end(), { { "plot.surface", "surface" }, { "plot.title", "label" }, { "plot.axis", "label" },
+                { "plot.focus", "textButton" }, { "plot.icon", "textButton", false }, { "plot.options", "textButton", false },
+                { "toolbar.track", "label", false } });
+            return version013Descriptor (makeDescriptor ("visualizer.view", Kind::visualizer, {}, { "plotsOnly" },
+                                                        { { "plotsOnly", "visualizer" } }, std::move (slots)));
+        }(),
+        [] {
+            auto result = version013Descriptor (makeDescriptor ("visualizer.toolbar", Kind::visualizer, {}, {}, {}, visualiserToolbarSlots()));
+            result.dimensions = SkinComponentDimensions { 350, 32, 416, 32 };
+            return result;
+        }(),
         makeViewDescriptor ("player.appearance"),
         makeViewDescriptor ("player.mini.expand", Kind::textButton, "mini"),
         makeViewDescriptor ("player.mini.options", Kind::textButton, "more"),

@@ -2521,6 +2521,10 @@ online 布局提供 `library.back`、`player.open`、`settings.open`、`app.stat
 
 `visualizer.view` 最小尺寸为 840 × 440，建议尺寸为 940 × 480。独立窗口在组件四周保留 12 个逻辑像素，客户区最小尺寸为 864 × 464。节点使用唯一正数 `focusOrder`。内部焦点依次经过冻结、清除、通道选择器和独立窗口按钮。只有一种通道组合时，通道名称按只读文字呈现。随后按声谱图、频谱、波形和声像的顺序访问各图的设置与放大按钮。冻结期间调整历史长度只改变已保留帧的显示范围，选择其他通道对会恢复实时采样显示。Escape 恢复四图。每个交互 slot 使用所属布局解析出的 renderer 绘制焦点。
 
+可选公共组件 `visualizer.toolbar`（kind 与 renderer 均为 `visualizer`）将 Freeze、清除、输出通道、弹出窗口和采样状态置于布局指定位置。最小尺寸 350 × 32，建议 416 × 32，通过正数 `focusOrder` 参与键盘顺序。按钮继承当前工具栏的 toolbar slots 和弹出菜单样式；通道选择与选中状态来自共享分析显示。工具栏自身不会启动分析。
+
+在 `visualizer.view` 上指定 `presentation: "plotsOnly"`，组件的整个高度用于四幅图。此呈现要求同布局提供 `visualizer.toolbar`；沉浸模式可随导航一起隐藏工具。省略 presentation 时，组件自带操作栏。Default 把工具放入 Listening 和 immersive 的导航，把曲名与歌手放入底部播放条。Foundation 可单独使用原有自含视图。上述组件与呈现适用于最低版本 0.13.0 的包。
+
 | Slot | Target | 用途 |
 | --- | --- | --- |
 | plot.surface | surface | 图面背景 |

@@ -832,10 +832,13 @@
                 "focusOrder": 10
               },
               {
-                "id": "vis-header-space",
-                "type": "column",
+                "id": "vis-navbar-tools",
+                "type": "component",
+                "component": "visualizer.toolbar",
+                "style": "visualizer.default",
+                "height": 32,
                 "grow": 1,
-                "children": []
+                "focusOrder": 15
               },
               {
                 "id": "vis-player-view-artwork",
@@ -874,7 +877,8 @@
             "grow": 1,
             "focusOrder": 50,
             "minWidth": 840,
-            "minHeight": 440
+            "minHeight": 440,
+            "presentation": "plotsOnly"
           },
           {
             "id": "vis-transport",
@@ -883,6 +887,30 @@
             "gap": 8,
             "align": "center",
             "children": [
+              {
+                "id": "vis-playing-track",
+                "type": "column",
+                "grow": 1,
+                "gap": 0,
+                "justify": "center",
+                "visibleWhen": "not view.liveInput or view.systemMediaAvailable",
+                "children": [
+                  {
+                    "id": "vis-playing-title",
+                    "type": "component",
+                    "component": "transport.title",
+                    "style": "label.title",
+                    "height": 20
+                  },
+                  {
+                    "id": "vis-playing-artist",
+                    "type": "component",
+                    "component": "transport.artist",
+                    "style": "label.muted",
+                    "height": 18
+                  }
+                ]
+              },
               {
                 "id": "vis-transport-previous",
                 "type": "component",

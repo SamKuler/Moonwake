@@ -23,7 +23,8 @@ void AudioVisualiserDisplay::setVisible (Consumer& consumer, bool showing)
     {
         stopTimer();
         analyser.setActive (false);
-        if (! frozen) frame = {};
+        if (! frozen) sample();
+        notify();
     }
 }
 
@@ -57,6 +58,7 @@ void AudioVisualiserDisplay::timerCallback()
 void AudioVisualiserDisplay::notify()
 {
     for (auto* consumer : visible) consumer->displayChanged();
+    observers.call ([] (Consumer& observer) { observer.displayChanged(); });
 }
 
 void AudioVisualiserDisplay::setOptions (const VisualiserOptions& next)

@@ -4097,10 +4097,21 @@
                             "shrink": 0
                           },
                           {
+                            "id": "system-live-branch-04--room-listening-126-tools",
+                            "type": "component",
+                            "component": "visualizer.toolbar",
+                            "style": "visualizer.listening",
+                            "grow": 1,
+                            "height": 32,
+                            "focusOrder": 15,
+                            "visibleWhen": "view.listeningView == 'visualizer'"
+                          },
+                          {
                             "id": "system-live-branch-04--room-listening-119",
                             "type": "visual",
                             "style": "surface.listeningPlain",
-                            "grow": 1
+                            "grow": 1,
+                            "visibleWhen": "view.listeningView != 'visualizer'"
                           },
                           {
                             "id": "system-live-branch-04--room-listening-121",
@@ -4325,7 +4336,8 @@
                         "component": "visualizer.view",
                         "style": "visualizer.listening",
                         "focusOrder": 91,
-                        "grow": 1
+                        "grow": 1,
+                        "presentation": "plotsOnly"
                       }
                     ]
                   },
@@ -4762,10 +4774,21 @@
                             "shrink": 0
                           },
                           {
+                            "id": "live-branch-04--room-listening-126-tools",
+                            "type": "component",
+                            "component": "visualizer.toolbar",
+                            "style": "visualizer.listening",
+                            "grow": 1,
+                            "height": 32,
+                            "focusOrder": 15,
+                            "visibleWhen": "view.listeningView == 'visualizer'"
+                          },
+                          {
                             "id": "live-branch-04--room-listening-119",
                             "type": "visual",
                             "style": "surface.listeningPlain",
-                            "grow": 1
+                            "grow": 1,
+                            "visibleWhen": "view.listeningView != 'visualizer'"
                           },
                           {
                             "id": "live-branch-04--room-listening-121",
@@ -4990,7 +5013,8 @@
                         "component": "visualizer.view",
                         "style": "visualizer.listening",
                         "focusOrder": 91,
-                        "grow": 1
+                        "grow": 1,
+                        "presentation": "plotsOnly"
                       }
                     ]
                   },
@@ -5296,10 +5320,21 @@
                             "shrink": 0
                           },
                           {
+                            "id": "room-listening-126-tools",
+                            "type": "component",
+                            "component": "visualizer.toolbar",
+                            "style": "visualizer.listening",
+                            "grow": 1,
+                            "height": 32,
+                            "focusOrder": 15,
+                            "visibleWhen": "view.listeningView == 'visualizer'"
+                          },
+                          {
                             "id": "room-listening-119",
                             "type": "visual",
                             "style": "surface.listeningPlain",
-                            "grow": 1
+                            "grow": 1,
+                            "visibleWhen": "view.listeningView != 'visualizer'"
                           },
                           {
                             "id": "room-listening-121",
@@ -5505,7 +5540,8 @@
                         "component": "visualizer.view",
                         "style": "visualizer.listening",
                         "focusOrder": 91,
-                        "grow": 1
+                        "grow": 1,
+                        "presentation": "plotsOnly"
                       }
                     ]
                   },
@@ -5520,11 +5556,37 @@
                         "type": "row",
                         "children": [
                           {
+                            "id": "room-listening-127-track",
+                            "type": "column",
+                            "grow": 1,
+                            "width": 180,
+                            "gap": 2,
+                            "justify": "center",
+                            "visibleWhen": "view.listeningView == 'visualizer'",
+                            "children": [
+                              {
+                                "id": "room-listening-127-title",
+                                "type": "component",
+                                "component": "transport.title",
+                                "style": "label.listeningRoomTitle",
+                                "height": 22
+                              },
+                              {
+                                "id": "room-listening-127-artist",
+                                "type": "component",
+                                "component": "transport.artist",
+                                "style": "label.listeningMuted",
+                                "height": 18
+                              }
+                            ]
+                          },
+                          {
                             "id": "room-listening-127",
                             "type": "visual",
                             "style": "surface.listeningPlain",
                             "grow": 1,
-                            "width": 180
+                            "width": 180,
+                            "visibleWhen": "view.listeningView != 'visualizer'"
                           },
                           {
                             "id": "room-listening-137",
@@ -5872,10 +5934,21 @@
                             "shrink": 0
                           },
                           {
+                            "id": "system-live-branch-06--room-listening-126-dark-tools",
+                            "type": "component",
+                            "component": "visualizer.toolbar",
+                            "style": "visualizer.studio",
+                            "grow": 1,
+                            "height": 32,
+                            "focusOrder": 15,
+                            "visibleWhen": "view.listeningView == 'visualizer'"
+                          },
+                          {
                             "id": "system-live-branch-06--room-listening-119-dark",
                             "type": "visual",
                             "style": "surface.studioPlain",
-                            "grow": 1
+                            "grow": 1,
+                            "visibleWhen": "view.listeningView != 'visualizer'"
                           },
                           {
                             "id": "system-live-branch-06--room-listening-121-dark",
@@ -6100,7 +6173,8 @@
                         "component": "visualizer.view",
                         "style": "visualizer.studio",
                         "focusOrder": 91,
-                        "grow": 1
+                        "grow": 1,
+                        "presentation": "plotsOnly"
                       }
                     ]
                   },
@@ -6537,10 +6611,21 @@
                             "shrink": 0
                           },
                           {
+                            "id": "live-branch-06--room-listening-126-dark-tools",
+                            "type": "component",
+                            "component": "visualizer.toolbar",
+                            "style": "visualizer.studio",
+                            "grow": 1,
+                            "height": 32,
+                            "focusOrder": 15,
+                            "visibleWhen": "view.listeningView == 'visualizer'"
+                          },
+                          {
                             "id": "live-branch-06--room-listening-119-dark",
                             "type": "visual",
                             "style": "surface.studioPlain",
-                            "grow": 1
+                            "grow": 1,
+                            "visibleWhen": "view.listeningView != 'visualizer'"
                           },
                           {
                             "id": "live-branch-06--room-listening-121-dark",
@@ -6765,7 +6850,8 @@
                         "component": "visualizer.view",
                         "style": "visualizer.studio",
                         "focusOrder": 91,
-                        "grow": 1
+                        "grow": 1,
+                        "presentation": "plotsOnly"
                       }
                     ]
                   },
@@ -7071,10 +7157,21 @@
                             "shrink": 0
                           },
                           {
+                            "id": "room-listening-126-dark-tools",
+                            "type": "component",
+                            "component": "visualizer.toolbar",
+                            "style": "visualizer.studio",
+                            "grow": 1,
+                            "height": 32,
+                            "focusOrder": 15,
+                            "visibleWhen": "view.listeningView == 'visualizer'"
+                          },
+                          {
                             "id": "room-listening-119-dark",
                             "type": "visual",
                             "style": "surface.studioPlain",
-                            "grow": 1
+                            "grow": 1,
+                            "visibleWhen": "view.listeningView != 'visualizer'"
                           },
                           {
                             "id": "room-listening-121-dark",
@@ -7280,7 +7377,8 @@
                         "component": "visualizer.view",
                         "style": "visualizer.studio",
                         "focusOrder": 91,
-                        "grow": 1
+                        "grow": 1,
+                        "presentation": "plotsOnly"
                       }
                     ]
                   },
@@ -7295,11 +7393,37 @@
                         "type": "row",
                         "children": [
                           {
+                            "id": "room-listening-127-dark-track",
+                            "type": "column",
+                            "grow": 1,
+                            "width": 180,
+                            "gap": 2,
+                            "justify": "center",
+                            "visibleWhen": "view.listeningView == 'visualizer'",
+                            "children": [
+                              {
+                                "id": "room-listening-127-dark-title",
+                                "type": "component",
+                                "component": "transport.title",
+                                "style": "label.studioRoomTitle",
+                                "height": 22
+                              },
+                              {
+                                "id": "room-listening-127-dark-artist",
+                                "type": "component",
+                                "component": "transport.artist",
+                                "style": "label.studioMuted",
+                                "height": 18
+                              }
+                            ]
+                          },
+                          {
                             "id": "room-listening-127-dark",
                             "type": "visual",
                             "style": "surface.studioPlain",
                             "grow": 1,
-                            "width": 180
+                            "width": 180,
+                            "visibleWhen": "view.listeningView != 'visualizer'"
                           },
                           {
                             "id": "room-listening-137-dark",

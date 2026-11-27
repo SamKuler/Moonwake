@@ -75,7 +75,7 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
 
 void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<float> r)
 {
-    if (labels.size() < 2 || data.history.empty()) return;
+    if (data.channelLabels.size() < 2 || data.history.empty()) return;
     auto square = r.withSizeKeepingCentre (std::min (r.getWidth(), r.getHeight()), std::min (r.getWidth(), r.getHeight()));
     auto centre = square.getCentre();
     float h = square.getHeight() * 0.45f;

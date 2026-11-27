@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui/AudioVisualiserDisplay.h"
+#include "ui/AudioVisualiserToolbar.h"
 #include "ui/JuceSkinAdapter.h"
 #include "ui/UiValueAnimation.h"
 
@@ -10,7 +10,8 @@ class AudioVisualiserComponent final : public juce::Component,
 {
 public:
     enum class Host { embedded, detached };
-    AudioVisualiserComponent (AudioVisualiserDisplay&, JuceSkinAdapter&, Host = Host::embedded);
+    AudioVisualiserComponent (AudioVisualiserDisplay&, JuceSkinAdapter&, Host = Host::embedded, AudioVisualiserToolbar* navigation = nullptr);
+    AudioVisualiserToolbar& toolbar();
     ~AudioVisualiserComponent() override;
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -24,7 +25,7 @@ public:
     bool restoreGrid();
     void refreshVisibility();
     void setWindowAction (juce::String text, juce::String tooltip, juce::String icon, std::function<void()> action);
-    void setWindowPinned (bool pinned) { window.setToggleState (pinned, juce::dontSendNotification); }
+    void setWindowPinned (bool pinned) { localTools.setWindowPinned (pinned); }
 
 private:
     void handleAsyncUpdate() override { refreshVisibility(); }
@@ -47,21 +48,14 @@ private:
     std::array<juce::Colour, 3> colours (size_t) const;
     juce::Colour traceColour (size_t, bool secondary = false) const;
 
-    const Host host;
-    std::function<void()> windowAction;
-    juce::String windowIcon = "openWindow";
     AudioVisualiserDisplay& shared;
     JuceSkinAdapter& adapter;
     const AudioVisualiserSnapshot& data;
     const VisualiserOptions& opts;
-    juce::ToggleButton freeze { "Freeze" };
-    juce::TextButton clear { "Clear" }, window { "Open window" };
-    juce::ComboBox pairs;
-    juce::Label trackLabel, pairLabel, status;
+    AudioVisualiserToolbar localTools;
+    AudioVisualiserToolbar* navigationTools;
     std::array<juce::TextButton, 4> focus, settings;
     std::array<juce::Rectangle<int>, 4> panels {};
-    std::vector<VisualiserChannelPair> choices;
-    juce::StringArray labels;
     static constexpr int textureBands = 256;
     juce::Image spectrogram;
     std::vector<uint8_t> heights;

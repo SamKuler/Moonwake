@@ -12,9 +12,10 @@ bool checkVisualiserWindowChrome (juce::DocumentWindow&, const juce::File& captu
 namespace
 {
 template <class T>
-T* controlAt (juce::Component& panel, int order)
+T* controlAt (AudioVisualiserComponent& panel, int order)
 {
-    for (auto* child : panel.getChildren())
+    auto& owner = order <= 4 ? static_cast<juce::Component&> (panel.toolbar()) : static_cast<juce::Component&> (panel);
+    for (auto* child : owner.getChildren())
         if (child->getExplicitFocusOrder() == order) return dynamic_cast<T*> (child);
     return nullptr;
 }
@@ -65,13 +66,15 @@ public:
         host.setLookAndFeel (&adapter);
         AudioVisualiserDisplay shared (analyser);
         shared.setTrack ("Harmonic sweep", "48 kHz test signal");
-        AudioVisualiserComponent panel (shared, adapter);
+        AudioVisualiserToolbar navTools (shared, adapter);
+        AudioVisualiserComponent panel (shared, adapter, AudioVisualiserComponent::Host::embedded, &navTools);
         double progress = 0;
         std::vector<std::unique_ptr<juce::Component>> peers;
         SkinComponentBindings bindings;
         for (const auto& descriptor : PlayerComponentCatalog::descriptors())
         {
-            auto* child = static_cast<juce::Component*> (&panel);
+            auto* child = descriptor.id == "visualizer.toolbar" ? static_cast<juce::Component*> (&navTools)
+                                                              : static_cast<juce::Component*> (&panel);
             if (descriptor.kind != SkinComponentKind::visualizer)
             {
                 peers.push_back (makeSkinTestControl (descriptor.kind, progress));
@@ -123,18 +126,12 @@ public:
             expectEquals (freezeControl->getProperties()[JuceSkinAdapter::styleProperty].toString(),
                           dark ? juce::String ("toggleButton.studio") : juce::String ("toggleButton.listening"));
             expect (analyser.beginBlock() != 0);
-            juce::Label* title = nullptr;
-            for (auto* child : panel.getChildren())
-                if (child->getTitle() == "Current track") title = dynamic_cast<juce::Label*> (child);
-            expect (title && title->getY() == freezeControl->getY() && title->getRight() <= freezeControl->getX());
-            if (title)
-            {
-                const auto boundsBefore = freezeControl->getBounds();
-                const auto longTitle = juce::String::repeatedString ("Harmonic sweep and variations ", 12);
-                shared.setTrack (longTitle, "Test ensemble");
-                expect (title->getTooltip() == shared.trackCaption() && freezeControl->getBounds() == boundsBefore);
-                shared.setTrack ("Harmonic sweep", "48 kHz test signal");
-            }
+            const auto* tools = page->component ("visualizer.toolbar");
+            const auto* title = page->component ("transport.title");
+            const auto* artist = page->component ("transport.artist");
+            expect (tools && tools->bounds.getBottom() <= node->bounds.getY() && &panel.toolbar() == &navTools);
+            expect (transport && title && artist && title->bounds.getRight() <= transport->bounds.getX()
+                    && artist->bounds.getY() >= node->bounds.getBottom());
             if (! dark)
             {
                 // Exercise the same PCM FIFO/FFT as playback with a deterministic swept harmonic signal.
@@ -210,22 +207,27 @@ public:
             }
             if (dark)
             {
-                std::vector<juce::Component*> controls;
-                for (auto* child : panel.getChildren())
-                    if (child->isVisible() && child->getExplicitFocusOrder() > 0) controls.push_back (child);
-                std::sort (controls.begin(), controls.end(), [] (auto* left, auto* right)
-                    { return left->getExplicitFocusOrder() < right->getExplicitFocusOrder(); });
+                std::vector<juce::Component*> expected;
+                for (int i = 1; i <= 12; ++i)
+                    if (auto* control = controlAt<juce::Component> (panel, i); control && control->isShowing()) expected.push_back (control);
                 auto traverser = layout.createKeyboardFocusTraverser();
                 const auto pageStops = traverser->getAllComponents (&host);
-                const auto first = std::find (pageStops.begin(), pageStops.end(), controls.front());
-                const auto last = std::find (pageStops.begin(), pageStops.end(), controls.back());
-                const bool reachable = first != pageStops.end() && first != pageStops.begin()
-                    && last != pageStops.end() && std::next (last) != pageStops.end();
-                expect (reachable, "Page focus must enter and leave the analyzer toolbar and plots");
+                auto cursor = pageStops.begin();
+                for (auto* control : expected)
+                {
+                    cursor = std::find (cursor, pageStops.end(), control);
+                    expect (cursor != pageStops.end(), "Each toolbar and plot action follows the declared page order");
+                    if (cursor == pageStops.end()) break;
+                    ++cursor;
+                }
+                const auto first = std::find (pageStops.begin(), pageStops.end(), expected.front());
+                const auto last = std::find (pageStops.begin(), pageStops.end(), expected.back());
+                const bool reachable = first != pageStops.end() && first != pageStops.begin() && last != pageStops.end()
+                    && first <= last && std::next (last) != pageStops.end();
+                expect (reachable, "Page focus must enter and leave both composite controls");
                 if (reachable)
                 {
-                    controls.insert (controls.begin(), *std::prev (first));
-                    controls.push_back (*std::next (last));
+                    std::vector<juce::Component*> controls (std::prev (first), std::next (last, 2));
                     controls.front()->grabKeyboardFocus();
                     for (const bool forward : { true, false })
                     {
@@ -252,6 +254,25 @@ public:
                         expect (other->isVisible() == (other == expand || other->getExplicitFocusOrder() == 5 + 2 * i));
                 expect (panel.restoreGrid() && before == expand->getBounds());
             }
+        }
+        const auto layoutCaptureDirectory = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_LAYOUT_CAPTURES", {});
+        if (layoutCaptureDirectory.isNotEmpty())
+        {
+            shared.setFrozen (true);
+            SkinLayoutState input;
+            input.listeningView = ListeningView::visualizer;
+            input.darkAppearance = input.liveInput = input.systemAudio = true;
+            for (bool media : { false, true })
+            {
+                input.systemMediaAvailable = media;
+                expect (layout.apply (SkinLayoutEntry::listening, host.getLocalBounds(), 1, report, WorkspaceMode::listening, input));
+                bindings.find ("app.status")->setVisible (false);
+                expect (writePng (juce::File (layoutCaptureDirectory).getChildFile (media ? "nav-system-media.png" : "nav-live-monitor.png"),
+                                  host.createComponentSnapshot (host.getLocalBounds())));
+            }
+            input.liveInput = input.systemAudio = input.systemMediaAvailable = false;
+            expect (layout.apply (SkinLayoutEntry::listening, host.getLocalBounds(), 1, report, WorkspaceMode::listening, input));
+            shared.setFrozen (false);
         }
         beginTest ("Restoring a frozen grid catches up the spectrogram to the shared frame");
         auto* expandSpectrum = controlAt<juce::Button> (panel, 8);

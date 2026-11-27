@@ -16,6 +16,8 @@ public:
     explicit AudioVisualiserDisplay (AudioVisualiser& source) : analyser (source) {}
     ~AudioVisualiserDisplay() override;
     void setVisible (Consumer&, bool visible);
+    void addObserver (Consumer& c) { observers.add (&c); }
+    void removeObserver (Consumer& c) { observers.remove (&c); }
     void setFrozen (bool);
     void clear();
     void selectPair (VisualiserChannelPair);
@@ -41,6 +43,7 @@ private:
     std::array<float, 256> levels {}, peaks {};
     size_t bandCount = 256;
     std::set<Consumer*> visible;
+    juce::ListenerList<Consumer> observers;
     juce::String track;
     bool frozen = false;
 };

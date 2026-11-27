@@ -20,6 +20,7 @@ struct TreeState
     std::set<juce::String> visibleComponents;
     std::set<int> focusOrders;
     bool inlineEffectBrowser = false;
+    bool visiblePlotsOnly = false;
 };
 
 bool hasProperty (const juce::var& object, const char* name)
@@ -261,7 +262,11 @@ private:
             {
                 state.components.insert (component->componentId);
                 state.inlineEffectBrowser |= component->componentId == "effects.chain" && component->presentation == "rack";
-                if (visible && opacity > 0 && ! zero) state.visibleComponents.insert (component->componentId);
+                if (visible && opacity > 0 && ! zero)
+                {
+                    state.visibleComponents.insert (component->componentId);
+                    state.visiblePlotsOnly |= component->componentId == "visualizer.view" && component->presentation == "plotsOnly";
+                }
             }
             const auto children = [&] (const auto& values)
             { for (const auto& child : values) self (self, child, visible, opacity, zero); };
@@ -750,6 +755,7 @@ private:
             }
             return true;
         };
+        if (state.visiblePlotsOnly && ! require ("visualizer.toolbar", true)) return false;
         if (! viewState.liveInput && ! chromeHidden && state.components.contains ("queue.toggle") && ! state.visibleComponents.contains ("queue.toggle"))
         {
             fail ("LAYOUT011", "queue.toggle", "The queue toggle must remain reachable in both view states.");

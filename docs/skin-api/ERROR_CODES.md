@@ -37,7 +37,7 @@
 | COMPAT002 | error | minAppVersion 高于当前应用 |
 | COMPAT003 | error | capability 未被当前应用识别 |
 | COMPAT004 | error | 没有可用的显式 API 迁移路径 |
-| COMPAT005 | error | 包自身声明的 integratedTitleBar、视图状态、主题色上下文、slot.byline、布局扩展、transport.time 的 split 呈现、popupMenu.controlStyle.padding、lyrics.controlStyle.edgeFadeHeight、字体 sizeUnit / lineHeight 或新增组件要求 minAppVersion 0.12.0 及以上。visualizer renderer（含 plot.options 与 toolbar.window）、player.view.visualizer、visualizer.view 、artwork.ambience、online 布局、sources 设置分类、library.online、icon.globe、library.online.panel、settings.section.sources、settings.sources.panel 及 musicSources / onlineCatalog renderer 要求 0.13.0 及以上 |
+| COMPAT005 | error | 包自身声明的 integratedTitleBar、视图状态、主题色上下文、slot.byline、布局扩展、transport.time 的 split 呈现、popupMenu.controlStyle.padding、lyrics.controlStyle.edgeFadeHeight、字体 sizeUnit / lineHeight 或新增组件要求 minAppVersion 0.12.0 及以上。visualizer renderer（含 plot.options 与 toolbar.window）、player.view.visualizer、visualizer.toolbar、visualizer.view（含 plotsOnly 呈现）、artwork.ambience、online 布局、sources 设置分类、library.online、icon.globe、library.online.panel、settings.section.sources、settings.sources.panel 及 musicSources / onlineCatalog renderer 要求 0.13.0 及以上 |
 
 ## Schema
 
@@ -83,7 +83,7 @@
 | COMPONENT001 | error | Component ID 未知 |
 | COMPONENT002 | error | Component kind 与 renderer target 不匹配 |
 | COMPONENT003 | error | singleton Component ID 在一个布局重复 |
-| COMPONENT004 | error | 独立 required Component ID 缺失，或必需替代组中没有任何组件 |
+| COMPONENT004 | error | 独立 required Component ID 缺失，或必需替代组中没有任何组件。可见的 visualizer.view 选择 plotsOnly 时，同一布局须提供 visualizer.toolbar |
 | COMPONENT005 | error | composite slot 未知或 slot target 不匹配 |
 | COMPONENT006 | error | presentation 未知或没有 target 映射 |
 | COMPONENT007 | error | 运行时 binding 缺失、重复或 JUCE 类型错误 |
