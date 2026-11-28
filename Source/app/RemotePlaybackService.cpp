@@ -1,6 +1,7 @@
 #include "RemotePlaybackService.h"
 #include "app/ProductPaths.h"
 #include "audio/OutputLayout.h"
+#include "audio/ObjectAudioReader.h"
 #include "sources/MusicSourceStore.h"
 #include <juce_events/juce_events.h>
 #include <condition_variable>
@@ -71,10 +72,12 @@ struct Metadata
 {
     std::mutex mutex;
     PreparedAudioFormat format;
+    bool requested = false;
 };
 struct Operation
 {
     TrackSource source;
+    juce::AudioChannelSet layout;
     Resolver resolver;
     juce::String resolverInstance;
     std::shared_ptr<Metadata> metadata;
@@ -82,6 +85,7 @@ struct Operation
     std::mutex mutex;
     std::shared_ptr<RemoteStreamStatus> status = std::make_shared<RemoteStreamStatus>();
     AddressRenewals renewals;
+    std::unique_ptr<juce::TimeSliceThread> objectDecoding;
     std::unique_ptr<juce::BufferingAudioReader> pcm;
     Callback callback;
     double target = 0;
@@ -122,7 +126,9 @@ public:
     PreparedAudioFormat format() const override
     {
         const std::lock_guard lock (operation->metadata->mutex);
-        return operation->metadata->format;
+        auto value = operation->metadata->format;
+        if (value.targetSpecific) value.layout = operation->layout;
+        return value;
     }
     juce::String error() const override
     {
@@ -197,10 +203,11 @@ struct RemotePlaybackService::Worker
         wake.notify_one();
     }
     std::shared_ptr<PreparedAudioReader> schedule (const TrackSource& source, std::shared_ptr<Metadata> metadata,
-                                                  Callback callback = {}, double target = 0, bool ratio = false)
+                                                  juce::AudioChannelSet layout, Callback callback = {}, double target = 0, bool ratio = false)
     {
         auto job = std::make_shared<Operation>();
         job->source = source;
+        job->layout = std::move (layout);
         job->metadata = std::move (metadata);
         job->callback = std::move (callback);
         job->target = target;
@@ -272,44 +279,71 @@ struct RemotePlaybackService::Worker
     }
     void open (const std::shared_ptr<Operation>& job, juce::AudioFormatManager& formats, juce::TimeSliceThread& decoding)
     {
-        ResolvedMusicResource resource;
-        auto result = job->source.kind == TrackSource::Kind::webdav
-            ? resolveWebDav (sources, job->source, resource)
-            : (job->resolver ? job->resolver (job->source, *job->cancelled, resource)
-                             : juce::Result::fail ("This music source is unavailable."));
         auto failure = [&] (juce::String error)
         {
             { const std::lock_guard lock (job->mutex); job->status->fail (error); }
             job->post ({ true, -1, 0, std::move (error) });
         };
-        if (result.failed()) { failure (result.getErrorMessage()); return; }
-        if (*job->cancelled) return;
-        resource.identity = job->source.identity();
-        if (resource.identity.isNotEmpty() && job->source.kind == TrackSource::Kind::catalog)
-            resource.identity += "\n" + job->resolverInstance;
-        // The compressed stream may outlive preparation and continues on the PCM thread.
-        auto input = cache.open (std::move (resource), job->cancelled,
-            [weak = std::weak_ptr (job), last = -1] (juce::int64 bytes, juce::int64 total) mutable
-            {
-                if (auto op = weak.lock(); op && op->callback && ! op->published && total > 0)
+        RemoteAudioCache::OpenResult input;
+        if (job->source.kind == TrackSource::Kind::local)
+        {
+            const juce::File file (job->source.path);
+            input.status = std::make_shared<RemoteStreamStatus>();
+            input.representation.url = file.getFullPathName();
+            input.representation.length = file.getSize();
+            input.representation.sourceVersion = file.getFullPathName();
+            input.representation.strongTag = juce::String (file.getLastModificationTime().toMilliseconds());
+        }
+        else
+        {
+            ResolvedMusicResource resource;
+            auto result = job->source.kind == TrackSource::Kind::webdav
+                ? resolveWebDav (sources, job->source, resource)
+                : (job->resolver ? job->resolver (job->source, *job->cancelled, resource)
+                                 : juce::Result::fail ("This music source is unavailable."));
+            if (result.failed()) { failure (result.getErrorMessage()); return; }
+            if (*job->cancelled) return;
+            resource.identity = job->source.identity();
+            if (resource.identity.isNotEmpty() && job->source.kind == TrackSource::Kind::catalog)
+                resource.identity += "\n" + job->resolverInstance;
+            // The compressed stream may outlive preparation and continues on the PCM thread.
+            input = cache.open (std::move (resource), job->cancelled,
+                [weak = std::weak_ptr (job), last = -1] (juce::int64 bytes, juce::int64 total) mutable
                 {
-                    const int step = static_cast<int> (20.0 * static_cast<double> (bytes) / static_cast<double> (total));
-                    if (step != last) { last = step; op->post ({ false, step / 20.0, 0, {} }); }
-                }
-            });
-        if (! input.stream) { failure (input.error); return; }
+                    if (auto op = weak.lock(); op && op->callback && ! op->published && total > 0)
+                    {
+                        const int step = static_cast<int> (20.0 * static_cast<double> (bytes) / static_cast<double> (total));
+                        if (step != last) { last = step; op->post ({ false, step / 20.0, 0, {} }); }
+                    }
+                });
+        }
+        if (job->source.isRemote() && ! input.stream) { failure (input.error); return; }
         if (job->representation && ! job->representation->matches (input.representation))
         { failure ("The renewed address could not verify the original audio version and length."); return; }
-        std::unique_ptr<juce::AudioFormatReader> raw (formats.createReaderFor (std::move (input.stream)));
+        {
+            const std::lock_guard lock (job->mutex);
+            job->representation = input.representation;
+            job->status = input.status;
+        }
+        const auto cancel = [flag = job->cancelled] { return flag->load(); };
+        const auto report = [status = input.status] (juce::String message) { status->fail (std::move (message)); };
+        auto opened = job->source.kind == TrackSource::Kind::local
+            ? ObjectAudio::open (formats, juce::File (job->source.path), job->layout, cancel, report)
+            : ObjectAudio::open (formats, std::move (input.stream), job->layout, cancel, report);
+        if (job->needsRenewal()) return;
+        if (opened.error.isNotEmpty()) { failure (opened.error); return; }
+        auto raw = std::move (opened.reader);
         if (const auto e = input.status->getError(); e.isNotEmpty()) { failure (e); return; }
         if (! raw || raw->numChannels == 0 || raw->numChannels > maximumOutputChannels
             || ! std::isfinite (raw->sampleRate) || raw->sampleRate <= 0 || raw->lengthInSamples <= 0)
         { failure ("The remote audio format or channel layout is unsupported."); return; }
-        PreparedAudioFormat meta { ChannelMappedAudioSource::getUsableSourceLayout (*raw), raw->sampleRate, raw->lengthInSamples };
+        PreparedAudioFormat meta { ChannelMappedAudioSource::getUsableSourceLayout (*raw), raw->sampleRate, raw->lengthInSamples, opened.objectScene, opened.programme, raw->getFormatName() };
         {
             const std::lock_guard lock (job->metadata->mutex);
             const auto& known = job->metadata->format;
-            if (known.frames > 0 && (known.frames != meta.frames || known.layout != meta.layout
+            if (known.targetSpecific && ! meta.targetSpecific)
+            { failure ("The declared object-audio presentation is unavailable in this source or build."); return; }
+            if (known.frames > 0 && (known.frames != meta.frames || known.programme != meta.programme || known.targetSpecific != meta.targetSpecific || (! meta.targetSpecific && known.layout != meta.layout)
                 || ! juce::approximatelyEqual (known.sampleRate, meta.sampleRate)))
             {
                 failure ("The remote audio format changed during playback.");
@@ -317,7 +351,14 @@ struct RemotePlaybackService::Worker
             }
         }
         auto checked = std::make_unique<CheckedReader> (std::move (raw), input.status, job->renewals);
-        auto reader = std::make_unique<juce::BufferingAudioReader> (checked.release(), decoding, 32768);
+        // A long JOC replay on a replacement cursor must leave the current cursor able to refill its FIFO.
+        if (opened.objectScene && ! job->objectDecoding)
+        {
+            job->objectDecoding = std::make_unique<juce::TimeSliceThread> ("Object audio presentation");
+            if (! job->objectDecoding->startThread()) { failure ("Could not start the object-audio worker."); return; }
+        }
+        auto& pcmWorker = job->objectDecoding ? *job->objectDecoding : decoding;
+        auto reader = std::make_unique<juce::BufferingAudioReader> (checked.release(), pcmWorker, 32768);
         reader->setReadTimeout (0);
         {
             const std::lock_guard lock (job->mutex);
@@ -380,19 +421,33 @@ void RemotePlaybackService::cancelAll()
     for (const auto& job : worker->jobs) *job->cancelled = true;
     worker->wake.notify_one();
 }
-PreparedAudioFactory RemotePlaybackService::reference (const TrackSource& source, PreparedAudioFormat known)
+PreparedAudioFactory RemotePlaybackService::reference (const TrackSource& source, PreparedAudioFormat known, std::function<std::optional<PreparedAudioFormat>()>* observed)
 {
     auto metadata = std::make_shared<Metadata>();
     metadata->format = std::move (known);
-    return [weak = std::weak_ptr (worker), source, metadata]
+    if (observed)
+        *observed = [metadata]() -> std::optional<PreparedAudioFormat>
+        {
+            const std::lock_guard lock (metadata->mutex);
+            if (! metadata->requested && ! metadata->format.targetSpecific && metadata->format.frames == 0)
+                return std::nullopt;
+            return metadata->format;
+        };
+    return [weak = std::weak_ptr (worker), source, metadata] (juce::AudioChannelSet layout)
     {
-        if (const auto service = weak.lock()) return service->schedule (source, metadata);
+        if (const auto service = weak.lock())
+        {
+            { const std::lock_guard lock (metadata->mutex); metadata->requested = true; }
+            return service->schedule (source, metadata, std::move (layout));
+        }
         return std::shared_ptr<PreparedAudioReader>();
     };
 }
-std::shared_ptr<PreparedAudioReader> RemotePlaybackService::prepare (const TrackSource& source, double position, bool ratio, Callback cb)
+std::shared_ptr<PreparedAudioReader> RemotePlaybackService::prepare (const TrackSource& source, double position, bool ratio, Callback cb, juce::AudioChannelSet layout, PreparedAudioFormat expected)
 {
-    return worker->schedule (source, std::make_shared<Metadata>(), std::move (cb), position, ratio);
+    auto metadata = std::make_shared<Metadata>();
+    metadata->format = std::move (expected);
+    return worker->schedule (source, std::move (metadata), std::move (layout), std::move (cb), position, ratio);
 }
 
 RemoteAudioCache RemotePlaybackService::cacheForMaintenance() const { return worker->cache; }

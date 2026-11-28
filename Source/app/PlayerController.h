@@ -128,7 +128,9 @@ public:
     bool undoCollectionEdit (const juce::String& collectionId);
     [[nodiscard]] bool canUndoCollectionEdit (const juce::String& collectionId) const;
     bool relocateLibraryTrack (const juce::String& id, TrackMetadataResult replacement);
-    void setRemotePlaybackResolver (RemotePlaybackService::Resolver);
+    void setRemotePlaybackResolver (RemotePlaybackService::Resolver,
+        const std::function<bool (const TrackSource&)>& affected = [] (const TrackSource& source)
+        { return source.kind == TrackSource::Kind::catalog; });
     bool selectTrack (int index);
     bool playOrPause();
     bool setPlaying (bool shouldPlay);
@@ -319,17 +321,33 @@ private:
         std::unordered_set<std::string> failed;
         bool queueEdited = false;
         std::optional<juce::String> selectionOrigin;
+        PreparedAudioFormat expected;
         double target = 0, fraction = -1;
         bool ratio = false;
     };
     std::optional<PendingRemote> pendingRemote, heldRemote;
+    std::shared_ptr<PreparedAudioReader> layoutPreparation;
+    uint64_t layoutRequest = 0;
+    using PreparedOutputChange = std::function<juce::String (std::shared_ptr<PreparedAudioReader>)>;
+    juce::String prepareOutputChange (OutputLayout, PreparedOutputChange, std::function<void (juce::String)> onFailure = {}, bool prefillCurrent = false);
+    void retireOutputPreparation (juce::String);
+    juce::String applyDefaultOutput (std::shared_ptr<PreparedAudioReader>, bool automatic);
+    std::function<void (juce::String)> outputPreparationFailed;
+    void finishPreparedOutput (uint64_t request, AudioPlaybackProgress, OutputLayout, PreparedOutputChange, juce::String error = {});
+    juce::String applySampleRate (double, std::shared_ptr<PreparedAudioReader>);
+    juce::String applyOutputLayout (OutputLayout, std::shared_ptr<PreparedAudioReader>);
     uint64_t remoteRequest = 0;
     juce::String remoteError;
     double heldRemotePosition = 0;
     void cancelRemotePlayback();
-    void refreshRemoteSources (const std::function<bool (const TrackSource&)>& affected);
-    void prepareRemote (TrackItem, double, bool, const PlaylistPlaybackPlan* = nullptr);
-    AudioPlaybackItem playbackItem (const TrackItem&, uint64_t);
+    void refreshRemoteSources (const std::function<bool (const TrackSource&)>& affected, bool representationChanged);
+    void prepareRemote (TrackItem, double, bool, const PlaylistPlaybackPlan* = nullptr,
+                        std::optional<PreparedAudioFormat> initial = {});
+    AudioPlaybackItem playbackItem (const TrackItem&, uint64_t, std::function<std::optional<PreparedAudioFormat>()>* observed = nullptr);
+    PreparedAudioFormat observedPresentation (const TrackItem&, const AudioPlaybackProgress&) const;
+    void recordRemotePresentation (const juce::String& occurrenceId, const PreparedAudioFormat&);
+    PreparedAudioFormat heldPresentation;
+    std::optional<juce::String> pendingDefaultTarget, preparingDefaultTarget;
     AudioEngine audioEngine;
     LiveInputDevice selectedAudioInput;
     juce::String heldFileTrackId;
@@ -372,7 +390,7 @@ private:
     struct PublishedTrack
     {
         juce::String id;
-        std::shared_ptr<std::atomic_bool> extensionOpened;
+        std::function<std::optional<PreparedAudioFormat>()> observed;
     };
     std::unordered_map<uint64_t, PublishedTrack> playbackTracks;
     std::unordered_map<uint64_t, uint64_t> failedPlaybackItems;

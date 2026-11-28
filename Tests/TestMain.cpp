@@ -210,7 +210,7 @@ int runRemoteRetirementFixture()
         });
         TrackSource source;
         source.kind = TrackSource::Kind::catalog; source.provider = "fixture"; source.itemId = "retire";
-        auto lease = service->reference (source)();
+        auto lease = service->reference (source)(juce::AudioChannelSet::stereo());
         if (! gate->entered.wait (2000)) std::_Exit (92);
         lease.reset();
         service.reset();
@@ -263,6 +263,18 @@ int main (int argc, char* argv[])
 
     if (argc >= 2 && juce::String (argv[1]) == "--plugin-scan-fixture")
         return runPluginScannerFixture (argc, argv);
+
+   #if JUCE_MAC
+    if (argc == 2 && juce::String (argv[1]) == "--object-audio")
+    {
+        ConsoleTestRunner runner;
+        runner.runTestsInCategory ("object-audio");
+        if (runner.getNumResults() == 0) return 3;
+        for (int i = 0; i < runner.getNumResults(); ++i)
+            if (runner.getResult (i)->failures > 0) return 1;
+        return 0;
+    }
+   #endif
 
    #if JUCE_MAC || JUCE_WINDOWS
     // PopupMenu checks the native application's focus even for synthetic peers.

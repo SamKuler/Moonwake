@@ -4,6 +4,7 @@
 
 #include "audio/ChannelMappedAudioSource.h"
 #include "audio/OutputLayout.h"
+#include "playlist/TrackFileIdentity.h"
 
 #include <array>
 #include <atomic>
@@ -20,6 +21,11 @@ struct AudioPlaybackItem
                        std::shared_ptr<std::atomic<float>> gain = {})
         : file (std::move (source)), token (identity), normalizationGain (std::move (gain)) {}
     PreparedAudioFactory openRemote;
+    juce::String programme;
+    // The prepared factory is dormant while this ordinary file version matches.
+    std::optional<TrackFileStamp> ordinaryVersion;
+    bool usesPreparedReader() const { return openRemote && ! ordinaryVersion; }
+    bool discardChangedVersion();
     // The producer records local format metadata so an output edit can reopen its cursor lazily.
     double localSampleRate = 0;
     juce::int64 localFrames = 0;
@@ -44,6 +50,7 @@ struct AudioPlaybackProgress
     bool finished = false;
     bool readError = false;
     bool buffering = false;
+    bool targetSpecific = false;
 };
 
 struct AudioPreparationFailure
@@ -73,7 +80,9 @@ public:
     // Changes output format once, restoring the previous renderable source on failure.
     // The optional output preparation runs before publishing the replacement PCM.
     juce::Result reconfigureOutput (juce::AudioChannelSet, double sampleRate,
-                                   const std::function<juce::Result()>& prepareOutput = {});
+                                   const std::function<juce::Result()>& prepareOutput = {},
+                                   std::shared_ptr<PreparedAudioReader> replacement = {});
+    double outputSampleRate() const { return deviceSampleRate; }
     [[nodiscard]] bool isLoaded() const noexcept;
     [[nodiscard]] AudioPlaybackProgress progress() const noexcept;
     // Audio thread, immediately after rendering and inside the playback edit gate.
@@ -103,12 +112,14 @@ private:
         double lengthSeconds = 0.0;
         long double renderedEnd = 0.0L;
         const std::atomic<float>* normalizationGain = nullptr;
+        bool targetSpecific = false;
     };
 
     int useTimeSlice() override;
     void prepareFutureRenderer (long double firstFrame);
     [[nodiscard]] PlaybackBuffer* playbackBuffer() const noexcept;
     bool prepareDecoder (uint64_t sequence, double startSeconds, bool deferLocal = false);
+    void prepareCurrentResampler();
     bool openLocal (Decoder&, AudioPlaybackItem&);
     bool produceChunk (bool preparedOnly = false);
     bool resetAt (uint64_t sequence, double startSeconds, PlaybackBuffer* target = nullptr);

@@ -2214,7 +2214,7 @@ void MainComponent::chooseFiles()
 {
     fileChooser = std::make_unique<juce::FileChooser> ("Add music files or folders",
                                                        juce::File{},
-                                                       "*.wav;*.aiff;*.aif;*.mp3;*.flac;*.m4a;*.aac;*.alac;*.caf;*.ogg;*.m3u;*.m3u8");
+                                                       LibraryImportService::audioFileWildcard() + ";*.m3u;*.m3u8");
 
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode
                                   | juce::FileBrowserComponent::canSelectFiles
@@ -2577,7 +2577,7 @@ void MainComponent::chooseTrackRelocation (juce::String trackId)
     const auto* track = controller.getLibrary().getTrack (trackId);
     if (track == nullptr) return;
     fileChooser = std::make_unique<juce::FileChooser> ("Locate " + track->title, track->file.getParentDirectory(),
-        "*.wav;*.aiff;*.aif;*.mp3;*.flac;*.m4a;*.aac;*.alac;*.caf;*.ogg");
+        LibraryImportService::audioFileWildcard());
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
         [safeThis = juce::Component::SafePointer<MainComponent> (this), trackId] (const juce::FileChooser& chooser)
         {

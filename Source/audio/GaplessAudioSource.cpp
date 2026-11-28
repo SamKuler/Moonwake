@@ -1,3 +1,4 @@
+#include "audio/ObjectAudioReader.h"
 #include "GaplessAudioSource.h"
 
 #include <algorithm>
@@ -33,7 +34,7 @@ struct GaplessAudioSource::PlaybackBuffer
     uint64_t generation = 0;
     double sampleRate = 44100.0;
     std::atomic<juce::int64> finalFrame { unknownEnd };
-    std::atomic_bool readFailed { false }, waitingForRemote { false };
+    std::atomic_bool readFailed { false }, waitingForRemote { false }, targetSpecific { false };
     std::atomic<uint64_t> progressVersion { 0 }, sequence { 0 }, token { 0 };
     std::atomic<juce::int64> reportedFrame { 0 }, boundaryFrame { 0 };
     std::atomic<double> position { 0.0 }, length { 0.0 }, startFrame { 0.0 };
@@ -59,6 +60,7 @@ struct GaplessAudioSource::PlaybackBuffer
         progressVersion.fetch_add (1, std::memory_order_acq_rel);
         reportedFrame.store (frame, std::memory_order_relaxed);
         sequence.store (boundary.sequence, std::memory_order_relaxed);
+        targetSpecific.store (boundary.targetSpecific, std::memory_order_relaxed);
         token.store (boundary.token, std::memory_order_relaxed);
         length.store (boundary.lengthSeconds, std::memory_order_relaxed);
         boundaryFrame.store (boundary.streamOffset, std::memory_order_relaxed);
@@ -85,12 +87,14 @@ struct GaplessAudioSource::PlaybackBuffer
             result.progress.token = token.load (std::memory_order_relaxed);
             result.progress.positionSeconds = position.load (std::memory_order_relaxed);
             result.progress.lengthSeconds = length.load (std::memory_order_relaxed);
+            result.progress.targetSpecific = targetSpecific.load (std::memory_order_relaxed);
             result.frame = reportedFrame.load (std::memory_order_relaxed);
             result.boundary = { boundaryFrame.load (std::memory_order_relaxed),
                 startFrame.load (std::memory_order_relaxed), result.progress.sequence,
                 result.progress.token, result.progress.lengthSeconds,
                 static_cast<long double> (renderedEndHigh.load (std::memory_order_relaxed))
                     + static_cast<long double> (renderedEndLow.load (std::memory_order_relaxed)) };
+            result.boundary.targetSpecific = result.progress.targetSpecific;
             result.progress.finished = result.frame >= finalFrame.load (std::memory_order_acquire);
             result.progress.readError = readFailed.load (std::memory_order_acquire);
             result.progress.buffering = waitingForRemote.load() && audioFifo.getNumReady() == 0;
@@ -102,6 +106,7 @@ struct GaplessAudioSource::PlaybackBuffer
 
 struct GaplessAudioSource::CachedTrack
 {
+    bool targetSpecific = false;
     juce::AudioBuffer<float> samples;
     double sampleRate = 0.0;
 };
@@ -110,6 +115,7 @@ struct GaplessAudioSource::Decoder
 {
     std::unique_ptr<ChannelMappedAudioSource> source;
     std::shared_ptr<const CachedTrack> cached;
+    juce::String openError;
     Boundary boundary;
     double sampleRate = 0.0;
     juce::int64 lengthFrames = 0;
@@ -131,6 +137,7 @@ struct GaplessAudioSource::RenderState
     juce::int64 producedFrames = 0;
     PlaybackBuffer* queue = nullptr;
     std::optional<long double> futureCutoverFrame;
+    std::optional<double> pendingStartSeconds;
 };
 
 // The worker joins native PCM before a single resampler. Track boundaries describe
@@ -204,6 +211,7 @@ void GaplessAudioSource::stopPreparing()
 {
     readAheadThread.removeTimeSliceClient (this);
     rendering->opening.reset();
+    rendering->pendingStartSeconds.reset();
     rendering->resampler.reset();
     rendering->nativeStream.reset();
     rendering->futureCutoverFrame.reset();
@@ -238,9 +246,31 @@ void GaplessAudioSource::recordFailure (uint64_t sequence, const juce::String& e
                           hadBufferedAudio });
 }
 
+bool AudioPlaybackItem::discardChangedVersion()
+{
+    if (! ordinaryVersion || ordinaryVersion->matches (file)) return false;
+    ordinaryVersion.reset();
+    localSampleRate = 0;
+    localFrames = 0;
+    return true;
+}
+
 bool GaplessAudioSource::openLocal (Decoder& track, AudioPlaybackItem& item)
 {
+    if (! item.ordinaryVersion && ObjectAudio::requiresProbe (item.file))
+    {
+        const auto version = trackFileStamp (item.file);
+        track.openError = ObjectAudio::unpreparedSourceError (item.file);
+        if (track.openError.isNotEmpty()) return false;
+        item.ordinaryVersion = version;
+    }
     std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (item.file));
+    // The path may have been replaced during the JUCE open. Only publish the verified version.
+    if (item.discardChangedVersion())
+    {
+        track.openError = "The local file changed while opening for playback.";
+        return false;
+    }
     if (! reader || reader->sampleRate <= 0 || reader->lengthInSamples <= 0) return false;
     if (track.lengthFrames > 0 && (reader->lengthInSamples != track.lengthFrames
         || ! juce::approximatelyEqual (reader->sampleRate, track.sampleRate))) return false;
@@ -257,8 +287,15 @@ bool GaplessAudioSource::prepareDecoder (uint64_t sequence, double startSeconds,
     const auto index = indexForSequence (sequence);
     if (index < 0) return false;
     auto& item = rendering->plan.items[static_cast<size_t> (index)];
+    const bool changed = item.discardChangedVersion();
+    auto& cached = rendering->cachedTracks[static_cast<size_t> (index)];
+    if (changed && cached)
+    {
+        rendering->cachedFrames -= cached->samples.getNumSamples();
+        cached.reset();
+    }
     auto next = std::make_unique<Decoder>();
-    if (rendering->decoder && rendering->decoder->boundary.sequence == sequence
+    if (! changed && rendering->decoder && rendering->decoder->boundary.sequence == sequence
         && rendering->decoder->source)
     {
         next->sampleRate = rendering->decoder->sampleRate;
@@ -266,16 +303,16 @@ bool GaplessAudioSource::prepareDecoder (uint64_t sequence, double startSeconds,
         next->source = std::move (rendering->decoder->source);
         next->source->setDestinationLayout (destinationLayout);
     }
-    else if (const auto cached = rendering->cachedTracks[static_cast<size_t> (index)])
+    else if (cached)
     {
         next->cached = cached;
         next->sampleRate = cached->sampleRate;
         next->lengthFrames = cached->samples.getNumSamples();
     }
-    else if (item.openRemote)
+    else if (item.usesPreparedReader())
     {
         auto& opening = rendering->opening;
-        if (! opening) opening = item.openRemote();
+        if (! opening) opening = item.openRemote (destinationLayout);
         if (! opening)
         {
             recordFailure (sequence, "The remote playback service is unavailable.");
@@ -293,6 +330,13 @@ bool GaplessAudioSource::prepareDecoder (uint64_t sequence, double startSeconds,
             rendering->nativeStream->pending = true;
             return false;
         }
+        if (item.programme.isNotEmpty() && item.programme != format.programme)
+        {
+            recordFailure (sequence, "The indexed audio programme changed during playback.");
+            opening.reset();
+            return false;
+        }
+        item.programme = format.programme;
         next->sampleRate = format.sampleRate;
         next->lengthFrames = format.frames;
         next->source = std::make_unique<ChannelMappedAudioSource> (std::move (opening), destinationLayout);
@@ -303,10 +347,16 @@ bool GaplessAudioSource::prepareDecoder (uint64_t sequence, double startSeconds,
         next->sampleRate = item.localSampleRate;
         next->lengthFrames = item.localFrames;
     }
-    else if (! openLocal (*next, item))
+    else
     {
-        recordFailure (sequence, "Could not prepare audio file: " + item.file.getFullPathName());
-        return false;
+        next->sampleRate = item.localSampleRate;
+        next->lengthFrames = item.localFrames;
+        if (! openLocal (*next, item))
+        {
+            if (item.usesPreparedReader()) return prepareDecoder (sequence, startSeconds);
+            recordFailure (sequence, next->openError.isNotEmpty() ? next->openError : "Could not prepare audio file: " + item.file.getFullPathName());
+            return false;
+        }
     }
     const auto lengthSeconds = static_cast<double> (next->lengthFrames) / next->sampleRate;
     startSeconds = juce::jlimit (0.0, lengthSeconds, startSeconds);
@@ -320,8 +370,12 @@ bool GaplessAudioSource::prepareDecoder (uint64_t sequence, double startSeconds,
                                * deviceSampleRate / next->sampleRate;
     next->boundary = { offset,
         startSeconds * deviceSampleRate + static_cast<double> (static_cast<long double> (offset) - start),
-        sequence, item.token, lengthSeconds, end, item.normalizationGain.get() };
-    rendering->nativeStream->spans.push_back ({ next->boundary, start, end, next->sampleRate, rendering->nativeStream->nativeWritten });
+        sequence, item.token, lengthSeconds, end, item.normalizationGain.get(),
+        next->cached ? next->cached->targetSpecific : next->source && next->source->hasRenderedTarget() };
+    auto& spans = rendering->nativeStream->spans;
+    const NativeStream::Span span { next->boundary, start, end, next->sampleRate, rendering->nativeStream->nativeWritten };
+    if (! spans.empty() && spans.back().boundary.sequence == sequence) spans.back() = span;
+    else spans.push_back (span);
     rendering->decoder = std::move (next);
     return true;
 }
@@ -383,14 +437,21 @@ bool GaplessAudioSource::NativeStream::fill (int minimumFrames, long double thro
         else
         {
             auto& item = owner.rendering->plan.items[static_cast<size_t> (owner.indexForSequence (owner.rendering->producerSequence))];
-            if (preparedOnly && ! item.openRemote) { pending = true; return false; }
-            const auto canRead = track.source || owner.openLocal (track, item);
+            if (preparedOnly && ! item.usesPreparedReader()) { pending = true; return false; }
+            const bool canRead = track.source != nullptr;
+            if (! canRead)
+            {
+                // Resolve a deferred open through the same version and timing decision as first activation.
+                if (owner.prepareDecoder (owner.rendering->producerSequence,
+                                          static_cast<double> (track.emittedFrames) / track.sampleRate)) continue;
+                if (pending) return false;
+            }
             const auto result = canRead ? track.source->readBlock ({ &samples, available, count }) : PreparedRead::failed;
             if (result == PreparedRead::pending) { pending = true; return false; }
             if (result == PreparedRead::failed)
             {
                 const auto isCurrent = owner.rendering->producerSequence == owner.rendering->queue->snapshot().progress.sequence;
-                owner.recordFailure (owner.rendering->producerSequence, canRead ? track.source->error() : "Could not reopen the local audio file.",
+                if (canRead) owner.recordFailure (owner.rendering->producerSequence, track.source->error(),
                     isCurrent ? owner.rendering->producedFrames > track.boundary.streamOffset
                               : track.emittedFrames > track.firstFrame);
                 spans.back().outputEnd = decodedOutputFrames;
@@ -414,6 +475,7 @@ bool GaplessAudioSource::NativeStream::fill (int minimumFrames, long double thro
                 for (int channel = 0; channel < maximumOutputChannels; ++channel)
                     cached->samples.copyFrom (channel, 0, samples, channel, available, count);
                 cached->sampleRate = track.sampleRate;
+                cached->targetSpecific = track.boundary.targetSpecific;
                 owner.rendering->cachedTracks[static_cast<size_t> (owner.indexForSequence (owner.rendering->producerSequence))]
                     = std::move (cached);
                 owner.rendering->cachedFrames += count;
@@ -442,9 +504,17 @@ bool GaplessAudioSource::resetAt (uint64_t sequence, double startSeconds, Playba
         { 0, 0, sequence, index >= 0 ? rendering->plan.items[static_cast<size_t> (index)].token : 0, 0.0 });
     rendering->nativeStream = std::make_unique<NativeStream> (*this);
     const bool remoteDependency = std::any_of (rendering->plan.items.begin(), rendering->plan.items.end(),
-        [] (const auto& item) { return static_cast<bool> (item.openRemote); });
+        [] (const auto& item) { return item.usesPreparedReader(); });
     if (! prepareDecoder (sequence, startSeconds, remoteDependency))
     {
+        if (rendering->nativeStream->pending && target == nullptr)
+        {
+            rendering->pendingStartSeconds = startSeconds;
+            rendering->queue->waitingForRemote.store (true);
+            loaded.store (true);
+            readAheadThread.addTimeSliceClient (this);
+            return true;
+        }
         rendering->queue->readFailed.store (true);
         loaded.store (false);
         rendering->queue->finalFrame.store (0);
@@ -456,15 +526,13 @@ bool GaplessAudioSource::resetAt (uint64_t sequence, double startSeconds, Playba
         }
         return false;
     }
-    rendering->resampler = std::make_unique<juce::ResamplingAudioSource> (rendering->nativeStream.get(), false, maximumOutputChannels);
-    rendering->resampler->setResamplingRatio (rendering->decoder->sampleRate / deviceSampleRate);
-    rendering->resampler->prepareToPlay (chunkFrames, deviceSampleRate);
+    prepareCurrentResampler();
     rendering->queue->activeBoundary = rendering->decoder->boundary;
     rendering->queue->publish (rendering->decoder->boundary, 0);
     loaded.store (true);
     if (remoteDependency)
     {
-        if (rendering->plan.items[static_cast<size_t> (index)].openRemote)
+        if (rendering->plan.items[static_cast<size_t> (index)].usesPreparedReader())
             while (rendering->queue->audioFifo.getNumReady() < chunkFrames * 2 && produceChunk (true)) {}
         readAheadThread.addTimeSliceClient (this);
         return ! rendering->queue->readFailed.load();
@@ -477,6 +545,13 @@ bool GaplessAudioSource::resetAt (uint64_t sequence, double startSeconds, Playba
            && juce::Time::getMillisecondCounterHiRes() < deadline)
         juce::Thread::sleep (1);
     return ! rendering->queue->readFailed.load();
+}
+
+void GaplessAudioSource::prepareCurrentResampler()
+{
+    rendering->resampler = std::make_unique<juce::ResamplingAudioSource> (rendering->nativeStream.get(), false, maximumOutputChannels);
+    rendering->resampler->setResamplingRatio (rendering->decoder->sampleRate / deviceSampleRate);
+    rendering->resampler->prepareToPlay (chunkFrames, deviceSampleRate);
 }
 
 bool GaplessAudioSource::loadPlan (AudioPlaybackPlan nextPlan, double startSeconds)
@@ -526,7 +601,7 @@ bool GaplessAudioSource::setUpcoming (std::vector<AudioPlaybackItem> upcoming,
     const auto index = indexForSequence (current.progress.sequence);
     const auto matches = [] (const AudioPlaybackProgress& a, const AudioPlaybackProgress& b)
     { return a.generation == b.generation && a.sequence == b.sequence && a.token == b.token; };
-    if (index < 0 || (expected && ! matches (*expected, current.progress)))
+    if (rendering->pendingStartSeconds || index < 0 || (expected && ! matches (*expected, current.progress)))
     {
         if (previous.finalFrame.load() == unknownEnd) readAheadThread.addTimeSliceClient (this);
         return false;
@@ -601,7 +676,7 @@ bool GaplessAudioSource::setUpcoming (std::vector<AudioPlaybackItem> upcoming,
         return false;
     };
     const bool mixed = std::any_of (rendering->plan.items.begin(), rendering->plan.items.end(),
-        [] (const auto& item) { return static_cast<bool> (item.openRemote); });
+        [] (const auto& item) { return item.usesPreparedReader(); });
     for (;;)
     {
         auto state = bufferState.load (std::memory_order_acquire);
@@ -682,7 +757,8 @@ void GaplessAudioSource::setDestinationLayout (juce::AudioChannelSet layout)
 }
 
 juce::Result GaplessAudioSource::reconfigureOutput (juce::AudioChannelSet layout, double sampleRate,
-                                                   const std::function<juce::Result()>& prepareOutput)
+                                                   const std::function<juce::Result()>& prepareOutput,
+                                                   std::shared_ptr<PreparedAudioReader> replacement)
 {
     if (! std::isfinite (sampleRate) || sampleRate <= 0.0)
         return juce::Result::fail ("The output sample rate is invalid.");
@@ -737,7 +813,24 @@ juce::Result GaplessAudioSource::reconfigureOutput (juce::AudioChannelSet layout
         rendering->cachedTracks = previous->cachedTracks;
         rendering->cachedFrames = previous->cachedFrames;
     }
-    if (previous->decoder && previous->decoder->source
+    if (replacement)
+    {
+        const auto f = replacement->format();
+        const auto& item = rendering->plan.items[static_cast<size_t> (indexForSequence (previousProgress.sequence))];
+        if (item.programme.isNotEmpty() && f.programme != item.programme)
+            return juce::Result::fail ("The indexed audio programme changed while preparing the new speaker layout.");
+        if (f.frames == 0 || (f.targetSpecific && f.layout != layout))
+            return juce::Result::fail ("The replacement audio presentation is unprepared.");
+        auto& next = rendering->decoder = std::make_unique<Decoder>();
+        next->source = std::make_unique<ChannelMappedAudioSource> (replacement, layout);
+        next->source->prepareToPlay (chunkFrames, f.sampleRate);
+        next->sampleRate = f.sampleRate;
+        next->lengthFrames = f.frames;
+        next->boundary.sequence = previousProgress.sequence;
+    }
+    else if (previousProgress.targetSpecific)
+        return juce::Result::fail ("Prepare the object-audio presentation for the requested speaker layout.");
+    else if (previous->decoder && previous->decoder->source
         && previous->decoder->boundary.sequence == previousProgress.sequence)
     {
         auto& decoder = rendering->decoder = std::make_unique<Decoder>();
@@ -753,6 +846,9 @@ juce::Result GaplessAudioSource::reconfigureOutput (juce::AudioChannelSet layout
     auto* stagingBuffer = buffers[static_cast<size_t> (((active >> 1) & 1u) ^ 1u)].get();
     if (! resetAt (previousProgress.sequence, previousProgress.positionSeconds, stagingBuffer))
         return juce::Result::fail ("The playback source could not prepare the requested output format. Previous audio was restored.");
+    if (replacement && stagingBuffer->audioFifo.getNumReady() == 0
+        && previousProgress.positionSeconds < previousProgress.lengthSeconds)
+        return juce::Result::fail ("The replacement presentation has not buffered the current playback position.");
     if (prepareOutput)
         if (const auto result = prepareOutput(); result.failed()) return result;
 
@@ -882,6 +978,21 @@ bool GaplessAudioSource::produceChunk (bool preparedOnly)
 
 int GaplessAudioSource::useTimeSlice()
 {
+    if (rendering->pendingStartSeconds)
+    {
+        rendering->nativeStream->pending = false;
+        if (! prepareDecoder (rendering->producerSequence, *rendering->pendingStartSeconds))
+        {
+            if (rendering->nativeStream->pending) return 2;
+            rendering->queue->readFailed.store (true);
+            rendering->queue->finalFrame.store (0);
+            rendering->queue->waitingForRemote.store (false);
+            rendering->pendingStartSeconds.reset();
+            return -1;
+        }
+        rendering->pendingStartSeconds.reset();
+        prepareCurrentResampler();
+    }
     for (int operation = 0; operation < 1024; ++operation)
     {
         const auto advanced = produceChunk();

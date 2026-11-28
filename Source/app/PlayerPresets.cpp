@@ -260,62 +260,78 @@ void PlayerController::finishPresetApply (const std::shared_ptr<PendingPresetApp
 
 void PlayerController::prepareNextPresetEffect (std::shared_ptr<PendingPresetApply> pending, size_t index)
 {
-    if (pending->generation != effectRestoreGeneration)
+    const auto current = [this, pending]
     {
-        finishPresetApply (pending, "The session changed before the preset was ready.");
-        return;
-    }
-    if (pending->effectRevision != effectChainRevision
-        || pending->parameterRevision != pluginStateRevision.load (std::memory_order_acquire)
-        || pending->outputRevision != outputConfigurationRevision
-        || pending->deviceRevision != audioEngine.getDeviceConfigurationRevision())
-    {
-        finishPresetApply (pending, "Effect or output settings changed before the preset was ready.");
-        return;
-    }
+        if (pending->generation != effectRestoreGeneration)
+        {
+            finishPresetApply (pending, "The session changed before the preset was ready.");
+            return false;
+        }
+        if (pending->effectRevision != effectChainRevision
+            || pending->parameterRevision != pluginStateRevision.load (std::memory_order_acquire)
+            || pending->outputRevision != outputConfigurationRevision
+            || pending->deviceRevision != audioEngine.getDeviceConfigurationRevision())
+        {
+            finishPresetApply (pending, "Effect or output settings changed before the preset was ready.");
+            return false;
+        }
+        return true;
+    };
+    if (! current()) return;
     if (index == pending->descriptions.size())
     {
-        juce::String failure;
-        try
+        const auto commit = [this, pending, current] (std::shared_ptr<PreparedAudioReader> reader) -> juce::String
         {
-            if (pending->beforeCommit) pending->beforeCommit();
-            const AudioEngine::ScopedPlaybackEdit playbackEdit (audioEngine);
-            failure = pending->output
-                ? audioEngine.applyListeningConfiguration (*pending->output, std::move (pending->prepared))
-                : audioEngine.replaceEffectPlugins (std::move (pending->prepared));
-            if (failure.isEmpty())
+            if (! current()) return "The preset preparation was superseded.";
+            juce::String failure;
+            try
             {
-                effectChain = std::move (pending->chain);
-                for (const auto& slot : effectChain.getSlots())
+                if (pending->beforeCommit) pending->beforeCommit();
+                std::optional<AudioEngine::ScopedPlaybackEdit> effectEdit;
+                if (! pending->output) effectEdit.emplace (audioEngine);
+                failure = pending->output
+                    ? audioEngine.applyListeningConfiguration (*pending->output, std::move (pending->prepared), std::move (reader))
+                    : audioEngine.replaceEffectPlugins (std::move (pending->prepared));
+                if (failure.isEmpty())
                 {
-                    if (auto* plugin = audioEngine.getEffectPlugin (slot.id)) plugin->addListener (this);
-                    effectChain.setAvailability (slot.id, true);
+                    effectChain = std::move (pending->chain);
+                    for (const auto& slot : effectChain.getSlots())
+                    {
+                        if (auto* plugin = audioEngine.getEffectPlugin (slot.id)) plugin->addListener (this);
+                        effectChain.setAvailability (slot.id, true);
+                    }
+                    ++effectChainRevision;
+                    const auto revision = pluginStateRevision.fetch_add (1, std::memory_order_acq_rel) + 1;
+                    capturedPluginStateRevision = revision;
+                    if (pending->output)
+                    {
+                        preferredOutputLayout = audioEngine.getOutputLayout();
+                        rememberAudioDeviceSettings();
+                        const auto device = audioEngine.getDeviceSettings();
+                        auto& routes = audioDevicePreferences.outputRoutes;
+                        const auto found = std::find_if (routes.begin(), routes.end(), [&] (const auto& route)
+                            { return route.deviceIdentifier == device.currentDeviceIdentifier && route.layout == preferredOutputLayout; });
+                        AudioOutputRoute route { device.currentDeviceIdentifier, preferredOutputLayout, device.outputRouting };
+                        if (found == routes.end()) routes.push_back (std::move (route));
+                        else *found = std::move (route);
+                        ++outputConfigurationRevision;
+                    }
+                    ++stateRevision;
+                    markPresetActive (pending->kind, pending->id, capturePresetRevision());
                 }
-                ++effectChainRevision;
-                const auto revision = pluginStateRevision.fetch_add (1, std::memory_order_acq_rel) + 1;
-                capturedPluginStateRevision = revision;
-                if (pending->output)
-                {
-                    preferredOutputLayout = audioEngine.getOutputLayout();
-                    rememberAudioDeviceSettings();
-                    const auto device = audioEngine.getDeviceSettings();
-                    auto& routes = audioDevicePreferences.outputRoutes;
-                    const auto found = std::find_if (routes.begin(), routes.end(), [&] (const auto& route)
-                        { return route.deviceIdentifier == device.currentDeviceIdentifier && route.layout == preferredOutputLayout; });
-                    AudioOutputRoute route { device.currentDeviceIdentifier, preferredOutputLayout, device.outputRouting };
-                    if (found == routes.end()) routes.push_back (std::move (route));
-                    else *found = std::move (route);
-                    ++outputConfigurationRevision;
-                }
-                ++stateRevision;
-                markPresetActive (pending->kind, pending->id, capturePresetRevision());
             }
-        }
-        catch (...)
-        {
-            failure = "A plug-in failed while applying the preset.";
-        }
-        finishPresetApply (pending, std::move (failure));
+            catch (...)
+            {
+                failure = "A plug-in failed while applying the preset.";
+            }
+            finishPresetApply (pending, failure);
+            return failure;
+        };
+        if (pending->output)
+            prepareOutputChange (pending->output->layout, commit, [this, pending] (juce::String error)
+            { finishPresetApply (pending, std::move (error)); });
+        else
+            commit ({});
         return;
     }
     const auto alive = lifetimeFlag;

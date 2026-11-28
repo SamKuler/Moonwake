@@ -46,7 +46,7 @@ public:
     AudioPlaybackItem item (uint64_t token, const std::shared_ptr<GatedPcm>& self)
     {
         AudioPlaybackItem result { {}, token };
-        result.openRemote = [self] { return self; };
+        result.openRemote = [self] (juce::AudioChannelSet) { return self; };
         return result;
     }
     int frames;
@@ -244,7 +244,7 @@ public:
         webdav.path = "music.wav";
         std::vector<std::shared_ptr<PreparedAudioReader>> leases;
         for (int i = 0; i <= RemotePlaybackService::maximumActiveReaders; ++i)
-            leases.push_back (service.reference (webdav)());
+            leases.push_back (service.reference (webdav)(juce::AudioChannelSet::stereo()));
         expect (pumpUntil ([&] { return leases[RemotePlaybackService::maximumActiveReaders - 1]->format().frames > 0; }));
         expectEquals (leases.back()->format().frames, juce::int64 {});
         leases.front().reset();
@@ -266,7 +266,7 @@ public:
         {
             server.alternateAudio = alternate;
             service.setResolver (extension);
-            auto lease = service.reference (imported)();
+            auto lease = service.reference (imported)(juce::AudioChannelSet::stereo());
             expect (pumpUntil ([&] { return lease->read (sample, frame, 1) == PreparedRead::ready; }));
             expectWithinAbsoluteError (sample.getSample (0, 0), (WavServer::sample (frame) + (alternate ? 333 : 0)) / 32768.0f, 0.00001f);
         }
@@ -365,7 +365,7 @@ private:
                 r.url = r.url.withParameter ("signature", ++calls == 1 ? "expired" : "renewed");
                 return juce::Result::ok();
             });
-            auto lease = playback.reference (track)();
+            auto lease = playback.reference (track)(juce::AudioChannelSet::stereo());
             juce::AudioBuffer<float> sample (1, 1);
             expect (pumpUntil ([&] { return lease->read (sample, 0, 1) == PreparedRead::ready; }));
             constexpr int seek = 610125;
@@ -389,7 +389,7 @@ private:
             resource.url = resource.url.withParameter ("generation", juce::String (resolutions++));
             return juce::Result::ok();
         });
-        auto lease = playback.reference (track)();
+        auto lease = playback.reference (track)(juce::AudioChannelSet::stereo());
         juce::AudioBuffer<float> pcm (1, 1);
         expect (pumpUntil ([&] { return lease->read (pcm, 0, 1) == PreparedRead::ready; }));
         for (auto frame : { 246812, 482713, 791024, 1081221 })
@@ -429,7 +429,7 @@ private:
                 if (renewed && change == weak) media.weak = true;
                 return juce::Result::ok();
             });
-            auto lease = playback.reference (track)();
+            auto lease = playback.reference (track)(juce::AudioChannelSet::stereo());
             juce::AudioBuffer<float> pcm (1, 1);
             expect (pumpUntil ([&] { return lease->read (pcm, 0, 1) == PreparedRead::ready; }));
             bool delivered = false;

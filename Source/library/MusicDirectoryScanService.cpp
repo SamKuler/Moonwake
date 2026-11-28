@@ -1,3 +1,4 @@
+#include "audio/ObjectAudioReader.h"
 #include "MusicDirectoryScanService.h"
 
 #include "LibraryReadBatch.h"
@@ -17,7 +18,8 @@ namespace
 {
 bool matchesStamp (const TrackItem& track, const TrackFileStamp& stamp)
 {
-    return track.fileIdentity.isNotEmpty() && track.fileIdentity == stamp.identity
+    return (track.inspectedPresentation || ! ObjectAudio::requiresProbe (track.file))
+        && track.fileIdentity.isNotEmpty() && track.fileIdentity == stamp.identity
         && track.fileSizeBytes == stamp.size && track.fileModifiedAtMs == stamp.modifiedAtMs;
 }
 
@@ -327,7 +329,7 @@ void MusicDirectoryScanService::run()
             const auto& before = request.stamp;
             const auto* known = request.known;
             ++metadataReads;
-            auto metadata = reader.read (file);
+            auto metadata = reader.read (file, true, cancelled, known);
             if (cancelled()) return;
             if (before.identity.isEmpty() || before != trackFileStamp (file))
             {

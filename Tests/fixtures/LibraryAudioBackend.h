@@ -15,13 +15,23 @@ public:
         setup.outputChannels.setRange (0, 2, true);
     }
 
+    void addOutput (juce::String deviceName, double nominalRate)
+    {
+        extraName = std::move (deviceName);
+        extraRate = nominalRate;
+    }
+    void changeSystemDefault (const juce::String& deviceName) { systemDefault = deviceName; defaultChanged = true; }
+    bool supportsSystemDefaultOutput() const override { return extraName.isNotEmpty(); }
+    juce::String getSystemDefaultOutputDevice() const override { return systemDefault; }
+    bool takeSystemDefaultOutputChange() override { return std::exchange (defaultChanged, false); }
+    juce::AudioBuffer<float>* captureOnNextAttachment = nullptr;
     int setupChanges = 0, callbackAttachments = 0;
     juce::String initialiseWithDefaultDevices (int, int) override { return {}; }
-    juce::StringArray getOutputDeviceNames() const override { return { getName() }; }
+    juce::StringArray getOutputDeviceNames() const override { return extraName.isEmpty() ? juce::StringArray { getName() } : juce::StringArray { getName(), extraName }; }
     AudioDeviceBackendState getCurrentDeviceState() const override
     {
-        return { true, getName(), setup.sampleRate, { setup.sampleRate },
-                 setup.bufferSize, { setup.bufferSize }, 16, {}, setup.outputChannels };
+        return { true, setup.outputDeviceName, effectiveRate(), { effectiveRate() },
+                 effectiveSize(), { effectiveSize() }, 16, {}, setup.outputChannels };
     }
     juce::AudioDeviceManager::AudioDeviceSetup getAudioDeviceSetup() const override
     {
@@ -39,6 +49,8 @@ public:
         ++callbackAttachments;
         attachedCallback = callback;
         callback->audioDeviceAboutToStart (this);
+        if (auto* capture = std::exchange (captureOnNextAttachment, nullptr))
+            renderPhysicalOutputs (*capture);
     }
     void removeAudioCallback (juce::AudioIODeviceCallback* callback) override
     {
@@ -83,9 +95,9 @@ private:
                  "9", "10", "11", "12", "13", "14", "15", "16" };
     }
     juce::StringArray getInputChannelNames() override { return {}; }
-    juce::Array<double> getAvailableSampleRates() override { return { setup.sampleRate }; }
-    juce::Array<int> getAvailableBufferSizes() override { return { setup.bufferSize }; }
-    int getDefaultBufferSize() override { return setup.bufferSize; }
+    juce::Array<double> getAvailableSampleRates() override { return { effectiveRate() }; }
+    juce::Array<int> getAvailableBufferSizes() override { return { effectiveSize() }; }
+    int getDefaultBufferSize() override { return effectiveSize(); }
     juce::String open (const juce::BigInteger&, const juce::BigInteger&,
                        double, int) override { return {}; }
     void close() override {}
@@ -94,14 +106,19 @@ private:
     void stop() override {}
     bool isPlaying() override { return attachedCallback != nullptr; }
     juce::String getLastError() override { return {}; }
-    int getCurrentBufferSizeSamples() override { return setup.bufferSize; }
-    double getCurrentSampleRate() override { return setup.sampleRate; }
+    int getCurrentBufferSizeSamples() override { return effectiveSize(); }
+    double getCurrentSampleRate() override { return effectiveRate(); }
     int getCurrentBitDepth() override { return 32; }
     juce::BigInteger getActiveOutputChannels() const override { return setup.outputChannels; }
     juce::BigInteger getActiveInputChannels() const override { return {}; }
     int getOutputLatencyInSamples() override { return 0; }
     int getInputLatencyInSamples() override { return 0; }
 
+    double effectiveRate() const { return setup.sampleRate > 0 ? setup.sampleRate : (setup.outputDeviceName == extraName ? extraRate : 48000.0); }
+    int effectiveSize() const { return setup.bufferSize > 0 ? setup.bufferSize : 256; }
+    juce::String extraName, systemDefault { "Offline 16ch" };
+    double extraRate = 0.0;
+    bool defaultChanged = false;
     juce::AudioDeviceManager::AudioDeviceSetup setup;
     juce::AudioIODeviceCallback* attachedCallback = nullptr;
 };

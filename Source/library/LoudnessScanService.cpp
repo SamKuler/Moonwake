@@ -1,4 +1,5 @@
 #include "library/LoudnessScanService.h"
+#include "audio/ObjectAudioReader.h"
 #include "library/LibraryProjection.h"
 #include "audio/ChannelMappedAudioSource.h"
 #include "audio/Ebur128Support.h"
@@ -17,7 +18,8 @@ juce::String loudnessAlbumSignature (const std::vector<TrackItem>& tracks)
     juce::StringArray members;
     for (const auto& track : tracks)
         members.add ((track.fileIdentity.isNotEmpty() ? track.fileIdentity : track.file.getFullPathName()) + "\t"
-                     + juce::String (track.fileSizeBytes) + "\t" + juce::String (track.fileModifiedAtMs));
+                     + juce::String (track.fileSizeBytes) + "\t" + juce::String (track.fileModifiedAtMs)
+                     + (track.formatName == "E-AC-3 JOC" ? "\t" + juce::String (ObjectAudio::loudnessReference) : juce::String()));
     members.sort (false);
     // The signature is a cache key, independent of library/queue ordering.
     return juce::String::toHexString (members.joinIntoString ("\n").hashCode64());
@@ -25,7 +27,8 @@ juce::String loudnessAlbumSignature (const std::vector<TrackItem>& tracks)
 
 bool sameLoudnessSource (const TrackItem& a, const TrackItem& b)
 {
-    return a.file == b.file && a.fileIdentity == b.fileIdentity
+    return (a.formatName != "E-AC-3 JOC" || ! b.loudness.measured
+            || b.loudness.presentation == ObjectAudio::loudnessReference) && a.file == b.file && a.fileIdentity == b.fileIdentity
         && a.fileSizeBytes == b.fileSizeBytes && a.fileModifiedAtMs == b.fileModifiedAtMs;
 }
 
@@ -92,13 +95,17 @@ void LoudnessScanService::run()
                 pending.currentFile = track.file.getFileName();
             }
             juce::String error;
-            std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (track.file));
+            auto opened = ObjectAudio::open (formats, track.file, juce::AudioChannelSet::stereo(),
+                [this] { return threadShouldExit(); },
+                [&error] (juce::String message) { error = std::move (message); }, track.formatName == "E-AC-3 JOC");
+            auto reader = std::move (opened.reader);
+            error = opened.error;
             auto state = std::make_unique<EbuState>();
             const auto rate = reader != nullptr ? reader->sampleRate : 0.0;
             const auto frames = reader != nullptr ? reader->lengthInSamples : 0;
             if (reader == nullptr || ! std::isfinite (rate) || rate < 16 || rate > 2822400
                 || frames <= 0 || reader->numChannels > maximumOutputChannels)
-                error = "Unsupported or unreadable audio stream.";
+                error = error.isNotEmpty() ? error : "Unsupported or unreadable audio stream.";
             if (error.isEmpty())
             {
                 ChannelMappedAudioSource source (std::move (reader), juce::AudioChannelSet::stereo());
@@ -164,6 +171,7 @@ void LoudnessScanService::run()
                             track.loudness.albumSignature = signature;
                         }
                         track.loudness.measured = true;
+                        if (opened.objectScene) track.loudness.presentation = ObjectAudio::loudnessReference;
                         track.loudness.trackGainDb = -18.0 - lufs;
                         if (peak > 0.0 && std::isfinite (peak)) track.loudness.trackPeak = peak;
                         albumPeak = juce::jmax (albumPeak, peak);

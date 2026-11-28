@@ -57,6 +57,7 @@ juce::String PlayerController::storePreparedLibraryTrack (
             }
             return id;
         }
+        TrackMetadataReader::retainDeclaredPresentation (track, *existing);
         if (sameLoudnessSource (track, *existing) && existing->loudness.measured)
             track.loudness = existing->loudness;
         track.id = existing->id;

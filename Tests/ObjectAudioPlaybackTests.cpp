@@ -1,0 +1,651 @@
+#include "app/PlayerController.h"
+#include "audio/ObjectAudioReader.h"
+#include "fixtures/LibraryAudioBackend.h"
+#include "fixtures/TemporaryDirectoryCleanup.h"
+#include "fixtures/WavServer.h"
+#include "fixtures/ObjectAudioProgramme.h"
+
+#if JUCE_MAC
+namespace
+{
+class ObjectAudioPlayer final : public PlayerController
+{
+public:
+    using PlayerController::PlayerController;
+    std::vector<LiveInputDevice> getAudioInputDevices() const override { return { { "synthetic-input", "Offline fixture", 2, false } }; }
+};
+
+bool await (const std::function<bool()>& done)
+{
+    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 8000;
+    while (! done() && juce::Time::getMillisecondCounterHiRes() < deadline)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+    return done();
+}
+
+class ObjectAudioPlaybackTests final : public juce::UnitTest
+{
+public:
+    ObjectAudioPlaybackTests() : UnitTest ("Object audio playback", "object-audio") {}
+    void runTest() override
+    {
+        beginTest ("Programme metadata identifies the source before speaker rendering");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        juce::ScopeGuard cleanup { [&] { deleteTestDirectory (root); } };
+        juce::MemoryOutputStream frame, programme;
+        expect (juce::Base64::convertFromBase64 (frame, ObjectAudioFixture::frameBase64));
+        for (int n = 0; n < 20; ++n) programme.write (frame.getData(), frame.getDataSize());
+        auto file = root.getChildFile ("bed.ec3");
+        expect (file.replaceWithData (programme.getData(), programme.getDataSize()));
+        const auto local = TrackMetadataReader().read (file, false);
+        expect (local.ok, local.error);
+        expectEquals (local.track.formatName, juce::String ("E-AC-3 JOC"));
+        expectEquals (local.track.channelCount, 5);
+        expectWithinAbsoluteError (local.track.durationSeconds, 30720.0 / 48000.0, 1.0e-8);
+
+        testLocalFileReplacement (root);
+
+        WavServer server (4800);
+        const juce::MemoryBlock ordinary (server.wav.getData(), server.wav.getDataSize());
+        server.wav.reset();
+        server.wav.write (programme.getData(), programme.getDataSize());
+        for (bool remote : { false, true })
+        {
+            beginTest (remote ? "Remote range cache to physical output" : "Local library to physical output");
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            device->addOutput ("Offline 44k", 44100);
+            PluginScannerConfiguration scanner;
+            scanner.executable = juce::File (MOONWAKE_PLUGIN_SCANNER_PATH);
+            scanner.resultDirectory = root.getChildFile ("scan");
+            scanner.candidateProvider = [] (const juce::String&, const juce::FileSearchPath&)
+            { return juce::StringArray { MOONWAKE_TEST_VST3_PATH }; };
+            ObjectAudioPlayer player (std::move (backend), scanner, root.getChildFile ("covers"), root.getChildFile ("cache"));
+            const auto presets = root.getChildFile (remote ? "remote-presets" : "local-presets");
+            expect (presets.createDirectory().wasOk());
+            expect (player.loadState (presets.getChildFile ("state.xml"), presets.getChildFile ("plugins.xml")));
+            expect (player.startPluginScan ({}, PluginScanScope::vst3));
+            expect (await ([&] { return ! player.getPluginScanStatus().scanning; }));
+            const auto plugins = player.getInsertEffectPlugins();
+            if (plugins.size() != 1) { expect (false, player.getPluginScanStatus().message); continue; }
+            std::optional<bool> inserted;
+            player.addPluginByIdentifierAsync (plugins[0].createIdentifierString(),
+                [&] (bool success, const juce::String& error) { inserted = success; expect (success, error); });
+            if (! await ([&] { return inserted.has_value(); }) || ! inserted.value_or (false))
+            { expect (false, "The gain fixture could not be inserted."); continue; }
+            player.setRemotePlaybackResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+            { resource = server.resource(); return juce::Result::ok(); });
+            auto track = local;
+            if (remote)
+            {
+                track.track.file = juce::File {};
+                track.track.formatName.clear();
+                track.track.source.kind = TrackSource::Kind::catalog;
+                track.track.source.provider = "fixture";
+                track.track.source.itemId = "room";
+            }
+            player.importPreparedTracks ({ track }, "all");
+            expect (player.playLibraryTracks ({ track.track.id }));
+            if (! expectReady (player)) continue;
+            using Kind = PlayerController::PresetKind;
+            expect (player.savePreset (Kind::listening, "Stereo reference").wasOk());
+            const auto stereoPreset = player.getActiveListeningPresetId();
+            for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })
+            {
+                const auto target = toAudioChannelSet (layout);
+                const auto width = target.size();
+                expect (player.setOutputLayout (layout).isEmpty());
+                if (! await ([&] { return player.getViewState().outputLayout == layout; }))
+                { expect (false, player.getLastStatusMessage()); break; }
+                expect (player.seekToSeconds (4099.0 / 48000));
+                if (! expectReady (player)) break;
+                player.setVolume (1);
+                std::vector<int> ports;
+                for (int i = 0; i < width; ++i) ports.push_back (15 - i);
+                expect (player.setOutputRouting (ports).isEmpty());
+                expect (player.setOutputChannelMix (target.getTypeOfChannel (width - 1), 0.5f, false, false));
+                expect (player.setPlaying (true));
+                juce::AudioFormatManager formats;
+                formats.registerBasicFormats();
+                auto ref = ObjectAudio::open (formats, file.createInputStream(), target);
+                if (! ref.reader) { expect (false, ref.error); break; }
+                juce::AudioBuffer<float> physical (16, 256), expected (width, 256);
+                float delta = 0, peak = 0;
+                for (int block = 0; block < 10; ++block)
+                {
+                    {
+                        juce::UnitTestAllocationChecker allocations (*this);
+                        device->renderPhysicalOutputs (physical);
+                    }
+                    if (block < 6) continue;
+                    expect (ref.reader->read (&expected, 0, 256, 4099 + block * 256, true, true));
+                    for (int i = 0; i < 16; ++i)
+                    {
+                        const int ch = 15 - i;
+                        for (int n = 0; n < 256; ++n)
+                        {
+                            const auto sample = ch < width ? expected.getSample (ch, n) * 0.5f * (ch == width - 1 ? 0.5f : 1.0f) : 0;
+                            peak = std::max (peak, std::abs (sample));
+                            delta = std::max (delta, std::abs (physical.getSample (i, n) - sample));
+                        }
+                    }
+                }
+                expect (peak > 0.001f, "Rendered bed is silent.");
+                expectWithinAbsoluteError (delta, 0.0f, 0.00002f, "Physical PCM differs at " + toString (layout));
+                player.resetOutputChannelMix();
+                expect (player.setPlaying (false));
+            }
+            const auto old = player.getViewState().outputLayout;
+            expect (player.setOutputLayout (OutputLayout::quad).isEmpty());
+            expect (await ([&] { return player.getLastStatusMessage().containsIgnoreCase ("unsupported"); }));
+            expect (player.getViewState().outputLayout == old);
+            const auto position = player.getCurrentPositionSeconds();
+            std::optional<bool> applied;
+            expect (player.applyPreset (Kind::listening, stereoPreset, [&] (bool ok, const juce::String& message)
+            { expect (ok, message); applied = ok; }).wasOk());
+            expect (await ([&] { return applied.has_value(); }));
+            expect (applied.value_or (false) && ! player.isPresetApplyRunning());
+            expect (player.getViewState().outputLayout == OutputLayout::stereo);
+            expectWithinAbsoluteError (player.getCurrentPositionSeconds(), position, 1.0 / 48000);
+
+            expect (player.selectOutputDevice ("Offline 44k").isEmpty());
+            expect (await ([&] { return std::abs (player.getViewState().audioSampleRate - 44100.0) < 0.01; }), player.getLastStatusMessage());
+            expectWithinAbsoluteError (player.getCurrentPositionSeconds(), position, 1.0 / 44100);
+            expect (player.setPlaying (true));
+            juce::AudioBuffer<float> converted (2, 256);
+            device->render (converted);
+            expect (converted.getMagnitude (0, 256) > 0.001f);
+            expect (player.setPlaying (false));
+
+            expect (player.selectSystemDefaultOutput().isEmpty());
+            expect (await ([&] { return std::abs (player.getViewState().audioSampleRate - 48000.0) < 0.01; }));
+            device->changeSystemDefault ("Offline 44k");
+            player.synchronizePlayback();
+            expect (await ([&] { return std::abs (player.getViewState().audioSampleRate - 44100.0) < 0.01; }));
+            expect (! player.isPlaying());
+        }
+        beginTest ("A playing Listening preset delivers the first stereo block on device reattachment");
+        {
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            ObjectAudioPlayer player (std::move (backend), {}, root.getChildFile ("covers"), root.getChildFile ("preset-cache"));
+            auto dir = root.getChildFile ("playing-presets");
+            expect (dir.createDirectory().wasOk());
+            expect (player.loadState (dir.getChildFile ("state.xml"), dir.getChildFile ("plugins.xml")));
+            using Kind = PlayerController::PresetKind;
+            expect (player.savePreset (Kind::listening, "Stereo").wasOk());
+            const auto stereo = player.getActiveListeningPresetId();
+            expect (player.setOutputLayout (OutputLayout::quad).isEmpty());
+            expect (player.savePreset (Kind::listening, "Quad").wasOk());
+            const auto quad = player.getActiveListeningPresetId();
+            expect (player.setOutputLayout (OutputLayout::fiveOne).isEmpty());
+            player.importPreparedTracks ({ local }, "all");
+            expect (player.playLibraryTracks ({ local.track.id }));
+            if (expectReady (player))
+            {
+                player.setVolume (1);
+                juce::AudioBuffer<float> physical (16, 256), first (16, 256), reference (2, 512);
+                for (int i = 0; i < 8; ++i) device->renderPhysicalOutputs (physical);
+                expect (physical.getMagnitude (0, 256) > 0.001f && player.isPlaying());
+                std::optional<bool> applied;
+                const auto apply = [&] (const juce::String& id)
+                {
+                    applied.reset();
+                    expect (player.applyPreset (Kind::listening, id, [&] (bool ok, const juce::String&) { applied = ok; }).wasOk());
+                    return await ([&] { return applied.has_value(); }) && *applied;
+                };
+                expect (! apply (quad));
+                expect (player.isPlaying() && player.getViewState().outputLayout == OutputLayout::fiveOne);
+                device->renderPhysicalOutputs (physical);
+                expect (physical.getMagnitude (0, 256) > 0.001f);
+                const auto position = static_cast<juce::int64> (std::llround (48000 * player.getCurrentPositionSeconds()));
+                first.clear();
+                device->captureOnNextAttachment = &first;
+                expect (apply (stereo), player.getLastStatusMessage());
+                expect (device->captureOnNextAttachment == nullptr && player.isPlaying());
+                device->captureOnNextAttachment = nullptr;
+                device->renderPhysicalOutputs (physical);
+                juce::AudioFormatManager formats;
+                formats.registerBasicFormats();
+                auto ref = ObjectAudio::open (formats, file, juce::AudioChannelSet::stereo());
+                if (ref.reader && ref.reader->read (&reference, 0, 512, position, true, true))
+                {
+                    expect (reference.getMagnitude (0, 256) > 0.001f && reference.getMagnitude (256, 256) > 0.001f);
+                    float delta = 0;
+                    for (int ch = 0; ch < 2; ++ch)
+                        for (int n = 0; n < 256; ++n)
+                        {
+                            delta = std::max (delta, std::abs (first.getSample (ch, n) - reference.getSample (ch, n)));
+                            delta = std::max (delta, std::abs (physical.getSample (ch, n) - reference.getSample (ch, n + 256)));
+                        }
+                    expectWithinAbsoluteError (delta, 0.0f, 2.0e-5f);
+                }
+                else expect (false, "Could not render the independent stereo reference.");
+            }
+        }
+        enum class Selection { changedProvider, unrelatedProvider, sameRepresentation, rotatedCredential };
+        for (const bool pending : {false, true})
+        {
+            for (const auto selection : { Selection::changedProvider, Selection::unrelatedProvider, Selection::sameRepresentation, Selection::rotatedCredential })
+            {
+                const bool changed = selection == Selection::changedProvider;
+                beginTest (juce::String (pending ? "A suspended pending seek" : "A suspended published occurrence")
+                    + (selection == Selection::rotatedCredential ? " retains its SHA when credentials rotate on the same URL"
+                       : changed ? " follows an explicit provider change from JOC to WAV"
+                       : selection == Selection::unrelatedProvider ? " retains its SHA across another provider's edit"
+                                                                   : " retains its SHA on an ordinary reopen"));
+                WavServer replacement (changed ? 96000 : 0);
+                if (! changed)
+                {
+                    juce::MemoryOutputStream other;
+                    juce::Base64::convertFromBase64 (other, ObjectAudioFixture::nextFrameBase64);
+                    replacement.wav.reset();
+                    for (int n = 0; n < 20; ++n) replacement.wav.write (other.getData(), other.getDataSize());
+                }
+                if (selection == Selection::rotatedCredential)
+                {
+                    replacement.alternate.replaceAll (replacement.wav.getData(), replacement.wav.getDataSize());
+                    replacement.wav.reset();
+                    replacement.wav.write (programme.getData(), programme.getDataSize());
+                }
+                std::atomic_bool useReplacement {};
+                ObjectAudioPlayer player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("covers"),
+                                          root.getChildFile (juce::Uuid().toString()));
+                const auto resolve = [&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+                {
+                    const bool newer = useReplacement.load();
+                    if (selection == Selection::rotatedCredential)
+                    {
+                        resource = replacement.resource();
+                        resource.url = resource.url.withParameter ("signature", newer ? "renewed" : "original");
+                        replacement.changed = replacement.alternateAudio = newer;
+                    }
+                    else
+                    {
+                        resource = (newer ? replacement : server).resource();
+                        resource.version = newer ? "replacement" : "original";
+                    }
+                    return juce::Result::ok();
+                };
+                player.setRemotePlaybackResolver (resolve);
+                auto entry = catalogTrack ("held");
+                player.importPreparedTracks ({entry}, "all");
+                expect (player.playLibraryTracks ({entry.track.id}));
+                if (! expectReady (player)) continue;
+                if (pending) expect (player.seekToSeconds (0.125));
+                expect (player.selectAudioInput ("synthetic-input").isEmpty());
+                useReplacement = true;
+                if (selection == Selection::changedProvider || selection == Selection::unrelatedProvider)
+                    player.setRemotePlaybackResolver (resolve, [changed] (const TrackSource& source)
+                    { return source.provider == (changed ? "fixture" : "other-provider"); });
+                expect (player.selectAudioInput ({}).isEmpty());
+                expect (await ([&] { return ! player.getViewState().loading; }));
+                if (changed)
+                {
+                    expect (player.isPlaying() && player.getViewState().remotePlaybackError.isEmpty(), player.getLastStatusMessage());
+                    expectWithinAbsoluteError (player.getLengthInSeconds(), 2.0, 1.0e-8);
+                    if (pending) expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 0.125, 1.0 / 48000);
+                }
+                else
+                    expect (! player.isPlaying() && player.getViewState().remotePlaybackError.contains ("changed"), player.getLastStatusMessage());
+            }
+        }
+        beginTest ("A cursor rejects changed payload bytes before decoding the indexed group");
+        {
+            juce::MemoryOutputStream other;
+            juce::Base64::convertFromBase64 (other, ObjectAudioFixture::nextFrameBase64);
+            juce::MemoryBlock bytes;
+            for (int i = 0; i < 256; ++i) bytes.append (frame.getData(), frame.getDataSize());
+            juce::AudioFormatManager formats;
+            formats.registerBasicFormats();
+            juce::String diagnostic;
+            auto active = ObjectAudio::open (formats, std::make_unique<juce::MemoryInputStream> (bytes, false),
+                juce::AudioChannelSet::stereo(), {}, [&] (juce::String e) { diagnostic = e; });
+            if (active.reader && frame.getDataSize() == other.getDataSize())
+            {
+                for (int i = 150; i < 256; ++i)
+                    std::memcpy (static_cast<char*> (bytes.getData()) + static_cast<size_t> (i) * frame.getDataSize(),
+                                 other.getData(), other.getDataSize());
+                juce::AudioBuffer<float> block (2, 512);
+                expect (! active.reader->read (&block, 0, 512, 220 * 1536, true, true));
+                expect (diagnostic.contains ("representation changed"), diagnostic);
+            }
+            else expect (false, active.error);
+        }
+        beginTest ("A prepared output crosses a gapless boundary before controller polling");
+        {
+            WavServer plain (96000);
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            ObjectAudioPlayer player (std::move (backend), {}, root.getChildFile ("covers"), root.getChildFile ("gapless-cache"));
+            player.setRemotePlaybackResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+            { resource = plain.resource(); return juce::Result::ok(); });
+            auto next = catalogTrack ("ordinary");
+            player.importPreparedTracks ({local, next}, "all");
+            expect (player.playLibraryTracks ({local.track.id, next.track.id}));
+            if (expectReady (player))
+            {
+                expect (player.setOutputLayout (OutputLayout::fiveOne).isEmpty());
+                juce::AudioBuffer<float> block (16, 256);
+                for (int i = 0; i < 360 && player.getLengthInSeconds() < 1; ++i)
+                { device->renderPhysicalOutputs (block); juce::Thread::sleep (1); }
+                expectWithinAbsoluteError (player.getLengthInSeconds(), 2.0, 1.0e-8);
+                expect (await ([&] { return player.getViewState().outputLayout == OutputLayout::fiveOne; }), player.getLastStatusMessage());
+                expectWithinAbsoluteError (player.getLengthInSeconds(), 2.0, 1.0e-8);
+                for (int i = 0; i < 8; ++i) device->renderPhysicalOutputs (block);
+                expect (block.getMagnitude (2, 0, 256) > 0.01f, "The mono successor must reach the centre channel.");
+                expectWithinAbsoluteError (block.getMagnitude (0, 0, 256), 0.0f, 1.0e-8f);
+            }
+        }
+        enum class Reopen { followDefault, changedWave, changedScene, selectNewSource, selectInactiveSource };
+        for (const auto scenario : { Reopen::followDefault, Reopen::changedWave, Reopen::changedScene, Reopen::selectNewSource, Reopen::selectInactiveSource })
+        {
+            const bool change = scenario != Reopen::followDefault;
+            beginTest (scenario == Reopen::selectInactiveSource ? "Changing the provider quality invalidates a dormant observed presentation"
+                       : scenario == Reopen::selectNewSource ? "Selecting a new catalog source admits a newly verified ordinary presentation"
+                       : scenario == Reopen::changedScene ? "A seek rejects a different JOC programme of the same length"
+                       : change ? "A seek rejects replacement content for an unlabelled catalog occurrence"
+                                : "Default output follows the same occurrence after an intervening seek");
+            WavServer plain (scenario == Reopen::selectInactiveSource ? 96000 : 30720);
+            if (scenario == Reopen::changedScene)
+            {
+                juce::MemoryOutputStream other;
+                juce::Base64::convertFromBase64 (other, ObjectAudioFixture::nextFrameBase64);
+                plain.wav.reset();
+                for (int i = 0; i < 20; ++i) plain.wav.write (other.getData(), other.getDataSize());
+            }
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            device->addOutput ("Offline 44k", 44100);
+            ObjectAudioPlayer player (std::move (backend), {}, root.getChildFile ("covers"), root.getChildFile (juce::Uuid().toString()));
+            std::atomic_int resolves {};
+            player.setRemotePlaybackResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+            {
+                const auto replaced = ++resolves > 1 && (scenario == Reopen::changedWave || scenario == Reopen::changedScene);
+                resource = (replaced ? plain : server).resource();
+                resource.version = replaced ? "replacement" : "object";
+                return juce::Result::ok();
+            });
+            auto item = catalogTrack ("unlabelled");
+            player.importPreparedTracks ({item}, "all");
+            expect (player.playLibraryTracks ({item.track.id}));
+            if (! expectReady (player)) continue;
+            const auto* discovered = player.getLibrary().getTrack (item.track.id);
+            expect (discovered && discovered->formatName == "E-AC-3 JOC");
+            if (scenario == Reopen::selectNewSource || scenario == Reopen::selectInactiveSource)
+            {
+                auto unaffected = catalogTrack ("unaffected");
+                unaffected.track.source.provider = "other-provider";
+                if (scenario == Reopen::selectInactiveSource)
+                {
+                    player.importPreparedTracks ({unaffected}, "all");
+                    expect (player.playLibraryTracks ({unaffected.track.id, item.track.id}));
+                    if (! expectReady (player)) continue;
+                }
+                player.setRemotePlaybackResolver ([&] (const TrackSource& source, const std::atomic_bool&, ResolvedMusicResource& resource)
+                {
+                    const bool replaced = source.provider == "fixture";
+                    resource = (replaced ? plain : server).resource();
+                    resource.version = replaced ? "chosen-new-quality" : "object";
+                    return juce::Result::ok();
+                }, [] (const TrackSource& source) { return source.provider == "fixture"; });
+                if (scenario == Reopen::selectInactiveSource)
+                {
+                    const auto* kept = player.getLibrary().getTrack (unaffected.track.id);
+                    expect (kept && kept->inspectedPresentation && kept->formatName == "E-AC-3 JOC");
+                    juce::AudioBuffer<float> block (2, 256);
+                    expect (await ([&]
+                    {
+                        device->render (block);
+                        player.synchronizePlayback();
+                        return player.getLoadedTrackId() != unaffected.track.id && player.getLengthInSeconds() > 1.9;
+                    }), player.getLastStatusMessage());
+                }
+                expect (expectReady (player) && player.isPlaying());
+                const auto* newSource = player.getLibrary().getTrack (item.track.id);
+                expect (newSource && newSource->formatName != "E-AC-3 JOC" && newSource->formatName.isNotEmpty());
+                continue;
+            }
+            if (! change) { device->changeSystemDefault ("Offline 44k"); player.synchronizePlayback(); }
+            expect (player.seekToSeconds (0.1));
+            expect (await ([&] { return ! player.getViewState().loading; }));
+            if (change)
+            {
+                expect (player.getViewState().remotePlaybackError.isNotEmpty() && ! player.isPlaying());
+                juce::AudioBuffer<float> silent (2, 256);
+                device->render (silent);
+                expectWithinAbsoluteError (silent.getMagnitude (0, 256), 0.0f, 1.0e-8f);
+            }
+            else
+            {
+                expect (await ([&] { player.synchronizePlayback(); return player.getViewState().audioSampleRate == 44100; }));
+                expect (player.isPlaying() && player.getViewState().remotePlaybackError.isEmpty());
+            }
+        }
+        beginTest ("An extension-type-A programme with missing scene payloads fails through the player");
+        juce::MemoryOutputStream marked;
+        expect (juce::Base64::convertFromBase64 (marked, "C3cBfzKHxBAQHADAAF7wBj58+fPnw9HAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACJj"));
+        const auto missing = root.getChildFile ("missing.ec3");
+        juce::MemoryOutputStream markedProgramme;
+        for (int i = 0; i < 4; ++i) markedProgramme.write (marked.getData(), marked.getDataSize());
+        expect (missing.replaceWithData (markedProgramme.getData(), markedProgramme.getDataSize()));
+        auto identified = TrackMetadataReader().read (missing, false);
+        expect (identified.ok && identified.track.formatName == "E-AC-3 JOC", identified.error);
+        {
+            ObjectAudioPlayer player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("covers"), root.getChildFile ("error-cache"));
+            player.importPreparedTracks ({ identified }, "all");
+            expect (player.playLibraryTracks ({ identified.track.id }));
+            expect (await ([&] { return ! player.getViewState().loading; }));
+            expect (player.getViewState().remotePlaybackError.contains ("stage 3"), player.getLastStatusMessage());
+            expect (! player.isPlaying());
+        }
+
+        beginTest ("A stored object presentation rejects a replacement plain WAV");
+        {
+            const auto replaced = root.getChildFile ("replaced.wav");
+            expect (replaced.replaceWithData (ordinary.getData(), ordinary.getSize()));
+            auto saved = local;
+            saved.track.file = replaced;
+            ObjectAudioPlayer player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("covers"), root.getChildFile ("replaced-cache"));
+            player.importPreparedTracks ({ saved }, "all");
+            expect (player.playLibraryTracks ({ saved.track.id }));
+            expect (await ([&] { return ! player.getViewState().loading; }));
+            expect (player.getViewState().remotePlaybackError.contains ("declared object-audio"), player.getLastStatusMessage());
+            expect (! player.isPlaying());
+        }
+
+        beginTest ("Loudness scan records the stereo presentation and restores its provenance");
+        LoudnessScanService scan;
+        expect (scan.start ({ local.track }));
+        std::vector<TrackItem> measured;
+        expect (await ([&]
+        {
+            auto update = scan.drainUpdates();
+            for (auto& track : update.tracks) measured.push_back (std::move (track));
+            return ! update.running;
+        }));
+        expect (! measured.empty());
+        if (! measured.empty())
+        {
+            const auto loudness = loudnessFromTree (loudnessToTree (measured.front().loudness));
+            expect (loudness.trackGainDb.has_value() && loudness.trackPeak.value_or (0) > 0);
+            // FFmpeg ebur128 measured this reference at -31.2 LUFS and -26.2 dBTP.
+            expectWithinAbsoluteError (loudness.trackGainDb.value_or (0), 13.2, 0.1);
+            expectWithinAbsoluteError (juce::Decibels::gainToDecibels (loudness.trackPeak.value_or (0)), -26.2, 0.15);
+            expectEquals (loudness.presentation, juce::String (ObjectAudio::loudnessReference));
+        }
+    }
+private:
+    void testLocalFileReplacement (const juce::File& root)
+    {
+        const auto assets = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/LocalFileVersions");
+        const auto ordinary = assets.getChildFile ("ordinary.m4a"), scene = assets.getChildFile ("scene.m4a");
+        juce::MemoryBlock replacement;
+        if (! scene.loadFileAsData (replacement)) { expect (false, "Missing synthetic M4A fixture"); return; }
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        auto object = ObjectAudio::open (formats, scene, juce::AudioChannelSet::stereo());
+        if (! object.reader || ! object.objectScene) { expect (false, object.error); return; }
+        const auto frames = static_cast<int> (object.reader->lengthInSamples);
+        juce::AudioBuffer<float> reference (2, frames), output (2, 256), ordinaryOutput (2, 256);
+        if (! object.reader->read (&reference, 0, frames, 0, true, true)) { expect (false, "JOC read failed"); return; }
+        const auto difference = [] (const auto& actual, const auto& other, int start)
+        {
+            float delta = 0;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int n = 0; n < actual.getNumSamples(); ++n)
+                    delta = std::max (delta, std::abs (actual.getSample (ch, n) - other.getSample (ch, start + n)));
+            return delta;
+        };
+        TrackMetadataReader metadata;
+        const auto lead = root.getChildFile ("queue-lead.wav");
+        {
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> stream = lead.createOutputStream();
+            auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (48000)
+                .withNumChannels (2).withBitsPerSample (16));
+            if (! writer) { expect (false, "Could not write queue lead"); return; }
+            juce::AudioBuffer<float> silence (2, 1024);
+            silence.clear();
+            for (int i = 0; i < 160; ++i)
+                if (! writer->writeFromAudioSampleBuffer (silence, 0, 1024)) { expect (false, "Could not write queue lead"); return; }
+        }
+        const auto ahead = metadata.read (lead, false);
+        enum class When { unchanged, beforeSelection, afterEnqueue, duringRestore };
+        for (const auto when : { When::unchanged, When::beforeSelection, When::afterEnqueue, When::duringRestore })
+        {
+            beginTest (when == When::unchanged ? "Unchanged AAC uses immediate local playback"
+                : when == When::beforeSelection ? "Selecting an imported AAC file replaced with JOC renders the objects"
+                : when == When::afterEnqueue ? "A queued AAC file replaced after publication renders the objects on arrival"
+                : "Restoring a prepared session rechecks its selected audio file before playback");
+            const auto path = root.getChildFile ("version-" + juce::Uuid().toString() + ".m4a");
+            expect (ordinary.copyFileTo (path));
+            const auto saved = metadata.read (path, false);
+            if (! saved.ok || ! ahead.ok) { expect (false, saved.error + ahead.error); return; }
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            ObjectAudioPlayer player (std::move (backend), {}, root.getChildFile ("covers"), root.getChildFile (juce::Uuid().toString()));
+            player.setVolume (1);
+            for (int block = 0; block < 8; ++block) device->render (output);
+            player.importPreparedTracks ({ ahead, saved }, "all");
+            if (when == When::beforeSelection) expect (path.replaceWithData (replacement.getData(), replacement.getSize()));
+            if (when == When::afterEnqueue)
+            {
+                expect (player.playLibraryTracks ({ ahead.track.id, saved.track.id }));
+                expect (player.isPlaying() && ! player.getViewState().loading);
+                expect (path.replaceWithData (replacement.getData(), replacement.getSize()));
+            }
+            else if (when == When::duringRestore)
+            {
+                expect (player.playLibraryTracks ({ saved.track.id }));
+                const auto state = root.getChildFile ("session.xml"), plugins = root.getChildFile ("session-plugins.xml");
+                expect (player.saveState (state, plugins));
+                auto restored = StateRestoreService::prepare (state, plugins, root.getChildFile ("covers"));
+                expect (path.replaceWithData (replacement.getData(), replacement.getSize()));
+                expect (player.applyPreparedState (std::move (restored)));
+                if (! expectReady (player)) continue;
+                expect (player.setPlaying (true));
+            }
+            else
+            {
+                expect (player.playLibraryTracks ({ saved.track.id }));
+                if (when == When::unchanged) expect (player.isPlaying() && ! player.getViewState().loading);
+                if (! expectReady (player)) continue;
+            }
+            if (when == When::unchanged)
+            {
+                device->render (ordinaryOutput);
+                expect (ordinaryOutput.getMagnitude (0, 256) > 0.001f);
+                expect (difference (ordinaryOutput, reference, 0) > 0.01f);
+                continue;
+            }
+            // The loop feeds the headless device until four blocks of the replacement have played.
+            float delta = 0;
+            int checked = 0, lastFrame = 0;
+            const bool played = await ([&]
+            {
+                if (checked == 4) return true;
+                device->render (output);
+                if (std::abs (player.getLengthInSeconds() * 48000 - frames) > 0.5) return false;
+                const int end = juce::roundToInt (player.getCurrentPositionSeconds() * 48000);
+                if (end < 256 || end > frames || end == lastFrame) return false;
+                if (checked == 0) expectEquals (end, 256);
+                lastFrame = end;
+                delta = std::max (delta, difference (output, reference, end - 256));
+                return ++checked == 4;
+            });
+            expect (played, player.getLastStatusMessage());
+            expectWithinAbsoluteError (delta, 0.0f, 2.0e-5f, "Actual stereo PCM differs from object rendering");
+        }
+        beginTest ("Replacing the path inside the JUCE open rechecks content before publishing PCM");
+        class ReplacingFormat final : public juce::CoreAudioFormat
+        {
+        public:
+            bool canHandleFile (const juce::File& file) override
+            {
+                if (auto action = std::exchange (replace, {})) action();
+                return juce::CoreAudioFormat::canHandleFile (file);
+            }
+            std::function<void()> replace;
+        };
+        const auto path = root.getChildFile ("opening.m4a");
+        juce::AudioFormatManager atOpen;
+        auto* native = new ReplacingFormat;
+        atOpen.registerFormat (native, true);
+        const auto swapInsideOpen = [&]
+        {
+            expect (ordinary.copyFileTo (path));
+            native->replace = [&] { expect (path.replaceWithData (replacement.getData(), replacement.getSize())); };
+        };
+        swapInsideOpen();
+        auto inspected = ObjectAudio::open (atOpen, path, juce::AudioChannelSet::stereo());
+        if (! inspected.reader || ! inspected.objectScene) { expect (false, inspected.error); return; }
+        expect (inspected.reader->read (&output, 0, 256, 0, true, true));
+        expectWithinAbsoluteError (difference (output, reference, 0), 0.0f, 2.0e-5f);
+
+        swapInsideOpen();
+        juce::TimeSliceThread worker ("Versioned file read-ahead");
+        expect (worker.startThread());
+        RemotePlaybackService preparation (root.getChildFile ("opening-cache"));
+        GaplessAudioSource gapless (atOpen, worker);
+        gapless.prepareToPlay (256, 48000);
+        AudioPlaybackItem item { path, 1 };
+        TrackSource local;
+        local.path = path.getFullPathName();
+        item.ordinaryVersion = trackFileStamp (path);
+        item.openRemote = preparation.reference (local);
+        expect (gapless.loadPlan ({ { std::move (item) }, -1 }));
+        expect (await ([&] { return ! gapless.progress().buffering; }));
+        gapless.getNextAudioBlock ({ &output, 0, 256 });
+        expectWithinAbsoluteError (difference (output, reference, 0), 0.0f, 2.0e-5f);
+        expect (gapless.progress().targetSpecific);
+
+        gapless.clear();
+        swapInsideOpen();
+        expect (! gapless.loadPlan ({ { { path, 2 } }, -1 }));
+        const auto failures = gapless.drainPreparationFailures();
+        expect (! failures.empty() && failures.front().error.contains ("changed"));
+
+    }
+
+    static TrackMetadataResult catalogTrack (const juce::String& id)
+    {
+        TrackMetadataResult result;
+        result.ok = true;
+        result.track.id = result.track.title = id;
+        result.track.source.kind = TrackSource::Kind::catalog;
+        result.track.source.provider = "fixture";
+        result.track.source.itemId = id;
+        return result;
+    }
+    bool expectReady (ObjectAudioPlayer& p)
+    {
+        const auto done = await ([&] { return ! p.getViewState().loading; });
+        expect (done && p.getViewState().remotePlaybackError.isEmpty(), p.getLastStatusMessage());
+        return done && p.getViewState().remotePlaybackError.isEmpty();
+    }
+};
+static ObjectAudioPlaybackTests objectAudioPlaybackTests;
+}
+#endif

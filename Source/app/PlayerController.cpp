@@ -1,4 +1,5 @@
 #include "PlayerController.h"
+#include "audio/ObjectAudioReader.h"
 
 #include "app/ProductPaths.h"
 
@@ -30,6 +31,31 @@ private:
 };
 } // namespace
 
+namespace
+{
+bool usesPreparedPlayback (const TrackItem& track)
+{
+    if (track.source.isRemote() || ObjectAudio::needsPreparation (track.file, track.formatName, track.inspectedPresentation))
+        return true;
+#if MOONWAKE_OBJECT_AUDIO
+    return track.inspectedPresentation && ! track.fileStamp().matches (track.file);
+#else
+    return false;
+#endif
+}
+PreparedAudioFormat expectedPresentation (const TrackItem& track)
+{
+    PreparedAudioFormat expected;
+    expected.targetSpecific = track.formatName == "E-AC-3 JOC";
+    return expected;
+}
+TrackSource playbackSourceFor (const TrackItem& track)
+{
+    auto source = track.source;
+    if (! source.isRemote()) source.path = track.file.getFullPathName();
+    return source;
+}
+}
 PlayerController::PlayerController()
     : artworkStore (ProductPaths::artworkCacheRoot())
 {
@@ -133,11 +159,13 @@ juce::String PlayerController::selectAudioInput (const juce::String& id)
         if (heldFileTrackId.isNotEmpty())
             playbackCoordinator.trackStarted (heldFileTrackId, TransportIntent::paused);
         heldRemotePosition = getCurrentPositionSeconds();
+        if (const auto* current = playlist.getTrack (playlist.indexOfId (heldFileTrackId)))
+            heldPresentation = observedPresentation (*current, audioEngine.getPlaybackProgress());
         playbackCheckpoint.reset (heldFileTrackId, heldRemotePosition);
         heldRemote = std::move (pendingRemote);
         if (heldRemote) heldRemote->lease.reset();
         cancelRemotePlayback();
-        if (const auto* track = playlist.getTrack (playlist.indexOfId (heldFileTrackId)); track && track->source.isRemote())
+        if (const auto* track = playlist.getTrack (playlist.indexOfId (heldFileTrackId)); track && usesPreparedPlayback (*track))
             audioEngine.unload();
         upcomingPlaybackDirty = true;
     }
@@ -167,12 +195,19 @@ void PlayerController::returnToMusicLibrary (bool restoreIntent)
     if (restoreIntent && sameTrack)
         playbackCoordinator.trackStarted (heldFileTrackId, heldFileIntent);
     if (const auto* track = playlist.getTrack (playlist.indexOfId (heldFileTrackId));
-        restoreIntent && sameTrack && track && track->source.isRemote())
+        restoreIntent && sameTrack && track && usesPreparedPlayback (*track))
     {
         const auto position = heldRemotePosition;
         heldFileTrackId.clear();
         heldFileIntent = TransportIntent::stopped;
         pendingRemote = std::exchange (heldRemote, {});
+        if (! pendingRemote)
+        {
+            pendingRemote.emplace();
+            pendingRemote->id = track->id;
+            pendingRemote->target = position;
+            pendingRemote->expected = std::exchange (heldPresentation, {});
+        }
         prepareRemote (*track, pendingRemote ? pendingRemote->target : position, pendingRemote && pendingRemote->ratio);
         return;
     }
@@ -447,8 +482,9 @@ bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publ
     AudioPlaybackPlan nextPlan;
     std::unordered_map<uint64_t, PublishedTrack> ids;
     nextPlan.items.push_back (playbackItem (*current, currentToken));
-    ids.emplace (currentToken, PublishedTrack { currentId, current->source.isRemote()
-        ? std::make_shared<std::atomic_bool> (true) : nullptr });
+    const auto prior = playbackTracks.find (currentToken);
+    ids.emplace (currentToken, PublishedTrack { currentId,
+        prior != playbackTracks.end() && prior->second.id == currentId ? prior->second.observed : nullptr });
     const auto navigation = publishedTail != nullptr ? *publishedTail : playlist.continuousPlaybackPlan();
     if (navigation.trackIds.size() > 1)
     {
@@ -461,18 +497,8 @@ bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publ
             const auto found = tracks.find (id.toStdString());
             if (found == tracks.end()) continue;
             if (token == currentToken) ++token;
-            nextPlan.items.push_back (playbackItem (*found->second, token));
             PublishedTrack published { id, {} };
-            if (found->second->source.isRemote())
-            {
-                published.extensionOpened = std::make_shared<std::atomic_bool> (false);
-                auto& factory = nextPlan.items.back().openRemote;
-                factory = [opened = published.extensionOpened, open = std::move (factory)]
-                {
-                    opened->store (true);
-                    return open();
-                };
-            }
+            nextPlan.items.push_back (playbackItem (*found->second, token, &published.observed));
             ids.emplace (token++, std::move (published));
         }
     }
@@ -506,24 +532,41 @@ bool PlayerController::synchronizePlayback (bool finishQueue, bool* preparationF
 {
     pollLoudnessScan();
     synchronizeNativeEffectBypass();
-    juce::String defaultOutputError, defaultRoutingWarning;
-    const auto outputChanged = ! restoringEffects
-        && audioEngine.synchronizeSystemDefaultOutput (audioDevicePreferences.outputRoutes,
-                                                       defaultOutputError, &defaultRoutingWarning);
-    if (outputChanged)
+    const auto changedDefault = restoringEffects ? std::nullopt : audioEngine.takeSystemDefaultOutputChange();
+    const bool outputChanged = changedDefault.has_value();
+    if (changedDefault)
     {
-        if (defaultOutputError.isNotEmpty())
-            lastStatusMessage = pendingDefaultOutputError = defaultOutputError;
+        pendingDefaultTarget = changedDefault;
+        if (preparingDefaultTarget && preparingDefaultTarget != changedDefault)
+        {
+            preparingDefaultTarget.reset();
+            retireOutputPreparation ("The system default changed during output preparation.");
+        }
+    }
+    if (pendingDefaultTarget && ! pendingRemote && ! restoringEffects
+        && ! layoutPreparation)
+    {
+        const auto nextDefault = std::exchange (pendingDefaultTarget, {});
+        if (nextDefault->isEmpty())
+        {
+            lastStatusMessage = pendingDefaultOutputError = "The system default audio output is unavailable.";
+            ++stateRevision;
+            ++outputConfigurationRevision;
+        }
         else
         {
-            rememberAudioDeviceSettings();
-            if (defaultRoutingWarning.isNotEmpty())
-                lastStatusMessage = pendingDefaultOutputError = defaultRoutingWarning;
-            else
-                lastStatusMessage = "System default output: " + audioEngine.getCurrentAudioDeviceName() + ".";
+            preparingDefaultTarget = nextDefault;
+            prepareOutputChange (audioEngine.getOutputLayout(), [this] (auto reader)
+            {
+                preparingDefaultTarget.reset();
+                return applyDefaultOutput (std::move (reader), true);
+            }, [this, nextDefault] (juce::String error)
+            {
+                if (preparingDefaultTarget != nextDefault) return;
+                preparingDefaultTarget.reset();
+                pendingDefaultOutputError = std::move (error);
+            });
         }
-        ++stateRevision;
-        ++outputConfigurationRevision;
     }
     audioEngine.pollLiveInput();
     if (isLiveInputSelected())
@@ -584,7 +627,7 @@ bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progres
         if (const auto found = playbackTracks.find (failure.token); found != playbackTracks.end())
         {
             setLibraryTrackAvailable (found->second.id, false);
-            if (const auto* track = playlist.getTrack (playlist.indexOfId (found->second.id)); track && track->source.isRemote())
+            if (const auto* track = playlist.getTrack (playlist.indexOfId (found->second.id)); track && usesPreparedPlayback (*track))
                 remoteError = failure.error;
             failures.add (failure.error);
         }
@@ -611,6 +654,8 @@ bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progres
             if (found == playbackTracks.end()) continue;
             if (! playlist.recordPlayback (found->second.id)) continue;
             playbackCoordinator.trackStarted (found->second.id, playbackCoordinator.getIntent());
+            if (found->second.observed)
+                if (auto observed = found->second.observed()) recordRemotePresentation (found->second.id, *observed);
             audioEngine.resetLoudnessComparison();
             ++stateRevision;
             changed = true;
@@ -687,7 +732,7 @@ bool PlayerController::seekToSeconds (double seconds, const juce::String& expect
         return false;
     }
     if (const auto* track = playlist.getTrack (playlist.indexOfId (playbackCoordinator.getLoadedTrackId()));
-        track != nullptr && track->source.isRemote() && std::isfinite (seconds))
+        track != nullptr && usesPreparedPlayback (*track) && std::isfinite (seconds))
     {
         const auto target = *track;
         edit.reset();
@@ -823,8 +868,104 @@ juce::String PlayerController::setOutputLayout (OutputLayout layout)
             return lastStatusMessage;
         }
     }
+    if (layout == audioEngine.getOutputLayout())
+    {
+        retireOutputPreparation ("The output preparation was superseded.");
+        return applyOutputLayout (layout, {});
+    }
+    return prepareOutputChange (layout, [this, layout] (auto reader) { return applyOutputLayout (layout, std::move (reader)); });
+}
+
+juce::String PlayerController::prepareOutputChange (OutputLayout layout, PreparedOutputChange apply, std::function<void (juce::String)> onFailure, bool prefillCurrent)
+{
+    retireOutputPreparation ("The output preparation was superseded.");
+    const auto request = layoutRequest;
+    const auto progress = audioEngine.getPlaybackProgress();
+    const auto published = playbackTracks.find (progress.token);
+    const auto* current = progress.generation == playbackGeneration && published != playbackTracks.end()
+        ? playlist.getTrack (playlist.indexOfId (published->second.id)) : nullptr;
+    if (current && (progress.targetSpecific || (prefillCurrent && usesPreparedPlayback (*current)))
+        && progress.lengthSeconds > 0.0)
+    {
+        const auto target = toAudioChannelSet (layout);
+        outputPreparationFailed = std::move (onFailure);
+        layoutPreparation = remotePlayback.prepare (playbackSourceFor (*current), progress.positionSeconds, false,
+            [this, alive = lifetimeFlag, request, progress, layout, apply] (RemotePlaybackService::Update update)
+            {
+                if (! *alive || request != layoutRequest || ! update.finished) return;
+                finishPreparedOutput (request, progress, layout, apply, std::move (update.error));
+            }, target, observedPresentation (*current, progress));
+        lastStatusMessage = "Preparing " + toString (layout) + " playback.";
+        return {};
+    }
+    AudioEngine::ScopedPlaybackEdit edit (audioEngine);
+    const auto atCommit = audioEngine.getPlaybackProgress();
+    if (atCommit.generation != progress.generation || atCommit.token != progress.token || atCommit.sequence != progress.sequence)
+    {
+        edit.release();
+        return prepareOutputChange (layout, std::move (apply), std::move (onFailure));
+    }
+    edit.releaseWhenDeviceDetaches();
+    return apply ({});
+}
+
+void PlayerController::retireOutputPreparation (juce::String reason)
+{
+    ++layoutRequest;
+    layoutPreparation.reset();
+    auto failed = std::exchange (outputPreparationFailed, {});
+    if (failed && lifetimeFlag->load()) failed (std::move (reason));
+}
+
+void PlayerController::finishPreparedOutput (uint64_t request, AudioPlaybackProgress expected, OutputLayout layout, PreparedOutputChange apply, juce::String error)
+{
+    if (request != layoutRequest || ! layoutPreparation) return;
+    const auto progress = audioEngine.getPlaybackProgress();
+    const auto matches = [&] (const AudioPlaybackProgress& p)
+    { return p.generation == expected.generation && p.sequence == expected.sequence && p.token == expected.token; };
+    const auto restart = [&]
+    {
+        auto failure = std::exchange (outputPreparationFailed, {});
+        prepareOutputChange (layout, apply, std::move (failure), true);
+    };
+    if (! matches (progress)) { restart(); return; }
+    if (error.isNotEmpty())
+    {
+        lastStatusMessage = error;
+        retireOutputPreparation (std::move (error));
+        ++stateRevision;
+        return;
+    }
+    const auto f = layoutPreparation->format();
+    const auto pos = juce::jlimit (juce::int64 {}, f.frames - 1, static_cast<juce::int64> (std::llround (progress.positionSeconds * f.sampleRate)));
+    const auto count = static_cast<int> (juce::jmin (juce::int64 (4096), f.frames - pos));
+    juce::AudioBuffer<float> block (f.layout.size(), count);
+    const auto status = layoutPreparation->read (block, pos, count);
+    if (status == PreparedRead::pending)
+    {
+        juce::Timer::callAfterDelay (10, [this, alive = lifetimeFlag, request, expected, layout, apply]
+        { if (*alive) finishPreparedOutput (request, expected, layout, apply); });
+        return;
+    }
+    if (status == PreparedRead::failed)
+    {
+        lastStatusMessage = layoutPreparation->error();
+        retireOutputPreparation (lastStatusMessage);
+        ++stateRevision;
+        return;
+    }
+    AudioEngine::ScopedPlaybackEdit edit (audioEngine);
+    if (! matches (audioEngine.getPlaybackProgress())) { edit.release(); restart(); return; }
+    edit.releaseWhenDeviceDetaches();
+    outputPreparationFailed = {};
+    apply (std::move (layoutPreparation));
+}
+
+juce::String PlayerController::applyOutputLayout (OutputLayout layout, std::shared_ptr<PreparedAudioReader> replacement)
+{
     juce::String routingWarning;
-    const auto error = audioEngine.setOutputLayout (layout, audioDevicePreferences.outputRoutes, &routingWarning);
+    const auto error = audioEngine.setOutputLayout (layout, audioDevicePreferences.outputRoutes, &routingWarning,
+                                                     std::move (replacement));
     lastStatusMessage = error.isNotEmpty()
                             ? error
                             : routingWarning.isNotEmpty() ? routingWarning
@@ -848,36 +989,44 @@ juce::String PlayerController::selectOutputDevice (
         return lastStatusMessage;
     }
 
-    juce::String routingWarning;
-    const auto error = audioEngine.selectOutputDevice (deviceName, audioDevicePreferences.outputRoutes, &routingWarning);
-    lastStatusMessage = error.isNotEmpty()
-                            ? error
-                            : routingWarning.isNotEmpty() ? routingWarning
-                            : "Output device set to "
-                                + audioEngine.getCurrentAudioDeviceName() + ".";
-    if (error.isEmpty())
+    pendingDefaultTarget.reset();
+    preparingDefaultTarget.reset();
+    return prepareOutputChange (audioEngine.getOutputLayout(), [this, deviceName] (auto reader)
     {
-        rememberAudioDeviceSettings();
-        ++stateRevision;
-        ++outputConfigurationRevision;
-    }
-    return error.isNotEmpty() ? error : routingWarning;
+        juce::String routingWarning;
+        const auto error = audioEngine.selectOutputDevice (deviceName, audioDevicePreferences.outputRoutes, &routingWarning, std::move (reader));
+        lastStatusMessage = error.isNotEmpty()
+                                ? error
+                                : routingWarning.isNotEmpty() ? routingWarning
+                                : "Output device set to "
+                                    + audioEngine.getCurrentAudioDeviceName() + ".";
+        if (error.isEmpty())
+        {
+            rememberAudioDeviceSettings();
+            ++stateRevision;
+            ++outputConfigurationRevision;
+        }
+        return error.isNotEmpty() ? error : routingWarning;
+    });
 }
 
 juce::String PlayerController::selectSystemDefaultOutput()
 {
     if (restoringEffects) return lastStatusMessage = "Wait for the effect chain operation to finish.";
+    return prepareOutputChange (audioEngine.getOutputLayout(), [this] (auto reader)
+    { return applyDefaultOutput (std::move (reader), false); });
+}
+
+juce::String PlayerController::applyDefaultOutput (std::shared_ptr<PreparedAudioReader> reader, bool automatic)
+{
     juce::String warning;
-    const auto error = audioEngine.selectSystemDefaultOutput (audioDevicePreferences.outputRoutes, &warning);
-    if (error.isEmpty())
-    {
-        rememberAudioDeviceSettings();
-        ++stateRevision;
-        ++outputConfigurationRevision;
-    }
-    lastStatusMessage = error.isNotEmpty() ? error : warning.isNotEmpty() ? warning
-        : "Following system default output: " + audioEngine.getCurrentAudioDeviceName() + ".";
-    return error.isNotEmpty() ? error : warning;
+    const auto error = audioEngine.selectSystemDefaultOutput (audioDevicePreferences.outputRoutes, &warning, std::move (reader));
+    if (error.isEmpty()) rememberAudioDeviceSettings();
+    if (error.isEmpty() || automatic) { ++stateRevision; ++outputConfigurationRevision; }
+    const auto result = error.isNotEmpty() ? error : warning;
+    if (automatic && result.isNotEmpty()) pendingDefaultOutputError = result;
+    lastStatusMessage = result.isNotEmpty() ? result : "Following system default output: " + audioEngine.getCurrentAudioDeviceName() + ".";
+    return result;
 }
 
 juce::String PlayerController::setOutputRouting (const std::vector<int>& routing)
@@ -912,7 +1061,15 @@ juce::String PlayerController::setAudioSampleRate (double sampleRate)
         return lastStatusMessage;
     }
 
-    const auto error = audioEngine.setSampleRate (sampleRate);
+    return prepareOutputChange (audioEngine.getOutputLayout(), [this, sampleRate] (auto reader)
+    {
+        return applySampleRate (sampleRate, std::move (reader));
+    });
+}
+
+juce::String PlayerController::applySampleRate (double sampleRate, std::shared_ptr<PreparedAudioReader> reader)
+{
+    const auto error = audioEngine.setSampleRate (sampleRate, std::move (reader));
     lastStatusMessage = error.isNotEmpty()
                             ? error
                             : "Sample rate set to "
@@ -1588,7 +1745,7 @@ bool PlayerController::execute (const PlaybackAction& action)
             audioEngine.pause();
             return true;
         case PlaybackActionType::seekToStart:
-            if (const auto* track = playlist.getSelectedTrack(); track && track->source.isRemote())
+            if (const auto* track = playlist.getSelectedTrack(); track && usesPreparedPlayback (*track))
                 return seekToSeconds (0.0, track->id);
             if (! audioEngine.seekToSeconds (0.0))
             {
@@ -1617,19 +1774,22 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
     const auto path = track->file.getFullPathName();
     returnToMusicLibrary (false);
     upcomingPlaybackDirty = false;
-    if (track->source.isRemote())
+    const auto prepareSelection = [&]
     {
         const auto previousSelection = getSelectedTrackId();
         playlist.previewTrack (index, publishedTail ? std::optional (PlaylistNavigation::manualNext) : navigation);
         playbackCoordinator.trackStarted (trackId, shouldPlay ? TransportIntent::playing : TransportIntent::paused);
-        prepareRemote (*track, 0, false, publishedTail);
+        prepareRemote (*track, 0, false, publishedTail, expectedPresentation (*track));
         pendingRemote->selectionOrigin = previousSelection;
         pendingRemote->retryNavigation = navigation;
         return true;
-    }
+    };
+    const bool missing = ! track->source.isRemote() && ! track->file.existsAsFile();
+    if (! missing && usesPreparedPlayback (*track)) return prepareSelection();
     playlist.cancelPreview();
     cancelRemotePlayback();
-    if (! audioEngine.loadPlaybackPlan ({ { { track->file, 1, normalizationGainFor (*track) } }, -1 }))
+    PublishedTrack published { trackId, {} };
+    if (missing || ! audioEngine.loadPlaybackPlan ({ { playbackItem (*track, 1, &published.observed) }, -1 }))
     {
         setLibraryTrackAvailable (trackId, false);
         lastStatusMessage = "Could not load audio file: " + path;
@@ -1638,6 +1798,8 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
         ++stateRevision;
         return false;
     }
+    if (audioEngine.getPlaybackProgress().buffering) return prepareSelection();
+    playbackTracks.insert_or_assign (1, std::move (published));
     setLibraryTrackAvailable (trackId, true);
     if (publishedTail != nullptr) playlist.recordPlayback (trackId);
     else if (navigation.has_value())
@@ -1889,7 +2051,7 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     {
         const auto action = playbackCoordinator.preparePausedTrack (
             selectedTrack->id);
-        if (selectedTrack->source.isRemote())
+        if (usesPreparedPlayback (*selectedTrack))
         {
             playbackCoordinator.trackStarted (selectedTrack->id, TransportIntent::paused);
             prepareRemote (*selectedTrack, state.playbackPositionSeconds, false);
@@ -2087,34 +2249,116 @@ std::vector<int> PlayerController::getAvailableEffectSlotIds() const
     return result;
 }
 
-AudioPlaybackItem PlayerController::playbackItem (const TrackItem& track, uint64_t token)
+PreparedAudioFormat PlayerController::observedPresentation (const TrackItem& track, const AudioPlaybackProgress& position) const
+{
+    const auto found = playbackTracks.find (position.token);
+    if (position.generation == playbackGeneration && found != playbackTracks.end()
+        && found->second.id == track.id && found->second.observed)
+        if (auto observed = found->second.observed()) return *observed;
+    return expectedPresentation (track);
+}
+
+void PlayerController::recordRemotePresentation (const juce::String& occurrenceId, const PreparedAudioFormat& format)
+{
+    if (format.sourceFormatName.isEmpty()) return;
+    const auto* occurrence = playlist.getTrack (playlist.indexOfId (occurrenceId));
+    if (! occurrence || ! occurrence->source.isRemote() || occurrence->formatName == format.sourceFormatName) return;
+    if (const auto* source = library.getTrack (occurrence->libraryId))
+    {
+        auto updated = *source;
+        updated.formatName = format.sourceFormatName;
+        updated.inspectedPresentation = true;
+        library.replaceTrack (updated.id, updated);
+        refreshQueueMetadata();
+    }
+    else
+    {
+        auto tracks = playlist.getTracks();
+        auto& record = tracks[static_cast<size_t> (playlist.indexOfId (occurrenceId))];
+        record.formatName = format.sourceFormatName;
+        record.inspectedPresentation = true;
+        playlist.replaceTracks (std::move (tracks));
+    }
+}
+
+AudioPlaybackItem PlayerController::playbackItem (const TrackItem& track, uint64_t token, std::function<std::optional<PreparedAudioFormat>()>* observed)
 {
     AudioPlaybackItem item { track.file, token, normalizationGainFor (track) };
-    if (track.source.isRemote()) item.openRemote = remotePlayback.reference (track.source);
+    const bool prepared = track.source.isRemote()
+        || ObjectAudio::needsPreparation (track.file, track.formatName, track.inspectedPresentation);
+#if MOONWAKE_OBJECT_AUDIO
+    if (! prepared && track.inspectedPresentation) item.ordinaryVersion = track.fileStamp();
+#endif
+    if (prepared || item.ordinaryVersion)
+        item.openRemote = remotePlayback.reference (playbackSourceFor (track), expectedPresentation (track), observed);
     return item;
 }
 
 void PlayerController::cancelRemotePlayback()
 {
     ++remoteRequest;
+    if (preparingDefaultTarget && ! pendingDefaultTarget) pendingDefaultTarget = preparingDefaultTarget;
+    preparingDefaultTarget.reset();
+    retireOutputPreparation ("Playback changed during output preparation.");
     remotePlayback.cancelAll();
     pendingRemote.reset();
     remoteError.clear();
 }
 
-void PlayerController::setRemotePlaybackResolver (RemotePlaybackService::Resolver resolver)
+void PlayerController::setRemotePlaybackResolver (RemotePlaybackService::Resolver resolver,
+                                                  const std::function<bool (const TrackSource&)>& affected)
 {
     remotePlayback.setResolver (std::move (resolver));
-    refreshRemoteSources ([] (const TrackSource& source) { return source.kind == TrackSource::Kind::catalog; });
+    refreshRemoteSources (affected, true);
 }
 
-void PlayerController::refreshRemoteSources (const std::function<bool (const TrackSource&)>& affected)
+void PlayerController::refreshRemoteSources (const std::function<bool (const TrackSource&)>& affected, bool representationChanged)
 {
+    if (representationChanged)
+    {
+        // A provider/quality selection changes the requested representation even for dormant rows.
+        // An authored format declaration remains until the provider supplies a new declaration.
+        const auto reset = [] (TrackItem& record)
+        {
+            record.inspectedPresentation = false;
+            record.formatName.clear();
+        };
+        const auto observed = [&] (const TrackItem& record)
+        { return record.inspectedPresentation && record.source.isRemote() && affected (record.source); };
+        std::vector<TrackItem> changed;
+        for (const auto& record : library.getTracks())
+            if (observed (record)) { changed.push_back (record); reset (changed.back()); }
+        for (const auto& record : changed) library.replaceTrack (record.id, record);
+        const auto& tracks = playlist.getTracks();
+        if (std::any_of (tracks.begin(), tracks.end(), observed))
+        {
+            auto refreshed = tracks;
+            for (auto& record : refreshed) if (observed (record)) reset (record);
+            playlist.replaceTracks (std::move (refreshed));
+            ++stateRevision;
+        }
+        else if (! changed.empty()) ++stateRevision;
+    }
+
+    if (isLiveInputSelected())
+    {
+        if (representationChanged)
+        {
+            const auto updateHeld = [&] (const juce::String& id, PreparedAudioFormat& expected)
+            {
+                if (const auto* track = playlist.getTrack (playlist.indexOfId (id)); track && affected (track->source))
+                    expected = expectedPresentation (*track);
+            };
+            updateHeld (heldFileTrackId, heldPresentation);
+            if (heldRemote) updateHeld (heldRemote->id, heldRemote->expected);
+        }
+        return;
+    }
+
     std::optional<AudioEngine::ScopedPlaybackEdit> edit;
     edit.emplace (audioEngine);
     const auto progress = audioEngine.getPlaybackProgress();
     synchronizePlayback (progress, false, nullptr);
-    if (isLiveInputSelected()) return;
     const auto* current = playlist.getTrack (playlist.indexOfId (playbackCoordinator.getLoadedTrackId()));
     if (current && affected (current->source))
     {
@@ -2123,28 +2367,32 @@ void PlayerController::refreshRemoteSources (const std::function<bool (const Tra
         const auto ratio = pendingRemote && pendingRemote->ratio;
         // JUCE acknowledges stop from an audio callback. Let the callback run before stopping this occurrence.
         edit.reset();
-        prepareRemote (target, position, ratio);
+        prepareRemote (target, position, ratio, nullptr, representationChanged ? std::optional (expectedPresentation (target)) : std::nullopt);
         return;
     }
     if (pendingRemote) return;
-    // Unopened factories resolve against the newly installed resolver at activation.
+    // Discard each affected factory’s captured representation when the selection changes.
     for (size_t index = 0; index < playbackPlan.items.size(); ++index)
     {
         if (index <= playbackSequence && (playbackPlan.repeatFrom < 0
             || index < static_cast<size_t> (playbackPlan.repeatFrom))) continue;
         const auto published = playbackTracks.find (playbackPlan.items[index].token);
-        if (published != playbackTracks.end() && published->second.extensionOpened && *published->second.extensionOpened)
+        if (published != playbackTracks.end())
         {
             const auto* queued = playlist.getTrack (playlist.indexOfId (published->second.id));
-            if (queued && affected (queued->source)) { refreshUpcomingPlayback(); break; }
+            if (queued && affected (queued->source) && published->second.observed && published->second.observed())
+            { refreshUpcomingPlayback(); break; }
         }
     }
 }
 
-void PlayerController::prepareRemote (TrackItem track, double target, bool ratio, const PlaylistPlaybackPlan* tail)
+void PlayerController::prepareRemote (TrackItem track, double target, bool ratio, const PlaylistPlaybackPlan* tail,
+                                      std::optional<PreparedAudioFormat> initial)
 {
     PendingRemote next;
     if (pendingRemote && pendingRemote->id == track.id) next = std::move (*pendingRemote);
+    else next.expected = observedPresentation (track, audioEngine.getPlaybackProgress());
+    if (initial) next.expected = std::move (*initial);
     next.lease.reset();
     if (tail) next.tail = *tail;
     audioEngine.pause();
@@ -2163,13 +2411,14 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
     lastStatusMessage = "Loading " + track.title;
     playbackCheckpoint.reset (track.id, getCurrentPositionSeconds());
     ++stateRevision;
-    pendingRemote->lease = remotePlayback.prepare (track.source, target, ratio,
+    pendingRemote->lease = remotePlayback.prepare (playbackSourceFor (track), target, ratio,
         [this, alive = lifetimeFlag, request = remoteRequest, id = track.id] (RemotePlaybackService::Update update)
     {
         if (! *alive || request != remoteRequest || ! pendingRemote || isLiveInputSelected()) return;
         const auto* current = playlist.getTrack (playlist.indexOfId (id));
         if (! current) return;
         const auto title = current->title;
+        const bool local = ! current->source.isRemote();
         if (! update.finished)
         {
             pendingRemote->fraction = update.fraction;
@@ -2181,14 +2430,26 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
         const auto shouldPlay = playbackCoordinator.getIntent() == TransportIntent::playing;
         if (update.error.isEmpty())
         {
+            const auto observed = pending.lease->format();
+            recordRemotePresentation (id, observed);
+            current = playlist.getTrack (playlist.indexOfId (id));
             auto item = playbackItem (*current, 1);
-            item.openRemote = [weak = std::weak_ptr (pending.lease),
-                replay = remotePlayback.reference (current->source, pending.lease->format())]
-            { if (auto lease = weak.lock()) return lease; return replay(); };
+            item.ordinaryVersion.reset();
+            item.openRemote = [initial = std::make_shared<std::shared_ptr<PreparedAudioReader>> (pending.lease),
+                replay = remotePlayback.reference (playbackSourceFor (*current), pending.lease->format())]
+                (juce::AudioChannelSet layout)
+            {
+                if (*initial && (! (*initial)->format().targetSpecific || (*initial)->format().layout == layout))
+                    return std::exchange (*initial, {});
+                return replay (std::move (layout));
+            };
             if (! audioEngine.loadPlaybackPlan ({ { std::move (item) }, -1 }, update.seconds))
                 update.error = "Could not prepare the remote audio output.";
             else
             {
+                if (local) setLibraryTrackAvailable (id, true);
+                playbackGeneration = audioEngine.getPlaybackProgress().generation;
+                playbackTracks.emplace (1, PublishedTrack { id, [observed] { return observed; } });
                 if (pending.selectionOrigin)
                 {
                     if (pending.queueEdited) playlist.commitPreview();
@@ -2240,5 +2501,5 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
             lastStatusMessage = (shouldPlay ? "Playing " : "Loaded ") + title;
         }
         ++stateRevision;
-    });
+    }, toAudioChannelSet (audioEngine.getOutputLayout()), pendingRemote->expected);
 }

@@ -395,7 +395,6 @@ struct PlayerMusicSources::Impl
         }
         if (playbackChanged)
         {
-            player.remotePlayback.setResolver (resolver());
             const auto signature = [] (const MusicSourceConfiguration& config, const juce::String& provider)
             {
                 juce::StringArray ids;
@@ -406,7 +405,7 @@ struct PlayerMusicSources::Impl
                 if (const auto it = config.preferences.find (provider); it != config.preferences.end()) ids.add (it->second.quality);
                 return ids;
             };
-            player.refreshRemoteSources ([&] (const TrackSource& source)
+            player.setRemotePlaybackResolver (resolver(), [&] (const TrackSource& source)
                 { return source.kind == TrackSource::Kind::catalog && signature (previous, source.provider) != signature (state.configuration, source.provider); });
         }
         return report (Status::ok());
@@ -634,7 +633,8 @@ juce::Result PlayerMusicSources::saveConnection (const WebDavDraft& draft)
     }
     if (previous && ! sameConnection (*previous, connection))
         impl->player.refreshRemoteSources ([&] (const TrackSource& source)
-            { return source.kind == TrackSource::Kind::webdav && source.connectionId == connection.id; });
+            { return source.kind == TrackSource::Kind::webdav && source.connectionId == connection.id; },
+            previous->baseUrl != connection.baseUrl || previous->rootPath != connection.rootPath);
     return impl->committedConnection ("WebDAV connection saved.", oldCredential != connection.credentialId ? oldCredential : juce::String {});
 }
 
@@ -649,7 +649,7 @@ juce::Result PlayerMusicSources::removeConnection (const juce::String& id)
     if (saved.wasOk())
     {
         impl->player.refreshRemoteSources ([&] (const TrackSource& source)
-            { return source.kind == TrackSource::Kind::webdav && source.connectionId == id; });
+            { return source.kind == TrackSource::Kind::webdav && source.connectionId == id; }, true);
         return impl->committedConnection ("WebDAV connection removed.", credential);
     }
     return saved;

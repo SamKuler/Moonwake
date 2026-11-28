@@ -30,3 +30,8 @@ TrackFileStamp trackFileStamp (const juce::File& file)
     if (! file.existsAsFile()) return {};
     return { trackFileIdentity (file), file.getSize(), file.getLastModificationTime().toMilliseconds() };
 }
+
+bool TrackFileStamp::matches (const juce::File& file) const
+{
+    return identity.isNotEmpty() && *this == trackFileStamp (file);
+}

@@ -217,13 +217,31 @@ bool LibraryImportService::isSupportedAudioFile (const juce::File& file)
     return file.existsAsFile() && isSupportedAudioExtension (file.getFileExtension());
 }
 
-bool LibraryImportService::isSupportedAudioExtension (const juce::String& extension)
+namespace
+{
+const juce::StringArray& audioExtensions()
 {
     static const juce::StringArray extensions {
         ".wav", ".aiff", ".aif", ".mp3", ".flac", ".m4a",
         ".aac", ".alac", ".caf", ".ogg"
+#if MOONWAKE_OBJECT_AUDIO
+        , ".ac3", ".ec3", ".eac3", ".mov", ".mp4", ".mka", ".mkv"
+#endif
     };
-    return extensions.contains (extension.toLowerCase());
+    return extensions;
+}
+}
+
+bool LibraryImportService::isSupportedAudioExtension (const juce::String& extension)
+{
+    return audioExtensions().contains (extension.toLowerCase());
+}
+
+juce::String LibraryImportService::audioFileWildcard()
+{
+    juce::StringArray patterns;
+    for (auto& ext : audioExtensions()) patterns.add ("*" + ext);
+    return patterns.joinIntoString (";");
 }
 
 void LibraryImportService::run()
@@ -278,7 +296,7 @@ void LibraryImportService::run()
     readLibraryBatch (uniqueFiles.size(), cancelled,
         [&] (size_t index, TrackMetadataReader& reader, ArtworkStore::EncodingCache& encoding)
         {
-            auto metadata = reader.read (uniqueFiles[index]);
+            auto metadata = reader.read (uniqueFiles[index], true, cancelled);
             if (cancelled()) return;
             if (metadata.ok && ! metadata.artworkData.isEmpty() && artworkStore.root() != juce::File())
             {

@@ -6,6 +6,11 @@
 #include "library/LibraryProjection.h"
 #include "library/LibraryRestore.h"
 #include "state/AppStateStore.h"
+#include "audio/ObjectAudioReader.h"
+#include "library/LoudnessScanService.h"
+#include "playlist/TrackFileIdentity.h"
+#include "fixtures/LibraryAudioBackend.h"
+#include <thread>
 #include "fixtures/TrackMetadataFixtures.h"
 
 namespace
@@ -510,6 +515,109 @@ public:
         }
     }
 };
+
+class LocalPresentationContractTests final : public juce::UnitTest
+{
+public:
+    LocalPresentationContractTests() : UnitTest ("Local audio presentation and transport", "object-audio") {}
+    void runTest() override
+    {
+        beginTest ("Local ordinary fallback follows the file manager while anonymous streams keep their own reader");
+        juce::TemporaryFile wave (".wav");
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> out = wave.getFile().createOutputStream();
+        auto writer = wav.createWriterFor (out, juce::AudioFormatWriterOptions()
+            .withSampleRate (48000).withChannelLayout (juce::AudioChannelSet::stereo()).withBitsPerSample (16));
+        if (! writer) { expect (false, "Could not write the PCM reference."); return; }
+        juce::AudioBuffer<float> signal (2, 48000);
+        for (int ch = 0; ch < 2; ++ch) std::fill_n (signal.getWritePointer (ch), 48000, 0.125f);
+        expect (writer->writeFromAudioSampleBuffer (signal, 0, 48000));
+        writer.reset();
+        struct StreamOnlyWav final : juce::WavAudioFormat
+        {
+            bool canHandleFile (const juce::File&) override { return false; }
+        };
+        juce::AudioFormatManager formats;
+        formats.registerFormat (new StreamOnlyWav(), true);
+        expect (! ObjectAudio::open (formats, wave.getFile(), juce::AudioChannelSet::stereo()).reader);
+        auto anonymous = ObjectAudio::open (formats, wave.getFile().createInputStream(), juce::AudioChannelSet::stereo());
+        expect (anonymous.reader && anonymous.reader->read (&signal, 0, 64, 0, true, true));
+
+        beginTest ("Cover refresh and loudness analysis retain the declared programme intent");
+        auto cached = TrackMetadataReader().read (wave.getFile(), false).track;
+        cached.formatName = "E-AC-3 JOC";
+        cached.channelCount = 5;
+        cached.durationSeconds = 0.64;
+        cached.inspectedPresentation = true;
+        cached.artworkAbsent = false;
+        MusicLibrary library;
+        PlaylistModel queue;
+        juce::StringArray warnings;
+        expect (library.restore ({cached}, {}, {}));
+        expect (prepareLibraryRestore (library, queue, getMetadataTestDirectory(), nullptr, warnings));
+        const auto& restored = library.getTracks().front();
+        expectEquals (restored.formatName, juce::String ("E-AC-3 JOC"));
+        expectEquals (restored.channelCount, 5);
+        expectWithinAbsoluteError (restored.durationSeconds, 0.64, 1.0e-8);
+       #if ! MOONWAKE_OBJECT_AUDIO
+        expect (restored.available && restored.artworkAbsent);
+       #endif
+        LoudnessScanService scan;
+        expect (scan.start ({ cached }));
+        unsigned measured = 0;
+        LoudnessScanUpdate update;
+        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
+        do
+        {
+            update = scan.drainUpdates();
+            measured += static_cast<unsigned> (update.tracks.size());
+            if (update.running) juce::Thread::sleep (2);
+        } while (update.running && juce::Time::getMillisecondCounterHiRes() < deadline);
+        expect (! update.running && update.failed == 1 && measured == 0 && update.error.contains ("object-audio"));
+
+        beginTest ("Transport acknowledges the faded block and the newest command wins while controls are editing");
+        auto backend = std::make_unique<LibraryAudioBackend>();
+        auto* device = backend.get();
+        AudioEngine engine (std::move (backend));
+        expect (engine.initialise().isEmpty());
+        expect (engine.loadFile (wave.getFile()));
+        engine.setGain (1);
+        engine.play();
+        juce::AudioBuffer<float> block (2, 512);
+        for (int n = 0; n < 8; ++n) device->render (block);
+        std::thread pause ([&] { engine.pause(); });
+        while (engine.isPlaying()) std::this_thread::yield();
+        device->render (block);
+        pause.join();
+        expectWithinAbsoluteError (block.getSample (0, 0), 0.125f, 0.0001f);
+        expect (block.getMagnitude (0, 256, 256) == 0);
+        expectWithinAbsoluteError (block.getSample (0, 128), 0.0625f, 0.0001f);
+        const auto position = engine.getCurrentPositionSeconds();
+        device->render (block);
+        expect (block.getMagnitude (0, 512) == 0);
+        expectWithinAbsoluteError (engine.getCurrentPositionSeconds(), position, 1.0e-9);
+        juce::WaitableEvent editStarted, callbackFinished;
+        bool completedDuringEdit = false;
+        std::thread control ([&]
+        {
+            AudioEngine::ScopedPlaybackEdit hold (engine);
+            engine.play(); engine.pause(); engine.play();
+            editStarted.signal();
+            completedDuringEdit = callbackFinished.wait (2000);
+        });
+        editStarted.wait (-1);
+        device->render (block);
+        callbackFinished.signal();
+        control.join();
+        expect (completedDuringEdit && engine.isPlaying());
+        device->render (block);
+        expectWithinAbsoluteError (block.getSample (0, 0), 0.125f, 0.0001f);
+        for (int n = 0; n < 250 && engine.isPlaying(); ++n)
+        { device->render (block); juce::Thread::sleep (1); }
+        expect (! engine.isPlaying() && engine.hasStreamFinished());
+    }
+};
+static LocalPresentationContractTests localPresentationContracts;
 
 TrackMetadataReaderTests trackMetadataReaderTests;
 } // namespace

@@ -53,6 +53,7 @@ juce::ValueTree loudnessToTree (const TrackLoudness& data)
     tree.setProperty ("version", 1, nullptr);
     tree.setProperty ("measured", data.measured, nullptr);
     tree.setProperty ("albumSignature", data.albumSignature, nullptr);
+    if (data.presentation.isNotEmpty()) tree.setProperty ("presentation", data.presentation, nullptr);
     const auto set = [&] (const char* key, std::optional<double> value)
     { if (value && std::isfinite (*value)) tree.setProperty (key, *value, nullptr); };
     set ("trackGainDb", data.trackGainDb); set ("trackPeak", data.trackPeak);
@@ -70,5 +71,6 @@ TrackLoudness loudnessFromTree (const juce::ValueTree& tree)
     result.albumGainDb = get ("albumGainDb", true); result.albumPeak = get ("albumPeak", false);
     result.measured = static_cast<bool> (tree.getProperty ("measured", false));
     result.albumSignature = tree.getProperty ("albumSignature").toString();
+    result.presentation = tree.getProperty ("presentation").toString();
     return result;
 }

@@ -29,7 +29,44 @@ if (NOT APPLE)
     set(MOONWAKE_SOURCE_CREDENTIALS Source/sources/SourceCredentials_unavailable.cpp)
 endif()
 
+option(MOONWAKE_OBJECT_AUDIO "Enable OpenObjectAudio AC-3 and E-AC-3 presentations" OFF)
+if (MOONWAKE_OBJECT_AUDIO)
+    find_package(OpenObjectAudio 0.2.0 EXACT CONFIG REQUIRED)
+    set(MOONWAKE_FFMPEG_PREFIX "" CACHE PATH "File-I/O prefix from the OpenObjectAudio FFmpeg 9.0.2 build")
+    if (NOT EXISTS "${MOONWAKE_FFMPEG_PREFIX}/ooa-backend.json")
+        message(FATAL_ERROR "Set MOONWAKE_FFMPEG_PREFIX to the pinned FFmpeg file-I/O SDK.")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MOONWAKE_FFMPEG_PREFIX}/ooa-backend.json")
+    file(READ "${MOONWAKE_FFMPEG_PREFIX}/ooa-backend.json" receipt)
+    string(JSON release GET "${receipt}" release)
+    string(JSON observer GET "${receipt}" sha256 "eac3-observer.patch")
+    string(JSON archive GET "${receipt}" archive_sha256)
+    string(JSON license GET "${receipt}" FFMPEG_LICENSE)
+    string(JSON file_io GET "${receipt}" file_io)
+    if (NOT release STREQUAL "ffmpeg-9.0.2" OR NOT file_io OR NOT license STREQUAL "LGPL version 2.1 or later"
+        OR NOT observer STREQUAL "3228c7bca97992f0ac88169ff6eb044ca98b9672fbd0fb0fc297f8999e076c06"
+        OR NOT archive STREQUAL "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e")
+        message(FATAL_ERROR "The FFmpeg SDK does not match the required version, license or file-I/O build.")
+    endif()
+    add_library(MoonwakeAv INTERFACE)
+    target_include_directories(MoonwakeAv SYSTEM INTERFACE "${MOONWAKE_FFMPEG_PREFIX}/include")
+    foreach(lib avformat avcodec avutil)
+        set(name "lib${lib}.a")
+        set(path "${MOONWAKE_FFMPEG_PREFIX}/lib/${name}")
+        string(JSON expected GET "${receipt}" sha256 "${name}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
+        file(SHA256 "${path}" actual)
+        if (NOT actual STREQUAL expected)
+            message(FATAL_ERROR "FFmpeg SDK digest mismatch for ${name}.")
+        endif()
+        target_link_libraries(MoonwakeAv INTERFACE "${path}")
+    endforeach()
+    set(MOONWAKE_DEMUX_SOURCE Source/audio/ObjectAudioInput.cpp)
+endif()
+
 set(MOONWAKE_MUSIC_SOURCE_FILES
+    Source/audio/ObjectAudioReader.cpp
+    ${MOONWAKE_DEMUX_SOURCE}
     Source/app/PlayerMusicSources.cpp
     Source/library/OnlineMusicCatalog.cpp
     Source/library/WebDavLibraryImport.cpp
@@ -393,6 +430,49 @@ target_compile_definitions(Moonwake
         JUCE_USE_MP3AUDIOFORMAT=1
 )
 
+if (MOONWAKE_OBJECT_AUDIO)
+    target_compile_definitions(Moonwake PRIVATE MOONWAKE_OBJECT_AUDIO=1)
+    target_link_libraries(Moonwake PRIVATE OOA::ooa MoonwakeAv)
+    if (APPLE)
+        file(READ "${OpenObjectAudio_NOTICES_DIR}/manifest.json" ooa_manifest)
+        string(JSON expected GET "${ooa_manifest}" OpenObjectAudio sha256)
+        get_target_property(ooa_binary OOA::ooa LOCATION)
+        file(SHA256 "${ooa_binary}" actual)
+        if (NOT actual STREQUAL expected)
+            message(FATAL_ERROR "Installed OpenObjectAudio library differs from its SDK manifest")
+        endif()
+        foreach(name IN ITEMS libavcodec.a libavutil.a)
+            string(JSON core_digest GET "${ooa_manifest}" FFmpeg sha256 "${name}")
+            string(JSON host_digest GET "${receipt}" sha256 "${name}")
+            if (NOT core_digest STREQUAL host_digest)
+                message(FATAL_ERROR "OpenObjectAudio and Moonwake use different FFmpeg archives: ${name}")
+            endif()
+        endforeach()
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${OpenObjectAudio_NOTICES_DIR}/manifest.json" "${ooa_binary}")
+        set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS "${OpenObjectAudio_NOTICES_DIR}/manifest.json"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/object-audio-packaging.md")
+        set_target_properties(Moonwake PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "@executable_path/../Frameworks")
+        add_custom_command(TARGET Moonwake POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks"
+            COMMAND ${CMAKE_COMMAND} -E rm -rf
+                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/object-audio"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${OpenObjectAudio_NOTICES_DIR}"
+                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/object-audio"
+            COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/docs/object-audio-packaging.md"
+                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/object-audio/NOTICE.md"
+            COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:OOA::ooa>"
+                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/$<TARGET_SONAME_FILE_NAME:OOA::ooa>"
+            VERBATIM)
+    endif()
+elseif (APPLE)
+    # Remove the previous configuration's embedded dependency when reusing a build tree.
+    add_custom_command(TARGET Moonwake POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/libooa.0.dylib"
+        COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/object-audio"
+        VERBATIM)
+endif()
 target_link_libraries(Moonwake
     PRIVATE
         juce::juce_audio_processors
@@ -755,6 +835,14 @@ add_dependencies(MoonwakeTests
     MoonwakeHostingFixture_VST3
 )
 
+if (MOONWAKE_OBJECT_AUDIO)
+    if (APPLE)
+        target_sources(MoonwakeTests PRIVATE Tests/ObjectAudioPlaybackTests.cpp Tests/ObjectAudioLifecycleTests.cpp)
+        add_test(NAME MoonwakeObjectAudio COMMAND MoonwakeTests --object-audio)
+    endif()
+    target_compile_definitions(MoonwakeTests PRIVATE MOONWAKE_OBJECT_AUDIO=1)
+    target_link_libraries(MoonwakeTests PRIVATE OOA::ooa MoonwakeAv)
+endif()
 target_link_libraries(MoonwakeTests
     PRIVATE
         juce::juce_core
@@ -805,6 +893,9 @@ if (APPLE)
 endif()
 
 add_test(NAME MoonwakeTests COMMAND MoonwakeTests)
+if (APPLE AND NOT MOONWAKE_OBJECT_AUDIO)
+    add_test(NAME MoonwakeLocalAudioContracts COMMAND MoonwakeTests --object-audio)
+endif()
 set_tests_properties(MoonwakeTests PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
 )

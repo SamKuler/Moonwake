@@ -3,6 +3,7 @@
 #include <juce_core/juce_core.h>
 #include "audio/LoudnessNormalization.h"
 #include "sources/TrackSource.h"
+#include "playlist/TrackFileIdentity.h"
 
 struct TrackItem
 {
@@ -34,6 +35,7 @@ struct TrackItem
     int channelCount = 0;
     int bitDepth = 0;
     juce::String formatName;
+    bool inspectedPresentation = false;
     juce::String artworkCacheKey;
     // A completed lookup found no embedded or sidecar artwork.
     bool artworkAbsent = false;
@@ -45,6 +47,8 @@ struct TrackItem
     TrackLoudness loudness;
     bool available = true;
     juce::String reservedEffectChainState;
+
+    [[nodiscard]] TrackFileStamp fileStamp() const { return { fileIdentity, fileSizeBytes, fileModifiedAtMs }; }
 
     [[nodiscard]] juce::StringArray artistNames() const
     {

@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include "audio/ChannelMappedAudioSource.h"
 #include "sources/RemoteAudioCache.h"
 #include "sources/TrackSource.h"
@@ -24,9 +25,12 @@ public:
     static void afterPendingCleanup (std::function<void()>);
     // WebDAV always uses the configured connection. Imported sources resolve through this callback.
     void setResolver (Resolver);
-    PreparedAudioFactory reference (const TrackSource&, PreparedAudioFormat known = {});
+    PreparedAudioFactory reference (const TrackSource&, PreparedAudioFormat known = {},
+                                    std::function<std::optional<PreparedAudioFormat>()>* observed = nullptr);
     // The returned lease keeps the prepared PCM alive until the engine adopts it.
-    std::shared_ptr<PreparedAudioReader> prepare (const TrackSource&, double position, bool ratio, Callback);
+    std::shared_ptr<PreparedAudioReader> prepare (const TrackSource&, double position, bool ratio, Callback,
+                                                  juce::AudioChannelSet layout = juce::AudioChannelSet::stereo(),
+                                                  PreparedAudioFormat expected = {});
     RemoteAudioCache cacheForMaintenance() const;
     void cancelAll();
 private:

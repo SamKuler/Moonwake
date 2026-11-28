@@ -1,4 +1,5 @@
 #include "app/PlayerController.h"
+#include "audio/ObjectAudioReader.h"
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -15,6 +16,13 @@ void PlayerController::setLoudnessPreferences (LoudnessPreferences value)
 
 namespace
 {
+float measuredGain (const TrackItem& track, const LoudnessPreferences& preferences, bool albumValid)
+{
+    if (track.formatName == "E-AC-3 JOC" && track.loudness.measured
+        && track.loudness.presentation != ObjectAudio::loudnessReference) return 1.0f;
+    return normalizationGain (track.loudness, preferences, albumValid);
+}
+
 juce::String normalizationSourceKey (const TrackItem& track)
 {
     const auto recording = track.libraryId.isNotEmpty() ? track.libraryId : track.id;
@@ -51,7 +59,7 @@ void PlayerController::refreshNormalizationGains()
         const auto album = albumSignatures.find (loudnessAlbumKey (track));
         const auto valid = ! track.loudness.measured || (album != albumSignatures.end()
             && track.loudness.albumSignature.isNotEmpty() && track.loudness.albumSignature == album->second);
-        const auto target = normalizationGain (track.loudness, loudnessPreferences, valid);
+        const auto target = measuredGain (track, loudnessPreferences, valid);
         changed = changed || std::abs (entry.gain->load (std::memory_order_relaxed) - target) > 0.000001f;
         entry.gain->store (target, std::memory_order_relaxed);
         ++it;
@@ -68,7 +76,7 @@ std::shared_ptr<std::atomic<float>> PlayerController::normalizationGainFor (cons
         const auto valid = ! track.loudness.measured || (album != albumSignatures.end()
             && track.loudness.albumSignature.isNotEmpty() && album->second == track.loudness.albumSignature);
         entry.source = track;
-        entry.gain = std::make_shared<std::atomic<float>> (normalizationGain (track.loudness, loudnessPreferences, valid));
+        entry.gain = std::make_shared<std::atomic<float>> (measuredGain (track, loudnessPreferences, valid));
     }
     return entry.gain;
 }

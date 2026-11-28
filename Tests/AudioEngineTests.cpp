@@ -1599,6 +1599,10 @@ public:
             expectEquals (controller.getPlaylist().getSelectedIndex(), 0);
             expect (file.copyFileTo (second));
             expect (controller.selectTrack (1));
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
+            while (controller.getViewState().loading && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            expect (! controller.getViewState().loading);
             expect (controller.getPlaylist().getTrack (1)->available);
             controller.setRepeatMode (RepeatMode::off);
             juce::AudioBuffer<float> rendered (2, 256);

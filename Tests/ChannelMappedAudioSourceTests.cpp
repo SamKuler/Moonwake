@@ -749,11 +749,14 @@ public:
             expect (source.loadPlan ({ { { file, 1 } }, -1 }));
             probe.failReads.store (true);
             juce::AudioBuffer<float> output (2, 256);
-            source.getNextAudioBlock ({ &output, 0, 256 });
             const auto deadline = juce::Time::getMillisecondCounterHiRes() + 2000.0;
             while (! source.progress().readError
                    && juce::Time::getMillisecondCounterHiRes() < deadline)
+            {
+                // Consume queued PCM so the producer must request fresh samples from the failing reader.
+                source.getNextAudioBlock ({ &output, 0, 256 });
                 juce::Thread::sleep (1);
+            }
             expect (source.progress().readError);
             failures = source.drainPreparationFailures();
             expectEquals (static_cast<int> (failures.size()), 1);

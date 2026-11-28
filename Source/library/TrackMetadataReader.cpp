@@ -1,4 +1,5 @@
 #include "TrackMetadataReader.h"
+#include "audio/ObjectAudioReader.h"
 #include "TrackTagReader.h"
 
 #include "library/ArtworkExtractor.h"
@@ -199,8 +200,22 @@ TrackMetadataReader::TrackMetadataReader()
     formatManager.registerBasicFormats();
 }
 
+bool TrackMetadataReader::retainDeclaredPresentation (TrackItem& read, const TrackItem& saved)
+{
+    if (read.inspectedPresentation || saved.formatName != "E-AC-3 JOC" || read.fileIdentity.isEmpty()
+        || read.fileIdentity != saved.fileIdentity || read.fileSizeBytes != saved.fileSizeBytes
+        || read.fileModifiedAtMs != saved.fileModifiedAtMs) return false;
+    read.durationSeconds = saved.durationSeconds;
+    read.channelCount = saved.channelCount;
+    read.sampleRate = saved.sampleRate;
+    read.bitDepth = saved.bitDepth;
+    read.formatName = saved.formatName;
+    read.inspectedPresentation = saved.inspectedPresentation;
+    return true;
+}
+
 TrackMetadataResult TrackMetadataReader::read (const juce::File& file,
-                                               bool includeArtwork) const
+                                               bool includeArtwork, std::function<bool()> cancelled, const TrackItem* known) const
 {
     TrackMetadataResult result;
     result.track.file = file;
@@ -216,33 +231,47 @@ TrackMetadataResult TrackMetadataReader::read (const juce::File& file,
     }
 
     const auto before = trackFileStamp (file);
-    std::unique_ptr<juce::AudioFormatReader> reader (formatManager.createReaderFor (file));
-    if (reader == nullptr)
+    juce::StringPairArray metadata;
+    result.track.fileIdentity = before.identity;
+    result.track.fileSizeBytes = before.size;
+    result.track.fileModifiedAtMs = before.modifiedAtMs;
+    const bool keepDeclared = known && retainDeclaredPresentation (result.track, *known);
+#if ! MOONWAKE_OBJECT_AUDIO
+    if (! keepDeclared)
+#endif
     {
-        result.error = "Unsupported or unreadable audio file: " + file.getFileName();
-        return result;
+        auto opened = ObjectAudio::open (formatManager, file, juce::AudioChannelSet::stereo(), std::move (cancelled), {}, keepDeclared);
+        auto reader = std::move (opened.reader);
+        if (reader == nullptr)
+        {
+            result.error = opened.error.isNotEmpty() ? opened.error : "Unsupported or unreadable audio file: " + file.getFileName();
+            return result;
+        }
+
+        if (reader->sampleRate <= 0.0 || reader->numChannels == 0)
+        {
+            result.error = "Audio file has invalid stream metadata: " + file.getFileName();
+            return result;
+        }
+
+        result.track.durationSeconds = static_cast<double> (reader->lengthInSamples) / reader->sampleRate;
+        result.track.sampleRate = reader->sampleRate;
+        result.track.channelCount = opened.sourceChannels;
+#if MOONWAKE_OBJECT_AUDIO
+        result.track.inspectedPresentation = true;
+#endif
+        result.track.bitDepth = static_cast<int> (reader->bitsPerSample);
+        result.track.formatName = reader->getFormatName().trim();
+
+        metadata = reader->metadataValues;
     }
-
-    if (reader->sampleRate <= 0.0 || reader->numChannels == 0)
-    {
-        result.error = "Audio file has invalid stream metadata: " + file.getFileName();
-        return result;
-    }
-
-    result.track.durationSeconds = static_cast<double> (reader->lengthInSamples) / reader->sampleRate;
-    result.track.sampleRate = reader->sampleRate;
-    result.track.channelCount = static_cast<int> (reader->numChannels);
-    result.track.bitDepth = static_cast<int> (reader->bitsPerSample);
-    result.track.formatName = reader->getFormatName().trim();
-
-    auto metadata = reader->metadataValues;
 #if JUCE_MAC
     const auto macMetadata = readMacAudioMetadata (file, includeArtwork);
     const auto macKeys = macMetadata.values.getAllKeys();
     const auto macValues = macMetadata.values.getAllValues();
     for (int index = 0; index < macKeys.size(); ++index)
         metadata.set (macKeys[index], macValues[index]);
-    if (macMetadata.sourceBitDepth > 0)
+    if (! keepDeclared && macMetadata.sourceBitDepth > 0)
         result.track.bitDepth = macMetadata.sourceBitDepth;
 #endif
 

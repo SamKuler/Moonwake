@@ -8,7 +8,7 @@ struct TrackLoudness
 {
     std::optional<double> trackGainDb, trackPeak, albumGainDb, albumPeak;
     bool measured = false;
-    juce::String albumSignature;
+    juce::String albumSignature, presentation;
 };
 
 enum class LoudnessMode { off, track, album };

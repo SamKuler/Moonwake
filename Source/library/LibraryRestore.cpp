@@ -1,3 +1,4 @@
+#include "audio/ObjectAudioReader.h"
 #include "LibraryRestore.h"
 
 #include "library/TrackMetadataReader.h"
@@ -97,6 +98,7 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
             && saved.fileModifiedAtMs == currentStamp.modifiedAtMs
             && saved.sampleRate > 0.0 && saved.channelCount > 0
             && saved.formatName.isNotEmpty()
+            && (saved.inspectedPresentation || ! ObjectAudio::requiresProbe (saved.file))
             && (saved.artist.isEmpty() || ! saved.artists.isEmpty());
         if (cachedMetadataIsCurrent && ! needsArtwork)
         {
@@ -105,7 +107,7 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
             continue;
         }
 
-        const auto metadata = reader.read (saved.file, needsArtwork);
+        const auto metadata = reader.read (saved.file, needsArtwork, isCancelled, &saved);
         if (isCancelled())
             return false;
 
@@ -127,6 +129,7 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
                 restored.channelCount = metadata.track.channelCount;
                 restored.bitDepth = metadata.track.bitDepth;
                 restored.formatName = metadata.track.formatName;
+                restored.inspectedPresentation = metadata.track.inspectedPresentation;
                 restored.fileSizeBytes = metadata.track.fileSizeBytes;
                 restored.fileModifiedAtMs = metadata.track.fileModifiedAtMs;
                 restored.fileIdentity = metadata.track.fileIdentity;

@@ -141,6 +141,7 @@ juce::ValueTree trackToTree (const TrackItem& track)
     tree.setProperty (channelCountProperty, track.channelCount, nullptr);
     tree.setProperty (bitDepthProperty, track.bitDepth, nullptr);
     tree.setProperty (formatNameProperty, track.formatName, nullptr);
+    if (track.inspectedPresentation) tree.setProperty ("inspectedPresentation", true, nullptr);
     tree.setProperty (artworkCacheKeyProperty, track.artworkCacheKey, nullptr);
     tree.setProperty ("artworkAbsent", track.artworkAbsent, nullptr);
     tree.setProperty (availableProperty, track.available, nullptr);
@@ -196,6 +197,7 @@ TrackItem trackFromTree (const juce::ValueTree& tree)
     track.channelCount = static_cast<int> (tree.getProperty (channelCountProperty, 0));
     track.bitDepth = juce::jmax (0, static_cast<int> (tree.getProperty (bitDepthProperty, 0)));
     track.formatName = tree.getProperty (formatNameProperty).toString();
+    track.inspectedPresentation = static_cast<bool> (tree.getProperty ("inspectedPresentation", false));
     track.artworkCacheKey = tree.getProperty (artworkCacheKeyProperty).toString();
     track.artworkAbsent = static_cast<bool> (tree.getProperty ("artworkAbsent", false));
     track.available = static_cast<bool> (tree.getProperty (availableProperty, true));

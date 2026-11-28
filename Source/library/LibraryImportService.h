@@ -61,7 +61,8 @@ public:
         const std::atomic_bool* cancelled = nullptr,
         juce::StringArray* skippedPaths = nullptr,
         LibraryDiscoveryLimits limits = {});
-    [[nodiscard]] static bool isSupportedAudioExtension (const juce::String&);
+    [[nodiscard]] static juce::String audioFileWildcard();
+    static bool isSupportedAudioExtension (const juce::String&);
     [[nodiscard]] static bool isSupportedAudioFile (const juce::File&);
 
 private:

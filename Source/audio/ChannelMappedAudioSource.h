@@ -9,6 +9,8 @@ struct PreparedAudioFormat
     juce::AudioChannelSet layout;
     double sampleRate = 0;
     juce::int64 frames = 0;
+    bool targetSpecific = false;
+    juce::String programme, sourceFormatName;
 };
 enum class PreparedRead { ready, pending, failed };
 
@@ -20,7 +22,7 @@ public:
     virtual juce::String error() const = 0;
     virtual PreparedRead read (juce::AudioBuffer<float>&, juce::int64 frame, int count) = 0;
 };
-using PreparedAudioFactory = std::function<std::shared_ptr<PreparedAudioReader>()>;
+using PreparedAudioFactory = std::function<std::shared_ptr<PreparedAudioReader>(juce::AudioChannelSet)>;
 
 // File-backed decoding and routing for the read-ahead worker.
 class ChannelMappedAudioSource final : public juce::PositionableAudioSource
@@ -31,6 +33,7 @@ public:
 
     ChannelMappedAudioSource (std::shared_ptr<PreparedAudioReader>, juce::AudioChannelSet);
     static juce::AudioChannelSet getUsableSourceLayout (juce::AudioFormatReader& reader);
+    bool hasRenderedTarget() const { return prepared && prepared->format().targetSpecific; }
     PreparedRead readBlock (const juce::AudioSourceChannelInfo&);
     juce::String error() const;
 

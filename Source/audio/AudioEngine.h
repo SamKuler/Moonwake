@@ -97,11 +97,13 @@ public:
     public:
         explicit ScopedPlaybackEdit (AudioEngine&);
         ~ScopedPlaybackEdit();
+        void release() noexcept;
+        void releaseWhenDeviceDetaches() noexcept;
         ScopedPlaybackEdit (const ScopedPlaybackEdit&) = delete;
         ScopedPlaybackEdit& operator= (const ScopedPlaybackEdit&) = delete;
 
     private:
-        AudioEngine& engine;
+        AudioEngine* engine;
     };
 
     juce::String initialise();
@@ -147,18 +149,20 @@ public:
     };
     juce::String replaceEffectPlugins (std::vector<PreparedEffect>);
     juce::String applyListeningConfiguration (const ListeningOutputConfiguration&,
-                                              std::vector<PreparedEffect>);
+                                              std::vector<PreparedEffect>, std::shared_ptr<PreparedAudioReader> replacement = {});
     juce::String setOutputLayout (OutputLayout layout,
                                  const std::vector<AudioOutputRoute>& savedRoutes = {},
-                                 juce::String* routingWarning = nullptr);
+                                 juce::String* routingWarning = nullptr,
+                                 std::shared_ptr<PreparedAudioReader> replacement = {});
     [[nodiscard]] AudioDeviceSettingsView getDeviceSettings() const;
     [[nodiscard]] uint64_t getDeviceConfigurationRevision() const noexcept;
     juce::String takeOutputError();
     juce::String selectOutputDevice (const juce::String& deviceName,
                                     const std::vector<AudioOutputRoute>& savedRoutes = {},
-                                    juce::String* routingWarning = nullptr);
+                                    juce::String* routingWarning = nullptr, std::shared_ptr<PreparedAudioReader> replacement = {});
     juce::String selectSystemDefaultOutput (const std::vector<AudioOutputRoute>& savedRoutes = {},
-                                           juce::String* routingWarning = nullptr);
+                                           juce::String* routingWarning = nullptr, std::shared_ptr<PreparedAudioReader> replacement = {});
+    std::optional<juce::String> takeSystemDefaultOutputChange();
     bool synchronizeSystemDefaultOutput (const std::vector<AudioOutputRoute>&, juce::String& error,
                                          juce::String* routingWarning = nullptr);
     [[nodiscard]] bool followsSystemDefaultOutput() const noexcept { return followSystemDefault; }
@@ -166,7 +170,7 @@ public:
     {
         followSystemDefault = follows && deviceBackend->supportsSystemDefaultOutput();
     }
-    juce::String setSampleRate (double sampleRate);
+    juce::String setSampleRate (double sampleRate, std::shared_ptr<PreparedAudioReader> replacement = {});
     juce::String setBufferSize (int bufferSize);
     juce::String setOutputRouting (const std::vector<int>& physicalOutputs);
     juce::String openDeviceConfiguration();
@@ -208,16 +212,16 @@ public:
     [[nodiscard]] AudioVisualiser& getVisualiser() noexcept { return visualiser; }
 
 private:
-    class DeviceOutputSource final : public juce::AudioSource
+    class DeviceOutputSource final
     {
     public:
         explicit DeviceOutputSource (juce::AudioSource& source) : logicalSource (source) {}
         void setRouting (const std::vector<int>&);
         void setActiveOutputs (const juce::BigInteger&);
         [[nodiscard]] int getLogicalChannelCount() const noexcept { return static_cast<int> (routes.size()); }
-        void prepareToPlay (int, double) override;
-        void releaseResources() override;
-        void getNextAudioBlock (const juce::AudioSourceChannelInfo&) override;
+        void prepareToPlay (int, double);
+        void releaseResources();
+        void render (float* const* outputs, int channels, int samples);
 
     private:
         juce::AudioSource& logicalSource;
@@ -226,7 +230,7 @@ private:
         std::array<int, maximumOutputChannels> packedDestinations {};
     };
 
-    class RoutedSourcePlayer final : public juce::AudioSourcePlayer
+    class RoutedSourcePlayer final : public juce::AudioIODeviceCallback
     {
     public:
         RoutedSourcePlayer (DeviceOutputSource& source, std::atomic<uint64_t>& revision)
@@ -235,12 +239,15 @@ private:
         void audioDeviceStopped() override;
         void audioDeviceIOCallbackWithContext (const float* const*, int, float* const*, int, int,
                                                const juce::AudioIODeviceCallbackContext&) override;
+        // Control-thread gate handed off to the detached device before the first new callback.
+        ScopedPlaybackEdit* occurrenceGate = nullptr;
         void beginConfiguration() noexcept { retainingResources = true; }
+        void deviceDetached() noexcept { if (occurrenceGate) occurrenceGate->release(); }
         void endConfiguration() noexcept { retainingResources = false; }
         juce::String prepareOutput (double sampleRate, int blockSize, bool force = false);
         void isolateOutput() noexcept;
         void invalidatePreparedOutput() noexcept { prepared = false; isolateOutput(); }
-        void resetDeviceState() noexcept;
+        void resetDeviceState();
         [[nodiscard]] bool isOutputIsolated() const noexcept { return isolated; }
         bool takePreparationFailure() noexcept { return preparationFailurePending.exchange (false); }
     private:
@@ -258,8 +265,7 @@ private:
     class EffectProcessingSource final : public juce::AudioSource
     {
     public:
-        EffectProcessingSource (juce::AudioTransportSource& sourceToWrap,
-                                GaplessAudioSource& playbackToUse,
+        EffectProcessingSource (GaplessAudioSource& playbackToUse,
                                 LiveAudioInput& liveInputToUse, std::atomic_bool& liveInputSelectedToUse,
                                 std::atomic<uint64_t>& liveOutputRevisionToUse, std::atomic<uint64_t>& deviceRevisionToUse,
                                 std::array<std::atomic<float>, maximumOutputChannels>& outputPeakLevelsToUse,
@@ -296,10 +302,18 @@ private:
         bool beginStateCapture (int timeoutMilliseconds);
         void endStateCapture() noexcept;
         void beginPlaybackEdit();
+        void startPlayback() noexcept;
+        void stopPlayback (bool waitForFade);
+        void discardPendingFade() noexcept;
+        bool isPlaying() const noexcept;
         void endPlaybackEdit();
 
     private:
-        juce::AudioTransportSource& transport;
+        enum PlaybackMode : uint64_t { stopped, playing, fading };
+        static constexpr uint64_t modeMask = 3;
+        std::atomic<uint64_t> transportCommand { stopped };
+        bool renderPlayback (const juce::AudioSourceChannelInfo&);
+
         GaplessAudioSource& playback;
         LiveAudioInput& liveInput;
         std::atomic_bool& liveInputSelected;
@@ -336,7 +350,6 @@ private:
     juce::AudioFormatManager formatManager;
     juce::TimeSliceThread readAheadThread { "Audio file read-ahead" };
     GaplessAudioSource playbackSource { formatManager, readAheadThread };
-    juce::AudioTransportSource transportSource;
     std::array<std::atomic<float>, maximumOutputChannels> outputPeakLevels {};
     std::atomic<float> outputGain { 0.8f };
     OutputMeter outputMeter;
@@ -359,7 +372,7 @@ private:
     bool followSystemDefault = true;
     juce::String observedSystemDefaultOutput;
     juce::String applyOutputDevice (const juce::String&, const std::vector<AudioOutputRoute>&,
-                                    juce::String* routingWarning);
+                                    juce::String* routingWarning, std::shared_ptr<PreparedAudioReader> replacement = {});
     void resetPlaybackMeasurements() noexcept;
     void updateOutputChannelMixTargets();
     void updateOutputCalibrationTargets();

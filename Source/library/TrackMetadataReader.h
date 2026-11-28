@@ -18,7 +18,10 @@ public:
     TrackMetadataReader();
 
     [[nodiscard]] TrackMetadataResult read (const juce::File& file,
-                                            bool includeArtwork = true) const;
+                                            bool includeArtwork = true,
+                                            std::function<bool()> cancelled = {},
+                                            const TrackItem* known = nullptr) const;
+    static bool retainDeclaredPresentation (TrackItem& read, const TrackItem& saved);
     static void applyMetadata (TrackItem&, const juce::StringPairArray&);
 
 private:
