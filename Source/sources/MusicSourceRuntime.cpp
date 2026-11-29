@@ -237,7 +237,7 @@ MusicSourceJobResult<ImportedMusicSource> MusicSourceRuntime::inspect (const juc
     auto* providers = manifest["providers"].getArray();
     if (source.name.trim().isEmpty() || source.name.length() > 256 || ! providers || providers->isEmpty() || providers->size() > 64)
         return fail<ImportedMusicSource> ("Invalid source name or provider list.");
-    const juce::StringArray knownActions { "resolve", "lyrics", "artwork", "search", "playlist", "details", "collections" };
+    const juce::StringArray knownActions { "resolve", "lyrics", "artwork", "search", "playlist", "details", "collections", "artist", "album" };
     for (const auto& item : *providers)
     {
         const auto id = item["id"].toString();

@@ -32,6 +32,38 @@ template<class T> T* collectionControl (juce::Component& root, const juce::Strin
     return nullptr;
 }
 
+bool chooseOnlineMenuItem (const juce::String& title, const juce::String& submenu = {}, juce::StringArray* names = nullptr)
+{
+    const auto awaitMenu = [] (juce::Component* previous) -> juce::Component*
+    {
+        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1000;
+        while (juce::Time::getMillisecondCounterHiRes() < deadline)
+        {
+            if (auto* menu = juce::Component::getCurrentlyModalComponent(); menu && menu != previous) return menu;
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        }
+        return nullptr;
+    };
+    const auto press = [] (juce::Component* menu, const juce::String& label)
+    {
+        if (menu)
+            for (auto* item : menu->getChildren())
+                if (auto* accessible = item->getAccessibilityHandler(); accessible && accessible->getTitle() == label)
+                    return accessible->getActions().invoke (juce::AccessibilityActionType::press);
+        return false;
+    };
+    auto* menu = awaitMenu (nullptr);
+    if (submenu.isNotEmpty())
+        menu = press (menu, submenu) ? awaitMenu (menu) : nullptr;
+    if (menu && names)
+        for (auto* item : menu->getChildren())
+            if (auto* accessible = item->getAccessibilityHandler()) names->add (accessible->getTitle());
+    const auto pressed = press (menu, title);
+    if (! pressed) juce::PopupMenu::dismissAllActiveMenus();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
+    return pressed;
+}
+
 class CollectionPlayer final : public PlayerController
 {
 public:
@@ -289,10 +321,19 @@ moonwake.register({name:'Collection fixture',version:'1',providers:[
                 apply (width, useDark);
                 expect (list->getRight() < table->getX());
                 expect (table->getWidth() >= 348 && table->getHeight() > table->getRowHeight() + table->getHeaderHeight());
+                std::vector<juce::Button*> visibleButtons;
                 for (auto* control : panel.getChildren())
                 {
                     if (! control->isVisible() || dynamic_cast<UiContentTransition*> (control)) continue;
                     expect (panel.getLocalBounds().contains (control->getBounds()), control->getTitle());
+                    if (auto* button = dynamic_cast<juce::Button*> (control)) visibleButtons.push_back (button);
+                }
+                for (size_t a = 0; a < visibleButtons.size(); ++a)
+                {
+                    expect (! visibleButtons[a]->getBounds().intersects (table->getBounds()), visibleButtons[a]->getTitle());
+                    for (size_t b = a + 1; b < visibleButtons.size(); ++b)
+                        expect (! visibleButtons[a]->getBounds().intersects (visibleButtons[b]->getBounds()),
+                                visibleButtons[a]->getTitle() + " vs " + visibleButtons[b]->getTitle());
                 }
                 if (captures.isNotEmpty())
                 {
@@ -713,6 +754,559 @@ moonwake.register({name:'Queue fixture',version:'1',providers:[
     }
 };
 static OnlineCataloguePlaybackTests onlineCataloguePlaybackTests;
+
+class OnlineTrackActionsAndContextMenuTests final : public juce::UnitTest
+{
+public:
+    OnlineTrackActionsAndContextMenuTests() : UnitTest ("Online track actions and context menu", "ui") {}
+    void runTest() override
+    {
+        beginTest ("Online single/multi-select Add to playlist, New playlist, Play next, Library and Favourites actions");
+        const auto root = juce::File ("/tmp").getChildFile ("moonwake-online-actions-" + juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        const juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        WavServer audio (4800, 48000, 2000);
+        const auto script = root.getChildFile ("actions.js");
+        const auto source = juce::String (R"JS(
+moonwake.register({name:'Actions fixture',version:'1',providers:[
+ {id:'archive',name:'Recordings',actions:['search','playlist','collections','resolve']}]},async ({action,params})=>{
+ if(action==='resolve')return {url:'AUDIO_URL',version:'1'};
+ if(action==='collections')return {items:[{id:'ordered',name:'Ordered recordings',kind:'playlist'}],nextCursor:null,total:1};
+ const track=id=>({id,title:'Track ' + id,artists:['Fixture'],album:'Fixture recordings',durationSeconds:120});
+ return {id:'ordered',name:'Ordered recordings',items:params.cursor?[track('later')]:
+  [track('before'),track('one'),track('two'),track('one'),track('last')],nextCursor:params.cursor?null:'next',total:6};
+});
+)JS").replace ("AUDIO_URL", audio.resource().url.toString (true));
+        expect (script.replaceWithText (source));
+        PluginScannerConfiguration scanner;
+        scanner.candidateProvider = [] (const juce::String&, const juce::FileSearchPath&) { return juce::StringArray {}; };
+        CollectionPlayer player (std::make_unique<LibraryAudioBackend>(), scanner, root.getChildFile ("art"), root.getChildFile ("audio"),
+            MusicSourceStore (root.getChildFile ("sources.xml")), MusicSourceRuntime (juce::File (MOONWAKE_RUNNER_PATH)));
+        auto& api = player.musicSources();
+        const auto completed = [&]
+        {
+            const auto done = awaitCollections ([&] { return ! api.view().busy; });
+            expect (done && api.view().error.isEmpty(), api.view().error);
+            return done && api.view().error.isEmpty();
+        };
+        api.inspect (script);
+        if (! completed() || ! api.view().inspected) return;
+        expect (api.acceptInspected().wasOk());
+        const auto sourceId = api.view().configuration.importedSources.front().id;
+        expect (api.setEnabled (sourceId, true).wasOk());
+        api.collections (sourceId, "archive");
+        if (! completed()) return;
+        api.playlist (sourceId, "archive", "ordered");
+        if (! completed() || ! api.view().page) return;
+
+        const auto roadTripId = player.createSavedPlaylist ("Road trip");
+        expect (roadTripId.isNotEmpty());
+        SmartPlaylistRules smartRules;
+        smartRules.rules.push_back ({ SmartPlaylistField::favourite, SmartPlaylistOperator::equals, {}, 0.0, true });
+        const auto smartId = player.createSmartPlaylist ("Smart favourites", smartRules);
+        expect (smartId.isNotEmpty());
+
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        TestUiRoot host;
+        host.setLookAndFeel (&adapter);
+        host.setSize (1050, 580);
+        host.addToDesktop (0);
+        host.setVisible (true);
+        const juce::ScopeGuard clearLookAndFeel ([&] { host.removeFromDesktop(); host.setLookAndFeel (nullptr); });
+        OnlineMusicPanel panel (player, adapter);
+        host.addAndMakeVisible (panel);
+        panel.setBounds (host.getLocalBounds());
+        panel.refresh();
+
+        auto* table = collectionControl<SourceItemTable> (panel, "Catalogue results");
+        auto* enqueue = collectionControl<juce::Button> (panel, "Add to queue");
+        auto* addToPlaylist = collectionControl<juce::Button> (panel, "Add to playlist");
+        auto* save = collectionControl<juce::Button> (panel, "Save as new");
+        auto* more = collectionControl<juce::Button> (panel, "Actions");
+        auto* status = collectionControl<juce::Label> (panel, "Online catalogue status");
+        expect (table && enqueue && addToPlaylist && save && more && status);
+        if (! table || ! enqueue || ! addToPlaylist || ! save || ! more || ! status) return;
+        expect (addToPlaylist->isVisible() && ! addToPlaylist->isEnabled());
+
+        auto time = juce::Time::currentTimeMillis();
+        auto* peer = host.getPeer();
+        const auto clickRow = [&] (int row, int modifiers = 0)
+        {
+            const juce::ScopedValueSetter<juce::ModifierKeys> heldModifiers (
+                juce::ModifierKeys::currentModifiers, juce::ModifierKeys (modifiers));
+            time += 1000;
+            const auto position = host.getLocalPoint (table, table->getCellPosition (1, row, true).getCentre()).toFloat();
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, position, modifiers, 0, 0, time);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, position,
+                modifiers | juce::ModifierKeys::leftButtonModifier, 0, 0, time + 1);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, position, modifiers, 0, 0, time + 2);
+        };
+        const auto rightClickRow = [&] (int row)
+        {
+            time += 1000;
+            const auto position = host.getLocalPoint (table, table->getCellPosition (1, row, true).getCentre()).toFloat();
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, position, {}, 0, 0, time);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, position,
+                juce::ModifierKeys::rightButtonModifier, 0, 0, time + 1);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, position, {}, 0, 0, time + 2);
+        };
+
+        // 1. Single selection -> Add to playlist menu excludes smart playlists and adds track in order
+        table->selectRow (0);
+        expect (addToPlaylist->isEnabled());
+        addToPlaylist->onClick();
+        juce::StringArray playlistMenuNames;
+        expect (chooseOnlineMenuItem ("Road trip", {}, &playlistMenuNames));
+        expect (playlistMenuNames.contains ("Road trip"), playlistMenuNames.joinIntoString (", "));
+        expect (! playlistMenuNames.contains ("Smart favourites"), "Smart playlists must not be listed in Add to playlist");
+        expect (playlistMenuNames.contains (juce::String::fromUTF8 ("New playlist…")), playlistMenuNames.joinIntoString (", "));
+        const auto playlistItemIds = [&] (const juce::String& playlistId)
+        {
+            juce::StringArray ids;
+            if (const auto* saved = player.getLibrary().getPlaylist (playlistId))
+                for (const auto& entry : saved->entries)
+                    if (const auto* track = player.getLibrary().getTrack (entry.trackId)) ids.add (track->source.itemId);
+            return ids;
+        };
+        expect (playlistItemIds (roadTripId) == juce::StringArray { "before" });
+        expect (status->getText().contains ("Added 1 track to Road trip"), status->getText());
+
+        // 2. Multi-selection with duplicate track -> Add to playlist preserves order and duplicates
+        clickRow (1);
+        clickRow (3, juce::ModifierKeys::commandModifier);
+        clickRow (4, juce::ModifierKeys::commandModifier);
+        expectEquals (table->getNumSelectedRows(), 3);
+        addToPlaylist->onClick();
+        expect (chooseOnlineMenuItem ("Road trip"));
+        expect (playlistItemIds (roadTripId) == juce::StringArray { "before", "one", "one", "last" });
+        if (const auto* saved = player.getLibrary().getPlaylist (roadTripId); saved && saved->entries.size() == 4)
+        {
+            expect (saved->entries[1].id != saved->entries[2].id && saved->entries[1].trackId == saved->entries[2].trackId,
+                    "Duplicate selected catalogue occurrences remain distinct playlist entries");
+        }
+        expect (status->getText().contains ("Added 3 tracks to Road trip"), status->getText());
+
+        // 3. Actions menu -> Add to existing playlist
+        table->selectRow (2);
+        more->onClick();
+        expect (chooseOnlineMenuItem ("Road trip", "Add to playlist"));
+        expect (playlistItemIds (roadTripId) == juce::StringArray { "before", "one", "one", "last", "two" });
+
+        // 4. New playlist… creates a new regular playlist with selected tracks in order
+        clickRow (0);
+        clickRow (2, juce::ModifierKeys::commandModifier);
+        expectEquals (table->getNumSelectedRows(), 2);
+        const auto playlistsBeforeNew = static_cast<int> (player.getLibrary().getPlaylists().size());
+        addToPlaylist->onClick();
+        expect (chooseOnlineMenuItem (juce::String::fromUTF8 ("New playlist…")));
+        expectEquals (static_cast<int> (player.getLibrary().getPlaylists().size()), playlistsBeforeNew + 1);
+        if (static_cast<int> (player.getLibrary().getPlaylists().size()) == playlistsBeforeNew + 1)
+        {
+            const auto& created = player.getLibrary().getPlaylists().back();
+            expect (! created.smartRules.has_value());
+            expect (created.name.startsWith ("New playlist"), created.name);
+            expect (playlistItemIds (created.id) == juce::StringArray { "before", "two" });
+        }
+        expect (status->getText().contains ("Added 2 tracks to New playlist"), status->getText());
+
+        // 5. Play next, Add to library, Add to favourites
+        player.clearPlaylist();
+        table->selectRow (0);
+        enqueue->onClick();
+        table->selectRow (4);
+        enqueue->onClick();
+        expect (player.selectTrack (0));
+        expect (awaitCollections ([&] { return ! player.getViewState().loading; }));
+        expectEquals (player.getPlaylist().size(), 2);
+        table->selectRow (2);
+        more->onClick();
+        expect (chooseOnlineMenuItem ("Play next"));
+        expectEquals (player.getPlaylist().size(), 3);
+        if (player.getPlaylist().size() == 3)
+        {
+            expectEquals (player.getPlaylist().getTrack (0)->source.itemId, juce::String ("before"));
+            expectEquals (player.getPlaylist().getTrack (1)->source.itemId, juce::String ("two"));
+            expectEquals (player.getPlaylist().getTrack (2)->source.itemId, juce::String ("last"));
+        }
+        expect (status->getText().contains ("Queued 1 track to play next"), status->getText());
+
+        api.nextPage();
+        if (! completed() || ! api.view().page) return;
+        panel.refresh();
+        const auto laterSource = api.view().page->items.front().track.source;
+        expect (player.getLibrary().findTrackBySource (laterSource) == nullptr);
+        table->selectRow (0);
+        more->onClick();
+        expect (chooseOnlineMenuItem ("Add to library"));
+        const auto* laterInLibrary = player.getLibrary().findTrackBySource (laterSource);
+        const auto laterLibraryId = laterInLibrary ? laterInLibrary->id : juce::String {};
+        expect (laterLibraryId.isNotEmpty() && ! player.getLibrary().isFavourite (laterLibraryId));
+        expect (status->getText().contains ("Added 1 track to library"), status->getText());
+        more->onClick();
+        expect (chooseOnlineMenuItem ("Add to favourites"));
+        expect (laterLibraryId.isNotEmpty() && player.getLibrary().isFavourite (laterLibraryId));
+        expect (status->getText().contains ("Added 1 track to favourites"), status->getText());
+
+        // 6. Right-click context menu preserves multi-selection on selected row and selects unselected row
+        beginTest ("Right-click context menu preserves multi-selection and selects unselected rows");
+        api.previousPage();
+        if (! completed() || ! api.view().page) return;
+        panel.refresh();
+        clickRow (1);
+        clickRow (3, juce::ModifierKeys::commandModifier);
+        expectEquals (table->getNumSelectedRows(), 2);
+        rightClickRow (3);
+        expectEquals (table->getNumSelectedRows(), 2);
+        expect (table->isRowSelected (1) && table->isRowSelected (3));
+        expect (chooseOnlineMenuItem ("Add to favourites"));
+        const auto* oneTrack = player.getLibrary().findTrackBySource (api.view().page->items[1].track.source);
+        expect (oneTrack != nullptr && player.getLibrary().isFavourite (oneTrack->id));
+
+        const auto roadTripCountBefore = static_cast<int> (player.getLibrary().getPlaylist (roadTripId)->entries.size());
+        rightClickRow (0);
+        expectEquals (table->getNumSelectedRows(), 1);
+        expect (table->isRowSelected (0));
+        expect (chooseOnlineMenuItem ("Road trip", "Add to playlist"));
+        expectEquals (static_cast<int> (player.getLibrary().getPlaylist (roadTripId)->entries.size()), roadTripCountBefore + 1);
+        expectEquals (playlistItemIds (roadTripId)[roadTripCountBefore], juce::String ("before"));
+
+        // 7. Stale menu selections after page change are safely ignored
+        beginTest ("Stale Add to playlist and context menu selections are ignored after page change");
+        const auto countBeforeStale = static_cast<int> (player.getLibrary().getPlaylist (roadTripId)->entries.size());
+        table->selectRow (0);
+        addToPlaylist->onClick();
+        api.nextPage();
+        if (! completed()) return;
+        expect (chooseOnlineMenuItem ("Road trip"));
+        expectEquals (static_cast<int> (player.getLibrary().getPlaylist (roadTripId)->entries.size()), countBeforeStale,
+                      "A stale Add to playlist menu from an old page must not modify the playlist");
+        panel.refresh();
+        const auto playlistsBeforeStale = static_cast<int> (player.getLibrary().getPlaylists().size());
+        rightClickRow (0);
+        api.previousPage();
+        if (! completed()) return;
+        expect (chooseOnlineMenuItem (juce::String::fromUTF8 ("New playlist…"), "Add to playlist"));
+        expectEquals (static_cast<int> (player.getLibrary().getPlaylists().size()), playlistsBeforeStale,
+                      "A stale context menu from an old page must not create a playlist");
+        panel.refresh();
+
+        // 8. Bounds and pairwise non-overlap across standard, wide, and compact sizes
+        beginTest ("Online action bar stays within bounds without overlap across standard and compact sizes");
+        expect (save->isVisible() && save->isEnabled());
+        save->onClick();
+        if (! completed()) return;
+        panel.refresh();
+        for (const auto size : { juce::Point<int> (1240, 800), juce::Point<int> (1040, 700),
+                                 juce::Point<int> (850, 480), juce::Point<int> (440, 248) })
+        {
+            host.setSize (size.x, size.y);
+            panel.setBounds (host.getLocalBounds());
+            panel.refresh();
+            std::vector<juce::Button*> visibleButtons;
+            for (auto* child : panel.getChildren())
+            {
+                if (! child->isVisible() || dynamic_cast<UiContentTransition*> (child)) continue;
+                expect (panel.getLocalBounds().contains (child->getBounds()) && ! child->getBounds().isEmpty(),
+                        juce::String (size.x) + "x" + juce::String (size.y) + " " + child->getTitle());
+                if (auto* button = dynamic_cast<juce::Button*> (child)) visibleButtons.push_back (button);
+            }
+            for (size_t a = 0; a < visibleButtons.size(); ++a)
+            {
+                expect (! visibleButtons[a]->getBounds().intersects (table->getBounds()), visibleButtons[a]->getTitle());
+                for (size_t b = a + 1; b < visibleButtons.size(); ++b)
+                    expect (! visibleButtons[a]->getBounds().intersects (visibleButtons[b]->getBounds()),
+                            visibleButtons[a]->getTitle() + " vs " + visibleButtons[b]->getTitle());
+            }
+            if (size.x == 440) expect (! addToPlaylist->isVisible() && more->isVisible());
+            else expect (addToPlaylist->isVisible() && more->isVisible());
+        }
+        player.setPlaying (false);
+        player.clearPlaylist();
+    }
+};
+static OnlineTrackActionsAndContextMenuTests onlineTrackActionsAndContextMenuTests;
+
+class OnlineArtistAlbumNavigationUiTests final : public juce::UnitTest
+{
+public:
+    OnlineArtistAlbumNavigationUiTests() : UnitTest ("Online artist and album browsing UI", "ui") {}
+    void runTest() override
+    {
+        beginTest ("Artist songs, artist albums, album tracklist, back navigation and search fallback work end to end");
+        const auto root = juce::File ("/tmp").getChildFile ("moonwake-online-artist-album-" + juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        const juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        WavServer audio (4800, 48000, 2000);
+        const auto script = root.getChildFile ("browse.js");
+        const auto source = juce::String (R"JS(
+moonwake.register({name:'Browse fixture',version:'1',providers:[
+ {id:'rich',name:'Rich archive',actions:['search','artist','album','resolve'],qualities:['wav']},
+ {id:'basic',name:'Search only',actions:['search']}
+]}, async ({provider,action,params}) => {
+ if(action==='resolve') return {url:'AUDIO_URL',version:'1'};
+ const track=(id,title,album,albumId)=>({
+   id, title, artists:['Northbound'], album, durationSeconds:210,
+   artistRefs:[{id:'art.north',name:'Northbound'}],
+   albumRef:albumId?{id:albumId,name:album}:undefined
+ });
+ if(provider==='basic') {
+   return {items:[{id:'s1',title:'Found for ' + params.query,artists:['Northbound'],album:'Night Tapes',durationSeconds:180}],nextCursor:null,total:1};
+ }
+ if(action==='search') {
+   return {items:[track('t1','Harbour Song','Harbour Sessions','alb.harbour')],nextCursor:null,total:1};
+ }
+ if(action==='artist') {
+   if(params.section==='albums') {
+     return {id:'art.north',name:'Northbound',items:params.cursor
+       ? [{id:'alb.winter',name:'Winter Sketches',artists:['Northbound'],year:2022,trackCount:8}]
+       : [{id:'alb.harbour',name:'Harbour Sessions',artists:['Northbound'],year:2024,trackCount:2}],
+       nextCursor:params.cursor?null:'p2',total:2};
+   }
+   return {id:'art.north',name:'Northbound',items:[
+     track('t1','Harbour Song','Harbour Sessions','alb.harbour'),
+     track('t2','Distant Bell','Winter Sketches','alb.winter')
+   ],nextCursor:null,total:2};
+ }
+ if(action==='album') {
+   return {id:params.id,name:params.id==='alb.winter'?'Winter Sketches':'Harbour Sessions',
+     artists:['Northbound'],artistRefs:[{id:'art.north',name:'Northbound'}],year:params.id==='alb.winter'?2022:2024,
+     items:[track('a1','Opening Track','Harbour Sessions',params.id),track('a2','Closing Track','Harbour Sessions',params.id)],
+     nextCursor:null,total:2};
+ }
+ throw Error('Unexpected action ' + action);
+});
+)JS").replace ("AUDIO_URL", audio.resource().url.toString (true));
+        expect (script.replaceWithText (source));
+        PluginScannerConfiguration scanner;
+        scanner.candidateProvider = [] (const juce::String&, const juce::FileSearchPath&) { return juce::StringArray {}; };
+        CollectionPlayer player (std::make_unique<LibraryAudioBackend>(), scanner, root.getChildFile ("art"), root.getChildFile ("audio"),
+            MusicSourceStore (root.getChildFile ("sources.xml")), MusicSourceRuntime (juce::File (MOONWAKE_RUNNER_PATH)));
+        auto& api = player.musicSources();
+        const auto completed = [&]
+        {
+            const auto done = awaitCollections ([&] { return ! api.view().busy; });
+            expect (done && api.view().error.isEmpty(), api.view().error);
+            return done && api.view().error.isEmpty();
+        };
+        api.inspect (script);
+        if (! completed() || ! api.view().inspected) return;
+        expect (api.acceptInspected().wasOk());
+        const auto sourceId = api.view().configuration.importedSources.front().id;
+        expect (api.setEnabled (sourceId, true).wasOk());
+        expect (api.selectCatalogue ("rich", sourceId).wasOk());
+
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        TestUiRoot host;
+        host.setLookAndFeel (&adapter);
+        host.setSize (1240, 800);
+        host.addToDesktop (0);
+        host.setVisible (true);
+        const juce::ScopeGuard clearLookAndFeel ([&] { host.removeFromDesktop(); host.setLookAndFeel (nullptr); });
+        OnlineMusicPanel panel (player, adapter);
+        panel.getProperties().set (JuceSkinAdapter::styleProperty, "onlineCatalog.listening");
+        host.addAndMakeVisible (panel);
+        panel.setBounds (host.getLocalBounds());
+        panel.refresh();
+
+        auto* providerBox = collectionControl<juce::ComboBox> (panel, "Catalogue provider and extension");
+        auto* query = collectionControl<juce::TextEditor> (panel, "Search terms or playlist link");
+        auto* search = collectionControl<juce::Button> (panel, "Search catalogue");
+        auto* table = collectionControl<SourceItemTable> (panel, "Catalogue results");
+        auto* albumList = collectionControl<juce::ListBox> (panel, "Artist albums");
+        auto* back = collectionControl<juce::Button> (panel, "Previous view");
+        auto* songsTab = collectionControl<juce::Button> (panel, "Artist songs");
+        auto* albumsTab = collectionControl<juce::Button> (panel, "Artist albums tab");
+        auto* moreAlbums = collectionControl<juce::Button> (panel, "Load more albums");
+        auto* more = collectionControl<juce::Button> (panel, "Actions");
+        auto* heading = collectionControl<juce::Label> (panel, "Catalogue page title");
+        expect (providerBox && query && search && table && albumList && back && songsTab && albumsTab && moreAlbums && more && heading);
+        if (! providerBox || ! query || ! search || ! table || ! albumList || ! back || ! songsTab || ! albumsTab || ! moreAlbums || ! more || ! heading) return;
+
+        const auto selectProvider = [&] (const juce::String& name)
+        {
+            for (int i = 0; i < providerBox->getNumItems(); ++i)
+                if (providerBox->getItemText (i).startsWith (name))
+                {
+                    providerBox->setSelectedItemIndex (i, juce::sendNotificationSync);
+                    return true;
+                }
+            return false;
+        };
+        expect (selectProvider ("Rich archive"));
+        query->setText ("harbour");
+        search->onClick();
+        if (! completed()) return;
+        panel.refresh();
+        expect (! back->isVisible() && ! songsTab->isVisible() && ! albumsTab->isVisible() && ! albumList->isVisible());
+
+        beginTest ("View artist and playlist actions remain distinct with 1001 saved playlists");
+        for (int i = 1; i <= 1001; ++i)
+            player.createSavedPlaylist ("Playlist " + juce::String (i));
+        table->selectRow (0);
+        more->onClick();
+        expect (chooseOnlineMenuItem ("Playlist 1001", "Add to playlist"));
+        expectEquals (static_cast<int> (player.getLibrary().getPlaylists().back().entries.size()), 1);
+        more->onClick();
+        expect (chooseOnlineMenuItem ("View artist: Northbound"));
+        if (! completed()) return;
+        panel.refresh();
+        expect (api.view().page && api.view().page->action == "artist" && api.view().page->entityId == "art.north");
+        expectEquals (static_cast<int> (player.getLibrary().getPlaylists().back().entries.size()), 1);
+        expectEquals (heading->getText(), juce::String ("Northbound"));
+        expect (back->isVisible() && songsTab->isVisible() && albumsTab->isVisible() && table->isVisible() && ! albumList->isVisible());
+
+        const auto captureDir = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_ONLINE_BROWSE_CAPTURES", {});
+        const auto capture = [&] (const juce::String& name)
+        {
+            if (captureDir.isEmpty()) return;
+            auto file = juce::File (captureDir).getChildFile (name + ".png");
+            expect (file.getParentDirectory().createDirectory().wasOk());
+            juce::Image image (juce::Image::ARGB, host.getWidth(), host.getHeight(), true);
+            juce::Graphics g (image);
+            g.fillAll (juce::Colour (0xfff4f4f4));
+            g.drawImageAt (host.createComponentSnapshot (host.getLocalBounds()), 0, 0);
+            auto out = file.createOutputStream();
+            expect (out && juce::PNGImageFormat().writeImageToStream (image, *out));
+        };
+        capture ("artist-songs-1240");
+
+        // 2. Switch to Artist Albums tab and load more albums
+        albumsTab->onClick();
+        if (! completed()) return;
+        panel.refresh();
+        expect (albumList->isVisible() && ! table->isVisible() && moreAlbums->isVisible());
+        expectEquals (albumList->getModel()->getNumRows(), 1);
+        moreAlbums->onClick();
+        if (! completed()) return;
+        panel.refresh();
+        expectEquals (albumList->getModel()->getNumRows(), 2);
+        expect (! moreAlbums->isVisible());
+        capture ("artist-albums-1240");
+
+        // 3. Activate second album from artist albums list -> opens Album page
+        albumList->getModel()->returnKeyPressed (1);
+        if (! completed()) return;
+        panel.refresh();
+        expect (api.view().page && api.view().page->action == "album" && api.view().page->entityId == "alb.winter");
+        expectEquals (heading->getText(), juce::String ("Winter Sketches"));
+        expect (back->isVisible() && table->isVisible() && ! albumList->isVisible() && ! songsTab->isVisible());
+        capture ("album-tracks-1240");
+
+        // 4. Layout bounds and pairwise non-overlap across standard and compact sizes in Album & Artist views
+        const auto checkBounds = [&] (const juce::String& label)
+        {
+            for (const auto size : { juce::Point<int> (1240, 800), juce::Point<int> (1040, 700),
+                                     juce::Point<int> (850, 480), juce::Point<int> (440, 248) })
+            {
+                host.setSize (size.x, size.y);
+                panel.setBounds (host.getLocalBounds());
+                panel.refresh();
+                std::vector<juce::Button*> buttons;
+                for (auto* child : panel.getChildren())
+                {
+                    if (! child->isVisible() || dynamic_cast<UiContentTransition*> (child)) continue;
+                    expect (panel.getLocalBounds().contains (child->getBounds()) && ! child->getBounds().isEmpty(),
+                            label + " " + juce::String (size.x) + "x" + juce::String (size.y) + " " + child->getTitle());
+                    if (auto* b = dynamic_cast<juce::Button*> (child)) buttons.push_back (b);
+                }
+                for (size_t a = 0; a < buttons.size(); ++a)
+                    for (size_t b = a + 1; b < buttons.size(); ++b)
+                        expect (! buttons[a]->getBounds().intersects (buttons[b]->getBounds()),
+                                label + " " + buttons[a]->getTitle() + " vs " + buttons[b]->getTitle());
+            }
+            host.setSize (1240, 800);
+            panel.setBounds (host.getLocalBounds());
+            panel.refresh();
+        };
+        checkBounds ("album");
+
+        beginTest ("Back restores either artist section together with the loaded albums");
+        back->onClick();
+        panel.refresh();
+        expect (api.view().page && api.view().page->action == "artist" && api.view().page->entityId == "art.north");
+        expect (albumList->isVisible() && ! table->isVisible());
+        expectEquals (albumList->getModel()->getNumRows(), 2);
+        checkBounds ("artist-albums");
+        host.setSize (248, 480);
+        panel.setBounds (host.getLocalBounds());
+        expect (! songsTab->isVisible() && ! albumsTab->isVisible());
+        more->onClick();
+        expect (chooseOnlineMenuItem ("Show artist songs"));
+        expect (table->isVisible() && ! albumList->isVisible());
+        checkBounds ("artist-songs");
+        table->selectRow (0);
+        more->onClick();
+        expect (chooseOnlineMenuItem ("View album: Harbour Sessions"));
+        if (! completed()) return;
+        panel.refresh();
+        expect (api.view().page && api.view().page->action == "album" && api.view().page->entityId == "alb.harbour");
+        back->onClick();
+        panel.refresh();
+        expect (api.view().page && api.view().page->action == "artist" && api.view().artistAlbums);
+        expect (table->isVisible() && ! albumList->isVisible());
+        back->onClick();
+        panel.refresh();
+        expect (api.view().page && api.view().page->action == "search" && ! back->isVisible());
+
+        beginTest ("Switching providers discards the old page, history and pending browse request");
+        api.artist (sourceId, "rich", "art.north");
+        if (! completed()) return;
+        panel.refresh();
+        expect (back->isVisible() && api.view().canNavigateBack);
+        api.album (sourceId, "rich", "alb.winter");
+        expect (api.view().busy);
+        expect (selectProvider ("Search only"));
+        expect (! back->isVisible() && ! api.view().canNavigateBack && ! api.view().page && ! api.view().busy);
+        api.navigateBack();
+        expect (! api.view().page);
+        expect (selectProvider ("Rich archive"));
+        expect (! back->isVisible() && ! api.view().page);
+        expect (selectProvider ("Search only"));
+
+        beginTest ("Search-only provider keeps artist and album search fallback");
+        query->setText ("initial");
+        search->onClick();
+        if (! completed()) return;
+        panel.refresh();
+        table->selectRow (0);
+        more->onClick();
+        expect (chooseOnlineMenuItem ("Search artist: Northbound"));
+        if (! completed()) return;
+        panel.refresh();
+        expectEquals (query->getText(), juce::String ("Northbound"));
+        expect (api.view().page && api.view().page->provider == "basic" && api.view().page->input == "Northbound");
+        table->selectRow (0);
+        more->onClick();
+        expect (chooseOnlineMenuItem ("Search album: Night Tapes"));
+        if (! completed()) return;
+        panel.refresh();
+        expectEquals (query->getText(), juce::String ("Night Tapes"));
+        expect (api.view().page && api.view().page->input == "Night Tapes");
+    }
+};
+static OnlineArtistAlbumNavigationUiTests onlineArtistAlbumNavigationUiTests;
 
 }
 #endif

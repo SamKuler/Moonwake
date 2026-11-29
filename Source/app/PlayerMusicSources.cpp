@@ -276,6 +276,8 @@ bool reconcileQualities (MusicSourceConfiguration& config)
 
 struct PlayerMusicSources::Impl
 {
+    using CatalogueOrigin = std::pair<juce::String, juce::String>;
+
     Impl (PlayerController& p, MusicSourceStore s, MusicSourceRuntime r, std::shared_ptr<SourceCredentials> c)
         : player (p), store (std::move (s)), runtime (std::move (r)), catalog (runtime,
             [this, cancelled = lifetime] (const ImportedMusicSource& source, const juce::String& log, const juce::String& url)
@@ -325,6 +327,7 @@ struct PlayerMusicSources::Impl
     {
         if (foreground) foreground->cancel();
         foregroundBinding = {};
+        foregroundCatalogue.reset();
         state.busy = false;
     }
     void cancel() { endForeground(); ++state.revision; }
@@ -334,18 +337,30 @@ struct PlayerMusicSources::Impl
         ++state.revision;
         return result;
     }
-    void begin (SourceWorker::Job work, Binding dependency = {})
+    void begin (SourceWorker::Job work, Binding dependency = {}, std::optional<CatalogueOrigin> origin = {})
     {
         state.error.clear(); state.message.clear(); state.processed = 0; state.busy = true;
         ++state.revision;
         if (! foreground) foreground = std::make_shared<SourceWorker>();
         foregroundBinding = std::move (dependency);
+        foregroundCatalogue = std::move (origin);
         foreground->start (std::move (work));
     }
     void finish (Status result)
     {
         endForeground();
         report (result);
+    }
+    void clearCataloguePage()
+    {
+        state.page.reset();
+        history.clear();
+        state.canGoBack = false;
+        state.artistAlbums.reset();
+        artistAlbumCursors.clear();
+        state.showingArtistAlbums = false;
+        navigationStack.clear();
+        state.canNavigateBack = false;
     }
     Status save (MusicSourceConfiguration next, bool playbackChanged = true)
     {
@@ -363,28 +378,33 @@ struct PlayerMusicSources::Impl
             lyricsBinding = {};
         }
         auto previous = std::exchange (state.configuration, std::move (next));
-        if (state.page)
+        const auto invalidated = [&] (const juce::String& sourceId, const juce::String& provider, const juce::String& digest)
         {
-            const auto& page = *state.page;
-            const auto installed = byId (state.configuration.importedSources, page.sourceId);
-            const auto choice = preferredCatalog (state.configuration, page.provider);
-            const bool changedCatalog = choice.isNotEmpty() && choice != page.sourceId && choice != preferredCatalog (previous, page.provider);
-            if (installed == state.configuration.importedSources.end() || ! installed->enabled || installed->digest != page.digest || changedCatalog)
-            {
-                state.page.reset(); history.clear(); state.canGoBack = false;
-            }
-        }
-        if (state.collections)
+            const auto installed = byId (state.configuration.importedSources, sourceId);
+            const auto choice = preferredCatalog (state.configuration, provider);
+            const bool changedCatalog = choice.isNotEmpty() && choice != sourceId && choice != preferredCatalog (previous, provider);
+            return installed == state.configuration.importedSources.end() || ! installed->enabled || installed->digest != digest || changedCatalog;
+        };
+        if (state.page && invalidated (state.page->sourceId, state.page->provider, state.page->digest))
+            clearCataloguePage();
+        if (state.collections && invalidated (state.collections->sourceId, state.collections->provider, state.collections->digest))
         {
-            const auto& page = *state.collections;
-            const auto installed = byId (state.configuration.importedSources, page.sourceId);
-            const auto choice = preferredCatalog (state.configuration, page.provider);
-            const bool changedCatalog = choice.isNotEmpty() && choice != page.sourceId && choice != preferredCatalog (previous, page.provider);
-            if (installed == state.configuration.importedSources.end() || ! installed->enabled || installed->digest != page.digest || changedCatalog)
-            {
-                state.collections.reset(); collectionCursors.clear();
-            }
+            state.collections.reset(); collectionCursors.clear();
         }
+        if (state.artistAlbums && invalidated (state.artistAlbums->sourceId, state.artistAlbums->provider, state.artistAlbums->digest))
+        {
+            state.artistAlbums.reset(); artistAlbumCursors.clear();
+        }
+        std::erase_if (navigationStack, [&] (NavigationEntry& entry)
+        {
+            if (entry.artistAlbums && invalidated (entry.artistAlbums->sourceId, entry.artistAlbums->provider, entry.artistAlbums->digest))
+            {
+                entry.artistAlbums.reset();
+                entry.artistAlbumCursors.clear();
+            }
+            return entry.page && invalidated (entry.page->sourceId, entry.page->provider, entry.page->digest);
+        });
+        state.canNavigateBack = ! navigationStack.empty();
         if (state.browsedConnectionId.isNotEmpty())
         {
             const auto old = byId (previous.webDavConnections, state.browsedConnectionId);
@@ -421,28 +441,63 @@ struct PlayerMusicSources::Impl
         return Status::ok();
     }
 
+    struct NavigationEntry
+    {
+        std::shared_ptr<const CatalogPage> page;
+        juce::StringArray history;
+        std::shared_ptr<const CatalogArtistAlbumsPage> artistAlbums;
+        juce::StringArray artistAlbumCursors;
+        bool showingArtistAlbums;
+    };
+
     void fetch (juce::String id, juce::String provider, juce::String action, juce::String input,
-                juce::String cursor, juce::StringArray prior)
+                juce::String cursor, juce::StringArray prior, bool pushNavigation = false)
     {
         auto installed = byId (state.configuration.importedSources, id);
         if (installed == state.configuration.importedSources.end() || ! OnlineMusicCatalog::supports (*installed, provider, action))
         { finish (Status::fail ("Choose an enabled source with the requested catalogue action.")); return; }
-        begin ([this, service = catalog, source = *installed, provider, action, input, cursor, prior] (const Flag& flag)
+        begin ([this, service = catalog, source = *installed, provider, action, input, cursor, prior, pushNavigation] (const Flag& flag)
         {
             CatalogPage page;
             auto status = service.page (source, provider, action, input, cursor, *flag, page);
-            if (page.nextCursor.isNotEmpty() && (page.nextCursor == cursor || prior.contains (page.nextCursor)))
+            if (status.wasOk() && page.nextCursor.isNotEmpty() && (page.nextCursor == cursor || prior.contains (page.nextCursor)))
                 status = Status::fail ("Catalogue returned a repeated page cursor.");
-            post (flag, [this, status, received = std::move (page), prior] () mutable
+            post (flag, [this, status, received = std::move (page), prior, pushNavigation] () mutable
             {
                 if (status.wasOk())
                 {
+                    const auto* current = state.page.get();
+                    const bool sameOrigin = current && current->sourceId == received.sourceId
+                        && current->provider == received.provider && current->digest == received.digest;
+                    const bool sameEntity = sameOrigin && current->action == received.action
+                        && current->entityId == received.entityId && received.entityId.isNotEmpty();
+                    if (pushNavigation)
+                    {
+                        if (! sameOrigin)
+                            navigationStack.clear();
+                        else if (! sameEntity || current->cursor != received.cursor)
+                        {
+                            if (navigationStack.size() >= 16) navigationStack.erase (navigationStack.begin());
+                            navigationStack.push_back ({ state.page, history, state.artistAlbums, artistAlbumCursors, state.showingArtistAlbums });
+                        }
+                    }
+                    if (! sameEntity) state.showingArtistAlbums = false;
+                    if (received.action != "artist"
+                        || (state.artistAlbums && (state.artistAlbums->sourceId != received.sourceId
+                            || state.artistAlbums->provider != received.provider
+                            || state.artistAlbums->digest != received.digest
+                            || state.artistAlbums->artistId != received.entityId)))
+                    {
+                        state.artistAlbums.reset();
+                        artistAlbumCursors.clear();
+                    }
                     publicInfo->remember (received); state.page = std::make_shared<const CatalogPage> (std::move (received));
                     history = prior; state.canGoBack = ! history.isEmpty();
+                    state.canNavigateBack = ! navigationStack.empty();
                 }
                 finish (status);
             });
-        }, sourceBinding (*installed, state.configuration, provider));
+        }, sourceBinding (*installed, state.configuration, provider), CatalogueOrigin { id, provider });
     }
 
     void collectPlaylist (juce::String sourceId, juce::String provider, juce::String input, juce::String savedId,
@@ -454,11 +509,13 @@ struct PlayerMusicSources::Impl
     OnlineMusicCatalog catalog;
     std::shared_ptr<SourceCredentials> credentials;
     MusicSourceView state;
-    juce::StringArray history, collectionCursors;
+    juce::StringArray history, collectionCursors, artistAlbumCursors;
+    std::vector<NavigationEntry> navigationStack;
     std::shared_ptr<PublicInfoCache> publicInfo = std::make_shared<PublicInfoCache>();
     std::shared_ptr<SourceWorker> foreground, artwork;
     Flag lyricFlag;
     Binding foregroundBinding, lyricsBinding, artworkBinding;
+    std::optional<CatalogueOrigin> foregroundCatalogue;
     std::shared_ptr<CandidateFile> candidate;
 };
 
@@ -773,18 +830,99 @@ void PlayerMusicSources::collections (juce::String id, juce::String provider, bo
             }
             impl->finish (status);
         });
-    }, sourceBinding (*installed, impl->state.configuration, provider));
+    }, sourceBinding (*installed, impl->state.configuration, provider), Impl::CatalogueOrigin { id, provider });
+}
+
+void PlayerMusicSources::retainCatalogueView (const juce::String& sourceId, const juce::String& provider)
+{
+    const auto& page = impl->state.page;
+    const bool discardPage = page && (page->sourceId != sourceId || page->provider != provider);
+    const bool cancelBrowse = impl->foregroundCatalogue && *impl->foregroundCatalogue != Impl::CatalogueOrigin { sourceId, provider };
+    if (discardPage) impl->clearCataloguePage();
+    if (cancelBrowse) impl->endForeground();
+    if (discardPage || cancelBrowse) ++impl->state.revision;
 }
 
 void PlayerMusicSources::search (juce::String id, juce::String provider, juce::String input)
 {
-    impl->state.page.reset(); impl->state.canGoBack = false;
+    impl->clearCataloguePage();
     impl->fetch (std::move (id), std::move (provider), "search", std::move (input), {}, {});
 }
 void PlayerMusicSources::playlist (juce::String id, juce::String provider, juce::String input)
 {
-    impl->state.page.reset(); impl->state.canGoBack = false;
+    impl->clearCataloguePage();
     impl->fetch (std::move (id), std::move (provider), "playlist", std::move (input), {}, {});
+}
+void PlayerMusicSources::artist (juce::String id, juce::String provider, juce::String artistId)
+{
+    impl->fetch (std::move (id), std::move (provider), "artist", std::move (artistId), {}, {}, true);
+}
+void PlayerMusicSources::artistAlbums (juce::String id, juce::String provider, juce::String artistId, bool loadMore)
+{
+    auto installed = byId (impl->state.configuration.importedSources, id);
+    if (installed == impl->state.configuration.importedSources.end()
+        || ! OnlineMusicCatalog::supports (*installed, provider, "artist")
+        || ! OnlineMusicCatalog::validItemId (artistId))
+    { impl->finish (Status::fail ("Choose an enabled source with artist browsing and a valid artist ID.")); return; }
+    const auto previous = loadMore ? impl->state.artistAlbums : nullptr;
+    if (loadMore && (! previous || previous->sourceId != id || previous->provider != provider
+        || previous->digest != installed->digest || previous->artistId != artistId || previous->nextCursor.isEmpty()))
+    { impl->finish (Status::fail ("The artist album list has no next page.")); return; }
+    const auto cursor = previous ? previous->nextCursor : juce::String {};
+    const auto prior = previous ? impl->artistAlbumCursors : juce::StringArray {};
+    if (! previous) { impl->state.artistAlbums.reset(); impl->artistAlbumCursors.clear(); }
+    impl->begin ([this, service = impl->catalog, source = *installed, provider, artistId, cursor, previous, prior] (const Flag& flag)
+    {
+        CatalogArtistAlbumsPage page;
+        auto status = service.artistAlbums (source, provider, artistId, cursor, *flag, page);
+        if (status.wasOk() && page.nextCursor.isNotEmpty() && (page.nextCursor == cursor || prior.contains (page.nextCursor)))
+            status = Status::fail ("Catalogue returned a repeated artist album cursor.");
+        if (status.wasOk() && previous)
+        {
+            for (const auto& item : page.items)
+                if (std::any_of (previous->items.begin(), previous->items.end(), [&] (const auto& old) { return old.id == item.id; }))
+                { status = Status::fail ("Catalogue returned a repeated album ID."); break; }
+            if (status.wasOk()) page.items.insert (page.items.begin(), previous->items.begin(), previous->items.end());
+        }
+        post (flag, [this, status, cursor, prior, received = std::move (page)] () mutable
+        {
+            if (status.wasOk())
+            {
+                impl->state.artistAlbums = std::make_shared<const CatalogArtistAlbumsPage> (std::move (received));
+                impl->artistAlbumCursors = prior;
+                impl->artistAlbumCursors.add (cursor);
+            }
+            impl->finish (status);
+        });
+    }, sourceBinding (*installed, impl->state.configuration, provider), Impl::CatalogueOrigin { id, provider });
+}
+void PlayerMusicSources::setShowingArtistAlbums (bool albums)
+{
+    auto& state = impl->state;
+    if (state.busy || ! state.page || state.page->action != "artist" || state.showingArtistAlbums == albums) return;
+    state.showingArtistAlbums = albums;
+    ++state.revision;
+}
+void PlayerMusicSources::album (juce::String id, juce::String provider, juce::String albumId)
+{
+    impl->fetch (std::move (id), std::move (provider), "album", std::move (albumId), {}, {}, true);
+}
+void PlayerMusicSources::navigateBack()
+{
+    if (impl->navigationStack.empty()) return;
+    impl->endForeground();
+    auto entry = std::move (impl->navigationStack.back());
+    impl->navigationStack.pop_back();
+    impl->state.page = std::move (entry.page);
+    impl->history = std::move (entry.history);
+    impl->state.canGoBack = ! impl->history.isEmpty();
+    impl->state.artistAlbums = std::move (entry.artistAlbums);
+    impl->artistAlbumCursors = std::move (entry.artistAlbumCursors);
+    impl->state.showingArtistAlbums = entry.showingArtistAlbums;
+    impl->state.canNavigateBack = ! impl->navigationStack.empty();
+    impl->state.error.clear();
+    impl->state.message.clear();
+    ++impl->state.revision;
 }
 void PlayerMusicSources::nextPage()
 {
@@ -816,12 +954,12 @@ void PlayerMusicSources::details (juce::String id, juce::String provider, juce::
         {
             if (status.wasOk())
             {
+                impl->clearCataloguePage();
                 impl->publicInfo->remember (received); impl->state.page = std::make_shared<const CatalogPage> (std::move (received));
-                impl->history.clear(); impl->state.canGoBack = false;
             }
             impl->finish (status);
         });
-    }, sourceBinding (*it, impl->state.configuration, provider));
+    }, sourceBinding (*it, impl->state.configuration, provider), Impl::CatalogueOrigin { id, provider });
 }
 
 juce::Result PlayerMusicSources::useTracks (const std::vector<int>& rows, CatalogTrackAction action, juce::String target, int startIndex)
@@ -829,10 +967,12 @@ juce::Result PlayerMusicSources::useTracks (const std::vector<int>& rows, Catalo
     auto& player = impl->player;
     if (! impl->state.page || rows.empty()) return impl->report (Status::fail ("Choose catalogue tracks first."));
     const auto& page = *impl->state.page;
+    juce::String targetName;
     if (target.isNotEmpty())
     {
         auto* saved = player.library.getPlaylist (target);
         if (! saved || saved->smartRules) return impl->report (Status::fail ("Choose a saved playlist."));
+        targetName = saved->name;
     }
     for (auto row : rows) if (row < 0 || static_cast<size_t> (row) >= page.items.size())
         return impl->report (Status::fail ("Catalogue selection has changed."));
@@ -848,6 +988,19 @@ juce::Result PlayerMusicSources::useTracks (const std::vector<int>& rows, Catalo
     else if (action == CatalogTrackAction::enqueue || action == CatalogTrackAction::playNext)
         ok = player.enqueueLibraryTracks (ids, action == CatalogTrackAction::playNext);
     else if (action == CatalogTrackAction::favourite) player.setTrackFavourites (ids, true);
+    if (ok)
+    {
+        const auto count = static_cast<int> (ids.size());
+        const auto label = count == 1 ? juce::String ("1 track") : juce::String (count) + " tracks";
+        if (target.isNotEmpty())
+            impl->state.message = "Added " + label + " to " + (targetName.isNotEmpty() ? targetName : juce::String ("playlist")) + ".";
+        else if (action == CatalogTrackAction::library)
+            impl->state.message = "Added " + label + " to library.";
+        else if (action == CatalogTrackAction::favourite)
+            impl->state.message = "Added " + label + " to favourites.";
+        else if (action == CatalogTrackAction::playNext)
+            impl->state.message = "Queued " + label + " to play next.";
+    }
     return impl->report (ok ? Status::ok() : Status::fail (player.getLastStatusMessage()));
 }
 

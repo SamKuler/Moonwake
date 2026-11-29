@@ -18,6 +18,57 @@ bool optionalUrl (const juce::var& record, const juce::Identifier& key, juce::St
     return true;
 }
 
+bool optionalBoundedInt (const juce::var& record, const juce::Identifier& key, int& target, int maxValue = 100000)
+{
+    if (! record.hasProperty (key) || record[key].isVoid()) return true;
+    const auto& v = record[key];
+    if ((! v.isInt() && ! v.isInt64()) || static_cast<juce::int64> (v) < 0 || static_cast<juce::int64> (v) > maxValue)
+        return false;
+    target = static_cast<int> (static_cast<juce::int64> (v));
+    return true;
+}
+
+bool optionalArtists (const juce::var& record, const juce::Identifier& key, juce::StringArray& artists)
+{
+    if (! record.hasProperty (key) || record[key].isVoid()) return true;
+    const auto* array = record[key].getArray();
+    if (! array || array->size() > 64) return false;
+    for (const auto& name : *array)
+    {
+        if (! string (name, 512)) return false;
+        artists.add (name.toString());
+    }
+    return true;
+}
+
+bool optionalEntityRefs (const juce::var& record, const juce::Identifier& key,
+                         std::vector<CatalogEntityRef>& refs, int maxNameLength = 512)
+{
+    if (! record.hasProperty (key) || record[key].isVoid()) return true;
+    const auto* array = record[key].getArray();
+    if (! array || array->size() > 64) return false;
+    for (const auto& entry : *array)
+    {
+        if (! entry.isObject() || ! entry["id"].isString() || ! OnlineMusicCatalog::validItemId (entry["id"].toString())
+            || ! string (entry["name"], maxNameLength))
+            return false;
+        refs.push_back ({ entry["id"].toString(), entry["name"].toString() });
+    }
+    return true;
+}
+
+bool optionalEntityRef (const juce::var& record, const juce::Identifier& key,
+                        std::optional<CatalogEntityRef>& ref, int maxNameLength = 1024)
+{
+    if (! record.hasProperty (key) || record[key].isVoid()) return true;
+    const auto& entry = record[key];
+    if (! entry.isObject() || ! entry["id"].isString() || ! OnlineMusicCatalog::validItemId (entry["id"].toString())
+        || ! string (entry["name"], maxNameLength))
+        return false;
+    ref = CatalogEntityRef { entry["id"].toString(), entry["name"].toString() };
+    return true;
+}
+
 juce::Result parseContinuation (const juce::var& value, juce::String& nextCursor, std::optional<juce::int64>& total)
 {
     if (! value.hasProperty ("nextCursor") || (! value["nextCursor"].isVoid() && ! string (value["nextCursor"], 1024)))
@@ -42,7 +93,12 @@ juce::Result parseTrack (const juce::String& provider, const juce::var& v, Catal
         || ! string (v["title"], 1024) || ! string (v["album"], 1024, true) || ! artists || artists->size() > 64
         || (! duration.isDouble() && ! duration.isInt() && ! duration.isInt64())
         || ! std::isfinite (static_cast<double> (duration)) || static_cast<double> (duration) < 0
-        || ! optionalUrl (v, "artworkUrl", track.artworkUrl) || ! optionalUrl (v, "externalUrl", track.externalUrl))
+        || ! optionalUrl (v, "artworkUrl", track.artworkUrl) || ! optionalUrl (v, "externalUrl", track.externalUrl)
+        || ! optionalEntityRefs (v, "artistRefs", item.artistRefs, 512)
+        || ! optionalEntityRef (v, "albumRef", item.albumRef, 1024)
+        || ! optionalBoundedInt (v, "trackNumber", track.trackNumber)
+        || ! optionalBoundedInt (v, "discNumber", track.discNumber)
+        || ! optionalBoundedInt (v, "year", track.year))
         return juce::Result::fail ("Invalid catalogue track metadata.");
     for (const auto& name : *artists)
     {
@@ -88,11 +144,83 @@ juce::Result OnlineMusicCatalog::parsePage (const juce::String& provider, const 
             || ! string (v["name"], 1024) || (v.hasProperty ("description") && ! string (v["description"], 4096, true))
             || ! optionalUrl (v, "artworkUrl", page.artworkUrl)) return juce::Result::fail ("Invalid catalogue playlist.");
         page.playlistId = v["id"].toString();
+        page.entityId = page.playlistId;
+        page.name = v["name"].toString();
+        page.description = v["description"].toString();
+    }
+    else if (action == "album")
+    {
+        if (! v["id"].isString() || ! validItemId (v["id"].toString())
+            || ! string (v["name"], 1024)
+            || (v.hasProperty ("description") && ! string (v["description"], 4096, true))
+            || ! optionalUrl (v, "artworkUrl", page.artworkUrl)
+            || ! optionalArtists (v, "artists", page.artists)
+            || ! optionalEntityRefs (v, "artistRefs", page.artistRefs, 512)
+            || ! optionalBoundedInt (v, "year", page.year))
+            return juce::Result::fail ("Invalid catalogue album.");
+        page.entityId = v["id"].toString();
+        page.name = v["name"].toString();
+        page.description = v["description"].toString();
+    }
+    else if (action == "artist")
+    {
+        if (! v["id"].isString() || ! validItemId (v["id"].toString())
+            || ! string (v["name"], 1024)
+            || (v.hasProperty ("description") && ! string (v["description"], 4096, true))
+            || ! optionalUrl (v, "artworkUrl", page.artworkUrl))
+            return juce::Result::fail ("Invalid catalogue artist.");
+        page.entityId = v["id"].toString();
         page.name = v["name"].toString();
         page.description = v["description"].toString();
     }
     for (const auto& raw : *items)
         if (auto result = parseTrack (provider, raw, page.items.emplace_back()); result.failed()) return result;
+    output = std::move (page);
+    return juce::Result::ok();
+}
+
+juce::Result OnlineMusicCatalog::parseArtistAlbums (const juce::String& provider, const juce::var& value,
+                                                    int limit, CatalogArtistAlbumsPage& output)
+{
+    const auto* items = value["items"].getArray();
+    if (! TrackSource::isValidIdentifier (provider) || limit < 1 || limit > 50 || ! items || items->size() > limit)
+        return juce::Result::fail ("Invalid catalogue artist albums page or item limit.");
+    CatalogArtistAlbumsPage page;
+    page.provider = provider;
+    if (auto parsed = parseContinuation (value, page.nextCursor, page.total); parsed.failed()) return parsed;
+    if (! value["id"].isString() || ! validItemId (value["id"].toString())
+        || ! string (value["name"], 1024)
+        || (value.hasProperty ("description") && ! string (value["description"], 4096, true))
+        || ! optionalUrl (value, "artworkUrl", page.artworkUrl))
+        return juce::Result::fail ("Invalid catalogue artist metadata.");
+    page.artistId = value["id"].toString();
+    page.name = value["name"].toString();
+    page.description = value["description"].toString();
+    juce::StringArray ids;
+    for (const auto& item : *items)
+    {
+        CatalogAlbumSummary album;
+        if (! item["id"].isString() || ! validItemId (item["id"].toString())
+            || ! string (item["name"], 1024)
+            || ! optionalArtists (item, "artists", album.artists)
+            || ! optionalBoundedInt (item, "year", album.year)
+            || (item.hasProperty ("description") && ! string (item["description"], 4096, true))
+            || ! optionalUrl (item, "artworkUrl", album.artworkUrl))
+            return juce::Result::fail ("Invalid catalogue album metadata.");
+        if (item.hasProperty ("trackCount") && ! item["trackCount"].isVoid())
+        {
+            const auto& count = item["trackCount"];
+            if ((! count.isInt() && ! count.isInt64()) || static_cast<juce::int64> (count) < 0)
+                return juce::Result::fail ("Invalid catalogue album metadata.");
+            album.trackCount = static_cast<juce::int64> (count);
+        }
+        album.id = item["id"].toString();
+        if (ids.contains (album.id)) return juce::Result::fail ("Catalogue returned a repeated album ID.");
+        ids.add (album.id);
+        album.name = item["name"].toString();
+        album.description = item["description"].toString();
+        page.items.push_back (std::move (album));
+    }
     output = std::move (page);
     return juce::Result::ok();
 }
@@ -143,6 +271,30 @@ juce::Result OnlineMusicCatalog::collections (const ImportedMusicSource& source,
     return status;
 }
 
+juce::Result OnlineMusicCatalog::artistAlbums (const ImportedMusicSource& source, const juce::String& provider,
+    const juce::String& artistId, const juce::String& cursor, const std::atomic_bool& cancelled, CatalogArtistAlbumsPage& result) const
+{
+    if (! validItemId (artistId) || cursor.length() > 1024 || ! supports (source, provider, "artist"))
+        return juce::Result::fail ("Artist album browsing requires artist access and a valid ID and cursor.");
+    juce::var params (new juce::DynamicObject);
+    params.getDynamicObject()->setProperty ("id", artistId);
+    params.getDynamicObject()->setProperty ("section", "albums");
+    params.getDynamicObject()->setProperty ("limit", 50);
+    if (cursor.isNotEmpty()) params.getDynamicObject()->setProperty ("cursor", cursor);
+    auto reply = runtime.invoke (source, provider, "artist", params, cancelled);
+    if (reply.status.failed()) return reply.status;
+    CatalogArtistAlbumsPage parsed;
+    auto status = parseArtistAlbums (provider, reply.value, 50, parsed);
+    if (status.failed()) return status;
+    if (parsed.artistId != artistId)
+        return juce::Result::fail ("Catalogue returned a mismatched artist ID.");
+    parsed.sourceId = source.id;
+    parsed.digest = source.digest;
+    parsed.cursor = cursor;
+    result = std::move (parsed);
+    return juce::Result::ok();
+}
+
 bool OnlineMusicCatalog::supports (const ImportedMusicSource& source, const juce::String& provider, const juce::String& action)
 {
     const auto it = source.providers.find (provider);
@@ -160,7 +312,8 @@ const ImportedMusicSource* OnlineMusicCatalog::selected (const MusicSourceConfig
         if (id.isNotEmpty() && source.id != id) continue;
         if (playback ? ! supports (source, provider, "resolve")
                      : ! (supports (source, provider, "search") || supports (source, provider, "playlist")
-                         || supports (source, provider, "details"))) continue;
+                         || supports (source, provider, "details") || supports (source, provider, "artist")
+                         || supports (source, provider, "album"))) continue;
         if (match) return nullptr;
         match = &source;
     }
@@ -178,17 +331,34 @@ const ImportedMusicSource* OnlineMusicCatalog::contentSource (const MusicSourceC
 juce::Result OnlineMusicCatalog::page (const ImportedMusicSource& source, const juce::String& provider, const juce::String& action,
     const juce::String& input, const juce::String& cursor, const std::atomic_bool& cancelled, CatalogPage& result) const
 {
-    if ((action != "search" && action != "playlist") || input.trim().isEmpty() || input.length() > 4096 || cursor.length() > 1024)
+    const bool entityAction = action == "album" || action == "artist";
+    if ((action != "search" && action != "playlist" && ! entityAction)
+        || input.trim().isEmpty() || input.length() > 4096 || cursor.length() > 1024
+        || (entityAction && ! validItemId (input)))
         return juce::Result::fail ("Invalid catalogue request.");
     juce::var params (new juce::DynamicObject);
-    params.getDynamicObject()->setProperty (action == "search" ? "query" : "input", input);
+    if (action == "search") params.getDynamicObject()->setProperty ("query", input);
+    else if (action == "playlist") params.getDynamicObject()->setProperty ("input", input);
+    else
+    {
+        params.getDynamicObject()->setProperty ("id", input);
+        if (action == "artist") params.getDynamicObject()->setProperty ("section", "tracks");
+    }
     if (cursor.isNotEmpty()) params.getDynamicObject()->setProperty ("cursor", cursor);
     params.getDynamicObject()->setProperty ("limit", 50);
     auto reply = runtime.invoke (source, provider, action, params, cancelled);
     if (reply.status.failed()) return reply.status;
-    auto status = parsePage (provider, action, reply.value, 50, result);
-    if (status.wasOk()) { result.sourceId = source.id; result.digest = source.digest; result.input = input; result.cursor = cursor; }
-    return status;
+    CatalogPage parsed;
+    auto status = parsePage (provider, action, reply.value, 50, parsed);
+    if (status.failed()) return status;
+    if (entityAction && parsed.entityId != input)
+        return juce::Result::fail ("Catalogue returned a mismatched " + action + " ID.");
+    parsed.sourceId = source.id;
+    parsed.digest = source.digest;
+    parsed.input = input;
+    parsed.cursor = cursor;
+    result = std::move (parsed);
+    return juce::Result::ok();
 }
 
 juce::Result OnlineMusicCatalog::details (const ImportedMusicSource& source, const juce::String& provider, const juce::StringArray& ids,

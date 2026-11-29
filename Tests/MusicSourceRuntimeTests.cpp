@@ -103,6 +103,50 @@ private:
                       juce::String ("Field take"));
         expectEquals (runtime.invoke (legacy.value, "local", "artwork", params, cancelled).value["url"].toString(),
                       juce::String ("https://example.test/photo"));
+
+        beginTest ("Moonwake Source API 1 accepts and delivers artist and album actions while LX rejects them");
+        {
+            juce::TemporaryFile entityScript (".js");
+            expect (entityScript.getFile().replaceWithText (R"JS(
+moonwake.register({
+    name: 'Artist and album fixture',
+    providers: [{ id: 'archive', name: 'Archive', actions: ['artist', 'album'] }]
+}, async ({ provider, action, params }) => ({
+    provider, action, id: params.id, section: params.section ?? null, limit: params.limit ?? null
+}));
+)JS"));
+            auto inspected = runtime.inspect (entityScript.getFile(), cancelled);
+            expect (inspected.status.wasOk(), inspected.status.getErrorMessage());
+            if (inspected.status.wasOk())
+            {
+                const auto it = inspected.value.providers.find ("archive");
+                expect (it != inspected.value.providers.end()
+                    && it->second.actions.contains ("artist")
+                    && it->second.actions.contains ("album"));
+                inspected.value.enabled = true;
+                const auto artistTracks = runtime.invoke (inspected.value, "archive", "artist",
+                    juce::JSON::parse (R"({"id":"art-7","section":"tracks","limit":50})"), cancelled);
+                expect (artistTracks.status.wasOk(), artistTracks.status.getErrorMessage());
+                expectEquals (artistTracks.value["action"].toString(), juce::String ("artist"));
+                expectEquals (artistTracks.value["id"].toString(), juce::String ("art-7"));
+                expectEquals (artistTracks.value["section"].toString(), juce::String ("tracks"));
+                const auto artistAlbums = runtime.invoke (inspected.value, "archive", "artist",
+                    juce::JSON::parse (R"({"id":"art-7","section":"albums","limit":50})"), cancelled);
+                expect (artistAlbums.status.wasOk(), artistAlbums.status.getErrorMessage());
+                expectEquals (artistAlbums.value["section"].toString(), juce::String ("albums"));
+                const auto albumReply = runtime.invoke (inspected.value, "archive", "album",
+                    juce::JSON::parse (R"({"id":"alb-3","limit":50})"), cancelled);
+                expect (albumReply.status.wasOk(), albumReply.status.getErrorMessage());
+                expectEquals (albumReply.value["action"].toString(), juce::String ("album"));
+                expectEquals (albumReply.value["id"].toString(), juce::String ("alb-3"));
+            }
+            juce::TemporaryFile badLx (".js");
+            expect (badLx.getFile().replaceWithText (R"JS(/** @name Bad LX */
+lx.on(lx.EVENT_NAMES.request, async () => ({}));
+lx.send(lx.EVENT_NAMES.inited, { sources: { archive: { type: 'music', actions: ['artist'], qualitys: ['320k'] } } });
+)JS"));
+            expectEquals (runtime.inspect (badLx.getFile(), cancelled).status.getErrorMessage(), juce::String ("Invalid LX actions"));
+        }
         declaredLxCapabilities (runtime, fixtures, cancelled);
         headerAndConsole (runtime, fixtures, cancelled);
         timers (runtime, fixtures, cancelled);

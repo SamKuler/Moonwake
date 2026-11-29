@@ -59,6 +59,181 @@ public:
         item.getDynamicObject()->setProperty ("durationSeconds", 1.0);
         item.getDynamicObject()->setProperty ("artworkUrl", "file:///private/file.png");
         expect (OnlineMusicCatalog::parsePage ("personal", "search", page, 50, parsed).failed());
+
+        beginTest ("Tracks accept optional artistRefs, albumRef, trackNumber, discNumber and year while rejecting invalid values");
+        auto richPage = juce::JSON::parse (R"({
+            "items": [{
+                "id": "song.rich",
+                "title": "Evening Rain",
+                "artists": ["Duo A", "Solo B"],
+                "album": "Night Sessions",
+                "durationSeconds": 215,
+                "artistRefs": [{"id": "art.1", "name": "Duo A"}, {"id": "art.2", "name": "Solo B"}],
+                "albumRef": {"id": "alb.9", "name": "Night Sessions"},
+                "trackNumber": 4,
+                "discNumber": 2,
+                "year": 2024
+            }, {
+                "id": "song.nulls",
+                "title": "Plain",
+                "artists": ["Solo B"],
+                "album": "",
+                "durationSeconds": 90,
+                "artistRefs": null,
+                "albumRef": null,
+                "trackNumber": null,
+                "discNumber": null,
+                "year": null
+            }],
+            "nextCursor": null
+        })");
+        expect (OnlineMusicCatalog::parsePage ("personal", "search", richPage, 50, parsed).wasOk());
+        expectEquals (static_cast<int> (parsed.items.size()), 2);
+        if (parsed.items.size() == 2)
+        {
+            const auto& rich = parsed.items[0];
+            expectEquals (static_cast<int> (rich.artistRefs.size()), 2);
+            if (rich.artistRefs.size() == 2)
+            {
+                expect (rich.artistRefs[0] == CatalogEntityRef { "art.1", "Duo A" });
+                expect (rich.artistRefs[1] == CatalogEntityRef { "art.2", "Solo B" });
+            }
+            expect (rich.albumRef.has_value() && *rich.albumRef == CatalogEntityRef { "alb.9", "Night Sessions" });
+            expectEquals (rich.track.trackNumber, 4);
+            expectEquals (rich.track.discNumber, 2);
+            expectEquals (rich.track.year, 2024);
+
+            const auto& plain = parsed.items[1];
+            expect (plain.artistRefs.empty());
+            expect (! plain.albumRef.has_value());
+            expectEquals (plain.track.trackNumber, 0);
+            expectEquals (plain.track.discNumber, 0);
+            expectEquals (plain.track.year, 0);
+        }
+        auto badTrackPage = juce::JSON::parse (juce::JSON::toString (richPage));
+        auto badTrack = badTrackPage["items"].getArray()->getReference (0);
+        badTrack.getDynamicObject()->setProperty ("artistRefs", juce::JSON::parse (R"([{"id":"bad/id","name":"Duo"}])"));
+        expect (OnlineMusicCatalog::parsePage ("personal", "search", badTrackPage, 50, parsed).failed());
+        badTrack.getDynamicObject()->setProperty ("artistRefs", juce::JSON::parse (R"([{"id":"art.1","name":"   "}])"));
+        expect (OnlineMusicCatalog::parsePage ("personal", "search", badTrackPage, 50, parsed).failed());
+        badTrack.getDynamicObject()->setProperty ("artistRefs", juce::JSON::parse (R"([{"id":"art.1","name":"Duo"}])"));
+        badTrack.getDynamicObject()->setProperty ("albumRef", juce::JSON::parse (R"({"id":"alb/bad","name":"Album"})"));
+        expect (OnlineMusicCatalog::parsePage ("personal", "search", badTrackPage, 50, parsed).failed());
+        auto longAlbumRef = juce::var (new juce::DynamicObject);
+        longAlbumRef.getDynamicObject()->setProperty ("id", "alb.1");
+        longAlbumRef.getDynamicObject()->setProperty ("name", juce::String::repeatedString ("a", 1025));
+        badTrack.getDynamicObject()->setProperty ("albumRef", longAlbumRef);
+        expect (OnlineMusicCatalog::parsePage ("personal", "search", badTrackPage, 50, parsed).failed());
+        badTrack.getDynamicObject()->setProperty ("albumRef", juce::JSON::parse (R"({"id":"alb.1","name":"Album"})"));
+        badTrack.getDynamicObject()->setProperty ("trackNumber", -1);
+        expect (OnlineMusicCatalog::parsePage ("personal", "search", badTrackPage, 50, parsed).failed());
+        badTrack.getDynamicObject()->setProperty ("trackNumber", 100001);
+        expect (OnlineMusicCatalog::parsePage ("personal", "search", badTrackPage, 50, parsed).failed());
+        badTrack.getDynamicObject()->setProperty ("trackNumber", 1);
+        badTrack.getDynamicObject()->setProperty ("discNumber", -2);
+        expect (OnlineMusicCatalog::parsePage ("personal", "search", badTrackPage, 50, parsed).failed());
+        badTrack.getDynamicObject()->setProperty ("discNumber", 1);
+        badTrack.getDynamicObject()->setProperty ("year", -1999);
+        expect (OnlineMusicCatalog::parsePage ("personal", "search", badTrackPage, 50, parsed).failed());
+
+        beginTest ("Playlist, album and artist pages parse entity metadata and enforce validation rules");
+        auto playlistDoc = juce::JSON::parse (R"({"id":"pl.1","name":"Evening Set","items":[],"nextCursor":null})");
+        expect (OnlineMusicCatalog::parsePage ("personal", "playlist", playlistDoc, 50, parsed).wasOk());
+        expectEquals (parsed.playlistId, juce::String ("pl.1"));
+        expectEquals (parsed.entityId, juce::String ("pl.1"));
+
+        auto albumDoc = juce::JSON::parse (R"({
+            "id": "alb.42",
+            "name": "Harbour Lights",
+            "description": "Recorded live by the pier",
+            "artworkUrl": "https://example.invalid/album.png",
+            "artists": ["Harbour Ensemble"],
+            "artistRefs": [{"id": "art.7", "name": "Harbour Ensemble"}],
+            "year": 2023,
+            "items": [{"id": "t1", "title": "Opening", "artists": ["Harbour Ensemble"], "album": "Harbour Lights", "durationSeconds": 120, "trackNumber": 1}],
+            "nextCursor": "p2",
+            "total": 10
+        })");
+        expect (OnlineMusicCatalog::parsePage ("personal", "album", albumDoc, 50, parsed).wasOk());
+        expectEquals (parsed.entityId, juce::String ("alb.42"));
+        expectEquals (parsed.name, juce::String ("Harbour Lights"));
+        expectEquals (parsed.description, juce::String ("Recorded live by the pier"));
+        expectEquals (parsed.artworkUrl, juce::String ("https://example.invalid/album.png"));
+        expect (parsed.artists == juce::StringArray { "Harbour Ensemble" });
+        expect (parsed.artistRefs.size() == 1 && parsed.artistRefs[0] == CatalogEntityRef { "art.7", "Harbour Ensemble" });
+        expectEquals (parsed.year, 2023);
+        expectEquals (parsed.nextCursor, juce::String ("p2"));
+        expect (parsed.total == 10);
+
+        albumDoc.getDynamicObject()->setProperty ("artworkUrl", "file:///etc/passwd");
+        expect (OnlineMusicCatalog::parsePage ("personal", "album", albumDoc, 50, parsed).failed());
+        albumDoc.getDynamicObject()->setProperty ("artworkUrl", "https://example.invalid/album.png");
+        albumDoc.getDynamicObject()->setProperty ("name", "   ");
+        expect (OnlineMusicCatalog::parsePage ("personal", "album", albumDoc, 50, parsed).failed());
+        albumDoc.getDynamicObject()->setProperty ("name", "Harbour Lights");
+        albumDoc.getDynamicObject()->setProperty ("id", "bad/album");
+        expect (OnlineMusicCatalog::parsePage ("personal", "album", albumDoc, 50, parsed).failed());
+
+        auto artistDoc = juce::JSON::parse (R"({
+            "id": "art.7",
+            "name": "Harbour Ensemble",
+            "description": "Chamber folk group",
+            "artworkUrl": "https://example.invalid/artist.png",
+            "items": [{"id": "t1", "title": "Opening", "artists": ["Harbour Ensemble"], "album": "Harbour Lights", "durationSeconds": 120}],
+            "nextCursor": null,
+            "total": 1
+        })");
+        expect (OnlineMusicCatalog::parsePage ("personal", "artist", artistDoc, 50, parsed).wasOk());
+        expectEquals (parsed.entityId, juce::String ("art.7"));
+        expectEquals (parsed.name, juce::String ("Harbour Ensemble"));
+        expectEquals (parsed.description, juce::String ("Chamber folk group"));
+        expectEquals (parsed.artworkUrl, juce::String ("https://example.invalid/artist.png"));
+        artistDoc.getDynamicObject()->setProperty ("artworkUrl", "ftp://example.invalid/artist.png");
+        expect (OnlineMusicCatalog::parsePage ("personal", "artist", artistDoc, 50, parsed).failed());
+
+        beginTest ("parseArtistAlbums validates album summaries, duplicates and optional fields");
+        auto albumsDoc = juce::JSON::parse (R"({
+            "id": "art.7",
+            "name": "Harbour Ensemble",
+            "description": "Discography",
+            "artworkUrl": "https://example.invalid/artist.png",
+            "items": [
+                {"id": "alb.1", "name": "First Tide", "artists": ["Harbour Ensemble"], "year": 2021, "trackCount": 8, "description": "Debut", "artworkUrl": "https://example.invalid/a1.png"},
+                {"id": "alb.2", "name": "Second Tide"}
+            ],
+            "nextCursor": "next-albums",
+            "total": 5
+        })");
+        CatalogArtistAlbumsPage albumsPage;
+        expect (OnlineMusicCatalog::parseArtistAlbums ("personal", albumsDoc, 50, albumsPage).wasOk());
+        expectEquals (albumsPage.artistId, juce::String ("art.7"));
+        expectEquals (albumsPage.name, juce::String ("Harbour Ensemble"));
+        expectEquals (albumsPage.nextCursor, juce::String ("next-albums"));
+        expect (albumsPage.total == 5);
+        expectEquals (static_cast<int> (albumsPage.items.size()), 2);
+        if (albumsPage.items.size() == 2)
+        {
+            expectEquals (albumsPage.items[0].id, juce::String ("alb.1"));
+            expectEquals (albumsPage.items[0].year, 2021);
+            expect (albumsPage.items[0].trackCount == 8);
+            expect (albumsPage.items[0].artists == juce::StringArray { "Harbour Ensemble" });
+            expectEquals (albumsPage.items[1].id, juce::String ("alb.2"));
+            expect (! albumsPage.items[1].trackCount.has_value());
+            expectEquals (albumsPage.items[1].year, 0);
+        }
+        expect (OnlineMusicCatalog::parseArtistAlbums ("personal", albumsDoc, 1, albumsPage).failed());
+        auto secondAlbum = albumsDoc["items"].getArray()->getReference (1);
+        secondAlbum.getDynamicObject()->setProperty ("id", "alb.1");
+        expect (OnlineMusicCatalog::parseArtistAlbums ("personal", albumsDoc, 50, albumsPage).failed());
+        secondAlbum.getDynamicObject()->setProperty ("id", "alb.2");
+        secondAlbum.getDynamicObject()->setProperty ("trackCount", -3);
+        expect (OnlineMusicCatalog::parseArtistAlbums ("personal", albumsDoc, 50, albumsPage).failed());
+        secondAlbum.getDynamicObject()->setProperty ("trackCount", 4);
+        secondAlbum.getDynamicObject()->setProperty ("year", -1);
+        expect (OnlineMusicCatalog::parseArtistAlbums ("personal", albumsDoc, 50, albumsPage).failed());
+        secondAlbum.getDynamicObject()->setProperty ("year", 2022);
+        secondAlbum.getDynamicObject()->setProperty ("artworkUrl", "file:///local.png");
+        expect (OnlineMusicCatalog::parseArtistAlbums ("personal", albumsDoc, 50, albumsPage).failed());
     }
 };
 static OnlineMusicCatalogTests onlineMusicCatalogTests;
@@ -680,5 +855,215 @@ moonwake.register({name:'Media',providers:[{id:'editions',name:'Archive',actions
     }
 };
 static SourceOperationsTests sourceOperationsTests;
+
+class ArtistAlbumBrowsingTests final : public juce::UnitTest
+{
+public:
+    ArtistAlbumBrowsingTests() : UnitTest ("OnlineMusicCatalog artist and album browsing") {}
+    void runTest() override
+    {
+        beginTest ("Artist and album browsing support pagination, artistAlbums, navigation stack and invalidation");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        const juce::ScopeGuard remove ([&] { root.deleteRecursively(); });
+        auto script = root.getChildFile ("artist-album.js");
+        const juce::String code = R"JS(
+moonwake.register({
+    name: 'Discography fixture', version: '1',
+    providers: [
+        { id: 'discog', name: 'Discography', actions: ['search', 'artist', 'album'] },
+        { id: 'entity-only', name: 'Entity Only', actions: ['artist', 'album'] }
+    ]
+}, async ({ provider, action, params }) => {
+    const track = (id, title, num) => ({
+        id, title, artists: ['Harbour Ensemble'], album: 'First Tide', durationSeconds: 180,
+        artistRefs: [{ id: 'art-1', name: 'Harbour Ensemble' }],
+        albumRef: { id: 'alb-1', name: 'First Tide' },
+        trackNumber: num, discNumber: 1, year: 2022
+    });
+    if (action === 'search') {
+        return { items: [track('s-1', 'Search Opening', 1)], nextCursor: null, total: 1 };
+    }
+    if (action === 'artist') {
+        if (params.id === 'art-mismatch') {
+            return { id: 'art-other', name: 'Wrong Artist', items: [], nextCursor: null };
+        }
+        if (params.section === 'albums') {
+            if (params.id === 'art-dup') {
+                return {
+                    id: 'art-dup', name: 'Dup Artist',
+                    items: [{ id: 'dup-alb', name: 'Repeated Album' }],
+                    nextCursor: params.cursor ? null : 'dup-p2'
+                };
+            }
+            if (params.id === 'art-cycle') {
+                return {
+                    id: 'art-cycle', name: 'Cycle Artist',
+                    items: [{ id: params.cursor ? 'cyc-2' : 'cyc-1', name: 'Cycle Album' }],
+                    nextCursor: 'loop'
+                };
+            }
+            return {
+                id: params.id, name: 'Harbour Ensemble', description: 'Chamber folk',
+                items: params.cursor
+                    ? [{ id: 'alb-2', name: 'Second Tide', artists: ['Harbour Ensemble'], year: 2024, trackCount: 9 }]
+                    : [{ id: 'alb-1', name: 'First Tide', artists: ['Harbour Ensemble'], year: 2022, trackCount: 8 }],
+                nextCursor: params.cursor ? null : 'albums-2', total: 2
+            };
+        }
+        if (params.section !== 'tracks') throw Error('Expected section tracks');
+        return {
+            id: params.id, name: 'Harbour Ensemble', description: 'Chamber folk',
+            items: params.cursor ? [track('at-2', 'Artist Track 2', 2)] : [track('at-1', 'Artist Track 1', 1)],
+            nextCursor: params.cursor ? null : 'tracks-2', total: 2
+        };
+    }
+    if (action === 'album') {
+        if (params.id === 'alb-mismatch') {
+            return { id: 'alb-other', name: 'Wrong Album', items: [], nextCursor: null };
+        }
+        return {
+            id: params.id, name: 'First Tide', description: 'Live debut',
+            artists: ['Harbour Ensemble'], artistRefs: [{ id: 'art-1', name: 'Harbour Ensemble' }], year: 2022,
+            items: params.cursor ? [track('al-2', 'Album Track 2', 2)] : [track('al-1', 'Album Track 1', 1)],
+            nextCursor: params.cursor ? null : 'alb-p2', total: 2
+        };
+    }
+    throw Error('Unexpected action');
+});
+)JS";
+        expect (script.replaceWithText (code));
+        MusicSourceStore store (root.getChildFile ("sources.xml"));
+        MusicSourceRuntime runtime (juce::File (MOONWAKE_RUNNER_PATH));
+        OfflineSourcePlayer player (std::make_unique<LibraryAudioBackend>(), {},
+            root.getChildFile ("covers"), root.getChildFile ("cache"), store, runtime);
+        auto& api = player.musicSources();
+        const auto completed = [&]
+        {
+            const auto finished = await ([&] { return ! api.view().busy; });
+            expect (finished);
+            expect (api.view().error.isEmpty(), api.view().error);
+            return finished && api.view().error.isEmpty();
+        };
+        api.inspect (script);
+        if (! completed() || ! api.view().inspected) return;
+        expect (api.acceptInspected().wasOk());
+        const auto sourceId = api.view().configuration.importedSources.back().id;
+        expect (api.setEnabled (sourceId, true).wasOk());
+
+        expect (OnlineMusicCatalog::selected (api.view().configuration, "entity-only", false) != nullptr);
+
+        api.search (sourceId, "discog", "harbour");
+        if (! completed() || ! api.view().page) return;
+        expect (! api.view().canNavigateBack);
+        const auto searchPage = api.view().page;
+
+        api.artist (sourceId, "discog", "art-1");
+        if (! completed() || ! api.view().page) return;
+        expectEquals (api.view().page->action, juce::String ("artist"));
+        expectEquals (api.view().page->entityId, juce::String ("art-1"));
+        expectEquals (api.view().page->name, juce::String ("Harbour Ensemble"));
+        expect (api.view().canNavigateBack);
+        expect (! api.view().artistAlbums);
+
+        api.artistAlbums (sourceId, "discog", "art-1", false);
+        if (! completed() || ! api.view().artistAlbums) return;
+        expectEquals (static_cast<int> (api.view().artistAlbums->items.size()), 1);
+        expect (api.view().page && api.view().page->action == "artist" && api.view().page->entityId == "art-1");
+
+        api.artistAlbums (sourceId, "discog", "art-1", true);
+        if (! completed() || ! api.view().artistAlbums) return;
+        expectEquals (static_cast<int> (api.view().artistAlbums->items.size()), 2);
+        expect (api.view().artistAlbums->nextCursor.isEmpty());
+        const auto loadedAlbums = api.view().artistAlbums;
+
+        api.nextPage();
+        if (! completed() || ! api.view().page) return;
+        expectEquals (api.view().page->items.front().track.source.itemId, juce::String ("at-2"));
+        expect (api.view().canGoBack);
+        expect (api.view().artistAlbums == loadedAlbums);
+        api.previousPage();
+        if (! completed() || ! api.view().page) return;
+        expectEquals (api.view().page->items.front().track.source.itemId, juce::String ("at-1"));
+        expect (! api.view().canGoBack);
+        expect (api.view().artistAlbums == loadedAlbums);
+
+        api.album (sourceId, "discog", "alb-1");
+        if (! completed() || ! api.view().page) return;
+        expectEquals (api.view().page->action, juce::String ("album"));
+        expectEquals (api.view().page->entityId, juce::String ("alb-1"));
+        expectEquals (api.view().page->year, 2022);
+        expect (! api.view().artistAlbums);
+        expect (api.view().canNavigateBack);
+        const auto albumPage = api.view().page;
+
+        api.album (sourceId, "discog", "alb-mismatch");
+        expect (await ([&] { return ! api.view().busy; }));
+        expect (api.view().error.isNotEmpty());
+        expect (api.view().page == albumPage && api.view().canNavigateBack);
+
+        api.nextPage();
+        if (! completed() || ! api.view().page) return;
+        expectEquals (api.view().page->items.front().track.source.itemId, juce::String ("al-2"));
+        api.previousPage();
+        if (! completed() || ! api.view().page) return;
+        expectEquals (api.view().page->items.front().track.source.itemId, juce::String ("al-1"));
+
+        const auto savedPlaylistId = player.createSavedPlaylist ("Harbour Picks");
+        expect (api.useTracks ({ 0 }, CatalogTrackAction::library, savedPlaylistId).wasOk());
+        expect (api.view().message.contains ("Harbour Picks"));
+        expect (api.useTracks ({ 0 }, CatalogTrackAction::favourite).wasOk());
+        expect (api.view().message.contains ("favourites"));
+        expect (api.useTracks ({ 0 }, CatalogTrackAction::library).wasOk());
+        expect (api.view().message.contains ("library"));
+
+        api.navigateBack();
+        expect (api.view().page && api.view().page->action == "artist" && api.view().page->entityId == "art-1");
+        expect (api.view().artistAlbums == loadedAlbums);
+        expect (api.view().canNavigateBack);
+
+        api.navigateBack();
+        expect (api.view().page == searchPage);
+        expect (! api.view().artistAlbums);
+        expect (! api.view().canNavigateBack);
+
+        beginTest ("artistAlbums rejects mismatched ID, duplicate album IDs and cursor cycles");
+        api.artist (sourceId, "discog", "art-mismatch");
+        expect (await ([&] { return ! api.view().busy; }));
+        expect (api.view().error.isNotEmpty() && api.view().page == searchPage);
+
+        for (const auto* badArtist : { "art-dup", "art-cycle" })
+        {
+            api.artistAlbums (sourceId, "discog", badArtist, false);
+            if (! completed() || ! api.view().artistAlbums) return;
+            const auto firstPage = api.view().artistAlbums;
+            api.artistAlbums (sourceId, "discog", badArtist, true);
+            expect (await ([&] { return ! api.view().busy; }));
+            expect (api.view().error.isNotEmpty() && api.view().artistAlbums == firstPage);
+        }
+
+        beginTest ("Disabling or updating the source invalidates artistAlbums and navigationStack");
+        api.artist (sourceId, "discog", "art-1");
+        if (! completed()) return;
+        api.artistAlbums (sourceId, "discog", "art-1", false);
+        if (! completed()) return;
+        expect (api.view().artistAlbums && api.view().canNavigateBack);
+        expect (api.setEnabled (sourceId, false).wasOk());
+        expect (! api.view().page && ! api.view().artistAlbums && ! api.view().canNavigateBack);
+        expect (api.setEnabled (sourceId, true).wasOk());
+        api.search (sourceId, "discog", "harbour");
+        if (! completed()) return;
+        api.artist (sourceId, "discog", "art-1");
+        if (! completed()) return;
+        api.artistAlbums (sourceId, "discog", "art-1", false);
+        if (! completed()) return;
+        expect (script.replaceWithText (code.replace ("version: '1'", "version: '2'")));
+        api.inspect (script);
+        if (! completed()) return;
+        expect (api.acceptInspected (sourceId).wasOk());
+        expect (! api.view().page && ! api.view().artistAlbums && ! api.view().canNavigateBack);
+    }
+};
+static ArtistAlbumBrowsingTests artistAlbumBrowsingTests;
 }
 #endif

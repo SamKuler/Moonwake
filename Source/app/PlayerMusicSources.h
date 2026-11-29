@@ -19,9 +19,11 @@ struct MusicSourceView
     std::optional<ImportedMusicSource> inspected;
     std::shared_ptr<const CatalogPage> page;
     std::shared_ptr<const CatalogCollectionPage> collections;
+    std::shared_ptr<const CatalogArtistAlbumsPage> artistAlbums;
     juce::String error, message, directory, browsedConnectionId;
     std::vector<WebDavEntry> entries;
-    bool busy = false, canGoBack = false;
+    bool busy = false, canGoBack = false, canNavigateBack = false;
+    bool showingArtistAlbums = false;
     int processed = 0;
     std::optional<RemoteAudioCache::Usage> cacheUsage;
     uint64_t revision = 0;
@@ -55,6 +57,12 @@ public:
     void collections (juce::String sourceId, juce::String provider, bool loadMore = false);
     void search (juce::String sourceId, juce::String provider, juce::String query);
     void playlist (juce::String sourceId, juce::String provider, juce::String input);
+    void artist (juce::String sourceId, juce::String provider, juce::String artistId);
+    void artistAlbums (juce::String sourceId, juce::String provider, juce::String artistId, bool loadMore = false);
+    void setShowingArtistAlbums (bool);
+    void retainCatalogueView (const juce::String& sourceId, const juce::String& provider);
+    void album (juce::String sourceId, juce::String provider, juce::String albumId);
+    void navigateBack();
     void nextPage();
     void previousPage();
     void details (juce::String sourceId, juce::String provider, juce::StringArray ids);

@@ -4,11 +4,11 @@
 
 在 macOS 的 View → Music sources，或 Settings → Music sources 中选择 Extensions。初次安装时目录为空。Extensions 顶部的 Import extension 添加新的本地 JavaScript 文件。独立的检查区域显示作者、版本、提供方和动作，选择 Install 完成安装，Cancel 放弃本次检查并保留已有配置。已安装扩展列表旁的 Enabled 与更多菜单只作用于当前扩展。安装后打开 Enabled。Replace 检查新文件并保留一版可回退的脚本，Roll back 恢复前一版。
 
-Online sources 区域独立管理每个提供方的 Catalogue source 和 Playback source；浏览已安装扩展的详情不会改变来源配对。只提供搜索的目录也可独立使用。缺少兼容播放源时可搜索和加入队列，选中结果会显示播放所需的能力。音质来自所选播放扩展。替换或回退扩展时，已选音质仍受支持便继续使用，移除的音质恢复为 Source default。默认使用播放扩展声明的首项音质，清单未列出音质时由扩展自行决定。扩展详情显示当前版本的更新说明，Homepage 和 Update link 由用户点击打开。Moonwake Source API 1 可声明搜索、歌单、详情、歌词、封面和播放地址解析。兼容脚本按其声明提供播放和内容动作；搜索及歌单来自 API 1 目录。两份扩展配对时须使用相同的提供方和稳定曲目 ID。兼容播放脚本需要目录声明 details 并提供相应曲目元数据。实际能否访问曲目取决于导入扩展和服务授予的权限。[扩展协议与数据格式](music-source-api.md)
+Online sources 区域独立管理每个提供方的 Catalogue source 和 Playback source；浏览已安装扩展的详情不会改变来源配对。只提供搜索的目录也可独立使用。缺少兼容播放源时可搜索和加入队列，选中结果会显示播放所需的能力。音质来自所选播放扩展。替换或回退扩展时，已选音质仍受支持便继续使用，移除的音质恢复为 Source default。默认使用播放扩展声明的首项音质，清单未列出音质时由扩展自行决定。扩展详情显示当前版本的更新说明，Homepage 和 Update link 由用户点击打开。Moonwake Source API 1 可声明搜索、目录浏览、歌单、歌手、专辑、详情、歌词、封面和播放地址解析。兼容脚本按其声明提供播放和内容动作；搜索及歌单来自 API 1 目录。两份扩展配对时须使用相同的提供方和稳定曲目 ID。兼容播放脚本需要目录声明 details 并提供相应曲目元数据。实际能否访问曲目取决于导入扩展和服务授予的权限。[扩展协议与数据格式](music-source-api.md)
 
-Online 是独立的目录页面，在主要页面的 YOUR MUSIC 导航中保持可达。支持目录浏览的扩展会显示左侧榜单／歌单列表，可切换分类、刷新和继续加载；点选条目后，右侧显示曲目。序号为当前页内顺序，曲名、歌手、专辑和时长沿用来源元数据。未提供浏览能力时保留搜索与链接预览。
+Online 是独立的目录页面，在主要页面的 YOUR MUSIC 导航中保持可达。支持目录浏览的扩展会显示左侧榜单／歌单列表，可切换分类、刷新和继续加载；点选条目后，右侧显示曲目。序号为当前页内顺序，曲名、歌手、专辑和时长沿用来源元数据。未提供浏览能力时保留搜索与链接预览。扩展声明歌手或专辑浏览并提供对应引用时，可从曲目结果进入歌手页（查看曲目与专辑）或专辑页，并通过返回按钮回到上一级目录视图。
 
-在 Library → Online 或 View → Online catalogue 选定目录，输入关键词后点 Search。选中结果后可播放、加入队尾，或打开来源提供的公开链接。输入歌单链接或标识后点 Preview playlist；上一页、下一页可查看各页条目。Save as new 导入全部可访问条目，保留顺序和重复曲目。再次预览同一歌单可选 Update playlist，曲库中的 Refresh from catalogue 也可按已保存的来源更新。高度较小的面板在 Actions 菜单中提供曲目与歌单操作，翻页按钮仍位于表格下方。Back 返回上次访问的页面。Now Playing、Library、Online 和集合页共享浏览历史；返回时恢复集合、分类与搜索条件，同一页面的重复点击保持历史不变。
+在 Library → Online 或 View → Online catalogue 选定目录，输入关键词后点 Search。选中结果后可播放、下一首播放、加入队尾、添加到曲库、标为收藏、加入已保存歌单，或打开来源提供的公开链接。输入歌单链接或标识后点 Preview playlist；上一页、下一页可查看各页条目。Save as new 导入全部可访问条目，保留顺序和重复曲目。再次预览同一歌单可选 Update playlist，曲库中的 Refresh from catalogue 也可按已保存的来源更新。高度较小的面板在 Actions 菜单中提供曲目与歌单操作，翻页按钮仍位于表格下方。Back 返回上次访问的页面。Now Playing、Library、Online 和集合页共享浏览历史；返回时恢复集合、分类与搜索条件，同一页面的重复点击保持历史不变。
 
 Online 曲目、曲库歌单和播放队列支持 Shift 范围选择、macOS Cmd／Windows Ctrl 追加或取消选择，以及 Cmd／Ctrl+A 全选当前显示的条目。Online 的选择范围限于已载入的当前页。在 Online 中双击或按 Return，从目标曲目开始播放当前页的后续曲目；多选后使用 Play 播放所选曲目，Add to queue 按列表顺序加入队尾。曲库歌单的 Actions → Play selected 播放所选条目。
 

@@ -112,7 +112,7 @@
         const match = /^\s*\*?\s*@(name|description|version|author|homepage)\s+(.+?)\s*$/.exec(line)
         if (match) header[match[1]] = match[2]
     }
-    const actions = ['search','playlist','collections','details','lyrics','artwork','resolve']
+    const actions = ['search','playlist','collections','artist','album','details','lyrics','artwork','resolve']
     const lxActions = { musicUrl:'resolve', lyric:'lyrics', pic:'artwork' }
     let manifest, handler, lxHandler, updateLog, updateUrl, failure, started = false, outcome
     const optional = (value,max,field) => value == null ? '' : string(value,max,field)

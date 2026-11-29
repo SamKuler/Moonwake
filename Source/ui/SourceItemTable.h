@@ -45,6 +45,7 @@ public:
     std::function<Row(int)> row;
     std::function<void()> selectionChanged;
     std::function<void(int)> activate;
+    std::function<void(int row, juce::Point<int> screenPosition)> contextMenu;
 private:
     int getNumRows() override { return rowCount ? rowCount() : 0; }
     void paintRowBackground (juce::Graphics& g, int index, int width, int height, bool selected) override
@@ -72,6 +73,12 @@ private:
     }
     void selectedRowsChanged (int) override { if (selectionChanged) selectionChanged(); }
     void returnKeyPressed (int index) override { if (activate) activate (index); }
+    void cellClicked (int rowNumber, int, const juce::MouseEvent& event) override
+    {
+        if (! event.mods.isPopupMenu() || ! contextMenu || ! juce::isPositiveAndBelow (rowNumber, getNumRows())) return;
+        if (! isRowSelected (rowNumber)) selectRow (rowNumber, false, true);
+        contextMenu (rowNumber, event.getScreenPosition());
+    }
     void cellDoubleClicked (int index, int, const juce::MouseEvent& event) override
     { if (! event.mods.isPopupMenu() && activate) activate (index); }
     JuceSkinAdapter& adapter;
