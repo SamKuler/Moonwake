@@ -927,6 +927,7 @@ MainComponent::MainComponent()
     for (auto* task : { &pluginSettingsPanel.taskButtons, &musicDirectoriesPanel.taskButtons, &loudnessControls.taskButtons })
         task->onPhaseChanged = [this]
         {
+            if (musicSourcesPanel.isVisible()) musicSourcesPanel.resized();
             if (settingsDrawerOpen && layoutState().settingsTaskActive != activeLayoutState.settingsTaskActive) resized();
         };
     musicDirectoriesPanel.onContentHeightChanged = [this] { resized(); };
@@ -1721,6 +1722,7 @@ void MainComponent::resized()
         {
             pluginSettingsPanel.filters.clearHiddenFilters();
             pluginSettingsPanel.refreshScanState();
+            if (musicSourcesPanel.isVisible()) musicSourcesPanel.resized();
         }
         hasAppliedSkinLayout = true;
         if (! libraryPages && (requestedEntry == SkinLayoutEntry::studio || requestedEntry == SkinLayoutEntry::listening)

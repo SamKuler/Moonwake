@@ -8,11 +8,13 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
     int order = 0;
     for (auto* c : std::initializer_list<juce::Component*> { &query, &search, &provider, &preview, &results,
         &previous, &next, &play, &enqueue, &link, &save, &update, &more, &import, &manage, &status, &collectionKind, &collectionList,
-        &collectionHeading, &collectionStatus, &reloadCollections, &moreCollections })
+        &collectionHeading, &collectionStatus, &reloadCollections, &moreCollections, &emptyGuidance })
     {
         addAndMakeVisible (c);
-        if (c != &status) c->setExplicitFocusOrder (++order);
+        if (c != &status && c != &emptyGuidance) c->setExplicitFocusOrder (++order);
     }
+    status.setTitle ("Online catalogue status");
+    emptyGuidance.setTitle ("Online catalogue guidance");
     provider.setTitle ("Catalogue provider and extension");
     query.setTitle ("Search terms or playlist link");
     results.setTitle ("Catalogue results");
@@ -267,6 +269,33 @@ void OnlineMusicPanel::updateActions()
     const auto allowed = [&] (const char* action)
     { return cat && cat->id == sourceId && OnlineMusicCatalog::supports (*cat, providerId, action); };
     const auto populated = ! providers.empty();
+    bool enabledPlayback = false;
+    catalogueCanBeEnabled = false;
+    for (const auto& source : v.configuration.importedSources)
+        for (const auto& [id, info] : source.providers)
+        {
+            enabledPlayback |= source.enabled && info.actions.contains ("resolve");
+            catalogueCanBeEnabled |= ! source.enabled && (info.actions.contains ("search") || info.actions.contains ("playlist"));
+        }
+    juce::String emptyHeading, guidance;
+    if (catalogueCanBeEnabled)
+    {
+        emptyHeading = "Enable a catalogue extension";
+        guidance = "Open Music sources and enable a catalogue to search or browse online music.";
+    }
+    else if (enabledPlayback)
+    {
+        emptyHeading = "Playback sources are enabled";
+        guidance = "Playback resolves known tracks. Add a catalogue extension for search and playlists.";
+    }
+    else
+    {
+        emptyHeading = v.configuration.importedSources.empty() ? "Add an online catalogue" : "Add a catalogue extension";
+        guidance = "Import an extension with search or playlist access to find music here.";
+    }
+    emptyGuidance.setText (guidance, juce::dontSendNotification);
+    emptyGuidance.setTooltip (guidance);
+    emptyGuidance.setVisible (! populated);
     for (auto* c : std::initializer_list<juce::Component*> { &provider, &query, &search, &preview, &results, &previous, &next })
         c->setVisible (populated);
     import.setVisible (! populated);
@@ -292,7 +321,7 @@ void OnlineMusicPanel::updateActions()
     auto message = v.error.isNotEmpty() ? v.error : v.busy ? juce::String::fromUTF8 ("Loading…") : juce::String {};
     if (message.isEmpty())
     {
-        if (! populated) message = "Import and enable an extension with search or playlist access.";
+        if (! populated) message = emptyHeading;
         else if (! cat) message = "Choose a catalogue provider.";
         else if (p) message = (p->name.isEmpty() ? juce::String {} : p->name + juce::String::fromUTF8 (" · "))
             + juce::String (static_cast<int> (p->items.size())) + (p->items.size() == 1 ? " accessible track on this page" : " accessible tracks on this page")
@@ -376,7 +405,7 @@ void OnlineMusicPanel::applyStyles()
         if (glyph) adapter.applyActionIcon (*static_cast<juce::TextButton*> (c), *this, target, "action.icon", "action", glyph);
         else if (auto* button = dynamic_cast<juce::TextButton*> (c))
             adapter.applySlotStyle (*button, *this, target,
-                                    c == &import ? "action.primary" : "action.secondary", "action");
+                                    c == (catalogueCanBeEnabled ? &manage : &import) ? "action.primary" : "action.secondary", "action");
         else adapter.applySlotStyle (*c, *this, target, (c == &provider || c == &collectionKind) ? "provider" : c == &query ? "query"
             : (c == &results || c == &collectionList) ? "results" : "status");
     }
@@ -408,9 +437,14 @@ void OnlineMusicPanel::resized()
     if (! populated)
     {
         contentBounds = getLocalBounds();
-        status.setBounds (area.removeFromTop (32)); area.removeFromTop (gap);
+        status.setBounds (area.removeFromTop (32));
+        emptyGuidance.setBounds (area.removeFromTop (48));
+        area.removeFromTop (gap);
         auto actions = area.removeFromTop (32);
-        placeSourceActions (adapter, actions, gap, { &import, &manage });
+        if (catalogueCanBeEnabled) placeSourceActions (adapter, actions, gap, { &manage, &import });
+        else placeSourceActions (adapter, actions, gap, { &import, &manage });
+        manage.setExplicitFocusOrder (catalogueCanBeEnabled ? 1 : 2);
+        import.setExplicitFocusOrder (catalogueCanBeEnabled ? 2 : 1);
         return;
     }
     auto top = area.removeFromTop (32);

@@ -247,7 +247,7 @@
         "field.editor": "textEditor.default",
         "selector": "comboBox.default",
         "action": "textButton.default",
-        "enabled": "toggleButton.default",
+        "enabled": "toggleButton.sourceEnabled",
         "items": "table.default",
         "progress": "progressBar.default",
         "status": "label.default",
@@ -256,7 +256,8 @@
         "action.primary": "textButton.primary",
         "action.secondary": "textButton.default",
         "notice": "textEditor.sourceNotice",
-        "navigation": "textButton.default"
+        "navigation": "textButton.default",
+        "folders": "directoryList.default"
       }
     }
   }

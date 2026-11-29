@@ -2,6 +2,7 @@
 
 #include "app/PlayerMusicSources.h"
 #include "ui/SourceItemTable.h"
+#include "ui/settings/MusicDirectoriesPanel.h"
 #include "ui/SkinScrollViewport.h"
 #include "ui/UiContentTransition.h"
 
@@ -9,14 +10,14 @@ class MusicSourcesPanel final : public juce::Component
 {
 public:
     using OpenLink = std::function<void (const juce::URL&)>;
-    MusicSourcesPanel (PlayerMusicSources&, JuceSkinAdapter&, OpenLink = [] (const juce::URL& url) { url.launchInDefaultBrowser(); });
+    MusicSourcesPanel (PlayerMusicSources&, JuceSkinAdapter&, MusicDirectoriesPanel&, OpenLink = [] (const juce::URL& url) { url.launchInDefaultBrowser(); });
     ~MusicSourcesPanel() override;
     void refresh();
     void importExtension();
     void resized() override;
     void lookAndFeelChanged() override;
 private:
-    enum Area { webDav = 1, extensions, cache };
+    enum Area { webDav = 1, extensions, cache, folders };
     void refreshContent();
     void switchArea();
     void selectConnection();
@@ -37,10 +38,11 @@ private:
     void openSourceLink (bool update);
     PlayerMusicSources& sources;
     JuceSkinAdapter& adapter;
+    MusicDirectoriesPanel& localFolders;
     OpenLink openLink;
     SkinScrollViewport scroll { "Music source settings" };
-    juce::Component form, feedback;
-    std::array<juce::TextButton, 3> navigation;
+    juce::Component form, feedback, folderContent;
+    std::array<juce::TextButton, 4> navigation;
     juce::ComboBox area, connections, installed, provider, catalogue, playback, quality, cacheBudget;
     juce::Label areaLabel, connectionLabel, extensionLabel, providerLabel, catalogueLabel, playbackLabel, qualityLabel,
         status, directory, usage, budgetLabel, assignments, candidate;

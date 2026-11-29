@@ -796,7 +796,7 @@ void MusicLibraryPanel::performAction (int action, std::vector<juce::String> ids
     }
     if (action == 45)
     {
-        if (onStatus) onStatus ("Refreshing playlist…", false);
+        if (onStatus) onStatus (juce::String::fromUTF8 ("Refreshing playlist…"), false);
         controller.musicSources().refreshPlaylist (origin.substring (9),
             [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this] (const juce::String& message, bool error)
             { if (safe && onStatus) onStatus (message, error); });

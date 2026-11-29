@@ -74,7 +74,7 @@ void LoudnessControls::refresh (bool ready)
     mode.setEnabled (processingReady);
     target.setEnabled (processingReady && prefs.mode != LoudnessMode::off);
     preventClipping.setEnabled (processingReady && prefs.mode != LoudnessMode::off);
-    heading.setText (systemPlayback ? "Loudness · Normalization bypassed" : "Loudness", juce::dontSendNotification);
+    heading.setText (juce::String::fromUTF8 (systemPlayback ? "Loudness · Normalization bypassed" : "Loudness"), juce::dontSendNotification);
     juce::String text;
     if (scan.running) text = "Analyzing " + juce::String (scan.completed) + " / " + juce::String (scan.total) + juce::String::fromUTF8 (" · ") + scan.currentFile;
     else

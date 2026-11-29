@@ -57,14 +57,15 @@ public:
         auto components = juce::KeyboardFocusTraverser::getAllComponents (parent);
         const auto order = [parent] (const juce::Component* component)
         {
+            int result = std::numeric_limits<int>::max();
             for (auto* current = component; current != nullptr && current != parent;
                  current = current->getParentComponent())
                 if (current->getProperties().contains (SkinComponentBindings::componentIdProperty))
                 {
                     const auto declared = current->getExplicitFocusOrder();
-                    return declared > 0 ? declared : std::numeric_limits<int>::max();
+                    result = declared > 0 ? declared : std::numeric_limits<int>::max();
                 }
-            return std::numeric_limits<int>::max();
+            return result;
         };
         // Keep JUCE's order inside each public composite control.
         std::stable_sort (components.begin(), components.end(), [&] (auto* first, auto* second)

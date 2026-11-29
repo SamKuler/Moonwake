@@ -16,6 +16,7 @@ public:
     explicit MusicDirectoriesPanel (JuceSkinAdapter&);
     ~MusicDirectoriesPanel();
     void addTo (juce::Component&);
+    void layoutInSources (juce::Component& parent, const juce::Component& styleOwner);
     void bind (SkinComponentBindings&, SkinValidationReport&);
     void refresh (const std::vector<MusicDirectory>&);
     void setScanState (bool running, const juce::String& status);
@@ -27,6 +28,7 @@ public:
     std::function<void (const juce::String&, bool)> onAutomaticChanged;
 
 private:
+    JuceSkinAdapter& adapter;
     class DirectoryList;
     void updateActions (bool scanning);
     std::vector<juce::Component*> controls();

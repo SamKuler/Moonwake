@@ -45,7 +45,7 @@ private:
     juce::TextButton search { "Search" }, preview { "Preview playlist" }, import { "Import extension" },
         manage { "Music sources" }, previous { "Previous" }, next { "Next" }, play { "Play" },
         enqueue { "Add to queue" }, link { "Open source link" }, save { "Save as new" }, update { "Update playlist" }, more { "Actions" }, reloadCollections { "Refresh" }, moreCollections { "Load more" };
-    juce::Label status, collectionHeading, collectionStatus;
+    juce::Label status, emptyGuidance, collectionHeading, collectionStatus;
     juce::ComboBox collectionKind;
     juce::ListBox collectionList { "Charts and playlists", this };
     SourceItemTable results;
@@ -55,7 +55,7 @@ private:
     std::shared_ptr<const CatalogCollectionPage> displayedCollections;
     std::vector<size_t> collectionRows;
     juce::String selectedCollection, requestedCollections;
-    bool updatingCollectionSelection = false;
+    bool updatingCollectionSelection = false, catalogueCanBeEnabled = false;
     juce::StringArray matchingPlaylists;
     juce::Rectangle<int> contentBounds;
     UiContentTransition contentTransition { *this, adapter, SkinRenderTarget::onlineCatalog };

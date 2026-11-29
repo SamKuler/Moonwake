@@ -54,8 +54,8 @@ juce::StringArray describe (const ImportedMusicSource& source, bool showName)
 }
 }
 
-MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& skin, OpenLink opener)
-    : sources (s), adapter (skin), openLink (std::move (opener)), items (skin, "Item", "Path", "Type")
+MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& skin, MusicDirectoriesPanel& directories, OpenLink opener)
+    : sources (s), adapter (skin), localFolders (directories), openLink (std::move (opener)), items (skin, "Item", "Path", "Type")
 {
     addAndMakeVisible (scroll);
     addChildComponent (feedback);
@@ -69,7 +69,14 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     };
     addControl (areaLabel); addControl (area);
     label (areaLabel, "Music sources"); area.setTitle ("Music sources");
-    populate (area, { "WebDAV", "Extensions", "Cache" }, 0);
+    area.addItem ("Folders", folders);
+    area.addItem ("WebDAV", webDav);
+    area.addItem ("Extensions", extensions);
+    area.addItem ("Cache", cache);
+    area.setSelectedId (folders, juce::dontSendNotification);
+    form.addChildComponent (folderContent);
+    folderContent.setTitle ("Local music folders");
+    localFolders.addTo (folderContent);
     for (size_t i = 0; i < navigation.size(); ++i)
     {
         auto& tab = navigation[i];
@@ -194,6 +201,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     clear.onClick = [this] { sources.inspectAudioCache (true); };
     scroll.watchNestedViewports();
     progress.setPercentageDisplay (false);
+    progress.setStyle (juce::ProgressBar::Style::circular);
     refresh();
 }
 MusicSourcesPanel::~MusicSourcesPanel() { scroll.setViewedComponent (nullptr); }
@@ -291,10 +299,10 @@ void MusicSourcesPanel::showExtensionActions()
     if (! selected || sources.view().busy) return;
     juce::PopupMenu menu;
     menu.setLookAndFeel (&adapter);
-    menu.addItem (1, "Replace extension…");
+    menu.addItem (1, juce::String::fromUTF8 ("Replace extension…"));
     menu.addItem (2, "Roll back extension", selected->rollbackDigest.isNotEmpty());
     menu.addSeparator();
-    menu.addItem (3, "Remove extension…");
+    menu.addItem (3, juce::String::fromUTF8 ("Remove extension…"));
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&extensionActions),
         [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), id = extensionId, revision = selected->digest] (int action)
         {
@@ -347,7 +355,9 @@ void MusicSourcesPanel::updatePreferences()
     const auto* cat = OnlineMusicCatalog::selected (config, providerId, false);
     const auto* play = OnlineMusicCatalog::selected (config, providerId, true);
     populate (catalogue, names, cat ? catalogIds.indexOf (cat->id) : -1);
+    catalogue.setTextWhenNothingSelected (names.isEmpty() ? "No catalogue extension" : "Choose catalogue");
     populate (playback, players, play ? playbackIds.indexOf (play->id) : -1);
+    playback.setTextWhenNothingSelected (players.isEmpty() ? "No playback extension" : "Choose playback source");
     auto qualities = play ? play->providers.at (providerId).qualities : juce::StringArray {};
     qualities.insert (0, "Source default");
     const auto pref = config.preferences.find (providerId);
@@ -446,7 +456,7 @@ void MusicSourcesPanel::refreshContent()
     label (directory, fields[0].getText().trim() + "  /" + v.directory);
     label (status, (area.getSelectedId() == cache && completedBeforeCache.isNotEmpty() ? completedBeforeCache + " " : juce::String {})
         + (v.message.isEmpty() ? juce::String {} : v.message + " ") + (v.error.isNotEmpty() ? v.error
-        : v.busy ? (v.processed > 0 ? "Processed " + juce::String (v.processed) : juce::String::fromUTF8 ("Working…"))
+        : v.busy ? (v.processed > 0 ? "Processed " + juce::String (v.processed) : juce::String::fromUTF8 (area.getSelectedId() == cache && ! cacheReadPending ? "Updating audio cache…" : "Working…"))
         : tested ? juce::String ("Connection successful.") : juce::String {}));
     if (v.cacheUsage)
         label (usage, juce::File::descriptionOfSizeInBytes (v.cacheUsage->used) + " used of "
@@ -469,6 +479,7 @@ void MusicSourcesPanel::applyStyles()
     const auto target = SkinRenderTarget::musicSources;
     for (auto* c : form.getChildren())
     {
+        if (c == &folderContent) continue;
         const char* slot = c == &usage ? "status" : dynamic_cast<juce::Label*> (c) ? "field.label"
             : dynamic_cast<juce::TextEditor*> (c) ? "field.editor" : dynamic_cast<juce::ComboBox*> (c) ? "selector"
             : c == &enabled ? "enabled" : c == &items ? "items" : "action";
@@ -490,7 +501,12 @@ void MusicSourcesPanel::applyStyles()
     }
     adapter.applySlotStyle (status, *this, target, "status");
     adapter.applySlotStyle (progress, *this, target, "progress");
-    adapter.applySlotStyle (cancel, *this, target, "action");
+    adapter.applySlotStyle (cancel, *this, target, "action.secondary", "action");
+    SkinRenderContext textContext;
+    textContext.bounds = textContext.contentBounds = { 0, 0, 200, 32 };
+    if (const auto text = adapter.textStyleFor (status, SkinRenderTarget::label, textContext))
+        progress.setColour (juce::ProgressBar::foregroundColourId, text->colour);
+    progress.setColour (juce::ProgressBar::backgroundColourId, juce::Colours::transparentBlack);
     adapter.configureListBox (items);
 }
 void MusicSourcesPanel::resized()
@@ -506,9 +522,11 @@ void MusicSourcesPanel::resized()
     const int formWidth = juce::jmin (620, available);
     const bool directoryVisible = area.getSelectedId() == webDav && browsing;
     const bool busy = sources.view().busy;
-    const bool hasFeedback = busy || status.getText().isNotEmpty();
+    const bool isFolders = area.getSelectedId() == folders;
+    const bool isCache = area.getSelectedId() == cache;
+    const bool hasFeedback = ! isFolders && (isCache || busy || status.getText().isNotEmpty());
     const int feedbackHeight = juce::jmax (32, 18 + gap + 6);
-    const int feedbackSpace = feedbackHeight + gap;
+    const int feedbackSpace = isFolders ? 0 : feedbackHeight + gap;
     const int viewHeight = getHeight() - feedbackSpace;
     const int tableMinimum = items.getHeaderHeight() + items.getRowHeight() + 2 * items.getOutlineThickness();
     const int controlHeight = 32;
@@ -563,7 +581,7 @@ void MusicSourcesPanel::resized()
         {
             place (areaLabel, header);
             auto nav = line (controlHeight);
-            actions (nav, { &navigation[0], &navigation[1], &navigation[2] });
+            actions (nav, { &navigation[0], &navigation[1], &navigation[2], &navigation[3] });
         }
         else
         {
@@ -574,7 +592,13 @@ void MusicSourcesPanel::resized()
         y += groupGap - gap;
     }
     const int bodyTop = y;
-    if (area.getSelectedId() == webDav)
+    if (isFolders)
+    {
+        place (folderContent, { left, y, available, juce::jmax (280, viewHeight - pad - y) });
+        localFolders.layoutInSources (folderContent, *this);
+        y = folderContent.getBottom();
+    }
+    else if (area.getSelectedId() == webDav)
     {
         const bool saved = connectionIds.size() > 1;
         const int editorHeight = (saved ? fieldHeight : 24) + 5 * (fieldHeight + gap) + 32 + groupGap;
@@ -696,14 +720,14 @@ void MusicSourcesPanel::resized()
         feedback.setBounds (pad, juce::jmin (viewHeight, contentBottom) + gap - (directoryVisible ? pad : 0),
                             directoryVisible ? available : formWidth, feedbackHeight);
         auto bounds = feedback.getLocalBounds();
-        if (busy)
+        cancel.setBounds (bounds.removeFromRight (juce::jmin (96, bounds.getWidth() / 3)));
+        bounds.removeFromRight (gap);
+        if (! isCache)
         {
-            cancel.setBounds (bounds.removeFromRight (juce::jmin (96, bounds.getWidth() / 3)));
-            bounds.removeFromRight (gap);
-            status.setBounds (bounds.removeFromTop (18));
-            progress.setBounds (bounds.removeFromBottom (6));
+            progress.setBounds (bounds.removeFromLeft (18).withSizeKeepingCentre (18, 18));
+            bounds.removeFromLeft (gap);
         }
-        else status.setBounds (bounds);
+        status.setBounds (bounds);
     }
-    cancel.setVisible (busy); progress.setVisible (busy);
+    cancel.setVisible (busy); progress.setVisible (busy && ! isCache);
 }

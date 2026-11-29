@@ -214,7 +214,7 @@ private:
     SkinLibraryPanel skinLibraryPanel;
     MusicLibraryPanel musicLibraryPanel;
     OnlineMusicPanel onlineMusicPanel { controller, skinAdapter };
-    MusicSourcesPanel musicSourcesPanel { controller.musicSources(), skinAdapter };
+    MusicSourcesPanel musicSourcesPanel { controller.musicSources(), skinAdapter, musicDirectoriesPanel };
     uint64_t sourceViewRevision = 0;
     juce::String contentTrackId, contentArtworkUrl, contentManualArtwork, artworkDependency, lyricsDependency;
     juce::File currentSourceCover;

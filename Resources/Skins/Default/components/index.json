@@ -1388,7 +1388,7 @@
         "field.editor": "textEditor.listening",
         "selector": "comboBox.listening",
         "action": "textButton.listeningNeutral",
-        "enabled": "toggleButton.listeningFormatToggle",
+        "enabled": "toggleButton.listening",
         "items": "table.listeningSourceItems",
         "progress": "progressBar.listening",
         "status": "label.listeningMuted",
@@ -1398,7 +1398,8 @@
         "section": "label.listeningSection",
         "action.primary": "textButton.listeningPrimary",
         "action.secondary": "textButton.listeningFieldAction",
-        "notice": "textEditor.listeningReadOnlyNotice"
+        "notice": "textEditor.listeningReadOnlyNotice",
+        "folders": "directoryList.listening"
       }
     },
     "studio": {
@@ -1408,7 +1409,7 @@
         "field.editor": "textEditor.studio",
         "selector": "comboBox.studio",
         "action": "textButton.studioNeutral",
-        "enabled": "toggleButton.studioFormatToggle",
+        "enabled": "toggleButton.studio",
         "items": "table.studioSourceItems",
         "progress": "progressBar.studio",
         "status": "label.studioMuted",
@@ -1418,7 +1419,8 @@
         "section": "label.studioSection",
         "action.primary": "textButton.studioPrimary",
         "action.secondary": "textButton.studioFieldAction",
-        "notice": "textEditor.studioReadOnlyNotice"
+        "notice": "textEditor.studioReadOnlyNotice",
+        "folders": "directoryList.studio"
       }
     }
   }

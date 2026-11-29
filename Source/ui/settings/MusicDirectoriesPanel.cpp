@@ -1,6 +1,7 @@
 #include "MusicDirectoriesPanel.h"
 
 #include "SettingsSkinContext.h"
+#include "ui/SourcePanelActions.h"
 
 #include <algorithm>
 
@@ -114,8 +115,8 @@ private:
     JuceSkinAdapter& adapter;
 };
 
-MusicDirectoriesPanel::MusicDirectoriesPanel (JuceSkinAdapter& adapter)
-    : directories (std::make_unique<DirectoryList> (adapter))
+MusicDirectoriesPanel::MusicDirectoriesPanel (JuceSkinAdapter& skin)
+    : adapter (skin), directories (std::make_unique<DirectoryList> (skin))
 {
     heading.setText ("Music folders", juce::dontSendNotification);
     heading.setName ("Music library settings");
@@ -141,6 +142,47 @@ std::vector<juce::Component*> MusicDirectoriesPanel::controls()
     return { &heading, directories.get(), &add, &scan, &cancel, &remove, &automatic, &status };
 }
 void MusicDirectoriesPanel::addTo (juce::Component& parent) { for (auto* component : controls()) parent.addAndMakeVisible (component); }
+void MusicDirectoriesPanel::layoutInSources (juce::Component& parent, const juce::Component& styleOwner)
+{
+    addTo (parent);
+    heading.setVisible (false);
+    const auto target = SkinRenderTarget::musicSources;
+    adapter.applySlotStyle (add, styleOwner, target, "action.primary", "action");
+    adapter.applySlotStyle (scan, styleOwner, target, "action.secondary", "action");
+    adapter.applySlotStyle (cancel, styleOwner, target, "action.secondary", "action");
+    adapter.applySlotStyle (remove, styleOwner, target, "action.secondary", "action");
+    adapter.applySlotStyle (automatic, styleOwner, target, "enabled");
+    adapter.applySlotStyle (status, styleOwner, target, "status");
+    adapter.applySlotStyle (*directories, styleOwner, target, "folders");
+    directories->getProperties().remove (JuceSkinAdapter::presentationProperty);
+    const auto style = adapter.controlStyleFor (styleOwner, target);
+    const int gap = juce::roundToInt (style && style->itemGap ? *style->itemGap : 6);
+    const int groupGap = juce::jmax (12, 2 * gap);
+    constexpr int height = 32;
+    auto bounds = parent.getLocalBounds();
+    int x = bounds.getX(), y = bounds.getY(), order = 0;
+    for (auto* button : std::initializer_list<juce::Button*> { &add, &scan, &remove, &automatic })
+    {
+        auto width = sourceActionWidth (adapter, *button, height);
+        if (button == &scan) width = juce::jmax (width, sourceActionWidth (adapter, cancel, height));
+        width = juce::jmin (width, bounds.getWidth());
+        if (x > bounds.getX() && x + width > bounds.getRight()) { x = bounds.getX(); y += height + gap; }
+        button->setBounds (x, y, width, height);
+        button->setExplicitFocusOrder (++order);
+        x += width + gap;
+    }
+    cancel.setBounds (scan.getBounds());
+    cancel.setExplicitFocusOrder (scan.getExplicitFocusOrder());
+    scan.setVisible (! taskButtons.isActive());
+    cancel.setVisible (taskButtons.isActive());
+    y += height + groupGap;
+    const int maximumListHeight = juce::jmax (96, bounds.getBottom() - y - gap - 24);
+    const int rowsHeight = directories->getRowHeight() * static_cast<int> (directories->items.size());
+    const int listHeight = juce::jlimit (96, maximumListHeight, rowsHeight);
+    directories->setBounds (bounds.getX(), y, bounds.getWidth(), listHeight);
+    directories->setExplicitFocusOrder (++order);
+    status.setBounds (bounds.getX(), directories->getBottom() + gap, bounds.getWidth(), 24);
+}
 void MusicDirectoriesPanel::bind (SkinComponentBindings& bindings, SkinValidationReport& report)
 {
     const juce::StringArray ids { "heading", "directories", "add", "scan", "cancel", "remove", "automatic", "status" };
@@ -153,8 +195,7 @@ void MusicDirectoriesPanel::refresh (const std::vector<MusicDirectory>& items)
     const bool countChanged = directories->items.size() != items.size();
     directories->refresh (items);
     updateActions (taskButtons.isActive());
-    if (countChanged && onContentHeightChanged && directories->isVisible()
-        && directories->getProperties()[JuceSkinAdapter::presentationProperty].toString() == "fitRows")
+    if (countChanged && onContentHeightChanged && directories->isVisible())
         onContentHeightChanged();
 }
 void MusicDirectoriesPanel::setVisible (bool visible) { for (auto* component : controls()) component->setVisible (visible); }

@@ -159,6 +159,7 @@
   },
   "toggleButton": {
     "default": "components/toggle-button.json",
+    "sourceEnabled": "components/source-enabled-toggle.json",
     "shuffle": "components/shuffle-button.json"
   },
   "comboBox": {
@@ -477,7 +478,7 @@
         "field.editor": "textEditor.default",
         "selector": "comboBox.default",
         "action": "textButton.default",
-        "enabled": "toggleButton.default",
+        "enabled": "toggleButton.sourceEnabled",
         "items": "table.default",
         "progress": "progressBar.default",
         "status": "label.default",
@@ -485,7 +486,9 @@
         "section": "label.section",
         "action.primary": "textButton.primary",
         "action.secondary": "textButton.default",
-        "notice": "textEditor.sourceNotice"
+        "notice": "textEditor.sourceNotice",
+        "folders": "directoryList.default",
+        "navigation": "textButton.default"
       }
     }
   }

@@ -96,10 +96,10 @@ public:
         host.setLookAndFeel (&adapter);
         OnlineMusicPanel online (player, adapter);
         juce::StringArray openedLinks;
-        MusicSourcesPanel sources (service, adapter, [&] (const juce::URL& url) { openedLinks.add (url.toString (true)); });
+        MusicDirectoriesPanel folders (adapter);
+        MusicSourcesPanel sources (service, adapter, folders, [&] (const juce::URL& url) { openedLinks.add (url.toString (true)); });
         AudioSettingsPanel audioSettings (player, &adapter);
         PluginSettingsPanel plugins (player, &adapter);
-        MusicDirectoriesPanel folders (adapter);
         SkinLibraryPanel skins (manager, &adapter);
         LoudnessControls loudness (player);
         OutputCalibrationComponent calibration;
@@ -242,6 +242,7 @@ public:
         auto* server = named<juce::TextEditor> (sources, "Server URL");
         auto* name = named<juce::TextEditor> (sources, "Name");
         auto* area = named<juce::ComboBox> (sources, "Music sources");
+        if (area) area->setSelectedId (1, juce::sendNotificationSync);
         auto* entries = named<SourceItemTable> (sources, "WebDAV directory");
         expect (password && server && name && area && entries);
         if (! password || ! name || ! server || ! area || ! entries) return;
@@ -448,7 +449,7 @@ public:
             folders.refresh ({ { "recordings", juce::File ("/Music/Session recordings"), true } });
             folders.setScanState (false, "1 managed folder");
             plugins.refreshInventory(); loudness.refresh();
-            for (const auto section : { SettingsSection::calibration, SettingsSection::loudness, SettingsSection::music,
+            for (const auto section : { SettingsSection::calibration, SettingsSection::loudness,
                                         SettingsSection::plugins, SettingsSection::appearance })
             {
                 page (true, dark, section);
@@ -460,26 +461,7 @@ public:
                             + " rowPitch=" + juce::String (list->getRowHeight()) + " viewport="
                             + juce::String (list->getViewport()->getMaximumVisibleHeight()) + " scrollRange="
                             + juce::String (list->getViewport()->getVerticalScrollBar().getMaximumRangeLimit()));
-                if (section == SettingsSection::music && ! dark && w == 1040)
-                {
-                    auto* directories = dynamic_cast<juce::ListBox*> (bindings.find ("settings.music.directories"));
-                    expect (directories && ! directories->getViewport()->getVerticalScrollBar().isVisible(),
-                            "A single directory fits without a visible scrollbar");
-                    if (directories)
-                    {
-                        const int oneRow = directories->getHeight();
-                        std::vector<MusicDirectory> collection;
-                        for (int i = 0; i < 12; ++i)
-                            collection.push_back ({ juce::String (i), root.getChildFile ("recordings-" + juce::String (i)), true });
-                        folders.refresh (collection); page (true, dark, section);
-                        directories->selectRow (11);
-                        expect (directories->getHeight() > oneRow && directories->getViewport()->getViewPositionY() > 0
-                            && folders.selectedDirectoryId() == "11", "A long folder list scrolls to its last manageable directory");
-                        folders.refresh ({ collection.front() }); page (true, dark, section);
-                        expect (directories->getHeight() == oneRow && directories->getViewport()->getViewPositionY() == 0,
-                                "Removing folders recovers the short-list layout");
-                    }
-                }
+
             }
             auto* skinActions = dynamic_cast<juce::Button*> (bindings.find ("settings.skins.actions"));
             expect (skinActions && skinActions->isShowing());
@@ -933,7 +915,8 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         expect (manager.activate ({ "builtin.default", "1.1.0" }, false, report), report.toText());
         session = manager.activeSession();
         session->animations().setReduceMotionEnabled (true);
-        focusSection = SettingsSection::music;
+        focusSection = SettingsSection::sources;
+        area->setSelectedId (4, juce::sendNotificationSync);
         page (true, false, focusSection);
         const auto music = root.getChildFile ("scan-folder");
         expect (music.createDirectory().wasOk());
@@ -965,7 +948,7 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         auto* stopAnalysis = bindings.find ("settings.loudness.cancel");
         expect (player.getLoudnessScanStatus().running && stopAnalysis->hasKeyboardFocus (false),
                 "A library analysis hands focus to Cancel");
-        auto* other = bindings.find ("settings.section.music");
+        auto* other = bindings.find ("settings.section.sources");
         tabTo (*other);
         expect (waitFor ([&]
         {

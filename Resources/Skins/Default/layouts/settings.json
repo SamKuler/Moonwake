@@ -247,15 +247,6 @@
                             "shrink": 0
                           },
                           {
-                            "id": "room-settings-4",
-                            "type": "component",
-                            "component": "settings.section.music",
-                            "style": "textButton.listeningSettingsCategory",
-                            "focusOrder": 13,
-                            "height": 30,
-                            "shrink": 0
-                          },
-                          {
                             "id": "room-settings-4-sources",
                             "type": "component",
                             "component": "settings.section.sources",
@@ -766,127 +757,6 @@
                                 }
                               ],
                               "visibleWhen": "view.settingsSection == 'loudness'"
-                            },
-                            {
-                              "id": "room-settings-41",
-                              "type": "column",
-                              "shrink": 0,
-                              "padding": 0,
-                              "gap": 16,
-                              "children": [
-                                {
-                                  "id": "room-settings-41-heading",
-                                  "type": "row",
-                                  "height": 36,
-                                  "shrink": 0,
-                                  "gap": 8,
-                                  "align": "center",
-                                  "children": [
-                                    {
-                                      "id": "room-settings-42",
-                                      "type": "component",
-                                      "component": "settings.music.heading",
-                                      "style": "label.listeningSection",
-                                      "height": 32,
-                                      "shrink": 0,
-                                      "grow": 1
-                                    },
-                                    {
-                                      "id": "room-settings-45",
-                                      "type": "component",
-                                      "component": "settings.music.add",
-                                      "style": "textButton.listeningNeutral",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "width": 116,
-                                      "focusOrder": 36
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "room-settings-43",
-                                  "type": "component",
-                                  "component": "settings.music.directories",
-                                  "style": "directoryList.listening",
-                                  "shrink": 0,
-                                  "focusOrder": 37,
-                                  "presentation": "fitRows",
-                                  "minHeight": 56,
-                                  "maxHeight": 168
-                                },
-                                {
-                                  "id": "room-settings-41-selected",
-                                  "type": "row",
-                                  "height": 36,
-                                  "shrink": 0,
-                                  "gap": 8,
-                                  "align": "center",
-                                  "children": [
-                                    {
-                                      "id": "room-settings-49",
-                                      "type": "component",
-                                      "component": "settings.music.automatic",
-                                      "style": "toggleButton.listeningFormatToggle",
-                                      "height": 32,
-                                      "shrink": 0,
-                                      "focusOrder": 38,
-                                      "width": 160
-                                    },
-                                    {
-                                      "id": "room-settings-48",
-                                      "type": "component",
-                                      "component": "settings.music.remove",
-                                      "style": "textButton.listeningNeutral",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "width": 140,
-                                      "focusOrder": 39
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "room-settings-41-scan",
-                                  "type": "row",
-                                  "height": 36,
-                                  "shrink": 0,
-                                  "gap": 8,
-                                  "align": "center",
-                                  "children": [
-                                    {
-                                      "id": "room-settings-46",
-                                      "type": "component",
-                                      "component": "settings.music.scan",
-                                      "style": "textButton.listeningPrimary",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "width": 120,
-                                      "focusOrder": 40,
-                                      "visibleWhen": "not view.settingsTaskActive"
-                                    },
-                                    {
-                                      "id": "room-settings-47",
-                                      "type": "component",
-                                      "component": "settings.music.cancel",
-                                      "style": "textButton.listeningNeutral",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "width": 120,
-                                      "focusOrder": 41,
-                                      "visibleWhen": "view.settingsTaskActive"
-                                    },
-                                    {
-                                      "id": "room-settings-50",
-                                      "type": "component",
-                                      "component": "settings.music.status",
-                                      "style": "label.listeningData",
-                                      "height": 24,
-                                      "shrink": 0,
-                                      "grow": 1
-                                    }
-                                  ]
-                                }
-                              ],
-                              "visibleWhen": "view.settingsSection == 'music'"
                             },
                             {
                               "id": "room-settings-53",
@@ -1727,7 +1597,6 @@
     "audio",
     "calibration",
     "loudness",
-    "music",
     "sources",
     "plugins",
     "appearance"
@@ -1981,15 +1850,6 @@
                                 "component": "settings.section.loudness",
                                 "style": "textButton.listeningSettingsCategory",
                                 "focusOrder": 12,
-                                "height": 30,
-                                "shrink": 0
-                              },
-                              {
-                                "id": "system-live-branch-00--room-settings-111",
-                                "type": "component",
-                                "component": "settings.section.music",
-                                "style": "textButton.listeningSettingsCategory",
-                                "focusOrder": 13,
                                 "height": 30,
                                 "shrink": 0
                               },
@@ -2504,127 +2364,6 @@
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'loudness'"
-                                },
-                                {
-                                  "id": "system-live-branch-00--room-settings-148",
-                                  "type": "column",
-                                  "shrink": 0,
-                                  "padding": 0,
-                                  "gap": 16,
-                                  "children": [
-                                    {
-                                      "id": "system-live-branch-00--room-settings-148-heading",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-00--room-settings-149",
-                                          "type": "component",
-                                          "component": "settings.music.heading",
-                                          "style": "label.listeningSection",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
-                                          "id": "system-live-branch-00--room-settings-152",
-                                          "type": "component",
-                                          "component": "settings.music.add",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 116,
-                                          "focusOrder": 36
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "system-live-branch-00--room-settings-150",
-                                      "type": "component",
-                                      "component": "settings.music.directories",
-                                      "style": "directoryList.listening",
-                                      "shrink": 0,
-                                      "focusOrder": 37,
-                                      "presentation": "fitRows",
-                                      "minHeight": 56,
-                                      "maxHeight": 168
-                                    },
-                                    {
-                                      "id": "system-live-branch-00--room-settings-148-selected",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-00--room-settings-156",
-                                          "type": "component",
-                                          "component": "settings.music.automatic",
-                                          "style": "toggleButton.listeningFormatToggle",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "focusOrder": 38,
-                                          "width": 160
-                                        },
-                                        {
-                                          "id": "system-live-branch-00--room-settings-155",
-                                          "type": "component",
-                                          "component": "settings.music.remove",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 140,
-                                          "focusOrder": 39
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "system-live-branch-00--room-settings-148-scan",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-00--room-settings-153",
-                                          "type": "component",
-                                          "component": "settings.music.scan",
-                                          "style": "textButton.listeningPrimary",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 40,
-                                          "visibleWhen": "not view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "system-live-branch-00--room-settings-154",
-                                          "type": "component",
-                                          "component": "settings.music.cancel",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 41,
-                                          "visibleWhen": "view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "system-live-branch-00--room-settings-157",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.listeningData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        }
-                                      ]
-                                    }
-                                  ],
-                                  "visibleWhen": "view.settingsSection == 'music'"
                                 },
                                 {
                                   "id": "system-live-branch-00--room-settings-160",
@@ -3730,15 +3469,6 @@
                                 "shrink": 0
                               },
                               {
-                                "id": "live-branch-00--room-settings-111",
-                                "type": "component",
-                                "component": "settings.section.music",
-                                "style": "textButton.listeningSettingsCategory",
-                                "focusOrder": 13,
-                                "height": 30,
-                                "shrink": 0
-                              },
-                              {
                                 "id": "live-branch-00--room-settings-111-sources",
                                 "type": "component",
                                 "component": "settings.section.sources",
@@ -4249,127 +3979,6 @@
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'loudness'"
-                                },
-                                {
-                                  "id": "live-branch-00--room-settings-148",
-                                  "type": "column",
-                                  "shrink": 0,
-                                  "padding": 0,
-                                  "gap": 16,
-                                  "children": [
-                                    {
-                                      "id": "live-branch-00--room-settings-148-heading",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "live-branch-00--room-settings-149",
-                                          "type": "component",
-                                          "component": "settings.music.heading",
-                                          "style": "label.listeningSection",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
-                                          "id": "live-branch-00--room-settings-152",
-                                          "type": "component",
-                                          "component": "settings.music.add",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 116,
-                                          "focusOrder": 36
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "live-branch-00--room-settings-150",
-                                      "type": "component",
-                                      "component": "settings.music.directories",
-                                      "style": "directoryList.listening",
-                                      "shrink": 0,
-                                      "focusOrder": 37,
-                                      "presentation": "fitRows",
-                                      "minHeight": 56,
-                                      "maxHeight": 168
-                                    },
-                                    {
-                                      "id": "live-branch-00--room-settings-148-selected",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "live-branch-00--room-settings-156",
-                                          "type": "component",
-                                          "component": "settings.music.automatic",
-                                          "style": "toggleButton.listeningFormatToggle",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "focusOrder": 38,
-                                          "width": 160
-                                        },
-                                        {
-                                          "id": "live-branch-00--room-settings-155",
-                                          "type": "component",
-                                          "component": "settings.music.remove",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 140,
-                                          "focusOrder": 39
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "live-branch-00--room-settings-148-scan",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "live-branch-00--room-settings-153",
-                                          "type": "component",
-                                          "component": "settings.music.scan",
-                                          "style": "textButton.listeningPrimary",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 40,
-                                          "visibleWhen": "not view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "live-branch-00--room-settings-154",
-                                          "type": "component",
-                                          "component": "settings.music.cancel",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 41,
-                                          "visibleWhen": "view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "live-branch-00--room-settings-157",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.listeningData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        }
-                                      ]
-                                    }
-                                  ],
-                                  "visibleWhen": "view.settingsSection == 'music'"
                                 },
                                 {
                                   "id": "live-branch-00--room-settings-160",
@@ -5343,15 +4952,6 @@
                                 "shrink": 0
                               },
                               {
-                                "id": "room-settings-111",
-                                "type": "component",
-                                "component": "settings.section.music",
-                                "style": "textButton.listeningSettingsCategory",
-                                "focusOrder": 13,
-                                "height": 30,
-                                "shrink": 0
-                              },
-                              {
                                 "id": "room-settings-111-sources",
                                 "type": "component",
                                 "component": "settings.section.sources",
@@ -5862,127 +5462,6 @@
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'loudness'"
-                                },
-                                {
-                                  "id": "room-settings-148",
-                                  "type": "column",
-                                  "shrink": 0,
-                                  "padding": 0,
-                                  "gap": 16,
-                                  "children": [
-                                    {
-                                      "id": "room-settings-148-heading",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "room-settings-149",
-                                          "type": "component",
-                                          "component": "settings.music.heading",
-                                          "style": "label.listeningSection",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
-                                          "id": "room-settings-152",
-                                          "type": "component",
-                                          "component": "settings.music.add",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 116,
-                                          "focusOrder": 36
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "room-settings-150",
-                                      "type": "component",
-                                      "component": "settings.music.directories",
-                                      "style": "directoryList.listening",
-                                      "shrink": 0,
-                                      "focusOrder": 37,
-                                      "presentation": "fitRows",
-                                      "minHeight": 56,
-                                      "maxHeight": 168
-                                    },
-                                    {
-                                      "id": "room-settings-148-selected",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "room-settings-156",
-                                          "type": "component",
-                                          "component": "settings.music.automatic",
-                                          "style": "toggleButton.listeningFormatToggle",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "focusOrder": 38,
-                                          "width": 160
-                                        },
-                                        {
-                                          "id": "room-settings-155",
-                                          "type": "component",
-                                          "component": "settings.music.remove",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 140,
-                                          "focusOrder": 39
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "room-settings-148-scan",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "room-settings-153",
-                                          "type": "component",
-                                          "component": "settings.music.scan",
-                                          "style": "textButton.listeningPrimary",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 40,
-                                          "visibleWhen": "not view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "room-settings-154",
-                                          "type": "component",
-                                          "component": "settings.music.cancel",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 41,
-                                          "visibleWhen": "view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "room-settings-157",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.listeningData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        }
-                                      ]
-                                    }
-                                  ],
-                                  "visibleWhen": "view.settingsSection == 'music'"
                                 },
                                 {
                                   "id": "room-settings-160",
@@ -7079,15 +6558,6 @@
                                 "shrink": 0
                               },
                               {
-                                "id": "system-live-branch-02--room-settings-111-dark",
-                                "type": "component",
-                                "component": "settings.section.music",
-                                "style": "textButton.studioSettingsCategory",
-                                "focusOrder": 13,
-                                "height": 30,
-                                "shrink": 0
-                              },
-                              {
                                 "id": "system-live-branch-02--room-settings-111-dark-sources",
                                 "type": "component",
                                 "component": "settings.section.sources",
@@ -7598,127 +7068,6 @@
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'loudness'"
-                                },
-                                {
-                                  "id": "system-live-branch-02--room-settings-148-dark",
-                                  "type": "column",
-                                  "shrink": 0,
-                                  "padding": 0,
-                                  "gap": 16,
-                                  "children": [
-                                    {
-                                      "id": "system-live-branch-02--room-settings-148-dark-heading",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-02--room-settings-149-dark",
-                                          "type": "component",
-                                          "component": "settings.music.heading",
-                                          "style": "label.studioSection",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
-                                          "id": "system-live-branch-02--room-settings-152-dark",
-                                          "type": "component",
-                                          "component": "settings.music.add",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 116,
-                                          "focusOrder": 36
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "system-live-branch-02--room-settings-150-dark",
-                                      "type": "component",
-                                      "component": "settings.music.directories",
-                                      "style": "directoryList.studio",
-                                      "shrink": 0,
-                                      "focusOrder": 37,
-                                      "presentation": "fitRows",
-                                      "minHeight": 56,
-                                      "maxHeight": 168
-                                    },
-                                    {
-                                      "id": "system-live-branch-02--room-settings-148-dark-selected",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-02--room-settings-156-dark",
-                                          "type": "component",
-                                          "component": "settings.music.automatic",
-                                          "style": "toggleButton.studioFormatToggle",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "focusOrder": 38,
-                                          "width": 160
-                                        },
-                                        {
-                                          "id": "system-live-branch-02--room-settings-155-dark",
-                                          "type": "component",
-                                          "component": "settings.music.remove",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 140,
-                                          "focusOrder": 39
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "system-live-branch-02--room-settings-148-dark-scan",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-02--room-settings-153-dark",
-                                          "type": "component",
-                                          "component": "settings.music.scan",
-                                          "style": "textButton.studioPrimary",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 40,
-                                          "visibleWhen": "not view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "system-live-branch-02--room-settings-154-dark",
-                                          "type": "component",
-                                          "component": "settings.music.cancel",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 41,
-                                          "visibleWhen": "view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "system-live-branch-02--room-settings-157-dark",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.studioData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        }
-                                      ]
-                                    }
-                                  ],
-                                  "visibleWhen": "view.settingsSection == 'music'"
                                 },
                                 {
                                   "id": "system-live-branch-02--room-settings-160-dark",
@@ -8824,15 +8173,6 @@
                                 "shrink": 0
                               },
                               {
-                                "id": "live-branch-02--room-settings-111-dark",
-                                "type": "component",
-                                "component": "settings.section.music",
-                                "style": "textButton.studioSettingsCategory",
-                                "focusOrder": 13,
-                                "height": 30,
-                                "shrink": 0
-                              },
-                              {
                                 "id": "live-branch-02--room-settings-111-dark-sources",
                                 "type": "component",
                                 "component": "settings.section.sources",
@@ -9343,127 +8683,6 @@
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'loudness'"
-                                },
-                                {
-                                  "id": "live-branch-02--room-settings-148-dark",
-                                  "type": "column",
-                                  "shrink": 0,
-                                  "padding": 0,
-                                  "gap": 16,
-                                  "children": [
-                                    {
-                                      "id": "live-branch-02--room-settings-148-dark-heading",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "live-branch-02--room-settings-149-dark",
-                                          "type": "component",
-                                          "component": "settings.music.heading",
-                                          "style": "label.studioSection",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
-                                          "id": "live-branch-02--room-settings-152-dark",
-                                          "type": "component",
-                                          "component": "settings.music.add",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 116,
-                                          "focusOrder": 36
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "live-branch-02--room-settings-150-dark",
-                                      "type": "component",
-                                      "component": "settings.music.directories",
-                                      "style": "directoryList.studio",
-                                      "shrink": 0,
-                                      "focusOrder": 37,
-                                      "presentation": "fitRows",
-                                      "minHeight": 56,
-                                      "maxHeight": 168
-                                    },
-                                    {
-                                      "id": "live-branch-02--room-settings-148-dark-selected",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "live-branch-02--room-settings-156-dark",
-                                          "type": "component",
-                                          "component": "settings.music.automatic",
-                                          "style": "toggleButton.studioFormatToggle",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "focusOrder": 38,
-                                          "width": 160
-                                        },
-                                        {
-                                          "id": "live-branch-02--room-settings-155-dark",
-                                          "type": "component",
-                                          "component": "settings.music.remove",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 140,
-                                          "focusOrder": 39
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "live-branch-02--room-settings-148-dark-scan",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "live-branch-02--room-settings-153-dark",
-                                          "type": "component",
-                                          "component": "settings.music.scan",
-                                          "style": "textButton.studioPrimary",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 40,
-                                          "visibleWhen": "not view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "live-branch-02--room-settings-154-dark",
-                                          "type": "component",
-                                          "component": "settings.music.cancel",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 41,
-                                          "visibleWhen": "view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "live-branch-02--room-settings-157-dark",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.studioData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        }
-                                      ]
-                                    }
-                                  ],
-                                  "visibleWhen": "view.settingsSection == 'music'"
                                 },
                                 {
                                   "id": "live-branch-02--room-settings-160-dark",
@@ -10437,15 +9656,6 @@
                                 "shrink": 0
                               },
                               {
-                                "id": "room-settings-111-dark",
-                                "type": "component",
-                                "component": "settings.section.music",
-                                "style": "textButton.studioSettingsCategory",
-                                "focusOrder": 13,
-                                "height": 30,
-                                "shrink": 0
-                              },
-                              {
                                 "id": "room-settings-111-dark-sources",
                                 "type": "component",
                                 "component": "settings.section.sources",
@@ -10956,127 +10166,6 @@
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'loudness'"
-                                },
-                                {
-                                  "id": "room-settings-148-dark",
-                                  "type": "column",
-                                  "shrink": 0,
-                                  "padding": 0,
-                                  "gap": 16,
-                                  "children": [
-                                    {
-                                      "id": "room-settings-148-dark-heading",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "room-settings-149-dark",
-                                          "type": "component",
-                                          "component": "settings.music.heading",
-                                          "style": "label.studioSection",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
-                                          "id": "room-settings-152-dark",
-                                          "type": "component",
-                                          "component": "settings.music.add",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 116,
-                                          "focusOrder": 36
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "room-settings-150-dark",
-                                      "type": "component",
-                                      "component": "settings.music.directories",
-                                      "style": "directoryList.studio",
-                                      "shrink": 0,
-                                      "focusOrder": 37,
-                                      "presentation": "fitRows",
-                                      "minHeight": 56,
-                                      "maxHeight": 168
-                                    },
-                                    {
-                                      "id": "room-settings-148-dark-selected",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "room-settings-156-dark",
-                                          "type": "component",
-                                          "component": "settings.music.automatic",
-                                          "style": "toggleButton.studioFormatToggle",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "focusOrder": 38,
-                                          "width": 160
-                                        },
-                                        {
-                                          "id": "room-settings-155-dark",
-                                          "type": "component",
-                                          "component": "settings.music.remove",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 140,
-                                          "focusOrder": 39
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "room-settings-148-dark-scan",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "room-settings-153-dark",
-                                          "type": "component",
-                                          "component": "settings.music.scan",
-                                          "style": "textButton.studioPrimary",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 40,
-                                          "visibleWhen": "not view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "room-settings-154-dark",
-                                          "type": "component",
-                                          "component": "settings.music.cancel",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 41,
-                                          "visibleWhen": "view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "room-settings-157-dark",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.studioData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        }
-                                      ]
-                                    }
-                                  ],
-                                  "visibleWhen": "view.settingsSection == 'music'"
                                 },
                                 {
                                   "id": "room-settings-160-dark",
@@ -12172,15 +11261,6 @@
                                 "shrink": 0
                               },
                               {
-                                "id": "system-live-branch-04--room-settings-4-dark",
-                                "type": "component",
-                                "component": "settings.section.music",
-                                "style": "textButton.studioSettingsCategory",
-                                "focusOrder": 13,
-                                "height": 30,
-                                "shrink": 0
-                              },
-                              {
                                 "id": "system-live-branch-04--room-settings-4-dark-sources",
                                 "type": "component",
                                 "component": "settings.section.sources",
@@ -12691,127 +11771,6 @@
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'loudness'"
-                                },
-                                {
-                                  "id": "system-live-branch-04--room-settings-41-dark",
-                                  "type": "column",
-                                  "shrink": 0,
-                                  "padding": 0,
-                                  "gap": 16,
-                                  "children": [
-                                    {
-                                      "id": "system-live-branch-04--room-settings-41-dark-heading",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-04--room-settings-42-dark",
-                                          "type": "component",
-                                          "component": "settings.music.heading",
-                                          "style": "label.studioSection",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
-                                          "id": "system-live-branch-04--room-settings-45-dark",
-                                          "type": "component",
-                                          "component": "settings.music.add",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 116,
-                                          "focusOrder": 36
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "system-live-branch-04--room-settings-43-dark",
-                                      "type": "component",
-                                      "component": "settings.music.directories",
-                                      "style": "directoryList.studio",
-                                      "shrink": 0,
-                                      "focusOrder": 37,
-                                      "presentation": "fitRows",
-                                      "minHeight": 56,
-                                      "maxHeight": 168
-                                    },
-                                    {
-                                      "id": "system-live-branch-04--room-settings-41-dark-selected",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-04--room-settings-49-dark",
-                                          "type": "component",
-                                          "component": "settings.music.automatic",
-                                          "style": "toggleButton.studioFormatToggle",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "focusOrder": 38,
-                                          "width": 160
-                                        },
-                                        {
-                                          "id": "system-live-branch-04--room-settings-48-dark",
-                                          "type": "component",
-                                          "component": "settings.music.remove",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 140,
-                                          "focusOrder": 39
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "system-live-branch-04--room-settings-41-dark-scan",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-04--room-settings-46-dark",
-                                          "type": "component",
-                                          "component": "settings.music.scan",
-                                          "style": "textButton.studioPrimary",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 40,
-                                          "visibleWhen": "not view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "system-live-branch-04--room-settings-47-dark",
-                                          "type": "component",
-                                          "component": "settings.music.cancel",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 41,
-                                          "visibleWhen": "view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "system-live-branch-04--room-settings-50-dark",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.studioData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        }
-                                      ]
-                                    }
-                                  ],
-                                  "visibleWhen": "view.settingsSection == 'music'"
                                 },
                                 {
                                   "id": "system-live-branch-04--room-settings-53-dark",
@@ -13916,15 +12875,6 @@
                                 "shrink": 0
                               },
                               {
-                                "id": "live-branch-04--room-settings-4-dark",
-                                "type": "component",
-                                "component": "settings.section.music",
-                                "style": "textButton.studioSettingsCategory",
-                                "focusOrder": 13,
-                                "height": 30,
-                                "shrink": 0
-                              },
-                              {
                                 "id": "live-branch-04--room-settings-4-dark-sources",
                                 "type": "component",
                                 "component": "settings.section.sources",
@@ -14435,127 +13385,6 @@
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'loudness'"
-                                },
-                                {
-                                  "id": "live-branch-04--room-settings-41-dark",
-                                  "type": "column",
-                                  "shrink": 0,
-                                  "padding": 0,
-                                  "gap": 16,
-                                  "children": [
-                                    {
-                                      "id": "live-branch-04--room-settings-41-dark-heading",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "live-branch-04--room-settings-42-dark",
-                                          "type": "component",
-                                          "component": "settings.music.heading",
-                                          "style": "label.studioSection",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
-                                          "id": "live-branch-04--room-settings-45-dark",
-                                          "type": "component",
-                                          "component": "settings.music.add",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 116,
-                                          "focusOrder": 36
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "live-branch-04--room-settings-43-dark",
-                                      "type": "component",
-                                      "component": "settings.music.directories",
-                                      "style": "directoryList.studio",
-                                      "shrink": 0,
-                                      "focusOrder": 37,
-                                      "presentation": "fitRows",
-                                      "minHeight": 56,
-                                      "maxHeight": 168
-                                    },
-                                    {
-                                      "id": "live-branch-04--room-settings-41-dark-selected",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "live-branch-04--room-settings-49-dark",
-                                          "type": "component",
-                                          "component": "settings.music.automatic",
-                                          "style": "toggleButton.studioFormatToggle",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "focusOrder": 38,
-                                          "width": 160
-                                        },
-                                        {
-                                          "id": "live-branch-04--room-settings-48-dark",
-                                          "type": "component",
-                                          "component": "settings.music.remove",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 140,
-                                          "focusOrder": 39
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "live-branch-04--room-settings-41-dark-scan",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "live-branch-04--room-settings-46-dark",
-                                          "type": "component",
-                                          "component": "settings.music.scan",
-                                          "style": "textButton.studioPrimary",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 40,
-                                          "visibleWhen": "not view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "live-branch-04--room-settings-47-dark",
-                                          "type": "component",
-                                          "component": "settings.music.cancel",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 41,
-                                          "visibleWhen": "view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "live-branch-04--room-settings-50-dark",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.studioData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        }
-                                      ]
-                                    }
-                                  ],
-                                  "visibleWhen": "view.settingsSection == 'music'"
                                 },
                                 {
                                   "id": "live-branch-04--room-settings-53-dark",
@@ -15528,15 +14357,6 @@
                                 "shrink": 0
                               },
                               {
-                                "id": "room-settings-4-dark",
-                                "type": "component",
-                                "component": "settings.section.music",
-                                "style": "textButton.studioSettingsCategory",
-                                "focusOrder": 13,
-                                "height": 30,
-                                "shrink": 0
-                              },
-                              {
                                 "id": "room-settings-4-dark-sources",
                                 "type": "component",
                                 "component": "settings.section.sources",
@@ -16047,127 +14867,6 @@
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'loudness'"
-                                },
-                                {
-                                  "id": "room-settings-41-dark",
-                                  "type": "column",
-                                  "shrink": 0,
-                                  "padding": 0,
-                                  "gap": 16,
-                                  "children": [
-                                    {
-                                      "id": "room-settings-41-dark-heading",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "room-settings-42-dark",
-                                          "type": "component",
-                                          "component": "settings.music.heading",
-                                          "style": "label.studioSection",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
-                                          "id": "room-settings-45-dark",
-                                          "type": "component",
-                                          "component": "settings.music.add",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 116,
-                                          "focusOrder": 36
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "room-settings-43-dark",
-                                      "type": "component",
-                                      "component": "settings.music.directories",
-                                      "style": "directoryList.studio",
-                                      "shrink": 0,
-                                      "focusOrder": 37,
-                                      "presentation": "fitRows",
-                                      "minHeight": 56,
-                                      "maxHeight": 168
-                                    },
-                                    {
-                                      "id": "room-settings-41-dark-selected",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "room-settings-49-dark",
-                                          "type": "component",
-                                          "component": "settings.music.automatic",
-                                          "style": "toggleButton.studioFormatToggle",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "focusOrder": 38,
-                                          "width": 160
-                                        },
-                                        {
-                                          "id": "room-settings-48-dark",
-                                          "type": "component",
-                                          "component": "settings.music.remove",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 140,
-                                          "focusOrder": 39
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "room-settings-41-dark-scan",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "room-settings-46-dark",
-                                          "type": "component",
-                                          "component": "settings.music.scan",
-                                          "style": "textButton.studioPrimary",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 40,
-                                          "visibleWhen": "not view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "room-settings-47-dark",
-                                          "type": "component",
-                                          "component": "settings.music.cancel",
-                                          "style": "textButton.studioNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 41,
-                                          "visibleWhen": "view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "room-settings-50-dark",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.studioData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        }
-                                      ]
-                                    }
-                                  ],
-                                  "visibleWhen": "view.settingsSection == 'music'"
                                 },
                                 {
                                   "id": "room-settings-53-dark",
@@ -17263,15 +15962,6 @@
                                 "shrink": 0
                               },
                               {
-                                "id": "system-live-branch-06--room-settings-4",
-                                "type": "component",
-                                "component": "settings.section.music",
-                                "style": "textButton.listeningSettingsCategory",
-                                "focusOrder": 13,
-                                "height": 30,
-                                "shrink": 0
-                              },
-                              {
                                 "id": "system-live-branch-06--room-settings-4-sources",
                                 "type": "component",
                                 "component": "settings.section.sources",
@@ -17782,127 +16472,6 @@
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'loudness'"
-                                },
-                                {
-                                  "id": "system-live-branch-06--room-settings-41",
-                                  "type": "column",
-                                  "shrink": 0,
-                                  "padding": 0,
-                                  "gap": 16,
-                                  "children": [
-                                    {
-                                      "id": "system-live-branch-06--room-settings-41-heading",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-06--room-settings-42",
-                                          "type": "component",
-                                          "component": "settings.music.heading",
-                                          "style": "label.listeningSection",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
-                                          "id": "system-live-branch-06--room-settings-45",
-                                          "type": "component",
-                                          "component": "settings.music.add",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 116,
-                                          "focusOrder": 36
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "system-live-branch-06--room-settings-43",
-                                      "type": "component",
-                                      "component": "settings.music.directories",
-                                      "style": "directoryList.listening",
-                                      "shrink": 0,
-                                      "focusOrder": 37,
-                                      "presentation": "fitRows",
-                                      "minHeight": 56,
-                                      "maxHeight": 168
-                                    },
-                                    {
-                                      "id": "system-live-branch-06--room-settings-41-selected",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-06--room-settings-49",
-                                          "type": "component",
-                                          "component": "settings.music.automatic",
-                                          "style": "toggleButton.listeningFormatToggle",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "focusOrder": 38,
-                                          "width": 160
-                                        },
-                                        {
-                                          "id": "system-live-branch-06--room-settings-48",
-                                          "type": "component",
-                                          "component": "settings.music.remove",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 140,
-                                          "focusOrder": 39
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "system-live-branch-06--room-settings-41-scan",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "system-live-branch-06--room-settings-46",
-                                          "type": "component",
-                                          "component": "settings.music.scan",
-                                          "style": "textButton.listeningPrimary",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 40,
-                                          "visibleWhen": "not view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "system-live-branch-06--room-settings-47",
-                                          "type": "component",
-                                          "component": "settings.music.cancel",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 41,
-                                          "visibleWhen": "view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "system-live-branch-06--room-settings-50",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.listeningData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        }
-                                      ]
-                                    }
-                                  ],
-                                  "visibleWhen": "view.settingsSection == 'music'"
                                 },
                                 {
                                   "id": "system-live-branch-06--room-settings-53",
@@ -19000,15 +17569,6 @@
                                 "shrink": 0
                               },
                               {
-                                "id": "live-branch-06--room-settings-4",
-                                "type": "component",
-                                "component": "settings.section.music",
-                                "style": "textButton.listeningSettingsCategory",
-                                "focusOrder": 13,
-                                "height": 30,
-                                "shrink": 0
-                              },
-                              {
                                 "id": "live-branch-06--room-settings-4-sources",
                                 "type": "component",
                                 "component": "settings.section.sources",
@@ -19519,127 +18079,6 @@
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'loudness'"
-                                },
-                                {
-                                  "id": "live-branch-06--room-settings-41",
-                                  "type": "column",
-                                  "shrink": 0,
-                                  "padding": 0,
-                                  "gap": 16,
-                                  "children": [
-                                    {
-                                      "id": "live-branch-06--room-settings-41-heading",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "live-branch-06--room-settings-42",
-                                          "type": "component",
-                                          "component": "settings.music.heading",
-                                          "style": "label.listeningSection",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
-                                          "id": "live-branch-06--room-settings-45",
-                                          "type": "component",
-                                          "component": "settings.music.add",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 116,
-                                          "focusOrder": 36
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "live-branch-06--room-settings-43",
-                                      "type": "component",
-                                      "component": "settings.music.directories",
-                                      "style": "directoryList.listening",
-                                      "shrink": 0,
-                                      "focusOrder": 37,
-                                      "presentation": "fitRows",
-                                      "minHeight": 56,
-                                      "maxHeight": 168
-                                    },
-                                    {
-                                      "id": "live-branch-06--room-settings-41-selected",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "live-branch-06--room-settings-49",
-                                          "type": "component",
-                                          "component": "settings.music.automatic",
-                                          "style": "toggleButton.listeningFormatToggle",
-                                          "height": 32,
-                                          "shrink": 0,
-                                          "focusOrder": 38,
-                                          "width": 160
-                                        },
-                                        {
-                                          "id": "live-branch-06--room-settings-48",
-                                          "type": "component",
-                                          "component": "settings.music.remove",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 140,
-                                          "focusOrder": 39
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "live-branch-06--room-settings-41-scan",
-                                      "type": "row",
-                                      "height": 36,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "live-branch-06--room-settings-46",
-                                          "type": "component",
-                                          "component": "settings.music.scan",
-                                          "style": "textButton.listeningPrimary",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 40,
-                                          "visibleWhen": "not view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "live-branch-06--room-settings-47",
-                                          "type": "component",
-                                          "component": "settings.music.cancel",
-                                          "style": "textButton.listeningNeutral",
-                                          "height": 36,
-                                          "shrink": 0,
-                                          "width": 120,
-                                          "focusOrder": 41,
-                                          "visibleWhen": "view.settingsTaskActive"
-                                        },
-                                        {
-                                          "id": "live-branch-06--room-settings-50",
-                                          "type": "component",
-                                          "component": "settings.music.status",
-                                          "style": "label.listeningData",
-                                          "height": 24,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        }
-                                      ]
-                                    }
-                                  ],
-                                  "visibleWhen": "view.settingsSection == 'music'"
                                 },
                                 {
                                   "id": "live-branch-06--room-settings-53",

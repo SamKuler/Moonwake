@@ -516,7 +516,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
             { "action", "textButton" }, { "action.icon", "textButton", false }, { "action.primary", "textButton", false },
             { "action.secondary", "textButton", false }, { "navigation", "textButton", false }, { "heading", "label", false },
             { "section", "label", false }, { "notice", "textEditor", false }, { "enabled", "toggleButton" }, { "items", "table" },
-            { "progress", "progressBar" }, { "status", "label" }
+            { "progress", "progressBar" }, { "status", "label" }, { "folders", "directoryList", false }
         }), SettingsSection::sources)),
         makeViewDescriptor ("settings.section.plugins"),
         makeViewDescriptor ("settings.section.appearance"),

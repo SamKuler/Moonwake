@@ -29,6 +29,7 @@ public:
     SourceActionHierarchyTests() : UnitTest ("Source action hierarchy", "ui") {}
     void runTest() override
     {
+        beginTest ("Prepare offscreen source action fixtures");
         const auto root = juce::File ("/tmp").getChildFile ("moonwake-action-roles-" + juce::Uuid().toString());
         expect (root.createDirectory().wasOk());
         juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
@@ -131,6 +132,115 @@ public:
         manage->onClick();
         expectEquals (imports, 1);
         expectEquals (management, 1);
+
+        active = normal;
+        const auto source = [&] (juce::String id, juce::StringArray actions, bool enabled)
+        {
+            ImportedMusicSource entry;
+            entry.id = id; entry.name = id; entry.enabled = enabled;
+            entry.scriptFile = root.getChildFile (id + ".js"); entry.digest = id;
+            entry.providers.emplace ("test", MusicSourceProvider { "Test provider", actions, {} });
+            return entry;
+        };
+        const auto inspect = [&] (MusicSourceConfiguration config, const auto& verify)
+        {
+            MusicSourceStore store (root.getChildFile (juce::Uuid().toString() + ".xml"));
+            expect (store.save (config).wasOk());
+            PlayerController fixture (std::make_unique<LibraryAudioBackend>(), scanner, root.getChildFile ("fixture-art"),
+                root.getChildFile ("fixture-audio"), store);
+            OnlineMusicPanel panel (fixture, adapter);
+            host.addAndMakeVisible (panel);
+            panel.getProperties().set (JuceSkinAdapter::styleProperty, "onlineCatalog.listening");
+            panel.setBounds (0, 0, 480, 240);
+            verify (panel, fixture.musicSources());
+        };
+        const auto childWithTitle = []<typename T> (juce::Component& panel, const char* title) -> T*
+        {
+            for (auto* child : panel.getChildren())
+                if (auto* result = dynamic_cast<T*> (child); result && result->getTitle() == title) return result;
+            return nullptr;
+        };
+        const auto emptyState = [&] (OnlineMusicPanel& panel, const char* heading)
+        {
+            auto* status = childWithTitle.operator()<juce::Label> (panel, "Online catalogue status");
+            auto* guidance = childWithTitle.operator()<juce::Label> (panel, "Online catalogue guidance");
+            auto* provider = childWithTitle.operator()<juce::ComboBox> (panel, "Catalogue provider and extension");
+            auto* results = childWithTitle.operator()<SourceItemTable> (panel, "Catalogue results");
+            auto* importAction = actionButton (panel, "Import extension");
+            auto* manageAction = actionButton (panel, "Music sources");
+            expect (status && guidance && provider && results && importAction && manageAction);
+            if (! status || ! guidance || ! provider || ! results || ! importAction || ! manageAction) return;
+            expectEquals (status->getText(), juce::String (heading));
+            expect (guidance->isVisible() && guidance->getText().isNotEmpty());
+            expect (! provider->isVisible() && provider->getNumItems() == 0 && ! results->isVisible());
+            expect (importAction->isVisible() && manageAction->isVisible());
+            expect (guidance->getY() >= status->getBottom() && importAction->getY() >= guidance->getBottom());
+            expect (panel.getLocalBounds().contains (guidance->getBounds())
+                && panel.getLocalBounds().contains (importAction->getBounds())
+                && panel.getLocalBounds().contains (manageAction->getBounds()));
+        };
+        beginTest ("First-use Online explains the catalogue requirement and keeps both source actions available");
+        inspect ({}, [&] (auto& panel, auto&) { emptyState (panel, "Add an online catalogue"); });
+
+        beginTest ("Playback-only capabilities remain outside the catalogue selector and explain the missing catalogue");
+        MusicSourceConfiguration playbackOnly;
+        playbackOnly.importedSources.push_back (source ("playback", { "resolve" }, true));
+        inspect (playbackOnly, [&] (auto& panel, auto& api)
+        {
+            emptyState (panel, "Playback sources are enabled");
+            expect (OnlineMusicCatalog::selected (api.view().configuration, "test", true) != nullptr);
+            expect (OnlineMusicCatalog::selected (api.view().configuration, "test", false) == nullptr);
+        });
+
+        beginTest ("An installed catalogue offers management first and appears immediately after it is enabled");
+        auto disabledCatalogue = playbackOnly;
+        disabledCatalogue.importedSources.push_back (source ("catalogue", { "search", "playlist" }, false));
+        inspect (disabledCatalogue, [&] (auto& panel, auto& api)
+        {
+            emptyState (panel, "Enable a catalogue extension");
+            auto* importAction = actionButton (panel, "Import extension");
+            auto* manageAction = actionButton (panel, "Music sources");
+            expect (importAction && manageAction && manageAction->getX() < importAction->getX());
+            int openedManagement = 0;
+            panel.onManageSources = [&] (bool importing) { if (! importing) ++openedManagement; };
+            if (manageAction) manageAction->onClick();
+            expectEquals (openedManagement, 1);
+            expect (api.setEnabled ("catalogue", true).wasOk());
+            panel.refresh();
+            auto* provider = childWithTitle.operator()<juce::ComboBox> (panel, "Catalogue provider and extension");
+            auto* query = childWithTitle.operator()<juce::TextEditor> (panel, "Search terms or playlist link");
+            auto* guidance = childWithTitle.operator()<juce::Label> (panel, "Online catalogue guidance");
+            expect (provider && provider->isVisible() && provider->getNumItems() == 1 && provider->getSelectedId() == 1);
+            expect (query && query->isVisible() && guidance && ! guidance->isVisible());
+            if (query) { query->setText ("Fixture search", false); query->onTextChange(); }
+            expect (actionButton (panel, "Search")->isEnabled());
+            expect (actionButton (panel, "Preview playlist")->isEnabled());
+            expect (api.setEnabled ("catalogue", false).wasOk());
+            panel.refresh();
+            emptyState (panel, "Enable a catalogue extension");
+        });
+
+        beginTest ("Multiple enabled catalogues remain selectable and refresh preserves the chosen source");
+        MusicSourceConfiguration multiple;
+        multiple.importedSources = { source ("first", { "search" }, true), source ("second", { "playlist" }, true) };
+        inspect (multiple, [&] (auto& panel, auto& api)
+        {
+            auto* provider = childWithTitle.operator()<juce::ComboBox> (panel, "Catalogue provider and extension");
+            auto* query = childWithTitle.operator()<juce::TextEditor> (panel, "Search terms or playlist link");
+            expect (provider && query);
+            if (! provider || ! query) return;
+            expect (provider->isVisible() && provider->getNumItems() == 2 && provider->getSelectedId() == 0);
+            provider->setSelectedId (2, juce::dontSendNotification);
+            provider->onChange();
+            panel.refresh();
+            const auto* selected = OnlineMusicCatalog::selected (api.view().configuration, "test", false);
+            expect (selected && selected->id == "second");
+            expectEquals (provider->getSelectedId(), 2);
+            query->setText ("Fixture playlist", false);
+            query->onTextChange();
+            expect (! actionButton (panel, "Search")->isEnabled());
+            expect (actionButton (panel, "Preview playlist")->isEnabled());
+        });
         host.setLookAndFeel (nullptr);
     }
 };

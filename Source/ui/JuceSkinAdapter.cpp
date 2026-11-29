@@ -1004,6 +1004,17 @@ void JuceSkinAdapter::drawProgressBar (
     juce::Graphics& graphics, juce::ProgressBar& progressBar,
     int width, int height, double progress, const juce::String& text)
 {
+    if (progressBar.getResolvedStyle() == juce::ProgressBar::Style::circular)
+    {
+        const auto colour = progressBar.findColour (juce::ProgressBar::foregroundColourId);
+        if (reduceMotionFor (progressBar, SkinRenderTarget::progressBar))
+        {
+            graphics.setColour (colour);
+            graphics.drawEllipse (progressBar.getLocalBounds().toFloat().reduced (4.0f), 1.5f);
+        }
+        else drawSpinningWaitAnimation (graphics, colour, 0, 0, width, height);
+        return;
+    }
     SkinRenderContext context;
     context.bounds = { 0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height) };
     context.contentBounds = context.bounds;

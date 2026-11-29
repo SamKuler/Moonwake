@@ -1290,6 +1290,8 @@ mini 布局可声明 `expandedSize`，格式与 `preferredSize` 一致，数值�
 
 Settings 布局可声明 `settingsSections` 数组，至少包含 audio、plugins、appearance。每个声明分类都须提供可见的 `settings.section.*` 按钮和可达的 Settings 退出入口。既有 Audio、Plugins、Appearance 必需组件按选中分类验证；calibration 要求 `output.calibration`，loudness 要求 `settings.loudness.mode` 与 `settings.loudness.target`，music 要求 `settings.music.directories` 与 `settings.music.add`。省略字段的旧 Settings 布局继续采用整页必需组件规则。
 
+内置皮肤将本地目录管理归入 Sources 的 Folders 标签，使用既有目录配置与扫描任务。`musicSources` 的可选 `folders` slot 指向 `directoryList` renderer；省略时使用默认目录 renderer。添加、扫描、取消和移除操作沿用 Sources 的 action 样式与控件尺寸。旧 `music` 分类及 `settings.music.*` 组件仍供第三方布局使用。
+
 绑定 `effects.browser.open` 后，选择器关闭时保留该入口；展开时须提供 `effects.browser.close`、`effects.filter`、`effects.catalog`、`effects.add`。效果链与插件实例独立于选择器显隐；已打开的原生插件编辑器继续由插件宿主管理。
 
 新增公开组件均使用既有 kind 与 renderer，状态可通过 `state.selected`、`state.enabled`、`state.focused` 等标准上下文绘制：

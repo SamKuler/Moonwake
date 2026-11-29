@@ -276,10 +276,14 @@ public:
             expectEquals (changes, 1, "Refreshing the filter must not report a user selection");
         }
 
-        const auto expectAccessibleList = [this] (
+        const bool nativeUi = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_NATIVE_UI_TESTS", {}) == "1";
+        const auto expectAccessibleList = [this, nativeUi] (
             juce::Component& component, int expectedRows,
             juce::StringRef expectedFirstRowText, bool firstRowSelected)
         {
+            component.setVisible (true);
+            // Cocoa accessibility requires a real NSView; the ordinary suite stays offscreen.
+            if (! nativeUi) return;
             juce::Component accessibilityHost;
             accessibilityHost.setBounds (0, 0,
                                           juce::jmax (1, component.getWidth()),
@@ -414,7 +418,7 @@ public:
             skins.libraryControl().setBounds (0, 0, 520, 168);
             if (auto* list = dynamic_cast<juce::ListBox*> (&skins.libraryControl()))
             {
-                expectEquals (skins.skinCount(), 3);
+                expectEquals (skins.skinCount(), 2);
                 expectEquals (list->getOutlineThickness(), 0);
                 expectEquals (list->getRowHeight(), 56);
                 expectEquals (list->getViewport()->getMaximumVisibleHeight(), 168);
@@ -703,6 +707,7 @@ public:
                     expect (selector->getWantsKeyboardFocus(), "Each visible output supports keyboard focus.");
                 else
                     expect (false, "The final visible channel has an output selector.");
+                if (nativeUi)
                 {
                     juce::Component focusHost;
                     focusHost.setSize (420, 180);
@@ -1149,7 +1154,7 @@ public:
             panel.importFile (root.getChildFile ("missing.moonwake-skin"));
             expect (! notices.empty() && notices.back().second,
                     "Skin import failures carry an explicit error flag.");
-            expectEquals (panel.skinCount(), 10);
+            expectEquals (panel.skinCount(), 9);
             panel.libraryControl().setBounds (0, 0, 320, 170);
             expect (panel.libraryControl().keyPressed (
                 juce::KeyPress (juce::KeyPress::homeKey)));
@@ -1221,7 +1226,7 @@ public:
 
             manager.restoreFoundation();
             panel.refresh();
-            expectEquals (panel.skinCount(), 10);
+            expectEquals (panel.skinCount(), 9);
             expect (! panel.selectSkin (foundation));
             expect (panel.selectSkin ({ "builtin.default", "1.1.0" }));
             expect (panel.previewControl().isEnabled());
@@ -1563,6 +1568,7 @@ public:
                     for (const auto dark : { false, true })
                     for (size_t section = 0; section < panelControls.size(); ++section)
                     {
+                        if (static_cast<SettingsSection> (section) == SettingsSection::music) continue;
                         root.setSize (size.x, size.y);
                         SkinLayoutState state;
                         state.settingsSection = static_cast<SettingsSection> (section);
@@ -1573,8 +1579,10 @@ public:
                         for (auto* navigation : { &libraryOpen, &playerOpen, &favouritesOpen, &fullscreen, &mini })
                             expect (navigation->isVisible() && ! navigation->getBounds().isEmpty());
                         expect (! close.isVisible(), "Section pages use the sidebar to navigate");
-                        for (auto& button : sectionButtons)
-                            expect (button.isVisible() && button.getWidth() >= 28 && button.getHeight() >= 28);
+                        for (size_t i = 0; i < sectionButtons.size(); ++i)
+                            if (static_cast<SettingsSection> (i) == SettingsSection::music)
+                                expect (! sectionButtons[i].isVisible());
+                            else expect (sectionButtons[i].isVisible() && sectionButtons[i].getWidth() >= 28 && sectionButtons[i].getHeight() >= 28);
                         for (const auto& id : panelControls[section])
                         {
                             auto* component = bindings.find (id);

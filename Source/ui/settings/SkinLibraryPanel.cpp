@@ -387,7 +387,7 @@ SkinLibraryPanel::SkinLibraryPanel (SkinManager& managerToUse,
         const auto folder = manager.developerDirectory();
         juce::PopupMenu menu;
         menu.setLookAndFeel (&actionsButton.getLookAndFeel());
-        menu.addItem (1, folder == juce::File() ? "Choose developer folder…" : "Reload developer folder");
+        menu.addItem (1, juce::String::fromUTF8 (folder == juce::File() ? "Choose developer folder…" : "Reload developer folder"));
         menu.addSeparator();
         menu.addItem (2, "Remove selected skin version", removeButton.isEnabled());
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&actionsButton),

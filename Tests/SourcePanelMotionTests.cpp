@@ -68,12 +68,15 @@ public:
         host.setSize (700, 650);
         host.addToDesktop (0);
         host.setVisible (true);
-        MusicSourcesPanel panel (player.musicSources(), adapter);
+        MusicDirectoriesPanel folders (adapter);
+        MusicSourcesPanel panel (player.musicSources(), adapter, folders);
         host.addAndMakeVisible (panel);
         panel.setBounds (host.getLocalBounds());
         auto* area = motionControl<juce::ComboBox> (panel, "Music sources");
         expect (area != nullptr);
         if (! area) return;
+        area->setSelectedId (1, juce::sendNotificationSync);
+        pumpMotion (300);
         const auto capture = [&] { return host.createComponentSnapshot (host.getLocalBounds(), true, UiMotionImage::snapshotScale (host, host.getLocalBounds())); };
         const auto duration = adapter.pageFadeDurationFor (panel, SkinRenderTarget::musicSources);
         expect (duration > 0);
@@ -116,6 +119,12 @@ public:
         expect (viewport && budget);
         if (viewport && budget)
         {
+            auto* feedback = motionControl<juce::Label> (panel, "Source task status");
+            auto* busyProgress = motionControl<juce::ProgressBar> (panel, "Source task progress");
+            expect (feedback && busyProgress);
+            expect (player.musicSources().view().busy);
+            expect (busyProgress && ! busyProgress->isShowing(), "Cache refresh uses inline feedback without a transient progress box");
+            const auto feedbackBounds = feedback ? panel.getLocalArea (feedback, feedback->getLocalBounds()) : juce::Rectangle<int> {};
             const auto workingViewport = viewport->getBounds();
             const auto workingBudget = panel.getLocalArea (budget, budget->getLocalBounds());
             const bool compactNavigation = area->isVisible();
@@ -126,6 +135,9 @@ public:
             expect (viewport->getBounds() == workingViewport, "Task completion preserves the content viewport");
             expect (panel.getLocalArea (budget, budget->getLocalBounds()) == workingBudget);
             expect (area->isVisible() == compactNavigation);
+            if (feedback) expect (panel.getLocalArea (feedback, feedback->getLocalBounds()) == feedbackBounds,
+                                 "Cache feedback retains its baseline and width when the operation completes");
+            expect (busyProgress && ! busyProgress->isShowing());
         }
         beginTest ("Visualizer grid focus uses a mixed frame and preserves full component opacity");
         panel.setVisible (false);

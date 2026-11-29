@@ -64,13 +64,6 @@
             "focusOrder": 3
           },
           {
-            "id": "settings-section-music",
-            "type": "component",
-            "component": "settings.section.music",
-            "grow": 1,
-            "focusOrder": 4
-          },
-          {
             "id": "settings-section-sources",
             "type": "component",
             "component": "settings.section.sources",
@@ -502,101 +495,6 @@
               "visibleWhen": "view.settingsSection == 'loudness'"
             },
             {
-              "id": "foundation-music-section",
-              "type": "column",
-              "shrink": 0,
-              "padding": 20,
-              "gap": 12,
-              "style": "surface.default",
-              "children": [
-                {
-                  "id": "foundation-music-heading",
-                  "type": "component",
-                  "component": "settings.music.heading",
-                  "style": "label.section",
-                  "height": 32,
-                  "shrink": 0
-                },
-                {
-                  "id": "foundation-music-directories",
-                  "type": "component",
-                  "component": "settings.music.directories",
-                  "style": "directoryList.default",
-                  "height": 168,
-                  "shrink": 0,
-                  "focusOrder": 30
-                },
-                {
-                  "id": "foundation-music-actions",
-                  "type": "row",
-                  "height": 36,
-                  "shrink": 0,
-                  "gap": 12,
-                  "children": [
-                    {
-                      "id": "foundation-music-add",
-                      "type": "component",
-                      "component": "settings.music.add",
-                      "style": "textButton.default",
-                      "height": 36,
-                      "shrink": 0,
-                      "width": 132,
-                      "focusOrder": 31
-                    },
-                    {
-                      "id": "foundation-music-scan",
-                      "type": "component",
-                      "component": "settings.music.scan",
-                      "style": "textButton.default",
-                      "height": 36,
-                      "shrink": 0,
-                      "width": 120,
-                      "focusOrder": 32
-                    },
-                    {
-                      "id": "foundation-music-cancel",
-                      "type": "component",
-                      "component": "settings.music.cancel",
-                      "style": "textButton.default",
-                      "height": 36,
-                      "shrink": 0,
-                      "width": 120,
-                      "focusOrder": 33
-                    },
-                    {
-                      "id": "foundation-music-remove",
-                      "type": "component",
-                      "component": "settings.music.remove",
-                      "style": "textButton.default",
-                      "height": 36,
-                      "shrink": 0,
-                      "width": 148,
-                      "focusOrder": 34
-                    },
-                    {
-                      "id": "foundation-music-automatic",
-                      "type": "component",
-                      "component": "settings.music.automatic",
-                      "style": "toggleButton.default",
-                      "height": 36,
-                      "shrink": 0,
-                      "grow": 1,
-                      "focusOrder": 35
-                    }
-                  ]
-                },
-                {
-                  "id": "foundation-music-status",
-                  "type": "component",
-                  "component": "settings.music.status",
-                  "style": "label.muted",
-                  "height": 24,
-                  "shrink": 0
-                }
-              ],
-              "visibleWhen": "view.settingsSection == 'music'"
-            },
-            {
               "id": "settings-content-plugins-section",
               "type": "column",
               "shrink": 0,
@@ -954,7 +852,6 @@
     "audio",
     "calibration",
     "loudness",
-    "music",
     "sources",
     "plugins",
     "appearance"

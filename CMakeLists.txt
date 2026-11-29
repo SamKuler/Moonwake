@@ -776,6 +776,7 @@ add_executable(MoonwakeTests
         Tests/OnlineCollectionBrowsingTests.cpp
         Tests/SourcePanelMotionTests.cpp
         Tests/MusicSourcePageTests.cpp
+        Tests/UnifiedSourcesTests.cpp
         Tests/MusicSourceRuntimeTests.cpp
         Tests/MusicSourceTests.cpp
         Tests/RemotePlaybackTests.cpp
