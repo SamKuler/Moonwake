@@ -1,3 +1,4 @@
+#include "skin/PlayerComponentCatalog.h"
 #include "skin/SkinCompiler.h"
 #include "skin/SkinLayoutEngine.h"
 #include "skin/SkinRenderer.h"
@@ -130,8 +131,36 @@ public:
             bool fault = false;
             void reportRenderFault (const SkinDiagnostic&, SkinRenderStatus status) override { fault |= status != SkinRenderStatus::ok; }
         } sink;
+        const auto collectGlyphs = [] (const juce::Image& image)
+        {
+            juce::Rectangle<int> pixels;
+            std::vector<juce::Rectangle<int>> glyphs;
+            bool occupied = false;
+            for (int x = 0; x < image.getWidth(); ++x)
+            {
+                juce::Rectangle<int> column;
+                for (int y = 0; y < image.getHeight(); ++y)
+                    if (image.getPixelAt (x, y).getAlpha() > 8) column = column.getUnion ({ x, y, 1, 1 });
+                if (column.isEmpty()) { occupied = false; continue; }
+                pixels = pixels.getUnion (column);
+                if (! occupied) glyphs.emplace_back();
+                glyphs.back() = glyphs.back().getUnion (column);
+                occupied = true;
+            }
+            return std::pair { pixels, glyphs };
+        };
+        const auto expectCircularMoreDots = [this] (const std::vector<juce::Rectangle<int>>& glyphs,
+                                                    const juce::String& label)
+        {
+            expectEquals (static_cast<int> (glyphs.size()), 3, label);
+            for (const auto& glyph : glyphs)
+                expect (std::abs (glyph.getWidth() - glyph.getHeight()) <= 1, label + " uses circular dots");
+        };
+        const auto morePathData = PlayerComponentCatalog::fallbackIconPathData ("more");
+        const auto morePath = PlayerComponentCatalog::fallbackIconPath ("more");
+        expect (morePath != nullptr && morePathData.isNotEmpty());
         for (const auto* theme : { "listening", "studio" })
-            for (const auto* suffix : { "ActionBack", "RoomBack", "AmbientBack", "ActionMore" })
+            for (const auto* suffix : { "ActionBack", "RoomBack", "AmbientBack", "ActionMore", "ActionPreset", "TaskIcon" })
                 for (int state : { 0, 1, 2 })
                 {
                     const auto name = "textButton." + juce::String (theme) + suffix;
@@ -144,37 +173,61 @@ public:
                     juce::Graphics graphics (image);
                     graphics.addTransform (juce::AffineTransform::scale (2));
                     SkinRenderContext context;
-                    context.bounds = context.contentBounds = { 0, 0, juce::String (suffix).contains ("Action") ? 32.f : 64.f, 32 };
+                    const bool isCenteredIcon = juce::String (suffix).contains ("Action") || juce::String (suffix) == "TaskIcon";
+                    context.bounds = context.contentBounds = { 0, 0, isCenteredIcon ? 32.f : 64.f, 32 };
                     context.scaleFactor = 2;
                     context.state.enabled = state != 2;
                     context.state.focused = state == 1;
+                    if (juce::String (suffix) == "ActionMore" || juce::String (suffix) == "ActionPreset" || juce::String (suffix) == "TaskIcon")
+                    {
+                        context.iconName = "more";
+                        context.iconPathData = morePathData;
+                        context.iconPath = morePath;
+                    }
                     renderer.setAssetCache (style->assets);
                     renderer.draw (graphics, definition, context, false, sink);
-                    juce::Rectangle<int> pixels;
-                    std::vector<juce::Rectangle<int>> glyphs;
-                    bool occupied = false;
-                    for (int x = 0; x < image.getWidth(); ++x)
-                    {
-                        juce::Rectangle<int> column;
-                        for (int y = 0; y < image.getHeight(); ++y)
-                            if (image.getPixelAt (x, y).getAlpha() > 8) column = column.getUnion ({ x, y, 1, 1 });
-                        if (column.isEmpty()) { occupied = false; continue; }
-                        pixels = pixels.getUnion (column);
-                        if (! occupied) glyphs.emplace_back();
-                        glyphs.back() = glyphs.back().getUnion (column);
-                        occupied = true;
-                    }
+                    const auto [pixels, glyphs] = collectGlyphs (image);
                     expect (! pixels.isEmpty(), name);
                     expectWithinAbsoluteError (pixels.getCentreY(), 32, 1, name + " vertical centre");
-                    const auto expectedX = juce::String (suffix).contains ("Action") ? 32 : 20;
+                    const auto expectedX = isCenteredIcon ? 32 : 20;
                     expectWithinAbsoluteError (pixels.getCentreX(), expectedX, 1, name + " horizontal centre");
-                    if (juce::String (suffix) == "ActionMore")
-                    {
-                        expectEquals (static_cast<int> (glyphs.size()), 3);
-                        for (const auto& glyph : glyphs)
-                            expect (std::abs (glyph.getWidth() - glyph.getHeight()) <= 1, "More uses circular dots");
-                    }
+                    if (juce::String (suffix) == "ActionMore"
+                        || juce::String (suffix) == "ActionPreset"
+                        || juce::String (suffix) == "TaskIcon")
+                        expectCircularMoreDots (glyphs, name);
                 }
+        struct IconSurfaceCase
+        {
+            const CompiledSkin* pack = nullptr;
+            juce::String styleName;
+            juce::Rectangle<float> bounds;
+        };
+        for (const auto& iconCase : {
+                 IconSurfaceCase { skin.get(), "surface.listeningIcon", { 8.f, 8.f, 16.f, 16.f } },
+                 IconSurfaceCase { skin.get(), "surface.studioIcon", { 8.f, 8.f, 16.f, 16.f } },
+                 IconSurfaceCase { foundation.get(), "surface.icon", { 6.f, 6.f, 20.f, 20.f } }
+             })
+        {
+            const auto* style = iconCase.pack->resolveStyle (SkinRenderTarget::surface, iconCase.styleName);
+            expect (style != nullptr, iconCase.styleName);
+            if (! style) continue;
+            juce::Image image (juce::Image::ARGB, 64, 64, true, juce::SoftwareImageType());
+            juce::Graphics graphics (image);
+            graphics.addTransform (juce::AffineTransform::scale (2));
+            SkinRenderContext context;
+            context.bounds = context.contentBounds = iconCase.bounds;
+            context.scaleFactor = 2;
+            context.iconName = "more";
+            context.iconPathData = morePathData;
+            context.iconPath = morePath;
+            renderer.setAssetCache (style->assets);
+            renderer.draw (graphics, style->renderer, context, false, sink);
+            const auto [pixels, glyphs] = collectGlyphs (image);
+            expect (! pixels.isEmpty(), iconCase.styleName);
+            expectWithinAbsoluteError (pixels.getCentreX(), 32, 1, iconCase.styleName + " horizontal centre");
+            expectWithinAbsoluteError (pixels.getCentreY(), 32, 1, iconCase.styleName + " vertical centre");
+            expectCircularMoreDots (glyphs, iconCase.styleName);
+        }
         expect (! sink.fault);
     }
 };
