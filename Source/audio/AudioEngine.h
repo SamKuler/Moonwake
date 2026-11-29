@@ -14,10 +14,13 @@
 #include "audio/ListeningOutputConfiguration.h"
 #include "audio/AudioOutputRoute.h"
 #include "audio/LiveAudioInput.h"
+#include "audio/PluginReconfigurationTransition.h"
+#include "plugins/PluginReconfigurationMode.h"
 
 #include <array>
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 struct AudioDeviceOutputChannel
@@ -147,6 +150,7 @@ public:
         EffectScope scope;
         bool bypassed = false;
     };
+    // Non-reentrant message-thread transactions, serialised by the controller.
     juce::String replaceEffectPlugins (std::vector<PreparedEffect>);
     juce::String applyListeningConfiguration (const ListeningOutputConfiguration&,
                                               std::vector<PreparedEffect>, std::shared_ptr<PreparedAudioReader> replacement = {});
@@ -192,7 +196,10 @@ public:
     bool setEffectScope (int slotId, const EffectScope&, juce::String& errorMessage);
     [[nodiscard]] int getEffectPluginCount() const;
     [[nodiscard]] juce::AudioPluginInstance* getEffectPlugin (int slotId) const;
+    [[nodiscard]] PluginReconfigurationMode getPluginReconfigurationMode() const noexcept;
+    void setPluginReconfigurationMode (PluginReconfigurationMode) noexcept;
     bool beginEffectStateCapture (int timeoutMilliseconds = 1000);
+    [[nodiscard]] juce::AudioProcessorGraph::Node::Ptr getCapturedEffectNode (int slotId) const;
     void endEffectStateCapture() noexcept;
 
     [[nodiscard]] bool isPlaying() const;
@@ -212,25 +219,33 @@ public:
     [[nodiscard]] AudioVisualiser& getVisualiser() noexcept { return visualiser; }
 
 private:
+#if defined(MOONWAKE_AUDIO_TEST_HOOKS)
+    friend struct AudioEngineLifecycleAccess;
+#endif
+    class EffectProcessingSource;
     class DeviceOutputSource final
     {
     public:
-        explicit DeviceOutputSource (juce::AudioSource& source) : logicalSource (source) {}
+        explicit DeviceOutputSource (EffectProcessingSource& source) : logicalSource (source) {}
         void setRouting (const std::vector<int>&);
         void setActiveOutputs (const juce::BigInteger&);
         [[nodiscard]] int getLogicalChannelCount() const noexcept { return static_cast<int> (routes.size()); }
         void prepareToPlay (int, double);
         void releaseResources();
         void render (float* const* outputs, int channels, int samples);
+        void renderingStoppedAfterJoin() noexcept;
+        void renderingStarted() noexcept;
 
     private:
-        juce::AudioSource& logicalSource;
+        EffectProcessingSource& logicalSource;
         juce::AudioBuffer<float> logicalBuffer;
         std::vector<int> routes { 0, 1 }; // Changed only with the device callback detached.
         std::array<int, maximumOutputChannels> packedDestinations {};
     };
 
-    class RoutedSourcePlayer final : public juce::AudioIODeviceCallback
+    class RoutedSourcePlayer final : public juce::AudioIODeviceCallback,
+                                     private juce::AsyncUpdater,
+                                     private juce::Timer
     {
     public:
         RoutedSourcePlayer (DeviceOutputSource& source, std::atomic<uint64_t>& revision)
@@ -242,7 +257,7 @@ private:
         // Control-thread gate handed off to the detached device before the first new callback.
         ScopedPlaybackEdit* occurrenceGate = nullptr;
         void beginConfiguration() noexcept { retainingResources = true; }
-        void deviceDetached() noexcept { if (occurrenceGate) occurrenceGate->release(); }
+        void deviceDetached() noexcept { outputSource.renderingStoppedAfterJoin(); if (occurrenceGate) occurrenceGate->release(); }
         void endConfiguration() noexcept { retainingResources = false; }
         juce::String prepareOutput (double sampleRate, int blockSize, bool force = false);
         void isolateOutput() noexcept;
@@ -251,6 +266,26 @@ private:
         [[nodiscard]] bool isOutputIsolated() const noexcept { return isolated; }
         bool takePreparationFailure() noexcept { return preparationFailurePending.exchange (false); }
     private:
+        struct LifecycleChange
+        {
+            uint64_t revision = 0;
+            bool started = false, release = false;
+            double sampleRate = 0.0;
+            int blockSize = 0;
+            juce::BigInteger activeOutputs;
+        };
+        void submitLifecycle (LifecycleChange);
+        void applyLifecycle (const LifecycleChange&);
+        void handleAsyncUpdate() override;
+        void timerCallback() override { handleAsyncUpdate(); }
+#if defined(MOONWAKE_AUDIO_TEST_HOOKS)
+        friend struct AudioEngineLifecycleAccess;
+        void (*willSubmitLifecycle) (void*) = nullptr;
+        void (*beforeLifecycleCommit) (void*) = nullptr;
+        void* lifecycleProbeContext = nullptr;
+#endif
+        std::mutex lifecycleMutex;
+        std::optional<LifecycleChange> pendingLifecycle;
         DeviceOutputSource& outputSource;
         std::atomic<uint64_t>& deviceRevision;
         std::atomic_bool renderingEnabled { false };
@@ -275,6 +310,9 @@ private:
         void prepareToPlay (int samplesPerBlockExpected, double sampleRate) override;
         void releaseResources() override;
         void getNextAudioBlock (const juce::AudioSourceChannelInfo& bufferToFill) override;
+        void renderingStoppedAfterJoin() noexcept { transition.renderingStoppedAfterJoin(); }
+        void renderingStarted() noexcept { transition.renderingStarted(); }
+        juce::String takeReconfigurationError() { return effectGraph->takeReconfigurationError(); }
 
         bool addPlugin (int slotId,
                         std::unique_ptr<juce::AudioPluginInstance> plugin,
@@ -291,15 +329,28 @@ private:
         bool clearTails (juce::String& errorMessage) { return effectGraph->clearTails (errorMessage); }
         bool setScope (int slotId, const EffectScope&, juce::String& errorMessage);
         bool setChannelLayout (const juce::AudioChannelSet& layout, juce::String& errorMessage);
-        std::unique_ptr<EffectGraph> replaceGraph (std::unique_ptr<EffectGraph>,
-            const juce::AudioChannelSet&, double sampleRate, int blockSize);
+        class GraphReplacement;
+        std::unique_ptr<GraphReplacement> makeGraphReplacement (std::unique_ptr<EffectGraph>&,
+            const juce::AudioChannelSet&, double previousRate, int previousBlock, juce::String& error);
+        void retireGraph (std::unique_ptr<EffectGraph>);
         void resetLiveTimeline() noexcept { liveTimelineRevision.fetch_add (1); }
+#if defined(MOONWAKE_AUDIO_TEST_HOOKS)
+        void (*beforeReplacementAllocation)() = nullptr;
+        void (*hostOutputPreparation) (void*) = nullptr;
+        void* hostOutputPreparationContext = nullptr;
+        void (*afterDryReference) (void*) = nullptr;
+        void* afterDryContext = nullptr;
+        void (*beforeCalibration) (void*) = nullptr;
+        void* beforeCalibrationContext = nullptr;
+#endif
+        std::atomic<PluginReconfigurationMode> reconfigurationMode { PluginReconfigurationMode::fadeToSilence };
         LoudnessComparison comparison;
         OutputCalibrationProcessor calibration;
         void setChannelGainTargets (const std::array<float, maximumOutputChannels>&) noexcept;
         [[nodiscard]] int getPluginCount() const;
         [[nodiscard]] juce::AudioPluginInstance* getPlugin (int slotId) const;
         bool beginStateCapture (int timeoutMilliseconds);
+        [[nodiscard]] juce::AudioProcessorGraph::Node::Ptr getCapturedNode (int slotId) const;
         void endStateCapture() noexcept;
         void beginPlaybackEdit();
         void startPlayback() noexcept;
@@ -309,6 +360,9 @@ private:
         void endPlaybackEdit();
 
     private:
+#if defined(MOONWAKE_AUDIO_TEST_HOOKS)
+        friend struct AudioEngineLifecycleAccess;
+#endif
         enum PlaybackMode : uint64_t { stopped, playing, fading };
         static constexpr uint64_t modeMask = 3;
         std::atomic<uint64_t> transportCommand { stopped };
@@ -323,9 +377,26 @@ private:
         double livePositionSeconds = 0.0, renderSampleRate = 0.0;
         std::atomic<uint64_t> liveTimelineRevision { 0 };
         uint64_t observedLiveTimelineRevision = 0;
+        PluginReconfigurationTransition transition;
+        EffectGraph::ReconfigurationCallbacks callbacksFor (EffectGraph*);
+        void bindGraph();
+        void collectRetiringGraphs();
+        std::vector<std::unique_ptr<EffectGraph>> retiringGraphs;
+        bool collectingRetiringGraphs = false;
+        uint64_t lastTransitionSerial = 0;
+        PluginReconfigurationMode latchedMode = PluginReconfigurationMode::fadeToSilence;
+        bool preparingOutput = false;
         std::unique_ptr<EffectGraph> effectGraph = std::make_unique<EffectGraph>();
-        double stagedSampleRate = 0.0;
-        int stagedBlockSize = 0;
+        std::vector<EffectGraph*> captureGraphs;
+        struct StagedOutput
+        {
+            EffectGraph* graph = nullptr;
+            uint64_t epoch = 0;
+            double sampleRate = 0.0;
+            int channels = 0, blockSize = 0, latency = 0;
+        };
+        std::optional<StagedOutput> stagedOutput;
+        bool replacingGraph = false;
         juce::MidiBuffer midiBuffer;
         juce::AudioChannelSet channelLayout = juce::AudioChannelSet::stereo();
         std::array<std::atomic<float>, maximumOutputChannels>& outputPeakLevels;

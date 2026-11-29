@@ -1,15 +1,21 @@
 #pragma once
 
 #include "EffectScope.h"
+#include "plugins/PluginControlScope.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
+#include <chrono>
+#include <functional>
+#include <mutex>
+#include <optional>
 #include <vector>
 
 class EffectGraph : private juce::AudioProcessorListener,
                     private juce::AudioPlayHead,
-                    private juce::Timer
+                    private juce::Timer,
+                    private juce::VST3PluginFormatHeadless::RestartHandler
 {
 public:
     EffectGraph();
@@ -19,8 +25,29 @@ public:
                         int blockSize,
                         const juce::AudioChannelSet& channelLayout);
     void releaseResources();
-    void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi,
-                       juce::AudioBuffer<float>* alignedDry = nullptr);
+    struct RenderResult
+    {
+        bool processed = false;
+        uint64_t sequenceRevision = 0, wetEpoch = 0;
+    };
+    RenderResult processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi,
+                               uint64_t requiredRevision = 0);
+    struct ReconfigurationCallbacks
+    {
+        std::function<uint64_t()> request;
+        std::function<bool(uint64_t)> isQuiescent, isFinished;
+        std::function<juce::Result(uint64_t, int, uint64_t, uint64_t, bool, bool)> complete;
+        std::function<juce::Result(int, uint64_t, uint64_t, bool)> configure;
+        std::function<juce::Result()> service;
+    };
+    void setReconfigurationCallbacks (ReconfigurationCallbacks callbacks);
+    ReconfigurationCallbacks takeReconfigurationCallbacks() noexcept { return std::move (reconfiguration); }
+    void suspendReconfiguration() noexcept { ++reconfigurationSuspensions; }
+    void resumeReconfiguration();
+    uint64_t getConfigurationEpoch() const noexcept { return wetEpoch.load(); }
+    [[nodiscard]] int getLatencySamples() const noexcept;
+    [[nodiscard]] juce::String takeReconfigurationError();
+    [[nodiscard]] bool retireRestartHandlers() noexcept;
     // Audio thread only; position describes the start of the block.
     void setTransportPosition (double seconds, bool playing) noexcept;
     bool clearTails (juce::String& errorMessage);
@@ -42,6 +69,7 @@ public:
     [[nodiscard]] int size() const;
     [[nodiscard]] int getSlotIdAtIndex (int index) const;
     [[nodiscard]] juce::AudioProcessor* getProcessor (int slotId) const;
+    [[nodiscard]] juce::AudioProcessorGraph::Node::Ptr getProcessorNode (int slotId) const;
     [[nodiscard]] const EffectScope* getProcessorScope (int slotId) const;
 
 private:
@@ -54,11 +82,24 @@ private:
         int slotId = 0;
         juce::AudioProcessorGraph::Node::Ptr node;
         EffectScope scope;
+        bool restartFailed = false;
+        int adoptedLatency = 0;
     };
 
     bool rebuildConnections();
     bool rebuildGraph();
-    void resetDryDelay();
+    void recordConfiguration (bool clearHistory = false);
+    void publishConfiguration();
+    void collectRetiringNodes();
+    void retireNode (juce::AudioProcessorGraph::Node::Ptr);
+    void requestReconfiguration();
+    void finishCompletedReconfiguration();
+    bool hasUnadoptedLatency() const;
+    bool batchIsQuiescent() const;
+    bool hasPendingRestarts() const;
+    Decision beforeRestart (juce::AudioPluginInstance&, juce::int32 flags) noexcept override;
+    void afterRestart (juce::AudioPluginInstance&, juce::int32 flags,
+                       const juce::VST3PluginFormatHeadless::RestartResult&) noexcept override;
     bool configureProcessor (juce::AudioProcessor& processor, const EffectScope&,
                              juce::String& errorMessage) const;
     bool createProcessorLayout (const juce::AudioProcessor& processor,
@@ -72,6 +113,7 @@ private:
                                 const juce::AudioProcessorListener::ChangeDetails&) override;
     void timerCallback() override;
 
+    std::optional<PluginControlScope> destructionScope;
     juce::AudioProcessorGraph graph;
     juce::AudioProcessorGraph::Node::Ptr inputNode;
     juce::AudioProcessorGraph::Node::Ptr outputNode;
@@ -80,8 +122,22 @@ private:
     int currentBlockSize = 512;
     juce::AudioChannelSet currentChannelLayout = juce::AudioChannelSet::stereo();
     bool prepared = false;
-    juce::AudioBuffer<float> dryDelay;
-    int dryDelayPosition = 0;
+    ReconfigurationCallbacks reconfiguration;
+    std::recursive_timed_mutex controlMutex;
+    std::optional<PluginControlScope> pluginControlScope;
+    std::vector<juce::AudioProcessorGraph::Node::Ptr> retiringNodes;
+    bool controlPumpActive = false;
+    unsigned reconfigurationSuspensions = 0;
+    unsigned controlDepth = 0;
+    std::atomic<uint64_t> batchSerial { 0 };
+    std::atomic_bool reconfigurationHold { false };
+    std::atomic<uint64_t> wetEpoch { 1 };
+    uint64_t publishedRevision = 0;
+    std::atomic<uint64_t> adoptionRequiredRevision { 0 };
+    unsigned activeRestarts = 0;
+    bool completionSent = false, deferredRestart = false;
+    bool configurationChanged = false, clearHistoryPending = false;
+    juce::String reconfigurationError;
     std::atomic_bool processingReady { false };
     std::atomic_bool stateCaptureRequested { false };
     std::atomic<int> activeProcessCallbacks { 0 };

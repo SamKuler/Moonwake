@@ -40,11 +40,15 @@ if (MOONWAKE_OBJECT_AUDIO)
     file(READ "${MOONWAKE_FFMPEG_PREFIX}/ooa-backend.json" receipt)
     string(JSON release GET "${receipt}" release)
     string(JSON observer GET "${receipt}" sha256 "eac3-observer.patch")
+    string(JSON matroska ERROR_VARIABLE matroska_error GET "${receipt}" sha256 "matroska-padding.patch")
+    if (matroska_error OR NOT matroska STREQUAL "3e7ce8f3bfd9ae12e55efa603c4090ec90aa05027419537074c125a7bf7dcae1")
+        message(FATAL_ERROR "The FFmpeg file-I/O SDK requires the pinned Matroska Block padding extension.")
+    endif()
     string(JSON archive GET "${receipt}" archive_sha256)
     string(JSON license GET "${receipt}" FFMPEG_LICENSE)
     string(JSON file_io GET "${receipt}" file_io)
     if (NOT release STREQUAL "ffmpeg-9.0.2" OR NOT file_io OR NOT license STREQUAL "LGPL version 2.1 or later"
-        OR NOT observer STREQUAL "3228c7bca97992f0ac88169ff6eb044ca98b9672fbd0fb0fc297f8999e076c06"
+        OR NOT observer STREQUAL "278fb65e542bca65c88b2a6c8837021eca3c7bf4aa3027683cf106406120dc7e"
         OR NOT archive STREQUAL "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e")
         message(FATAL_ERROR "The FFmpeg SDK does not match the required version, license or file-I/O build.")
     endif()
@@ -93,12 +97,9 @@ if (MSVC OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>")
 endif()
 
-set(MOONWAKE_JUCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/JUCE")
-if (NOT EXISTS "${MOONWAKE_JUCE_DIR}/CMakeLists.txt")
-    message(FATAL_ERROR
-        "JUCE submodule is missing. Run: git submodule update --init --recursive")
-endif()
-add_subdirectory("${MOONWAKE_JUCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/JUCE")
+include(cmake/PreparePatchedJuce.cmake)
+moonwake_prepare_patched_juce(MOONWAKE_JUCE_DIR)
+add_subdirectory("${MOONWAKE_JUCE_DIR}" "${MOONWAKE_JUCE_DIR_BINARY_DIR}")
 
 if (APPLE)
     # Pinned BSD-3-Clause source; only the system Perl child loads this framework.
@@ -269,6 +270,7 @@ set(MOONWAKE_SOURCES
     Source/audio/ChannelRouter.cpp
     Source/audio/ChannelMappedAudioSource.cpp
     Source/audio/EffectGraph.cpp
+    Source/audio/PluginReconfigurationTransition.cpp
     Source/audio/OutputLayout.cpp
     Source/lyrics/LyricsDocument.cpp
     Source/lyrics/LyricsService.cpp
@@ -415,6 +417,20 @@ target_sources(Moonwake
         ${MOONWAKE_SOURCES}
         ${MOONWAKE_MAC_APP_SOURCES}
 )
+
+file(GLOB_RECURSE MOONWAKE_JUCE_PROVENANCE_FILES CONFIGURE_DEPENDS
+    "${MOONWAKE_JUCE_DIR_PROVENANCE_DIR}/*")
+set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS ${MOONWAKE_JUCE_PROVENANCE_FILES})
+if (APPLE)
+    set(MOONWAKE_JUCE_BUNDLED_NOTICES "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/juce")
+else()
+    set(MOONWAKE_JUCE_BUNDLED_NOTICES "$<TARGET_FILE_DIR:Moonwake>/licenses/juce")
+endif()
+add_custom_command(TARGET Moonwake POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${MOONWAKE_JUCE_BUNDLED_NOTICES}"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${MOONWAKE_JUCE_DIR_PROVENANCE_DIR}" "${MOONWAKE_JUCE_BUNDLED_NOTICES}"
+    VERBATIM)
 
 target_include_directories(Moonwake
     PRIVATE
@@ -623,6 +639,7 @@ add_executable(MoonwakeTests
         Source/audio/ChannelRouter.cpp
         Source/audio/ChannelMappedAudioSource.cpp
         Source/audio/EffectGraph.cpp
+    Source/audio/PluginReconfigurationTransition.cpp
         Source/playlist/TrackFileIdentity.cpp
         Source/playlist/PlaylistModel.cpp
         Source/plugins/EffectChainState.cpp
@@ -773,6 +790,7 @@ add_executable(MoonwakeTests
         Tests/OutputMixerTests.cpp
         Tests/SkinTableListBoxTests.cpp
         Tests/SettingsPanelTests.cpp
+        Tests/PluginReconfigurationSettingsTests.cpp
         Tests/SkinVisualIsolationTests.cpp
         Tests/SkinTokenStoreTests.cpp
         Tests/SkinToolTests.cpp
@@ -837,7 +855,7 @@ add_dependencies(MoonwakeTests
 
 if (MOONWAKE_OBJECT_AUDIO)
     if (APPLE)
-        target_sources(MoonwakeTests PRIVATE Tests/ObjectAudioPlaybackTests.cpp Tests/ObjectAudioLifecycleTests.cpp)
+        target_sources(MoonwakeTests PRIVATE Tests/ObjectAudioPlaybackTests.cpp Tests/ObjectAudioLifecycleTests.cpp Tests/ObjectAudioContainerTests.cpp)
         add_test(NAME MoonwakeObjectAudio COMMAND MoonwakeTests --object-audio)
     endif()
     target_compile_definitions(MoonwakeTests PRIVATE MOONWAKE_OBJECT_AUDIO=1)
@@ -979,4 +997,9 @@ if (NOT APPLE)
     foreach(target IN ITEMS Moonwake MoonwakeTests MoonwakeSkinTool)
         target_link_libraries(${target} PRIVATE ${MOONWAKE_UNICODE_LIBRARY})
     endforeach()
+endif()
+
+if (APPLE)
+    add_subdirectory(Tests/reconfiguration/lifecycle)
+    add_subdirectory(Tests/reconfiguration/quit)
 endif()

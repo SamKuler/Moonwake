@@ -40,7 +40,7 @@ private:
     EditorConstraints editorConstraints { *this };
 };
 
-PluginEditorHost::PluginEditorHost (juce::AudioProcessor& value) : processor (value)
+PluginEditorHost::PluginEditorHost (juce::AudioProcessor& value, const PluginControlScope&) : processor (value)
 {
     editor.reset (processor.createEditorIfNeeded());
     if (editor == nullptr)
@@ -62,6 +62,7 @@ PluginEditorHost::PluginEditorHost (juce::AudioProcessor& value) : processor (va
 
 PluginEditorHost::~PluginEditorHost()
 {
+    const PluginControlScope control;
     cancelPendingUpdate();
     juce::Desktop::getInstance().removeFocusChangeListener (this);
     editor->removeComponentListener (this);
@@ -72,6 +73,7 @@ PluginEditorHost::~PluginEditorHost()
     nativeContent.reset();
    #endif
     processor.editorBeingDeleted (editor.get());
+    editor.reset();
 }
 
 void PluginEditorHost::resized()
@@ -124,6 +126,7 @@ void PluginEditorHost::setOccludingOverlay (PluginEditorOcclusion* overlay)
 
 void PluginEditorHost::dock()
 {
+    const PluginControlScope control;
     if (window != nullptr)
     {
         window->clearContentComponent();

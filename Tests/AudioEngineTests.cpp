@@ -1868,9 +1868,12 @@ public:
                 // initial read-ahead window before the decoder gets another turn.
                 // This test measures delay alignment, not decoder throughput.
                 juce::Thread::sleep (static_cast<int> (std::ceil (1000.0 * block.getNumSamples() / 48000.0)));
-                juce::UnitTestAllocationChecker allocations (*this);
-                device->render (block);
+                {
+                    juce::UnitTestAllocationChecker allocations (*this);
+                    device->render (block);
+                }
                 renderedSamples += block.getNumSamples();
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
             };
             const auto expectAligned = [&] (int blocks, int latency, int clearedPrefix = 0)
             {
@@ -1882,8 +1885,11 @@ public:
                     for (int channel = 0; channel < channels; ++channel)
                         for (int sample = 0; sample < block.getNumSamples(); ++sample)
                         {
-                            const auto expected = index * block.getNumSamples() + sample < clearedPrefix
-                                ? 0.0f : sampleAt (channel, start + sample - latency);
+                            const auto sinceClear = index * block.getNumSamples() + sample;
+                            const auto referenceGain = clearedPrefix == 0 ? 1.0f
+                                : sinceClear < clearedPrefix ? 0.0f
+                                : juce::jmin (1.0f, static_cast<float> (sinceClear - clearedPrefix + 1) / 960.0f);
+                            const auto expected = referenceGain * sampleAt (channel, start + sample - latency);
                             maximumError = std::max (maximumError, std::abs (block.getSample (channel, sample) - expected));
                         }
                 }
@@ -1903,13 +1909,24 @@ public:
             }
 
             probe->changeLatency (160);
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
-            for (int index = 0; index < 4; ++index) render();
+            // The live device supplies callbacks while the control timer migrates compensation.
+            int alignedBlocks = 0;
+            for (int index = 0; index < 64 && alignedBlocks < 2; ++index)
+            {
+                render();
+                auto maximumError = 0.0f;
+                for (int channel = 0; channel < channels; ++channel)
+                    for (int sample = 0; sample < block.getNumSamples(); ++sample)
+                        maximumError = std::max (maximumError, std::abs (block.getSample (channel, sample)
+                            - sampleAt (channel, renderedSamples - block.getNumSamples() + sample - 160)));
+                alignedBlocks = maximumError < 0.00001f ? alignedBlocks + 1 : 0;
+            }
+            expectEquals (alignedBlocks, 2, "The new wet path and reference reach the declared latency.");
             expectAligned (1, 160);
             playback.setAllEffectsBypassed (true);
             expectAligned (5, 160);
             expect (playback.clearEffectTails (error), error);
-            expectAligned (1, 160, 160);
+            expectAligned (5, 160, 160);
             playback.setAllEffectsBypassed (false);
             expectAligned (5, 160);
             playback.unload();

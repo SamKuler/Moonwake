@@ -1,8 +1,16 @@
 # macOS 对象音频构建与重链接
 
-启用对象音频时，Moonwake 从 OpenObjectAudio 0.2.0 SDK 复制共享库和许可材料至应用包。库位于 `Contents/Frameworks/libooa.0.dylib`，来源摘要和许可原文位于 `Contents/Resources/licenses/object-audio`。主程序使用 FFmpeg 9.0.2 的 avformat、avcodec、avutil 静态归档；OpenObjectAudio 的共享库链接 avcodec 和 avutil。解码器使用本地 E-AC-3 观察接口补丁。FFmpeg 的完整版权声明保留在源码各文件中，适用许可证为 LGPL-2.1-or-later。[FFmpeg 上游许可说明](https://ffmpeg.org/legal.html)
+SDK 需提供原生 7.1.4 布局 `OOA_7_1_4` 及对应实现。当前验证基线为 OpenObjectAudio 源码 `25dd0f3d94d7fea6f602e18145ca2b4e98114359`，库版本 0.2.0、C ABI 1.1。
+
+启用对象音频时，Moonwake 从 OpenObjectAudio 0.2.0 SDK 复制共享库和许可材料至应用包。库位于 `Contents/Frameworks/libooa.0.dylib`，来源摘要和许可原文位于 `Contents/Resources/licenses/object-audio`。主程序使用 FFmpeg 9.0.2 的 avformat、avcodec、avutil 静态归档；OpenObjectAudio 的共享库链接 avcodec 和 avutil。解码器使用本地 E-AC-3 观察接口补丁。文件 I/O 配置还为 Matroska 解复用器增加按块读取带符号 DiscardPadding 的选项；此选项由主程序链接的 libavformat 提供。FFmpeg 的完整版权声明保留在源码各文件中，适用许可证为 LGPL-2.1-or-later。[FFmpeg 上游许可说明](https://ffmpeg.org/legal.html)
 
 完整配置还使用 EBU libear 0.9.0、Eigen 3.4.0、xsimd 12.1.1、Boost 1.92.0 和 libear 自带的 KISS FFT 实现。QMF 另行链接 KISS FFT 131.2.0 的双精度静态归档。libear 私有静态构建保留 Objects 和 DirectSpeakers，裁去 HOA 解码器及其球面点集。另一项补丁调整未覆盖方向的报错行为。SDK 清单记录归档、补丁、编译输入摘要与各自许可，两个 KISS FFT 实现分别保留 Mark Borgerding 的声明。
+
+## 宿主的 JUCE 来源
+
+Moonwake 和辅助程序从 JUCE 8.0.12 的固定 Git 提交构建，并应用 VST3 重启生命周期与 AudioProcessorGraph 渲染状态两份补丁。应用内 `Contents/Resources/licenses/juce` 保存本次构建的上游提交、补丁次序、准备脚本和上游许可材料。对象音频套件将这份材料拷入 `third_party/juce/`，并核对准备脚本、补丁和许可文件的 SHA-256。`manifest.json` 的 `host.JUCE` 记录相同的上游提交、有序补丁摘要和收据位置；补丁路径以收据所在目录为基准。
+
+重链接时使用交付版本已编译的宿主对象和资源静态库，可以替换 FFmpeg 并重新链接 Moonwake 主程序与 OpenObjectAudio。由源码重新编译 Moonwake、扫描器、SourceRunner 或 juceaide 还需该版本的完整 Moonwake 源码、JUCE gitlink 对应的本地 Git 对象及匹配工具链。准备脚本从这些对象导出源码并依次应用补丁。独立源码压缩包本身不含 Git 对象库。
 
 ## 生成本地验收镜像
 
@@ -13,7 +21,7 @@ scripts/package-macos.sh /path/to/moonwake-build \
     /path/to/ooa-build /path/to/ffmpeg-9.0.2.tar.xz /path/to/eigen.tar.gz
 ```
 
-镜像根目录的 `ObjectAudio-Relink` 包含 FFmpeg 源码归档、准确的补丁、观察接口头文件、构建脚本、Eigen 源码，以及两次最终链接用到的对象、静态库和链接参数。输入摘要见 `sha256.json`。在可写目录中复制该目录，再在 macOS 上使用兼容的 Xcode 工具链及 Python 3.12 或更新版本执行以下命令。
+镜像根目录的 `ObjectAudio-Relink` 包含 FFmpeg 源码归档、构建脚本、Eigen 源码，以及两次最终链接用到的对象、静态库和链接参数。`third_party/ffmpeg/` 保存 file-I/O 收据对应的 `eac3-observer.patch`、`matroska-padding.patch` 和观察接口头文件 `ooa_eac3.h`。构建脚本依次应用这两份补丁。输入摘要见 `sha256.json`。在可写目录中复制该目录，再在 macOS 上使用兼容的 Xcode 工具链及 Python 3.12 或更新版本执行以下命令。
 
 ```sh
 cd ObjectAudio-Relink

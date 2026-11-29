@@ -337,7 +337,7 @@ struct RemotePlaybackService::Worker
         if (! raw || raw->numChannels == 0 || raw->numChannels > maximumOutputChannels
             || ! std::isfinite (raw->sampleRate) || raw->sampleRate <= 0 || raw->lengthInSamples <= 0)
         { failure ("The remote audio format or channel layout is unsupported."); return; }
-        PreparedAudioFormat meta { ChannelMappedAudioSource::getUsableSourceLayout (*raw), raw->sampleRate, raw->lengthInSamples, opened.objectScene, opened.programme, raw->getFormatName() };
+        PreparedAudioFormat meta { ChannelMappedAudioSource::getUsableSourceLayout (*raw), raw->sampleRate, raw->lengthInSamples, opened.objectScene, opened.programme, raw->getFormatName(), opened.sourceChannels };
         {
             const std::lock_guard lock (job->metadata->mutex);
             const auto& known = job->metadata->format;

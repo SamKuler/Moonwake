@@ -8,6 +8,7 @@ struct LyricLine
     double timeSeconds = 0.0;
     juce::String text;
     juce::String romanization {}, translation {};
+    bool originalBreak = false;
 };
 
 struct LyricsDocument

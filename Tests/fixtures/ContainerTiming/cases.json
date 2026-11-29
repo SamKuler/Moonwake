@@ -1,0 +1,392 @@
+[
+  {
+    "file": "xiph-10000000.mka",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        0,
+        2592
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "xiph-40000000.mka",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        0,
+        1152
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "xiph--10000000.mka",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        480,
+        3072
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "xiph--40000000.mka",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        1920,
+        3072
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "xiph-adjacent.mka",
+    "raw": "four.ec3",
+    "ranges": [
+      [
+        0,
+        2592
+      ],
+      [
+        3072,
+        5664
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "xiph-whole-64000000.mka",
+    "raw": "four.ec3",
+    "ranges": [
+      [
+        3072,
+        6144
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "xiph-whole--64000000.mka",
+    "raw": "four.ec3",
+    "ranges": [
+      [
+        3072,
+        6144
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "xiph-excess-64021000.mka",
+    "raw": "two.ec3",
+    "ranges": [],
+    "error": true
+  },
+  {
+    "file": "xiph-excess--64021000.mka",
+    "raw": "two.ec3",
+    "ranges": [],
+    "error": true
+  },
+  {
+    "file": "fixed-10000000.mka",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        0,
+        2592
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "fixed-40000000.mka",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        0,
+        1152
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "fixed--10000000.mka",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        480,
+        3072
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "fixed--40000000.mka",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        1920,
+        3072
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "fixed-adjacent.mka",
+    "raw": "four.ec3",
+    "ranges": [
+      [
+        0,
+        2592
+      ],
+      [
+        3072,
+        5664
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "fixed-whole-64000000.mka",
+    "raw": "four.ec3",
+    "ranges": [
+      [
+        3072,
+        6144
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "fixed-whole--64000000.mka",
+    "raw": "four.ec3",
+    "ranges": [
+      [
+        3072,
+        6144
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "fixed-excess-64021000.mka",
+    "raw": "two.ec3",
+    "ranges": [],
+    "error": true
+  },
+  {
+    "file": "fixed-excess--64021000.mka",
+    "raw": "two.ec3",
+    "ranges": [],
+    "error": true
+  },
+  {
+    "file": "ebml-10000000.mka",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        0,
+        2592
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "ebml-40000000.mka",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        0,
+        1152
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "ebml--10000000.mka",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        480,
+        3072
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "ebml--40000000.mka",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        1920,
+        3072
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "ebml-adjacent.mka",
+    "raw": "four.ec3",
+    "ranges": [
+      [
+        0,
+        2592
+      ],
+      [
+        3072,
+        5664
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "ebml-whole-64000000.mka",
+    "raw": "four.ec3",
+    "ranges": [
+      [
+        3072,
+        6144
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "ebml-whole--64000000.mka",
+    "raw": "four.ec3",
+    "ranges": [
+      [
+        3072,
+        6144
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "ebml-excess-64021000.mka",
+    "raw": "two.ec3",
+    "ranges": [],
+    "error": true
+  },
+  {
+    "file": "ebml-excess--64021000.mka",
+    "raw": "two.ec3",
+    "ranges": [],
+    "error": true
+  },
+  {
+    "file": "delay-overlap.mka",
+    "raw": "four.ec3",
+    "ranges": [
+      [
+        480,
+        3072
+      ],
+      [
+        3072,
+        6144
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "delay-larger.mka",
+    "raw": "four.ec3",
+    "ranges": [
+      [
+        960,
+        3072
+      ],
+      [
+        3072,
+        6144
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "delay-tail.mka",
+    "raw": "four.ec3",
+    "ranges": [
+      [
+        240,
+        2592
+      ],
+      [
+        3072,
+        6144
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "delay-tail-overlap.mka",
+    "raw": "four.ec3",
+    "ranges": [
+      [
+        3072,
+        6144
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "delay-across-block.mka",
+    "raw": "four.ec3",
+    "ranges": [
+      [
+        4608,
+        6144
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "edit-48000-2880.m4a",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        192,
+        3072
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "edit-48000-2400.m4a",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        192,
+        2592
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "edit-90000-2880.m4a",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        192,
+        3072
+      ]
+    ],
+    "error": false
+  },
+  {
+    "file": "edit-90000-2400.m4a",
+    "raw": "two.ec3",
+    "ranges": [
+      [
+        192,
+        2592
+      ]
+    ],
+    "error": false
+  }
+]

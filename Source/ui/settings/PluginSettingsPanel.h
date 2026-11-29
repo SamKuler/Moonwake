@@ -24,6 +24,7 @@ public:
     ~PluginSettingsPanel();
 
     void refreshInventory();
+    void refreshReconfigurationMode();
     void refreshScanState();
     void setStatusCallback (StatusCallback);
     void setScanFolderCallback (ActionCallback);
@@ -38,6 +39,7 @@ public:
     [[nodiscard]] juce::TextButton& cancelControl() noexcept;
     [[nodiscard]] juce::ProgressBar& progressControl() noexcept;
     [[nodiscard]] juce::ComboBox& scanScopeControl() noexcept { return scanScope; }
+    [[nodiscard]] juce::ComboBox& reconfigurationTransitionControl() noexcept { return reconfigurationTransition; }
     [[nodiscard]] juce::Label& defaultLocationsControl() noexcept { return defaultLocations; }
     [[nodiscard]] juce::ComboBox& customDirectoriesControl() noexcept { return customDirectories; }
     [[nodiscard]] juce::TextButton& removeDirectoryControl() noexcept { return removeDirectory; }
@@ -52,6 +54,8 @@ private:
     StatusCallback statusCallback;
     ActionCallback scanFolderCallback;
     juce::Label formatsLabel, scanStatus;
+    juce::Label reconfigurationTransitionLabel;
+    juce::ComboBox reconfigurationTransition;
     std::unique_ptr<PluginCatalogList> knownList;
     juce::TextButton scanAllButton { "Scan plug-ins" };
     juce::TextButton scanFolderButton { "Add VST3 Folder" };

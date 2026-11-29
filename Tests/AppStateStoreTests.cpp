@@ -16,6 +16,32 @@ public:
 
     void runTest() override
     {
+        beginTest ("plug-in reconfiguration preference survives storage and defaults safely");
+        {
+            PlayerAppState state;
+            expect (state.pluginReconfigurationMode == PluginReconfigurationMode::fadeToSilence);
+            for (const auto mode : { PluginReconfigurationMode::fadeToSilence,
+                                     PluginReconfigurationMode::temporaryDry })
+            {
+                state.pluginReconfigurationMode = mode;
+                const auto tree = AppStateStore::toValueTree (state);
+                expect (AppStateStore::fromValueTree (
+                    juce::ValueTree::fromXml (*tree.createXml())).pluginReconfigurationMode == mode);
+            }
+            auto tree = AppStateStore::toValueTree (state);
+            tree.removeProperty ("pluginReconfigurationMode", nullptr);
+            expect (AppStateStore::fromValueTree (tree).pluginReconfigurationMode
+                    == PluginReconfigurationMode::fadeToSilence);
+            for (const juce::var& invalid : { juce::var ("unknown"), juce::var (1),
+                                             juce::var (true), juce::var (1.0),
+                                             juce::var (juce::Array<juce::var> { "temporaryDry" }) })
+            {
+                tree.setProperty ("pluginReconfigurationMode", invalid, nullptr);
+                expect (AppStateStore::fromValueTree (tree).pluginReconfigurationMode
+                        == PluginReconfigurationMode::fadeToSilence);
+            }
+        }
+
         beginTest ("theme accent persists as opaque RGB and legacy sessions use neutral grey");
         {
             PlayerAppState state;

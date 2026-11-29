@@ -44,6 +44,7 @@ uint32_t layoutId (const Set& layout)
     if (layout == Set::create7point1()) return OOA_7_1;
     if (layout == Set::create7point1point2()) return OOA_7_1_2_TOP_SIDE;
     if (layout == Set::create5point1point4()) return OOA_5_1_4;
+    if (layout == Set::create7point1point4()) return OOA_7_1_4;
     throw std::runtime_error ("Unsupported object-audio speaker layout: " + layout.getDescription().toStdString());
 }
 Set::ChannelType channelType (uint32_t role)

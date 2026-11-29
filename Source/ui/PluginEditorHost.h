@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginEditorOcclusion.h"
+#include "plugins/PluginControlScope.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 // Owns one editor while its viewport and floating window borrow the component.
@@ -10,7 +11,7 @@ class PluginEditorHost final : public juce::Component,
                                private juce::AsyncUpdater
 {
 public:
-    explicit PluginEditorHost (juce::AudioProcessor&);
+    explicit PluginEditorHost (juce::AudioProcessor&, const PluginControlScope& = {});
     ~PluginEditorHost() override;
     void resized() override;
     void dock();

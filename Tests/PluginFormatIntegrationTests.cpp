@@ -79,26 +79,26 @@ juce::Array<juce::PluginDescription> scanWithHelper (const juce::String& format,
     return known.getTypes();
 }
 
-bool prepareTenChannelBuffer (juce::AudioPluginInstance& instance,
-                              juce::AudioBuffer<float>& buffer,
-                              juce::String& error)
+bool prepareChannelBuffer (juce::AudioPluginInstance& instance,
+                           const juce::AudioChannelSet& channels,
+                           juce::AudioBuffer<float>& buffer,
+                           juce::String& error)
 {
     juce::AudioProcessor::BusesLayout layout;
-    const auto channels = juce::AudioChannelSet::create7point1point2();
     layout.inputBuses.add (channels);
     layout.outputBuses.add (channels);
     if (! instance.setBusesLayout (layout))
     {
-        error = "The plug-in rejected a matching 10-in/10-out layout.";
+        error = "The plug-in rejected matching input/output buses for " + channels.getDescription();
         return false;
     }
 
-    if (instance.getTotalNumInputChannels() != 10
-        || instance.getTotalNumOutputChannels() != 10
+    if (instance.getTotalNumInputChannels() != channels.size()
+        || instance.getTotalNumOutputChannels() != channels.size()
         || instance.getBusesLayout().getMainInputChannelSet() != channels
         || instance.getBusesLayout().getMainOutputChannelSet() != channels)
     {
-        error = "The plug-in did not advertise the active 10-in/10-out 7.1.2 layout.";
+        error = "The plug-in did not advertise the requested active buses for " + channels.getDescription();
         return false;
     }
 
@@ -113,11 +113,12 @@ bool prepareTenChannelBuffer (juce::AudioPluginInstance& instance,
     return true;
 }
 
-bool processFixtureAcrossTenChannels (juce::AudioPluginInstance& instance,
-                                      juce::String& error)
+bool processFixtureAcrossChannels (juce::AudioPluginInstance& instance,
+                                   const juce::AudioChannelSet& channels,
+                                   juce::String& error)
 {
-    juce::AudioBuffer<float> buffer (10, 64);
-    if (! prepareTenChannelBuffer (instance, buffer, error))
+    juce::AudioBuffer<float> buffer (channels.size(), 64);
+    if (! prepareChannelBuffer (instance, channels, buffer, error))
         return false;
 
     juce::MidiBuffer midi;
@@ -132,7 +133,7 @@ bool processFixtureAcrossTenChannels (juce::AudioPluginInstance& instance,
             if (! juce::approximatelyEqual (buffer.getSample (channel, sample),
                                             input * 0.5f))
             {
-                error = "The VST3 fixture did not preserve and process all 10 channels.";
+                error = "The VST3 fixture did not preserve and process every channel of " + channels.getDescription();
                 return false;
             }
         }
@@ -144,7 +145,7 @@ bool processAudioUnitAcrossTenChannels (juce::AudioPluginInstance& instance,
                                         juce::String& error)
 {
     juce::AudioBuffer<float> buffer (10, 64);
-    if (! prepareTenChannelBuffer (instance, buffer, error))
+    if (! prepareChannelBuffer (instance, juce::AudioChannelSet::create7point1point2(), buffer, error))
         return false;
 
     juce::MidiBuffer midi;
@@ -479,7 +480,15 @@ public:
                 expect (instance != nullptr, error);
                 if (instance != nullptr)
                 {
-                    expect (processFixtureAcrossTenChannels (*instance, error), error);
+                    expect (processFixtureAcrossChannels (*instance, juce::AudioChannelSet::create7point1point2(), error), error);
+                    beginTest ("VST3 processes distinct samples on twelve named 7.1.4 channels");
+                    expect (processFixtureAcrossChannels (*instance, juce::AudioChannelSet::create7point1point4(), error), error);
+                    const auto accepted = instance->getBusesLayout();
+                    auto wider = accepted;
+                    wider.inputBuses.set (0, juce::AudioChannelSet::create9point1point6());
+                    wider.outputBuses.set (0, juce::AudioChannelSet::create9point1point6());
+                    expect (! instance->setBusesLayout (wider));
+                    expect (instance->getBusesLayout() == accepted);
                     expect (clearNativeTails (std::move (instance), error), error);
                 }
             }

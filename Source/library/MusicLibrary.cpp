@@ -20,6 +20,39 @@ void removeFileIndex (auto& index, const std::string& key, size_t trackIndex)
     found->second.erase (trackIndex);
     if (found->second.empty()) index.erase (found);
 }
+
+bool sameWebDavVersion (const TrackSource& current, const TrackSource& incoming)
+{
+    if (current.etag != incoming.etag || current.sizeBytes != incoming.sizeBytes
+        || current.modifiedAtMs != incoming.modifiedAtMs)
+        return false;
+
+    const auto& tag = incoming.etag;
+    const bool strongTag = tag.length() >= 2 && tag.startsWithChar ('"') && tag.endsWithChar ('"')
+        && ! tag.substring (1, tag.length() - 1).containsChar ('"');
+    return strongTag || (incoming.sizeBytes > 0 && incoming.modifiedAtMs > 0);
+}
+
+// Upsert has already matched the logical source identity. Catalogue binding changes
+// invalidate observations through replaceTrack before the next description arrives.
+bool retainRemotePresentation (const TrackItem& current, const TrackItem& incoming)
+{
+    if (! current.inspectedPresentation || incoming.inspectedPresentation
+        || incoming.sampleRate > 0.0 || incoming.channelCount > 0)
+        return false;
+
+    if (incoming.source.kind == TrackSource::Kind::catalog)
+        return incoming.formatName.isEmpty();
+
+    if (! sameWebDavVersion (current.source, incoming.source))
+        return false;
+    if (incoming.formatName.isEmpty())
+        return true;
+
+    // WebDAV import derives its format hint from the decoded filename extension.
+    const auto name = juce::URL::removeEscapeChars (incoming.source.path.fromLastOccurrenceOf ("/", false, true));
+    return incoming.formatName.equalsIgnoreCase (name.fromLastOccurrenceOf (".", false, false));
+}
 }
 
 const std::vector<TrackItem>& MusicLibrary::getTracks() const noexcept { return tracks; }
@@ -79,8 +112,19 @@ juce::String MusicLibrary::upsertTrack (TrackItem track)
     }
     if (existing)
     {
-        const auto id = tracks[*existing].id;
-        if (track.source.isRemote() && track.artworkCacheKey.isEmpty()) track.artworkCacheKey = tracks[*existing].artworkCacheKey;
+        const auto& current = tracks[*existing];
+        const auto id = current.id;
+        if (track.source.isRemote())
+        {
+            if (track.artworkCacheKey.isEmpty()) track.artworkCacheKey = current.artworkCacheKey;
+            if (retainRemotePresentation (current, track))
+            {
+                track.formatName = current.formatName;
+                track.sampleRate = current.sampleRate;
+                track.channelCount = current.channelCount;
+                track.inspectedPresentation = true;
+            }
+        }
         static_cast<void> (replaceTrackAt (*existing, std::move (track), std::move (identity)));
         return id;
     }

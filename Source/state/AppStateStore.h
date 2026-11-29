@@ -16,6 +16,7 @@
 #include "library/MusicDirectory.h"
 #include "plugins/EffectChainState.h"
 #include "plugins/PluginFormatPreferences.h"
+#include "plugins/PluginReconfigurationMode.h"
 
 struct AudioDevicePreferences
 {
@@ -35,6 +36,7 @@ struct PlayerAppState
     juce::String librarySearchQuery;
     EffectChainState effectChain;
     PluginFormatPreferences pluginFormats;
+    PluginReconfigurationMode pluginReconfigurationMode = PluginReconfigurationMode::fadeToSilence;
     juce::StringArray customVst3Directories;
     LoudnessPreferences loudness;
     double volume = 0.8;

@@ -7,16 +7,12 @@
 class EffectGraph::ScopedEdit
 {
 public:
-    explicit ScopedEdit (EffectGraph& graphToUse) : owner (graphToUse)
-    {
-        acquired = ! owner.stateCaptureRequested.load (std::memory_order_acquire);
-        ready = ! acquired || owner.beginStateCapture();
-    }
-    ~ScopedEdit() { if (acquired && ready) owner.endStateCapture(); }
+    explicit ScopedEdit (EffectGraph& graphToUse) : owner (graphToUse), ready (owner.beginStateCapture()) {}
+    ~ScopedEdit() { if (ready) owner.endStateCapture(); }
     explicit operator bool() const noexcept { return ready; }
 private:
     EffectGraph& owner;
-    bool acquired = false, ready = false;
+    bool ready = false;
 };
 
 EffectGraph::EffectGraph()
@@ -42,9 +38,60 @@ EffectGraph::EffectGraph()
 
 EffectGraph::~EffectGraph()
 {
+    destructionScope.emplace();
+    const auto retired = retireRestartHandlers();
+    jassert (retired);
+    juce::ignoreUnused (retired);
+    for (const auto& slot : slots) slot.node->getProcessor()->removeListener (this);
+}
+
+bool EffectGraph::retireRestartHandlers() noexcept
+{
     stopTimer();
-    for (const auto& slot : slots)
-        slot.node->getProcessor()->removeListener (this);
+    reconfiguration = {};
+    reconfigurationHold.store (true);
+    processingReady.store (false);
+    bool retired = controlDepth == 0 && activeRestarts == 0 && ! controlPumpActive;
+    const auto close = [&] (const auto& node)
+    {
+        if (auto* plugin = dynamic_cast<juce::AudioPluginInstance*> (node->getProcessor()))
+            if (! juce::VST3PluginFormatHeadless::retireRestartHandler (*plugin)) retired = false;
+    };
+    for (const auto& slot : slots) close (slot.node);
+    for (const auto& node : retiringNodes) close (node);
+    return retired;
+}
+
+void EffectGraph::retireNode (juce::AudioProcessorGraph::Node::Ptr node)
+{
+    auto retired = true;
+    if (auto* plugin = dynamic_cast<juce::AudioPluginInstance*> (node->getProcessor()))
+        retired = juce::VST3PluginFormatHeadless::retireRestartHandler (*plugin);
+    node->getProcessor()->removeListener (this);
+    // The final native destructor belongs to this control owner, after JUCE's
+    // retired render sequence has released its independent Node reference.
+    if (! retired || node->getReferenceCount() > 1) retiringNodes.push_back (std::move (node));
+}
+
+void EffectGraph::collectRetiringNodes()
+{
+    if (controlDepth != 0 || activeRestarts != 0 || retiringNodes.empty()) return;
+    const PluginControlScope control;
+    for (;;)
+    {
+        const auto found = std::find_if (retiringNodes.begin(), retiringNodes.end(), [] (const auto& node)
+        {
+            if (node->getReferenceCount() != 1) return false;
+            auto* plugin = dynamic_cast<juce::AudioPluginInstance*> (node->getProcessor());
+            return plugin == nullptr || juce::VST3PluginFormatHeadless::retireRestartHandler (*plugin);
+        });
+        if (found == retiringNodes.end()) return;
+        auto node = std::move (*found);
+        retiringNodes.erase (found);
+        // Native cleanup can dispatch messages. The container is stable before
+        // destruction and the next iteration obtains fresh iterators.
+        node = nullptr;
+    }
 }
 
 void EffectGraph::audioProcessorChanged (
@@ -54,11 +101,115 @@ void EffectGraph::audioProcessorChanged (
         latencyChanged.store (true, std::memory_order_release);
 }
 
+void EffectGraph::setReconfigurationCallbacks (ReconfigurationCallbacks callbacks)
+{
+    reconfiguration = std::move (callbacks);
+}
+
+void EffectGraph::resumeReconfiguration()
+{
+    jassert (reconfigurationSuspensions > 0);
+    if (--reconfigurationSuspensions == 0) publishConfiguration();
+}
+
+int EffectGraph::getLatencySamples() const noexcept { return juce::jmax (0, graph.getLatencySamples()); }
+juce::String EffectGraph::takeReconfigurationError() { return std::exchange (reconfigurationError, {}); }
+
+bool EffectGraph::batchIsQuiescent() const
+{
+    const auto serial = batchSerial.load();
+    return serial != 0 && reconfiguration.isQuiescent
+        && (! reconfiguration.isFinished || ! reconfiguration.isFinished (serial))
+        && reconfiguration.isQuiescent (serial);
+}
+
+void EffectGraph::finishCompletedReconfiguration()
+{
+    const auto serial = batchSerial.load();
+    if (serial != 0 && reconfiguration.isFinished && reconfiguration.isFinished (serial))
+    {
+        batchSerial.store (0);
+        completionSent = false;
+        reconfigurationHold.store (false);
+    }
+}
+
+bool EffectGraph::hasUnadoptedLatency() const
+{
+    return std::any_of (slots.begin(), slots.end(), [] (const auto& slot)
+    { return slot.node->getProcessor()->getLatencySamples() != slot.adoptedLatency; });
+}
+
+void EffectGraph::requestReconfiguration()
+{
+    finishCompletedReconfiguration();
+    if (! reconfiguration.request) return;
+    const auto serial = batchSerial.load();
+    if (serial == 0 || completionSent)
+    {
+        batchSerial.store (reconfiguration.request());
+        completionSent = false;
+    }
+}
+
+bool EffectGraph::hasPendingRestarts() const
+{
+    for (const auto& slot : slots)
+        if (auto* plugin = dynamic_cast<juce::AudioPluginInstance*> (slot.node->getProcessor()))
+            if (juce::VST3PluginFormatHeadless::hasPendingRestart (*plugin)) return true;
+    return false;
+}
+
 void EffectGraph::timerCallback()
 {
-    // Plug-ins may notify from their audio callback. Rebuild only on the message thread.
-    if (latencyChanged.exchange (false, std::memory_order_acquire) && ! rebuildGraph())
-        latencyChanged.store (true, std::memory_order_release);
+    if (controlPumpActive || reconfigurationSuspensions != 0) return;
+    const juce::ScopedValueSetter<bool> pumping (controlPumpActive, true);
+    collectRetiringNodes();
+    // Native cleanup can replace this graph and clear its callback storage.
+    // The pump retains its owner and the callback until this stack returns.
+    if (const auto service = reconfiguration.service)
+        if (const auto result = service(); result.failed())
+            reconfigurationError = result.getErrorMessage();
+    if (! isTimerRunning()) return;
+
+    finishCompletedReconfiguration();
+    if (controlDepth != 0 || activeRestarts != 0) return;
+    // Ordinary edits retained during restoring become normal handoffs after completion.
+    publishConfiguration();
+    if (latencyChanged.exchange (false) && hasUnadoptedLatency()) latencyChanged.store (true);
+    if ((deferredRestart || latencyChanged.load()) && reconfiguration.request)
+        requestReconfiguration();
+    const auto serial = batchSerial.load();
+    if (serial != 0 && ! completionSent)
+    {
+        if (! batchIsQuiescent()) return;
+        if (! beginStateCapture (0)) return;
+        reconfigurationHold.store (true);
+        deferredRestart = false;
+        for (const auto& slot : slots)
+            if (auto* plugin = dynamic_cast<juce::AudioPluginInstance*> (slot.node->getProcessor()))
+                if (juce::VST3PluginFormatHeadless::hasPendingRestart (*plugin))
+                    juce::VST3PluginFormatHeadless::resumePendingRestart (*plugin);
+        if (! hasPendingRestarts())
+        {
+            latencyChanged.store (false);
+            const bool failed = std::any_of (slots.begin(), slots.end(), [] (const auto& slot) { return slot.restartFailed; });
+            const bool ready = ! failed && rebuildGraph();
+            processingReady.store (prepared && ready);
+            if (reconfiguration.complete)
+            {
+                const auto result = reconfiguration.complete (serial, getLatencySamples(),
+                    graph.getPublishedRenderRevision(), wetEpoch.load(), ready, clearHistoryPending);
+                if (result.failed()) reconfigurationError = result.getErrorMessage();
+            }
+            completionSent = true;
+            configurationChanged = clearHistoryPending = false;
+            if (ready) reconfigurationHold.store (false);
+        }
+        endStateCapture();
+    }
+    else if (! reconfiguration.request && latencyChanged.exchange (false) && ! rebuildGraph())
+        latencyChanged.store (true);
 }
 
 void EffectGraph::prepareToPlay (double sampleRate,
@@ -86,71 +237,41 @@ void EffectGraph::prepareToPlay (double sampleRate,
     if (! rebuildConnections())
         throw std::runtime_error ("Could not rebuild the effect graph.");
     graph.prepareToPlay (currentSampleRate, currentBlockSize);
-    resetDryDelay();
+    recordConfiguration (true);
     prepared = true;
     processingReady.store (true, std::memory_order_release);
 }
 
 void EffectGraph::releaseResources()
 {
+    const PluginControlScope control;
     processingReady.store (false, std::memory_order_release);
     if (std::exchange (prepared, false))
         graph.releaseResources();
-    dryDelay.clear();
-    dryDelayPosition = 0;
+    ++wetEpoch;
 }
 
-void EffectGraph::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi,
-                                juce::AudioBuffer<float>* alignedDry)
+EffectGraph::RenderResult EffectGraph::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi,
+                                                      uint64_t requiredRevision)
 {
-    const auto copyDryInput = [&]
+    if (stateCaptureRequested.load() || reconfigurationHold.load() || ! processingReady.load()) return {};
+    activeProcessCallbacks.fetch_add (1);
+    if (stateCaptureRequested.load() || reconfigurationHold.load() || ! processingReady.load())
     {
-        if (alignedDry != nullptr)
-            for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
-                alignedDry->copyFrom (channel, 0, buffer, channel, 0, buffer.getNumSamples());
-    };
-    if (stateCaptureRequested.load (std::memory_order_acquire)
-        || ! processingReady.load (std::memory_order_acquire))
-    {
-        copyDryInput();
-        return;
+        activeProcessCallbacks.fetch_sub (1);
+        return {};
     }
-
-    activeProcessCallbacks.fetch_add (1, std::memory_order_acq_rel);
-    if (stateCaptureRequested.load (std::memory_order_acquire)
-        || ! processingReady.load (std::memory_order_acquire))
-    {
-        activeProcessCallbacks.fetch_sub (1, std::memory_order_release);
-        copyDryInput();
-        return;
-    }
-
     struct ActiveCallbackScope
     {
         std::atomic<int>& count;
-        ~ActiveCallbackScope()
-        {
-            count.fetch_sub (1, std::memory_order_release);
-        }
+        ~ActiveCallbackScope() { count.fetch_sub (1); }
     } active { activeProcessCallbacks };
-    const auto latency = dryDelay.getNumSamples();
-    if (latency == 0)
-        copyDryInput();
-    else
-    {
-        // The reference runs continuously so entering bypass has complete history.
-        for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
-        {
-            for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
-            {
-                if (alignedDry != nullptr)
-                    alignedDry->setSample (channel, sample, dryDelay.getSample (channel, dryDelayPosition));
-                dryDelay.setSample (channel, dryDelayPosition, buffer.getSample (channel, sample));
-            }
-            if (++dryDelayPosition == latency) dryDelayPosition = 0;
-        }
-    }
-    graph.processBlock (buffer, midi);
+    const auto epoch = wetEpoch.load();
+    auto adoption = adoptionRequiredRevision.load();
+    const auto result = graph.processBlockIfCurrent (buffer, midi, std::max (requiredRevision, adoption));
+    if (result.processed && result.sequenceRevision >= adoption)
+        adoptionRequiredRevision.compare_exchange_strong (adoption, 0);
+    return { result.processed, result.sequenceRevision, epoch };
 }
 
 void EffectGraph::setTransportPosition (double seconds, bool playing) noexcept
@@ -162,28 +283,103 @@ void EffectGraph::setTransportPosition (double seconds, bool playing) noexcept
 
 bool EffectGraph::beginStateCapture (int timeoutMilliseconds)
 {
-    bool expected = false;
-    if (! stateCaptureRequested.compare_exchange_strong (
-            expected, true, std::memory_order_acq_rel))
-        return false;
-
-    const auto startedAt = juce::Time::getMillisecondCounterHiRes();
-    while (activeProcessCallbacks.load (std::memory_order_acquire) != 0)
+    finishCompletedReconfiguration();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds (juce::jmax (0, timeoutMilliseconds));
+    if (controlMutex.try_lock())
     {
-        if (juce::Time::getMillisecondCounterHiRes() - startedAt
-            >= juce::jmax (1, timeoutMilliseconds))
+        if (controlDepth != 0) { ++controlDepth; return true; }
+        controlMutex.unlock();
+    }
+    while (batchSerial.load() != 0 && ! completionSent && ! batchIsQuiescent())
+    {
+        if (std::chrono::steady_clock::now() >= deadline) return false;
+        juce::Thread::sleep (1);
+    }
+    if (! controlMutex.try_lock_until (deadline)) return false;
+    stateCaptureRequested.store (true);
+    while (activeProcessCallbacks.load() != 0)
+    {
+        if (std::chrono::steady_clock::now() >= deadline)
         {
-            stateCaptureRequested.store (false, std::memory_order_release);
+            stateCaptureRequested.store (false);
+            controlMutex.unlock();
             return false;
         }
         juce::Thread::sleep (1);
     }
+    ++controlDepth;
+    pluginControlScope.emplace();
     return true;
 }
 
 void EffectGraph::endStateCapture() noexcept
 {
-    stateCaptureRequested.store (false, std::memory_order_release);
+    jassert (controlDepth > 0);
+    if (controlDepth == 1)
+    {
+        try { publishConfiguration(); }
+        catch (...) { processingReady.store (false); }
+        stateCaptureRequested.store (false);
+        pluginControlScope.reset();
+    }
+    --controlDepth;
+    controlMutex.unlock();
+}
+
+EffectGraph::Decision EffectGraph::beforeRestart (juce::AudioPluginInstance&, juce::int32) noexcept
+{
+    try
+    {
+        if (reconfigurationSuspensions != 0) { deferredRestart = true; return Decision::defer; }
+        // A capture only excludes graph processing. Its output may still be audible.
+        if (controlDepth != 0 && reconfiguration.request && ! batchIsQuiescent())
+        {
+            deferredRestart = true;
+            return Decision::defer;
+        }
+        requestReconfiguration();
+        if (reconfiguration.request && ! batchIsQuiescent()) return Decision::defer;
+        if (! beginStateCapture (0)) return Decision::defer;
+        if (batchSerial.load() != 0) reconfigurationHold.store (true);
+        ++activeRestarts;
+        return Decision::proceed;
+    }
+    catch (...) { deferredRestart = true; return Decision::defer; }
+}
+
+void EffectGraph::afterRestart (juce::AudioPluginInstance& plugin, juce::int32 flags,
+                                const juce::VST3PluginFormatHeadless::RestartResult& result) noexcept
+{
+    struct Finish
+    {
+        EffectGraph& graph;
+        ~Finish() { --graph.activeRestarts; graph.endStateCapture(); }
+    } finish { *this };
+    if (result.cancelled) return;
+    const auto position = std::find_if (slots.begin(), slots.end(), [&] (const auto& slot) { return slot.node->getProcessor() == &plugin; });
+    if (position != slots.end()) position->restartFailed = ! result.completed;
+    try
+    {
+        if (! result.completed)
+        {
+            processingReady.store (false);
+            reconfigurationError = plugin.getName() + " could not reconfigure ("
+                + juce::String (result.operation != nullptr ? result.operation : "restart") + ").";
+            if (result.layoutMismatch)
+            {
+                const auto& mismatch = *result.layoutMismatch;
+                reconfigurationError += " " + juce::String (mismatch.input ? "Input" : "Output")
+                    + " bus " + juce::String (mismatch.busIndex + 1) + " requested 0x"
+                    + juce::String::toHexString (static_cast<juce::int64> (mismatch.requested)) + ", received 0x"
+                    + juce::String::toHexString (static_cast<juce::int64> (mismatch.actual)) + ".";
+            }
+            reconfigurationError += " Remove the effect, clear effects or replace the chain to restore processing.";
+        }
+        // The first two VST3 restart bits request reset and I/O re-preparation.
+        if ((flags & 3) != 0) ++wetEpoch;
+        configurationChanged = true;
+    }
+    catch (...) { processingReady.store (false); }
 }
 
 bool EffectGraph::clearTails (juce::String& errorMessage)
@@ -210,7 +406,7 @@ bool EffectGraph::clearTails (juce::String& errorMessage)
             // A fresh render sequence clears them without changing slot settings.
             graph.releaseResources();
             graph.prepareToPlay (currentSampleRate, currentBlockSize);
-            resetDryDelay();
+            recordConfiguration (true);
         }
         processingReady.store (prepared, std::memory_order_release);
         return true;
@@ -261,11 +457,13 @@ bool EffectGraph::addProcessor (int slotId,
 
     node->getProcessor()->addListener (this);
     slots.push_back ({ slotId, node, std::move (scope) });
+    if (auto* plugin = dynamic_cast<juce::AudioPluginInstance*> (node->getProcessor()))
+        static_cast<void> (juce::VST3PluginFormatHeadless::setRestartHandler (*plugin, this));
     if (rebuildConnections())
         return true;
 
     slots.pop_back();
-    node->getProcessor()->removeListener (this);
+    retireNode (node);
     graph.removeNode (node->nodeID, juce::AudioProcessorGraph::UpdateKind::none);
     const auto restored = rebuildConnections();
     if (! restored) processingReady.store (false, std::memory_order_release);
@@ -294,10 +492,13 @@ bool EffectGraph::removeProcessor (int slotId)
         return false;
     }
 
-    removedSlot.node->getProcessor()->removeListener (this);
-    graph.removeNode (removedSlot.node->nodeID,
-                      juce::AudioProcessorGraph::UpdateKind::none);
-    static_cast<void> (rebuildGraph());
+    graph.removeNode (removedSlot.node->nodeID, juce::AudioProcessorGraph::UpdateKind::none);
+    if (! rebuildGraph())
+    {
+        processingReady.store (false);
+        reconfigurationError = "The effect was removed, but the remaining chain could not be prepared. Clear effects or replace the chain to restore processing.";
+    }
+    retireNode (std::move (removedSlot.node));
     return true;
 }
 
@@ -318,12 +519,13 @@ bool EffectGraph::clearProcessors()
     }
 
     for (const auto& removed : removedSlots)
+        graph.removeNode (removed.node->nodeID, juce::AudioProcessorGraph::UpdateKind::none);
+    if (! rebuildGraph())
     {
-        removed.node->getProcessor()->removeListener (this);
-        graph.removeNode (removed.node->nodeID,
-                          juce::AudioProcessorGraph::UpdateKind::none);
+        processingReady.store (false);
+        reconfigurationError = "Effects were cleared, but the remaining audio path could not be prepared. Replace the chain to restore processing.";
     }
-    static_cast<void> (rebuildGraph());
+    for (auto& removed : removedSlots) retireNode (std::move (removed.node));
     return true;
 }
 
@@ -448,7 +650,7 @@ bool EffectGraph::setChannelLayout (const juce::AudioChannelSet& channelLayout,
             ->setParentGraph (&graph);
         if (! rebuildConnections()) throw std::runtime_error ("Could not rebuild the effect graph.");
         if (prepared) graph.prepareToPlay (currentSampleRate, currentBlockSize);
-        resetDryDelay();
+        recordConfiguration (true);
         processingReady.store (prepared, std::memory_order_release);
     };
     try
@@ -494,8 +696,14 @@ int EffectGraph::getSlotIdAtIndex (int index) const
 
 juce::AudioProcessor* EffectGraph::getProcessor (int slotId) const
 {
+    const auto node = getProcessorNode (slotId);
+    return node != nullptr ? node->getProcessor() : nullptr;
+}
+
+juce::AudioProcessorGraph::Node::Ptr EffectGraph::getProcessorNode (int slotId) const
+{
     const auto position = findSlot (slotId);
-    return position == slots.end() ? nullptr : position->node->getProcessor();
+    return position == slots.end() ? nullptr : position->node;
 }
 
 const EffectScope* EffectGraph::getProcessorScope (int slotId) const
@@ -611,9 +819,7 @@ bool EffectGraph::rebuildGraph()
     try
     {
         graph.rebuild();
-        if (prepared && (dryDelay.getNumChannels() != currentChannelLayout.size()
-                         || dryDelay.getNumSamples() != juce::jmax (0, graph.getLatencySamples())))
-            resetDryDelay();
+        recordConfiguration();
         return true;
     }
     catch (...)
@@ -622,11 +828,34 @@ bool EffectGraph::rebuildGraph()
     }
 }
 
-void EffectGraph::resetDryDelay()
+void EffectGraph::recordConfiguration (bool clearHistory)
 {
-    dryDelay.setSize (currentChannelLayout.size(), juce::jmax (0, graph.getLatencySamples()));
-    dryDelay.clear();
-    dryDelayPosition = 0;
+    finishCompletedReconfiguration();
+    for (auto& slot : slots) slot.adoptedLatency = slot.node->getProcessor()->getLatencySamples();
+    const auto revision = graph.getPublishedRenderRevision();
+    if (revision != publishedRevision || clearHistory)
+    {
+        publishedRevision = revision;
+        adoptionRequiredRevision.store (revision);
+        ++wetEpoch;
+        configurationChanged = true;
+        if (batchSerial.load() != 0) completionSent = false;
+    }
+    clearHistoryPending = clearHistoryPending || clearHistory;
+}
+
+void EffectGraph::publishConfiguration()
+{
+    if (reconfigurationSuspensions != 0) return;
+    finishCompletedReconfiguration();
+    if (! configurationChanged || batchSerial.load() != 0) return;
+    if (reconfiguration.configure)
+    {
+        const auto result = reconfiguration.configure (getLatencySamples(), publishedRevision,
+                                                       wetEpoch.load(), clearHistoryPending);
+        if (result.failed()) reconfigurationError = result.getErrorMessage();
+    }
+    configurationChanged = clearHistoryPending = false;
 }
 
 bool EffectGraph::configureProcessor (juce::AudioProcessor& processor, const EffectScope& scope,

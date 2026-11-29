@@ -1,4 +1,5 @@
 #include "library/MusicLibrary.h"
+#include "library/WebDavLibraryImport.h"
 #include "fixtures/FileAlias.h"
 
 namespace
@@ -72,6 +73,81 @@ public:
             expect (library.restore (saved, {}, {}));
             expectEquals (library.upsertTrack (updated), id);
             expectEquals (library.getTrack (id)->addedAtMs, juce::int64 { 0 });
+        }
+
+        beginTest ("WebDAV imports retain decoded metadata only when the content version matches");
+        {
+            const WebDavConnection connection { "recordings", "Recordings", "https://example.invalid" };
+            const WebDavEntry original { "session/track.wav", "Original.wav", false, 64000, "\"take-one\"", 1000 };
+            const WebDavEntry same { "session/track.wav", "Renamed.wav", false, 64000, "\"take-one\"", 1000 };
+            const WebDavEntry changedTag { same.path, same.displayName, false, 64000, "\"take-two\"", 1000 };
+            const WebDavEntry changedSize { same.path, same.displayName, false, 32000, same.etag, 1000 };
+            const WebDavEntry changedTimestamp { same.path, same.displayName, false, 64000, same.etag, 2000 };
+            const WebDavEntry tagged { same.path, same.displayName, false, 0, same.etag };
+            const WebDavEntry timestamped { same.path, same.displayName, false, 64000, {}, 1000 };
+            const WebDavEntry unknown { same.path, same.displayName };
+            const WebDavEntry weakOnly { same.path, same.displayName, false, 0, "W/\"take-one\"" };
+            const auto check = [&] (const WebDavEntry& before, const WebDavEntry& after, bool equivalent,
+                                    const juce::String& declaredFormat = {})
+            {
+                MusicLibrary library;
+                auto observed = WebDavLibraryImport::prepareFile (connection, before);
+                auto incoming = WebDavLibraryImport::prepareFile (connection, after);
+                expect (observed.has_value() && incoming.has_value());
+                if (! observed || ! incoming) return;
+                if (declaredFormat.isNotEmpty()) incoming->track.formatName = declaredFormat;
+                observed->track.formatName = "WAV file";
+                observed->track.sampleRate = 48000;
+                observed->track.channelCount = 2;
+                observed->track.inspectedPresentation = true;
+                const auto id = library.upsertTrack (observed->track);
+                expectEquals (library.upsertTrack (incoming->track), id);
+                const auto* merged = library.getTrack (id);
+                expect (merged != nullptr);
+                if (! merged) return;
+                expectEquals (merged->title, juce::String ("Renamed"));
+                expectEquals (merged->formatName, equivalent ? observed->track.formatName : incoming->track.formatName);
+                expectWithinAbsoluteError (merged->sampleRate, equivalent ? 48000.0 : 0.0, 0.001);
+                expectEquals (merged->channelCount, equivalent ? 2 : 0);
+                expectEquals (static_cast<int> (merged->inspectedPresentation), static_cast<int> (equivalent));
+            };
+            check (original, same, true);
+            check (original, changedTag, false);
+            check (original, changedSize, false);
+            check (original, changedTimestamp, false);
+            check (tagged, tagged, true);
+            check (timestamped, timestamped, true);
+            check (unknown, unknown, false);
+            check (weakOnly, weakOnly, false);
+            check (original, same, false, "FLAC");
+        }
+
+        beginTest ("Explicit incoming catalogue metadata takes precedence over an older observation");
+        {
+            MusicLibrary library;
+            TrackItem observed;
+            observed.source.kind = TrackSource::Kind::catalog;
+            observed.source.provider = "recordings";
+            observed.source.itemId = "track-one";
+            observed.formatName = "WAV file";
+            observed.sampleRate = 48000;
+            observed.channelCount = 2;
+            observed.inspectedPresentation = true;
+            const auto id = library.upsertTrack (observed);
+            auto update = observed;
+            update.formatName = "FLAC";
+            update.sampleRate = 96000;
+            update.channelCount = 6;
+            update.inspectedPresentation = false;
+            expectEquals (library.upsertTrack (update), id);
+            const auto* merged = library.getTrack (id);
+            expect (merged && merged->formatName == update.formatName && merged->channelCount == update.channelCount
+                && ! merged->inspectedPresentation);
+            if (merged) expectWithinAbsoluteError (merged->sampleRate, update.sampleRate, 0.001);
+            update.inspectedPresentation = true;
+            expectEquals (library.upsertTrack (update), id);
+            merged = library.getTrack (id);
+            expect (merged && merged->inspectedPresentation && merged->formatName == update.formatName);
         }
 
         beginTest ("restored smart playlists reject invalid rules and stored manual entries atomically");

@@ -138,6 +138,41 @@ public:
         expectWithinAbsoluteError (component.rows[1].height, stableHeight, 0.001f);
         expect (component.hasTranslation() && component.hasRomanization());
 
+        beginTest ("Offset cues follow the visible roles and preserve explicit source breaks");
+        auto offset = std::make_shared<LyricsDocument>();
+        LyricsBundle bundle;
+        bundle.lyric = "[00:01.00]First\n[00:02.00]\n[00:04.00]Next";
+        bundle.tlyric = "[00:01.10]First translation\n[00:02.00]Interlude\n[00:04.10]Next translation";
+        bundle.rlyric = "[00:01.20]First reading\n[00:04.20]Next reading";
+        expect (parseLyricsBundle (bundle, *offset).wasOk());
+        for (const auto* presentation : { "document", "line" })
+        {
+            component.getProperties().set (JuceSkinAdapter::presentationProperty, presentation);
+            component.setDocument (offset);
+            component.setAnnotationsVisible (true, true);
+            component.setPlaybackPosition (1.3);
+            expectEquals (component.activeLine, 2);
+            component.setAnnotationsVisible (true, false);
+            expectEquals (component.activeLine, 1);
+            component.setAnnotationsVisible (false, true);
+            expectEquals (component.activeLine, 2);
+            component.setAnnotationsVisible (false, false);
+            expectEquals (component.activeLine, 0);
+            expect (component.contextFor (0, {}).state.selected);
+            component.setPlaybackPosition (2.1);
+            expectEquals (component.activeLine, 3);
+            expect (component.rowText (component.activeLine).isEmpty());
+            component.setPlaybackPosition (4.3);
+            expectEquals (component.activeLine, 4);
+            component.setAnnotationsVisible (true, false);
+            component.onSeek = [&] (double seconds)
+            { expectWithinAbsoluteError (seconds, 4.1, 0.0001); return true; };
+            expect (component.seekToLine (5));
+            expect (! component.seekToLine (6));
+        }
+        component.getProperties().set (JuceSkinAdapter::presentationProperty, "document");
+        component.setAnnotationsVisible (true, true);
+
         beginTest ("Untimed auxiliary text remains readable after timed groups without exposing a seek target");
         auto mixed = std::make_shared<LyricsDocument> (*document);
         mixed->plainRomanization = "Additional pronunciation without timestamps.";

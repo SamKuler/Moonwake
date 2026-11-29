@@ -45,6 +45,7 @@ public:
         expectWithinAbsoluteError (local.track.durationSeconds, 30720.0 / 48000.0, 1.0e-8);
 
         testLocalFileReplacement (root);
+        testOutputPreparationOrder (root, frame);
 
         WavServer server (4800);
         const juce::MemoryBlock ordinary (server.wav.getData(), server.wav.getDataSize());
@@ -81,6 +82,8 @@ public:
             {
                 track.track.file = juce::File {};
                 track.track.formatName.clear();
+                track.track.sampleRate = 0;
+                track.track.channelCount = 0;
                 track.track.source.kind = TrackSource::Kind::catalog;
                 track.track.source.provider = "fixture";
                 track.track.source.itemId = "room";
@@ -91,27 +94,46 @@ public:
             using Kind = PlayerController::PresetKind;
             expect (player.savePreset (Kind::listening, "Stereo reference").wasOk());
             const auto stereoPreset = player.getActiveListeningPresetId();
-            for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })
+            for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo, OutputLayout::sevenOneFour })
             {
                 const auto target = toAudioChannelSet (layout);
                 const auto width = target.size();
                 expect (player.setOutputLayout (layout).isEmpty());
                 if (! await ([&] { return player.getViewState().outputLayout == layout; }))
                 { expect (false, player.getLastStatusMessage()); break; }
+                if (auto* effect = player.getEffectPluginForEditor (0))
+                {
+                    expectEquals (effect->getTotalNumInputChannels(), width);
+                    expectEquals (effect->getTotalNumOutputChannels(), width);
+                    expect (effect->getBusesLayout().getMainInputChannelSet() == target);
+                    expect (effect->getBusesLayout().getMainOutputChannelSet() == target);
+                }
+                else expect (false, "Expected the native gain fixture after output preparation.");
+                if (remote)
+                {
+                    const auto* catalog = player.getLibrary().getTrack (track.track.id);
+                    expect (catalog && catalog->channelCount == 5 && catalog->sampleRate == 48000);
+                    const auto view = player.getViewState();
+                    expectEquals (view.selectedTrackChannelCount, 5);
+                    expectWithinAbsoluteError (view.selectedTrackSampleRate, 48000.0, 0.001);
+                }
                 expect (player.seekToSeconds (4099.0 / 48000));
                 if (! expectReady (player)) break;
                 player.setVolume (1);
                 std::vector<int> ports;
                 for (int i = 0; i < width; ++i) ports.push_back (15 - i);
                 expect (player.setOutputRouting (ports).isEmpty());
-                expect (player.setOutputChannelMix (target.getTypeOfChannel (width - 1), 0.5f, false, false));
+                const auto topRearRight = target.getChannelIndexForType (juce::AudioChannelSet::topRearRight);
+                const auto mixedChannel = topRearRight >= 0 ? topRearRight : width - 1;
+                const auto mixedRole = target.getTypeOfChannel (mixedChannel);
+                expect (player.setOutputChannelMix (mixedRole, 0.5f, false, false));
                 expect (player.setPlaying (true));
                 juce::AudioFormatManager formats;
                 formats.registerBasicFormats();
                 auto ref = ObjectAudio::open (formats, file.createInputStream(), target);
                 if (! ref.reader) { expect (false, ref.error); break; }
                 juce::AudioBuffer<float> physical (16, 256), expected (width, 256);
-                float delta = 0, peak = 0;
+                float delta = 0, peak = 0, mixedPeak = 0;
                 for (int block = 0; block < 10; ++block)
                 {
                     {
@@ -125,13 +147,15 @@ public:
                         const int ch = 15 - i;
                         for (int n = 0; n < 256; ++n)
                         {
-                            const auto sample = ch < width ? expected.getSample (ch, n) * 0.5f * (ch == width - 1 ? 0.5f : 1.0f) : 0;
+                            const auto sample = ch < width ? expected.getSample (ch, n) * 0.5f * (ch == mixedChannel ? 0.5f : 1.0f) : 0;
                             peak = std::max (peak, std::abs (sample));
+                            if (ch == mixedChannel) mixedPeak = std::max (mixedPeak, std::abs (sample));
                             delta = std::max (delta, std::abs (physical.getSample (i, n) - sample));
                         }
                     }
                 }
                 expect (peak > 0.001f, "Rendered bed is silent.");
+                expect (mixedPeak > 0.001f, "The channel-mix check needs an audible source channel.");
                 expectWithinAbsoluteError (delta, 0.0f, 0.00002f, "Physical PCM differs at " + toString (layout));
                 player.resetOutputChannelMix();
                 expect (player.setPlaying (false));
@@ -322,6 +346,8 @@ public:
             player.setRemotePlaybackResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
             { resource = plain.resource(); return juce::Result::ok(); });
             auto next = catalogTrack ("ordinary");
+            next.track.formatName = "WAV";
+            expectEquals (next.track.channelCount, 0);
             player.importPreparedTracks ({local, next}, "all");
             expect (player.playLibraryTracks ({local.track.id, next.track.id}));
             if (expectReady (player))
@@ -334,6 +360,10 @@ public:
                 expect (await ([&] { return player.getViewState().outputLayout == OutputLayout::fiveOne; }), player.getLastStatusMessage());
                 expectWithinAbsoluteError (player.getLengthInSeconds(), 2.0, 1.0e-8);
                 for (int i = 0; i < 8; ++i) device->renderPhysicalOutputs (block);
+                player.synchronizePlayback();
+                const auto* successor = player.getLibrary().getTrack (next.track.id);
+                expect (successor && successor->channelCount == 1 && successor->sampleRate == 48000);
+                expectEquals (player.getViewState().selectedTrackChannelCount, 1);
                 expect (block.getMagnitude (2, 0, 256) > 0.01f, "The mono successor must reach the centre channel.");
                 expectWithinAbsoluteError (block.getMagnitude (0, 0, 256), 0.0f, 1.0e-8f);
             }
@@ -477,6 +507,194 @@ public:
         }
     }
 private:
+    void testOutputPreparationOrder (const juce::File& root, const juce::MemoryOutputStream& frame)
+    {
+        const auto check = [this] (bool condition, const juce::String& message)
+        { expect (condition, message); return condition; };
+        WavServer server (4800);
+        server.wav.reset();
+        for (int n = 0; n < 64; ++n) server.wav.write (frame.getData(), frame.getDataSize());
+
+        enum class Scenario { effect, progressChanged, listening, superseded };
+        for (const auto scenario : { Scenario::effect, Scenario::progressChanged, Scenario::listening, Scenario::superseded })
+        {
+            using Kind = PlayerController::PresetKind;
+            const bool listening = scenario == Scenario::listening || scenario == Scenario::superseded;
+            const bool oldOutput = scenario != Scenario::listening;
+            beginTest (scenario == Scenario::effect ? "A pending output change applies after the effect preset completes"
+                : scenario == Scenario::progressChanged ? "An old output preparation cannot restart during an effect preset"
+                : scenario == Scenario::listening ? "A Listening preset can finish its own asynchronous output preparation"
+                : "A Listening preset cancels the superseded output preparation");
+
+            const auto directory = root.getChildFile (juce::Uuid().toString());
+            expect (directory.createDirectory().wasOk());
+            PluginScannerConfiguration scanner;
+            scanner.executable = juce::File (MOONWAKE_PLUGIN_SCANNER_PATH);
+            scanner.resultDirectory = directory.getChildFile ("scan");
+            scanner.candidateProvider = [] (const juce::String&, const juce::FileSearchPath&)
+            { return juce::StringArray { MOONWAKE_TEST_VST3_PATH }; };
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            device->addOutput ("Offline 44k", 44100);
+            ObjectAudioPlayer player (std::move (backend), scanner, directory.getChildFile ("covers"), directory.getChildFile ("cache"));
+            expect (player.loadState (directory.getChildFile ("state.xml"), directory.getChildFile ("plugins.xml")));
+            expect (player.startPluginScan ({}, PluginScanScope::vst3));
+            expect (await ([&] { return ! player.getPluginScanStatus().scanning; }));
+            const auto plugins = player.getInsertEffectPlugins();
+            if (plugins.size() != 1) { expect (false, player.getPluginScanStatus().message); continue; }
+            std::optional<bool> inserted;
+            player.addPluginByIdentifierAsync (plugins[0].createIdentifierString(),
+                [&] (bool ok, const juce::String& error) { inserted = ok; expect (ok, error); });
+            if (! await ([&] { return inserted.has_value(); }) || ! inserted.value_or (false))
+            { expect (false, "The gain fixture could not be inserted."); continue; }
+
+            const auto kind = listening ? Kind::listening : Kind::effectChain;
+            if (listening) expect (player.setOutputLayout (OutputLayout::fiveOne).isEmpty());
+            expect (player.savePreset (kind, "Output order").wasOk());
+            const auto preset = listening ? player.getActiveListeningPresetId() : player.getActiveEffectPresetId();
+            if (listening) expect (player.setOutputLayout (OutputLayout::stereo).isEmpty());
+            expect (player.setEffectBypassedAtIndex (0, true));
+
+            struct Resolution
+            {
+                std::atomic_bool armed {}, oldCancelled {}, witnessDispatched {};
+                std::atomic_int outputReaders {};
+                juce::WaitableEvent releaseOld, releaseListening;
+            };
+            const auto resolution = std::make_shared<Resolution>();
+            juce::ScopeGuard release { [&] { resolution->releaseOld.signal(); resolution->releaseListening.signal(); } };
+            player.setRemotePlaybackResolver ([resolution, resource = server.resource(), oldOutput, listening]
+                (const TrackSource& source, const std::atomic_bool& cancelled, ResolvedMusicResource& resolved)
+            {
+                if (source.itemId == "read-ahead")
+                {
+                    // The worker has posted the preceding output reader's finished update before resolving this item.
+                    juce::MessageManager::callAsync ([resolution] { resolution->witnessDispatched = true; });
+                }
+                else if (resolution->armed)
+                {
+                    const int reader = ++resolution->outputReaders;
+                    if (oldOutput && reader == 1)
+                    {
+                        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 8000;
+                        while (! cancelled && juce::Time::getMillisecondCounterHiRes() < deadline
+                               && ! resolution->releaseOld.wait (10)) {}
+                        resolution->oldCancelled = cancelled.load();
+                    }
+                    else if (listening)
+                        resolution->releaseListening.wait (8000);
+                }
+                resolved = resource;
+                return juce::Result::ok();
+            });
+
+            auto current = catalogTrack ("order-current");
+            auto witness = catalogTrack ("read-ahead");
+            player.importPreparedTracks ({ current, witness }, "all");
+            expect (player.playLibraryTracks (listening ? std::vector<juce::String> { current.track.id }
+                                                       : std::vector<juce::String> { current.track.id, witness.track.id }));
+            if (! expectReady (player)) continue;
+            player.setVolume (1.0);
+            juce::AudioBuffer<float> physical (16, 256);
+            const auto renderTo = [&] (double seconds)
+            {
+                return await ([&]
+                {
+                    if (player.getCurrentPositionSeconds() >= seconds) return true;
+                    device->renderPhysicalOutputs (physical);
+                    return player.getCurrentPositionSeconds() >= seconds;
+                });
+            };
+            if (! check (renderTo (listening ? 0.05 : 0.59), "Initial object playback did not advance.")) continue;
+            const auto initialSetup = device->setupChanges;
+            const auto initialAttachments = device->callbackAttachments;
+            const auto initial = device->getAudioDeviceSetup();
+            resolution->armed = true;
+            if (oldOutput)
+            {
+                expect (player.selectOutputDevice ("Offline 44k").isEmpty());
+                if (! check (await ([&] { return resolution->outputReaders == 1; }), "The old output reader did not start.")) continue;
+            }
+            if (! listening && ! check (renderTo (0.85), "Read-ahead did not reach the next programme.")) continue;
+            expect (! resolution->witnessDispatched, "Read-ahead must wait behind the held output reader.");
+
+            const auto position = player.getCurrentPositionSeconds();
+            const auto trackId = player.getLoadedTrackId();
+            int completions = 0, setupAtCompletion = -1, attachmentsAtCompletion = -1;
+            double rateAtCompletion = 0.0;
+            bool applied = false;
+            expect (player.applyPreset (kind, preset, [&] (bool ok, const juce::String& message)
+            {
+                ++completions;
+                setupAtCompletion = device->setupChanges;
+                attachmentsAtCompletion = device->callbackAttachments;
+                rateAtCompletion = device->getCurrentDeviceState().sampleRate;
+                expect (! player.isPresetApplyRunning());
+                applied = ok;
+                expect (ok, message);
+            }, [&]
+            {
+                if (listening) return;
+                expect (player.isPresetApplyRunning());
+                if (scenario == Scenario::progressChanged)
+                {
+                    const auto previousQueue = player.getPlaybackQueueVersion();
+                    player.setShuffleEnabled (true);
+                    expect (player.getPlaybackQueueVersion() != previousQueue, "Queue publication must change the expected progress.");
+                }
+                resolution->releaseOld.signal();
+                expect (await ([&] { return resolution->witnessDispatched.load(); }), "The old output reader did not finish inside the preset.");
+                // Run any prefill retry queued by the finished update while the preset still owns the output.
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
+                expectEquals (resolution->outputReaders.load(), 1, "The old reader restarted inside the effect preset.");
+                expectEquals (device->setupChanges, initialSetup, "The old device setup was applied inside the effect preset.");
+                expect (device->getAudioDeviceSetup() == initial);
+                expectEquals (completions, 0);
+            }).wasOk());
+
+            if (listening)
+            {
+                const int readers = oldOutput ? 2 : 1;
+                expect (await ([&] { return resolution->outputReaders == readers; }), "The Listening preset reader did not start.");
+                expect (player.isPresetApplyRunning());
+                expectEquals (device->setupChanges, initialSetup);
+                expect (resolution->oldCancelled == oldOutput);
+                resolution->releaseListening.signal();
+            }
+            if (! check (await ([&] { return completions != 0; }), player.getLastStatusMessage())) continue;
+            expect (applied);
+            expectEquals (setupAtCompletion, initialSetup + (listening ? 1 : 0));
+            expectEquals (attachmentsAtCompletion, initialAttachments + 1);
+            expectWithinAbsoluteError (rateAtCompletion, 48000.0, 0.01);
+            if (! listening)
+                expect (await ([&] { return device->getAudioDeviceSetup().outputDeviceName == "Offline 44k"; }), player.getLastStatusMessage());
+            expectEquals (completions, 1);
+            expectEquals (device->setupChanges, initialSetup + 1);
+            expectEquals (device->callbackAttachments, initialAttachments + (listening ? 1 : 2));
+            expectEquals (resolution->outputReaders.load(), scenario == Scenario::effect || scenario == Scenario::listening ? 1 : 2);
+            const auto expectedRate = listening ? 48000.0 : 44100.0;
+            const auto expectedLayout = listening ? OutputLayout::fiveOne : OutputLayout::stereo;
+            auto state = player.getViewState();
+            expect (state.isPlaying && state.outputLayout == expectedLayout);
+            expect (device->getAudioDeviceSetup().outputChannels.countNumberOfSetBits() == toAudioChannelSet (expectedLayout).size());
+            expectWithinAbsoluteError (state.audioSampleRate, expectedRate, 0.01);
+            expectWithinAbsoluteError (device->getCurrentDeviceState().sampleRate, expectedRate, 0.01);
+            expectWithinAbsoluteError (player.getCurrentPositionSeconds(), position, 1.0 / expectedRate);
+            const auto* effect = player.getEffectPluginForEditor (0);
+            if (check (effect != nullptr, "The committed effect was not installed."))
+                expectWithinAbsoluteError (effect->getSampleRate(), expectedRate, 0.01);
+            expect (player.getEffectChain().size() == 1 && ! player.getEffectChain().getSlots().front().bypassed);
+            expect (listening ? player.getActiveListeningPresetId() == preset && ! player.isListeningPresetModified()
+                              : player.getActiveEffectPresetId() == preset && ! player.isEffectPresetModified());
+            expect (await ([&]
+            {
+                device->renderPhysicalOutputs (physical);
+                return physical.getMagnitude (0, 256) > 0.001f && player.getCurrentPositionSeconds() > position;
+            }), "The committed device and effect must produce audible PCM and advance playback.");
+            expectEquals (player.getLoadedTrackId(), trackId);
+        }
+    }
+
     void testLocalFileReplacement (const juce::File& root)
     {
         const auto assets = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/LocalFileVersions");
@@ -646,6 +864,92 @@ private:
         return done && p.getViewState().remotePlaybackError.isEmpty();
     }
 };
+class ObjectAudioRuntimeDiagnosticTests final : public juce::UnitTest
+{
+public:
+    ObjectAudioRuntimeDiagnosticTests() : UnitTest ("Object audio runtime diagnostics", "object-audio") {}
+    void runTest() override
+    {
+        for (const bool hasNext : { false, true })
+        {
+            beginTest (hasNext ? "A local object read error remains visible when playback advances"
+                               : "A local object track preserves its read failure through playback shutdown");
+            const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+            expect (root.createDirectory().wasOk());
+            juce::ScopeGuard cleanup { [&] { deleteTestDirectory (root); } };
+            juce::MemoryOutputStream frame, programme;
+            expect (juce::Base64::convertFromBase64 (frame, ObjectAudioFixture::frameBase64));
+            for (int i = 0; i < 1000; ++i) programme.write (frame.getData(), frame.getDataSize());
+            const auto file = root.getChildFile ("interrupted.ec3");
+            expect (file.replaceWithData (programme.getData(), programme.getDataSize()));
+            const auto track = TrackMetadataReader().read (file, false);
+            expect (track.ok, track.error);
+            if (! track.ok) return;
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            ObjectAudioPlayer player (std::move (backend), {}, root.getChildFile ("covers"), root.getChildFile ("cache"));
+            player.importPreparedTracks ({ track }, "all");
+            std::vector<juce::String> queue { track.track.id };
+            juce::String successorId;
+            if (hasNext)
+            {
+                const auto successorFile = root.getChildFile ("successor.ec3");
+                expect (successorFile.replaceWithData (programme.getData(), programme.getDataSize()));
+                const auto successor = TrackMetadataReader().read (successorFile, false);
+                expect (successor.ok, successor.error);
+                if (! successor.ok) return;
+                player.importPreparedTracks ({ successor }, "all");
+                successorId = successor.track.id;
+                queue.push_back (successorId);
+            }
+            expect (player.playLibraryTracks (queue));
+            const auto ready = await ([&] { return ! player.getViewState().loading; });
+            expect (ready);
+            if (! ready) return;
+            expect (player.isPlaying() && player.getViewState().remotePlaybackError.isEmpty());
+            {
+                auto shortened = file.createOutputStream();
+                expect (shortened != nullptr);
+                if (! shortened) return;
+                expect (shortened->setPosition (static_cast<juce::int64> (frame.getDataSize() * 500)));
+                expect (shortened->truncate().wasOk());
+            }
+            juce::AudioBuffer<float> output (2, 256);
+            juce::String reported;
+            bool handled = false;
+            const auto observed = await ([&]
+            {
+                if (handled) return true;
+                for (int i = 0; i < 16; ++i) device->render (output);
+                player.synchronizePlayback (false);
+                const auto message = player.getViewState().remotePlaybackError;
+                if (message.isNotEmpty()) reported = message;
+                handled = player.handlePlaybackReadError();
+                return handled;
+            });
+            expect (observed && handled, "The interrupted source did not report a read failure.");
+            expect (reported.isNotEmpty(), "The prepared reader did not publish its diagnostic.");
+            expect (player.getLastStatusMessage().contains (reported), player.getLastStatusMessage());
+            if (hasNext)
+            {
+                expect (await ([&] { return ! player.getViewState().loading; }));
+                const auto* selected = player.getPlaylist().getSelectedTrack();
+                expect (selected != nullptr);
+                if (selected) expectEquals (selected->libraryId, successorId);
+                expect (player.isPlaying());
+                expect (player.getViewState().remotePlaybackError.isEmpty());
+            }
+            else
+            {
+                expect (! player.isPlaying());
+                device->render (output);
+                expectWithinAbsoluteError (output.getMagnitude (0, output.getNumSamples()), 0.0f, 1.0e-8f);
+            }
+        }
+    }
+};
+static ObjectAudioRuntimeDiagnosticTests objectAudioRuntimeDiagnosticTests;
+
 static ObjectAudioPlaybackTests objectAudioPlaybackTests;
 }
 #endif

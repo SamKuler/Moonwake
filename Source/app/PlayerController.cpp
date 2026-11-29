@@ -2,6 +2,7 @@
 #include "audio/ObjectAudioReader.h"
 
 #include "app/ProductPaths.h"
+#include "plugins/PluginControlScope.h"
 
 #include <algorithm>
 #include <cmath>
@@ -348,15 +349,19 @@ bool PlayerController::handlePlaybackReadError()
     const auto id = playbackCoordinator.getLoadedTrackId();
     const auto shouldPlay = playbackCoordinator.getIntent() == TransportIntent::playing;
     const auto* failedTrack = playlist.getTrack (playlist.indexOfId (id));
-    const auto remoteFailure = failedTrack && failedTrack->source.isRemote() ? remoteError : juce::String();
+    const auto playbackFailure = failedTrack && usesPreparedPlayback (*failedTrack) ? remoteError : juce::String();
     setLibraryTrackAvailable (id, false);
     playbackCheckpoint.reset (id, audioEngine.getCurrentPositionSeconds());
     audioEngine.unload();
     upcomingPlaybackDirty = false;
     playbackCoordinator.loadFailed();
     ++stateRevision;
-    if (shouldPlay && navigatePlayback (PlaylistNavigation::manualNext, true)) return true;
-    lastStatusMessage = remoteFailure.isNotEmpty() ? remoteFailure : "Could not read the audio file. No playable track remains.";
+    if (shouldPlay && navigatePlayback (PlaylistNavigation::manualNext, true))
+    {
+        if (playbackFailure.isNotEmpty()) lastStatusMessage = playbackFailure + " " + lastStatusMessage;
+        return true;
+    }
+    lastStatusMessage = playbackFailure.isNotEmpty() ? playbackFailure : "Could not read the audio file. No playable track remains.";
     return true;
 }
 
@@ -888,12 +893,13 @@ juce::String PlayerController::prepareOutputChange (OutputLayout layout, Prepare
         && progress.lengthSeconds > 0.0)
     {
         const auto target = toAudioChannelSet (layout);
+        const auto restoreGeneration = effectRestoreGeneration;
         outputPreparationFailed = std::move (onFailure);
         layoutPreparation = remotePlayback.prepare (playbackSourceFor (*current), progress.positionSeconds, false,
-            [this, alive = lifetimeFlag, request, progress, layout, apply] (RemotePlaybackService::Update update)
+            [this, alive = lifetimeFlag, request, restoreGeneration, progress, layout, apply] (RemotePlaybackService::Update update)
             {
                 if (! *alive || request != layoutRequest || ! update.finished) return;
-                finishPreparedOutput (request, progress, layout, apply, std::move (update.error));
+                finishPreparedOutput (request, restoreGeneration, progress, layout, apply, std::move (update.error));
             }, target, observedPresentation (*current, progress));
         lastStatusMessage = "Preparing " + toString (layout) + " playback.";
         return {};
@@ -917,9 +923,26 @@ void PlayerController::retireOutputPreparation (juce::String reason)
     if (failed && lifetimeFlag->load()) failed (std::move (reason));
 }
 
-void PlayerController::finishPreparedOutput (uint64_t request, AudioPlaybackProgress expected, OutputLayout layout, PreparedOutputChange apply, juce::String error)
+void PlayerController::finishPreparedOutput (uint64_t request, uint64_t restoreGeneration, AudioPlaybackProgress expected,
+                                             OutputLayout layout, PreparedOutputChange apply, juce::String error)
 {
     if (request != layoutRequest || ! layoutPreparation) return;
+    const auto retry = [&]
+    {
+        auto complete = [this, alive = lifetimeFlag, request, restoreGeneration, expected, layout, apply, error] () mutable
+        { if (*alive) finishPreparedOutput (request, restoreGeneration, expected, layout, apply, std::move (error)); };
+        // Device setup can dispatch messages. Let the one-shot timer return before running it.
+        juce::Timer::callAfterDelay (10, [complete = std::move (complete)] () mutable
+        {
+            juce::MessageManager::callAsync (std::move (complete));
+        });
+    };
+    // A retry after a playback change must keep the old request out of the active preset.
+    if (restoringEffects && restoreGeneration != effectRestoreGeneration)
+    {
+        retry();
+        return;
+    }
     const auto progress = audioEngine.getPlaybackProgress();
     const auto matches = [&] (const AudioPlaybackProgress& p)
     { return p.generation == expected.generation && p.sequence == expected.sequence && p.token == expected.token; };
@@ -943,8 +966,7 @@ void PlayerController::finishPreparedOutput (uint64_t request, AudioPlaybackProg
     const auto status = layoutPreparation->read (block, pos, count);
     if (status == PreparedRead::pending)
     {
-        juce::Timer::callAfterDelay (10, [this, alive = lifetimeFlag, request, expected, layout, apply]
-        { if (*alive) finishPreparedOutput (request, expected, layout, apply); });
+        retry();
         return;
     }
     if (status == PreparedRead::failed)
@@ -1547,6 +1569,18 @@ PluginFormatPreferences PlayerController::getPluginFormatPreferences() const
     return pluginManager.getFormatPreferences();
 }
 
+PluginReconfigurationMode PlayerController::getPluginReconfigurationMode() const noexcept
+{
+    return audioEngine.getPluginReconfigurationMode();
+}
+
+void PlayerController::setPluginReconfigurationMode (PluginReconfigurationMode mode)
+{
+    if (mode == audioEngine.getPluginReconfigurationMode()) return;
+    audioEngine.setPluginReconfigurationMode (mode);
+    ++stateRevision;
+}
+
 bool PlayerController::setPluginFormatPreferences (PluginFormatPreferences preferences)
 {
     if (preferences == pluginManager.getFormatPreferences()) return true;
@@ -1832,6 +1866,7 @@ juce::String PlayerController::getSelectedTrackId() const
 bool PlayerController::captureEffectChainSnapshot (EffectChainState& snapshot,
                                                     juce::String& errorMessage, bool force)
 {
+    const PluginControlScope controlScope;
     errorMessage.clear();
     if (! juce::MessageManager::getInstance()->isThisTheMessageThread())
     {
@@ -1839,12 +1874,22 @@ bool PlayerController::captureEffectChainSnapshot (EffectChainState& snapshot,
         return false;
     }
     synchronizeNativeEffectBypass();
-    snapshot = effectChain;
-    const auto pluginRevision = pluginStateRevision.load (
-        std::memory_order_acquire);
-    // Reuse cached opaque state while playing; pausing/finishing advances the app
-    // revision so autosave captures any deferred plug-in edits afterwards.
-    if (force || (pluginRevision != capturedPluginStateRevision && ! isPlaying()))
+    const auto chainRevision = effectChainRevision;
+    const auto pluginRevision = pluginStateRevision.load (std::memory_order_acquire);
+    // Pausing or finishing advances the session revision and retries any deferred plug-in edits.
+    if (! force && (pluginRevision == capturedPluginStateRevision || isPlaying()))
+    {
+        snapshot = effectChain;
+        return true;
+    }
+
+    auto candidate = effectChain;
+    const auto chainChanged = [&]
+    {
+        if (effectChainRevision == chainRevision) return false;
+        errorMessage = "The effect chain changed while capturing plug-in state. Try saving again.";
+        return true;
+    };
     {
         std::optional<AudioEngine::ScopedPlaybackEdit> playbackEdit;
         if (force) playbackEdit.emplace (audioEngine);
@@ -1853,40 +1898,26 @@ bool PlayerController::captureEffectChainSnapshot (EffectChainState& snapshot,
             errorMessage = "Timed out while preparing plug-ins for state capture.";
             return false;
         }
-
-        struct CaptureScope
-        {
-            AudioEngine& engine;
-            ~CaptureScope()
-            {
-                engine.endEffectStateCapture();
-            }
-        } captureScope { audioEngine };
+        juce::ScopeGuard release { [this] { audioEngine.endEffectStateCapture(); } };
 
         try
         {
-            for (const auto& slot : effectChain.getSlots())
+            if (chainChanged()) return false;
+            for (const auto& slot : candidate.getSlots())
             {
-                auto* savedSlot = snapshot.getSlotById (slot.id);
-                auto* plugin = audioEngine.getEffectPlugin (slot.id);
-                if (savedSlot != nullptr && plugin != nullptr)
-                {
-                    savedSlot->serializedState.reset();
-                    const ScopedSynchronousPluginStateCapture
-                        suppressSynchronousNotification (this);
-                    const juce::ScopedLock callbackLock (
-                        plugin->getCallbackLock());
-                    plugin->getStateInformation (
-                        savedSlot->serializedState);
-                    if (auto* bypass = plugin->getBypassParameter())
-                        savedSlot->bypassed = ! juce::approximatelyEqual (bypass->getValue(), 0.0f);
-                }
+                // Keep this instance and its callback lock alive if a native message removes the slot.
+                const auto node = audioEngine.getCapturedEffectNode (slot.id);
+                if (node == nullptr) continue;
+                auto* plugin = node->getProcessor();
+                auto& saved = *candidate.getSlotById (slot.id);
+                saved.serializedState.reset();
+                const ScopedSynchronousPluginStateCapture suppressSynchronousNotification (this);
+                const juce::ScopedLock callbackLock (plugin->getCallbackLock());
+                plugin->getStateInformation (saved.serializedState);
+                if (chainChanged()) return false;
+                if (auto* bypass = plugin->getBypassParameter())
+                    saved.bypassed = ! juce::approximatelyEqual (bypass->getValue(), 0.0f);
             }
-            for (const auto& savedSlot : snapshot.getSlots())
-                if (auto* cachedSlot = effectChain.getSlotById (savedSlot.id))
-                    cachedSlot->serializedState = savedSlot.serializedState;
-
-            capturedPluginStateRevision = pluginRevision;
         }
         catch (...)
         {
@@ -1894,6 +1925,11 @@ bool PlayerController::captureEffectChainSnapshot (EffectChainState& snapshot,
             return false;
         }
     }
+    if (chainChanged()) return false;
+    for (const auto& slot : candidate.getSlots())
+        effectChain.getSlotById (slot.id)->serializedState = slot.serializedState;
+    capturedPluginStateRevision = pluginRevision;
+    snapshot = std::move (candidate);
 
     return true;
 }
@@ -1901,9 +1937,14 @@ bool PlayerController::captureEffectChainSnapshot (EffectChainState& snapshot,
 bool PlayerController::captureStateSnapshot (PlayerAppState& state,
                                              juce::String& errorMessage)
 {
+    const PluginControlScope controlScope;
     synchronizePlayback();
     errorMessage.clear();
+    EffectChainState chain;
+    if (! captureEffectChainSnapshot (chain, errorMessage, false)) return false;
+
     state = {};
+    state.effectChain = std::move (chain);
     state.playlist = playlist;
     // The saved target will start a new preparation; its copy has no outstanding request.
     state.playlist.commitPreview();
@@ -1912,9 +1953,8 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.libraryCollectionId = libraryCollectionId;
     state.librarySearchQuery = librarySearchQuery;
     state.pluginFormats = pluginManager.getFormatPreferences();
+    state.pluginReconfigurationMode = audioEngine.getPluginReconfigurationMode();
     state.customVst3Directories = pluginManager.getCustomVst3Directories();
-
-    if (! captureEffectChainSnapshot (state.effectChain, errorMessage, false)) return false;
 
     state.loudness = loudnessPreferences;
     state.volume = audioEngine.getGain();
@@ -1984,6 +2024,7 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     }
 
     static_cast<void> (pluginManager.setCustomVst3Directories (state.customVst3Directories));
+    audioEngine.setPluginReconfigurationMode (state.pluginReconfigurationMode);
     const auto generation = ++effectRestoreGeneration;
     restoringEffects = false;
     activeEffectPresetId.clear();
@@ -2139,6 +2180,7 @@ void PlayerController::restoreNextEffect (std::shared_ptr<std::vector<EffectSlot
         [this, alive, restoreSlots = std::move (slots), index, savedSlot, generation]
         (std::unique_ptr<juce::AudioPluginInstance> plugin, const juce::String& creationError) mutable
         {
+            const PluginControlScope controlScope;
             if (! alive->load() || generation != effectRestoreGeneration)
                 return;
 
@@ -2260,23 +2302,31 @@ PreparedAudioFormat PlayerController::observedPresentation (const TrackItem& tra
 
 void PlayerController::recordRemotePresentation (const juce::String& occurrenceId, const PreparedAudioFormat& format)
 {
-    if (format.sourceFormatName.isEmpty()) return;
-    const auto* occurrence = playlist.getTrack (playlist.indexOfId (occurrenceId));
-    if (! occurrence || ! occurrence->source.isRemote() || occurrence->formatName == format.sourceFormatName) return;
-    if (const auto* source = library.getTrack (occurrence->libraryId))
+    const auto index = playlist.indexOfId (occurrenceId);
+    const auto* occurrence = playlist.getTrack (index);
+    if (! occurrence || ! occurrence->source.isRemote()) return;
+    const auto recordFormat = [&] (TrackItem& track)
     {
-        auto updated = *source;
-        updated.formatName = format.sourceFormatName;
-        updated.inspectedPresentation = true;
-        library.replaceTrack (updated.id, updated);
+        track.formatName = format.sourceFormatName;
+        track.sampleRate = format.sampleRate;
+        track.channelCount = format.sourceChannels;
+        track.inspectedPresentation = true;
+    };
+    const auto* canonical = library.getTrack (occurrence->libraryId);
+    const auto& previous = canonical ? *canonical : *occurrence;
+    if (previous.inspectedPresentation && previous.formatName == format.sourceFormatName
+        && previous.channelCount == format.sourceChannels && previous.sampleRate == format.sampleRate) return;
+    if (canonical)
+    {
+        auto updated = *canonical;
+        recordFormat (updated);
+        library.replaceTrack (canonical->id, updated);
         refreshQueueMetadata();
     }
     else
     {
         auto tracks = playlist.getTracks();
-        auto& record = tracks[static_cast<size_t> (playlist.indexOfId (occurrenceId))];
-        record.formatName = format.sourceFormatName;
-        record.inspectedPresentation = true;
+        recordFormat (tracks[static_cast<size_t> (index)]);
         playlist.replaceTracks (std::move (tracks));
     }
 }
@@ -2322,6 +2372,8 @@ void PlayerController::refreshRemoteSources (const std::function<bool (const Tra
         {
             record.inspectedPresentation = false;
             record.formatName.clear();
+            record.sampleRate = 0;
+            record.channelCount = 0;
         };
         const auto observed = [&] (const TrackItem& record)
         { return record.inspectedPresentation && record.source.isRemote() && affected (record.source); };

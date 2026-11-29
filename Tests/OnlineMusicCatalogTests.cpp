@@ -132,6 +132,7 @@ public:
         auto script = root.getChildFile ("source.js");
         auto code = fixtures.getChildFile ("managed-catalogue.js").loadFileAsString()
             .replace ("AUDIO_URL", base + "/music.wav").replace ("ART_URL", image.address()).replace ("LYRIC_URL", lyricGate.address())
+            .replace ("title: 'Field ' + id", "title: (params.query === 'renamed' ? 'Revised ' : 'Field ') + id")
             .replace ("if (params.query === 'pending')", R"JS(
     if (params.query === 'page-history') {
         const page = Number(params.cursor || '1')
@@ -364,8 +365,44 @@ public:
             expect (await ([&] { output->render (rendered); return rendered.getMagnitude (0, 0, rendered.getNumSamples()) > 0.001f; }));
         };
         play (track.id);
+        beginTest ("Re-enqueuing an active catalogue track updates its title and retains decoded source metadata");
+        const auto playing = player.getViewState();
+        expect (playing.isPlaying && playing.selectedTrackFormat.isNotEmpty());
+        expectEquals (playing.selectedTrackChannelCount, 1);
+        expectWithinAbsoluteError (playing.selectedTrackSampleRate, 48000.0, 0.001);
+        api.search (native, "performances", "renamed");
+        if (! completed() || ! api.view().page || api.view().page->items.empty()) return;
+        expect (api.useTracks ({ 0 }, CatalogTrackAction::enqueue).wasOk());
+        const auto* canonical = player.getLibrary().getTrack (track.id);
+        expect (canonical && canonical->inspectedPresentation);
+        if (canonical)
+        {
+            expectEquals (canonical->title, juce::String ("Revised 01"));
+            expectEquals (canonical->formatName, playing.selectedTrackFormat);
+            expectEquals (canonical->channelCount, 1);
+            expectWithinAbsoluteError (canonical->sampleRate, 48000.0, 0.001);
+        }
+        const auto queue = player.getPlaybackQueue();
+        expectEquals (static_cast<int> (queue.size()), 2);
+        for (const auto& entry : queue)
+        {
+            expectEquals (entry.track.libraryId, track.id);
+            expectEquals (entry.track.title, juce::String ("Revised 01"));
+            expect (entry.track.inspectedPresentation);
+            expectEquals (entry.track.formatName, playing.selectedTrackFormat);
+            expectEquals (entry.track.channelCount, 1);
+            expectWithinAbsoluteError (entry.track.sampleRate, 48000.0, 0.001);
+        }
+        const auto shown = player.getViewState();
+        expect (shown.isPlaying && shown.selectedTrackId == playing.selectedTrackId);
+        expectEquals (shown.selectedTrackTitle, juce::String ("Revised 01"));
+        expectEquals (shown.selectedTrackFormat, playing.selectedTrackFormat);
+        expectEquals (shown.selectedTrackChannelCount, 1);
+        expectWithinAbsoluteError (shown.selectedTrackSampleRate, 48000.0, 0.001);
         api.inspectAudioCache (true); completed();
         expect (api.view().cacheUsage && api.view().cacheUsage->used > 0);
+        WavServer alternateAudio (WavServer::frames, 32000);
+        const auto alternateUrl = alternateAudio.resource().url.toString (true);
         auto lxFile = root.getChildFile ("lx.js");
         expect (lxFile.replaceWithText (juce::String (R"JS(/** @name Paired recording */
 lx.on(lx.EVENT_NAMES.request, async ({source, action, info}) => {
@@ -375,13 +412,24 @@ lx.on(lx.EVENT_NAMES.request, async ({source, action, info}) => {
     return 'AUDIO_URL'
 })
 lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Recording',actions:['musicUrl'],qualitys:['320k']}}})
-)JS").replace ("AUDIO_URL", base + "/music.wav")));
+)JS").replace ("AUDIO_URL", alternateUrl)));
         auto lx = install (lxFile);
         if (lx.isEmpty()) { expect (false, "Could not install LX fixture"); return; }
         expect (OnlineMusicCatalog::selected (api.view().configuration, "performances", true) == nullptr);
         expect (! OnlineMusicCatalog::supports (api.view().configuration.importedSources.back(), "performances", "search"));
+        beginTest ("Changing the playback source and quality clears observations until the new representation is decoded");
         expect (api.selectSources ("performances", {native, lx, "320k"}).wasOk());
-        play (track.id);
+        expect (api.useTracks ({ 0 }, CatalogTrackAction::library).wasOk());
+        const auto* invalidated = player.getLibrary().getTrack (track.id);
+        expect (invalidated && ! invalidated->inspectedPresentation && invalidated->formatName.isEmpty()
+            && invalidated->sampleRate <= 0.0 && invalidated->channelCount == 0);
+        expect (await ([&] { return ! player.getViewState().loading; }));
+        const auto* verified = player.getLibrary().getTrack (track.id);
+        expect (verified && verified->inspectedPresentation && verified->formatName.isNotEmpty());
+        if (verified) expectWithinAbsoluteError (verified->sampleRate, 32000.0, 0.001);
+        const auto replaced = player.getViewState();
+        expect (replaced.isPlaying && replaced.remotePlaybackError.isEmpty(), replaced.remotePlaybackError);
+        expectWithinAbsoluteError (replaced.selectedTrackSampleRate, 32000.0, 0.001);
         expect (await ([&] { return api.view().configuration.importedSources.back().updateLog == "Playback revision available"; }));
         const auto revisionWithNotice = api.view().revision;
         play (track.id);
@@ -394,7 +442,7 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
             std::atomic_bool cancelled {false};
             ResolvedMusicResource resolved;
             return OnlineMusicCatalog (runtime).resolve (restarted, track.source, {}, cancelled, resolved).wasOk()
-                && resolved.identity == track.source.identity() && resolved.url.toString (true) == base + "/music.wav";
+                && resolved.identity == track.source.identity() && resolved.url.toString (true) == alternateUrl;
         });
         expect (restored.get());
         PlayerAppState snapshot, recovered;

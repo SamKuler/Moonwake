@@ -180,6 +180,7 @@ juce::Result parseLyricsBundle (const LyricsBundle& bundle, LyricsDocument& docu
     {
         const auto time = static_cast<int64_t> (std::llround (line.timeSeconds * 1000.0));
         line.timeSeconds = static_cast<double> (time) / 1000.0;
+        line.originalBreak = line.text.isEmpty();
         groups.emplace (time, std::move (line));
     }
     const auto attach = [&] (const LyricsDocument& stream, juce::String LyricLine::* role)

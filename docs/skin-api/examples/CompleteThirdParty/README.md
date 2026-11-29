@@ -27,13 +27,13 @@
 | `layouts/studio.json` | Layout Definition | Studio 深色工作台结构；对应 `layout.schema.json` |
 | `layouts/listening.json` | Layout Definition | Listening 亮色聆听结构；对应 `layout.schema.json` |
 | `layouts/effects.json` | Layout Definition | VST3/AU 效果链管理结构；对应 `layout.schema.json` |
-| `layouts/settings.json` | Layout Definition | 纵向排列的音频设备、可编辑路由、扬声器校准、插件筛选与格式开关、皮肤库；对应 `layout.schema.json` |
+| `layouts/settings.json` | Layout Definition | 纵向排列的音频设备、可编辑路由、扬声器校准、插件格式与重配置音频设置、插件筛选、皮肤库；对应 `layout.schema.json` |
 | `layouts/library.json` | Layout Definition | 集合分类、搜索及封面网格 |
 | `layouts/collection.json` | Layout Definition | 集合封面、说明、播放动作及曲目列表 |
 
 本示例省略部分可选组件，包括 `settings.plugins.formats`、`settings.skins.preview`、`settings.skins.remove` 与 `settings.skins.reload`。其他组件及其行为见开发者指南的 Component Catalog。
 
-Effects、Settings、Library 与 Collection 的基础 root 用于 Listening；`when.workspace: "studio"` 分支提供完整的 Studio 布局，并选择 `surface.studio`。Library 与 Collection 为新增可选页面，原有四个入口仍完整保留。示例要求应用 `0.9.0` 或更高。
+Effects、Settings、Library 与 Collection 的基础 root 用于 Listening；`when.workspace: "studio"` 分支提供完整的 Studio 布局，并选择 `surface.studio`。Library 与 Collection 为新增可选页面，原有四个入口仍完整保留。示例要求应用 `0.13.0` 或更高。
 
 Studio 与 Listening 使用 `library.collections` 切换全部歌曲、专辑、艺术家、收藏、命名歌单与播放队列，并用 `library.tracks` 展示当前集合。集合选择器支持歌单名称编辑；`library.newPlaylist` 和 `library.actions` 提供创建、批量编辑与 M3U/M3U8 交换入口。单击选择与当前播放标记相互独立。旧皮肤可继续使用 `queue.table`，每个工作区至少保留一个可见的曲库或队列表格。
 

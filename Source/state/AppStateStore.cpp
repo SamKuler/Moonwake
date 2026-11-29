@@ -506,6 +506,9 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     formats.setProperty ("vst3", state.pluginFormats.vst3, nullptr);
     formats.setProperty ("audioUnit", state.pluginFormats.audioUnit, nullptr);
     root.appendChild (formats, nullptr);
+    root.setProperty ("pluginReconfigurationMode",
+                      state.pluginReconfigurationMode == PluginReconfigurationMode::temporaryDry
+                          ? "temporaryDry" : "fadeToSilence", nullptr);
     root.setProperty (volumeProperty, state.volume, nullptr);
     root.setProperty ("loudnessMode", static_cast<int> (state.loudness.mode), nullptr);
     root.setProperty ("loudnessTarget", state.loudness.targetLufs, nullptr);
@@ -657,6 +660,9 @@ PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
     const auto formats = tree.getChildWithName ("PluginFormats");
     state.pluginFormats.vst3 = static_cast<bool> (formats.getProperty ("vst3", state.pluginFormats.vst3));
     state.pluginFormats.audioUnit = static_cast<bool> (formats.getProperty ("audioUnit", state.pluginFormats.audioUnit));
+    const auto reconfigurationMode = tree.getProperty ("pluginReconfigurationMode");
+    if (reconfigurationMode.isString() && reconfigurationMode.toString() == "temporaryDry")
+        state.pluginReconfigurationMode = PluginReconfigurationMode::temporaryDry;
     state.playbackPositionSeconds = finiteNonNegative (static_cast<double> (
         tree.getProperty (playbackPositionProperty,
                           state.playbackPositionSeconds)));

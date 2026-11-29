@@ -206,7 +206,8 @@ public:
 
     void showEditorWindow()
     {
-        if (ensureEditor()) editorHost->showWindow();
+        const PluginControlScope control;
+        if (ensureEditor (control)) editorHost->showWindow();
     }
 
     void prepareEditorWidth (int width)
@@ -234,7 +235,8 @@ public:
 
     void setExpanded (bool value)
     {
-        if (value && ! ensureEditor()) return;
+        const PluginControlScope control;
+        if (value && ! ensureEditor (control)) return;
         if (value && editorHost->isFloating())
             editorHost->dock();
         if (expanded == value) return;
@@ -368,12 +370,12 @@ private:
             .intersects (owner.effectRackViewport.getLocalBounds());
     }
 
-    bool ensureEditor()
+    bool ensureEditor (const PluginControlScope& control)
     {
         if (editorHost != nullptr) return true;
         auto* plugin = owner.controller.getEffectPluginForEditor (index);
         if (plugin == nullptr) return false;
-        editorHost = std::make_unique<PluginEditorHost> (*plugin);
+        editorHost = std::make_unique<PluginEditorHost> (*plugin, control);
         addChildComponent (*editorHost);
         editorHost->onSizeChanged = [this]
         {
@@ -1382,6 +1384,7 @@ void MainComponent::finishStateRestore (StateRestoreResult result)
     refreshEffectScopes();
     refreshEffects();
     audioSettingsPanel.refresh();
+    pluginSettingsPanel.refreshReconfigurationMode();
     pluginSettingsPanel.refreshInventory();
     musicDirectoriesPanel.refresh (controller.getMusicDirectories());
     skinLibraryPanel.refresh();
@@ -2795,6 +2798,7 @@ void MainComponent::refreshEffectScopes()
 
 void MainComponent::refreshEffects()
 {
+    const PluginControlScope control;
     const auto& chain = controller.getEffectChain();
     juce::StringPairArray manufacturers;
     for (const auto& plugin : controller.getKnownPlugins())
@@ -2825,6 +2829,7 @@ void MainComponent::refreshEffects()
 
 void MainComponent::layoutEffects (bool animationFrame)
 {
+    const PluginControlScope control;
     const auto& chain = controller.getEffectChain();
     if (effectRackViewport.getLocalBounds().isEmpty()) return;
     const auto rowsHeightFor = [&] (int width)
@@ -3187,18 +3192,16 @@ void MainComponent::updateTransportState()
 
             if (const auto* track = controller.getPlaylist().getSelectedTrack())
             {
-                const auto sampleRateText = track->sampleRate > 0.0
-                                                ? juce::String (track->sampleRate / 1000.0, 1) + " kHz"
-                                                : juce::String ("-- kHz");
                 const auto extension = track->file.getFileExtension().substring (1).toUpperCase();
                 const auto format = extension.isNotEmpty() ? extension : track->formatName;
                 const auto separator = juce::String::fromUTF8 (" \xc2\xb7 ");
-                const auto bitDepth = track->bitDepth > 0
-                                          ? juce::String (track->bitDepth) + "-bit" + separator
-                                          : juce::String{};
-                const auto technical = format + separator + bitDepth + sampleRateText
-                    + separator + juce::String (track->channelCount)
-                    + (track->channelCount == 1 ? " channel" : " channels");
+                juce::StringArray details;
+                if (format.isNotEmpty()) details.add (format);
+                if (track->bitDepth > 0) details.add (juce::String (track->bitDepth) + "-bit");
+                if (track->sampleRate > 0) details.add (juce::String (track->sampleRate / 1000.0, 1) + " kHz");
+                if (track->channelCount > 0)
+                    details.add (juce::String (track->channelCount) + (track->channelCount == 1 ? " channel" : " channels"));
+                const auto technical = details.joinIntoString (separator);
                 const auto workByline = track->artist.isNotEmpty() || track->album.isNotEmpty()
                     ? (track->artist.isNotEmpty() ? track->artist : "Unknown artist")
                         + (track->album.isNotEmpty() && track->album != track->title
@@ -3407,6 +3410,7 @@ void MainComponent::openPluginEditor (int effectIndex)
 
 void MainComponent::removeEffect (int effectIndex)
 {
+    const PluginControlScope control;
     if (juce::isPositiveAndBelow (effectIndex, static_cast<int> (effectRows.size())))
         effectRows[static_cast<size_t> (effectIndex)]->closeEditor();
 
@@ -3435,6 +3439,7 @@ void MainComponent::moveEffectFromDrag (int fromIndex, int yInRackContent)
 
 void MainComponent::closePluginEditors()
 {
+    const PluginControlScope control;
     for (auto& row : effectRows) row->closeEditor();
     layoutEffects();
 }

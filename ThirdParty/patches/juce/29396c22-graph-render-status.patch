@@ -1,0 +1,133 @@
+diff --git a/modules/juce_audio_processors_headless/processors/juce_AudioProcessorGraph.h b/modules/juce_audio_processors_headless/processors/juce_AudioProcessorGraph.h
+index 36c8610..7729be1 100644
+--- a/modules/juce_audio_processors_headless/processors/juce_AudioProcessorGraph.h
++++ b/modules/juce_audio_processors_headless/processors/juce_AudioProcessorGraph.h
+@@ -445,6 +445,10 @@ public:
+     void processBlock (AudioBuffer<double>&, MidiBuffer&) override;
+     bool supportsDoublePrecisionProcessing() const override;
+
++    struct RenderResult { bool processed = false; uint64 sequenceRevision = 0; };
++    uint64 getPublishedRenderRevision() const noexcept;
++    RenderResult processBlockIfCurrent (AudioBuffer<float>&, MidiBuffer&, uint64 requiredRevision);
++
+     void reset() override;
+     void setNonRealtime (bool) noexcept override;
+
+@@ -463,6 +467,9 @@ public:
+     void setStateInformation (const void* data, int sizeInBytes) override;
+
+ private:
++   #if JUCE_UNIT_TESTS
++    friend class MoonwakeGraphRenderStatusTests;
++   #endif
+     class Pimpl;
+     std::unique_ptr<Pimpl> pimpl;
+
+diff --git a/modules/juce_audio_processors_headless/processors/juce_AudioProcessorGraph.cpp b/modules/juce_audio_processors_headless/processors/juce_AudioProcessorGraph.cpp
+index 7f793e3..8f2daea 100644
+--- a/modules/juce_audio_processors_headless/processors/juce_AudioProcessorGraph.cpp
++++ b/modules/juce_audio_processors_headless/processors/juce_AudioProcessorGraph.cpp
+@@ -1571,6 +1571,7 @@ public:
+             jassertfalse; // Not prepared for this audio format!
+     }
+
++    uint64 revision = 0;
+     int getLatencySamples() const { return sequence.latencySamples; }
+     PrepareSettings getSettings() const { return settings; }
+
+@@ -1705,6 +1706,9 @@ private:
+             mainThreadState.reset();
+     }
+
++   #if JUCE_UNIT_TESTS
++    friend class MoonwakeGraphRenderStatusTests;
++   #endif
+     SpinLock mutex;
+     std::unique_ptr<RenderSequence> mainThreadState, audioThreadState;
+     bool isNew = false;
+@@ -1877,15 +1881,19 @@ public:
+             n->getProcessor()->setNonRealtime (isProcessingNonRealtime);
+     }
+
++    uint64 getPublishedRenderRevision() const noexcept { return publishedRevision; }
++
+     template <typename Value>
+-    void processBlock (AudioBuffer<Value>& audio, MidiBuffer& midi, AudioPlayHead* playHead)
++    AudioProcessorGraph::RenderResult processBlockStatus (AudioBuffer<Value>& audio, MidiBuffer& midi,
++                                                          AudioPlayHead* playHead, uint64 requiredRevision,
++                                                          bool allowNonRealtimeWait)
+     {
+         renderSequenceExchange.updateAudioThreadState();
+
+         if (renderSequenceExchange.getAudioThreadState() == nullptr && MessageManager::getInstance()->isThisTheMessageThread())
+             handleAsyncUpdate();
+
+-        if (owner->isNonRealtime())
++        if (allowNonRealtimeWait && owner->isNonRealtime())
+         {
+             while (renderSequenceExchange.getAudioThreadState() == nullptr)
+             {
+@@ -1897,18 +1905,25 @@ public:
+         auto* state = renderSequenceExchange.getAudioThreadState();
+
+         // Only process if the graph has the correct blockSize, sampleRate etc.
+-        if (state != nullptr && state->getSettings() == nodeStates.getLastRequestedSettings())
++        if (state != nullptr && state->revision >= requiredRevision && state->getSettings() == nodeStates.getLastRequestedSettings())
+         {
+             state->process (audio, midi, playHead);
++            return { true, state->revision };
+         }
+         else
+         {
+             audio.clear();
+             midi.clear();
+         }
++        return { false, state != nullptr ? state->revision : 0 };
++    }
++
++    template <typename Value>
++    void processBlock (AudioBuffer<Value>& audio, MidiBuffer& midi, AudioPlayHead* playHead)
++    {
++        static_cast<void> (processBlockStatus (audio, midi, playHead, 0, true));
+     }
+
+-    /*  Call from the audio thread only. */
+     auto* getAudioThreadState() const { return renderSequenceExchange.getAudioThreadState(); }
+
+ private:
+@@ -1987,8 +2002,10 @@ private:
+             if (std::exchange (lastBuiltSequence, newSignature) != newSignature)
+             {
+                 auto sequence = std::make_unique<RenderSequence> (*newSettings, nodes, connections);
+-                owner->setLatencySamples (sequence->getLatencySamples());
++                const auto latency = sequence->getLatencySamples();
++                sequence->revision = ++publishedRevision;
+                 renderSequenceExchange.set (std::move (sequence));
++                owner->setLatencySamples (latency);
+             }
+         }
+         else
+@@ -1998,6 +2015,10 @@ private:
+         }
+     }
+
++   #if JUCE_UNIT_TESTS
++    friend class MoonwakeGraphRenderStatusTests;
++   #endif
++    uint64 publishedRevision = 0;
+     AudioProcessorGraph* owner = nullptr;
+     Nodes nodes;
+     Connections connections;
+@@ -2012,6 +2033,12 @@ private:
+ AudioProcessorGraph::AudioProcessorGraph() : pimpl (std::make_unique<Pimpl> (*this)) {}
+ AudioProcessorGraph::~AudioProcessorGraph() = default;
+
++uint64 AudioProcessorGraph::getPublishedRenderRevision() const noexcept { return pimpl->getPublishedRenderRevision(); }
++AudioProcessorGraph::RenderResult AudioProcessorGraph::processBlockIfCurrent (AudioBuffer<float>& audio, MidiBuffer& midi, uint64 required)
++{
++    return pimpl->processBlockStatus (audio, midi, getPlayHead(), required, false);
++}
++
+ const String AudioProcessorGraph::getName() const                   { return "Audio Graph"; }
+ bool AudioProcessorGraph::supportsDoublePrecisionProcessing() const { return true; }
+ double AudioProcessorGraph::getTailLengthSeconds() const            { return 0; }

@@ -7,6 +7,7 @@ extern "C" {
 #include <libavutil/sha.h>
 }
 
+#include <charconv>
 #include <stdexcept>
 #include <string_view>
 
@@ -22,9 +23,33 @@ void checkAv (int status, const char* operation)
     throw std::runtime_error (std::string (operation) + ": " + message);
 }
 
+struct Dictionary
+{
+    AVDictionary* values = nullptr;
+    ~Dictionary() { av_dict_free (&values); }
+};
+
+int64_t blockPaddingNs (const AVPacket& packet)
+{
+    size_t size = 0;
+    const auto* data = av_packet_get_side_data (&packet, AV_PKT_DATA_STRINGS_METADATA, &size);
+    if (! data) return 0;
+    Dictionary fields;
+    checkAv (av_packet_unpack_dictionary (data, size, &fields.values), "Read Matroska Block metadata");
+    const auto* field = av_dict_get (fields.values, "ooa_discard_padding_ns", nullptr, 0);
+    if (! field) return 0;
+    const std::string_view value (field->value);
+    int64_t result = 0;
+    const auto parsed = std::from_chars (value.data(), value.data() + value.size(), result);
+    if (parsed.ec != std::errc {} || parsed.ptr != value.data() + value.size())
+        throw std::runtime_error ("Invalid Matroska DiscardPadding.");
+    return result;
+}
+
 struct PacketIdentity
 {
     uint64_t offset;
+    int64_t filePosition, blockPadding;
     int bytes;
     int64_t pts, dts, duration;
     uint32_t skip, discardPadding;
@@ -52,7 +77,7 @@ struct Input::Impl
     int track = -1;
     AVRational sourceTimeBase {};
     int64_t sourceStart = 0, sourceDuration = 0;
-    bool raw = false, isMov = false, indexed = false;
+    bool raw = false, isMov = false, isMatroska = false, indexed = false;
     size_t cursor = 0;
     uint64_t nextOffset = 0;
     std::vector<Entry> index;
@@ -104,7 +129,9 @@ struct Input::Impl
         context->io_open = [] (AVFormatContext*, AVIOContext**, const char*, int, AVDictionary**) { return AVERROR (EPERM); };
         context->flags |= AVFMT_FLAG_CUSTOM_IO | AVFMT_FLAG_NOPARSE | AVFMT_FLAG_NOFILLIN;
         // Only this seekable stream may supply media bytes (including MOV data references).
-        auto result = avformat_open_input (&context, nullptr, nullptr, nullptr);
+        Dictionary options;
+        checkAv (av_dict_set (&options.values, "ooa_export_block_padding", "1", 0), "Set Matroska padding option");
+        auto result = avformat_open_input (&context, nullptr, nullptr, &options.values);
         if (result == AVERROR_INVALIDDATA || result == AVERROR_EOF)
         {
             if (indexed) checkAv (result, "Reopen compressed source");
@@ -114,6 +141,9 @@ struct Input::Impl
         const std::string_view name (context->iformat->name);
         raw = name == "ac3" || name == "eac3";
         isMov = name.starts_with ("mov,");
+        isMatroska = name.starts_with ("matroska");
+        if (isMatroska && av_dict_get (options.values, "ooa_export_block_padding", nullptr, 0))
+            throw std::runtime_error ("The FFmpeg build lacks Matroska Block padding support.");
         track = -1;
         bool trueHd = false;
         for (unsigned i = 0; i < context->nb_streams; ++i)
@@ -204,7 +234,8 @@ Packet Input::next()
         size_t sideSize = 0;
         const auto* side = av_packet_get_side_data (&p, AV_PKT_DATA_SKIP_SAMPLES, &sideSize);
         if (side && sideSize < 10) throw std::runtime_error ("Truncated packet trim metadata.");
-        const PacketIdentity identity { offset, p.size, p.pts, p.dts, p.duration,
+        const PacketIdentity identity { offset, p.pos, s.isMatroska ? blockPaddingNs (p) : 0,
+            p.size, p.pts, p.dts, p.duration,
             side ? AV_RL32 (side) : 0, side ? AV_RL32 (side + 4) : 0, (p.flags & AV_PKT_FLAG_DISCARD) != 0,
             juce::SHA256 (p.data, static_cast<size_t> (p.size)) };
         if (! s.indexed)
@@ -245,16 +276,48 @@ int64_t Input::finishIndex (unsigned rate)
     const auto& stream = *s.context->streams[s.track];
     int64_t next = 0, valid = 0;
     uint64_t skip = 0;
-    for (auto& row : s.index)
+    size_t blockEnd = 0;
+    int64_t blockFrames = 0, blockOffset = 0, blockTrim = 0;
+    for (size_t i = 0; i < s.index.size(); ++i)
     {
+        auto& row = s.index[i];
+        if (s.isMatroska && i == blockEnd)
+        {
+            blockEnd = i;
+            blockFrames = blockOffset = 0;
+            // All laces of a Block share the demuxer's original file position.
+            do
+            {
+                const auto& lace = s.index[blockEnd];
+                blockFrames += lace.frames;
+                ++blockEnd;
+            }
+            while (blockEnd < s.index.size() && s.index[blockEnd].filePosition == row.filePosition);
+            blockTrim = av_rescale_rnd (row.blockPadding, rate, 1000000000, AV_ROUND_NEAR_INF);
+            if (blockTrim < -blockFrames || blockTrim > blockFrames)
+                throw std::runtime_error ("Matroska DiscardPadding exceeds its Block sample span.");
+        }
         if (! s.raw && ! row.anchor && (row.pts != AV_NOPTS_VALUE || row.dts != AV_NOPTS_VALUE || row.skip || row.discardPadding))
             throw std::runtime_error ("Timed audio packet has no primary frame start.");
         if (s.raw) row.anchor.reset();
-        skip = std::max<uint64_t> (skip, row.skip);
+        // FFmpeg 9.0.2 MOV reports leading skip in media ticks; other demuxers
+        // and trailing discard use PCM samples.
+        const auto leading = s.isMov
+            ? static_cast<uint64_t> (av_rescale_q_rnd (row.skip, stream.time_base,
+                                                      { 1, static_cast<int> (rate) }, AV_ROUND_UP))
+            : row.skip;
+        skip = std::max (skip, leading);
         int64_t begin = std::min<int64_t> (row.frames, static_cast<int64_t> (skip));
         skip -= static_cast<uint64_t> (begin);
         if (row.discardPadding > row.frames) throw std::runtime_error ("Packet discard exceeds its sample span.");
         auto end = row.frames - row.discardPadding;
+        if (s.isMatroska)
+        {
+            // CodecDelay advances on its own clock; intersect it with the Block range.
+            begin = std::max (begin, std::clamp (-blockTrim - blockOffset, int64_t { 0 }, row.frames));
+            blockOffset += row.frames;
+            end = std::min (end, row.frames - std::clamp (blockTrim - (blockFrames - blockOffset), int64_t { 0 }, row.frames));
+        }
         if (s.isMov)
         {
             const auto bound = [&] (int64_t ticks) -> int64_t

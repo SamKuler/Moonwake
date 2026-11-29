@@ -13,6 +13,19 @@ PluginSettingsPanel::PluginSettingsPanel (PlayerController& controllerToUse,
     formatsLabel.setName ("Plug-in formats");
     formatsLabel.setTitle ("Supported plug-in formats");
     formatsLabel.setJustificationType (juce::Justification::centredLeft);
+    reconfigurationTransitionLabel.setText ("Plug-in reconfiguration", juce::dontSendNotification);
+    reconfigurationTransitionLabel.setJustificationType (juce::Justification::centredLeft);
+    reconfigurationTransition.setTitle ("Audio during plug-in reconfiguration");
+    reconfigurationTransition.setTooltip (
+        "Choose what plays while Moonwake coordinates a VST3 plug-in's channel or processing-mode change. "
+        "Effects return when ready. Changes apply to the next reconfiguration.");
+    reconfigurationTransition.addItem ("Fade to silence", 1);
+    reconfigurationTransition.addItem ("Play unprocessed audio", 2);
+    reconfigurationTransition.onChange = [this]
+    {
+        controller.setPluginReconfigurationMode (reconfigurationTransition.getSelectedId() == 2
+            ? PluginReconfigurationMode::temporaryDry : PluginReconfigurationMode::fadeToSilence);
+    };
     vst3Enabled.setTitle ("Enable VST3 scanning and new effects");
     auEnabled.setTitle ("Enable Audio Unit scanning and new effects");
     for (auto* control : { &vst3Enabled, &auEnabled })
@@ -79,6 +92,7 @@ PluginSettingsPanel::PluginSettingsPanel (PlayerController& controllerToUse,
         controller.cancelPluginScan();
         refreshScanState();
     };
+    refreshReconfigurationMode();
     refreshInventory();
     refreshScanState();
 }
@@ -97,10 +111,11 @@ void PluginSettingsPanel::setScanFolderCallback (ActionCallback callback)
 
 void PluginSettingsPanel::addTo (juce::Component& parent)
 {
-    for (auto* component : std::array<juce::Component*, 13> {
+    for (auto* component : std::array<juce::Component*, 15> {
              &formatsLabel, &scanStatus, knownList.get(), &scanAllButton, &scanFolderButton,
              &cancelButton, &progressBar, &vst3Enabled, &auEnabled,
-             &scanScope, &defaultLocations, &customDirectories, &removeDirectory })
+             &scanScope, &defaultLocations, &customDirectories, &removeDirectory,
+             &reconfigurationTransitionLabel, &reconfigurationTransition })
         parent.addAndMakeVisible (component);
     filters.addTo (parent);
 }
@@ -109,6 +124,8 @@ void PluginSettingsPanel::bind (SkinComponentBindings& bindings,
                                 SkinValidationReport& report)
 {
     static_cast<void> (bindings.bind ("settings.plugins.formats", formatsLabel, report));
+    static_cast<void> (bindings.bind ("settings.plugins.reconfigurationTransitionLabel", reconfigurationTransitionLabel, report));
+    static_cast<void> (bindings.bind ("settings.plugins.reconfigurationTransition", reconfigurationTransition, report));
     static_cast<void> (bindings.bind ("settings.plugins.knownList", *knownList, report));
     static_cast<void> (bindings.bind ("settings.plugins.scanAll", scanAllButton, report));
     static_cast<void> (bindings.bind ("settings.plugins.scanFolder", scanFolderButton, report));
@@ -133,9 +150,10 @@ void PluginSettingsPanel::setVisible (bool shouldBeVisible)
     cancelButton.setVisible (shouldBeVisible);
     progressBar.setVisible (shouldBeVisible);
     scanStatus.setVisible (shouldBeVisible);
-    for (auto* control : std::array<juce::Component*, 10> {
+    for (auto* control : std::array<juce::Component*, 12> {
              &vst3Enabled, &auEnabled, &filters.search, &filters.type, &filters.manufacturer, &filters.format,
-             &scanScope, &defaultLocations, &customDirectories, &removeDirectory })
+             &scanScope, &defaultLocations, &customDirectories, &removeDirectory,
+             &reconfigurationTransitionLabel, &reconfigurationTransition })
         control->setVisible (shouldBeVisible);
 }
 
@@ -149,6 +167,13 @@ void PluginSettingsPanel::refreshInventory()
     filters.setPlugins (inventory);
     refreshFilteredPlugins();
     refreshDirectories();
+}
+
+void PluginSettingsPanel::refreshReconfigurationMode()
+{
+    reconfigurationTransition.setSelectedId (
+        controller.getPluginReconfigurationMode() == PluginReconfigurationMode::temporaryDry ? 2 : 1,
+        juce::dontSendNotification);
 }
 
 void PluginSettingsPanel::refreshDirectories()

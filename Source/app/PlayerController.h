@@ -230,6 +230,8 @@ public:
     [[nodiscard]] juce::StringArray getRegisteredPluginFormats() const;
     [[nodiscard]] PluginFormatPreferences getPluginFormatPreferences() const;
     bool setPluginFormatPreferences (PluginFormatPreferences);
+    [[nodiscard]] PluginReconfigurationMode getPluginReconfigurationMode() const noexcept;
+    void setPluginReconfigurationMode (PluginReconfigurationMode);
     [[nodiscard]] juce::AudioPluginInstance* getEffectPluginForEditor (int effectIndex) const;
     [[nodiscard]] uint64_t getEffectChainRevision() const;
     [[nodiscard]] double getPlaybackRatio() const;
@@ -333,7 +335,7 @@ private:
     void retireOutputPreparation (juce::String);
     juce::String applyDefaultOutput (std::shared_ptr<PreparedAudioReader>, bool automatic);
     std::function<void (juce::String)> outputPreparationFailed;
-    void finishPreparedOutput (uint64_t request, AudioPlaybackProgress, OutputLayout, PreparedOutputChange, juce::String error = {});
+    void finishPreparedOutput (uint64_t request, uint64_t restoreGeneration, AudioPlaybackProgress, OutputLayout, PreparedOutputChange, juce::String error = {});
     juce::String applySampleRate (double, std::shared_ptr<PreparedAudioReader>);
     juce::String applyOutputLayout (OutputLayout, std::shared_ptr<PreparedAudioReader>);
     uint64_t remoteRequest = 0;

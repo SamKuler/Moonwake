@@ -14,6 +14,7 @@
 
 #if JUCE_MAC
  #import <AppKit/AppKit.h>
+#include "reconfiguration/quit/QuitTests.h"
 #endif
 
 namespace
@@ -253,6 +254,8 @@ int main (int argc, char* argv[])
 
     #if JUCE_MAC
     if (argc == 2 && juce::String (argv[1]) == "--remote-retirement-fixture") return runRemoteRetirementFixture();
+    if (argc == 4 && juce::String (argv[1]) == "--plugin-quit-fixture")
+        return runPluginQuitFixture (argv[2], juce::File (argv[3]));
     #endif
 
     if (argc == 7 && juce::String (argv[1]) == "--skin-install-worker")

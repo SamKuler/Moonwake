@@ -1728,6 +1728,8 @@ outputStage 提供：
 | settings.audio.channelMap | channelMap | 否 | 只读查看逻辑声道到当前设备实际启用端口的映射；优先使用设备端口名，缺失时显示物理编号 Output N；端口不可在皮肤内重排 |
 | settings.audio.routing | channelMap | 否 | 为每个逻辑声道选择物理输出或 Disconnected，通过各行的原生 ComboBox 选择；0.6.1 起 |
 | settings.plugins.formats | label | 否 | 插件分区标题 |
+| settings.plugins.reconfigurationTransitionLabel | label | 否 | 插件重配置期间的音频过渡设置标签，0.13.0 起 |
+| settings.plugins.reconfigurationTransition | comboBox | 否 | 宿主协调 VST3 重配置期间淡出至静音或暂时播放全效果链前的原声，0.13.0 起 |
 | settings.plugins.enableVst3 | toggleButton | 否 | 启用 VST3 扫描和新增插件，0.6.0 起 |
 | settings.plugins.enableAu | toggleButton | 否 | 启用 Audio Unit 扫描和新增插件，0.6.0 起 |
 | settings.plugins.filter | textEditor | 否 | 搜索插件清单，0.6.0 起 |
@@ -1754,6 +1756,8 @@ outputStage 提供：
 | settings.skins.reload | textButton | 否 | 开发目录 Reload |
 
 音频字段标签由应用提供文字，使用 label 的只读 context 与最小尺寸，顺序跟随对应字段；标签本身不参与键盘焦点。四个标签均为可选组件，已有皮肤保持原有布局。
+
+`settings.plugins.reconfigurationTransition` 是全局音频偏好，默认 `Fade to silence`，另一选项为 `Play unprocessed audio`。此设置用于宿主协调的 VST3 声道或处理模式重配置，分别淡出至静音或暂时播放全效果链前的原声，准备完成后恢复效果。选择值持久保存，应用于下一次重配置；当前批次保持开始时的模式。扫描期间也可修改。应用拥有选项、选择行为、可访问性名称和 tooltip，皮肤复用标准 comboBox 的状态、文字及 `combo.hasSelection` / `combo.popupOpen` context。建议将此行放在格式开关后，标签最小高度 16、建议宽 160；下拉框沿用最小 60 × 28、建议 260 × 32。焦点顺序为格式开关、此下拉框、后续插件操作，标签为只读信息。两个组件均为 0.13.0 起的可选组件。
 
 `settings.audio.routing` 的目标是当前设备的真实物理端口；输出布局决定逻辑扬声器顺序，效果链和 Mixer 保持该逻辑顺序。端口一对一分配，也可断开；其他声道已占用的端口不可重复选择。设置按设备身份和逻辑布局持久化，设备能力变化导致已保存路由不可用时，将输出断开并显示诊断，保留原配置以供设备恢复；没有保存路由的设备采用默认顺序。组件使用 channelMap 的行 slots。`row.output` 为 comboBox 槽位，使用标准 comboBox context（不提供 channel.*），几何由 rowLayout 决定，未声明时沿用 `row.destination` 的矩形；style 未映射时使用 comboBox.default。各行按扬声器顺序遍历，组件需声明正数且唯一的 focusOrder，内置布局将其安排在声卡格式选项之后；推荐最小尺寸为 180×100。焦点反馈由各行 ComboBox 提供，容器无需重复绘制焦点；交互 slot 的可见焦点仍由编译器校验。下拉菜单使用所在 layout 的 popupMenu renderer。旧 `settings.audio.channelMap` 继续提供只读投影。
 

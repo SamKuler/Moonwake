@@ -159,6 +159,7 @@ public:
     LoudnessAnalysisTests() : UnitTest ("LoudnessAnalysis", "library") {}
     void runTest() override
     {
+        beginTest ("EBU integrated track and joint album analysis preserve album dynamics");
         const auto stereo = juce::AudioChannelSet::stereo();
         juce::TemporaryFile quiet (".wav"), loud (".wav"), silent (".wav");
         expect (writeTone (quiet.getFile(), stereo, 0.1f));
@@ -167,7 +168,6 @@ public:
         TrackMetadataReader reader;
         auto a = reader.read (quiet.getFile(), false).track, b = reader.read (loud.getFile(), false).track;
         a.album = b.album = "Reference album"; a.albumArtist = b.albumArtist = "Test artist";
-        beginTest ("EBU integrated track and joint album analysis preserve album dynamics");
         LoudnessScanService scan;
         expect (scan.start ({ a, b }));
         const auto result = finishScan (scan);

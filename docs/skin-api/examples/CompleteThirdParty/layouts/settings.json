@@ -841,6 +841,35 @@
                               ]
                             },
                             {
+                              "id": "room-settings-54-reconfiguration",
+                              "type": "row",
+                              "height": 32,
+                              "shrink": 0,
+                              "gap": 12,
+                              "align": "center",
+                              "children": [
+                                {
+                                  "id": "room-settings-54-reconfiguration-label",
+                                  "type": "component",
+                                  "component": "settings.plugins.reconfigurationTransitionLabel",
+                                  "style": "label.default",
+                                  "grow": 1,
+                                  "minWidth": 160,
+                                  "height": 32
+                                },
+                                {
+                                  "id": "room-settings-54-reconfiguration-mode",
+                                  "type": "component",
+                                  "component": "settings.plugins.reconfigurationTransition",
+                                  "style": "comboBox.default",
+                                  "focusOrder": 46,
+                                  "width": 260,
+                                  "minWidth": 240,
+                                  "height": 32
+                                }
+                              ]
+                            },
+                            {
                               "id": "room-settings-58",
                               "type": "row",
                               "height": 36,
@@ -853,7 +882,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.filter",
                                   "style": "textEditor.default",
-                                  "focusOrder": 46,
+                                  "focusOrder": 47,
                                   "grow": 1,
                                   "height": 36
                                 },
@@ -862,7 +891,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.typeFilter",
                                   "style": "comboBox.default",
-                                  "focusOrder": 47,
+                                  "focusOrder": 48,
                                   "width": 132,
                                   "shrink": 0,
                                   "height": 36
@@ -872,7 +901,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.manufacturerFilter",
                                   "style": "comboBox.default",
-                                  "focusOrder": 48,
+                                  "focusOrder": 49,
                                   "width": 200,
                                   "shrink": 0,
                                   "height": 36
@@ -882,7 +911,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.formatFilter",
                                   "style": "comboBox.default",
-                                  "focusOrder": 49,
+                                  "focusOrder": 50,
                                   "width": 132,
                                   "shrink": 0,
                                   "height": 36
@@ -894,7 +923,7 @@
                               "type": "component",
                               "component": "settings.plugins.knownList",
                               "style": "pluginList.default",
-                              "focusOrder": 50,
+                              "focusOrder": 51,
                               "height": 220,
                               "shrink": 0
                             },
@@ -911,7 +940,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.scanScope",
                                   "style": "comboBox.default",
-                                  "focusOrder": 51,
+                                  "focusOrder": 52,
                                   "width": 176,
                                   "shrink": 0,
                                   "height": 36
@@ -921,7 +950,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.scanAll",
                                   "style": "textButton.default",
-                                  "focusOrder": 52,
+                                  "focusOrder": 53,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36,
@@ -932,7 +961,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.cancel",
                                   "style": "textButton.default",
-                                  "focusOrder": 53,
+                                  "focusOrder": 54,
                                   "width": 112,
                                   "shrink": 0,
                                   "height": 36,
@@ -971,7 +1000,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.customDirectories",
                                   "style": "comboBox.default",
-                                  "focusOrder": 54,
+                                  "focusOrder": 55,
                                   "grow": 1,
                                   "height": 36
                                 },
@@ -980,7 +1009,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.scanFolder",
                                   "style": "textButton.default",
-                                  "focusOrder": 55,
+                                  "focusOrder": 56,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -990,7 +1019,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.removeDirectory",
                                   "style": "textButton.default",
-                                  "focusOrder": 56,
+                                  "focusOrder": 57,
                                   "width": 36,
                                   "shrink": 0,
                                   "height": 36
@@ -1031,7 +1060,7 @@
                               "style": "textButton.default",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 57
+                              "focusOrder": 58
                             },
                             {
                               "id": "room-settings-75-appearance-label",
@@ -1049,7 +1078,7 @@
                               "width": 240,
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 58
+                              "focusOrder": 59
                             },
                             {
                               "id": "room-settings-75-appearance-accent-label",
@@ -1073,7 +1102,7 @@
                                   "style": "comboBox.default",
                                   "width": 240,
                                   "height": 32,
-                                  "focusOrder": 59
+                                  "focusOrder": 60
                                 },
                                 {
                                   "id": "room-settings-75-appearance-accent-custom",
@@ -1082,7 +1111,7 @@
                                   "style": "textButton.default",
                                   "width": 104,
                                   "height": 32,
-                                  "focusOrder": 60
+                                  "focusOrder": 61
                                 }
                               ]
                             },
@@ -1099,7 +1128,7 @@
                               "type": "component",
                               "component": "settings.skins.library",
                               "style": "skinList.default",
-                              "focusOrder": 61,
+                              "focusOrder": 62,
                               "height": 112,
                               "shrink": 0
                             },
@@ -1116,7 +1145,7 @@
                                   "type": "component",
                                   "component": "settings.skins.import",
                                   "style": "textButton.default",
-                                  "focusOrder": 62,
+                                  "focusOrder": 63,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -1126,7 +1155,7 @@
                                   "type": "component",
                                   "component": "settings.skins.actions",
                                   "style": "textButton.default",
-                                  "focusOrder": 63,
+                                  "focusOrder": 64,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -1136,7 +1165,7 @@
                                   "type": "component",
                                   "component": "settings.skins.remove",
                                   "style": "textButton.default",
-                                  "focusOrder": 64,
+                                  "focusOrder": 65,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -1156,7 +1185,7 @@
                                   "type": "component",
                                   "component": "settings.skins.preview",
                                   "style": "textButton.default",
-                                  "focusOrder": 65,
+                                  "focusOrder": 66,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -1166,7 +1195,7 @@
                                   "type": "component",
                                   "component": "settings.skins.apply",
                                   "style": "textButton.default",
-                                  "focusOrder": 66,
+                                  "focusOrder": 67,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -1176,7 +1205,7 @@
                                   "type": "component",
                                   "component": "settings.skins.cancelPreview",
                                   "style": "textButton.default",
-                                  "focusOrder": 67,
+                                  "focusOrder": 68,
                                   "width": 160,
                                   "shrink": 0,
                                   "height": 36
@@ -2098,6 +2127,35 @@
                                   ]
                                 },
                                 {
+                                  "id": "room-settings-161-reconfiguration",
+                                  "type": "row",
+                                  "height": 32,
+                                  "shrink": 0,
+                                  "gap": 12,
+                                  "align": "center",
+                                  "children": [
+                                    {
+                                      "id": "room-settings-161-reconfiguration-label",
+                                      "type": "component",
+                                      "component": "settings.plugins.reconfigurationTransitionLabel",
+                                      "style": "label.default",
+                                      "grow": 1,
+                                      "minWidth": 160,
+                                      "height": 32
+                                    },
+                                    {
+                                      "id": "room-settings-161-reconfiguration-mode",
+                                      "type": "component",
+                                      "component": "settings.plugins.reconfigurationTransition",
+                                      "style": "comboBox.default",
+                                      "focusOrder": 46,
+                                      "width": 260,
+                                      "minWidth": 240,
+                                      "height": 32
+                                    }
+                                  ]
+                                },
+                                {
                                   "id": "room-settings-165",
                                   "type": "row",
                                   "height": 36,
@@ -2110,7 +2168,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.filter",
                                       "style": "textEditor.default",
-                                      "focusOrder": 46,
+                                      "focusOrder": 47,
                                       "grow": 1,
                                       "height": 36
                                     },
@@ -2119,7 +2177,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.typeFilter",
                                       "style": "comboBox.default",
-                                      "focusOrder": 47,
+                                      "focusOrder": 48,
                                       "width": 132,
                                       "shrink": 0,
                                       "height": 36
@@ -2129,7 +2187,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.manufacturerFilter",
                                       "style": "comboBox.default",
-                                      "focusOrder": 48,
+                                      "focusOrder": 49,
                                       "width": 200,
                                       "shrink": 0,
                                       "height": 36
@@ -2139,7 +2197,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.formatFilter",
                                       "style": "comboBox.default",
-                                      "focusOrder": 49,
+                                      "focusOrder": 50,
                                       "width": 132,
                                       "shrink": 0,
                                       "height": 36
@@ -2151,7 +2209,7 @@
                                   "type": "component",
                                   "component": "settings.plugins.knownList",
                                   "style": "pluginList.default",
-                                  "focusOrder": 50,
+                                  "focusOrder": 51,
                                   "height": 220,
                                   "shrink": 0
                                 },
@@ -2168,7 +2226,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.scanScope",
                                       "style": "comboBox.default",
-                                      "focusOrder": 51,
+                                      "focusOrder": 52,
                                       "width": 176,
                                       "shrink": 0,
                                       "height": 36
@@ -2178,7 +2236,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.scanAll",
                                       "style": "textButton.default",
-                                      "focusOrder": 52,
+                                      "focusOrder": 53,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36,
@@ -2189,7 +2247,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.cancel",
                                       "style": "textButton.default",
-                                      "focusOrder": 53,
+                                      "focusOrder": 54,
                                       "width": 112,
                                       "shrink": 0,
                                       "height": 36,
@@ -2228,7 +2286,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.customDirectories",
                                       "style": "comboBox.default",
-                                      "focusOrder": 54,
+                                      "focusOrder": 55,
                                       "grow": 1,
                                       "height": 36
                                     },
@@ -2237,7 +2295,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.scanFolder",
                                       "style": "textButton.default",
-                                      "focusOrder": 55,
+                                      "focusOrder": 56,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36
@@ -2247,7 +2305,7 @@
                                       "type": "component",
                                       "component": "settings.plugins.removeDirectory",
                                       "style": "textButton.default",
-                                      "focusOrder": 56,
+                                      "focusOrder": 57,
                                       "width": 36,
                                       "shrink": 0,
                                       "height": 36
@@ -2288,7 +2346,7 @@
                                   "style": "textButton.default",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 57
+                                  "focusOrder": 58
                                 },
                                 {
                                   "id": "room-settings-182-appearance-label",
@@ -2306,7 +2364,7 @@
                                   "width": 240,
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 58
+                                  "focusOrder": 59
                                 },
                                 {
                                   "id": "room-settings-182-appearance-accent-label",
@@ -2330,7 +2388,7 @@
                                       "style": "comboBox.default",
                                       "width": 240,
                                       "height": 32,
-                                      "focusOrder": 59
+                                      "focusOrder": 60
                                     },
                                     {
                                       "id": "room-settings-182-appearance-accent-custom",
@@ -2339,7 +2397,7 @@
                                       "style": "textButton.default",
                                       "width": 104,
                                       "height": 32,
-                                      "focusOrder": 60
+                                      "focusOrder": 61
                                     }
                                   ]
                                 },
@@ -2356,7 +2414,7 @@
                                   "type": "component",
                                   "component": "settings.skins.library",
                                   "style": "skinList.default",
-                                  "focusOrder": 61,
+                                  "focusOrder": 62,
                                   "height": 112,
                                   "shrink": 0
                                 },
@@ -2373,7 +2431,7 @@
                                       "type": "component",
                                       "component": "settings.skins.import",
                                       "style": "textButton.default",
-                                      "focusOrder": 62,
+                                      "focusOrder": 63,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36
@@ -2383,7 +2441,7 @@
                                       "type": "component",
                                       "component": "settings.skins.actions",
                                       "style": "textButton.default",
-                                      "focusOrder": 63,
+                                      "focusOrder": 64,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36
@@ -2393,7 +2451,7 @@
                                       "type": "component",
                                       "component": "settings.skins.remove",
                                       "style": "textButton.default",
-                                      "focusOrder": 64,
+                                      "focusOrder": 65,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36
@@ -2413,7 +2471,7 @@
                                       "type": "component",
                                       "component": "settings.skins.preview",
                                       "style": "textButton.default",
-                                      "focusOrder": 65,
+                                      "focusOrder": 66,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36
@@ -2423,7 +2481,7 @@
                                       "type": "component",
                                       "component": "settings.skins.apply",
                                       "style": "textButton.default",
-                                      "focusOrder": 66,
+                                      "focusOrder": 67,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36
@@ -2433,7 +2491,7 @@
                                       "type": "component",
                                       "component": "settings.skins.cancelPreview",
                                       "style": "textButton.default",
-                                      "focusOrder": 67,
+                                      "focusOrder": 68,
                                       "width": 160,
                                       "shrink": 0,
                                       "height": 36

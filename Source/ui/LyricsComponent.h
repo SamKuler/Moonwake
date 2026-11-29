@@ -55,6 +55,7 @@ private:
     [[nodiscard]] bool compact() const;
     [[nodiscard]] SkinRenderContext contextFor (int index, juce::Rectangle<float>, int part = -1) const;
     [[nodiscard]] int rowAt (juce::Point<float>) const;
+    [[nodiscard]] int visibleLineAt (double seconds) const;
     [[nodiscard]] float maximumScroll() const;
     void rebuildRows();
     void rebuildEdgeMasks (float height);

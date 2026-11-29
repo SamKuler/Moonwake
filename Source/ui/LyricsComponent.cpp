@@ -26,7 +26,7 @@ void LyricsComponent::setDocument (std::shared_ptr<const LyricsDocument> next)
     if (annotationTransition) annotationTransition->finish();
     followResumeTime = 0;
     document = std::move (next);
-    activeLine = document ? document->activeLineAt (playbackPosition) : -1;
+    activeLine = visibleLineAt (playbackPosition);
     keyboardLine = hoveredLine = -1;
     setMouseCursor (juce::MouseCursor::NormalCursor);
     scrollPosition = targetScroll = 0;
@@ -36,10 +36,25 @@ void LyricsComponent::setDocument (std::shared_ptr<const LyricsDocument> next)
     repaint();
 }
 
+int LyricsComponent::visibleLineAt (double seconds) const
+{
+    auto index = document ? document->activeLineAt (seconds) : -1;
+    while (index >= 0)
+    {
+        const auto& line = document->lines[static_cast<size_t> (index)];
+        if (line.text.isNotEmpty() || line.originalBreak
+            || (line.translation.isEmpty() && line.romanization.isEmpty())
+            || (showTranslation && line.translation.isNotEmpty())
+            || (showRomanization && line.romanization.isNotEmpty())) break;
+        --index;
+    }
+    return index;
+}
+
 void LyricsComponent::setPlaybackPosition (double seconds)
 {
     playbackPosition = seconds;
-    const auto next = document ? document->activeLineAt (seconds) : -1;
+    const auto next = visibleLineAt (seconds);
     if (activeLine == next) return;
     activeLine = next;
     updateFollowPosition (true);
@@ -116,6 +131,7 @@ void LyricsComponent::setAnnotationsVisible (bool translation, bool romanization
     {
         showTranslation = translation;
         showRomanization = romanization;
+        activeLine = visibleLineAt (playbackPosition);
         rebuildRows();
         repaint();
     };

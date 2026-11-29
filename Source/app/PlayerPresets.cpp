@@ -1,4 +1,5 @@
 #include "PlayerController.h"
+#include "plugins/PluginControlScope.h"
 
 #include <algorithm>
 
@@ -345,6 +346,7 @@ void PlayerController::prepareNextPresetEffect (std::shared_ptr<PendingPresetApp
         [this, alive, pending, index] (std::unique_ptr<juce::AudioPluginInstance> plugin,
                                                           const juce::String& creationError) mutable
         {
+            const PluginControlScope controlScope;
             if (! alive->load()) return;
             if (pending->generation != effectRestoreGeneration)
             { finishPresetApply (pending, "The session changed before the preset was ready."); return; }

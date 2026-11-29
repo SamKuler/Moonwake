@@ -497,6 +497,7 @@ juce::String AudioEngine::initialise()
 
 void AudioEngine::shutdown()
 {
+    const PluginControlScope control;
     stopLiveInput();
     stopCalibrationTestSignal();
     if (initialised)
@@ -787,6 +788,7 @@ std::unique_ptr<EffectGraph> AudioEngine::prepareEffectGraph (
     try
     {
         auto graph = std::make_unique<EffectGraph>();
+        graph->suspendReconfiguration();
         if (! graph->setChannelLayout (layout, error)) return {};
         graph->prepareToPlay (sampleRate > 0.0 ? sampleRate : 48000.0,
                               bufferSize > 0 ? bufferSize : 512, layout);
@@ -809,6 +811,109 @@ std::unique_ptr<EffectGraph> AudioEngine::prepareEffectGraph (
     return {};
 }
 
+class AudioEngine::EffectProcessingSource::GraphReplacement final
+{
+public:
+    GraphReplacement (EffectProcessingSource& source, std::unique_ptr<EffectGraph>& candidate,
+                      const juce::AudioChannelSet& layout, double previousRate, int previousBlock)
+        : owner (source), otherGraph (candidate), oldGraph (source.effectGraph.get()),
+          fresh (std::make_unique<PluginReconfigurationTransition>()),
+          candidateCallbacks (source.callbacksFor (candidate.get())), otherLayout (layout),
+          oldOutput { oldGraph, oldGraph->getConfigurationEpoch(), previousRate,
+                      source.channelLayout.size(), previousBlock, oldGraph->getLatencySamples() },
+          previousStaged (source.stagedOutput), previousReplacing (source.replacingGraph)
+    {
+        owner.retiringGraphs.reserve (owner.retiringGraphs.size() + 2);
+        oldGraph->suspendReconfiguration();
+        owner.replacingGraph = true;
+    }
+
+    ~GraphReplacement()
+    {
+        if (committed) return;
+        restore();
+        fresh.reset();
+        owner.retireGraph (std::move (otherGraph));
+        owner.stagedOutput = previousStaged;
+        owner.replacingGraph = previousReplacing;
+        oldGraph->resumeReconfiguration();
+    }
+
+    juce::Result stage (double rate, int block)
+    {
+        if (rate > 0.0 && block > 0)
+            if (const auto result = owner.transition.prepareReplacementAfterJoin (*fresh, rate, otherLayout.size(), block,
+                                                                                 otherGraph->getLatencySamples()); result.failed())
+                return result;
+        oldCallbacks = oldGraph->takeReconfigurationCallbacks();
+        owner.effectGraph.swap (otherGraph);
+        owner.transition.swapAfterJoin (*fresh);
+        std::swap (owner.channelLayout, otherLayout);
+        std::swap (owner.lastTransitionSerial, otherSerial);
+        std::swap (owner.latchedMode, otherMode);
+        owner.stagedOutput = StagedOutput { owner.effectGraph.get(), owner.effectGraph->getConfigurationEpoch(),
+            rate, owner.channelLayout.size(), block, owner.effectGraph->getLatencySamples() };
+        swapped = true;
+        return juce::Result::ok();
+    }
+
+    void restore() noexcept
+    {
+        if (! swapped) return;
+        owner.effectGraph.swap (otherGraph);
+        owner.transition.swapAfterJoin (*fresh);
+        std::swap (owner.channelLayout, otherLayout);
+        std::swap (owner.lastTransitionSerial, otherSerial);
+        std::swap (owner.latchedMode, otherMode);
+        owner.stagedOutput = oldOutput;
+        fresh.reset();
+        owner.effectGraph->setReconfigurationCallbacks (std::move (oldCallbacks));
+        swapped = false;
+    }
+
+    void commit()
+    {
+        jassert (swapped);
+        fresh.reset();
+        owner.effectGraph->setReconfigurationCallbacks (std::move (candidateCallbacks));
+        owner.stagedOutput = previousStaged;
+        owner.replacingGraph = previousReplacing;
+        committed = true;
+        owner.effectGraph->resumeReconfiguration();
+        owner.retireGraph (std::move (otherGraph));
+    }
+
+private:
+    const PluginControlScope control;
+    EffectProcessingSource& owner;
+    std::unique_ptr<EffectGraph>& otherGraph;
+    EffectGraph* oldGraph;
+    std::unique_ptr<PluginReconfigurationTransition> fresh;
+    EffectGraph::ReconfigurationCallbacks candidateCallbacks, oldCallbacks;
+    juce::AudioChannelSet otherLayout;
+    StagedOutput oldOutput;
+    std::optional<StagedOutput> previousStaged;
+    bool previousReplacing = false, swapped = false, committed = false;
+    uint64_t otherSerial = 0;
+    PluginReconfigurationMode otherMode = PluginReconfigurationMode::fadeToSilence;
+};
+
+std::unique_ptr<AudioEngine::EffectProcessingSource::GraphReplacement>
+AudioEngine::EffectProcessingSource::makeGraphReplacement (std::unique_ptr<EffectGraph>& candidate,
+    const juce::AudioChannelSet& layout, double previousRate, int previousBlock, juce::String& error)
+{
+    try
+    {
+#if defined(MOONWAKE_AUDIO_TEST_HOOKS)
+        if (beforeReplacementAllocation) beforeReplacementAllocation();
+#endif
+        return std::make_unique<GraphReplacement> (*this, candidate, layout, previousRate, previousBlock);
+    }
+    catch (const std::bad_alloc&) { error = "Could not allocate the effect-chain replacement state."; }
+    catch (const std::exception& failure) { error = "Could not prepare the effect-chain replacement: " + juce::String (failure.what()); }
+    return {};
+}
+
 juce::String AudioEngine::replaceEffectPlugins (std::vector<PreparedEffect> effects)
 {
     if (initialised && sourcePlayer.isOutputIsolated())
@@ -818,16 +923,25 @@ juce::String AudioEngine::replaceEffectPlugins (std::vector<PreparedEffect> effe
     auto graph = prepareEffectGraph (std::move (effects), layout,
                                     getCurrentAudioSampleRate(), getCurrentAudioBufferSize(), error);
     if (graph == nullptr) return error;
-    std::unique_ptr<EffectGraph> previousGraph;
+    auto replacement = effectProcessingSource.makeGraphReplacement (graph, layout,
+        getCurrentAudioSampleRate(), getCurrentAudioBufferSize(), error);
+    if (replacement == nullptr) return error;
     if (initialised)
     {
         stopCalibrationTestSignal();
         ScopedAudioCallbackPause callbackPause (*deviceBackend, sourcePlayer);
-        previousGraph = effectProcessingSource.replaceGraph (std::move (graph), layout,
-            getCurrentAudioSampleRate(), getCurrentAudioBufferSize());
+        const auto result = replacement->stage (getCurrentAudioSampleRate(), getCurrentAudioBufferSize());
+        if (result.wasOk()) replacement->commit();
+        replacement.reset();
+        if (result.failed()) return result.getErrorMessage();
     }
     else
-        previousGraph = effectProcessingSource.replaceGraph (std::move (graph), layout, 0.0, 0);
+    {
+        const auto result = replacement->stage (0.0, 0);
+        if (result.wasOk()) replacement->commit();
+        replacement.reset();
+        if (result.failed()) return result.getErrorMessage();
+    }
     resetPlaybackMeasurements();
     return {};
 }
@@ -892,7 +1006,10 @@ juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConf
         requested.bufferSize > 0 ? requested.bufferSize : before.bufferSize, error);
     if (graph == nullptr) return error;
 
-    std::unique_ptr<EffectGraph> previousGraph;
+    auto graphReplacement = effectProcessingSource.makeGraphReplacement (graph, layout,
+        before.sampleRate, before.bufferSize, error);
+    if (graphReplacement == nullptr) return error;
+    auto nextRouting = configuration.routing;
     const auto previousLayout = outputLayout;
     const auto previousMix = outputChannelMix;
     const auto previousCalibration = outputCalibration;
@@ -918,30 +1035,33 @@ juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConf
         catch (...) { error = "the effect chain could not prepare for the applied audio device"; }
     }
     if (error.isEmpty())
-        error = playbackSource.reconfigureOutput (layout, applied.sampleRate, [&]
+    {
+        try
         {
-            previousGraph = effectProcessingSource.replaceGraph (std::move (graph), layout,
-                                                                  applied.sampleRate, applied.bufferSize);
-            deviceOutputSource.setRouting (configuration.routing);
-            outputLayout = configuration.layout;
-            outputChannelMix = nextMix;
-            outputCalibration = nextCalibration;
-            updateOutputCalibrationTargets();
-            return callbackPause.prepareOutput (true);
-        }, std::move (replacement)).getErrorMessage();
+            error = playbackSource.reconfigureOutput (layout, applied.sampleRate, [&]
+            {
+                const auto staged = graphReplacement->stage (applied.sampleRate, applied.bufferSize);
+                if (staged.failed()) return staged;
+                deviceOutputSource.setRouting (configuration.routing);
+                outputLayout = configuration.layout;
+                outputChannelMix = nextMix;
+                outputCalibration = nextCalibration;
+                updateOutputCalibrationTargets();
+                return callbackPause.prepareOutput (true);
+            }, std::move (replacement)).getErrorMessage();
+        }
+        catch (const std::exception& failure) { error = "the listening output could not prepare: " + juce::String (failure.what()); }
+        catch (...) { error = "the listening output could not prepare"; }
+    }
     if (error.isNotEmpty())
     {
-        if (previousGraph != nullptr)
-        {
-            graph = effectProcessingSource.replaceGraph (std::move (previousGraph), toAudioChannelSet (previousLayout),
-                                                         before.sampleRate, before.bufferSize);
-            outputLayout = previousLayout;
-            outputChannelMix = previousMix;
-            outputCalibration = previousCalibration;
-            updateOutputCalibrationTargets();
-            deviceOutputSource.setRouting (outputRouting);
-            updateOutputChannelMixTargets();
-        }
+        graphReplacement->restore();
+        outputLayout = previousLayout;
+        outputChannelMix = previousMix;
+        outputCalibration = previousCalibration;
+        updateOutputCalibrationTargets();
+        deviceOutputSource.setRouting (outputRouting);
+        updateOutputChannelMixTargets();
         auto rollbackError = callbackPause.restoreDevice();
         if (rollbackError.isEmpty()) rollbackError = callbackPause.recoverPreparation();
         if (rollbackError.isNotEmpty())
@@ -950,13 +1070,15 @@ juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConf
             deviceOutputSource.setRouting (outputRouting);
             updateOutputChannelMixTargets();
         }
+        graphReplacement.reset();
         return setupFailureMessage ("the listening configuration", error, rollbackError);
     }
     followSystemDefault = configuration.followsSystemDefault;
     if (followSystemDefault) observedSystemDefaultOutput = deviceName;
-    outputRouting = configuration.routing;
-    deviceOutputSource.setRouting (outputRouting);
+    outputRouting.swap (nextRouting);
     updateOutputChannelMixTargets();
+    graphReplacement->commit();
+    graphReplacement.reset();
     resetPlaybackMeasurements();
     return {};
 }
@@ -1107,7 +1229,7 @@ juce::String AudioEngine::takeOutputError()
 {
     return sourcePlayer.takePreparationFailure()
         ? "The audio chain could not prepare after an audio device change. Outputs are disconnected; select an available audio device."
-        : juce::String {};
+        : effectProcessingSource.takeReconfigurationError();
 }
 
 AudioDeviceSettingsView AudioEngine::getDeviceSettings() const
@@ -1427,6 +1549,9 @@ void AudioEngine::DeviceOutputSource::releaseResources()
     logicalSource.releaseResources();
 }
 
+void AudioEngine::DeviceOutputSource::renderingStoppedAfterJoin() noexcept { logicalSource.renderingStoppedAfterJoin(); }
+void AudioEngine::DeviceOutputSource::renderingStarted() noexcept { logicalSource.renderingStarted(); }
+
 void AudioEngine::DeviceOutputSource::render (float* const* outputs, int channels, int frames)
 {
     std::array<float*, maximumOutputChannels> destinations {};
@@ -1452,29 +1577,93 @@ void AudioEngine::DeviceOutputSource::render (float* const* outputs, int channel
 
 void AudioEngine::RoutedSourcePlayer::audioDeviceAboutToStart (juce::AudioIODevice* device)
 {
-    deviceRevision.fetch_add (1, std::memory_order_relaxed);
-    outputSource.setActiveOutputs (device->getActiveOutputChannels());
-    if (retainingResources || isolated)
-    {
-        // A temporary callback detachment must not reinitialise the retained DSP
-        // or decode queues. Only an explicit, successful device edit leaves isolation.
-        if (! matchesPreparedOutput (device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples()))
-            isolateOutput();
-        renderingEnabled.store (! isolated, std::memory_order_release);
-        return;
-    }
-    if (prepareOutput (device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples()).isNotEmpty())
-        preparationFailurePending.store (true, std::memory_order_release);
-    renderingEnabled.store (! isolated && prepared, std::memory_order_release);
+    LifecycleChange change;
+    change.started = true;
+    change.sampleRate = device->getCurrentSampleRate();
+    change.blockSize = device->getCurrentBufferSizeSamples();
+    change.activeOutputs = device->getActiveOutputChannels();
+    submitLifecycle (std::move (change));
 }
 
 void AudioEngine::RoutedSourcePlayer::audioDeviceStopped()
 {
-    deviceRevision.fetch_add (1, std::memory_order_relaxed);
-    renderingEnabled.store (false, std::memory_order_release);
-    if (retainingResources || isolated) return;
-    prepared = false;
-    outputSource.releaseResources();
+    LifecycleChange change;
+    change.release = ! retainingResources && ! isolated;
+    submitLifecycle (std::move (change));
+}
+
+void AudioEngine::RoutedSourcePlayer::submitLifecycle (LifecycleChange change)
+{
+    // JUCE delivers device lifecycle notifications after its active I/O callback exits.
+#if defined(MOONWAKE_AUDIO_TEST_HOOKS)
+    if (willSubmitLifecycle) willSubmitLifecycle (lifecycleProbeContext);
+#endif
+    {
+        const std::lock_guard lock (lifecycleMutex);
+        outputSource.renderingStoppedAfterJoin();
+        renderingEnabled.store (false, std::memory_order_release);
+        change.revision = deviceRevision.fetch_add (1, std::memory_order_acq_rel) + 1;
+        if (pendingLifecycle) change.release = change.release || pendingLifecycle->release;
+        pendingLifecycle = std::move (change);
+    }
+    // Native device notifications may hold the device callback lock. Preparing a
+    // hosted VST3 there can wait for the message thread while it waits to detach.
+    if (juce::MessageManager::getInstance()->isThisTheMessageThread())
+    {
+        cancelPendingUpdate();
+        handleAsyncUpdate();
+    }
+    else
+        triggerAsyncUpdate();
+}
+
+void AudioEngine::RoutedSourcePlayer::handleAsyncUpdate()
+{
+    std::optional<LifecycleChange> change;
+    {
+        const std::lock_guard lock (lifecycleMutex);
+        if (pendingLifecycle && PluginControlScope::isActive())
+        {
+            // A native control call can dispatch this message while holding its
+            // process mutex. Keep the latest device state until that stack exits.
+            startTimer (10);
+            return;
+        }
+        change.swap (pendingLifecycle);
+    }
+    stopTimer();
+    if (change)
+    {
+        const PluginControlScope control;
+        applyLifecycle (*change);
+    }
+}
+
+void AudioEngine::RoutedSourcePlayer::applyLifecycle (const LifecycleChange& change)
+{
+    if (change.release)
+    {
+        prepared = false;
+        outputSource.releaseResources();
+    }
+    if (! change.started) return;
+    outputSource.setActiveOutputs (change.activeOutputs);
+    if (retainingResources || isolated)
+    {
+        if (! matchesPreparedOutput (change.sampleRate, change.blockSize)) isolateOutput();
+    }
+    else if (prepareOutput (change.sampleRate, change.blockSize).isNotEmpty())
+        preparationFailurePending.store (true, std::memory_order_release);
+
+    const std::lock_guard lock (lifecycleMutex);
+    if (deviceRevision.load (std::memory_order_acquire) == change.revision)
+    {
+#if defined(MOONWAKE_AUDIO_TEST_HOOKS)
+        if (beforeLifecycleCommit) beforeLifecycleCommit (lifecycleProbeContext);
+#endif
+        if (! isolated && prepared) outputSource.renderingStarted();
+        renderingEnabled.store (! isolated && prepared, std::memory_order_release);
+    }
 }
 
 bool AudioEngine::RoutedSourcePlayer::matchesPreparedOutput (double sampleRate, int blockSize) const noexcept
@@ -1523,6 +1712,12 @@ void AudioEngine::RoutedSourcePlayer::isolateOutput() noexcept
 
 void AudioEngine::RoutedSourcePlayer::resetDeviceState()
 {
+    stopTimer();
+    cancelPendingUpdate();
+    {
+        const std::lock_guard lock (lifecycleMutex);
+        pendingLifecycle.reset();
+    }
     // A temporary isolation retains the graph when the backend detaches it.
     if (prepared || isolated) outputSource.releaseResources();
     prepared = false;
@@ -1726,9 +1921,24 @@ juce::AudioPluginInstance* AudioEngine::getEffectPlugin (int slotId) const
     return effectProcessingSource.getPlugin (slotId);
 }
 
+PluginReconfigurationMode AudioEngine::getPluginReconfigurationMode() const noexcept
+{
+    return effectProcessingSource.reconfigurationMode.load (std::memory_order_relaxed);
+}
+
+void AudioEngine::setPluginReconfigurationMode (PluginReconfigurationMode mode) noexcept
+{
+    effectProcessingSource.reconfigurationMode.store (mode, std::memory_order_relaxed);
+}
+
 bool AudioEngine::beginEffectStateCapture (int timeoutMilliseconds)
 {
     return effectProcessingSource.beginStateCapture (timeoutMilliseconds);
+}
+
+juce::AudioProcessorGraph::Node::Ptr AudioEngine::getCapturedEffectNode (int slotId) const
+{
+    return effectProcessingSource.getCapturedNode (slotId);
 }
 
 void AudioEngine::endEffectStateCapture() noexcept
@@ -1756,17 +1966,89 @@ AudioEngine::EffectProcessingSource::EffectProcessingSource (
         channelGainTargets[channel].store (1.0f, std::memory_order_relaxed);
         smoothedChannelGains[channel].setCurrentAndTargetValue (1.0f);
     }
+    bindGraph();
+}
+
+void AudioEngine::EffectProcessingSource::retireGraph (std::unique_ptr<EffectGraph> graph)
+{
+    if (graph != nullptr && ! graph->retireRestartHandlers())
+        retiringGraphs.push_back (std::move (graph));
+}
+
+void AudioEngine::EffectProcessingSource::collectRetiringGraphs()
+{
+    if (collectingRetiringGraphs || retiringGraphs.empty()) return;
+    const PluginControlScope control;
+    const juce::ScopedValueSetter<bool> collecting (collectingRetiringGraphs, true);
+    for (;;)
+    {
+        const auto found = std::find_if (retiringGraphs.begin(), retiringGraphs.end(),
+                                        [] (const auto& graph) { return graph->retireRestartHandlers(); });
+        if (found == retiringGraphs.end()) return;
+        auto graph = std::move (*found);
+        retiringGraphs.erase (found);
+        graph.reset();
+    }
+}
+
+EffectGraph::ReconfigurationCallbacks AudioEngine::EffectProcessingSource::callbacksFor (EffectGraph* boundGraph)
+{
+    const auto current = [this, boundGraph] { return effectGraph.get() == boundGraph && ! replacingGraph; };
+    return {
+        [this, current]() -> uint64_t
+        {
+            if (! current()) return 0;
+            if (lastTransitionSerial == 0 || transition.isFinished (lastTransitionSerial))
+                latchedMode = reconfigurationMode.load (std::memory_order_relaxed);
+            lastTransitionSerial = transition.request (latchedMode);
+            return lastTransitionSerial;
+        },
+        [this, current] (uint64_t serial) { return current() && transition.isQuiescent (serial); },
+        [this, current] (uint64_t serial) { return current() && transition.isFinished (serial); },
+        [this, current] (uint64_t serial, int latency, uint64_t revision, uint64_t epoch, bool success, bool clearHistory)
+        { return current() ? transition.complete (serial, latency, revision, epoch, success, clearHistory) : juce::Result::ok(); },
+        [this, current] (int latency, uint64_t revision, uint64_t epoch, bool clearHistory)
+        {
+            if (! current() || preparingOutput) return juce::Result::ok();
+            return transition.configureGraph (latency, revision, epoch, clearHistory);
+        },
+        [this, current]
+        {
+            if (! current()) return juce::Result::ok();
+            collectRetiringGraphs();
+            return current() ? transition.service() : juce::Result::ok();
+        }
+    };
+}
+
+void AudioEngine::EffectProcessingSource::bindGraph()
+{
+    effectGraph->setReconfigurationCallbacks (callbacksFor (effectGraph.get()));
 }
 
 void AudioEngine::EffectProcessingSource::prepareToPlay (int samplesPerBlockExpected, double sampleRate)
 {
+    const juce::ScopedValueSetter<bool> preparing (preparingOutput, true);
     calibration.stopTestSignal();
     calibration.prepare (sampleRate);
-    if (std::abs (stagedSampleRate - sampleRate) >= 0.01 || stagedBlockSize != samplesPerBlockExpected)
-        effectGraph->prepareToPlay (sampleRate, samplesPerBlockExpected, channelLayout);
-    stagedSampleRate = 0.0;
-    stagedBlockSize = 0;
+    const auto reuse = stagedOutput.has_value();
+    if (reuse && (stagedOutput->graph != effectGraph.get()
+        || stagedOutput->epoch != effectGraph->getConfigurationEpoch()
+        || std::abs (stagedOutput->sampleRate - sampleRate) >= 0.01
+        || stagedOutput->channels != channelLayout.size() || stagedOutput->blockSize != samplesPerBlockExpected
+        || stagedOutput->latency != effectGraph->getLatencySamples()))
+        throw std::runtime_error ("The staged effect graph no longer matches the output format.");
+    if (! reuse) effectGraph->prepareToPlay (sampleRate, samplesPerBlockExpected, channelLayout);
     dryBuffer.setSize (maximumOutputChannels, samplesPerBlockExpected);
+#if defined(MOONWAKE_AUDIO_TEST_HOOKS)
+    if (hostOutputPreparation) hostOutputPreparation (hostOutputPreparationContext);
+#endif
+    if (! reuse)
+    {
+        const auto history = transition.prepare (sampleRate, channelLayout.size(), samplesPerBlockExpected,
+                                                 effectGraph->getLatencySamples());
+        if (history.failed()) throw std::runtime_error (history.getErrorMessage().toStdString());
+    }
     effectWetMix.reset (sampleRate, 0.02);
     effectWetMix.setCurrentAndTargetValue (areAllBypassed() ? 0.0f : 1.0f);
     dualMonoMix.reset (sampleRate, 0.02);
@@ -1795,10 +2077,10 @@ void AudioEngine::EffectProcessingSource::prepareToPlay (int samplesPerBlockExpe
 
 void AudioEngine::EffectProcessingSource::releaseResources()
 {
+    const PluginControlScope control;
     calibration.stopTestSignal();
     effectGraph->releaseResources();
-    stagedSampleRate = 0.0;
-    stagedBlockSize = 0;
+    stagedOutput.reset();
     liveInput.releaseResources();
     playback.releaseResources();
     comparison.release();
@@ -1810,6 +2092,18 @@ void AudioEngine::EffectProcessingSource::releaseResources()
 
 void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSourceChannelInfo& bufferToFill)
 {
+    const auto graphPermitted = transition.beginBlock();
+    struct BlockCompletion
+    {
+        PluginReconfigurationTransition& transition;
+        int frames;
+        EffectGraph::RenderResult wet;
+        bool programmeSilent = false;
+        ~BlockCompletion()
+        {
+            transition.endBlock (frames, wet.processed, wet.sequenceRevision, wet.wetEpoch, programmeSilent);
+        }
+    } completion { transition, juce::jmax (0, bufferToFill.numSamples), {}, false };
     const auto meterEpoch = outputMeter.beginBlock();
     const auto visualiserEpoch = visualiser.beginBlock();
     const auto comparisonBlock = comparison.beginBlock();
@@ -1817,6 +2111,7 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
     bufferToFill.clearActiveBufferRegion();
     // Calibration can audition the output directly; live sources and plug-in tails await route approval.
     const auto liveRoutePending = liveInputSelected.load() && liveOutputRevision.load() != deviceRevision.load();
+    completion.programmeSilent = liveRoutePending;
     if (liveRoutePending && ! calibration.isTestSignalActive()) return;
     if (! liveRoutePending && ! calibration.isTestSignalActive() && ! playbackEditRequested.load())
     {
@@ -1849,7 +2144,10 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
 
     effectGraph->setTransportPosition (lastTransportPositionSeconds, blockPlaying);
     if (bufferToFill.buffer == nullptr || bufferToFill.numSamples <= 0)
+    {
+        completion.frames = 0;
         return;
+    }
 
     std::array<float*, 64> channelPointers {};
     const auto channelCount = juce::jmin (bufferToFill.buffer->getNumChannels(),
@@ -1865,21 +2163,21 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
     if (! liveRoutePending)
     {
         midiBuffer.clear();
+        transition.pushDry (processBuffer, dryBuffer);
+#if defined(MOONWAKE_AUDIO_TEST_HOOKS)
+        if (afterDryReference) afterDryReference (afterDryContext);
+#endif
+        if (graphPermitted)
+            completion.wet = effectGraph->processBlock (processBuffer, midiBuffer, transition.requiredRevision());
         effectWetMix.setTargetValue (areAllBypassed() ? 0.0f : 1.0f);
-        const auto blendDry = effectWetMix.isSmoothing() || effectWetMix.getTargetValue() == 0.0f;
-        // Keep processing during monitoring bypass so delay/reverb state does not freeze.
+        dualMonoMix.setTargetValue (channelCount == 2 && dualMono.load (std::memory_order_relaxed) ? 1.0f : 0.0f);
         const auto compare = comparison.isEnabled();
-        effectGraph->processBlock (processBuffer, midiBuffer, blendDry || compare ? &dryBuffer : nullptr);
-        // Both comparison paths use the audible programme before per-speaker processing.
-        if (channelCount == 2)
-            dualMonoMix.setTargetValue (dualMono.load (std::memory_order_relaxed) ? 1.0f : 0.0f);
-        else
-            dualMonoMix.setCurrentAndTargetValue (0.0f);
-        if (dualMonoMix.isSmoothing())
+        // One dual-mono coefficient is shared by the paired programme signals.
+        for (int sample = 0; sample < bufferToFill.numSamples; ++sample)
         {
-            for (int sample = 0; sample < bufferToFill.numSamples; ++sample)
+            const auto amount = dualMonoMix.getNextValue();
+            if (channelCount == 2 && amount != 0.0f)
             {
-                const auto amount = dualMonoMix.getNextValue();
                 const auto fold = [sample, amount] (juce::AudioBuffer<float>& buffer)
                 {
                     const auto left = buffer.getSample (0, sample), right = buffer.getSample (1, sample);
@@ -1888,36 +2186,29 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
                     buffer.setSample (1, sample, right + amount * (mid - right));
                 };
                 fold (processBuffer);
-                if (blendDry || compare) fold (dryBuffer);
+                fold (dryBuffer);
             }
         }
-        else if (dualMonoMix.getTargetValue() == 1.0f)
-        {
-            const auto fold = [samples = bufferToFill.numSamples] (juce::AudioBuffer<float>& buffer)
-            {
-                buffer.applyGain (0, 0, samples, 0.5f);
-                buffer.addFrom (0, 0, buffer, 1, 0, samples, 0.5f);
-                buffer.copyFrom (1, 0, buffer, 0, 0, samples);
-            };
-            fold (processBuffer);
-            if (blendDry || compare) fold (dryBuffer);
-        }
-        if (compare && isPlaying() && ! calibration.isTestSignalActive()
-            && ! playbackEditRequested.load (std::memory_order_relaxed))
+        if (compare && completion.wet.processed && ! transition.isTransitioning() && isPlaying()
+            && ! calibration.isTestSignalActive() && ! playbackEditRequested.load (std::memory_order_relaxed))
             comparison.push (dryBuffer, processBuffer, bufferToFill.numSamples, comparisonBlock);
         dryMatchGain.setTargetValue (comparison.dryGain());
         wetMatchGain.setTargetValue (comparison.wetGain());
-        if (effectWetMix.isSmoothing() || dryMatchGain.isSmoothing() || wetMatchGain.isSmoothing()
-            || compare || blendDry)
-            for (int sample = 0; sample < bufferToFill.numSamples; ++sample)
+        for (int sample = 0; sample < bufferToFill.numSamples; ++sample)
+        {
+            const auto wet = effectWetMix.getNextValue();
+            const auto dryGain = dryMatchGain.getNextValue(), wetGain = wetMatchGain.getNextValue();
+            for (int channel = 0; channel < channelCount; ++channel)
             {
-                const auto wet = effectWetMix.getNextValue();
-                const auto dryGain = dryMatchGain.getNextValue(), wetGain = wetMatchGain.getNextValue();
-                for (int channel = 0; channel < channelCount; ++channel)
-                    processBuffer.setSample (channel, sample,
-                        wet * wetGain * processBuffer.getSample (channel, sample)
-                        + (wet < 1.0f ? (1.0f - wet) * dryGain * dryBuffer.getSample (channel, sample) : 0.0f));
+                const auto dry = dryGain * dryBuffer.getSample (channel, sample);
+                const auto mixed = ! completion.wet.processed || wet == 0.0f ? dry
+                    : wet == 1.0f ? wetGain * processBuffer.getSample (channel, sample)
+                    : wet * wetGain * processBuffer.getSample (channel, sample) + (1.0f - wet) * dry;
+                dryBuffer.setSample (channel, sample, dry);
+                processBuffer.setSample (channel, sample, mixed);
             }
+        }
+        transition.mix (processBuffer, dryBuffer);
 
     }
 
@@ -1927,6 +2218,9 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
         gain.setTargetValue (channelGainTargets[static_cast<size_t> (channel)].load (std::memory_order_relaxed));
         gain.applyGain (processBuffer.getWritePointer (channel), bufferToFill.numSamples);
     }
+#if defined(MOONWAKE_AUDIO_TEST_HOOKS)
+    if (beforeCalibration) beforeCalibration (beforeCalibrationContext);
+#endif
     const auto renderedTestSignal = calibration.renderTestSignal (processBuffer);
     if (liveRoutePending && ! renderedTestSignal) return;
     calibration.process (processBuffer);
@@ -2089,23 +2383,25 @@ juce::AudioPluginInstance* AudioEngine::EffectProcessingSource::getPlugin (int s
 bool AudioEngine::EffectProcessingSource::beginStateCapture (
     int timeoutMilliseconds)
 {
-    return effectGraph->beginStateCapture (timeoutMilliseconds);
+    auto* owner = effectGraph.get();
+    captureGraphs.push_back (owner);
+    if (owner->beginStateCapture (timeoutMilliseconds)) return true;
+    captureGraphs.pop_back();
+    return false;
+}
+
+juce::AudioProcessorGraph::Node::Ptr AudioEngine::EffectProcessingSource::getCapturedNode (int slotId) const
+{
+    jassert (! captureGraphs.empty());
+    return captureGraphs.back()->getProcessorNode (slotId);
 }
 
 void AudioEngine::EffectProcessingSource::endStateCapture() noexcept
 {
-    effectGraph->endStateCapture();
-}
-
-std::unique_ptr<EffectGraph> AudioEngine::EffectProcessingSource::replaceGraph (
-    std::unique_ptr<EffectGraph> replacement, const juce::AudioChannelSet& layout,
-    double sampleRate, int blockSize)
-{
-    effectGraph.swap (replacement);
-    channelLayout = layout;
-    stagedSampleRate = sampleRate;
-    stagedBlockSize = blockSize;
-    return replacement;
+    jassert (! captureGraphs.empty());
+    auto* owner = captureGraphs.back();
+    captureGraphs.pop_back();
+    owner->endStateCapture();
 }
 
 void AudioEngine::setLoudnessComparisonEnabled (bool enabled)

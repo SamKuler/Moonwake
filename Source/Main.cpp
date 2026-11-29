@@ -2,13 +2,14 @@
 
 #include "app/ProductIdentity.h"
 #include "app/RemotePlaybackService.h"
+#include "plugins/PluginControlScope.h"
 #include "ui/PlayerWindow.h"
 
 #if JUCE_WINDOWS
  #include "app/WindowsApplicationIdentity.h"
 #endif
 
-class MoonwakeApplication final : public juce::JUCEApplication
+class MoonwakeApplication final : public juce::JUCEApplication, private juce::Timer
 #if JUCE_MAC
     , private juce::MenuBarModel
 #endif
@@ -48,11 +49,7 @@ public:
     void systemRequestedQuit() override
     {
         if (! std::exchange (quitRequested, true))
-            juce::MessageManager::callAsync ([this]
-            {
-                mainWindow.reset();
-                RemotePlaybackService::afterPendingCleanup ([] { juce::JUCEApplicationBase::quit(); });
-            });
+            juce::MessageManager::callAsync ([this] { finishQuitWhenIdle(); });
     }
 
     void anotherInstanceStarted (const juce::String& commandLine) override
@@ -65,6 +62,21 @@ public:
     }
 
 private:
+    void finishQuitWhenIdle()
+    {
+        if (PluginControlScope::isActive())
+        {
+            startTimer (20);
+            return;
+        }
+
+        stopTimer();
+        mainWindow.reset();
+        RemotePlaybackService::afterPendingCleanup ([] { juce::JUCEApplicationBase::quit(); });
+    }
+
+    void timerCallback() override { finishQuitWhenIdle(); }
+
     bool quitRequested = false;
 
    #if JUCE_MAC
