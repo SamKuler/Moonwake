@@ -492,6 +492,19 @@
                                     "top": 0,
                                     "bottom": 0
                                   }
+                                },
+                                {
+                                  "id": "studio-rack-chain-status",
+                                  "type": "component",
+                                  "component": "effects.systemPlaybackNotice",
+                                  "style": "label.muted",
+                                  "anchors": {
+                                    "left": 8,
+                                    "right": 8,
+                                    "top": 0,
+                                    "bottom": 0
+                                  },
+                                  "visibleWhen": "view.systemPlaybackActive"
                                 }
                               ]
                             }
@@ -571,6 +584,19 @@
                           "bottom": 0
                         },
                         "focusOrder": 31
+                      },
+                      {
+                        "id": "studio-output-stage-status",
+                        "type": "component",
+                        "component": "output.unavailable",
+                        "style": "label.muted",
+                        "anchors": {
+                          "left": 8,
+                          "right": 8,
+                          "top": 0,
+                          "bottom": 0
+                        },
+                        "visibleWhen": "view.systemPlaybackActive"
                       }
                     ]
                   }
@@ -1274,6 +1300,19 @@
                                         "top": 0,
                                         "bottom": 0
                                       }
+                                    },
+                                    {
+                                      "id": "live-branch-00--studio-rack-chain-status",
+                                      "type": "component",
+                                      "component": "effects.systemPlaybackNotice",
+                                      "style": "label.muted",
+                                      "anchors": {
+                                        "left": 8,
+                                        "right": 8,
+                                        "top": 0,
+                                        "bottom": 0
+                                      },
+                                      "visibleWhen": "view.systemPlaybackActive"
                                     }
                                   ]
                                 }
@@ -1353,6 +1392,19 @@
                               "bottom": 0
                             },
                             "focusOrder": 31
+                          },
+                          {
+                            "id": "live-branch-00--studio-output-stage-status",
+                            "type": "component",
+                            "component": "output.unavailable",
+                            "style": "label.muted",
+                            "anchors": {
+                              "left": 8,
+                              "right": 8,
+                              "top": 0,
+                              "bottom": 0
+                            },
+                            "visibleWhen": "view.systemPlaybackActive"
                           }
                         ]
                       }

@@ -4,7 +4,7 @@
 
 #include "audio/ChannelMappedAudioSource.h"
 #include "audio/EffectGraph.h"
-#include "audio/GaplessAudioSource.h"
+#include "audio/SystemPlaybackTransport.h"
 #include "audio/OutputLayout.h"
 #include "audio/OutputChannelMix.h"
 #include "audio/OutputMeter.h"
@@ -78,6 +78,9 @@ public:
     virtual juce::String setAudioDeviceSetup (
         const juce::AudioDeviceManager::AudioDeviceSetup&, bool chosen) = 0;
     [[nodiscard]] virtual juce::String validateLiveInputOutput (const juce::String&) const { return {}; }
+    // Device-owning backends release their platform handle after the callback has detached.
+    virtual void closeAudioDevice() {}
+    [[nodiscard]] virtual juce::String getOutputDeviceIdentifier (const juce::String&) const { return {}; }
     virtual void addAudioCallback (juce::AudioIODeviceCallback*) = 0;
     virtual void removeAudioCallback (juce::AudioIODeviceCallback*) = 0;
     virtual juce::String openDeviceConfiguration()
@@ -91,6 +94,8 @@ class AudioEngine
 public:
     AudioEngine();
     explicit AudioEngine (std::unique_ptr<IAudioDeviceBackend>);
+    AudioEngine (std::unique_ptr<IAudioDeviceBackend>,
+                 std::function<std::unique_ptr<SystemPlaybackBackend>()>);
     ~AudioEngine();
 
     // Freezes source consumption while the control thread edits playback state.
@@ -112,7 +117,16 @@ public:
     juce::String initialise();
     void shutdown();
 
-    void selectLiveInput (bool selected);
+    juce::String setSystemPlaybackEnabled (bool);
+    [[nodiscard]] bool isSystemPlaybackEnabled() const noexcept { return systemPlaybackEnabled; }
+    [[nodiscard]] bool isSystemPlaybackActive() const noexcept { return systemPlaybackEnabled && ! isLiveInputSelected(); }
+    [[nodiscard]] static bool supportsSystemPlayback() noexcept;
+    void pollPlayback();
+    [[nodiscard]] bool isSystemPlaybackDeviceChangePending() const noexcept { return pendingSystemDevice.has_value(); }
+    std::optional<juce::Result> takeSystemPlaybackDeviceChangeResult() { return std::exchange (systemDeviceChangeResult, {}); }
+    [[nodiscard]] juce::String getPlaybackReadError() const;
+
+    juce::String selectLiveInput (bool selected);
     juce::String startLiveInput (const juce::String& id);
     void stopLiveInput();
     void pollLiveInput();
@@ -418,6 +432,20 @@ private:
     };
 
     std::unique_ptr<IAudioDeviceBackend> deviceBackend;
+    const bool systemPlaybackAvailable;
+    SystemPlaybackTransport systemPlayback;
+    SystemPlaybackDevice systemPlaybackDevice;
+    std::optional<SystemPlaybackDevice> pendingSystemDevice;
+    std::vector<AudioOutputRoute> pendingSystemRoutes;
+    std::optional<juce::Result> systemDeviceChangeResult;
+    juce::AudioDeviceManager::AudioDeviceSetup suspendedDeviceSetup;
+    std::vector<AudioOutputRoute> systemDeviceRoutes;
+    bool systemPlaybackEnabled = false;
+    void suspendPcmOutput (bool callbackAttached = true);
+    void clearSystemPlayback();
+    juce::String restorePcmOutput();
+    juce::String selectSystemPlaybackDevice (const juce::String&, bool followsDefault,
+                                             const std::vector<AudioOutputRoute>&);
     juce::AudioFormatManager formatManager;
     juce::TimeSliceThread readAheadThread { "Audio file read-ahead" };
     GaplessAudioSource playbackSource { formatManager, readAheadThread };

@@ -38,6 +38,8 @@ struct PlayerViewState
     double loadingProgress = -1;
     juce::String remotePlaybackError;
     bool liveInputSelected = false;
+    bool systemPlaybackEnabled = false;
+    bool systemPlaybackActive = false;
     bool allEffectsBypassed = false;
     bool playbackFinished = false;
     bool canPlay = false;

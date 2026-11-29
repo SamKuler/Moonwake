@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include "audio/SystemMediaSource.h"
 #include "audio/ChannelMappedAudioSource.h"
 #include "sources/RemoteAudioCache.h"
 #include "sources/TrackSource.h"
@@ -31,6 +32,8 @@ public:
     std::shared_ptr<PreparedAudioReader> prepare (const TrackSource&, double position, bool ratio, Callback,
                                                   juce::AudioChannelSet layout = juce::AudioChannelSet::stereo(),
                                                   PreparedAudioFormat expected = {});
+    // Remote original media only; local files go directly to the platform player.
+    SystemMediaFactory systemReference (const TrackSource&);
     RemoteAudioCache cacheForMaintenance() const;
     void cancelAll();
 private:

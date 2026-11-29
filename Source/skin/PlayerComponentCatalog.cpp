@@ -396,6 +396,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
             result.dimensions = SkinComponentDimensions { 350, 32, 416, 32 };
             return result;
         }(),
+        version013Descriptor (makeLabelDescriptor ("visualizer.unavailable", "center")),
         makeViewDescriptor ("player.appearance"),
         makeViewDescriptor ("player.mini.expand", Kind::textButton, "mini"),
         makeViewDescriptor ("player.mini.options", Kind::textButton, "more"),
@@ -472,9 +473,11 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot { "slot.dragIndicator", "surface" }, Slot { "chain.add", "textButton", false }
         }),
         makeLabelDescriptor ("effects.empty", "center"),
+        version013Descriptor (makeLabelDescriptor ("effects.systemPlaybackNotice", "center")),
         makeDescriptor ("effects.outputLayout", Kind::comboBox),
 
         makeDescriptor ("output.stage", Kind::outputStage),
+        version013Descriptor (makeLabelDescriptor ("output.unavailable", "center")),
         makeDescriptor ("output.mixer", Kind::channelMixer, {}, {}, {}, {
             Slot { "row.surface", "surface" }, Slot { "row.source", "label" },
             Slot { "row.destination", "label" }, Slot { "row.peak", "label" },
@@ -523,6 +526,9 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeViewDescriptor ("settings.audio.input", Kind::comboBox),
         makeViewDescriptor ("settings.audio.inputToggle", Kind::textButton),
         makeViewDescriptor ("settings.audio.inputStatus", Kind::label),
+        [] { auto toggle = version013Descriptor (makeDescriptor ("settings.audio.systemPlayback", Kind::toggleButton));
+             toggle.dimensions = SkinComponentDimensions { 144, 28, 156, 32 }; return toggle; }(),
+        version013Descriptor (makeLabelDescriptor ("settings.audio.systemPlaybackDescription")),
         makeViewDescriptor ("settings.audio.deviceLabel", Kind::label),
         makeViewDescriptor ("settings.audio.sampleRateLabel", Kind::label),
         makeViewDescriptor ("settings.audio.bufferSizeLabel", Kind::label),

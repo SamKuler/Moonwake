@@ -181,12 +181,37 @@
         ]
       },
       {
-        "id": "effects-chain",
-        "type": "component",
-        "component": "effects.chain",
-        "style": "effectChain.default",
+        "id": "effects-chain-presentation",
+        "type": "stack",
         "grow": 1,
-        "focusOrder": 14
+        "children": [
+          {
+            "id": "effects-chain",
+            "type": "component",
+            "component": "effects.chain",
+            "style": "effectChain.default",
+            "focusOrder": 14,
+            "anchors": {
+              "left": 0,
+              "right": 0,
+              "top": 0,
+              "bottom": 0
+            }
+          },
+          {
+            "id": "effects-chain-status",
+            "type": "component",
+            "component": "effects.systemPlaybackNotice",
+            "style": "label.muted",
+            "anchors": {
+              "left": 8,
+              "right": 8,
+              "top": 0,
+              "bottom": 0
+            },
+            "visibleWhen": "view.systemPlaybackActive"
+          }
+        ]
       }
     ]
   },

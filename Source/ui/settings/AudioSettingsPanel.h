@@ -27,6 +27,7 @@ public:
     [[nodiscard]] juce::ComboBox& inputControl() noexcept;
     [[nodiscard]] juce::TextButton& inputToggleControl() noexcept;
     [[nodiscard]] juce::Label& inputStatusControl() noexcept;
+    [[nodiscard]] juce::ToggleButton& systemPlaybackControl() noexcept;
     [[nodiscard]] juce::ComboBox& deviceControl() noexcept;
     [[nodiscard]] juce::TextButton& deviceConfigurationControl() noexcept;
     [[nodiscard]] juce::ComboBox& sampleRateControl() noexcept;
@@ -41,6 +42,7 @@ private:
     class ChannelMapView;
 
     void applyInputSelection();
+    void refreshSystemPlaybackStatus();
     uint64_t lastDeviceRevision = 0;
     void applyDeviceSelection();
     void applySampleRateSelection();
@@ -56,6 +58,8 @@ private:
     juce::TextButton inputToggleButton { "Start input" };
     juce::StringArray inputIds;
     juce::String lastSyncedInputId;
+    juce::ToggleButton systemPlaybackToggle { "System playback" };
+    juce::Label systemPlaybackDescription;
     juce::Label deviceLabel, sampleRateFieldLabel, bufferSizeLabel, channelLayoutLabel;
     juce::ComboBox deviceBox;
     juce::TextButton deviceConfigurationButton { "Configure device..." };

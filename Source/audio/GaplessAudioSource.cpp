@@ -566,7 +566,7 @@ bool GaplessAudioSource::loadPlan (AudioPlaybackPlan nextPlan, double startSecon
     rendering->cachedTracks.clear();
     rendering->cachedTracks.resize (rendering->plan.items.size());
     rendering->cachedFrames = 0;
-    ++rendering->generation;
+    rendering->generation = nextAudioPlaybackGeneration();
     return resetAt (0, startSeconds);
 }
 
@@ -617,7 +617,7 @@ bool GaplessAudioSource::setUpcoming (std::vector<AudioPlaybackItem> upcoming,
     auto boundary = current.boundary;
     boundary.normalizationGain = rendering->plan.items[static_cast<size_t> (index)].normalizationGain.get();
     boundary.sequence = 0;
-    next.reset (rendering->generation + 1, deviceSampleRate, current.frame, boundary);
+    next.reset (nextAudioPlaybackGeneration(), deviceSampleRate, current.frame, boundary);
     const auto preserved = static_cast<int> (juce::jmax (juce::int64{}, preservedEnd - current.frame));
     const auto sourceOffset = static_cast<int> ((current.frame - previous.baseFrame) % (bufferFrames + 1));
     const auto first = juce::jmin (preserved, bufferFrames + 1 - sourceOffset);

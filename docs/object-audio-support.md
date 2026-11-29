@@ -38,4 +38,14 @@ Moonwake 的对象读取器显式选用 **room-v1（ID 2）**。对于床与动�
 
 macOS 的 **System audio** 创建立体声全局 Process Tap，排除 Moonwake 自身的声音，只接收双声道 32 位浮点 PCM，再按当前路由送入效果链。该入口没有文件对象读取器所需的原始 E-AC-3 压缩包和对象元数据。通过 HDMI 音频设备输出多声道 PCM 仍属于扬声器输出；Moonwake 当前未提供 HDMI MAT 编码、直通或向接收器透传原始压缩码流的模式。[macOS 系统音频](system-audio-macos.md) · [立体声采集实现](../Source/audio/LiveAudioCapture_mac.mm) · [主机音频输出](../Source/audio/AudioEngine.cpp)
 
-macOS 的 AVPlayer 可对符合条件的内容进行空间化播放。在 macOS 27.2.1 用 Apple Atmos HLS 示例的本地音轨进行独立验证时，系统播放进入了 Atmos 空间化路径。另两次公开音频处理 tap 测量中，缓冲格式为 12 通道，测量窗口内仅索引 0、1 出现非零样本。这些结果不足以向效果链提供已验证的 12 路扬声器 PCM。Moonwake 当前的对象文件播放使用上文的 OpenObjectAudio 路径，尚未接入该系统播放后端。[Apple 空间化播放设置](https://developer.apple.com/documentation/avfoundation/avplayeritem/allowedaudiospatializationformats) · [Apple 音频处理 tap](https://developer.apple.com/documentation/mediatoolbox/mtaudioprocessingtap) · [Apple HLS 示例](https://developer.apple.com/streaming/examples/)
+macOS 的 AVPlayer 可对符合条件的内容进行空间化播放。在 macOS 27.2.1 用 Apple Atmos HLS 示例的本地音轨进行独立验证时，系统播放进入了 Atmos 空间化路径。另两次公开音频处理 tap 测量中，缓冲格式为 12 通道，测量窗口内仅索引 0、1 出现非零样本。这些结果不足以向效果链提供已验证的 12 路扬声器 PCM。默认处理播放使用上文的 OpenObjectAudio 路径。Settings → Audio 的 System playback 将原始媒体交给平台播放器，并旁路 Moonwake 的效果链、声道路由、校准和响度处理。[Apple 空间化播放设置](https://developer.apple.com/documentation/avfoundation/avplayeritem/allowedaudiospatializationformats) · [Apple 音频处理 tap](https://developer.apple.com/documentation/mediatoolbox/mtaudioprocessingtap) · [Apple HLS 示例](https://developer.apple.com/streaming/examples/)
+
+## 系统直出
+
+Settings → Audio → **System playback** 默认关闭，并随应用状态保存。macOS 使用 AVPlayer，Windows 使用 MediaPlayer；实际可播放格式与输出表现由系统和已选设备决定。该开关表示平台原生播放，HDMI 压缩码流、Atmos 渲染和接收器状态须按设备分别验证。播放中切换会短暂重开音源，恢复曲目、时间和播放意图。
+
+启用后，Effects 原位显示旁路提示，原插件实例、参数、顺序及旁路偏好保留。输出路由、校准、处理采样率和缓冲、响度处理及输出分析不可用于此路径。应用音量交给平台播放器。实时输入继续经过原有 PCM 效果链。关闭开关后恢复处理播放。
+
+网络歌曲通过现有鉴权与 HTTPS／本地网络策略获取完整原始文件，保存在当前播放租约拥有的临时文件中，平台播放器释放后回收。准备文件受已配置缓存预算约束，大文件需等待完整下载。系统无法打开媒体或输出时保留原始错误，曲库条目继续可用于处理播放。
+
+Windows 后端的 API 实现需在 Windows 主机验证；macOS 的自动回归使用假播放器与内存设备，不打开真实音频输出或原生窗口。

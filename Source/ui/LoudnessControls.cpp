@@ -69,9 +69,12 @@ void LoudnessControls::refresh (bool ready)
     const auto& scan = controller.getLoudnessScanStatus();
     taskButtons.update (scan.running, analyse, ready && ! scan.running && ! controller.getLibrary().getTracks().empty(),
                         cancel, ready && scan.running);
-    mode.setEnabled (ready);
-    target.setEnabled (ready && prefs.mode != LoudnessMode::off);
-    preventClipping.setEnabled (ready && prefs.mode != LoudnessMode::off);
+    const auto systemPlayback = controller.isSystemPlaybackActive();
+    const auto processingReady = ready && ! systemPlayback;
+    mode.setEnabled (processingReady);
+    target.setEnabled (processingReady && prefs.mode != LoudnessMode::off);
+    preventClipping.setEnabled (processingReady && prefs.mode != LoudnessMode::off);
+    heading.setText (systemPlayback ? "Loudness · Normalization bypassed" : "Loudness", juce::dontSendNotification);
     juce::String text;
     if (scan.running) text = "Analyzing " + juce::String (scan.completed) + " / " + juce::String (scan.total) + juce::String::fromUTF8 (" · ") + scan.currentFile;
     else
@@ -88,13 +91,15 @@ void LoudnessControls::refresh (bool ready)
     const auto bypassed = controller.areAllEffectsBypassed();
     original.setToggleState (bypassed, juce::dontSendNotification);
     processed.setToggleState (! bypassed, juce::dontSendNotification);
-    original.setEnabled (ready && (effects || bypassed)); processed.setEnabled (ready && (effects || bypassed));
+    original.setEnabled (processingReady && (effects || bypassed));
+    processed.setEnabled (processingReady && (effects || bypassed));
     if (! match.isShowing() && ! remeasure.isShowing() && ! comparisonStatus.isShowing()) return;
     const auto comparison = controller.getLoudnessComparisonStatus();
-    match.setEnabled (ready && (effects || comparison.enabled));
+    match.setEnabled (processingReady && (effects || comparison.enabled));
     match.setToggleState (comparison.enabled, juce::dontSendNotification);
-    remeasure.setEnabled (ready && comparison.enabled);
-    if (! comparison.enabled) text = "";
+    remeasure.setEnabled (processingReady && comparison.enabled);
+    if (systemPlayback) text = "Loudness comparison is bypassed during system playback.";
+    else if (! comparison.enabled) text = "";
     else if (comparison.interrupted) text = juce::String::fromUTF8 ("Measurement interrupted · Re-measure");
     else if (comparison.matched) text = juce::String::fromUTF8 ("Matched · ") + juce::String (comparison.dryGainDb < comparison.wetGainDb ? "Original " : "Effects ")
                                         + juce::String (juce::jmin (comparison.dryGainDb, comparison.wetGainDb), 1) + " dB";

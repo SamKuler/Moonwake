@@ -1263,6 +1263,7 @@ component 省略 style 时从第 3 步开始。container 或 visual 的 style �
 | window.fullscreen | boolean，原生全屏内容区 | false |
 | view.controlsVisible | boolean，沉浸视图的操作区域 | true |
 | view.liveInput | boolean，当前选择实时输入；与实际处理运行状态独立 | false |
+| view.systemPlaybackActive | boolean，当前音乐使用系统播放路径 | false |
 | view.systemAudio | boolean，当前选择 System audio；为 true 时 view.liveInput 同时为 true | false |
 | view.systemMediaAvailable | boolean，System audio 已识别到有效媒体会话；暂停时保持 true | false |
 | view.darkAppearance | boolean，独立于工作区的深色外观偏好 | false |
@@ -2475,6 +2476,20 @@ Suggestion: add one visible component node with component "library.add".
 ### 插件 Rack 编辑器
 
 `slot.expand` 使用所在效果链的 textButton renderer，最小交互尺寸为组件目录的 textButton 下限。推荐焦点顺序为展开、声道范围、旁路、弹窗、移除。展开体由应用托管插件原生编辑器；尺寸来自插件，宽度溢出时提供横向滚动。关闭弹窗会将同一编辑器归位到 Rack，参数与音频实例保持。第三方皮肤控制槽位标题和操作的布局与绘制，插件界面由插件负责。
+
+### 系统播放
+
+应用 0.13.0 支持两个可选的 Settings Audio 组件。将开关放在音频来源后、输出设备前，按页面顺序分配 `focusOrder`。说明使用独立的只读标签。
+
+| Component ID | Kind | 最小尺寸 | 用途 |
+| --- | --- | --- | --- |
+| `settings.audio.systemPlayback` | toggleButton | 144 × 28 | 保存文件和网络音乐的系统播放偏好，`state.selected` 表示偏好开启 |
+| `settings.audio.systemPlaybackDescription` | label | 0 × 16 | 说明预期行为、平台可用性或实时输入的处理方式 |
+| `effects.systemPlaybackNotice` | label | 0 × 16 | 在效果架原位说明效果已旁路 |
+| `output.unavailable` | label | 0 × 16 | 在电平表、混音器或校准视图原位说明当前不可用 |
+| `visualizer.unavailable` | label | 0 × 16 | 在分析图表原位说明当前不可用 |
+
+使用 `stack` 让只读状态标签和所替换的控件共享同一区域。标签用 `visibleWhen: "view.systemPlaybackActive"`，应用根据播放路径切换实际控件的可见性。Skin Tool 的 `--system-playback` 可预览这个状态。实时输入沿用 Moonwake 的处理路径，保持效果架、输出控制与分析视图可用。
 
 ### Live 监听条
 

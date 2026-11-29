@@ -377,6 +377,7 @@ SkinLayoutState MainComponent::layoutState() const
              controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID,
              controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID
                  && systemMedia->hasMedia() };
+    result.systemPlaybackActive = controller.isSystemPlaybackActive();
     if (settingsDrawerOpen)
         switch (settingsSection)
         {
@@ -481,7 +482,7 @@ void MainComponent::setSettingsSection (SettingsSection section)
 
 void MainComponent::setEffectsBrowserOpen (bool open)
 {
-    if (effectsBrowserOpen == open) return;
+    if (effectsBrowserOpen == open || (open && controller.isSystemPlaybackActive())) return;
     effectsBrowserOpen = open;
     if (open) setQueueOpen (false, false);
     revealPlayerControls (false);
@@ -947,6 +948,11 @@ void MainComponent::enableVisualizerWindows()
 {
     visualizerWindows.setOpenAction ([this] (VisualiserPlot plot, std::optional<VisualiserOptions> options)
     {
+        if (controller.isSystemPlaybackActive())
+        {
+            showStatus ("Analysis is unavailable during system playback.");
+            return;
+        }
         if (! options)
             for (const auto& panel : visualizerView.panels())
                 if (panel.plot == plot) { options = panel.options; break; }
@@ -977,7 +983,7 @@ void MainComponent::showVisualizerWindowsMenu()
         juce::PopupMenu item;
         item.addItem ("Open", true, visualizerWindows.isOpen (record.panel.id), [safe, record]
         {
-            if (! safe) return;
+            if (! safe || safe->controller.isSystemPlaybackActive()) return;
             const auto session = safe->skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer);
             if (session) safe->visualizerWindows.open (record, session, safe->layoutState());
         });

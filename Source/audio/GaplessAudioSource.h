@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "audio/ChannelMappedAudioSource.h"
+#include "audio/SystemMediaSource.h"
 #include "audio/OutputLayout.h"
 #include "playlist/TrackFileIdentity.h"
 
@@ -14,6 +15,12 @@
 #include <optional>
 #include <vector>
 
+inline uint64_t nextAudioPlaybackGeneration() noexcept
+{
+    static std::atomic<uint64_t> serial { 0 };
+    return serial.fetch_add (1, std::memory_order_relaxed) + 1;
+}
+
 struct AudioPlaybackItem
 {
     AudioPlaybackItem() = default;
@@ -21,6 +28,8 @@ struct AudioPlaybackItem
                        std::shared_ptr<std::atomic<float>> gain = {})
         : file (std::move (source)), token (identity), normalizationGain (std::move (gain)) {}
     PreparedAudioFactory openRemote;
+    SystemMediaFactory openSystemMedia;
+    double knownDurationSeconds = 0.0;
     juce::String programme;
     // The prepared factory is dormant while this ordinary file version matches.
     std::optional<TrackFileStamp> ordinaryVersion;

@@ -79,7 +79,8 @@ public:
     explicit PlayerController (std::unique_ptr<IAudioDeviceBackend>);
     PlayerController (std::unique_ptr<IAudioDeviceBackend>, PluginScannerConfiguration,
                       juce::File artworkCacheRoot = {}, juce::File remoteCacheRoot = {}, MusicSourceStore = {}, MusicSourceRuntime = {},
-                      std::shared_ptr<SourceCredentials> = {});
+                      std::shared_ptr<SourceCredentials> = {},
+                      std::function<std::unique_ptr<SystemPlaybackBackend>()> systemPlaybackFactory = AudioEngine::supportsSystemPlayback() ? &createSystemPlaybackBackend : nullptr);
     ~PlayerController() override;
     PlayerMusicSources& musicSources() noexcept { return *sourceActions; }
 
@@ -151,6 +152,10 @@ public:
     void setShuffleEnabled (bool shouldShuffle);
     void setRepeatMode (RepeatMode mode);
     void setVolume (double volume);
+    bool setSystemPlaybackEnabled (bool);
+    [[nodiscard]] bool isSystemPlaybackEnabled() const noexcept { return audioEngine.isSystemPlaybackEnabled(); }
+    [[nodiscard]] bool isSystemPlaybackActive() const noexcept { return audioEngine.isSystemPlaybackActive(); }
+    [[nodiscard]] static bool supportsSystemPlayback() noexcept { return AudioEngine::supportsSystemPlayback(); }
     [[nodiscard]] LoudnessPreferences getLoudnessPreferences() const noexcept { return loudnessPreferences; }
     void setLoudnessPreferences (LoudnessPreferences);
     bool startLoudnessScan();
@@ -350,9 +355,11 @@ private:
     void recordRemotePresentation (const juce::String& occurrenceId, const PreparedAudioFormat&);
     PreparedAudioFormat heldPresentation;
     std::optional<juce::String> pendingDefaultTarget, preparingDefaultTarget;
+    bool usesPreparedPlayback (const TrackItem&) const;
     AudioEngine audioEngine;
     LiveInputDevice selectedAudioInput;
     juce::String heldFileTrackId;
+    bool heldFileSystemPlayback = false;
     TransportIntent heldFileIntent = TransportIntent::stopped;
     juce::String reportedLiveInputError, pendingLiveInputError;
     bool liveInputCaptureAttempted = false;
@@ -409,7 +416,7 @@ private:
     juce::String restoreAudioDeviceSettings (const PlayerAppState&);
     bool loadTrackById (const juce::String& trackId, bool shouldPlay,
                         std::optional<PlaylistNavigation> navigation = {},
-                        const PlaylistPlaybackPlan* publishedTail = nullptr);
+                        const PlaylistPlaybackPlan* publishedTail = nullptr, double startSeconds = 0.0);
     bool navigatePlayback (PlaylistNavigation, bool shouldPlay);
     struct PublishedQueue
     {

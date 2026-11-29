@@ -63,6 +63,7 @@ struct SkinLayoutState
     bool systemMediaAvailable = false;
     bool settingsTaskActive = false, customAccent = false;
     int musicDirectoryCount = 0;
+    bool systemPlaybackActive = false;
     bool operator== (const SkinLayoutState&) const = default;
 
     [[nodiscard]] std::optional<SkinExpressionValue> lookup (std::string_view) const;

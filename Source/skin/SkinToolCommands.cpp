@@ -269,6 +269,16 @@ void appendLayoutComponents (const SkinResolvedNode& node, juce::String& output)
         appendLayoutComponents (child, output);
 }
 
+void hideBypassedPreviewSurfaces (SkinResolvedNode& node)
+{
+    const auto& id = node.componentId;
+    if (id == "effects.chain" || id == "effects.empty" || id == "output.stage"
+        || id == "output.mixer" || id == "output.calibration"
+        || id == "visualizer.view" || id == "visualizer.toolbar")
+        node.visible = false;
+    for (auto& child : node.children) hideBypassedPreviewSurfaces (child);
+}
+
 std::optional<SkinResolvedLayout> resolveLayout (
     const CompiledSkin& skin, const Options& options,
     SkinValidationReport& report)
@@ -282,7 +292,7 @@ std::optional<SkinResolvedLayout> resolveLayout (
                          "Requested workspace is unavailable in the compiled skin.");
         return std::nullopt;
     }
-    return SkinLayoutEngine::resolve (
+    auto resolved = SkinLayoutEngine::resolve (
         found->second,
         juce::Rectangle<float> (0.0f, 0.0f,
                                 static_cast<float> (options.width),
@@ -290,6 +300,8 @@ std::optional<SkinResolvedLayout> resolveLayout (
         1.0f, report, options.theme, &skin, [&] { auto state = options.viewState;
             if (options.workspace == SkinLayoutEntry::immersive) state.fullscreen = true;
             state.queueOpen = options.queueOpen; state.lyricsOpen = options.lyricsOpen; return state; }());
+    if (resolved && options.viewState.systemPlaybackActive) hideBypassedPreviewSurfaces (resolved->root);
+    return resolved;
 }
 
 ExecutionResult layoutCommand (const Options& options)
@@ -336,7 +348,7 @@ std::optional<SkinExpressionValue> representativeValue (
 bool drawStyle (juce::Graphics& graphics, const CompiledSkin& skin,
                 const SkinRenderStyleEntry& style,
                 const SkinResolvedNode& node, bool required,
-                bool selected, SkinTool::SnapshotState snapshotState,
+                bool selected, bool systemPlayback, SkinTool::SnapshotState snapshotState,
                 std::optional<int> representativeFocusOrder,
                 SkinValidationReport& report)
 {
@@ -367,6 +379,21 @@ bool drawStyle (juce::Graphics& graphics, const CompiledSkin& skin,
                               .replaceCharacter ('_', ' ');
     if (context.primaryText.isEmpty()) context.primaryText = "Preview";
     context.secondaryText = "Skin preview";
+    if (node.componentId == "settings.audio.systemPlayback") context.primaryText = "System playback";
+    if (node.componentId == "settings.audio.systemPlaybackDescription")
+        context.primaryText = systemPlayback ? "Effects, speaker routing and calibration are bypassed."
+            : "Play original audio through the system. Effects, routing and calibration are bypassed.";
+    if (node.componentId == "effects.systemPlaybackNotice")
+        context.primaryText = "Effects are bypassed during system playback.";
+    if (node.componentId == "output.unavailable" || node.componentId == "visualizer.unavailable")
+        context.primaryText = "Unavailable during system playback";
+    if (systemPlayback && (node.componentId == "settings.audio.sampleRate"
+        || node.componentId == "settings.audio.bufferSize" || node.componentId == "settings.audio.channelLayout"
+        || node.componentId == "settings.audio.routing" || node.componentId == "settings.audio.deviceConfiguration"
+        || node.componentId.startsWith ("effects.compare.") || node.componentId == "effects.bypassAll"
+        || node.componentId == "effects.add" || node.componentId == "effects.clearTails"
+        || node.componentId == "output.mode" || node.componentId == "output.reset"))
+        context.state.enabled = false;
     if (node.componentId == "transport.liveSignal") context.primaryText = "System Audio";
     if (node.componentId == "transport.liveStatus") context.primaryText = "Monitoring";
     if (node.componentId == "transport.liveOutput") context.primaryText = "MacBook Pro Speakers";
@@ -432,7 +459,7 @@ bool drawStyle (juce::Graphics& graphics, const CompiledSkin& skin,
 
 bool drawResolvedNode (juce::Graphics& graphics, const CompiledSkin& skin,
                        const SkinResolvedNode& node, SkinLayoutEntry workspace,
-                       WorkspaceMode theme, bool queueOpen, bool lyricsOpen,
+                       WorkspaceMode theme, bool queueOpen, bool lyricsOpen, bool systemPlayback,
                        SkinTool::SnapshotState snapshotState,
                        std::optional<int> representativeFocusOrder,
                        SkinValidationReport& report)
@@ -447,7 +474,7 @@ bool drawResolvedNode (juce::Graphics& graphics, const CompiledSkin& skin,
     {
         const auto* style = skin.resolveStyle (SkinRenderTarget::surface, node.style);
         ok = style != nullptr && drawStyle (graphics, skin, *style, node,
-                                            false, false, snapshotState,
+                                            false, false, systemPlayback, snapshotState,
                                             representativeFocusOrder, report);
     }
     else if (node.type == SkinLayoutNodeType::component)
@@ -467,18 +494,19 @@ bool drawResolvedNode (juce::Graphics& graphics, const CompiledSkin& skin,
             const auto* style = target ? skin.resolveStyle (*target, node.style) : nullptr;
             const auto selected = node.componentId == "workspace." + toString (theme)
                 || (node.componentId == "queue.toggle" && queueOpen)
-                || (node.componentId == "lyrics.toggle" && lyricsOpen);
+                || (node.componentId == "lyrics.toggle" && lyricsOpen)
+                || (node.componentId == "settings.audio.systemPlayback" && systemPlayback);
             ok = style != nullptr
                 && drawStyle (graphics, skin, *style, node,
                               PlayerComponentCatalog::isRequired (descriptor->id, workspace),
-                              selected, snapshotState,
+                              selected, systemPlayback, snapshotState,
                               representativeFocusOrder, report);
         }
     }
 
     for (const auto& child : node.children)
         ok = drawResolvedNode (graphics, skin, child, workspace, theme, queueOpen, lyricsOpen,
-                               snapshotState, representativeFocusOrder,
+                               systemPlayback, snapshotState, representativeFocusOrder,
                                report) && ok;
 
     graphics.endTransparencyLayer();
@@ -524,7 +552,8 @@ ExecutionResult snapshotCommand (const Options& options)
         if (! drawResolvedNode (graphics, *loaded->compiled, resolved->root,
                                 *options.workspace,
                                 options.theme.value_or (loaded->compiled->layouts.at (*options.workspace).defaultWorkspace),
-                                options.queueOpen, options.lyricsOpen, options.snapshotState,
+                                options.queueOpen, options.lyricsOpen, options.viewState.systemPlaybackActive,
+                                options.snapshotState,
                                 representativeFocusOrder,
                                 loaded->report)
             || loaded->report.hasErrors())
@@ -781,8 +810,8 @@ juce::String helpText()
 Usage:
   MoonwakeSkinTool validate <path> [--warnings-as-errors]
   MoonwakeSkinTool pack <directory> --output <file.moonwake-skin> [--force]
-  MoonwakeSkinTool layout <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden] [--dark-appearance] [--live-input] [--system-audio] [--system-media]
-  MoonwakeSkinTool snapshot <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> --output <file.png> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden] [--dark-appearance] [--live-input] [--system-audio] [--system-media] [--state <representative|normal|hover|pressed|selected|focused|disabled>] [--force]
+  MoonwakeSkinTool layout <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden] [--dark-appearance] [--live-input] [--system-audio] [--system-media] [--system-playback]
+  MoonwakeSkinTool snapshot <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> --output <file.png> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden] [--dark-appearance] [--live-input] [--system-audio] [--system-media] [--system-playback] [--state <representative|normal|hover|pressed|selected|focused|disabled>] [--force]
   MoonwakeSkinTool schema --output-dir <directory> [--force]
   MoonwakeSkinTool verify-docs --guide <file.md> --example <skin-directory>
 
@@ -911,6 +940,7 @@ ParseResult parse (const juce::StringArray& arguments)
             if (argument == "--system-media") { options.viewState.liveInput = true; options.viewState.systemAudio = true; options.viewState.systemMediaAvailable = true; continue; }
             if (argument == "--system-audio") { options.viewState.liveInput = true; options.viewState.systemAudio = true; continue; }
             if (argument == "--live-input") { options.viewState.liveInput = true; continue; }
+            if (argument == "--system-playback") { options.viewState.systemPlaybackActive = true; continue; }
             if (argument == "--dark-appearance") { options.viewState.darkAppearance = true; continue; }
             if (argument == "--controls-hidden") { options.viewState.controlsVisible = false; continue; }
         }
@@ -986,6 +1016,8 @@ ParseResult parse (const juce::StringArray& arguments)
     if ((options.command == Command::layout || options.command == Command::snapshot)
         && (! hasWorkspace || ! hasSize))
         return missingUsage ("Command requires --workspace and --size");
+    if (options.viewState.systemPlaybackActive && options.viewState.liveInput)
+        return usage ("--system-playback applies to music playback.");
     if (options.command == Command::schema && ! hasOutputDirectory)
         return missingUsage ("Schema command requires --output-dir");
     if (options.command == Command::verifyDocs && (! hasGuide || ! hasExample))

@@ -101,6 +101,8 @@ bool openConfigurationBundle (const juce::String& identifier)
 }
 #endif
 
+constexpr auto systemProcessingHint = "Switch off System playback to change Moonwake output processing.";
+
 class AudioDeviceManagerBackend final : public IAudioDeviceBackend, private juce::AudioIODeviceType::Listener
 {
 public:
@@ -224,6 +226,19 @@ public:
         nativeDevice = kAudioObjectUnknown;
 #endif
         return manager.setAudioDeviceSetup (setup, chosen);
+    }
+
+    void closeAudioDevice() override { manager.closeAudioDevice(); }
+
+    juce::String getOutputDeviceIdentifier (const juce::String& name) const override
+    {
+#if JUCE_MAC
+        const auto id = coreAudioOutputDevice (name);
+        if (id != kAudioObjectUnknown) return coreAudioString (id, kAudioDevicePropertyDeviceUID);
+#else
+        juce::ignoreUnused (name);
+#endif
+        return {};
     }
 
     void addAudioCallback (juce::AudioIODeviceCallback* callback) override
@@ -414,6 +429,16 @@ std::vector<int> sequentialRouting (int channels)
     return result;
 }
 
+auto findOutputRoute (const std::vector<AudioOutputRoute>& routes, OutputLayout layout,
+                      const AudioDeviceBackendState& device)
+{
+    const auto identifier = device.identifier.isNotEmpty() ? device.identifier : device.name;
+    return std::find_if (routes.begin(), routes.end(), [&] (const auto& route)
+    {
+        return route.layout == layout && route.deviceIdentifier == identifier;
+    });
+}
+
 juce::String outputRoutingMask (const std::vector<int>& routing, int logicalChannels,
                                const AudioDeviceBackendState& state, juce::BigInteger& mask)
 {
@@ -442,7 +467,14 @@ AudioEngine::AudioEngine()
 }
 
 AudioEngine::AudioEngine (std::unique_ptr<IAudioDeviceBackend> backend)
-    : deviceBackend (std::move (backend)),
+    : AudioEngine (std::move (backend), supportsSystemPlayback() ? &createSystemPlaybackBackend : nullptr)
+{
+}
+
+AudioEngine::AudioEngine (std::unique_ptr<IAudioDeviceBackend> backend,
+                          std::function<std::unique_ptr<SystemPlaybackBackend>()> factory)
+    : deviceBackend (std::move (backend)), systemPlaybackAvailable (static_cast<bool> (factory)),
+      systemPlayback (std::move (factory)),
       effectProcessingSource (playbackSource, liveInput, liveInputSelected, liveInputOutputRevision, deviceConfigurationRevision, outputPeakLevels, outputGain, outputMeter, visualiser),
       deviceOutputSource (effectProcessingSource), sourcePlayer (deviceOutputSource, deviceConfigurationRevision)
 {
@@ -488,10 +520,11 @@ juce::String AudioEngine::initialise()
     if (error.isNotEmpty())
         return error;
 
-    deviceBackend->addAudioCallback (&sourcePlayer);
     initialised = true;
     followSystemDefault = deviceBackend->supportsSystemDefaultOutput();
     observedSystemDefaultOutput = deviceBackend->getCurrentDeviceState().name;
+    if (isSystemPlaybackActive()) suspendPcmOutput (false);
+    else deviceBackend->addAudioCallback (&sourcePlayer);
     return {};
 }
 
@@ -502,7 +535,7 @@ void AudioEngine::shutdown()
     stopCalibrationTestSignal();
     if (initialised)
     {
-        deviceBackend->removeAudioCallback (&sourcePlayer);
+        if (! isSystemPlaybackActive()) deviceBackend->removeAudioCallback (&sourcePlayer);
         initialised = false;
     }
 
@@ -511,13 +544,135 @@ void AudioEngine::shutdown()
     sourcePlayer.resetDeviceState();
 }
 
-void AudioEngine::selectLiveInput (bool selected)
+bool AudioEngine::supportsSystemPlayback() noexcept
+{
+#if JUCE_MAC || JUCE_WINDOWS
+    return true;
+#else
+    return false;
+#endif
+}
+
+void AudioEngine::suspendPcmOutput (bool callbackAttached)
+{
+    stopCalibrationTestSignal();
+    if (initialised)
+    {
+        const auto device = deviceBackend->getCurrentDeviceState();
+        suspendedDeviceSetup = deviceBackend->getAudioDeviceSetup();
+        systemPlaybackDevice = { followSystemDefault, device.identifier,
+            device.name.isNotEmpty() ? device.name : suspendedDeviceSetup.outputDeviceName };
+        systemDeviceRoutes.clear();
+        if (callbackAttached)
+        {
+            sourcePlayer.beginConfiguration();
+            deviceBackend->removeAudioCallback (&sourcePlayer);
+            sourcePlayer.deviceDetached();
+            sourcePlayer.resetDeviceState();
+            sourcePlayer.endConfiguration();
+        }
+        deviceBackend->closeAudioDevice();
+    }
+    effectProcessingSource.stopPlayback (false);
+    effectProcessingSource.discardPendingFade();
+    playbackSource.clear();
+    resetPlaybackMeasurements();
+}
+
+void AudioEngine::clearSystemPlayback()
+{
+    systemPlayback.clear();
+    pendingSystemDevice.reset();
+    pendingSystemRoutes.clear();
+    systemDeviceChangeResult.reset();
+}
+
+juce::String AudioEngine::restorePcmOutput()
+{
+    clearSystemPlayback();
+    if (! initialised) return {};
+    auto requested = suspendedDeviceSetup;
+    const auto target = followSystemDefault ? deviceBackend->getSystemDefaultOutputDevice() : systemPlaybackDevice.name;
+    if (target.isEmpty()) return "The selected audio output is unavailable.";
+    const bool deviceChanged = target != requested.outputDeviceName;
+    if (deviceChanged)
+    {
+        requested.outputDeviceName = target;
+        requested.sampleRate = 0.0;
+        requested.bufferSize = 0;
+        // The new device exposes its physical ports after opening. Keep its callback detached while routing.
+        requested.useDefaultOutputChannels = false;
+        requested.outputChannels.clear();
+        requested.outputChannels.setBit (0);
+    }
+    auto error = deviceBackend->setAudioDeviceSetup (requested, true);
+    const auto device = deviceBackend->getCurrentDeviceState();
+    if (error.isEmpty() && (! device.open || device.name != target
+        || (requested.sampleRate > 0.0 && std::abs (device.sampleRate - requested.sampleRate) >= 0.01)
+        || (requested.bufferSize > 0 && device.bufferSize != requested.bufferSize)
+        || (! followSystemDefault && systemPlaybackDevice.identifier.isNotEmpty()
+            && device.identifier != systemPlaybackDevice.identifier)))
+        error = "The audio device could not restore the selected outputs.";
+    if (error.isEmpty())
+    {
+        const auto previousRoutes = outputRouting;
+        const auto savedRoute = findOutputRoute (systemDeviceRoutes, outputLayout, device);
+        auto routes = savedRoute != systemDeviceRoutes.end() ? savedRoute->channels
+            : deviceChanged ? sequentialRouting (getChannelCount (outputLayout)) : previousRoutes;
+        for (auto& port : routes)
+            if (port >= device.availableOutputChannels) port = -1;
+        juce::BigInteger mask;
+        error = outputRoutingMask (routes, getChannelCount (outputLayout), device, mask);
+        if (error.isEmpty() && (routes != previousRoutes || mask != device.activeOutputChannels))
+            error = applyOutputRouting (routes, mask);
+        if (error.isEmpty()) error = sourcePlayer.prepareOutput (device.sampleRate, device.bufferSize);
+        if (error.isNotEmpty())
+        {
+            outputRouting = previousRoutes;
+            deviceOutputSource.setRouting (previousRoutes);
+            updateOutputChannelMixTargets();
+        }
+    }
+    if (error.isNotEmpty())
+    {
+        deviceBackend->closeAudioDevice();
+        return error;
+    }
+    deviceBackend->addAudioCallback (&sourcePlayer);
+    observedSystemDefaultOutput = target;
+    return {};
+}
+
+juce::String AudioEngine::setSystemPlaybackEnabled (bool enabled)
+{
+    if (systemPlaybackEnabled == enabled) return {};
+    if (enabled && ! systemPlaybackAvailable) return "System playback is unavailable on this platform.";
+    if (! isLiveInputSelected())
+    {
+        if (enabled) suspendPcmOutput();
+        else if (auto error = restorePcmOutput(); error.isNotEmpty()) return error;
+    }
+    systemPlaybackEnabled = enabled;
+    return {};
+}
+
+juce::String AudioEngine::selectLiveInput (bool selected)
 {
     const ScopedPlaybackEdit edit (*this);
-    liveInputSelected.store (selected);
     if (! selected) stopLiveInput();
-    else setLoudnessComparisonEnabled (false);
+    if (selected != isLiveInputSelected() && systemPlaybackEnabled)
+    {
+        if (selected)
+        {
+            if (auto error = restorePcmOutput(); error.isNotEmpty()) return error;
+        }
+        else
+            suspendPcmOutput();
+    }
+    liveInputSelected.store (selected);
+    if (selected) setLoudnessComparisonEnabled (false);
     resetPlaybackMeasurements();
+    return {};
 }
 
 juce::String AudioEngine::startLiveInput (const juce::String& id)
@@ -576,6 +731,11 @@ bool AudioEngine::loadFile (const juce::File& file)
 
 bool AudioEngine::loadPlaybackPlan (AudioPlaybackPlan plan, double startSeconds)
 {
+    if (isSystemPlaybackActive())
+    {
+        clearSystemPlayback();
+        return systemPlayback.loadPlan (std::move (plan), systemPlaybackDevice, getGain(), startSeconds);
+    }
     if (! readAheadThread.isThreadRunning() && ! readAheadThread.startThread())
         return false;
     effectProcessingSource.stopPlayback (initialised && ! sourcePlayer.isOutputIsolated());
@@ -589,21 +749,49 @@ bool AudioEngine::loadPlaybackPlan (AudioPlaybackPlan plan, double startSeconds)
 bool AudioEngine::setUpcomingPlayback (std::vector<AudioPlaybackItem> items, int repeatFrom,
                                        std::optional<AudioPlaybackProgress> expected)
 {
+    if (isSystemPlaybackActive()) return systemPlayback.setUpcoming (std::move (items), repeatFrom, expected);
     return playbackSource.setUpcoming (std::move (items), repeatFrom, expected);
 }
 
 AudioPlaybackProgress AudioEngine::getPlaybackProgress() const
 {
-    return playbackSource.progress();
+    return isSystemPlaybackActive() ? systemPlayback.progress() : playbackSource.progress();
 }
 
 std::vector<AudioPreparationFailure> AudioEngine::drainPreparationFailures()
 {
+    if (isSystemPlaybackActive()) return {};
     return playbackSource.drainPreparationFailures();
+}
+
+void AudioEngine::pollPlayback()
+{
+    if (! isSystemPlaybackActive()) return;
+    systemPlayback.poll();
+    if (auto result = systemPlayback.takeDeviceChangeResult())
+    {
+        if (pendingSystemDevice && result->wasOk())
+        {
+            systemPlaybackDevice = *pendingSystemDevice;
+            followSystemDefault = systemPlaybackDevice.followsSystemDefault;
+            if (followSystemDefault) observedSystemDefaultOutput = systemPlaybackDevice.name;
+            systemDeviceRoutes = std::move (pendingSystemRoutes);
+            ++deviceConfigurationRevision;
+        }
+        pendingSystemDevice.reset();
+        pendingSystemRoutes.clear();
+        systemDeviceChangeResult = std::move (result);
+    }
+}
+
+juce::String AudioEngine::getPlaybackReadError() const
+{
+    return isSystemPlaybackActive() ? systemPlayback.error() : juce::String {};
 }
 
 void AudioEngine::unload()
 {
+    if (isSystemPlaybackActive()) { clearSystemPlayback(); return; }
     effectProcessingSource.stopPlayback (initialised && ! sourcePlayer.isOutputIsolated());
     const ScopedPlaybackEdit edit (*this);
     effectProcessingSource.discardPendingFade();
@@ -615,22 +803,25 @@ void AudioEngine::unload()
 
 void AudioEngine::play()
 {
-    effectProcessingSource.startPlayback();
+    if (isSystemPlaybackActive()) systemPlayback.play();
+    else effectProcessingSource.startPlayback();
 }
 
 void AudioEngine::pause()
 {
+    if (isSystemPlaybackActive()) { systemPlayback.pause(); return; }
     effectProcessingSource.stopPlayback (initialised && ! sourcePlayer.isOutputIsolated());
 }
 
 void AudioEngine::stop()
 {
-    effectProcessingSource.stopPlayback (initialised && ! sourcePlayer.isOutputIsolated());
+    pause();
     static_cast<void> (seekToSeconds (0.0));
 }
 
 bool AudioEngine::seekToSeconds (double seconds)
 {
+    if (isSystemPlaybackActive()) return systemPlayback.seek (seconds);
     const ScopedPlaybackEdit edit (*this);
     effectProcessingSource.discardPendingFade();
     const auto sought = playbackSource.seekToSeconds (juce::jmax (0.0, seconds));
@@ -640,8 +831,9 @@ bool AudioEngine::seekToSeconds (double seconds)
 
 void AudioEngine::setGain (double gainToUse)
 {
-    outputGain.store (static_cast<float> (juce::jlimit (0.0, 1.0, gainToUse)),
-                      std::memory_order_relaxed);
+    const auto gain = juce::jlimit (0.0, 1.0, gainToUse);
+    outputGain.store (static_cast<float> (gain), std::memory_order_relaxed);
+    if (isSystemPlaybackActive()) systemPlayback.setGain (gain);
 }
 
 std::vector<OutputChannelMix> AudioEngine::getOutputChannelMix() const
@@ -652,6 +844,7 @@ std::vector<OutputChannelMix> AudioEngine::getOutputChannelMix() const
 bool AudioEngine::setOutputChannelMix (juce::AudioChannelSet::ChannelType channel,
                                       float gain, bool muted, bool solo)
 {
+    if (isSystemPlaybackActive()) return false;
     const OutputChannelMix requested { channel, gain, muted, solo };
     if (! isValidOutputChannelMix (requested))
         return false;
@@ -701,6 +894,7 @@ std::vector<OutputChannelCalibration> AudioEngine::getOutputCalibration() const
 juce::String AudioEngine::setOutputCalibration (juce::AudioChannelSet::ChannelType channel,
                                                 float trimDb, double delayMs, bool inverted)
 {
+    if (isSystemPlaybackActive()) return systemProcessingHint;
     const OutputChannelCalibration requested { channel, trimDb, delayMs, inverted };
     if (! isValidOutputCalibration (requested))
         return "Calibration requires a supported speaker, -24 to +12 dB trim and 0 to 200 ms delay.";
@@ -726,6 +920,7 @@ void AudioEngine::updateOutputCalibrationTargets()
 juce::String AudioEngine::validateCalibrationTestSignal (const CalibrationTestSignal& signal) const
 {
     if (signal.kind == CalibrationTestSignal::Kind::off) return {};
+    if (isSystemPlaybackActive()) return systemProcessingHint;
     if (! initialised)
         return "No audio output device is active.";
     const auto device = deviceBackend->getCurrentDeviceState();
@@ -916,6 +1111,7 @@ AudioEngine::EffectProcessingSource::makeGraphReplacement (std::unique_ptr<Effec
 
 juce::String AudioEngine::replaceEffectPlugins (std::vector<PreparedEffect> effects)
 {
+    if (isSystemPlaybackActive()) return systemProcessingHint;
     if (initialised && sourcePlayer.isOutputIsolated())
         return "Restore an audio output device before replacing the effect chain.";
     juce::String error;
@@ -949,6 +1145,7 @@ juce::String AudioEngine::replaceEffectPlugins (std::vector<PreparedEffect> effe
 juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConfiguration& configuration,
                                                        std::vector<PreparedEffect> effects, std::shared_ptr<PreparedAudioReader> replacement)
 {
+    if (isSystemPlaybackActive()) return systemProcessingHint;
     if (! initialised) return "Audio is not initialised.";
     if (std::none_of (outputLayouts().begin(), outputLayouts().end(), [&] (const auto& layout)
         { return layout.layout == configuration.layout; })) return "The requested output layout is unavailable.";
@@ -1089,6 +1286,7 @@ juce::String AudioEngine::setOutputLayout (OutputLayout layout,
                                           std::shared_ptr<PreparedAudioReader> replacement)
 {
     if (routingWarning != nullptr) routingWarning->clear();
+    if (isSystemPlaybackActive()) return systemProcessingHint;
     if (layout == outputLayout)
     {
         if (initialised && ! savedRoutes.empty())
@@ -1134,11 +1332,7 @@ juce::String AudioEngine::setOutputLayout (OutputLayout layout,
             + juce::String (requestedChannelLayout.size()) + ".";
 
     const auto previousSetup = deviceBackend->getAudioDeviceSetup();
-    const auto identifier = device.identifier.isNotEmpty() ? device.identifier : device.name;
-    const auto savedRoute = std::find_if (savedRoutes.begin(), savedRoutes.end(), [&] (const auto& route)
-    {
-        return route.deviceIdentifier == identifier && route.layout == layout;
-    });
+    const auto savedRoute = findOutputRoute (savedRoutes, layout, device);
     juce::BigInteger currentMask;
     if (! sourcePlayer.isOutputIsolated() && requestedChannelLayout == previousChannelLayout
         && (savedRoute == savedRoutes.end() || savedRoute->channels == outputRouting)
@@ -1236,12 +1430,19 @@ AudioDeviceSettingsView AudioEngine::getDeviceSettings() const
 {
     AudioDeviceSettingsView view;
     if (! deviceBackend) return view;
-    const auto state = deviceBackend->getCurrentDeviceState();
     view.followsSystemDefault = followSystemDefault;
     view.supportsSystemDefault = deviceBackend->supportsSystemDefaultOutput();
+    view.devices = deviceBackend->getOutputDeviceNames();
+    if (isSystemPlaybackActive())
+    {
+        view.currentDevice = systemPlaybackDevice.name;
+        view.currentDeviceIdentifier = systemPlaybackDevice.identifier.isNotEmpty()
+            ? systemPlaybackDevice.identifier : systemPlaybackDevice.name;
+        return view;
+    }
+    const auto state = deviceBackend->getCurrentDeviceState();
     view.currentDevice = state.name;
     view.currentDeviceIdentifier = state.identifier.isNotEmpty() ? state.identifier : state.name;
-    view.devices = deviceBackend->getOutputDeviceNames();
     view.currentSampleRate = state.sampleRate;
     view.sampleRates = state.sampleRates;
     view.currentBufferSize = state.bufferSize;
@@ -1271,6 +1472,11 @@ juce::String AudioEngine::selectOutputDevice (const juce::String& deviceName,
                                              const std::vector<AudioOutputRoute>& savedRoutes,
                                              juce::String* routingWarning, std::shared_ptr<PreparedAudioReader> replacement)
 {
+    if (isSystemPlaybackActive())
+    {
+        if (routingWarning != nullptr) routingWarning->clear();
+        return selectSystemPlaybackDevice (deviceName, false, savedRoutes);
+    }
     const auto error = applyOutputDevice (deviceName, savedRoutes, routingWarning, std::move (replacement));
     if (error.isEmpty()) followSystemDefault = false;
     return error;
@@ -1283,6 +1489,11 @@ juce::String AudioEngine::selectSystemDefaultOutput (const std::vector<AudioOutp
         return "System default output is unavailable for this audio backend.";
     const auto target = deviceBackend->getSystemDefaultOutputDevice();
     if (target.isEmpty()) return "The system default audio output is unavailable.";
+    if (isSystemPlaybackActive())
+    {
+        if (routingWarning != nullptr) routingWarning->clear();
+        return selectSystemPlaybackDevice (target, true, savedRoutes);
+    }
     const auto error = applyOutputDevice (target, savedRoutes, routingWarning, std::move (replacement));
     if (error.isEmpty())
     {
@@ -1310,10 +1521,37 @@ bool AudioEngine::synchronizeSystemDefaultOutput (const std::vector<AudioOutputR
     if (! changed) return false;
     const auto& target = *changed;
     if (target.isEmpty()) error = "The system default audio output is unavailable. The previous output is retained where available.";
+    else if (isSystemPlaybackActive())
+        error = selectSystemPlaybackDevice (target, true, savedRoutes);
     else
         error = applyOutputDevice (target, savedRoutes, routingWarning);
     pollLiveInput();
     return true;
+}
+
+juce::String AudioEngine::selectSystemPlaybackDevice (const juce::String& name, bool followsDefault,
+                                                     const std::vector<AudioOutputRoute>& savedRoutes)
+{
+    if (! deviceBackend->getOutputDeviceNames().contains (name))
+        return "Audio output device is not available: " + name;
+    auto identifier = deviceBackend->getOutputDeviceIdentifier (name);
+    if (identifier.isEmpty() && name == systemPlaybackDevice.name) identifier = systemPlaybackDevice.identifier;
+    SystemPlaybackDevice requested { followsDefault, identifier, name };
+    pendingSystemDevice.reset();
+    pendingSystemRoutes.clear();
+    systemDeviceChangeResult.reset();
+    if (auto result = systemPlayback.setDevice (requested); result.failed()) return result.getErrorMessage();
+    if (systemPlayback.isDeviceChangePending())
+    {
+        pendingSystemDevice = std::move (requested);
+        pendingSystemRoutes = savedRoutes;
+        return {};
+    }
+    systemPlaybackDevice = std::move (requested);
+    followSystemDefault = followsDefault;
+    if (followSystemDefault) observedSystemDefaultOutput = name;
+    systemDeviceRoutes = savedRoutes;
+    return {};
 }
 
 juce::String AudioEngine::applyOutputDevice (const juce::String& deviceName,
@@ -1396,6 +1634,7 @@ juce::String AudioEngine::applyOutputDevice (const juce::String& deviceName,
 
 juce::String AudioEngine::setOutputRouting (const std::vector<int>& physicalOutputs)
 {
+    if (isSystemPlaybackActive()) return systemProcessingHint;
     if (! initialised)
         return "Audio is not initialised.";
     const auto state = deviceBackend->getCurrentDeviceState();
@@ -1453,11 +1692,7 @@ juce::String AudioEngine::restoreOutputRouting (const std::vector<AudioOutputRou
 {
     if (savedRoutes.empty()) return {};
     const auto state = deviceBackend->getCurrentDeviceState();
-    const auto identifier = state.identifier.isNotEmpty() ? state.identifier : state.name;
-    const auto found = std::find_if (savedRoutes.begin(), savedRoutes.end(), [&] (const auto& route)
-    {
-        return route.deviceIdentifier == identifier && route.layout == outputLayout;
-    });
+    const auto found = findOutputRoute (savedRoutes, outputLayout, state);
     if (found == savedRoutes.end()) return {};
     juce::BigInteger mask;
     auto error = outputRoutingMask (found->channels, getChannelCount (outputLayout), state, mask);
@@ -1485,6 +1720,7 @@ juce::String AudioEngine::openDeviceConfiguration()
 
 juce::String AudioEngine::setSampleRate (double sampleRate, std::shared_ptr<PreparedAudioReader> replacement)
 {
+    if (isSystemPlaybackActive()) return systemProcessingHint;
     if (! initialised)
         return "Audio is not initialised.";
     const auto state = deviceBackend->getCurrentDeviceState();
@@ -1739,6 +1975,7 @@ void AudioEngine::RoutedSourcePlayer::audioDeviceIOCallbackWithContext (
 
 juce::String AudioEngine::setBufferSize (int bufferSize)
 {
+    if (isSystemPlaybackActive()) return systemProcessingHint;
     if (! initialised)
         return "Audio is not initialised.";
     const auto state = deviceBackend->getCurrentDeviceState();
@@ -1774,27 +2011,27 @@ juce::String AudioEngine::setBufferSize (int bufferSize)
 
 bool AudioEngine::isPlaying() const
 {
-    return effectProcessingSource.isPlaying();
+    return isSystemPlaybackActive() ? systemPlayback.isPlaying() : effectProcessingSource.isPlaying();
 }
 
 bool AudioEngine::hasReadError() const
 {
-    return playbackSource.progress().readError;
+    return getPlaybackProgress().readError;
 }
 
 bool AudioEngine::hasStreamFinished() const
 {
-    return playbackSource.progress().finished;
+    return getPlaybackProgress().finished;
 }
 
 double AudioEngine::getCurrentPositionSeconds() const
 {
-    return playbackSource.progress().positionSeconds;
+    return getPlaybackProgress().positionSeconds;
 }
 
 double AudioEngine::getLengthInSeconds() const
 {
-    return playbackSource.progress().lengthSeconds;
+    return getPlaybackProgress().lengthSeconds;
 }
 
 double AudioEngine::getGain() const
@@ -1809,25 +2046,26 @@ OutputLayout AudioEngine::getOutputLayout() const
 
 int AudioEngine::getAvailableOutputChannelCount() const
 {
-    if (! deviceBackend) return 0;
+    if (isSystemPlaybackActive() || ! deviceBackend) return 0;
     const auto state = deviceBackend->getCurrentDeviceState();
     return state.open ? state.availableOutputChannels : 0;
 }
 
 juce::String AudioEngine::getCurrentAudioDeviceName() const
 {
+    if (isSystemPlaybackActive()) return systemPlaybackDevice.name;
     return deviceBackend ? deviceBackend->getCurrentDeviceState().name
                          : juce::String{};
 }
 
 double AudioEngine::getCurrentAudioSampleRate() const
 {
-    return deviceBackend ? deviceBackend->getCurrentDeviceState().sampleRate : 0.0;
+    return deviceBackend && ! isSystemPlaybackActive() ? deviceBackend->getCurrentDeviceState().sampleRate : 0.0;
 }
 
 int AudioEngine::getCurrentAudioBufferSize() const
 {
-    return deviceBackend ? deviceBackend->getCurrentDeviceState().bufferSize : 0;
+    return deviceBackend && ! isSystemPlaybackActive() ? deviceBackend->getCurrentDeviceState().bufferSize : 0;
 }
 
 std::array<float, maximumOutputChannels> AudioEngine::getOutputPeakLevels() const

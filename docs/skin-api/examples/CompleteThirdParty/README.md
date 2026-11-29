@@ -41,6 +41,8 @@ Studio 的输出区域支持最多 16 声道仪表、LUFS / True Peak 读数与 
 
 听音方案选择与操作位于 Studio 主区和 Settings Audio 区域；效果链预设位于 Studio 主区及 Effects 页面。选择器支持直接命名与保存失败重试，操作菜单提供保存、覆盖、恢复保存值、重命名、复制、删除和导入导出。Settings Audio 下方的 Speaker calibration 卡片按扬声器身份编辑 trim、delay、polarity，并提供具名声道的 Start test / Stop test；Reset 停止测试并恢复默认校准。
 
+Settings → Audio 展示系统播放开关和说明。系统播放活动时，效果架、输出处理视图和分析页在原区域显示可用性说明，实时输入继续使用 Moonwake 的效果及输出处理。
+
 ## 验证
 
 从仓库根目录运行：

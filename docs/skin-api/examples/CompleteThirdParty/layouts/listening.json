@@ -341,12 +341,37 @@
                     "minHeight": 260
                   },
                   {
-                    "id": "room-listening-16",
-                    "type": "component",
-                    "component": "output.stage",
-                    "style": "outputStage.default",
+                    "id": "room-listening-16-presentation",
+                    "type": "stack",
                     "height": 152,
-                    "shrink": 0
+                    "shrink": 0,
+                    "children": [
+                      {
+                        "id": "room-listening-16",
+                        "type": "component",
+                        "component": "output.stage",
+                        "style": "outputStage.default",
+                        "anchors": {
+                          "left": 0,
+                          "right": 0,
+                          "top": 0,
+                          "bottom": 0
+                        }
+                      },
+                      {
+                        "id": "room-listening-16-status",
+                        "type": "component",
+                        "component": "output.unavailable",
+                        "style": "label.muted",
+                        "anchors": {
+                          "left": 8,
+                          "right": 8,
+                          "top": 0,
+                          "bottom": 0
+                        },
+                        "visibleWhen": "view.systemPlaybackActive"
+                      }
+                    ]
                   }
                 ],
                 "gap": 18,
@@ -870,15 +895,40 @@
             ]
           },
           {
-            "id": "vis-visualizer-view",
-            "type": "component",
-            "component": "visualizer.view",
-            "style": "visualizer.default",
+            "id": "vis-visualizer-view-presentation",
+            "type": "stack",
             "grow": 1,
-            "focusOrder": 50,
             "minWidth": 840,
             "minHeight": 440,
-            "presentation": "plotsOnly"
+            "children": [
+              {
+                "id": "vis-visualizer-view",
+                "type": "component",
+                "component": "visualizer.view",
+                "style": "visualizer.default",
+                "focusOrder": 50,
+                "presentation": "plotsOnly",
+                "anchors": {
+                  "left": 0,
+                  "right": 0,
+                  "top": 0,
+                  "bottom": 0
+                }
+              },
+              {
+                "id": "vis-visualizer-view-status",
+                "type": "component",
+                "component": "visualizer.unavailable",
+                "style": "label.muted",
+                "anchors": {
+                  "left": 8,
+                  "right": 8,
+                  "top": 0,
+                  "bottom": 0
+                },
+                "visibleWhen": "view.systemPlaybackActive"
+              }
+            ]
           },
           {
             "id": "vis-transport",
@@ -3267,12 +3317,37 @@
                         "minHeight": 260
                       },
                       {
-                        "id": "live-branch-04--room-listening-16",
-                        "type": "component",
-                        "component": "output.stage",
-                        "style": "outputStage.default",
+                        "id": "live-branch-04--room-listening-16-presentation",
+                        "type": "stack",
                         "height": 152,
-                        "shrink": 0
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "live-branch-04--room-listening-16",
+                            "type": "component",
+                            "component": "output.stage",
+                            "style": "outputStage.default",
+                            "anchors": {
+                              "left": 0,
+                              "right": 0,
+                              "top": 0,
+                              "bottom": 0
+                            }
+                          },
+                          {
+                            "id": "live-branch-04--room-listening-16-status",
+                            "type": "component",
+                            "component": "output.unavailable",
+                            "style": "label.muted",
+                            "anchors": {
+                              "left": 8,
+                              "right": 8,
+                              "top": 0,
+                              "bottom": 0
+                            },
+                            "visibleWhen": "view.systemPlaybackActive"
+                          }
+                        ]
                       }
                     ],
                     "gap": 18,

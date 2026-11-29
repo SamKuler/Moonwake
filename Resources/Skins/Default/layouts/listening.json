@@ -536,14 +536,39 @@
                             "children": []
                           },
                           {
-                            "id": "room-listening-16",
-                            "type": "component",
-                            "component": "output.stage",
-                            "style": "outputStage.listeningRoomMeters",
+                            "id": "room-listening-16-presentation",
+                            "type": "stack",
                             "height": 100,
                             "shrink": 0,
                             "width": "100%",
-                            "alignSelf": "center"
+                            "alignSelf": "center",
+                            "children": [
+                              {
+                                "id": "room-listening-16",
+                                "type": "component",
+                                "component": "output.stage",
+                                "style": "outputStage.listeningRoomMeters",
+                                "anchors": {
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 0,
+                                  "bottom": 0
+                                }
+                              },
+                              {
+                                "id": "room-listening-16-status",
+                                "type": "component",
+                                "component": "output.unavailable",
+                                "style": "label.listeningFieldLabel",
+                                "anchors": {
+                                  "left": 8,
+                                  "right": 8,
+                                  "top": 0,
+                                  "bottom": 0
+                                },
+                                "visibleWhen": "view.systemPlaybackActive"
+                              }
+                            ]
                           }
                         ]
                       }
@@ -4660,13 +4685,38 @@
                     "visibleWhen": "view.listeningView == 'visualizer'",
                     "children": [
                       {
-                        "id": "system-live-branch-04--room-listening-116-analysis-plots",
-                        "type": "component",
-                        "component": "visualizer.view",
-                        "style": "visualizer.listening",
-                        "focusOrder": 91,
+                        "id": "system-live-branch-04--room-listening-116-analysis-plots-presentation",
+                        "type": "stack",
                         "grow": 1,
-                        "presentation": "plotsOnly"
+                        "children": [
+                          {
+                            "id": "system-live-branch-04--room-listening-116-analysis-plots",
+                            "type": "component",
+                            "component": "visualizer.view",
+                            "style": "visualizer.listening",
+                            "focusOrder": 91,
+                            "presentation": "plotsOnly",
+                            "anchors": {
+                              "left": 0,
+                              "right": 0,
+                              "top": 0,
+                              "bottom": 0
+                            }
+                          },
+                          {
+                            "id": "system-live-branch-04--room-listening-116-analysis-plots-status",
+                            "type": "component",
+                            "component": "visualizer.unavailable",
+                            "style": "label.listeningFieldLabel",
+                            "anchors": {
+                              "left": 8,
+                              "right": 8,
+                              "top": 0,
+                              "bottom": 0
+                            },
+                            "visibleWhen": "view.systemPlaybackActive"
+                          }
+                        ]
                       }
                     ]
                   },
@@ -5348,13 +5398,38 @@
                     "visibleWhen": "view.listeningView == 'visualizer'",
                     "children": [
                       {
-                        "id": "live-branch-04--room-listening-116-analysis-plots",
-                        "type": "component",
-                        "component": "visualizer.view",
-                        "style": "visualizer.listening",
-                        "focusOrder": 91,
+                        "id": "live-branch-04--room-listening-116-analysis-plots-presentation",
+                        "type": "stack",
                         "grow": 1,
-                        "presentation": "plotsOnly"
+                        "children": [
+                          {
+                            "id": "live-branch-04--room-listening-116-analysis-plots",
+                            "type": "component",
+                            "component": "visualizer.view",
+                            "style": "visualizer.listening",
+                            "focusOrder": 91,
+                            "presentation": "plotsOnly",
+                            "anchors": {
+                              "left": 0,
+                              "right": 0,
+                              "top": 0,
+                              "bottom": 0
+                            }
+                          },
+                          {
+                            "id": "live-branch-04--room-listening-116-analysis-plots-status",
+                            "type": "component",
+                            "component": "visualizer.unavailable",
+                            "style": "label.listeningFieldLabel",
+                            "anchors": {
+                              "left": 8,
+                              "right": 8,
+                              "top": 0,
+                              "bottom": 0
+                            },
+                            "visibleWhen": "view.systemPlaybackActive"
+                          }
+                        ]
                       }
                     ]
                   },
@@ -5885,13 +5960,38 @@
                     "visibleWhen": "view.listeningView == 'visualizer'",
                     "children": [
                       {
-                        "id": "room-listening-116-analysis-plots",
-                        "type": "component",
-                        "component": "visualizer.view",
-                        "style": "visualizer.listening",
-                        "focusOrder": 91,
+                        "id": "room-listening-116-analysis-plots-presentation",
+                        "type": "stack",
                         "grow": 1,
-                        "presentation": "plotsOnly"
+                        "children": [
+                          {
+                            "id": "room-listening-116-analysis-plots",
+                            "type": "component",
+                            "component": "visualizer.view",
+                            "style": "visualizer.listening",
+                            "focusOrder": 91,
+                            "presentation": "plotsOnly",
+                            "anchors": {
+                              "left": 0,
+                              "right": 0,
+                              "top": 0,
+                              "bottom": 0
+                            }
+                          },
+                          {
+                            "id": "room-listening-116-analysis-plots-status",
+                            "type": "component",
+                            "component": "visualizer.unavailable",
+                            "style": "label.listeningFieldLabel",
+                            "anchors": {
+                              "left": 8,
+                              "right": 8,
+                              "top": 0,
+                              "bottom": 0
+                            },
+                            "visibleWhen": "view.systemPlaybackActive"
+                          }
+                        ]
                       }
                     ]
                   },
@@ -6564,13 +6664,38 @@
                     "visibleWhen": "view.listeningView == 'visualizer'",
                     "children": [
                       {
-                        "id": "system-live-branch-06--room-listening-116-dark-analysis-plots",
-                        "type": "component",
-                        "component": "visualizer.view",
-                        "style": "visualizer.studio",
-                        "focusOrder": 91,
+                        "id": "system-live-branch-06--room-listening-116-dark-analysis-plots-presentation",
+                        "type": "stack",
                         "grow": 1,
-                        "presentation": "plotsOnly"
+                        "children": [
+                          {
+                            "id": "system-live-branch-06--room-listening-116-dark-analysis-plots",
+                            "type": "component",
+                            "component": "visualizer.view",
+                            "style": "visualizer.studio",
+                            "focusOrder": 91,
+                            "presentation": "plotsOnly",
+                            "anchors": {
+                              "left": 0,
+                              "right": 0,
+                              "top": 0,
+                              "bottom": 0
+                            }
+                          },
+                          {
+                            "id": "system-live-branch-06--room-listening-116-dark-analysis-plots-status",
+                            "type": "component",
+                            "component": "visualizer.unavailable",
+                            "style": "label.studioFieldLabel",
+                            "anchors": {
+                              "left": 8,
+                              "right": 8,
+                              "top": 0,
+                              "bottom": 0
+                            },
+                            "visibleWhen": "view.systemPlaybackActive"
+                          }
+                        ]
                       }
                     ]
                   },
@@ -7252,13 +7377,38 @@
                     "visibleWhen": "view.listeningView == 'visualizer'",
                     "children": [
                       {
-                        "id": "live-branch-06--room-listening-116-dark-analysis-plots",
-                        "type": "component",
-                        "component": "visualizer.view",
-                        "style": "visualizer.studio",
-                        "focusOrder": 91,
+                        "id": "live-branch-06--room-listening-116-dark-analysis-plots-presentation",
+                        "type": "stack",
                         "grow": 1,
-                        "presentation": "plotsOnly"
+                        "children": [
+                          {
+                            "id": "live-branch-06--room-listening-116-dark-analysis-plots",
+                            "type": "component",
+                            "component": "visualizer.view",
+                            "style": "visualizer.studio",
+                            "focusOrder": 91,
+                            "presentation": "plotsOnly",
+                            "anchors": {
+                              "left": 0,
+                              "right": 0,
+                              "top": 0,
+                              "bottom": 0
+                            }
+                          },
+                          {
+                            "id": "live-branch-06--room-listening-116-dark-analysis-plots-status",
+                            "type": "component",
+                            "component": "visualizer.unavailable",
+                            "style": "label.studioFieldLabel",
+                            "anchors": {
+                              "left": 8,
+                              "right": 8,
+                              "top": 0,
+                              "bottom": 0
+                            },
+                            "visibleWhen": "view.systemPlaybackActive"
+                          }
+                        ]
                       }
                     ]
                   },
@@ -7789,13 +7939,38 @@
                     "visibleWhen": "view.listeningView == 'visualizer'",
                     "children": [
                       {
-                        "id": "room-listening-116-dark-analysis-plots",
-                        "type": "component",
-                        "component": "visualizer.view",
-                        "style": "visualizer.studio",
-                        "focusOrder": 91,
+                        "id": "room-listening-116-dark-analysis-plots-presentation",
+                        "type": "stack",
                         "grow": 1,
-                        "presentation": "plotsOnly"
+                        "children": [
+                          {
+                            "id": "room-listening-116-dark-analysis-plots",
+                            "type": "component",
+                            "component": "visualizer.view",
+                            "style": "visualizer.studio",
+                            "focusOrder": 91,
+                            "presentation": "plotsOnly",
+                            "anchors": {
+                              "left": 0,
+                              "right": 0,
+                              "top": 0,
+                              "bottom": 0
+                            }
+                          },
+                          {
+                            "id": "room-listening-116-dark-analysis-plots-status",
+                            "type": "component",
+                            "component": "visualizer.unavailable",
+                            "style": "label.studioFieldLabel",
+                            "anchors": {
+                              "left": 8,
+                              "right": 8,
+                              "top": 0,
+                              "bottom": 0
+                            },
+                            "visibleWhen": "view.systemPlaybackActive"
+                          }
+                        ]
                       }
                     ]
                   },
@@ -8699,14 +8874,39 @@
                                 "children": []
                               },
                               {
-                                "id": "system-live-branch-08--room-listening-16-dark",
-                                "type": "component",
-                                "component": "output.stage",
-                                "style": "outputStage.darkListeningRoomMeters",
+                                "id": "system-live-branch-08--room-listening-16-dark-presentation",
+                                "type": "stack",
                                 "height": 100,
                                 "shrink": 0,
                                 "width": "100%",
-                                "alignSelf": "center"
+                                "alignSelf": "center",
+                                "children": [
+                                  {
+                                    "id": "system-live-branch-08--room-listening-16-dark",
+                                    "type": "component",
+                                    "component": "output.stage",
+                                    "style": "outputStage.darkListeningRoomMeters",
+                                    "anchors": {
+                                      "left": 0,
+                                      "right": 0,
+                                      "top": 0,
+                                      "bottom": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "system-live-branch-08--room-listening-16-dark-status",
+                                    "type": "component",
+                                    "component": "output.unavailable",
+                                    "style": "label.studioFieldLabel",
+                                    "anchors": {
+                                      "left": 8,
+                                      "right": 8,
+                                      "top": 0,
+                                      "bottom": 0
+                                    },
+                                    "visibleWhen": "view.systemPlaybackActive"
+                                  }
+                                ]
                               }
                             ]
                           }
@@ -9628,14 +9828,39 @@
                                 "children": []
                               },
                               {
-                                "id": "live-branch-08--room-listening-16-dark",
-                                "type": "component",
-                                "component": "output.stage",
-                                "style": "outputStage.darkListeningRoomMeters",
+                                "id": "live-branch-08--room-listening-16-dark-presentation",
+                                "type": "stack",
                                 "height": 100,
                                 "shrink": 0,
                                 "width": "100%",
-                                "alignSelf": "center"
+                                "alignSelf": "center",
+                                "children": [
+                                  {
+                                    "id": "live-branch-08--room-listening-16-dark",
+                                    "type": "component",
+                                    "component": "output.stage",
+                                    "style": "outputStage.darkListeningRoomMeters",
+                                    "anchors": {
+                                      "left": 0,
+                                      "right": 0,
+                                      "top": 0,
+                                      "bottom": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "live-branch-08--room-listening-16-dark-status",
+                                    "type": "component",
+                                    "component": "output.unavailable",
+                                    "style": "label.studioFieldLabel",
+                                    "anchors": {
+                                      "left": 8,
+                                      "right": 8,
+                                      "top": 0,
+                                      "bottom": 0
+                                    },
+                                    "visibleWhen": "view.systemPlaybackActive"
+                                  }
+                                ]
                               }
                             ]
                           }
@@ -10438,14 +10663,39 @@
                                 "children": []
                               },
                               {
-                                "id": "room-listening-16-dark",
-                                "type": "component",
-                                "component": "output.stage",
-                                "style": "outputStage.darkListeningRoomMeters",
+                                "id": "room-listening-16-dark-presentation",
+                                "type": "stack",
                                 "height": 100,
                                 "shrink": 0,
                                 "width": "100%",
-                                "alignSelf": "center"
+                                "alignSelf": "center",
+                                "children": [
+                                  {
+                                    "id": "room-listening-16-dark",
+                                    "type": "component",
+                                    "component": "output.stage",
+                                    "style": "outputStage.darkListeningRoomMeters",
+                                    "anchors": {
+                                      "left": 0,
+                                      "right": 0,
+                                      "top": 0,
+                                      "bottom": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "room-listening-16-dark-status",
+                                    "type": "component",
+                                    "component": "output.unavailable",
+                                    "style": "label.studioFieldLabel",
+                                    "anchors": {
+                                      "left": 8,
+                                      "right": 8,
+                                      "top": 0,
+                                      "bottom": 0
+                                    },
+                                    "visibleWhen": "view.systemPlaybackActive"
+                                  }
+                                ]
                               }
                             ]
                           }
@@ -11358,14 +11608,39 @@
                                 "children": []
                               },
                               {
-                                "id": "system-live-branch-10--room-listening-16",
-                                "type": "component",
-                                "component": "output.stage",
-                                "style": "outputStage.listeningRoomMeters",
+                                "id": "system-live-branch-10--room-listening-16-presentation",
+                                "type": "stack",
                                 "height": 100,
                                 "shrink": 0,
                                 "width": "100%",
-                                "alignSelf": "center"
+                                "alignSelf": "center",
+                                "children": [
+                                  {
+                                    "id": "system-live-branch-10--room-listening-16",
+                                    "type": "component",
+                                    "component": "output.stage",
+                                    "style": "outputStage.listeningRoomMeters",
+                                    "anchors": {
+                                      "left": 0,
+                                      "right": 0,
+                                      "top": 0,
+                                      "bottom": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "system-live-branch-10--room-listening-16-status",
+                                    "type": "component",
+                                    "component": "output.unavailable",
+                                    "style": "label.listeningFieldLabel",
+                                    "anchors": {
+                                      "left": 8,
+                                      "right": 8,
+                                      "top": 0,
+                                      "bottom": 0
+                                    },
+                                    "visibleWhen": "view.systemPlaybackActive"
+                                  }
+                                ]
                               }
                             ]
                           }
@@ -12280,14 +12555,39 @@
                                 "children": []
                               },
                               {
-                                "id": "live-branch-10--room-listening-16",
-                                "type": "component",
-                                "component": "output.stage",
-                                "style": "outputStage.listeningRoomMeters",
+                                "id": "live-branch-10--room-listening-16-presentation",
+                                "type": "stack",
                                 "height": 100,
                                 "shrink": 0,
                                 "width": "100%",
-                                "alignSelf": "center"
+                                "alignSelf": "center",
+                                "children": [
+                                  {
+                                    "id": "live-branch-10--room-listening-16",
+                                    "type": "component",
+                                    "component": "output.stage",
+                                    "style": "outputStage.listeningRoomMeters",
+                                    "anchors": {
+                                      "left": 0,
+                                      "right": 0,
+                                      "top": 0,
+                                      "bottom": 0
+                                    }
+                                  },
+                                  {
+                                    "id": "live-branch-10--room-listening-16-status",
+                                    "type": "component",
+                                    "component": "output.unavailable",
+                                    "style": "label.listeningFieldLabel",
+                                    "anchors": {
+                                      "left": 8,
+                                      "right": 8,
+                                      "top": 0,
+                                      "bottom": 0
+                                    },
+                                    "visibleWhen": "view.systemPlaybackActive"
+                                  }
+                                ]
                               }
                             ]
                           }

@@ -1,0 +1,203 @@
+#include "app/PlayerController.h"
+#include "fixtures/LibraryAudioBackend.h"
+#include "fixtures/WavServer.h"
+#include "fixtures/TemporaryDirectoryCleanup.h"
+#include <juce_audio_formats/juce_audio_formats.h>
+
+namespace
+{
+struct NativeState
+{
+    SystemPlaybackStatus status;
+    bool playing = false;
+    juce::File file;
+    bool open = false;
+    int opens = 0, closes = 0;
+};
+class NativePlayer final : public SystemPlaybackBackend
+{
+public:
+    explicit NativePlayer (NativeState& s) : state (s) {}
+    juce::Result open (const juce::File& file, const SystemPlaybackDevice&, double position) override
+    {
+        state.open = true; ++state.opens; state.file = file;
+        state.status = { true, false, false, position, 10.0, {} };
+        return juce::Result::ok();
+    }
+    void close() override { if (state.open) ++state.closes; state.open = false; }
+    void setPlaying (bool playing) override { state.playing = playing; }
+    bool seek (double position) override { state.status.positionSeconds = position; state.status.ended = false; return true; }
+    void setGain (double) override {}
+    juce::Result setDevice (const SystemPlaybackDevice&) override { return juce::Result::ok(); }
+    SystemPlaybackStatus poll() override { return state.status; }
+private:
+    NativeState& state;
+};
+class TestPlayer final : public PlayerController
+{
+public:
+    using PlayerController::PlayerController;
+    std::vector<LiveInputDevice> getAudioInputDevices() const override
+    { return { { "fixture-input", "Offline input", 2, false } }; }
+};
+class SystemPlaybackControllerTests final : public juce::UnitTest
+{
+public:
+    SystemPlaybackControllerTests() : UnitTest ("SystemPlaybackController", "audio") {}
+    void runTest() override
+    {
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        juce::ScopeGuard cleanup { [&] { deleteTestDirectory (root); } };
+        const auto file = root.getChildFile ("original.wav");
+        {
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (file.createOutputStream().release(), 48000, 2, 16, {}, 0));
+            expect (writer != nullptr);
+            if (! writer) return;
+            juce::AudioBuffer<float> audio (2, 480000); audio.clear();
+            for (int i = 0; i < audio.getNumSamples(); ++i) audio.setSample (0, i, 0.1f);
+            expect (writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples()));
+        }
+        NativeState native;
+        TestPlayer player (std::make_unique<LibraryAudioBackend>(), PluginScannerConfiguration {},
+            root.getChildFile ("art"), root.getChildFile ("cache"), MusicSourceStore {}, MusicSourceRuntime {}, {},
+            [&] { return std::make_unique<NativePlayer> (native); });
+        player.addFiles ({ file });
+        expect (player.selectTrack (0));
+        expect (player.seekToSeconds (2.5));
+        player.setAllEffectsBypassed (true);
+
+        beginTest ("Switching output preserves selected media, paused position and stored effect bypass");
+        expect (! player.isSystemPlaybackEnabled());
+        const auto id = player.getViewState().selectedTrackId;
+        expect (player.setSystemPlaybackEnabled (true), player.getLastStatusMessage());
+        player.synchronizePlayback();
+        expect (player.isSystemPlaybackActive());
+        expect (native.file == file);
+        expect (! native.playing);
+        expectEquals (player.getViewState().selectedTrackId, id);
+        expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 2.5, 0.0001);
+        expect (player.getViewState().allEffectsBypassed);
+        expect (player.setSystemPlaybackEnabled (false), player.getLastStatusMessage());
+        expect (! native.open);
+        expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 2.5, 0.0001);
+        expect (! player.isPlaying());
+        expect (player.getViewState().allEffectsBypassed);
+
+        beginTest ("Playing intent survives switching paths and paused native seeking remains paused");
+        expect (player.setPlaying (true));
+        expect (player.setSystemPlaybackEnabled (true), player.getLastStatusMessage());
+        player.synchronizePlayback();
+        expect (native.playing && player.isPlaying());
+        expect (player.setPlaying (false));
+        expect (player.seekToSeconds (4.0));
+        player.synchronizePlayback();
+        expect (! native.playing && ! player.isPlaying());
+        expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 4.0, 0.0001);
+
+        beginTest ("Persisted preference restores native playback at the paused checkpoint");
+        PlayerAppState saved;
+        juce::String snapshotError;
+        expect (player.captureStateSnapshot (saved, snapshotError), snapshotError);
+        expect (saved.systemPlaybackEnabled);
+        const auto decoded = AppStateStore::fromValueTree (AppStateStore::toValueTree (saved));
+        expect (decoded.systemPlaybackEnabled);
+        auto legacy = AppStateStore::toValueTree (saved); legacy.removeProperty ("systemPlayback", nullptr);
+        expect (! AppStateStore::fromValueTree (legacy).systemPlaybackEnabled);
+        expect (player.setSystemPlaybackEnabled (false));
+        const auto stateFile = root.getChildFile ("state.xml");
+        expect (AppStateStore::writeAtomically (decoded, stateFile, snapshotError), snapshotError);
+        expect (player.loadState (stateFile, root.getChildFile ("plugins.xml")), player.getLastStatusMessage());
+        player.synchronizePlayback();
+        expect (player.isSystemPlaybackActive());
+        expect (! player.isPlaying());
+        expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 4.0, 0.0001);
+
+        beginTest ("Live input retains PCM processing and returning to music restores native position");
+        expect (player.selectAudioInput ("fixture-input").isEmpty(), player.getLastStatusMessage());
+        expect (player.isSystemPlaybackEnabled() && ! player.isSystemPlaybackActive());
+        expect (! native.open);
+        expect (player.selectAudioInput ({}).isEmpty());
+        player.synchronizePlayback();
+        expect (player.isSystemPlaybackActive());
+        expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 4.0, 0.0001);
+        expect (! player.isPlaying());
+
+#if JUCE_MAC
+        beginTest ("Unknown duration keeps its pending seek and source refresh stays on the native path");
+        {
+            WavServer server (1000);
+            server.wav.reset();
+            server.wav.writeText ("original format handled only by the fake native player", false, false, nullptr);
+            std::atomic_bool release { false };
+            juce::ScopeGuard releaseWorker { [&] { release = true; } };
+            const auto resolver = [&] (const TrackSource&, const std::atomic_bool& cancelled, ResolvedMusicResource& resource)
+            {
+                while (! release && ! cancelled) juce::Thread::sleep (1);
+                resource = server.resource();
+                return cancelled ? juce::Result::fail ("Cancelled") : juce::Result::ok();
+            };
+            player.setRemotePlaybackResolver (resolver);
+            TrackMetadataResult track;
+            track.ok = true; track.track.id = juce::Uuid().toString(); track.track.title = "Native format";
+            track.track.available = true; track.track.durationSeconds = 0;
+            track.track.source.kind = TrackSource::Kind::catalog;
+            track.track.source.provider = "fixture"; track.track.source.itemId = "native-only";
+            player.importPreparedTracks ({ track }, "all");
+            expect (player.playLibraryTracks ({ track.track.id }));
+            expect (player.setPlaying (false));
+            expect (player.seekToSeconds (4.25));
+            PlayerAppState pending;
+            expect (player.captureStateSnapshot (pending, snapshotError), snapshotError);
+            expectWithinAbsoluteError (pending.playbackPositionSeconds, 4.25, 0.0001);
+            const auto awaitNative = [&]
+            {
+                const auto end = juce::Time::getMillisecondCounterHiRes() + 5000.0;
+                do
+                {
+                    player.synchronizePlayback();
+                    if (! player.getViewState().loading) return true;
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+                } while (juce::Time::getMillisecondCounterHiRes() < end);
+                return false;
+            };
+            release = true;
+            expect (awaitNative(), player.getLastStatusMessage());
+            expect (native.open && ! native.playing);
+            const auto beforeRefresh = native.opens;
+            player.setRemotePlaybackResolver (resolver);
+            expect (awaitNative(), player.getLastStatusMessage());
+            expectEquals (native.opens, beforeRefresh + 1);
+            expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 4.25, 0.0001);
+            expect (! player.isPlaying());
+            juce::MemoryBlock original;
+            expect (native.file.loadFileAsData (original));
+            expect (original == juce::MemoryBlock (server.wav.getData(), server.wav.getDataSize()));
+            // Return to the ordinary file for the following processed-playback recovery.
+            player.addFiles ({ file });
+            int localIndex = -1;
+            for (int i = 0; i < player.getPlaylist().size(); ++i)
+                if (player.getPlaylist().getTrack (i)->file == file) localIndex = i;
+            expect (localIndex >= 0 && player.selectTrack (localIndex));
+            expect (player.setSystemPlaybackEnabled (false));
+            expect (player.setSystemPlaybackEnabled (true));
+            player.synchronizePlayback();
+        }
+#endif
+
+        beginTest ("Native format or output failures retain the file for processed playback");
+        native.status.error = "Native decoder does not support this presentation.";
+        player.synchronizePlayback();
+        expect (player.handlePlaybackReadError());
+        expect (player.getLastStatusMessage().contains ("Native decoder"));
+        const auto* selected = player.getPlaylist().getSelectedTrack();
+        expect (selected != nullptr && selected->available);
+        expect (player.setSystemPlaybackEnabled (false));
+        expect (player.setPlaying (true));
+        expect (! native.open);
+        expect (player.isPlaying());
+    }
+};
+SystemPlaybackControllerTests systemPlaybackControllerTests;
+}

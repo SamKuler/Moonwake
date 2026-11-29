@@ -34,7 +34,7 @@ private:
 
 namespace
 {
-bool usesPreparedPlayback (const TrackItem& track)
+bool needsPreparedPcm (const TrackItem& track)
 {
     if (track.source.isRemote() || ObjectAudio::needsPreparation (track.file, track.formatName, track.inspectedPresentation))
         return true;
@@ -57,6 +57,11 @@ TrackSource playbackSourceFor (const TrackItem& track)
     return source;
 }
 }
+bool PlayerController::usesPreparedPlayback (const TrackItem& track) const
+{
+    return ! isSystemPlaybackEnabled() && needsPreparedPcm (track);
+}
+
 PlayerController::PlayerController()
     : artworkStore (ProductPaths::artworkCacheRoot())
 {
@@ -76,8 +81,9 @@ PlayerController::PlayerController (std::unique_ptr<IAudioDeviceBackend> backend
 PlayerController::PlayerController (std::unique_ptr<IAudioDeviceBackend> backend,
                                     PluginScannerConfiguration scanner,
                                     juce::File artworkCacheRoot, juce::File remoteCacheRoot, MusicSourceStore sourceStore, MusicSourceRuntime runtime,
-                                    std::shared_ptr<SourceCredentials> credentials)
-    : remotePlayback (std::move (remoteCacheRoot), sourceStore), audioEngine (std::move (backend)),
+                                    std::shared_ptr<SourceCredentials> credentials,
+                                    std::function<std::unique_ptr<SystemPlaybackBackend>()> systemPlaybackFactory)
+    : remotePlayback (std::move (remoteCacheRoot), sourceStore), audioEngine (std::move (backend), std::move (systemPlaybackFactory)),
       pluginManager (std::move (scanner)),
       artworkStore (artworkCacheRoot == juce::File {} ? ProductPaths::artworkCacheRoot()
                                                     : std::move (artworkCacheRoot))
@@ -156,6 +162,7 @@ juce::String PlayerController::selectAudioInput (const juce::String& id)
         const AudioEngine::ScopedPlaybackEdit edit (audioEngine);
         synchronizePlayback (audioEngine.getPlaybackProgress(), false, nullptr);
         heldFileTrackId = playbackCoordinator.getLoadedTrackId();
+        heldFileSystemPlayback = isSystemPlaybackActive();
         heldFileIntent = playbackCoordinator.getIntent();
         if (heldFileTrackId.isNotEmpty())
             playbackCoordinator.trackStarted (heldFileTrackId, TransportIntent::paused);
@@ -166,17 +173,29 @@ juce::String PlayerController::selectAudioInput (const juce::String& id)
         heldRemote = std::move (pendingRemote);
         if (heldRemote) heldRemote->lease.reset();
         cancelRemotePlayback();
-        if (const auto* track = playlist.getTrack (playlist.indexOfId (heldFileTrackId)); track && usesPreparedPlayback (*track))
+        if (const auto* track = playlist.getTrack (playlist.indexOfId (heldFileTrackId)); track && (heldFileSystemPlayback || usesPreparedPlayback (*track)))
             audioEngine.unload();
         upcomingPlaybackDirty = true;
     }
     stopCalibrationTestSignal();
     audioEngine.stopLiveInput();
+    if (const auto error = audioEngine.selectLiveInput (true); error.isNotEmpty())
+    {
+        const auto idToRestore = heldFileTrackId;
+        const auto positionToRestore = heldRemotePosition;
+        const auto intentToRestore = heldFileIntent;
+        if (idToRestore.isNotEmpty() && loadTrackById (idToRestore, false))
+        {
+            seekToSeconds (positionToRestore);
+            if (intentToRestore == TransportIntent::playing) setPlaying (true);
+        }
+        lastStatusMessage = error;
+        return error;
+    }
     selectedAudioInput = *found;
     liveInputCaptureAttempted = false;
     reportedLiveInputError.clear();
     pendingLiveInputError.clear();
-    audioEngine.selectLiveInput (true);
     lastStatusMessage = selectedAudioInput.name + " selected. Press Play to start listening.";
     ++stateRevision;
     return {};
@@ -185,7 +204,11 @@ juce::String PlayerController::selectAudioInput (const juce::String& id)
 void PlayerController::returnToMusicLibrary (bool restoreIntent)
 {
     if (! isLiveInputSelected()) return;
-    audioEngine.selectLiveInput (false);
+    if (const auto error = audioEngine.selectLiveInput (false); error.isNotEmpty())
+    {
+        lastStatusMessage = error;
+        return;
+    }
     selectedAudioInput = {};
     liveInputCaptureAttempted = false;
     reportedLiveInputError.clear();
@@ -195,6 +218,22 @@ void PlayerController::returnToMusicLibrary (bool restoreIntent)
         && playlist.indexOfId (heldFileTrackId) >= 0;
     if (restoreIntent && sameTrack)
         playbackCoordinator.trackStarted (heldFileTrackId, heldFileIntent);
+    if (restoreIntent && sameTrack && (heldFileSystemPlayback || isSystemPlaybackEnabled()))
+    {
+        const auto id = std::exchange (heldFileTrackId, {});
+        const auto position = heldRemote ? heldRemote->target : heldRemotePosition;
+        const auto ratio = heldRemote && heldRemote->ratio;
+        const auto intent = std::exchange (heldFileIntent, TransportIntent::stopped);
+        heldRemote.reset();
+        heldFileSystemPlayback = false;
+        if (loadTrackById (id, false))
+        {
+            if (ratio) seekToRatio (position); else seekToSeconds (position);
+            if (intent == TransportIntent::playing) setPlaying (true);
+        }
+        ++stateRevision;
+        return;
+    }
     if (const auto* track = playlist.getTrack (playlist.indexOfId (heldFileTrackId));
         restoreIntent && sameTrack && track && usesPreparedPlayback (*track))
     {
@@ -349,7 +388,19 @@ bool PlayerController::handlePlaybackReadError()
     const auto id = playbackCoordinator.getLoadedTrackId();
     const auto shouldPlay = playbackCoordinator.getIntent() == TransportIntent::playing;
     const auto* failedTrack = playlist.getTrack (playlist.indexOfId (id));
-    const auto playbackFailure = failedTrack && usesPreparedPlayback (*failedTrack) ? remoteError : juce::String();
+    const bool systemFailure = isSystemPlaybackActive();
+    const auto playbackFailure = systemFailure ? audioEngine.getPlaybackReadError()
+        : failedTrack && usesPreparedPlayback (*failedTrack) ? remoteError : juce::String();
+    if (systemFailure)
+    {
+        playbackCheckpoint.reset (id, audioEngine.getCurrentPositionSeconds());
+        audioEngine.unload();
+        playbackCoordinator.loadFailed();
+        upcomingPlaybackDirty = false;
+        remoteError = lastStatusMessage = playbackFailure;
+        ++stateRevision;
+        return true;
+    }
     setLibraryTrackAvailable (id, false);
     playbackCheckpoint.reset (id, audioEngine.getCurrentPositionSeconds());
     audioEngine.unload();
@@ -535,6 +586,16 @@ bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publ
 
 bool PlayerController::synchronizePlayback (bool finishQueue, bool* preparationFailed)
 {
+    audioEngine.pollPlayback();
+    if (auto result = audioEngine.takeSystemPlaybackDeviceChangeResult())
+    {
+        if (result->wasOk()) rememberAudioDeviceSettings();
+        else pendingDefaultOutputError = result->getErrorMessage();
+        lastStatusMessage = result->failed() ? result->getErrorMessage()
+            : "Output device set to " + audioEngine.getCurrentAudioDeviceName() + ".";
+        ++stateRevision;
+        ++outputConfigurationRevision;
+    }
     pollLoudnessScan();
     synchronizeNativeEffectBypass();
     const auto changedDefault = restoringEffects ? std::nullopt : audioEngine.takeSystemDefaultOutputChange();
@@ -744,6 +805,13 @@ bool PlayerController::seekToSeconds (double seconds, const juce::String& expect
         prepareRemote (target, juce::jmax (0.0, seconds), false);
         return true;
     }
+    if (isSystemPlaybackActive())
+    {
+        if (! std::isfinite (seconds) || seconds < 0.0 || ! audioEngine.seekToSeconds (seconds)) return false;
+        playbackCheckpoint.reset (playbackCoordinator.getLoadedTrackId(), seconds);
+        ++stateRevision;
+        return true;
+    }
     const auto length = audioEngine.getLengthInSeconds();
     if (! std::isfinite (seconds) || length <= 0.0)
     {
@@ -793,6 +861,41 @@ void PlayerController::setRepeatMode (RepeatMode mode)
     playlist.setRepeatMode (mode);
     refreshUpcomingPlayback();
     ++stateRevision;
+}
+
+bool PlayerController::setSystemPlaybackEnabled (bool enabled)
+{
+    if (enabled == isSystemPlaybackEnabled()) return true;
+    synchronizePlayback();
+    const bool live = isLiveInputSelected();
+    const auto id = playbackCoordinator.getLoadedTrackId();
+    const auto position = getCurrentPositionSeconds();
+    const auto intent = playbackCoordinator.getIntent();
+    if (! live)
+    {
+        audioEngine.pause();
+        cancelRemotePlayback();
+    }
+    const auto error = audioEngine.setSystemPlaybackEnabled (enabled);
+    if (error.isNotEmpty())
+    {
+        if (! live && id.isNotEmpty() && loadTrackById (id, false, {}, nullptr, position))
+        {
+            if (intent == TransportIntent::playing) setPlaying (true);
+        }
+        lastStatusMessage = error;
+        ++stateRevision;
+        return false;
+    }
+    ++stateRevision;
+    if (! live && id.isNotEmpty() && playlist.indexOfId (id) >= 0)
+    {
+        if (! loadTrackById (id, false, {}, nullptr, position)) return false;
+        if (intent == TransportIntent::playing) setPlaying (true);
+    }
+    lastStatusMessage = enabled ? "System playback enabled. Moonwake audio processing is bypassed for music playback."
+                                : "Processed playback enabled.";
+    return true;
 }
 
 void PlayerController::setVolume (double volume)
@@ -1020,8 +1123,8 @@ juce::String PlayerController::selectOutputDevice (
         lastStatusMessage = error.isNotEmpty()
                                 ? error
                                 : routingWarning.isNotEmpty() ? routingWarning
-                                : "Output device set to "
-                                    + audioEngine.getCurrentAudioDeviceName() + ".";
+                                : audioEngine.isSystemPlaybackDeviceChangePending() ? "Changing output device…"
+                                : "Output device set to " + audioEngine.getCurrentAudioDeviceName() + ".";
         if (error.isEmpty())
         {
             rememberAudioDeviceSettings();
@@ -1047,7 +1150,8 @@ juce::String PlayerController::applyDefaultOutput (std::shared_ptr<PreparedAudio
     if (error.isEmpty() || automatic) { ++stateRevision; ++outputConfigurationRevision; }
     const auto result = error.isNotEmpty() ? error : warning;
     if (automatic && result.isNotEmpty()) pendingDefaultOutputError = result;
-    lastStatusMessage = result.isNotEmpty() ? result : "Following system default output: " + audioEngine.getCurrentAudioDeviceName() + ".";
+    lastStatusMessage = result.isNotEmpty() ? result : audioEngine.isSystemPlaybackDeviceChangePending()
+        ? "Changing output device…" : "Following system default output: " + audioEngine.getCurrentAudioDeviceName() + ".";
     return result;
 }
 
@@ -1129,6 +1233,7 @@ juce::String PlayerController::setAudioBufferSize (int bufferSize)
 
 void PlayerController::rememberOutputRouting()
 {
+    if (isSystemPlaybackActive()) return;
     const auto device = audioEngine.getDeviceSettings();
     const auto layout = audioEngine.getOutputLayout();
     auto& routes = audioDevicePreferences.outputRoutes;
@@ -1145,6 +1250,7 @@ void PlayerController::rememberAudioDeviceSettings()
 {
     audioDevicePreferences.followsSystemDefault = audioEngine.followsSystemDefaultOutput();
     audioDevicePreferences.outputDeviceName = audioEngine.getCurrentAudioDeviceName();
+    if (isSystemPlaybackActive()) return;
     audioDevicePreferences.sampleRate = audioEngine.getCurrentAudioSampleRate();
     audioDevicePreferences.bufferSize = audioEngine.getCurrentAudioBufferSize();
 }
@@ -1729,6 +1835,8 @@ PlayerViewState PlayerController::getViewState() const
     state.canGoNext = ! state.liveInputSelected && playlist.hasNavigationCandidate (PlaylistNavigation::manualNext);
     state.canGoPrevious = ! state.liveInputSelected && (playbackCoordinator.getLoadedTrackId().isNotEmpty()
         || playlist.hasNavigationCandidate (PlaylistNavigation::previous));
+    state.systemPlaybackEnabled = isSystemPlaybackEnabled();
+    state.systemPlaybackActive = isSystemPlaybackActive();
     state.allEffectsBypassed = audioEngine.areAllEffectsBypassed();
     state.playbackFinished = ! state.liveInputSelected && ! state.isPlaying && audioEngine.hasStreamFinished();
     state.positionSeconds = getCurrentPositionSeconds();
@@ -1799,7 +1907,7 @@ bool PlayerController::execute (const PlaybackAction& action)
 
 bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPlay,
                                       std::optional<PlaylistNavigation> navigation,
-                                      const PlaylistPlaybackPlan* publishedTail)
+                                      const PlaylistPlaybackPlan* publishedTail, double startSeconds)
 {
     const auto index = playlist.indexOfId (trackId);
     const auto* track = playlist.getTrack (index);
@@ -1813,7 +1921,7 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
         const auto previousSelection = getSelectedTrackId();
         playlist.previewTrack (index, publishedTail ? std::optional (PlaylistNavigation::manualNext) : navigation);
         playbackCoordinator.trackStarted (trackId, shouldPlay ? TransportIntent::playing : TransportIntent::paused);
-        prepareRemote (*track, 0, false, publishedTail, expectedPresentation (*track));
+        prepareRemote (*track, startSeconds, false, publishedTail, expectedPresentation (*track));
         pendingRemote->selectionOrigin = previousSelection;
         pendingRemote->retryNavigation = navigation;
         return true;
@@ -1823,7 +1931,7 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
     playlist.cancelPreview();
     cancelRemotePlayback();
     PublishedTrack published { trackId, {} };
-    if (missing || ! audioEngine.loadPlaybackPlan ({ { playbackItem (*track, 1, &published.observed) }, -1 }))
+    if (missing || ! audioEngine.loadPlaybackPlan ({ { playbackItem (*track, 1, &published.observed) }, -1 }, startSeconds))
     {
         setLibraryTrackAvailable (trackId, false);
         lastStatusMessage = "Could not load audio file: " + path;
@@ -1832,7 +1940,7 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
         ++stateRevision;
         return false;
     }
-    if (audioEngine.getPlaybackProgress().buffering) return prepareSelection();
+    if (! isSystemPlaybackActive() && audioEngine.getPlaybackProgress().buffering) return prepareSelection();
     playbackTracks.insert_or_assign (1, std::move (published));
     setLibraryTrackAvailable (trackId, true);
     if (publishedTail != nullptr) playlist.recordPlayback (trackId);
@@ -1954,6 +2062,7 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.librarySearchQuery = librarySearchQuery;
     state.pluginFormats = pluginManager.getFormatPreferences();
     state.pluginReconfigurationMode = audioEngine.getPluginReconfigurationMode();
+    state.systemPlaybackEnabled = isSystemPlaybackEnabled();
     state.customVst3Directories = pluginManager.getCustomVst3Directories();
 
     state.loudness = loudnessPreferences;
@@ -1976,9 +2085,9 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     if (pendingRemote) state.playbackPositionSeconds = getCurrentPositionSeconds();
     else if (! isLiveInputSelected() && playbackCoordinator.getLoadedTrackId() == selectedTrackId)
     {
-        const auto position = juce::jlimit (
-            0.0, juce::jmax (0.0, audioEngine.getLengthInSeconds()),
-            audioEngine.getCurrentPositionSeconds());
+        const auto length = audioEngine.getLengthInSeconds();
+        const auto requested = juce::jmax (0.0, audioEngine.getCurrentPositionSeconds());
+        const auto position = length > 0.0 ? juce::jmin (length, requested) : requested;
         state.playbackPositionSeconds = position;
         playbackCheckpoint.reset (selectedTrackId, position);
     }
@@ -2024,6 +2133,8 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     }
 
     static_cast<void> (pluginManager.setCustomVst3Directories (state.customVst3Directories));
+    if (const auto error = audioEngine.setSystemPlaybackEnabled (false); error.isNotEmpty())
+    { lastStatusMessage = error; return false; }
     audioEngine.setPluginReconfigurationMode (state.pluginReconfigurationMode);
     const auto generation = ++effectRestoreGeneration;
     restoringEffects = false;
@@ -2081,6 +2192,9 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
         if (const auto error = audioEngine.setOutputCalibration (calibration.channel, calibration.trimDb,
                                                                calibration.delayMs, calibration.inverted);
             error.isNotEmpty()) restoreDiagnostics.add (error);
+    if (state.systemPlaybackEnabled)
+        if (const auto error = audioEngine.setSystemPlaybackEnabled (true); error.isNotEmpty())
+            restoreDiagnostics.add (error);
     ++outputConfigurationRevision;
     if (const auto* selectedTrack = playlist.getSelectedTrack();
         selectedTrack != nullptr)
@@ -2099,9 +2213,9 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
         }
         else if (execute (action))
         {
-            const auto position = juce::jlimit (
-                0.0, juce::jmax (0.0, audioEngine.getLengthInSeconds()),
-                state.playbackPositionSeconds);
+            const auto length = audioEngine.getLengthInSeconds();
+            const auto requested = juce::jmax (0.0, state.playbackPositionSeconds);
+            const auto position = length > 0.0 ? juce::jmin (length, requested) : requested;
             if (audioEngine.seekToSeconds (position))
                 playbackCheckpoint.reset (selectedTrack->id, position);
             else
@@ -2333,7 +2447,14 @@ void PlayerController::recordRemotePresentation (const juce::String& occurrenceI
 
 AudioPlaybackItem PlayerController::playbackItem (const TrackItem& track, uint64_t token, std::function<std::optional<PreparedAudioFormat>()>* observed)
 {
-    AudioPlaybackItem item { track.file, token, normalizationGainFor (track) };
+    AudioPlaybackItem item { track.file, token };
+    item.knownDurationSeconds = track.durationSeconds;
+    if (isSystemPlaybackEnabled())
+    {
+        if (track.source.isRemote()) item.openSystemMedia = remotePlayback.systemReference (playbackSourceFor (track));
+        return item;
+    }
+    item.normalizationGain = normalizationGainFor (track);
     const bool prepared = track.source.isRemote()
         || ObjectAudio::needsPreparation (track.file, track.formatName, track.inspectedPresentation);
 #if MOONWAKE_OBJECT_AUDIO
@@ -2419,7 +2540,16 @@ void PlayerController::refreshRemoteSources (const std::function<bool (const Tra
         const auto ratio = pendingRemote && pendingRemote->ratio;
         // JUCE acknowledges stop from an audio callback. Let the callback run before stopping this occurrence.
         edit.reset();
-        prepareRemote (target, position, ratio, nullptr, representationChanged ? std::optional (expectedPresentation (target)) : std::nullopt);
+        if (isSystemPlaybackActive())
+        {
+            const auto intent = playbackCoordinator.getIntent();
+            if (loadTrackById (target.id, false))
+            {
+                if (ratio) seekToRatio (position); else seekToSeconds (position);
+                if (intent == TransportIntent::playing) setPlaying (true);
+            }
+        }
+        else prepareRemote (target, position, ratio, nullptr, representationChanged ? std::optional (expectedPresentation (target)) : std::nullopt);
         return;
     }
     if (pendingRemote) return;

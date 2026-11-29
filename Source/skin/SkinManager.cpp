@@ -356,6 +356,28 @@ std::shared_ptr<SkinSession> SkinManager::sessionForSourcePage (SkinLayoutEntry 
     return foundationPageSession();
 }
 
+std::shared_ptr<SkinSession> SkinManager::sessionForSystemPlayback (
+    SkinLayoutEntry entry, juce::Rectangle<float> bounds, WorkspaceMode workspace,
+    const SkinLayoutState& state, std::shared_ptr<SkinSession> preferred)
+{
+    if (! preferred) return foundationPageSession();
+    const auto& layouts = preferred->compiledSkin()->layouts;
+    const auto found = layouts.find (entry);
+    if (found == layouts.end()) return preferred;
+    const auto projected = found->second.projectState (state);
+    const auto& root = found->second.select (bounds, 1.0f, workspace, projected).root;
+    const auto has = [&] (const char* id) { return root.visibleComponent (id, projected) != nullptr; };
+    if (entry == SkinLayoutEntry::settings && state.settingsSection == SettingsSection::audio
+        && (! has ("settings.audio.systemPlayback") || ! has ("settings.audio.systemPlaybackDescription")))
+        return foundationPageSession();
+    if (state.systemPlaybackActive
+        && ((has ("effects.chain") && ! has ("effects.systemPlaybackNotice"))
+            || (has ("output.stage") && ! has ("output.unavailable"))
+            || (has ("visualizer.view") && ! has ("visualizer.unavailable"))))
+        return foundationPageSession();
+    return preferred;
+}
+
 std::shared_ptr<SkinSession> SkinManager::foundationPageSession()
 {
     if (! foundationView)

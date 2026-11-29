@@ -149,6 +149,7 @@ private:
     void updateTransportState();
     void updateOutputView();
     void refreshPresetControls();
+    [[nodiscard]] bool canInsertEffect() const;
     juce::Result handlePresetAction (PlayerController::PresetKind, PresetControls::Action,
                                     const juce::String& id, const juce::String& name);
     void choosePresetFile (PlayerController::PresetKind, const juce::String& id, bool importing);
@@ -293,7 +294,8 @@ private:
     juce::Label effectsSummaryLabel;
     juce::Label settingsTitleLabel;
     juce::Label calibrationTitleLabel;
-    juce::Label emptyRackLabel;
+    juce::Label emptyRackLabel, effectsSystemPlaybackLabel, outputUnavailableLabel, visualizerUnavailableLabel;
+    bool showingSystemPlayback = false;
     juce::Label deviceStatusLabel;
     juce::Label volumeLabel;
     juce::Label volumeValueLabel;

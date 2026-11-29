@@ -56,6 +56,9 @@ public:
     [[nodiscard]] std::shared_ptr<SkinSession> activeSession() const;
     [[nodiscard]] std::shared_ptr<SkinSession> sessionForSourcePage (SkinLayoutEntry, SettingsSection, std::shared_ptr<SkinSession>);
     [[nodiscard]] std::shared_ptr<SkinSession> sessionForListeningView (SkinLayoutEntry, ListeningView);
+    [[nodiscard]] std::shared_ptr<SkinSession> sessionForSystemPlayback (
+        SkinLayoutEntry, juce::Rectangle<float>, WorkspaceMode, const SkinLayoutState&,
+        std::shared_ptr<SkinSession> preferred);
     [[nodiscard]] SkinSelection activeSelection() const;
     [[nodiscard]] SkinSelection committedSelection() const;
     [[nodiscard]] bool isPreviewing() const noexcept;

@@ -15,14 +15,18 @@ if (APPLE)
         PROPERTIES LANGUAGE OBJCXX COMPILE_FLAGS "-fobjc-arc")
     set(MOONWAKE_MAC_SOURCES Source/ui/NativeWindowAppearance.mm Source/library/MacEmbeddedArtworkReader.mm Source/ui/PluginEditorNativeClip.mm Source/audio/LiveAudioCapture_mac.mm)
     set(MOONWAKE_NOW_PLAYING_SOURCE Source/app/MacNowPlayingBridge.mm)
+    set(MOONWAKE_SYSTEM_PLAYBACK_SOURCE Source/audio/SystemPlayback_mac.mm)
+    set_source_files_properties(${MOONWAKE_SYSTEM_PLAYBACK_SOURCE} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set(MOONWAKE_MAC_APP_SOURCES Source/ui/PlayerWindowMac.mm)
     set_source_files_properties(Source/app/MacNowPlayingBridge.mm Source/ui/PlayerWindowMac.mm Source/ui/NativeWindowAppearance.mm Source/audio/LiveAudioCapture_mac.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc"
     )
 elseif (WIN32)
     set(MOONWAKE_NOW_PLAYING_SOURCE Source/app/WindowsNowPlayingBridge.cpp)
+    set(MOONWAKE_SYSTEM_PLAYBACK_SOURCE Source/audio/SystemPlayback_windows.cpp)
 else()
     set(MOONWAKE_NOW_PLAYING_SOURCE Source/app/NullNowPlayingBridge.cpp)
+    set(MOONWAKE_SYSTEM_PLAYBACK_SOURCE Source/audio/SystemPlayback_stub.cpp)
 endif()
 
 if (NOT APPLE)
@@ -256,6 +260,8 @@ set(MOONWAKE_SOURCES
     Source/app/AutoSaveScheduler.cpp
     Source/app/NowPlayingCoordinator.cpp
     Source/app/SystemNowPlayingService.cpp
+    ${MOONWAKE_SYSTEM_PLAYBACK_SOURCE}
+    Source/audio/SystemPlaybackTransport.cpp
     Source/audio/AudioEngine.cpp
     Source/audio/LiveAudioInput.cpp
     Source/audio/LiveAudioCapture.cpp
@@ -537,6 +543,7 @@ if (APPLE)
         "-framework AudioToolbox"
         "-framework AppKit"
         "-framework AVFoundation"
+        "-framework CoreMedia"
         "-framework CoreAudioKit"
         "-framework MediaPlayer"
     )
@@ -609,7 +616,9 @@ add_executable(MoonwakeTests
         Source/app/PlayerLibraryActions.cpp
         Source/app/PlayerMusicDirectories.cpp
         Source/app/PlayerPresets.cpp
-        Source/audio/AudioEngine.cpp
+        ${MOONWAKE_SYSTEM_PLAYBACK_SOURCE}
+    Source/audio/SystemPlaybackTransport.cpp
+    Source/audio/AudioEngine.cpp
         Source/audio/LiveAudioInput.cpp
         Source/audio/LiveAudioCapture.cpp
         Source/audio/LiveAudioRoute_windows.cpp
@@ -729,6 +738,11 @@ add_executable(MoonwakeTests
         Tests/OutputCalibrationTests.cpp
         Tests/OutputCalibrationComponentTests.cpp
         Tests/AppStateStoreTests.cpp
+        Tests/SystemPlaybackTransportTests.cpp
+        Tests/SystemPlaybackEngineTests.cpp
+        Tests/SystemPlaybackControllerTests.cpp
+        Tests/SystemPlaybackSourceTests.cpp
+        Tests/SystemPlaybackSettingsTests.cpp
         Tests/AudioEngineTests.cpp
         Tests/QueuePublicationTests.cpp
         Tests/AudioVisualiserComponentTests.cpp
@@ -905,6 +919,7 @@ if (APPLE)
         "-framework Security"
         "-framework AudioToolbox"
         "-framework AVFoundation"
+        "-framework CoreMedia"
         "-framework CoreAudioKit"
         "-framework MediaPlayer"
     )

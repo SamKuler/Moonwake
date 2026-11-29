@@ -86,7 +86,9 @@ bool friendlyName (IMMDevice& device, juce::String& name)
     return name.isNotEmpty();
 }
 
-bool mayBeGeneratedByJuce (juce::String candidate, const juce::StringArray& originalNames)
+} // namespace
+
+bool couldBeNumberedWindowsEndpoint (juce::String candidate, const juce::StringArray& originalNames)
 {
     // appendNumbersToDuplicates(false, false) emits one " (k)" per group.
     // A parent name can have its original endpoints plus at most one candidate
@@ -115,6 +117,8 @@ bool mayBeGeneratedByJuce (juce::String candidate, const juce::StringArray& orig
     return false;
 }
 
+namespace
+{
 juce::String findEndpoint (IMMDeviceEnumerator& enumerator, EDataFlow flow,
                            const juce::String& selectedName, ComPtr<IMMDevice>& selected)
 {
@@ -140,7 +144,7 @@ juce::String findEndpoint (IMMDeviceEnumerator& enumerator, EDataFlow flow,
             ++selectedMatches;
         }
     }
-    if (selectedMatches > 1 || mayBeGeneratedByJuce (selectedName, names))
+    if (selectedMatches > 1 || couldBeNumberedWindowsEndpoint (selectedName, names))
         return "The selected audio " + side
              + " name matches multiple possible devices. Rename those devices in Windows sound settings, then select the device again.";
     if (selected == nullptr)

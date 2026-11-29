@@ -243,12 +243,37 @@
                         "height": 32
                       },
                       {
-                        "id": "room-studio-23",
-                        "type": "component",
-                        "component": "effects.chain",
-                        "style": "effectChain.default",
+                        "id": "room-studio-23-presentation",
+                        "type": "stack",
                         "grow": 1,
-                        "focusOrder": 180
+                        "children": [
+                          {
+                            "id": "room-studio-23",
+                            "type": "component",
+                            "component": "effects.chain",
+                            "style": "effectChain.default",
+                            "focusOrder": 180,
+                            "anchors": {
+                              "left": 0,
+                              "right": 0,
+                              "top": 0,
+                              "bottom": 0
+                            }
+                          },
+                          {
+                            "id": "room-studio-23-status",
+                            "type": "component",
+                            "component": "effects.systemPlaybackNotice",
+                            "style": "label.muted",
+                            "anchors": {
+                              "left": 8,
+                              "right": 8,
+                              "top": 0,
+                              "bottom": 0
+                            },
+                            "visibleWhen": "view.systemPlaybackActive"
+                          }
+                        ]
                       },
                       {
                         "id": "room-studio-28",
@@ -312,11 +337,36 @@
                         "shrink": 0
                       },
                       {
-                        "id": "room-studio-31",
-                        "type": "component",
-                        "component": "output.stage",
-                        "style": "outputStage.default",
-                        "grow": 1
+                        "id": "room-studio-31-presentation",
+                        "type": "stack",
+                        "grow": 1,
+                        "children": [
+                          {
+                            "id": "room-studio-31",
+                            "type": "component",
+                            "component": "output.stage",
+                            "style": "outputStage.default",
+                            "anchors": {
+                              "left": 0,
+                              "right": 0,
+                              "top": 0,
+                              "bottom": 0
+                            }
+                          },
+                          {
+                            "id": "room-studio-31-status",
+                            "type": "component",
+                            "component": "output.unavailable",
+                            "style": "label.muted",
+                            "anchors": {
+                              "left": 8,
+                              "right": 8,
+                              "top": 0,
+                              "bottom": 0
+                            },
+                            "visibleWhen": "view.systemPlaybackActive"
+                          }
+                        ]
                       },
                       {
                         "id": "room-studio-34",
@@ -1193,12 +1243,37 @@
                             "height": 32
                           },
                           {
-                            "id": "live-branch-00--room-studio-23",
-                            "type": "component",
-                            "component": "effects.chain",
-                            "style": "effectChain.default",
+                            "id": "live-branch-00--room-studio-23-presentation",
+                            "type": "stack",
                             "grow": 1,
-                            "focusOrder": 180
+                            "children": [
+                              {
+                                "id": "live-branch-00--room-studio-23",
+                                "type": "component",
+                                "component": "effects.chain",
+                                "style": "effectChain.default",
+                                "focusOrder": 180,
+                                "anchors": {
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 0,
+                                  "bottom": 0
+                                }
+                              },
+                              {
+                                "id": "live-branch-00--room-studio-23-status",
+                                "type": "component",
+                                "component": "effects.systemPlaybackNotice",
+                                "style": "label.muted",
+                                "anchors": {
+                                  "left": 8,
+                                  "right": 8,
+                                  "top": 0,
+                                  "bottom": 0
+                                },
+                                "visibleWhen": "view.systemPlaybackActive"
+                              }
+                            ]
                           },
                           {
                             "id": "live-branch-00--room-studio-28",
@@ -1262,11 +1337,36 @@
                             "shrink": 0
                           },
                           {
-                            "id": "live-branch-00--room-studio-31",
-                            "type": "component",
-                            "component": "output.stage",
-                            "style": "outputStage.default",
-                            "grow": 1
+                            "id": "live-branch-00--room-studio-31-presentation",
+                            "type": "stack",
+                            "grow": 1,
+                            "children": [
+                              {
+                                "id": "live-branch-00--room-studio-31",
+                                "type": "component",
+                                "component": "output.stage",
+                                "style": "outputStage.default",
+                                "anchors": {
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 0,
+                                  "bottom": 0
+                                }
+                              },
+                              {
+                                "id": "live-branch-00--room-studio-31-status",
+                                "type": "component",
+                                "component": "output.unavailable",
+                                "style": "label.muted",
+                                "anchors": {
+                                  "left": 8,
+                                  "right": 8,
+                                  "top": 0,
+                                  "bottom": 0
+                                },
+                                "visibleWhen": "view.systemPlaybackActive"
+                              }
+                            ]
                           },
                           {
                             "id": "live-branch-00--room-studio-34",

@@ -41,6 +41,7 @@ const juce::Identifier selectedTrackIdProperty { "selectedTrackId" };
 const juce::Identifier shuffleProperty { "shuffle" };
 const juce::Identifier repeatProperty { "repeat" };
 const juce::Identifier volumeProperty { "volume" };
+const juce::Identifier systemPlaybackProperty { "systemPlayback" };
 const juce::Identifier outputLayoutProperty { "outputLayout" };
 const juce::Identifier workspaceModeProperty { "workspaceMode" };
 const juce::Identifier activeSkinIdProperty { "activeSkinId" };
@@ -510,6 +511,7 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
                       state.pluginReconfigurationMode == PluginReconfigurationMode::temporaryDry
                           ? "temporaryDry" : "fadeToSilence", nullptr);
     root.setProperty (volumeProperty, state.volume, nullptr);
+    root.setProperty (systemPlaybackProperty, state.systemPlaybackEnabled, nullptr);
     root.setProperty ("loudnessMode", static_cast<int> (state.loudness.mode), nullptr);
     root.setProperty ("loudnessTarget", state.loudness.targetLufs, nullptr);
     root.setProperty ("loudnessPreventClipping", state.loudness.preventClipping, nullptr);
@@ -657,6 +659,7 @@ PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
     state.loudness.targetLufs = std::isfinite (target) ? juce::jlimit (-30.0, -9.0, target) : -18.0;
     state.loudness.preventClipping = static_cast<bool> (tree.getProperty ("loudnessPreventClipping", true));
     state.volume = static_cast<double> (tree.getProperty (volumeProperty, state.volume));
+    state.systemPlaybackEnabled = static_cast<bool> (tree.getProperty (systemPlaybackProperty, false));
     const auto formats = tree.getChildWithName ("PluginFormats");
     state.pluginFormats.vst3 = static_cast<bool> (formats.getProperty ("vst3", state.pluginFormats.vst3));
     state.pluginFormats.audioUnit = static_cast<bool> (formats.getProperty ("audioUnit", state.pluginFormats.audioUnit));

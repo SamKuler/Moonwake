@@ -60,13 +60,17 @@ public:
         activeOutputs = settings.activeOutputChannels;
         routing = settings.outputRouting;
         deviceIdentifier = settings.currentDeviceIdentifier;
-        setEnabled (! outputs.empty());
         resized();
         updateContent();
         repaint();
         if (auto* handler = getAccessibilityHandler())
             handler->notifyAccessibilityEvent (
                 juce::AccessibilityEvent::structureChanged);
+    }
+
+    void setOutputProcessingAvailable (bool available)
+    {
+        setEnabled (available && ! outputs.empty());
     }
 
     void setRouteChangeCallback (RouteChangeCallback callback)
@@ -371,6 +375,16 @@ AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
         reportStatus (controller.getLastStatusMessage(), ! succeeded);
     };
 
+    systemPlaybackToggle.setTitle ("System playback");
+    systemPlaybackDescription.setTitle ("System playback details");
+    systemPlaybackDescription.setJustificationType (juce::Justification::centredLeft);
+    systemPlaybackToggle.onClick = [this]
+    {
+        const auto succeeded = controller.setSystemPlaybackEnabled (systemPlaybackToggle.getToggleState());
+        refresh();
+        reportStatus (controller.getLastStatusMessage(), ! succeeded);
+    };
+
     deviceLabel.setText ("Output device", juce::dontSendNotification);
     sampleRateFieldLabel.setText ("Sample rate", juce::dontSendNotification);
     bufferSizeLabel.setText ("Buffer size", juce::dontSendNotification);
@@ -423,8 +437,10 @@ void AudioSettingsPanel::setStatusCallback (StatusCallback callback)
 
 void AudioSettingsPanel::addTo (juce::Component& parent)
 {
-    for (auto* component : std::array<juce::Component*, 16> {
-             &inputLabel, &inputBox, &inputToggleButton, &inputStatusLabel, &headingLabel, &deviceLabel, &sampleRateFieldLabel, &bufferSizeLabel, &channelLayoutLabel, &deviceBox, &deviceConfigurationButton, &sampleRateBox, &bufferSizeBox, &channelLayoutBox,
+    for (auto* component : std::array<juce::Component*, 18> {
+             &inputLabel, &inputBox, &inputToggleButton, &inputStatusLabel, &headingLabel,
+             &systemPlaybackToggle, &systemPlaybackDescription, &deviceLabel, &sampleRateFieldLabel, &bufferSizeLabel,
+             &channelLayoutLabel, &deviceBox, &deviceConfigurationButton, &sampleRateBox, &bufferSizeBox, &channelLayoutBox,
              channelMap.get(), routing.get() })
         parent.addAndMakeVisible (component);
 }
@@ -437,6 +453,8 @@ void AudioSettingsPanel::bind (SkinComponentBindings& bindings,
     static_cast<void> (bindings.bind ("settings.audio.input", inputBox, report));
     static_cast<void> (bindings.bind ("settings.audio.inputToggle", inputToggleButton, report));
     static_cast<void> (bindings.bind ("settings.audio.inputStatus", inputStatusLabel, report));
+    static_cast<void> (bindings.bind ("settings.audio.systemPlayback", systemPlaybackToggle, report));
+    static_cast<void> (bindings.bind ("settings.audio.systemPlaybackDescription", systemPlaybackDescription, report));
     static_cast<void> (bindings.bind ("settings.audio.deviceLabel", deviceLabel, report));
     static_cast<void> (bindings.bind ("settings.audio.sampleRateLabel", sampleRateFieldLabel, report));
     static_cast<void> (bindings.bind ("settings.audio.bufferSizeLabel", bufferSizeLabel, report));
@@ -457,6 +475,8 @@ void AudioSettingsPanel::setVisible (bool shouldBeVisible)
     inputBox.setVisible (shouldBeVisible);
     inputToggleButton.setVisible (shouldBeVisible);
     inputStatusLabel.setVisible (shouldBeVisible);
+    systemPlaybackToggle.setVisible (shouldBeVisible);
+    systemPlaybackDescription.setVisible (shouldBeVisible);
     deviceLabel.setVisible (shouldBeVisible);
     sampleRateFieldLabel.setVisible (shouldBeVisible);
     bufferSizeLabel.setVisible (shouldBeVisible);
@@ -496,7 +516,6 @@ void AudioSettingsPanel::refresh()
     }
     inputBox.setSelectedItemIndex (inputIndex, juce::dontSendNotification);
     lastSyncedInputId = controller.getSelectedAudioInputId();
-    refreshLiveInputStatus();
 
     availableDevices = settings.devices;
     deviceBox.clear (juce::dontSendNotification);
@@ -532,6 +551,7 @@ void AudioSettingsPanel::refresh()
         + juce::String (settings.availableOutputChannels) + " output channels.");
     channelMap->setState (viewState.outputLayout, settings);
     routing->setState (viewState.outputLayout, settings);
+    refreshLiveInputStatus();
 }
 
 void AudioSettingsPanel::refreshLiveInputStatus()
@@ -565,6 +585,29 @@ void AudioSettingsPanel::refreshLiveInputStatus()
     }
     inputStatusLabel.setText (text, juce::dontSendNotification);
     inputStatusLabel.setTooltip (text);
+    refreshSystemPlaybackStatus();
+}
+
+void AudioSettingsPanel::refreshSystemPlaybackStatus()
+{
+    const auto supported = PlayerController::supportsSystemPlayback();
+    const auto active = controller.isSystemPlaybackActive();
+    const juce::String description = ! supported ? "System playback is unavailable on this platform."
+        : controller.isLiveInputSelected() ? "System playback applies to music. Live input still uses effects and output settings."
+        : active ? "Effects, speaker routing and calibration are bypassed."
+        : "Play original audio through the system. Effects, routing and calibration are bypassed.";
+    systemPlaybackToggle.setEnabled (supported);
+    systemPlaybackToggle.setToggleState (controller.isSystemPlaybackEnabled(), juce::dontSendNotification);
+    systemPlaybackToggle.setDescription (description);
+    systemPlaybackToggle.setTooltip (description);
+    systemPlaybackDescription.setText (description, juce::dontSendNotification);
+    systemPlaybackDescription.setTooltip (description);
+    deviceBox.setTitle (active ? "System playback output device" : "Audio output device");
+    for (auto* control : std::array<juce::Component*, 4> {
+             &deviceConfigurationButton, &sampleRateBox, &bufferSizeBox, &channelLayoutBox })
+        control->setEnabled (! active);
+    channelMap->setOutputProcessingAvailable (! active);
+    routing->setOutputProcessingAvailable (! active);
 }
 
 void AudioSettingsPanel::applyInputSelection()
@@ -641,6 +684,7 @@ void AudioSettingsPanel::reportStatus (const juce::String& message, bool isError
 juce::ComboBox& AudioSettingsPanel::inputControl() noexcept { return inputBox; }
 juce::TextButton& AudioSettingsPanel::inputToggleControl() noexcept { return inputToggleButton; }
 juce::Label& AudioSettingsPanel::inputStatusControl() noexcept { return inputStatusLabel; }
+juce::ToggleButton& AudioSettingsPanel::systemPlaybackControl() noexcept { return systemPlaybackToggle; }
 juce::ComboBox& AudioSettingsPanel::deviceControl() noexcept { return deviceBox; }
 juce::TextButton& AudioSettingsPanel::deviceConfigurationControl() noexcept { return deviceConfigurationButton; }
 juce::ComboBox& AudioSettingsPanel::sampleRateControl() noexcept { return sampleRateBox; }

@@ -6,6 +6,7 @@ const std::map<juce::String, SkinExpressionType>& skinLayoutContextTypes()
 {
     static const std::map<juce::String, SkinExpressionType> types {
         { "view.liveInput", SkinExpressionType::boolean },
+        { "view.systemPlaybackActive", SkinExpressionType::boolean },
         { "view.systemAudio", SkinExpressionType::boolean },
         { "view.systemMediaAvailable", SkinExpressionType::boolean },
         { "view.queueOpen", SkinExpressionType::boolean },
@@ -39,6 +40,7 @@ std::optional<SkinSettingsTaskControls> SkinSettingsTaskControls::forSection (Se
 std::optional<SkinExpressionValue> SkinLayoutState::lookup (std::string_view path) const
 {
     if (path == "view.liveInput") return liveInput;
+    if (path == "view.systemPlaybackActive") return systemPlaybackActive;
     if (path == "view.systemAudio") return systemAudio;
     if (path == "view.systemMediaAvailable") return systemMediaAvailable;
     if (path == "view.queueOpen") return queueOpen;
@@ -84,6 +86,8 @@ std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String
     if (paths.contains ("view.systemAudio") || mediaState)
         expand (&SkinLayoutState::systemAudio, std::array { false, true });
     if (mediaState) expand (&SkinLayoutState::systemMediaAvailable, std::array { false, true });
+    if (paths.contains ("view.systemPlaybackActive"))
+        expand (&SkinLayoutState::systemPlaybackActive, std::array { false, true });
     if (paths.contains ("view.darkAppearance"))
         expand (&SkinLayoutState::darkAppearance, std::array { false, true });
     // Queue and lyrics controls have reachability contracts even without expressions.
@@ -127,6 +131,7 @@ std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String
     std::erase_if (states, [] (const auto& state)
     {
         return (state.systemAudio && ! state.liveInput)
+            || (state.systemPlaybackActive && state.liveInput)
             || (state.systemMediaAvailable && ! state.systemAudio)
             || (state.liveInput && state.queueOpen)
             || (! state.controlsVisible && (! state.fullscreen || state.listeningView == ListeningView::deck
