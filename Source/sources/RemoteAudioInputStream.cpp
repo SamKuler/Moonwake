@@ -63,6 +63,7 @@ bool RemoteAudioInputStream::fetch (juce::int64 page, bool fullRequest)
     }
     req.maxResponseBytes = static_cast<size_t> (juce::jmax (leaseBudget, storage->limit.load()));
     req.timeoutMs = 300000;
+    req.cancelled = readCancellation;
     const auto tmp = storage->root.getChildFile ("moonwake-audio-" + juce::Uuid().toString() + ".part");
     std::unique_ptr<juce::FileOutputStream> output;
     juce::int64 reserved = 0, received = 0, expected = -1, total = -1;
@@ -76,6 +77,8 @@ bool RemoteAudioInputStream::fetch (juce::int64 page, bool fullRequest)
     sink.begin = [&] (const SourceHttpResponse& response) -> juce::String
     {
         const auto& h = response.headers;
+        if (resource.mimeType.isEmpty())
+            resource.mimeType = h["Content-Type"].upToFirstOccurrenceOf (";", false, false).trim();
         const auto tag = h["ETag"];
         if (response.status != 206 && response.status != 200)
             return "The audio source returned HTTP " + juce::String (response.status) + ".";
@@ -154,6 +157,7 @@ bool RemoteAudioInputStream::fetch (juce::int64 page, bool fullRequest)
         return {};
     };
     auto response = SourceHttp::request (req, cancelled.get(), std::move (sink));
+    if (readCancellation && readCancellation->load()) return false;
     if (cached && ! (cancelled && cancelled->load()))
     {
         complete = whole;
@@ -214,6 +218,7 @@ int RemoteAudioInputStream::read (void* destination, int count)
     while (done < count && position < length && status->getError().isEmpty())
     {
         if (cancelled && cancelled->load()) { status->fail ("Remote playback cancelled."); break; }
+        if (readCancellation && readCancellation->load()) break;
         if (! openPage (position / blockSize)) break;
         const auto offset = complete ? position : position % blockSize;
         const auto available = juce::jmin (length - position, complete ? length - position : blockSize - offset);
@@ -226,4 +231,13 @@ int RemoteAudioInputStream::read (void* destination, int count)
         position += n; done += n;
     }
     return done;
+}
+
+int RemoteAudioInputStream::readAt (juce::int64 offset, void* destination, int bytes, const std::atomic_bool* readCancelled)
+{
+    readCancellation = readCancelled;
+    juce::ScopeGuard reset { [&] { readCancellation = nullptr; } };
+    if (! setPosition (offset)) return -1;
+    const auto count = read (destination, bytes);
+    return readCancelled && readCancelled->load() ? -1 : count;
 }

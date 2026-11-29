@@ -36,12 +36,14 @@ public:
                             std::shared_ptr<std::atomic_bool>, RemoteAudioCache::Progress);
     ~RemoteAudioInputStream() override;
     RemoteAudioCache::Representation representation() const { return { endpoint, etag, resource.version, length }; }
+    juce::String mimeType() const { return resource.mimeType; }
     bool initialise();
     bool isExhausted() override { return position >= length || status->getError().isNotEmpty(); }
     juce::int64 getTotalLength() override { return length; }
     juce::int64 getPosition() override { return position; }
     bool setPosition (juce::int64) override;
     int read (void*, int) override;
+    int readAt (juce::int64 offset, void*, int, const std::atomic_bool* readCancelled);
     const std::shared_ptr<RemoteStreamStatus> status = std::make_shared<RemoteStreamStatus>();
 private:
     static constexpr int blockSize = 256 * 1024;
@@ -55,5 +57,6 @@ private:
     juce::String key, etag, endpoint;
     juce::int64 length = -1, position = 0, currentPage = -2;
     bool complete = false;
+    const std::atomic_bool* readCancellation = nullptr;
     std::unique_ptr<juce::FileInputStream> file;
 };

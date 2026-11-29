@@ -88,6 +88,7 @@ struct WavServer
                 if (start > 0) ++farRequests;
                 if (partial) head += "Content-Range: bytes " + juce::String (start + (malformed ? 1 : 0)) + "-" + juce::String (end)
                                         + "/" + juce::String (size) + "\r\n";
+                if (mime) head += genericMime ? "Content-Type: application/octet-stream\r\n" : "Content-Type: audio/wav\r\n";
                 head += "\r\n";
                 peer->write (head.toRawUTF8(), static_cast<int> (head.getNumBytesAsUTF8()));
                 ++requests;
@@ -127,7 +128,7 @@ struct WavServer
     std::atomic_bool davListings {}, holdDav {};
     std::atomic_int davFiles {}, expiredStatus {}, minimumGeneration {};
     juce::WaitableEvent davBlocked;
-    std::atomic_bool canonical {}, alternateAudio {};
+    std::atomic_bool canonical {}, alternateAudio {}, mime { true }, genericMime {};
     std::atomic_int bytes {}, farRequests {}, redirectPort {}, requests {};
     std::thread worker;
 };

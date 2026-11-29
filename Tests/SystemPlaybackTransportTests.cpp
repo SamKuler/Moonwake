@@ -66,9 +66,9 @@ public:
         ++probe.creations;
     }
 
-    juce::Result open (const juce::File& file, const SystemPlaybackDevice& device, double seconds) override
+    juce::Result open (const SystemPlaybackMedia& media, const SystemPlaybackDevice& device, double seconds) override
     {
-        probe.opens.push_back ({ file, device, seconds });
+        probe.opens.push_back ({ media.file, device, seconds });
         probe.status = {};
         return probe.openError.isEmpty() ? juce::Result::ok() : juce::Result::fail (probe.openError);
     }
@@ -180,7 +180,7 @@ private:
         expect (transport.setDevice (device).wasOk());
         transport.setGain (0.25);
 
-        media.status = { true, original, {} };
+        media.status = { true, { original, {} }, {} };
         transport.poll();
         transport.poll();
         expectEquals (pcmOpens, 0);
@@ -235,7 +235,7 @@ private:
         const auto first = AudioPlaybackItem { mediaFile ("first.m4a"), 10 };
         const auto second = preparedItem (mediaFile ("second.m4a"), 12, secondMedia);
         const auto third = AudioPlaybackItem { mediaFile ("third.m4a"), 15 };
-        secondMedia.status = { true, second.file, {} };
+        secondMedia.status = { true, { second.file, {} }, {} };
         expect (transport.loadPlan ({ { first, second, third }, 1 }, {}, 0.5, 2.0));
         expectEquals (secondMedia.opens, 0);
         const auto generation = transport.progress().generation;
@@ -324,7 +324,7 @@ private:
         expect (media.lease.expired());
         expect (backend.opens.empty());
 
-        media.status = { true, file, {} };
+        media.status = { true, { file, {} }, {} };
         backend.openError = "Native open failed";
         expect (transport.loadPlan ({ { item, upcoming }, -1 }, {}, 1.0));
         transport.poll();
@@ -361,7 +361,7 @@ private:
         transport.poll();
         expect (transport.loadPlan ({ { local }, -1 }, {}, 0.8, 3.5));
         expect (media.lease.expired());
-        media.status = { true, pending.file, {} };
+        media.status = { true, { pending.file, {} }, {} };
         transport.poll();
 
         expectEquals (media.polls, 1);

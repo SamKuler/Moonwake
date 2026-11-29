@@ -141,13 +141,14 @@ RemoteAudioCache::OpenResult RemoteAudioCache::open (ResolvedMusicResource resou
     std::shared_ptr<std::atomic_bool> cancel, Progress progress)
 {
     if (resource.identity.isEmpty() || ! SourceHttp::isHttpUrl (resource.url))
-        return { {}, {}, "Invalid remote audio resource.", {} };
-    if (auto r = storage->initialise(); r.failed()) return { {}, {}, r.getErrorMessage(), {} };
+        return { {}, {}, "Invalid remote audio resource.", {}, {} };
+    if (auto r = storage->initialise(); r.failed()) return { {}, {}, r.getErrorMessage(), {}, {} };
     auto input = std::make_unique<RemoteAudioInputStream> (storage, std::move (resource), std::move (cancel), std::move (progress));
     auto status = input->status;
-    if (! input->initialise()) return { {}, status, status->getError(), {} };
+    if (! input->initialise()) return { {}, status, status->getError(), {}, {} };
     auto representation = input->representation();
-    return { std::move (input), status, {}, std::move (representation) };
+    auto mime = input->mimeType();
+    return { std::move (input), status, {}, std::move (representation), std::move (mime) };
 }
 
 juce::Result RemoteAudioCache::inspectUsage (bool clearUnused, const std::atomic_bool& cancelled, Usage& usage) const

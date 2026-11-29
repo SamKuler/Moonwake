@@ -1,4 +1,5 @@
 #include "SystemPlaybackBackend.h"
+#include "SystemMediaAsset_mac.h"
 
 #import <AVFoundation/AVFoundation.h>
 #import <CoreAudio/CoreAudio.h>
@@ -27,7 +28,7 @@ class MacSystemPlayback final : public SystemPlaybackBackend
 public:
     ~MacSystemPlayback() override { close(); }
 
-    juce::Result open (const juce::File& file, const SystemPlaybackDevice& device,
+    juce::Result open (const SystemPlaybackMedia& media, const SystemPlaybackDevice& device,
                        double startSeconds) override
     {
         close();
@@ -39,10 +40,20 @@ public:
             return result;
         }
 
-        NSURL* url = [NSURL fileURLWithFileSystemRepresentation:file.getFullPathName().toRawUTF8()
-                                                   isDirectory:NO relativeToURL:nil];
-        AVURLAsset* asset = [AVURLAsset URLAssetWithURL:url options:@{
-            AVURLAssetReferenceRestrictionsKey: @(AVAssetReferenceRestrictionForbidAll) }];
+        AVURLAsset* asset = nil;
+        if (media.stream)
+        {
+            player.automaticallyWaitsToMinimizeStalling = NO;
+            resourceLoader = [[MoonwakeSystemMediaLoader alloc] initWithStream:media.stream];
+            asset = [resourceLoader makeAsset];
+        }
+        else
+        {
+            NSURL* url = [NSURL fileURLWithFileSystemRepresentation:media.file.getFullPathName().toRawUTF8()
+                                                       isDirectory:NO relativeToURL:nil];
+            asset = [AVURLAsset URLAssetWithURL:url options:@{
+                AVURLAssetReferenceRestrictionsKey: @(AVAssetReferenceRestrictionForbidAll) }];
+        }
         AVPlayerItem* item = [AVPlayerItem playerItemWithAsset:asset];
         events = [MoonwakePlayerEvents new];
         MoonwakePlayerEvents* current = events;
@@ -63,6 +74,8 @@ public:
     void close() override
     {
         [player pause];
+        [resourceLoader cancel];
+        resourceLoader = nil;
         if (endObserver != nil) [[NSNotificationCenter defaultCenter] removeObserver:endObserver];
         if (failureObserver != nil) [[NSNotificationCenter defaultCenter] removeObserver:failureObserver];
         endObserver = nil;
@@ -176,6 +189,7 @@ public:
 
 private:
     AVPlayer* player = nil;
+    MoonwakeSystemMediaLoader* resourceLoader = nil;
     MoonwakePlayerEvents* events = nil;
     id endObserver = nil, failureObserver = nil;
     std::shared_ptr<std::atomic<int>> seekResult;

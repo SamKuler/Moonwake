@@ -10,7 +10,7 @@ struct NativeState
 {
     SystemPlaybackStatus status;
     bool playing = false;
-    juce::File file;
+    SystemPlaybackMedia media;
     bool open = false;
     int opens = 0, closes = 0;
 };
@@ -18,9 +18,9 @@ class NativePlayer final : public SystemPlaybackBackend
 {
 public:
     explicit NativePlayer (NativeState& s) : state (s) {}
-    juce::Result open (const juce::File& file, const SystemPlaybackDevice&, double position) override
+    juce::Result open (const SystemPlaybackMedia& media, const SystemPlaybackDevice&, double position) override
     {
-        state.open = true; ++state.opens; state.file = file;
+        state.open = true; ++state.opens; state.media = media;
         state.status = { true, false, false, position, 10.0, {} };
         return juce::Result::ok();
     }
@@ -74,7 +74,7 @@ public:
         expect (player.setSystemPlaybackEnabled (true), player.getLastStatusMessage());
         player.synchronizePlayback();
         expect (player.isSystemPlaybackActive());
-        expect (native.file == file);
+        expect (native.media.file == file);
         expect (! native.playing);
         expectEquals (player.getViewState().selectedTrackId, id);
         expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 2.5, 0.0001);
@@ -171,8 +171,10 @@ public:
             expectEquals (native.opens, beforeRefresh + 1);
             expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 4.25, 0.0001);
             expect (! player.isPlaying());
-            juce::MemoryBlock original;
-            expect (native.file.loadFileAsData (original));
+            juce::MemoryBlock original (server.wav.getDataSize());
+            expect (native.media.stream != nullptr);
+            if (native.media.stream)
+                expectEquals (native.media.stream->readAt (0, original.getData(), static_cast<int> (original.getSize())), static_cast<int> (original.getSize()));
             expect (original == juce::MemoryBlock (server.wav.getData(), server.wav.getDataSize()));
             // Return to the ordinary file for the following processed-playback recovery.
             player.addFiles ({ file });

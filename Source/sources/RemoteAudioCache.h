@@ -42,6 +42,7 @@ public:
         std::shared_ptr<RemoteStreamStatus> status;
         juce::String error;
         Representation representation;
+        juce::String mimeType;
     };
     using Progress = std::function<void(juce::int64, juce::int64)>;
     explicit RemoteAudioCache (juce::File directory, juce::int64 limit = defaultBudget);

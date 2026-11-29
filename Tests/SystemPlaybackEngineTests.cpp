@@ -86,7 +86,7 @@ class TestSystemPlayer final : public SystemPlaybackBackend
 {
 public:
     explicit TestSystemPlayer (OutputProbe& p) : probe (p) {}
-    juce::Result open (const juce::File&, const SystemPlaybackDevice& output, double position) override
+    juce::Result open (const SystemPlaybackMedia&, const SystemPlaybackDevice& output, double position) override
     {
         probe.overlap |= probe.pcmOpen || probe.pcmAttached;
         probe.nativeOpen = true;

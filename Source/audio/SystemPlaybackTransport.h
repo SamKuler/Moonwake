@@ -31,7 +31,7 @@ public:
 
 private:
     void beginCurrent (double startSeconds);
-    void openCurrent (const juce::File&);
+    void openCurrent (const SystemPlaybackMedia&);
     void closeCurrent();
     void advance();
     void fail (juce::String);

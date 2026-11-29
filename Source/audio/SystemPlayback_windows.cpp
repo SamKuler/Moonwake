@@ -45,10 +45,12 @@ public:
         if (SUCCEEDED (apartment)) RoUninitialize();
     }
 
-    juce::Result open (const juce::File& file, const SystemPlaybackDevice& device,
+    juce::Result open (const SystemPlaybackMedia& media, const SystemPlaybackDevice& device,
                        double startSeconds) override
     {
         close();
+        if (media.stream)
+            return juce::Result::fail ("Remote system playback is currently available on macOS.");
         try
         {
             if (apartment != RPC_E_CHANGED_MODE) winrt::check_hresult (apartment);
@@ -73,7 +75,7 @@ public:
                 return result;
             }
             initialDeviceSelection = pendingDevices != nullptr;
-            pendingFile = StorageFile::GetFileFromPathAsync (file.getFullPathName().toWideCharPointer());
+            pendingFile = StorageFile::GetFileFromPathAsync (media.file.getFullPathName().toWideCharPointer());
             return juce::Result::ok();
         }
         catch (const winrt::hresult_error& error)

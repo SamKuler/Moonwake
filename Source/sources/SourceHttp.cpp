@@ -234,7 +234,8 @@ bool SourceHttp::sameOrigin (const juce::URL& a, const juce::URL& b)
 
 SourceHttpResponse SourceHttp::request (const SourceHttpRequest& request, const std::atomic_bool* cancelled, SourceHttpSink sink)
 {
-    if (cancelled != nullptr && cancelled->load()) return failure ("The source request was cancelled.");
+    const auto isCancelled = [&] { return (cancelled && cancelled->load()) || (request.cancelled && request.cancelled->load()); };
+    if (isCancelled()) return failure ("The source request was cancelled.");
 #if JUCE_MAC
     @autoreleasepool
     {
@@ -276,7 +277,7 @@ SourceHttpResponse SourceHttp::request (const SourceHttpRequest& request, const 
         while (! delegate->done)
         {
             const auto now = steady_clock::now();
-            const auto stopping = cancelled != nullptr && cancelled->load();
+            const auto stopping = isCancelled();
             if (stopping || now >= deadline)
             {
                 lock.unlock();
@@ -285,7 +286,7 @@ SourceHttpResponse SourceHttp::request (const SourceHttpRequest& request, const 
                 delegate->completed.wait (lock, [&] { return delegate->done; });
                 return failure (stopping ? "The source request was cancelled." : "The source request timed out.");
             }
-            delegate->completed.wait_until (lock, cancelled != nullptr ? std::min (deadline, now + milliseconds (20)) : deadline);
+            delegate->completed.wait_until (lock, (cancelled || request.cancelled) ? std::min (deadline, now + milliseconds (20)) : deadline);
         }
         auto result = std::move (delegate->result);
         lock.unlock();

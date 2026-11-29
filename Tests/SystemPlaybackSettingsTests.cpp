@@ -9,7 +9,7 @@ namespace
 class OfflineSystemPlayer final : public SystemPlaybackBackend
 {
 public:
-    juce::Result open (const juce::File&, const SystemPlaybackDevice&, double) override
+    juce::Result open (const SystemPlaybackMedia&, const SystemPlaybackDevice&, double) override
     {
         return juce::Result::fail ("An empty queue never opens media.");
     }

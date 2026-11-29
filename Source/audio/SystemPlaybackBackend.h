@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include "audio/SystemMediaSource.h"
 #include <memory>
 #include <optional>
 
@@ -26,7 +26,7 @@ class SystemPlaybackBackend
 {
 public:
     virtual ~SystemPlaybackBackend() = default;
-    virtual juce::Result open (const juce::File&, const SystemPlaybackDevice&, double startSeconds) = 0;
+    virtual juce::Result open (const SystemPlaybackMedia&, const SystemPlaybackDevice&, double startSeconds) = 0;
     virtual void close() = 0;
     virtual void setPlaying (bool) = 0;
     virtual bool seek (double seconds) = 0;

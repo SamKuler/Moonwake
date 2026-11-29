@@ -139,7 +139,7 @@ void SystemPlaybackTransport::poll()
         if (! status.ready)
             return;
 
-        openCurrent (status.file);
+        openCurrent (status.media);
         if (currentProgress.readError)
             return;
     }
@@ -175,11 +175,11 @@ void SystemPlaybackTransport::beginCurrent (double startSeconds)
     }
     else
     {
-        openCurrent (item.file);
+        openCurrent ({ item.file, {} });
     }
 }
 
-void SystemPlaybackTransport::openCurrent (const juce::File& file)
+void SystemPlaybackTransport::openCurrent (const SystemPlaybackMedia& media)
 {
     if (! backend && createBackend)
         backend = createBackend();
@@ -187,7 +187,7 @@ void SystemPlaybackTransport::openCurrent (const juce::File& file)
         return fail ("System playback is unavailable.");
 
     nativeSessionOpen = true;
-    if (auto result = backend->open (file, device, currentProgress.positionSeconds); result.failed())
+    if (auto result = backend->open (media, device, currentProgress.positionSeconds); result.failed())
         return fail (result.getErrorMessage());
 
     backend->setGain (gain);
