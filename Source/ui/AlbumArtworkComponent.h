@@ -32,7 +32,7 @@ private:
     ArtworkStyle artworkStyle = ArtworkStyle::cover;
     bool playbackActive = false;
     double rotation = 0.0, lastRotationTick = 0.0;
-    juce::Image vinyl;
+    juce::Image vinylScene;
     std::unique_ptr<UiContentTransition> styleTransition;
     juce::String stableId, title;
     juce::Image artwork, ambience, outgoing;

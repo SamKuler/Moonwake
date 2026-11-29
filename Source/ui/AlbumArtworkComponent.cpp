@@ -56,7 +56,6 @@ void AlbumArtworkComponent::setImage (juce::String id, juce::String name, juce::
     aspectRatio = ratio;
     stableId = std::move (id);
     title = std::move (name);
-    if (artwork != cover) vinyl = {};
     artwork = std::move (cover);
     updateRotationTimer();
     if (ambience != blur)
@@ -217,13 +216,13 @@ void AlbumArtworkComponent::drawVinyl (juce::Graphics& graphics, juce::Rectangle
 {
     const auto diameter = std::min (bounds.getWidth(), bounds.getHeight());
     const auto size = juce::jlimit (1, 2048, juce::roundToInt (diameter * 2.0f));
-    if (vinyl.isNull() || vinyl.getWidth() != size)
+    if (vinylScene.isNull() || vinylScene.getWidth() != size)
     {
-        vinyl = juce::Image (juce::Image::ARGB, size, size, true, juce::SoftwareImageType());
-        juce::Graphics g (vinyl);
+        vinylScene = juce::Image (juce::Image::ARGB, size, size, true, juce::SoftwareImageType());
+        juce::Graphics g (vinylScene);
         const auto side = static_cast<float> (size);
         const auto centre = side * 0.5f;
-        const auto disc = vinyl.getBounds().toFloat().reduced (2.0f);
+        const auto disc = vinylScene.getBounds().toFloat().reduced (2.0f);
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xff383b40), centre * 0.62f, centre * 0.45f,
                                                juce::Colour (0xff0a0b0e), side, side, false));
         g.fillEllipse (disc);
@@ -235,26 +234,88 @@ void AlbumArtworkComponent::drawVinyl (juce::Graphics& graphics, juce::Rectangle
             g.setColour (juce::Colour (groove % 3 == 0 ? 0xff45494e : 0xff17191c).withAlpha (0.64f));
             g.drawEllipse (centre - radius, centre - radius, 2 * radius, 2 * radius, 1.0f);
         }
-        const auto label = disc.withSizeKeepingCentre (side * 0.35f, side * 0.35f);
+
+        const auto point = [side] (float x, float y) { return juce::Point<float> (x * side, y * side); };
+        const auto pivot = juce::Rectangle<float> (side * 0.842f, side * 0.062f, side * 0.096f, side * 0.096f);
+        juce::Path arm;
+        arm.startNewSubPath (point (0.901f, 0.037f));
+        arm.lineTo (point (0.821f, 0.548f));
+        arm.quadraticTo (point (0.819f, 0.565f), point (0.805f, 0.579f));
+        arm.lineTo (point (0.757f, 0.630f));
+        const auto cartridgeTransform = juce::AffineTransform::rotation (2.29f)
+            .translated (side * 0.757f, side * 0.630f);
+        juce::Path cartridge;
+        cartridge.addRoundedRectangle (0.0f, side * -0.017f, side * 0.075f, side * 0.034f, side * 0.004f);
+        cartridge.applyTransform (cartridgeTransform);
+        juce::Path hardwareShadow;
+        juce::PathStrokeType (side * 0.017f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
+            .createStrokedPath (hardwareShadow, arm);
+        hardwareShadow.addEllipse (pivot);
+        hardwareShadow.addPath (cartridge);
+        juce::DropShadow (juce::Colours::black.withAlpha (0.38f), juce::roundToInt (side * 0.009f),
+                          { juce::roundToInt (side * 0.005f), juce::roundToInt (side * 0.008f) })
+            .drawForPath (g, hardwareShadow);
+
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff71777e), side * 0.855f, side * 0.07f,
+                                               juce::Colour (0xff24282d), side * 0.925f, side * 0.16f, false));
+        g.fillEllipse (pivot);
+        g.setColour (juce::Colour (0xffaeb4bb).withAlpha (0.55f));
+        g.drawEllipse (pivot.reduced (side * 0.002f), side * 0.0015f);
+        g.setColour (juce::Colour (0xff444950));
+        g.strokePath (arm, juce::PathStrokeType (side * 0.017f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (juce::Colour (0xffaeb5bc));
+        g.strokePath (arm, juce::PathStrokeType (side * 0.011f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (juce::Colour (0xffeff1f2).withAlpha (0.70f));
+        g.strokePath (arm, juce::PathStrokeType (side * 0.003f),
+                      juce::AffineTransform::translation (side * -0.0015f, side * -0.0015f));
         {
-            juce::Graphics::ScopedSaveState save (g);
-            juce::Path circle;
-            circle.addEllipse (label);
-            g.reduceClipRegion (circle);
-            g.drawImageTransformed (artwork, juce::RectanglePlacement (juce::RectanglePlacement::fillDestination)
-                .getTransformToFit (artwork.getBounds().toFloat(), label), false);
+            juce::Graphics::ScopedSaveState saved (g);
+            g.addTransform (juce::AffineTransform::rotation (0.156f, side * 0.89f, side * 0.11f));
+            const auto counterweight = juce::Rectangle<float> (side * 0.8525f, side * 0.024f, side * 0.075f, side * 0.042f);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffa6adb4), 0, counterweight.getY(),
+                                                   juce::Colour (0xff4d535a), 0, counterweight.getBottom(), false));
+            g.fillRoundedRectangle (counterweight, side * 0.006f);
         }
-        g.setColour (juce::Colour (0xffb2b6bc).withAlpha (0.32f));
-        g.drawEllipse (label, 1.0f);
-        const auto spindle = side * 0.012f;
-        g.setColour (juce::Colour (0xff08090b));
-        g.fillEllipse (centre - spindle, centre - spindle, spindle * 2, spindle * 2);
-        g.setColour (juce::Colour (0xff898d94));
-        g.drawEllipse (centre - spindle, centre - spindle, spindle * 2, spindle * 2, 1.0f);
+        g.setColour (juce::Colour (0xff33383e));
+        g.fillEllipse (side * 0.874f, side * 0.094f, side * 0.032f, side * 0.032f);
+        g.setColour (juce::Colour (0xffaeb5bc));
+        g.drawEllipse (side * 0.874f, side * 0.094f, side * 0.032f, side * 0.032f, side * 0.002f);
+        g.setColour (juce::Colour (0xff78818a));
+        g.fillPath (cartridge);
+        g.setColour (juce::Colour (0xffd1d5d9).withAlpha (0.7f));
+        g.strokePath (cartridge, juce::PathStrokeType (side * 0.0015f));
+        {
+            juce::Graphics::ScopedSaveState saved (g);
+            g.addTransform (cartridgeTransform);
+            g.setColour (juce::Colour (0xff24282d));
+            g.fillRoundedRectangle (side * 0.034f, side * -0.012f, side * 0.033f, side * 0.024f, side * 0.003f);
+            for (float y : { -0.006f, 0.006f })
+                g.drawLine (side * 0.010f, side * y, side * 0.027f, side * y, side * 0.003f);
+            g.setColour (juce::Colour (0xffbb9579));
+            g.fillRect (side * 0.071f, side * -0.003f, side * 0.009f, side * 0.006f);
+        }
     }
     const auto area = bounds.withSizeKeepingCentre (diameter, diameter);
-    const auto transform = juce::AffineTransform::rotation (static_cast<float> (rotation), static_cast<float> (size) * 0.5f, static_cast<float> (size) * 0.5f)
-        .followedBy (juce::RectanglePlacement (juce::RectanglePlacement::centred)
-            .getTransformToFit (vinyl.getBounds().toFloat(), area));
-    graphics.drawImageTransformed (vinyl, transform, false);
+    graphics.drawImageTransformed (vinylScene, juce::RectanglePlacement (juce::RectanglePlacement::centred)
+        .getTransformToFit (vinylScene.getBounds().toFloat(), area), false);
+
+    // Concentric grooves keep the same silhouette as the record turns; light and hardware stay fixed.
+    const auto label = area.withSizeKeepingCentre (diameter * 0.50f, diameter * 0.50f);
+    {
+        juce::Graphics::ScopedSaveState saved (graphics);
+        juce::Path circle;
+        circle.addEllipse (label);
+        graphics.reduceClipRegion (circle);
+        const auto transform = juce::RectanglePlacement (juce::RectanglePlacement::fillDestination)
+            .getTransformToFit (artwork.getBounds().toFloat(), label)
+            .followedBy (juce::AffineTransform::rotation (static_cast<float> (rotation), area.getCentreX(), area.getCentreY()));
+        graphics.drawImageTransformed (artwork, transform, false);
+    }
+    graphics.setColour (juce::Colour (0xffb2b6bc).withAlpha (0.32f));
+    graphics.drawEllipse (label, diameter / static_cast<float> (size));
+    const auto spindle = area.withSizeKeepingCentre (diameter * 0.024f, diameter * 0.024f);
+    graphics.setColour (juce::Colour (0xff08090b));
+    graphics.fillEllipse (spindle);
+    graphics.setColour (juce::Colour (0xff898d94));
+    graphics.drawEllipse (spindle, diameter / static_cast<float> (size));
 }

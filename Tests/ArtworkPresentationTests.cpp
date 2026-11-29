@@ -172,7 +172,31 @@ public:
         cover.setPlaybackActive (true);
         auto before = snapshot();
         juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
-        expect (artworkPixelChanges (before, snapshot()) > 10);
+        const auto advanced = snapshot();
+        expect (artworkPixelChanges (before, advanced) > 10);
+        int changedLabelPixels = 0, changedSurfacePixels = 0;
+        const auto centre = before.getBounds().getCentre().toFloat();
+        const auto diameter = static_cast<float> (std::min (before.getWidth(), before.getHeight()));
+        for (int y = 0; y < before.getHeight(); y += 3)
+            for (int x = 0; x < before.getWidth(); x += 3)
+            {
+                const auto distance = juce::Point<float> (static_cast<float> (x), static_cast<float> (y)).getDistanceFrom (centre);
+                if (before.getPixelAt (x, y) == advanced.getPixelAt (x, y)) continue;
+                if (distance < diameter * 0.23f) ++changedLabelPixels;
+                if (distance > diameter * 0.28f && distance < diameter * 0.47f) ++changedSurfacePixels;
+            }
+        expect (changedLabelPixels > 10, "The album label advances with the record");
+        expectEquals (changedSurfacePixels, 0, "Disc illumination and tonearm stay fixed while the label rotates");
+        if (captureRoot.isNotEmpty())
+            for (const auto& [name, image] : { std::pair { "vinyl-playing-start.png", before },
+                                             std::pair { "vinyl-playing-advanced.png", advanced } })
+            {
+                const auto file = juce::File (captureRoot).getChildFile (name);
+                file.getParentDirectory().createDirectory();
+                file.deleteFile();
+                auto stream = file.createOutputStream();
+                expect (stream != nullptr && juce::PNGImageFormat().writeImageToStream (image, *stream));
+            }
         cover.setPlaybackActive (false);
         before = snapshot();
         juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
