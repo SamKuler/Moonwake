@@ -479,7 +479,7 @@ void OnlineMusicPanel::addTrackMenuItems (juce::PopupMenu& menu, bool includeDir
     items.add (menu, link.getButtonText(), [] (auto& panel) { if (panel.link.isEnabled()) panel.link.onClick(); }, link.isEnabled());
 }
 
-void OnlineMusicPanel::showMenu (const juce::PopupMenu& menu, const juce::PopupMenu::Options& options, MenuActions items)
+void OnlineMusicPanel::showMenu (juce::PopupMenu& menu, const juce::PopupMenu::Options& options, MenuActions items)
 {
     menu.showMenuAsync (options,
         [safe = juce::Component::SafePointer<OnlineMusicPanel> (this), page = displayedPage,

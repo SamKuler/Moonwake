@@ -60,7 +60,7 @@ private:
     void addSelectionToNewPlaylist();
     void addPlaylistMenuItems (juce::PopupMenu&, MenuActions&) const;
     void addTrackMenuItems (juce::PopupMenu&, bool includeDirectButtons, MenuActions&) const;
-    void showMenu (const juce::PopupMenu&, const juce::PopupMenu::Options&, MenuActions);
+    void showMenu (juce::PopupMenu&, const juce::PopupMenu::Options&, MenuActions);
     void showAddToPlaylistMenu (juce::Button& anchor);
     void showRowContextMenu (int row, juce::Point<int> screenPosition);
     void updatePlaylist (juce::Button& anchor);
