@@ -40,6 +40,7 @@ public:
     juce::Result setAudioCacheBudget (juce::int64 bytes);
     void inspectAudioCache (bool clearUnused = false);
     void inspect (juce::File script);
+    void discardInspected();
     juce::Result acceptInspected (juce::String replaceId = {});
     juce::Result setEnabled (const juce::String& id, bool enabled);
     void rollback (const juce::String& id);
@@ -57,7 +58,7 @@ public:
     void nextPage();
     void previousPage();
     void details (juce::String sourceId, juce::String provider, juce::StringArray ids);
-    juce::Result useTracks (const std::vector<int>& pageRows, CatalogTrackAction, juce::String targetPlaylist = {});
+    juce::Result useTracks (const std::vector<int>& pageRows, CatalogTrackAction, juce::String targetPlaylist = {}, int startIndex = 0);
     void importPlaylist (juce::String updateSavedPlaylistId = {});
     using PlaylistCompletion = std::function<void (const juce::String&, bool failed)>;
     void refreshPlaylist (juce::String savedPlaylistId, PlaylistCompletion = {});

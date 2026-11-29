@@ -379,10 +379,10 @@ bool drawStyle (juce::Graphics& graphics, const CompiledSkin& skin,
                               .replaceCharacter ('_', ' ');
     if (context.primaryText.isEmpty()) context.primaryText = "Preview";
     context.secondaryText = "Skin preview";
-    if (node.componentId == "settings.audio.systemPlayback") context.primaryText = "System playback";
+    if (node.componentId == "settings.audio.systemPlayback") context.primaryText = "Use system playback";
     if (node.componentId == "settings.audio.systemPlaybackDescription")
-        context.primaryText = systemPlayback ? "Effects, speaker routing and calibration are bypassed."
-            : "Play original audio through the system. Effects, routing and calibration are bypassed.";
+        context.primaryText = systemPlayback ? "The system manages audio format. Effects, speaker routing and calibration are bypassed."
+            : "Play music through the system, bypassing effects, speaker routing and calibration.";
     if (node.componentId == "effects.systemPlaybackNotice")
         context.primaryText = "Effects are bypassed during system playback.";
     if (node.componentId == "output.unavailable" || node.componentId == "visualizer.unavailable")

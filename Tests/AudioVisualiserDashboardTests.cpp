@@ -299,7 +299,7 @@ public:
         {
             textTools.renderer.controlStyle->properties.at ("itemGap").value = SkinCompiledRenderValue (static_cast<double> (gap));
             analyser.prepare (rate, juce::AudioChannelSet::create5point1());
-            feed.selectPair ({ 4, 5 });
+            feed.poll();
             textToolbar.refresh();
             textToolbar.resized();
             std::vector<juce::Rectangle<int>> regions;
@@ -317,12 +317,6 @@ public:
                     value = button->getButtonText();
                     type = dynamic_cast<juce::ToggleButton*> (button) ? SkinRenderTarget::toggleButton : SkinRenderTarget::textButton;
                 }
-                else if (auto* pair = dynamic_cast<juce::ComboBox*> (child))
-                {
-                    value = pair->getText();
-                    type = SkinRenderTarget::comboBox;
-                    expectEquals (pair->getSelectedItemIndex(), 14);
-                }
                 else if (auto* label = dynamic_cast<juce::Label*> (child)) value = label->getText();
                 SkinRenderContext context;
                 context.bounds = context.contentBounds = child->getLocalBounds().toFloat();
@@ -330,14 +324,16 @@ public:
                 if (const auto resolved = textAdapter.textStyleFor (*child, type, context))
                     expect (juce::GlyphArrangement::getStringWidth (resolved->font, value) <= resolved->bounds.getWidth(), value);
             }
-            expectEquals (static_cast<int> (regions.size()), 5);
-            auto* add = dashboardButton (textToolbar, "Add analysis panel");
-            expect (add && add->isVisible() && add->isEnabled());
+            for (const auto* title : { "Add analysis panel", "Freeze all panels on this page", "Clear all panels on this page" })
+            {
+                auto* action = dashboardButton (textToolbar, title);
+                expect (action && action->isVisible() && action->isEnabled());
+            }
         }
         beginTest ("Restore disables real dashboard editing paths in external and local toolbar presentations");
         textToolbar.setVisible (false);
         analyser.prepare (48000, juce::AudioChannelSet::quadraphonic());
-        feed.selectPair ({ 0, 1 });
+        feed.poll();
         for (const bool external : { false, true })
         {
             AudioVisualiserToolbar navigation (feed, adapter);
@@ -390,7 +386,6 @@ public:
                 for (auto* child : tools->getChildren())
                 {
                     if (auto* button = dynamic_cast<juce::Button*> (child)) button->triggerClick();
-                    if (auto* pair = dynamic_cast<juce::ComboBox*> (child)) pair->setSelectedItemIndex (1, juce::sendNotificationSync);
                 }
             }
             expand->triggerClick();
@@ -399,7 +394,6 @@ public:
             if (options) options->triggerClick();
             juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
             expect (juce::Component::getCurrentlyModalComponent() == nullptr, "Disabled actions leave popup menus closed");
-            expect (feed.snapshot().pair == VisualiserChannelPair { 0, 1 });
             expect (windowRequests == 0 && edits == 0 && restoringPage.panels() == initial);
             expect (! plot->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
             expect (! restoringPage.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
@@ -440,4 +434,75 @@ public:
     }
 };
 static AudioVisualiserDashboardTests audioVisualiserDashboardTests;
+
+class VisualiserHistoryLayoutTests final : public juce::UnitTest
+{
+public:
+    VisualiserHistoryLayoutTests() : UnitTest ("Visualiser history layout", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Ultrawide resizing and temporary peer invisibility retain live spectrum and spectrogram history");
+        juce::TemporaryFile temporary;
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (temporary.getFile(), report), report.toText());
+        const auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& name)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, name),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        for (auto plot : { VisualiserPlot::spectrogram, VisualiserPlot::spectrum })
+        {
+            AudioVisualiser analyser;
+            analyser.prepare (48000, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (analyser);
+            AudioVisualiserDisplay live (feed), held (feed);
+            auto options = live.options(); options.peakHold = true;
+            live.setOptions (options); held.setOptions (options);
+            TestUiRoot root;
+            root.setLookAndFeel (&adapter);
+            AudioVisualiserComponent livePlot (live, adapter, plot), heldPlot (held, adapter, plot);
+            root.addAndMakeVisible (livePlot); root.addAndMakeVisible (heldPlot);
+            root.setSize (1240, 800);
+            livePlot.setBounds (root.getLocalBounds()); heldPlot.setBounds (root.getLocalBounds());
+            root.addToDesktop (0); root.setVisible (true);
+            livePlot.refreshVisibility(); heldPlot.refreshVisibility();
+            feedSignal (analyser, feed, 750);
+            held.setFrozen (true);
+            const auto* frozenFrame = &held.snapshot();
+            const auto historySize = live.history().size();
+            expect (historySize > 0 && *std::max_element (live.peakSpectrum().begin(), live.peakSpectrum().end()) > 0.01f);
+            struct Size { int width, height; float scale; };
+            for (const auto size : { Size { 3440, 1440, 1.f }, Size { 1720, 720, 2.f },
+                                    Size { 5120, 1440, 1.f }, Size { 2560, 720, 2.f }, Size { 2293, 960, 1.5f } })
+            {
+                root.getPeer()->setVisible (false);
+                livePlot.refreshVisibility(); heldPlot.refreshVisibility();
+                expect (analyser.beginBlock() == 0);
+                root.setSize (0, 0);
+                livePlot.setBounds (root.getLocalBounds()); heldPlot.setBounds (root.getLocalBounds());
+                root.setSize (size.width, size.height);
+                livePlot.setBounds (root.getLocalBounds()); heldPlot.setBounds (root.getLocalBounds());
+                root.getPeer()->setVisible (true);
+                livePlot.refreshVisibility(); heldPlot.refreshVisibility();
+                expect (analyser.beginBlock() != 0);
+                expectEquals (live.history().size(), historySize);
+                expect (&held.snapshot() == frozenFrame && held.isFrozen() && live.options() == options);
+                const auto liveImage = livePlot.createComponentSnapshot (livePlot.getLocalBounds(), true, size.scale);
+                const auto heldImage = heldPlot.createComponentSnapshot (heldPlot.getLocalBounds(), true, size.scale);
+                expectEquals (imageFingerprint (liveImage), imageFingerprint (heldImage),
+                              "Restored live charts retain the same measured signal at each physical pixel scale");
+            }
+            live.clear();
+            expect (live.history().empty() && ! held.history().empty());
+            expect (imageFingerprint (livePlot.createComponentSnapshot (livePlot.getLocalBounds()))
+                != imageFingerprint (heldPlot.createComponentSnapshot (heldPlot.getLocalBounds())));
+            root.removeFromDesktop(); root.setLookAndFeel (nullptr);
+        }
+    }
+} visualiserHistoryLayoutTests;
 }

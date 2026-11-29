@@ -7,6 +7,13 @@
 
 AlbumArtworkComponent::AlbumArtworkComponent (Display mode) : display (mode)
 {
+    addChildComponent (open);
+    open.setTitle ("Show now playing");
+    open.setTooltip (open.getTitle());
+    open.setColour (juce::DrawableButton::backgroundColourId, juce::Colours::transparentBlack);
+    open.setColour (juce::DrawableButton::backgroundOnColourId, juce::Colours::transparentBlack);
+    open.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    open.setEnabled (false);
     if (display == Display::ambience)
     {
         setInterceptsMouseClicks (false, false);
@@ -15,6 +22,18 @@ AlbumArtworkComponent::AlbumArtworkComponent (Display mode) : display (mode)
 }
 
 AlbumArtworkComponent::~AlbumArtworkComponent() = default;
+
+void AlbumArtworkComponent::setOpenAction (std::function<void()> action)
+{
+    if (display == Display::ambience) return;
+    open.onClick = std::move (action);
+    const bool interactive = open.onClick != nullptr;
+    open.setEnabled (interactive);
+    open.setVisible (interactive);
+    setMouseCursor (interactive ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
+void AlbumArtworkComponent::resized() { open.setBounds (getLocalBounds()); }
 
 juce::Image AlbumArtworkComponent::blendedAmbience (juce::Rectangle<float> bounds) const
 {
@@ -148,6 +167,7 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
                 false);
     }
 
+    context.state.focused = open.isEnabled() && JuceSkinAdapter::hasVisibleKeyboardFocus (open);
     static_cast<void> (adapter->drawCustomSlot (
         graphics, *this, SkinRenderTarget::artwork, "frame.overlay",
         SkinRenderTarget::surface, std::move (context), "cover:overlay"));

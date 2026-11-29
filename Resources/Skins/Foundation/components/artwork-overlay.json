@@ -2,6 +2,12 @@
   "apiVersion": 1,
   "target": "surface",
   "layers": [
-    { "id": "overlay", "type": "rect", "frame": { "anchor": "bounds" }, "fill": "#00000000" }
+    { "id": "overlay", "type": "rect", "frame": { "anchor": "bounds" }, "fill": "#00000000" },
+    {
+      "id": "focus", "type": "roundedRect", "visible": { "$context": "state.focused" },
+      "frame": { "anchor": "bounds", "inset": 0.5 }, "radius": { "$ref": "metrics.radius" },
+      "fill": "#00000000",
+      "stroke": { "color": { "$ref": "colors.focus" }, "width": 1.25, "placement": "inside" }
+    }
   ]
 }

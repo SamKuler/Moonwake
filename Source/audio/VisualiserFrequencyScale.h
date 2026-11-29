@@ -24,7 +24,10 @@ class VisualiserFilterBank
 public:
     void prepare (double rate, double maximumHz, VisualiserScale, int bandCount);
     void project (std::span<const float>, std::span<float>) const;
-    void project (const VisualiserHistoryRow&, std::span<float>) const;
+    void project (const VisualiserHistoryRow&, std::span<float>, bool secondary = false) const;
+    void projectCombined (std::span<const float> first, std::span<const float> second,
+                          std::span<float> output, VisualiserChannelMode) const;
+    void projectCombined (const VisualiserHistoryRow&, std::span<float>, VisualiserChannelMode) const;
 private:
     struct Band { int first, last; float fraction; size_t weights; };
     template<class Read> void projectBins (Read, std::span<float>) const;

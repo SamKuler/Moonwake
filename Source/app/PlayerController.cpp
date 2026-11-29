@@ -492,24 +492,26 @@ PlayerController::PublishedQueue PlayerController::publishedQueueFrom (uint64_t 
 
 std::vector<PlaybackQueueEntry> PlayerController::getPlaybackQueue() const
 {
-    std::vector<PlaybackQueueEntry> result;
-    if (playbackCoordinator.getLoadedTrackId().isEmpty() || playbackPlan.items.empty())
-    {
-        const auto planned = playlist.continuousPlaybackPlan();
-        std::unordered_map<std::string, const TrackItem*> tracks;
-        for (const auto& track : playlist.getTracks()) tracks.emplace (track.id.toStdString(), &track);
-        for (size_t i = 0; i < planned.trackIds.size(); ++i)
-            if (const auto found = tracks.find (planned.trackIds[i].toStdString()); found != tracks.end())
-                result.push_back ({ *found->second, "pending:" + juce::String (i) + ":" + found->second->id, false });
-        return result;
-    }
-    const auto published = publishedQueueFrom (playbackSequence);
+    const bool pending = playbackCoordinator.getLoadedTrackId().isEmpty() || playbackPlan.items.empty();
+    const auto published = pending ? PublishedQueue {} : publishedQueueFrom (playbackSequence);
+    const auto navigation = pending ? playlist.continuousPlaybackPlan() : published.navigation;
     std::unordered_map<std::string, const TrackItem*> tracks;
     for (const auto& track : playlist.getTracks()) tracks.emplace (track.id.toStdString(), &track);
-    for (size_t i = 0; i < published.navigation.trackIds.size(); ++i)
-        if (const auto track = tracks.find (published.navigation.trackIds[i].toStdString()); track != tracks.end())
-            result.push_back ({ *track->second, juce::String (playbackGeneration) + ":" + juce::String (published.sequences[i]),
-                                published.sequences[i] == playbackSequence });
+    std::unordered_set<std::string> visibleOccurrences;
+    std::vector<PlaybackQueueEntry> result;
+    for (size_t i = 0; i < navigation.trackIds.size(); ++i)
+    {
+        const auto id = navigation.trackIds[i].toStdString();
+        const auto track = tracks.find (id);
+        if (track == tracks.end()) continue;
+        const bool alreadyVisible = ! visibleOccurrences.insert (id).second;
+        // The engine includes a full repeat cycle after the current tail; the queue shows each occurrence once.
+        if (navigation.repeatFrom >= 0 && i >= static_cast<size_t> (navigation.repeatFrom) && alreadyVisible) continue;
+        result.push_back ({ *track->second,
+            pending ? "pending:" + juce::String (i) + ":" + track->second->id
+                    : juce::String (playbackGeneration) + ":" + juce::String (published.sequences[i]),
+            ! pending && published.sequences[i] == playbackSequence });
+    }
     return result;
 }
 
@@ -1323,6 +1325,13 @@ void PlayerController::setThemeAccentColour (juce::Colour colour)
     ++stateRevision;
 }
 
+void PlayerController::rememberListeningView (ListeningView view)
+{
+    if (view == ListeningView::deck || preferredListeningView == view) return;
+    preferredListeningView = view;
+    ++stateRevision;
+}
+
 void PlayerController::setWorkspaceMode (WorkspaceMode mode)
 {
     if (workspaceMode == mode)
@@ -2076,6 +2085,7 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.appearanceMode = appearanceMode;
     state.themeAccent = themeAccentColour;
     state.artworkStyle = artworkStyle;
+    state.preferredListeningView = preferredListeningView;
     state.visualiserWorkspace = visualiserWorkspace;
     state.activeSkinId = skinPersistenceState.activeSkinId;
     state.activeSkinVersion = skinPersistenceState.activeSkinVersion;
@@ -2231,6 +2241,7 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     appearanceMode = state.appearanceMode;
     themeAccentColour = state.themeAccent.withAlpha (1.0f);
     artworkStyle = state.artworkStyle;
+    preferredListeningView = state.preferredListeningView;
     darkAppearance = appearanceMode == AppearanceMode::system ? systemDarkAppearance : state.darkAppearance;
     visualiserWorkspace = std::move (state.visualiserWorkspace);
     setSkinPersistenceState ({ state.activeSkinId, state.activeSkinVersion,

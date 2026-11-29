@@ -572,3 +572,85 @@ private:
 static SourceRuntimeTests sourceRuntimeTests;
 }
 #endif
+
+
+#if JUCE_MAC
+class LxSourceHttpCompatibilityTests final : public juce::UnitTest
+{
+public:
+    LxSourceHttpCompatibilityTests() : UnitTest ("LX source HTTP compatibility", "Sources") {}
+    void runTest() override
+    {
+        std::async (std::launch::async, [this]
+        {
+            MusicSourceRuntime runtime (juce::File { MOONWAKE_RUNNER_PATH });
+            std::atomic_bool cancelled { false };
+            const juce::TemporaryFile script (".js");
+            beginTest ("Initialise the LX HTTP fixture in the supervised runtime");
+            expect (script.getFile().replaceWithText (R"JS(
+                moonwake.register({name:'LX HTTP fixture',providers:[{id:'fixture',name:'Fixture',actions:['details']}]},
+                    async ({params}) => new Promise((resolve,reject) => {
+                        lx.request(params.url, params.options || {}, (error,response,body) => {
+                            if (error) return reject(error);
+                            if (params.rejectHttp && response.statusCode >= 400) return reject(Error(params.message || 'Service unavailable'));
+                            resolve({body,status:response.statusCode,sameBody:body === response.body});
+                        });
+                    }));
+            )JS"));
+            auto source = runtime.inspect (script.getFile(), cancelled);
+            expect (source.status.wasOk(), source.status.getErrorMessage());
+            if (source.status.failed()) return;
+            source.value.enabled = true;
+            const auto invoke = [&] (const LoopbackHttp& server, juce::var params = juce::var (new juce::DynamicObject))
+            {
+                params.getDynamicObject()->setProperty ("url", server.address());
+                return runtime.invoke (source.value, "fixture", "details", params, cancelled);
+            };
+            beginTest ("LX decodes JSON independently of response MIME and preserves non-JSON text");
+            for (const auto* mime : {"text/plain", "application/octet-stream", ""})
+            {
+                LoopbackHttp server (LoopbackHttp::reply ("200 OK", R"({"code":0,"value":17})",
+                    juce::String (mime).isEmpty() ? juce::String {} : "Content-Type: " + juce::String (mime) + "\r\n"));
+                const auto result = invoke (server);
+                expect (result.status.wasOk(), result.status.getErrorMessage());
+                expectEquals (static_cast<int> (result.value["body"]["value"]), 17);
+                expect (static_cast<bool> (result.value["sameBody"]));
+            }
+            LoopbackHttp mislabeled (LoopbackHttp::reply ("200 OK", "upstream is warming up", "Content-Type: application/json\r\n"));
+            const auto text = invoke (mislabeled);
+            expect (text.status.wasOk(), text.status.getErrorMessage());
+            expectEquals (text.value["body"].toString(), juce::String ("upstream is warming up"));
+
+            beginTest ("Sources can handle non-2xx responses and rejected work retains the HTTP status");
+            LoopbackHttp handled (LoopbackHttp::reply ("503 Service Unavailable", "<html>Unavailable</html>", "Content-Type: text/html\r\n"));
+            const auto response = invoke (handled);
+            expect (response.status.wasOk(), response.status.getErrorMessage());
+            expectEquals (static_cast<int> (response.value["status"]), 503);
+            LoopbackHttp failed (LoopbackHttp::reply ("503 Service Unavailable", "<html>Unavailable</html>", "Content-Type: text/html\r\n"));
+            const auto rejection = invoke (failed, juce::JSON::parse (R"({"rejectHttp":true})"));
+            expect (rejection.status.failed());
+            expect (rejection.status.getErrorMessage().contains ("Service unavailable"));
+            expect (rejection.status.getErrorMessage().contains ("HTTP 503"));
+
+            LoopbackHttp longFailure (LoopbackHttp::reply ("503 Service Unavailable", "unavailable"));
+            auto longParams = juce::JSON::parse (R"({"rejectHttp":true})");
+            longParams.getDynamicObject()->setProperty ("message", juce::String::repeatedString ("x", 1024));
+            const auto longRejection = invoke (longFailure, longParams);
+            expect (longRejection.status.failed());
+            expect (longRejection.status.getErrorMessage().length() <= 1024);
+            expect (longRejection.status.getErrorMessage().contains ("HTTP 503"));
+
+            beginTest ("Default LX HTTP waits beyond ten seconds within the supervised job deadline");
+            LoopbackHttp late ([] (juce::StreamingSocket& socket)
+            {
+                juce::Thread::sleep (10500);
+                LoopbackHttp::reply ("200 OK", R"({"ready":true})", "Content-Type: text/plain\r\n") (socket);
+            });
+            const auto ready = invoke (late);
+            expect (ready.status.wasOk(), ready.status.getErrorMessage());
+            expect (static_cast<bool> (ready.value["body"]["ready"]));
+        }).get();
+    }
+};
+static LxSourceHttpCompatibilityTests lxSourceHttpCompatibilityTests;
+#endif

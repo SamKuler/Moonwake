@@ -364,7 +364,7 @@ AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
     inputStatusLabel.setName ("Live input status");
     inputStatusLabel.setJustificationType (juce::Justification::centredLeft);
     inputBox.setTitle ("Audio source");
-    inputBox.setTooltip ("Choose the music library, system audio, or an input device. Live input uses the current effect chain.");
+    inputBox.setTooltip ("Choose the music player for local and online music, system audio, or an input device. Live input uses Moonwake's effects and output settings.");
     inputToggleButton.setTitle ("Start or stop live input");
     inputToggleButton.setTooltip ("Start or stop the selected live audio source.");
     inputBox.onChange = [this] { applyInputSelection(); };
@@ -375,11 +375,16 @@ AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
         reportStatus (controller.getLastStatusMessage(), ! succeeded);
     };
 
-    systemPlaybackToggle.setTitle ("System playback");
+    systemPlaybackToggle.setTitle ("Use system playback for music");
     systemPlaybackDescription.setTitle ("System playback details");
     systemPlaybackDescription.setJustificationType (juce::Justification::centredLeft);
     systemPlaybackToggle.onClick = [this]
     {
+        if (controller.isLiveInputSelected())
+        {
+            refreshSystemPlaybackStatus();
+            return;
+        }
         const auto succeeded = controller.setSystemPlaybackEnabled (systemPlaybackToggle.getToggleState());
         refresh();
         reportStatus (controller.getLastStatusMessage(), ! succeeded);
@@ -500,7 +505,7 @@ void AudioSettingsPanel::refresh()
     inputIds.clear();
     inputIds.add (juce::String {});
     inputBox.clear (juce::dontSendNotification);
-    inputBox.addItem ("Music library", 1);
+    inputBox.addItem ("Music player", 1);
     for (const auto& input : controller.getAudioInputDevices())
     {
         inputIds.add (input.id);
@@ -574,7 +579,7 @@ void AudioSettingsPanel::refreshLiveInputStatus()
     const auto status = controller.getLiveInputStatus();
     inputToggleButton.setEnabled (selected);
     inputToggleButton.setButtonText (status.active && selected ? "Stop input" : "Start input");
-    juce::String text = "Music library";
+    juce::String text = "Music player";
     if (selected)
     {
         if (status.error.isNotEmpty()) text = status.error;
@@ -591,12 +596,14 @@ void AudioSettingsPanel::refreshLiveInputStatus()
 void AudioSettingsPanel::refreshSystemPlaybackStatus()
 {
     const auto supported = PlayerController::supportsSystemPlayback();
+    const auto liveInput = controller.isLiveInputSelected();
     const auto active = controller.isSystemPlaybackActive();
     const juce::String description = ! supported ? "System playback is unavailable on this platform."
-        : controller.isLiveInputSelected() ? "System playback applies to music. Live input still uses effects and output settings."
-        : active ? "Effects, speaker routing and calibration are bypassed."
-        : "Play original audio through the system. Effects, routing and calibration are bypassed.";
-    systemPlaybackToggle.setEnabled (supported);
+        : liveInput ? "Live input uses Moonwake's effects, speaker routing and calibration."
+        : active ? "The system manages audio format. Effects, speaker routing and calibration are bypassed."
+        : "Play music through the system, bypassing effects, speaker routing and calibration.";
+    systemPlaybackToggle.getToggleStateValue() = controller.isSystemPlaybackEnabled();
+    systemPlaybackToggle.setEnabled (supported && ! liveInput);
     systemPlaybackToggle.setToggleState (controller.isSystemPlaybackEnabled(), juce::dontSendNotification);
     systemPlaybackToggle.setDescription (description);
     systemPlaybackToggle.setTooltip (description);

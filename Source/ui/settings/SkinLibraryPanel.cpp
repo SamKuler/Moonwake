@@ -380,7 +380,7 @@ SkinLibraryPanel::SkinLibraryPanel (SkinManager& managerToUse,
     reloadButton.setTooltip ("Choose or reload a developer skin directory");
 
     actionsButton.setTitle ("Skin actions");
-    actionsButton.setTooltip ("Skin actions");
+    actionsButton.setTooltip ("Developer tools and additional skin actions");
     actionsButton.onClick = [this]
     {
         const auto selected = library->selected();
@@ -388,8 +388,11 @@ SkinLibraryPanel::SkinLibraryPanel (SkinManager& managerToUse,
         juce::PopupMenu menu;
         menu.setLookAndFeel (&actionsButton.getLookAndFeel());
         menu.addItem (1, juce::String::fromUTF8 (folder == juce::File() ? "Choose developer folder…" : "Reload developer folder"));
-        menu.addSeparator();
-        menu.addItem (2, "Remove selected skin version", removeButton.isEnabled());
+        if (! removeButton.isVisible())
+        {
+            menu.addSeparator();
+            menu.addItem (2, "Remove selected skin version", removeButton.isEnabled());
+        }
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&actionsButton),
             [this, safe = juce::Component::SafePointer<juce::Button> (&actionsButton), selected, folder] (int id)
             {

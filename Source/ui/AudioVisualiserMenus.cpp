@@ -39,6 +39,55 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
         }
         menu.addSubMenu (name, group);
     };
+    const auto& labels = shared.availableChannels();
+    const auto pair = shared.availablePair();
+    const auto labelFor = [&] (int channel)
+    {
+        const auto label = labels[channel];
+        return label.isNotEmpty() ? label : "Channel " + juce::String (channel + 1) + " (unavailable)";
+    };
+    juce::PopupMenu input, firstChannel, secondChannel;
+    for (int channel = 0; channel < labels.size(); ++channel)
+    {
+        firstChannel.addItem (labels[channel], true, pair.left == channel, [safe, channel]
+        {
+            if (safe && safe->isEnabled()) safe->shared.selectFirstChannel (channel);
+        });
+        secondChannel.addItem (labels[channel], true, pair.right == channel, [safe, channel]
+        {
+            if (safe && safe->isEnabled()) safe->shared.selectSecondChannel (channel);
+        });
+    }
+    input.addSubMenu ("First channel", firstChannel, ! labels.isEmpty());
+    input.addSubMenu ("Second channel", secondChannel, labels.size() > 1);
+    if (panel != 3)
+    {
+        input.addSeparator();
+        const std::array names {
+            labelFor (pair.left) + " / " + labelFor (pair.right),
+            juce::String ("Mid / Side"),
+            labelFor (pair.left) + " only", labelFor (pair.right) + " only",
+            juce::String ("Mid only"), juce::String ("Side only") };
+        for (size_t i = 0; i < names.size(); ++i)
+        {
+            const auto mode = static_cast<VisualiserChannelMode> (i);
+            choice (input, names[i], opts.input.mode == mode, [=] (auto& next) { next.input.pair = pair; next.input.mode = mode; },
+                    ! labels.isEmpty() && (labels.size() > 1 || mode == VisualiserChannelMode::left));
+        }
+        juce::PopupMenu singles;
+        for (int channel = 0; channel < labels.size(); ++channel)
+            choice (singles, labels[channel], opts.input.mode == VisualiserChannelMode::left && pair.left == channel,
+                [=] (auto& next)
+                {
+                    next.input.mode = VisualiserChannelMode::left;
+                    next.input.pair = pair;
+                    if (next.input.pair.right == channel) std::swap (next.input.pair.left, next.input.pair.right);
+                    else next.input.pair.left = channel;
+                });
+        input.addSubMenu ("Single output channel", singles, ! labels.isEmpty());
+    }
+    menu.addSubMenu ("Input channels", input);
+    menu.addSeparator();
     if (panel == 0)
     {
         modes (&VisualiserOptions::spectrogram, { "Spectrogram", "3D waterfall" });
@@ -52,6 +101,11 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
     }
     if (panel <= 1)
     {
+        juce::PopupMenu channels;
+        const auto arrangement = panel == 0 ? &VisualiserOptions::separateSpectrogramChannels : &VisualiserOptions::separateSpectrumChannels;
+        choice (channels, "Combined energy", ! (opts.*arrangement), [=] (auto& next) { next.*arrangement = false; });
+        choice (channels, "Separate channels", opts.*arrangement, [=] (auto& next) { next.*arrangement = true; });
+        menu.addSubMenu ("Channel arrangement", channels, shared.signalCount() == 2);
         auto member = panel == 0 ? &VisualiserOptions::historyFrequency : &VisualiserOptions::spectrumFrequency;
         const auto& f = opts.*member;
         juce::PopupMenu scales, limits, levels;
@@ -83,11 +137,11 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
         choice (channels, "Separate channels", ! opts.overlay, [] (auto& n) { n.overlay = false; });
         choice (channels, "Overlay channels", opts.overlay, [] (auto& n) { n.overlay = true; });
         menu.addSubMenu ("Amplitude", amplitude);
-        menu.addSubMenu ("Channels", channels);
+        menu.addSubMenu ("Channel arrangement", channels, shared.signalCount() == 2);
     }
     if (panel == 3)
     {
-        modes (&VisualiserOptions::stereo, { "Mid / Side", "Lissajous (L / R)", "Relative energy fan", "3D time trail", "Polar Sample", "Polar Level (Peak)" });
+        modes (&VisualiserOptions::stereo, { "Vectorscope (M / S)", "XY (L / R)", "Relative energy fan", "3D time trail", "Polar Sample", "Polar Level (Peak)" });
         if (opts.stereo == StereoMode::trail)
             range ("Trail length", &VisualiserOptions::trailMs, { 100, 500, 1000, 2000 }, " ms");
     }

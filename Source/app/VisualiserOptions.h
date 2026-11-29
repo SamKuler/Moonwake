@@ -32,6 +32,7 @@ struct FrequencyOptions
 
 struct VisualiserOptions
 {
+    VisualiserInput input;
     SpectrogramMode spectrogram = SpectrogramMode::flat;
     SpectrumMode spectrum = SpectrumMode::curve;
     WaveformMode waveform = WaveformMode::overview;
@@ -42,5 +43,6 @@ struct VisualiserOptions
     int historySeconds = 15, bands = 64, overviewSeconds = 15, scopeMs = 20, trailMs = 500;
     float amplitude = 1.0f; // zero selects automatic scaling.
     bool peakHold = false, overlay = false;
+    bool separateSpectrogramChannels = false, separateSpectrumChannels = false;
     bool operator== (const VisualiserOptions&) const = default;
 };

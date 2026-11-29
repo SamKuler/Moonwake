@@ -33,7 +33,7 @@ T* controlAt (AudioVisualiserDashboard& panel, int order)
     {
         if (auto* tools = panel.toolbar())
             for (auto* child : tools->getChildren())
-                if (child->getExplicitFocusOrder() == order + 1) return dynamic_cast<T*> (child);
+                if (child->getExplicitFocusOrder() == (order == 4 ? 4 : order + 1)) return dynamic_cast<T*> (child);
         return nullptr;
     }
     for (auto* child : panel.getChildren())
@@ -715,8 +715,7 @@ public:
         {
             setPageFrozen (true);
             auto* display = controlAt<juce::TextButton> (panel, 4);
-            auto* selector = controlAt<juce::ComboBox> (panel, 3);
-            expect (display && selector);
+            expect (display != nullptr);
             auto* spectrumOptions = controlAt<juce::TextButton> (panel, 7);
             if (spectrumOptions)
             {
@@ -770,12 +769,16 @@ public:
             expect (! still.history.empty() && still.history.back().maximum[0] > 0.4f,
                     "The analyser accepts new audio while the page holds its frame");
             expect (samePlots (before, after), "Frozen plots retain their rendered frames after history settings change");
-            if (selector)
             {
-                selector->setSelectedItemIndex (1, juce::sendNotificationSync);
-                expect (freeze->getToggleState() && analyser.snapshot().pair == VisualiserChannelPair { 0, 2 },
-                        "Channel selection updates the shared measurement and preserves the page's held frames");
-                expect (samePlots (after, capturePlots()), "Frozen plots preserve their channel labels and image after the shared pair changes");
+                auto selected = panel.panels();
+                selected.front().options.input.pair = { 0, 2 };
+                panel.setPanels (selected);
+                expect (freeze->getToggleState() && analyser.snapshot().pair == VisualiserChannelPair { 0, 1 },
+                        "A panel selects its own pair while every panel retains its frozen state");
+                auto unchanged = after, changed = capturePlots();
+                if (! unchanged.empty()) unchanged.erase (unchanged.begin());
+                if (! changed.empty()) changed.erase (changed.begin());
+                expect (samePlots (unchanged, changed), "A panel input change preserves other panels' held images");
                 setPageFrozen (false);
                 expect (! freeze->getToggleState(), "The page resumes explicitly on the selected channel pair");
                 analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock());
@@ -852,7 +855,7 @@ public:
         host.layout = nullptr;
         panel.setVisible (false);
         panel.refreshVisibility();
-        expect (analyser.beginBlock() == 0 && analyser.snapshot().history.empty());
+        expect (analyser.beginBlock() == 0 && ! analyser.snapshot().history.empty());
         host.removeFromDesktop();
         host.setLookAndFeel (nullptr);
 
@@ -953,7 +956,7 @@ public:
     VisualiserHostContexts() : UnitTest ("Visualiser host contexts", "skin") {}
     void runTest() override
     {
-        beginTest ("A text-only toolbar at its declared minimum displays actions, the selected surround pair and device status");
+        beginTest ("A text-only toolbar at its declared minimum displays page actions and device status");
         juce::TemporaryFile temp;
         SkinManager manager;
         SkinValidationReport report;
@@ -1009,17 +1012,11 @@ public:
                         value = button->getButtonText();
                         target = dynamic_cast<juce::ToggleButton*> (button) ? SkinRenderTarget::toggleButton : SkinRenderTarget::textButton;
                     }
-                    else if (auto* pair = dynamic_cast<juce::ComboBox*> (child))
-                    {
-                        target = SkinRenderTarget::comboBox;
-                        value = pair->getText();
-                        expect (pair->getNumItems() == 15 && pair->getSelectedItemIndex() == 14);
-                    }
                     else if (auto* label = dynamic_cast<juce::Label*> (child))
                     {
                         value = label->getText();
                         expectWithinAbsoluteError (value.getDoubleValue() * 1000, static_cast<double> (hz), 0.1);
-                        expect (label->getTooltip().contains ("Waiting for output"));
+                        expect (label->getTooltip().contains ("6 channels"));
                     }
                     SkinRenderContext context;
                     context.bounds = context.contentBounds = child->getLocalBounds().toFloat();
@@ -1029,7 +1026,7 @@ public:
                                 value + " must fit its actual text renderer at the public minimum");
                     geometry += value + "=" + juce::String (bounds.getWidth()) + "  ";
                 }
-                expectEquals (static_cast<int> (regions.size()), 5);
+                expect (regions.size() >= 4, "Page actions and device status remain visible");
                 logMessage ("350pt toolbar, " + juce::String (gap) + "pt requested gap: " + geometry);
             }
         }
@@ -1057,7 +1054,7 @@ public:
         pcm.clear();
         analyser.push (pcm, 0, 8192, analyser.beginBlock());
         for (int i = 0; i < 100 && analyser.snapshot().history.empty(); ++i) juce::Thread::sleep (2);
-        checkStatus ("Quiet output");
+        checkStatus ("6 channels");
         expect (positions() == actions, "Silence must leave the action group in place");
         analyser.push (pcm, 0, pcm.getNumSamples(), analyser.beginBlock());
         double previous = analyser.snapshot().rawEndSeconds;

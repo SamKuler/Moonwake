@@ -86,6 +86,10 @@ void AudioVisualiserDashboard::setPanels (const std::vector<VisualiserPanelState
     const juce::ScopedValueSetter<bool> guard (restoring, true);
     auto previous = std::move (tiles);
     state = next;
+    std::erase_if (previous, [&] (const auto& tile)
+    {
+        return std::none_of (state.begin(), state.end(), [&] (const auto& panel) { return panel.id == tile->id; });
+    });
     for (const auto& panel : state)
     {
         const auto found = std::find_if (previous.begin(), previous.end(), [&] (const auto& tile) { return tile && tile->id == panel.id; });

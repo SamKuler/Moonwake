@@ -820,6 +820,7 @@ add_executable(MoonwakeTests
         Tests/SourceActionHierarchyTests.cpp
         Tests/AudioVisualiserInstanceTests.cpp
         Tests/AudioVisualiserDashboardTests.cpp
+        Tests/VisualiserChannelTests.cpp
         Tests/VisualiserWorkspaceTests.cpp
         Tests/ArtworkExtractorTests.cpp
         Tests/AutoSaveSchedulerTests.cpp
@@ -852,7 +853,7 @@ target_compile_definitions(MoonwakeTests
 
 if (APPLE)
     add_dependencies(MoonwakeTests MoonwakeSourceRunner)
-    set_property(SOURCE Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp Tests/MusicSourcePageTests.cpp Tests/OnlineCollectionBrowsingTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    set_property(SOURCE Tests/SourceActionHierarchyTests.cpp Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp Tests/MusicSourcePageTests.cpp Tests/OnlineCollectionBrowsingTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         MOONWAKE_RUNNER_PATH="$<TARGET_FILE:MoonwakeSourceRunner>")
 endif()
 

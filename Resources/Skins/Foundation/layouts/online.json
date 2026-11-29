@@ -31,7 +31,8 @@
             "type": "component",
             "component": "library.back",
             "width": 106,
-            "focusOrder": 1
+            "focusOrder": 1,
+            "visibleWhen": "view.navigationCanGoBack"
           },
           {
             "id": "player-open",
@@ -269,7 +270,8 @@
                 "type": "component",
                 "component": "library.back",
                 "width": 106,
-                "focusOrder": 1
+                "focusOrder": 1,
+                "visibleWhen": "view.navigationCanGoBack"
               },
               {
                 "id": "online-live-player-open",

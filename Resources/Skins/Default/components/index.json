@@ -1363,7 +1363,8 @@
         "status": "label.listeningMuted",
         "action.icon": "textButton.listeningTaskIcon",
         "action.primary": "textButton.listeningPrimary",
-        "action.secondary": "textButton.listeningFieldAction"
+        "action.secondary": "textButton.listeningFieldAction",
+        "heading": "label.listeningSection"
       }
     },
     "studio": {
@@ -1376,7 +1377,8 @@
         "status": "label.studioMuted",
         "action.icon": "textButton.studioTaskIcon",
         "action.primary": "textButton.studioPrimary",
-        "action.secondary": "textButton.studioFieldAction"
+        "action.secondary": "textButton.studioFieldAction",
+        "heading": "label.studioSection"
       }
     }
   },

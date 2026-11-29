@@ -38,9 +38,9 @@ LRC 时间戳支持 0 至 3 位小数，各路 `[offset:毫秒]` 独立应用后
 
 兼容逐字格式为 `[分钟:秒.毫秒]<句内开始毫秒,持续毫秒>文字`；Enhanced LRC 可在句内使用 `<分钟:秒.毫秒>`。Moonwake 当前移除这些显示标签并使用句时间同步，完整逐字源文本保留在缓存中。来源应把 QRC、KRC、TTML 或 Lyricsfile YAML 等其他格式转换为上述文本格式。译文与读音由来源提供，Moonwake 直接展示其内容。普通 LRC 的同时间多行缺少角色标记时，会完整保留为原文多行。
 
-`collections` 为可选能力，同一提供方同时声明 `playlist`。每页最多 50 个目录条目，条目包含稳定字符串 `id`（最长 256）、`name`（最长 1024）和 `kind`（`chart` 或 `playlist`），可选 `description`（最长 4096）及 HTTP(S) `artworkUrl`。同页和后续分页中的 ID 保持唯一；`nextCursor` 使用字符串或末页 `null`，游标不可循环，`total` 为可选非负整数。点击目录条目后，将该 `id` 作为既有 `playlist.input` 读取曲目。未声明此能力的扩展继续使用搜索和歌单链接预览。
+`collections` 为可选能力，同一提供方同时声明 `playlist`。每页最多 50 个目录条目，条目包含稳定字符串 `id`（允许 ASCII 字母、数字及 `-_.~`，最长 256）、`name`（最长 1024）和 `kind`（`chart` 或 `playlist`），可选 `description`（最长 4096）及 HTTP(S) `artworkUrl`。同页和后续分页中的 ID 保持唯一；`nextCursor` 使用字符串或末页 `null`，游标不可循环，`total` 为可选非负整数。点击目录条目后，将该 `id` 作为既有 `playlist.input` 读取曲目。未声明此能力的扩展继续使用搜索和歌单链接预览。
 
-曲目条目包含 `id`、`title`、`artists` 字符串数组、`album`、非负 `durationSeconds`，可选 `artworkUrl`、`externalUrl` 和对象 `publicMusicInfo`。每页及每次详情查询最多 50 条，下一页游标最多 1024 个字符，末页返回 `nextCursor: null`。歌单 `id` 应支持再次作为 `playlist.input` 刷新。曲目 ID 使用稳定字符串，保留前导零和完整精度。提供方决定 ID 的语义。共享同一提供方的目录与播放扩展须使用一致的曲目标识。自定义服务使用自己的提供方命名空间；改用不兼容的 ID 语义时，须分配新的提供方 ID。
+曲目条目包含 `id`、`title`、`artists` 字符串数组、`album`、非负 `durationSeconds`，可选 `artworkUrl`、`externalUrl` 和对象 `publicMusicInfo`。每页及每次详情查询最多 50 条，下一页游标最多 1024 个字符，末页返回 `nextCursor: null`。歌单 `id` 允许 ASCII 字母、数字及 `-_.~`，最长 256，应支持再次作为 `playlist.input` 刷新。`details` 响应中的曲目 ID 保持唯一；请求包含相同 ID 时返回一份详情，歌单分页可保留重复曲目。曲目 ID 使用稳定字符串，保留前导零和完整精度。提供方决定 ID 的语义。共享同一提供方的目录与播放扩展须使用一致的曲目标识。自定义服务使用自己的提供方命名空间；改用不兼容的 ID 语义时，须分配新的提供方 ID。
 
 播放地址接受 HTTP(S)。可选请求头由字符串组成，可选 `version` 标识内容版本，`sizeBytes` 为非负整数字节数。宿主根据请求的提供方和曲目标识确定缓存身份。播放地址与请求头仅供本次运行使用。对会过期的分段地址，服务器宜提供强 ETag 与稳定的同源 Content-Location，或由扩展提供随内容变化的非空 `version`。重新解析后，宿主校验强 ETag、实际长度、内容版本以及表示身份，再打开新的解码器。`publicMusicInfo` 用于两份扩展间传递公开歌曲详情，目录作者须选择可公开共享的字段。
 
@@ -54,7 +54,7 @@ LRC 时间戳支持 0 至 3 位小数，各路 `[offset:毫秒]` 独立应用后
 
 `moonwake.request` 和 `lx.request` 使用相同签名 `request(url, options, callback)`，返回取消函数。回调签名为 `(error, response, body)`，`response` 提供 `statusCode`、`headers` 和同一 `body`。HTTP 状态码随响应交给扩展处理。传输、解码、超时和取消错误交给回调的第一个参数。
 
-请求可指定 `method`、字符串 `headers` 和毫秒 `timeout`。请求体选用 `body`、URL 编码 `form` 或 multipart `formData`。原始 body 支持字符串、字节和 JSON 对象。multipart 字段支持文本、字节或 `{ value, options: { filename, contentType } }`。响应按 Content-Type 解析，JSON 转为对象或值，文本、XML 和无类型响应按 UTF-8 解码，其他类型返回 Uint8Array。网络连接使用独立的临时会话，执行系统 ATS 并允许本地网络。安全重定向规则由 Moonwake 的 HTTP 传输统一实施。
+请求可指定 `method`、字符串 `headers` 和毫秒 `timeout`。请求体选用 `body`、URL 编码 `form` 或 multipart `formData`。原始 body 支持字符串、字节和 JSON 对象。multipart 字段支持文本、字节或 `{ value, options: { filename, contentType } }`。Moonwake API 的响应按 Content-Type 解析，JSON 转为对象或值，文本、XML 和无类型响应按 UTF-8 解码，其他类型返回 Uint8Array。兼容 API 将正文解码为 UTF-8 字符串，尝试 JSON 解析，无法解析时保留文本，与兼容脚本的返回约定一致。兼容脚本的 `timeout` 指定响应等待时间；未指定时请求覆盖宿主的剩余工作期限，整项工作仍限制为 20 秒。扩展自行处理 HTTP 状态，最终执行失败时附上最近一次失败响应的 HTTP 状态码。网络连接使用独立的临时会话，执行系统 ATS 并允许本地网络。安全重定向规则由 Moonwake 的 HTTP 传输统一实施。
 
 `moonwake.utils` 与 `lx.utils` 提供以下操作。
 

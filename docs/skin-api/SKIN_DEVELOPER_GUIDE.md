@@ -1254,7 +1254,8 @@ component 省略 style 时从第 3 步开始。container 或 visual 的 style �
 |---|---|---|
 | view.queueOpen | boolean，播放队列开关 | false |
 | view.lyricsOpen | boolean，既有歌词面板开关 | false |
-| view.listeningView | string：deck、artwork、lyrics | deck |
+| view.listeningView | string：deck、artwork、lyrics、visualizer | deck |
+| view.navigationCanGoBack | boolean，0.13.0。存在可返回的浏览页面；历史覆盖 Now Playing、Library、Online 与集合页面 | false |
 | view.settingsTaskActive | boolean，0.13.0。当前设置分区正在扫描目录、扫描插件、分析响度或预览皮肤 | false |
 | view.customAccent | boolean，0.13.0。外观分区使用自选强调色 | false |
 | view.settingsSection | string：audio、calibration、loudness、music、plugins、appearance，0.13.0 起增加 sources | audio |
@@ -1292,6 +1293,7 @@ Settings 布局可声明 `settingsSections` 数组，至少包含 audio、plugin
 
 内置皮肤将本地目录管理归入 Sources 的 Folders 标签，使用既有目录配置与扫描任务。`musicSources` 的可选 `folders` slot 指向 `directoryList` renderer；省略时使用默认目录 renderer。添加、扫描、取消和移除操作沿用 Sources 的 action 样式与控件尺寸。旧 `music` 分类及 `settings.music.*` 组件仍供第三方布局使用。
 
+
 绑定 `effects.browser.open` 后，选择器关闭时保留该入口；展开时须提供 `effects.browser.close`、`effects.filter`、`effects.catalog`、`effects.add`。效果链与插件实例独立于选择器显隐；已打开的原生插件编辑器继续由插件宿主管理。
 
 新增公开组件均使用既有 kind 与 renderer，状态可通过 `state.selected`、`state.enabled`、`state.focused` 等标准上下文绘制：
@@ -1324,7 +1326,7 @@ Settings 布局可声明 `settingsSections` 数组，至少包含 audio、plugin
 | nowPlaying.format | label | 实际音频格式 |
 | nowPlaying.position | label | 本地曲目的序号与总数；System audio 模式下显示系统媒体会话的只读已播时间与总时长 |
 | nowPlaying.favourite | toggleButton | 收藏当前曲目，缺少曲库关联时 disabled |
-| library.breadcrumb | label | 当前曲库层级，返回由 library.back 提供 |
+| library.breadcrumb | label | 一级入口显示名称，详情页显示 Library / 集合名称 |
 
 按钮与 toggle 最小命中区域为 28 × 28；label 最小高度为 16。主题色 comboBox 建议最小 120 × 28，自定义按钮最小 104 × 28；焦点顺序为亮暗外观、主题色预设、自定义颜色、皮肤列表。三个主题色组件均为可选组件，使用标准 enabled、focused、hover、pressed 状态。交互组件在每个完整 root 使用唯一正数 `focusOrder`，建议顺序为导航、视图切换、内容操作、播放控制。切换页面后，键盘焦点交给可见控件；mini 返回时优先恢复进入前仍可见的焦点。完整范例覆盖所有视图、设置分类和展开 mini，见 `examples/CompleteThirdParty/layouts/`。
 
@@ -1362,7 +1364,7 @@ workspace.studio 与 workspace.listening 由应用保持互斥 selected 状态�
 | library.add | textButton | Studio、Listening 必需 | 打开本地音频文件或文件夹选择器；导入期间变为取消操作，图标上下文从 add 切换为 close；导入目标在开始时确定 |
 | library.open | textButton | Library、Collection 必需；0.7.0 起 | 打开曲库总览 |
 | player.open | textButton | Library、Collection 必需；0.7.0 起 | 返回播放器或工作区会话 |
-| library.back | textButton | Collection 必需；0.7.0 起 | 返回曲库总览 |
+| library.back | textButton | Collection／Online 的 view.navigationCanGoBack 为 true 时必需；0.7.0 起 | 返回上次访问页面；无历史时可隐藏 |
 | library.browsePlaylists / library.browseAlbums / library.browseArtists | textButton | 可选；0.7.0 起 | 切换总览中的歌单、专辑或艺术家集合 |
 | library.browseSongs / library.browseFavourites / library.browseQueue | textButton | 可选；0.7.0 起 | 打开全部歌曲、收藏歌单；browseQueue 是展开当前布局共享队列的兼容入口，不改变浏览页面，须遵守下述队列目标与开关约束 |
 | library.gridSearch | textEditor | 可选；0.7.0 起 | 筛选当前总览中的集合卡片 |
@@ -1725,9 +1727,9 @@ outputStage 提供：
 | settings.loudness.status | label | 否 | 已有数据数量、分析进度和错误摘要；0.11.0 起 |
 | settings.audio.device | comboBox | 是 | 选择 CoreAudio 输出设备 |
 | settings.audio.deviceConfiguration | textButton | 否 | 打开设备配置界面；macOS 回退 Audio MIDI Setup，Windows 回退系统声音设置；0.6.1 起 |
-| settings.audio.sampleRate | comboBox | 是 | 选择设备采样率 |
-| settings.audio.bufferSize | comboBox | 是 | 选择缓冲区 |
-| settings.audio.channelLayout | comboBox | 是 | 选择受支持的扬声器布局，受实际设备输出能力约束 |
+| settings.audio.sampleRate | comboBox | 处理播放与实时输入 | 选择设备采样率；系统播放时可隐藏 |
+| settings.audio.bufferSize | comboBox | 处理播放与实时输入 | 选择缓冲区；系统播放时可隐藏 |
+| settings.audio.channelLayout | comboBox | 处理播放与实时输入 | 选择受支持的扬声器布局，受实际设备输出能力约束；系统播放时可隐藏 |
 | settings.audio.channelMap | channelMap | 否 | 只读查看逻辑声道到当前设备实际启用端口的映射；优先使用设备端口名，缺失时显示物理编号 Output N；端口不可在皮肤内重排 |
 | settings.audio.routing | channelMap | 否 | 为每个逻辑声道选择物理输出或 Disconnected，通过各行的原生 ComboBox 选择；0.6.1 起 |
 | settings.plugins.formats | label | 否 | 插件分区标题 |
@@ -1755,7 +1757,7 @@ outputStage 提供：
 | settings.skins.preview | textButton | 否 | 预览选中皮肤 |
 | settings.skins.apply | textButton | 是 | 应用预览皮肤 |
 | settings.skins.cancelPreview | textButton | 是 | 恢复预览前皮肤；未预览时 disabled |
-| settings.skins.actions | textButton | 否 | 0.13.0，所选皮肤的开发目录和移除版本菜单，图标 more |
+| settings.skins.actions | textButton | 否 | 0.13.0，所选皮肤的开发目录和移除版本菜单，图标 more；独立 remove 控件可见时，菜单保留开发目录操作；省略 remove 时提供移除版本入口 |
 | settings.skins.reload | textButton | 否 | 开发目录 Reload |
 
 音频字段标签由应用提供文字，使用 label 的只读 context 与最小尺寸，顺序跟随对应字段；标签本身不参与键盘焦点。四个标签均为可选组件，已有皮肤保持原有布局。
@@ -1856,7 +1858,10 @@ Studio 可直接绑定 effects.chain 及添加插件组件，和 Output／Mixer 
 
 `queue.open` 是可选 textButton（应用 0.12.0 起），语义图标为 `queue`，最小尺寸 28 × 28，使用标准按钮状态与唯一正数 `focusOrder`。点击展开队列；`queue.toggle` 保持展开与收起行为。歌曲区与播放条可以分别绑定这两个组件。可折叠队列同时提供可见的 `queue.toggle` 作为收起入口；展开状态提供 `queue.table`，沿用 LAYOUT011 可达性检查。引用 `queue.open` 的包声明 `minAppVersion: 0.12.0` 或更高。完整示例的 Listening 展示此入口。
 
+
+
 `effects.chain` 支持可选的 `presentation: "rack"`（应用 0.12.0 起）。该呈现将“添加效果”放在最后一个插件之后，与机架内容一起滚动。展开插件时，`slot.surface` 的绘制范围延伸至编辑器底部，形成连续的机架外壳；标题与操作控件仍使用行布局尺寸。对应 effectChain renderer 的 `rowLayout.slots["chain.add"]` 指定按钮尺寸及其相对末行底部的间距，推荐 `x: 0, y: 14, width: bounds.width, height: 34`；`chain.add` slot 使用 textButton renderer，提供 `chain.slotCount` 及标准按钮 context。它的高度独立于插件行高，横向范围位于机架内容宽度内；`slot.*` context 只用于各插件行。按钮的可访问性名称和点击行为由应用拥有，键盘顺序位于各插件行之后，获得焦点时自动滚动到可见区域。开启此呈现后，布局需提供效果选择器与 `effects.browser.close`，可省略独立的 `effects.browser.open`。省略呈现的既有皮肤继续使用原有独立按钮。
+
 
 应用 0.12.0 起提供 `effects.browser.list`（pluginList）。它复用 `settings.plugins.knownList` 的行 slots 和 plugin.* context，增加 `state.selected` 及选中行的 `state.focused`。建议最小尺寸 180 × 100，焦点顺序为搜索、列表、声道选择、添加。上下方向键选择项目，Return 或双击添加；过滤后保留仍可见的选择，否则选择首项。加载插件时添加操作禁用。列表与 `effects.catalog` 互为选择器，Effects 页面可使用任意一个；已有 comboBox 绑定保持有效。完整示例在 Effects 页面演示列表，在 Studio 保留 comboBox。控件沿用 pluginList、COMPONENT004 和 LAYOUT011 等现有约束与错误码。
 
@@ -1886,7 +1891,7 @@ app.status
 
 每个 Studio 和 Listening 最终布局还必须包含 `queue.table` 或 `library.tracks`，也可以同时包含两者。至少一个表格须可见、具有非零尺寸且透明度大于 0；使用 `queue.toggle` 的布局允许队列表格在关闭状态按条件折叠，但按钮必须可见，展开状态必须显示表格；祖先容器的隐藏或透明同样参与检查。`queue.table` 的 descriptor 通过 `requiredAlternatives` 声明 `library.tracks`；替代关系只满足工作区内容要求，不改变两个组件的数据归属，也不能满足 `queue.toggle` 或 `library.browseQueue` 对队列目标的要求。仅提供原有 `queue.table` 的皮肤继续有效。
 
-可选的 Library 和 Collection 入口各自必须包含 `library.open`、`player.open`、`settings.open`、`app.status`，以及 `transport.previous`、`transport.playPause`、`transport.next`、`transport.seek`、`transport.time`、`transport.volume`。Library 还必须包含 `library.grid`；Collection 还必须包含 `library.tracks` 和 `library.back`。这些组件在基础 root 和每个完整 breakpoint root 中都必须可用。`library.add`、`workspace.studio`、`workspace.listening` 在这两个入口中可选；既有皮肤可继续使用这些组件。
+可选的 Library 和 Collection 入口各自必须包含 `library.open`、`player.open`、`settings.open`、`app.status`，以及 `transport.previous`、`transport.playPause`、`transport.next`、`transport.seek`、`transport.time`、`transport.volume`。Library 还必须包含 `library.grid`；Collection 还必须包含 `library.tracks`，并在 `view.navigationCanGoBack` 为 true 时提供 `library.back`。各主页面均可使用该状态控制 `library.back`；无历史时隐藏按钮并收回占位。这些组件在基础 root 和每个完整 breakpoint root 中都必须可用。`library.add`、`workspace.studio`、`workspace.listening` 在这两个入口中可选；既有皮肤可继续使用这些组件。
 
 Settings 最终布局必须包含前一节标记为“是”的全部组件。
 
@@ -2361,6 +2366,7 @@ Suggestion: add one visible component node with component "library.add".
     ./build/MoonwakeSkinTool snapshot Resources/Skins/Default --workspace listening --listening-view lyrics --size 1240x800 --output lyrics.png
     ./build/MoonwakeSkinTool layout Resources/Skins/Default --workspace mini --mini-expanded --size 480x560
 
+
 仓库提供独立命令行工具 `MoonwakeSkinTool`。以下命令假设当前目录为仓库根目录，并已完成默认 `build/` 构建。
 
 验证开发目录：
@@ -2430,6 +2436,7 @@ Suggestion: add one visible component node with component "library.add".
 
 实现可以从 JUCE Component 重构为其他内部结构，但只要 Skin API 仍为 1，以上契约不会因内部 C++ 类名或布局实现变化而改变。
 
+
 ## 音乐目录与智能歌单（0.8.0）
 
 使用本节组件的皮肤须声明 `minAppVersion: "0.8.0"`。Skin API 1 继续由应用拥有目录扫描、规则验证、预览和保存；皮肤负责组件几何、文字绘制、交互状态与焦点反馈。
@@ -2481,17 +2488,19 @@ Suggestion: add one visible component node with component "library.add".
 
 ### 系统播放
 
-应用 0.13.0 支持两个可选的 Settings Audio 组件。将开关放在音频来源后、输出设备前，按页面顺序分配 `focusOrder`。说明使用独立的只读标签。
+应用 0.13.0 支持两个可选的 Settings Audio 组件。将开关与说明组合放在音频来源后、输出设备前，使用 `visibleWhen: "not view.liveInput"` 随 Music player 来源显示，按页面顺序分配 `focusOrder`。说明使用独立的只读标签。Music player 包含本地文件、在线音乐与 WebDAV 音乐；实时输入显示启停与监听状态。
 
 | Component ID | Kind | 最小尺寸 | 用途 |
 | --- | --- | --- | --- |
-| `settings.audio.systemPlayback` | toggleButton | 144 × 28 | 保存文件和网络音乐的系统播放偏好，`state.selected` 表示偏好开启 |
-| `settings.audio.systemPlaybackDescription` | label | 0 × 16 | 说明预期行为、平台可用性或实时输入的处理方式 |
+| `settings.audio.systemPlayback` | toggleButton | 144 × 28 | 保存文件和网络音乐的系统播放偏好，`state.selected` 表示偏好开启；实时输入期间禁用并保留偏好 |
+| `settings.audio.systemPlaybackDescription` | label | 0 × 16 | 说明系统管理的音频格式、旁路的处理功能与平台可用性 |
 | `effects.systemPlaybackNotice` | label | 0 × 16 | 在效果架原位说明效果已旁路 |
 | `output.unavailable` | label | 0 × 16 | 在电平表、混音器或校准视图原位说明当前不可用 |
 | `visualizer.unavailable` | label | 0 × 16 | 在分析图表原位说明当前不可用 |
 
-使用 `stack` 让只读状态标签和所替换的控件共享同一区域。标签用 `visibleWhen: "view.systemPlaybackActive"`，应用根据播放路径切换实际控件的可见性。Skin Tool 的 `--system-playback` 可预览这个状态。实时输入沿用 Moonwake 的处理路径，保持效果架、输出控制与分析视图可用。
+Audio 的输出设备选择适用于全部来源和播放路径。设备配置、采样率、缓冲、扬声器布局与输出路由可组合使用 `visibleWhen: "not view.systemPlaybackActive"`，隐藏时由容器自动收起空间。输入启停与监听状态使用 `visibleWhen: "view.liveInput"`；来源容器按可见内容计算高度。
+
+使用 `stack` 让效果、校准与分析区域的只读状态标签和所替换的控件共享同一区域。标签用 `visibleWhen: "view.systemPlaybackActive"`，应用根据播放路径切换实际控件的可见性。Skin Tool 的 `--system-playback` 可预览这个状态。实时输入沿用 Moonwake 的处理路径，保持效果架、输出控制与分析视图可用。切回 Music player 后恢复保存的系统播放偏好。
 
 ### Live 监听条
 
@@ -2534,15 +2543,15 @@ Suggestion: add one visible component node with component "library.add".
 
 0.13 的 Sources 复合组件支持可选的 `heading`、`section`（label）、`navigation`、`action.primary`、`action.secondary`（textButton）及 `notice`（textEditor）。正常尺寸以 navigation 绘制 WebDAV、Extensions 与 Cache 三个互斥按钮，应用提供选中状态。紧凑尺寸或未提供 navigation 的皮肤使用 selector。heading、section 回退到 field.label，操作回退到 action，允许选取和复制更新说明的只读 notice 回退到 field.editor。
 
-`onlineCatalog` 支持可选的 `action.primary` 与 `action.secondary`（textButton）。空目录页的 Import extension 使用主操作，Music sources 使用次操作；预览、入队、保存与加载更多等文字动作使用次操作。省略这两个 slot 时分别回退到既有 `action`。主次操作应在 normal 状态提供可识别的底色或边界，`status` 保持只读说明；`action.icon` 与导航可使用紧凑透明样式。
+`onlineCatalog` 的可选 `heading`（label）用于空目录页标题和目录返回的歌单名称，省略时回退到 `status`。歌单标题与加载、数量及错误信息分别排版。`action.primary` 与 `action.secondary`（textButton）用于操作层级。空目录页的 Import extension 使用主操作，Music sources 使用次操作；预览、入队、保存与加载更多等文字动作使用次操作。省略这两个 slot 时分别回退到既有 `action`。主次操作应在 normal 状态提供可识别的底色或边界，`status` 保持只读说明；`action.icon` 与导航可使用紧凑透明样式。
 
 `settings.appearance.heading` 和 `settings.plugins.scanStatus` 是可选的 0.13 label。插件扫描分区采用阶段布局时，空闲阶段可以显示状态文字，运行阶段须提供进度及取消操作。`settings.music.directories` 的可选 `fitRows` 呈现使用目录 renderer 的行高与行距计算自然高度，空列表预留一行。用节点 minHeight 与 maxHeight 限定可见区域，超出高度的目录继续在列表内滚动。现有固定高度布局继续按声明值呈现。
 
 Settings 的分区布局可以使用 `view.settingsTaskActive` 切换初始与运行阶段。Music、Plug-ins、Loudness 在初始阶段分别提供 Scan now、Scan 和 Analyze library，运行期间提供对应的取消操作。Appearance 在普通阶段提供 Preview，预览阶段同时提供 Apply 和 Cancel preview。分区采用阶段切换时，每个生效的布局根都须提供当前阶段可到达的动作。使用断点分别声明闲置与运行布局时，只需在相应根中放置该阶段的动作。0.12 布局继续按原有的必需动作规则验证。开发目录预览期间由应用禁用 Apply。`view.customAccent` 可用于在当前颜色为自定义值时显示编辑入口。这两个条件均适用于 0.13.0 及以上的 Settings 布局。
 
-`musicSources` 和 `onlineCatalog` 可在 `action.icon` 指定 textButton renderer，`visualizer` 使用 `plot.icon`。按钮提供 `icon.name` 和 `icon.path`，皮肤应将图形居中并绘制单层焦点反馈。动作名称由应用提供。未指定图标样式时，面板使用原有 `action` 或 `plot.focus` 文字按钮和文字宽度。目录提供 parentFolder、more 和 reload，在线目录提供 search、previousPage、nextPage 和 play。
+`musicSources` 和 `onlineCatalog` 可在 `action.icon` 指定 textButton renderer，`visualizer` 使用 `plot.icon`。按钮提供 `icon.name` 和 `icon.path`，皮肤应将图形居中并绘制单层焦点反馈。动作名称由应用提供。未指定图标样式时，面板使用原有 `action` 或 `plot.focus` 文字按钮和文字宽度。目录提供 parentFolder、more 和 reload，在线目录提供 search、previousPage、nextPage、play、reload 和 more。
 
-online 布局提供 `library.back`、`player.open`、`settings.open`、`app.status` 以及常规播放条。Live 输入沿用其他播放页的传输控件规则。内置布局将来源入口排列在 Music folders 后，四个新组件均使用唯一正数 `focusOrder`。每个复合面板内的焦点按表单、结果、分页与动作顺序移动。
+online 布局提供 `player.open`、`settings.open`、`app.status` 以及常规播放条；`view.navigationCanGoBack` 为 true 时提供 `library.back`，返回实际访问的上一页。Live 输入沿用其他播放页的传输控件规则。内置布局将来源入口排列在 Music folders 后，四个新组件均使用唯一正数 `focusOrder`。每个复合面板内的焦点按表单、结果、分页与动作顺序移动。
 
 | Target | Slot 与 renderer 类型 |
 | --- | --- |
@@ -2555,9 +2564,11 @@ online 布局提供 `library.back`、`player.open`、`settings.open`、`app.stat
 
 应用 0.13.0 起，Listening 和 immersive 可在 `listeningViews` 中声明 `visualizer`。声明 `player.view.visualizer`、`visualizer.view` 或 `visualizer` renderer 的包须设置 `minAppVersion: "0.13.0"`。macOS 的 View → Visualizer 菜单打开分析页。当前皮肤缺少该视图时，应用在本页使用 Foundation，返回 Deck 后恢复当前选择。
 
-`visualizer.view` 最小尺寸为 840 × 440，建议尺寸为 940 × 480。主页面默认包含四种图表，可添加同类实例、复制、删除和改变图种。面板按可用尺寸及坐标文字的实际最小尺寸自动排布，剩余空间不足时使用宽度稳定的滚动区域。每个浮窗独立约束客户区。节点使用唯一正数 `focusOrder`；工具栏依次提供添加、冻结、清除、通道与窗口操作，各面板按当前顺序访问设置和展开按钮。只有一种输出通道组合时，通道名称按只读文字呈现。Escape 返回面板布局。每个交互 slot 使用所属布局解析出的 renderer 绘制焦点。
+`visualizer.view` 最小尺寸为 840 × 440，建议尺寸为 940 × 480。主页面默认包含四种图表，可添加同类实例、复制、删除和改变图种。面板按可用尺寸及坐标文字的实际最小尺寸自动排布，剩余空间不足时使用宽度稳定的滚动区域。每个浮窗独立约束客户区。节点使用唯一正数 `focusOrder`；工具栏依次提供添加、冻结、清除与窗口操作，各面板按当前顺序访问设置和展开按钮。输入声道与显示模式位于各面板的 Options 菜单，图内标注当前信号。Escape 返回面板布局。每个交互 slot 使用所属布局解析出的 renderer 绘制焦点。
 
-可选公共组件 `visualizer.toolbar`（kind 与 renderer 均为 `visualizer`）将 Add panel、Freeze、清除、输出通道、窗口菜单和采样状态置于布局指定位置。最小尺寸 350 × 32，建议 416 × 32，通过正数 `focusOrder` 参与键盘顺序。按钮继承当前工具栏的 toolbar slots 和弹出菜单样式；通道选择来自共享分析信号，页面冻结状态来自该页的实例集合。工具栏自身不会启动分析。
+可选公共组件 `visualizer.toolbar`（kind 与 renderer 均为 `visualizer`）将 Add panel、Freeze、清除、窗口菜单和输出设备状态置于布局指定位置。最小尺寸 350 × 32，建议 416 × 32，通过正数 `focusOrder` 参与键盘顺序。按钮继承当前工具栏的 toolbar slots 和弹出菜单样式；页面冻结状态来自该页的实例集合。状态显示当前输出声道数、采样率与采集中断信息，分析采集由可见的图表实例启停。
+
+每个面板及浮窗独立选择实际输出声道或声道对，并保存物理输出索引。标签跟随当前输出布局；所选索引超出当前布局时，图表显示输入不可用并保留选择。声谱图、频谱和波形支持两路原始信号、Mid/Side，以及单独的第一路、第二路、Mid、Side；M=(L+R)/2，S=(L−R)/2。两路声谱图分别显示独立图层，频谱绘制独立曲线或并列频带柱，单路信号使用完整绘图区。声像始终使用选中的原始声道对，按对应图种转换坐标。显式改选输入更新本实例的数据并保持冻结开关状态；布局调整与播放定位保留已采集历史。
 
 在 `visualizer.view` 上指定 `presentation: "plotsOnly"`，组件的整个高度用于可增删的图表面板。此呈现要求同布局提供 `visualizer.toolbar`；沉浸模式可随导航一起隐藏工具。省略 presentation 时，组件自带操作栏。Default 把工具放入 Listening 和 immersive 的导航，把曲名与歌手放入底部播放条。Foundation 可单独使用原有自含视图。上述组件与呈现适用于最低版本 0.13.0 的包。
 
@@ -2573,15 +2584,17 @@ online 布局提供 `library.back`、`player.open`、`settings.open`、`app.stat
 | toolbar.window | textButton | 新建或管理按实例保存的独立窗口，同类图种可重复打开。缺省时沿用 toolbar.clear |
 | toolbar.freeze | toggleButton | 冻结或恢复当前页面全部面板 |
 | toolbar.clear | textButton | 清除当前页面各实例的历史 |
-| toolbar.selector | comboBox | 选择实际输出通道对 |
-| toolbar.status | label | 设备、静音、单声道和中断状态 |
+| toolbar.selector | comboBox | 保留的兼容绘制槽；声道选择由各面板 Options 菜单提供 |
+| toolbar.status | label | 输出声道数、采样率、设备和中断状态 |
 | toolbar.track | label | 内嵌视图工具栏左侧的单行曲名与歌手。完整文本由 tooltip 提供。旧布局可继续使用外部曲目信息组件；省略本 slot 时，内嵌工具栏只显示操作和状态。单图浮窗的标题显示图名 |
 
-`controlStyle.padding` 与 `itemGap` 取 0–24 逻辑像素，`traceWidth` 取 0.5–6 逻辑像素。`gridColour`、`leftColour`、`rightColour` 分别设置网格、左轨和右轨颜色，`energyLow`、`energyMid`、`energyHigh` 定义声谱图的三级连续渐变。所有颜色接受颜色 token。单位与采样含义由应用定义，皮肤通过只读图形显示分析结果。
+`controlStyle.padding` 与 `itemGap` 取 0–24 逻辑像素，`traceWidth` 取 0.5–6 逻辑像素。`gridColour`、`leftColour`、`rightColour` 分别设置网格、第一路和第二路信号颜色，`energyLow`、`energyMid`、`energyHigh` 定义声谱图的三级连续渐变。所有颜色接受颜色 token。单位与采样含义由应用定义，皮肤通过只读图形显示分析结果。
 
-声谱图支持时频图和三维瀑布，频谱支持连续曲线和 32、64、128 频带柱。Linear 和 Logarithmic 取带内最大 FFT 谱峰功率，连续曲线投影为 1024 点；Mel 连续曲线保留 256 个三角滤波器。曲线绘制按物理像素保留局部极值及其原始位置，FFT 固定为 4096 点。Mel 使用 2595 log10(1 + f/700) 刻度，以等 Mel 间距的三角滤波器累计两声道平均线性功率，并按 Hann 窗等效噪声带宽归一化。声谱历史以 2049 个单边 FFT 频点保存，零码表示静音或低于 −160 dBFS 的频点，1–255 码以约 0.630 dB 的间隔覆盖 −160 至 0 dBFS，范围内最大舍入误差约 0.315 dB。超过 0 dBFS 的历史频点按 0 dBFS 保存；实时谱使用原始浮点功率。切换色系、刻度或频率上限时，可重新投影当前冻结帧的历史。
+声谱图支持时频图和三维瀑布，频谱支持连续曲线和 32、64、128 频带柱。Linear 和 Logarithmic 取带内最大 FFT 谱峰功率，连续曲线投影为 1024 点；Mel 连续曲线保留 256 个三角滤波器。曲线绘制按物理像素保留局部极值及其原始位置，FFT 固定为 4096 点。Mel 使用 2595 log10(1 + f/700) 刻度，以等 Mel 间距的三角滤波器分别累计每路信号的线性功率，并按 Hann 窗等效噪声带宽归一化。声谱历史以 2049 个单边 FFT 频点保存，零码表示静音或低于 −160 dBFS 的频点，1–255 码以约 0.630 dB 的间隔覆盖 −160 至 0 dBFS，范围内最大舍入误差约 0.315 dB。超过 0 dBFS 的历史频点按 0 dBFS 保存；实时谱使用原始浮点功率。切换色系、刻度或频率上限时，可重新投影当前冻结帧的历史。
 
-波形总览显示每段采样的最小值和最大值，Scope 显示连续原始采样。声像可显示 Mid/Side、左右声道李萨如曲线、相对能量扇形、Polar Sample、Polar Level（Peak），或以左右幅度与时间为轴的三维轨迹。Relative energy fan 按 Mid/Side 角度累计能量，半径为各角度能量与当前最大角度能量之比的平方根；M 表示同相，Anti 表示反相。
+声谱与频谱默认使用 Combined energy，并分别提供 Separate channels 选项。LR 合成在每个频点计算 `(P_L + P_R) / 2`；当 M=(L+R)/2、S=(L−R)/2 时，MS 合成使用 `P_M + P_S`，两者保持相同的物理声道对能量。合成后再进行带内最大值或 Mel 加权聚合；声谱先解码各路历史功率。单路输入显示自身功率。合成频谱的峰值保持先计算每帧合成功率，再记录时间峰值。分声道声谱使用上下分区；分声道频谱使用独立曲线或并列频带柱。排列设置、冻结帧和栅格缓存按实例独立保存。
+
+波形总览显示每段采样的最小值和最大值，Scope 显示连续原始采样。Overlay channels 在同一区域叠加两路独立波形，Separate channels 分行显示；两种排列均保留各路采样与颜色。声像可显示 Vectorscope（M/S）、XY（L/R）、相对能量扇形、Polar Sample、Polar Level（Peak），或以所选两路幅度与时间为轴的三维轨迹。Vectorscope 中同相信号竖直、反相信号水平，正 Side 指向左侧；XY 以第一路为横轴、第二路为纵轴，同相与反相分别形成上升与下降对角线。声道轴与方向导线标注所选物理声道的实际名称。Relative energy fan 按 Mid/Side 角度累计能量，半径为各角度能量与当前最大角度能量之比的平方根；M 表示同相，Anti 表示反相。
 
 两种 Polar 使用固定幅度标尺。令 M=(L+R)/2、S=(R−L)/2，将相反极性的向量折叠到上半平面，半径为 √(M²+S²)。相同左右声道的满幅峰值对应外圈 0 dBFS，内圈标示约 −6 与 −12 dBFS；小尺寸总览保留 0 dBFS，设置按钮的 tooltip 说明标尺基准。L/R 位于左右 45°，反相信号位于两侧 90°。
 
@@ -2593,7 +2606,7 @@ online 布局提供 `library.back`、`player.open`、`settings.open`、`app.stat
 
 两个三维视图支持拖动旋转、滚轮缩放，设置菜单提供正视、俯视、侧视及复位。每个面板和浮窗分别保存图种、显示选项、相机、冻结帧与 Clear 边界。相同图种可存在多个实例。浮窗的标题与选项使用当前浮窗上下文解析的 plot slots 和菜单样式，置顶只作用于当前窗口。位置、大小、设置与实例身份会保存，应用启动时由用户选择重开浮窗。
 
-分析器统一采集 FFT、原始样本和历史，各实例共享不可变快照。频谱峰值在分析 worker 内按实例配置投影每个有效分析帧。关闭窗口、删除面板和隐藏图表会释放相应订阅或绘制资源；最后一个可见消费者离开后暂停采集。单实例 Freeze 与 Clear 保持其它实例的显示状态；修改范围或配色会重新投影本实例的有效历史。
+分析器统一采集各实际输出声道并计算 FFT，按输入选择保留最多 60 秒的历史；相同输入的实例共享不可变快照。频谱峰值在分析 worker 内按实例配置投影每个有效分析帧。关闭窗口、删除面板和隐藏图表会释放相应订阅或绘制资源；最后一个可见消费者离开后暂停采集。单实例 Freeze 与 Clear 保持其它实例的显示状态；修改范围或配色会重新投影本实例的有效历史。
 
 ## 歌词页的封面背景
 

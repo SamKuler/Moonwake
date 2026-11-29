@@ -47,6 +47,7 @@ struct PlayerAppState
     std::vector<OutputChannelCalibration> outputCalibration = defaultOutputCalibration();
     AudioDevicePreferences audioDevice;
     WorkspaceMode workspaceMode = WorkspaceMode::listening;
+    ListeningView preferredListeningView = ListeningView::deck;
     bool darkAppearance = false;
     VisualiserWorkspaceState visualiserWorkspace;
     AppearanceMode appearanceMode = AppearanceMode::light;

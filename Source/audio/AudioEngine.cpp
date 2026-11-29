@@ -2086,7 +2086,6 @@ void AudioEngine::resetPlaybackMeasurements() noexcept
 {
     effectProcessingSource.comparison.reset();
     outputMeter.reset();
-    visualiser.reset();
 }
 
 void AudioEngine::resetOutputMeter() noexcept

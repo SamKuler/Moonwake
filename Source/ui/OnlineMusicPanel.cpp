@@ -8,7 +8,7 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
     int order = 0;
     for (auto* c : std::initializer_list<juce::Component*> { &query, &search, &provider, &preview, &results,
         &previous, &next, &play, &enqueue, &link, &save, &update, &more, &import, &manage, &status, &collectionKind, &collectionList,
-        &collectionHeading, &collectionStatus, &reloadCollections, &moreCollections, &emptyGuidance })
+        &resultsHeading, &collectionStatus, &reloadCollections, &moreCollections, &emptyGuidance })
     {
         addAndMakeVisible (c);
         if (c != &status && c != &emptyGuidance) c->setExplicitFocusOrder (++order);
@@ -18,9 +18,10 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
     provider.setTitle ("Catalogue provider and extension");
     query.setTitle ("Search terms or playlist link");
     results.setTitle ("Catalogue results");
+    results.setMultipleSelectionEnabled (true);
     results.getHeader().addColumn ("Album", 4, 160, 70, -1);
     results.showPageRowNumbers();
-    collectionHeading.setText ("Charts & playlists", juce::dontSendNotification);
+    resultsHeading.setTitle ("Catalogue page title");
     collectionKind.setTitle ("Collection type");
     collectionKind.addItem ("All collections", 1);
     collectionKind.addItem ("Charts", 2);
@@ -62,7 +63,7 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
             ? displayedPage->items[static_cast<size_t> (row)].track.source.identity() : juce::String {};
         updateActions();
     };
-    results.activate = [this] { if (play.isEnabled()) playSelection (CatalogTrackAction::play); };
+    results.activate = [this] (int row) { if (play.isEnabled()) playFromRow (row); };
     link.onClick = [this]
     {
         if (const auto* track = selectedTrack(); track && track->externalUrl.isNotEmpty())
@@ -96,7 +97,8 @@ bool OnlineMusicPanel::pageIsCurrent() const
 const TrackItem* OnlineMusicPanel::selectedTrack() const
 {
     const auto row = results.getSelectedRow();
-    if (! pageIsCurrent() || ! juce::isPositiveAndBelow (row, static_cast<int> (displayedPage->items.size()))) return nullptr;
+    if (results.getNumSelectedRows() != 1 || ! pageIsCurrent()
+        || ! juce::isPositiveAndBelow (row, static_cast<int> (displayedPage->items.size()))) return nullptr;
     const auto& track = displayedPage->items[static_cast<size_t> (row)].track;
     return track.source.identity() == selectedResource ? &track : nullptr;
 }
@@ -208,8 +210,24 @@ void OnlineMusicPanel::submit (bool playlist)
 }
 void OnlineMusicPanel::playSelection (CatalogTrackAction action)
 {
-    if (selectedTrack()) sources.useTracks ({ results.getSelectedRow() }, action);
+    if (! pageIsCurrent()) return;
+    std::vector<int> rows;
+    const auto selected = results.getSelectedRows();
+    for (int i = 0; i < selected.size(); ++i) rows.push_back (selected[i]);
+    if (rows.empty()) return;
+    if (action == CatalogTrackAction::play && rows.size() == 1) playFromRow (rows.front());
+    else sources.useTracks (rows, action);
 }
+
+void OnlineMusicPanel::playFromRow (int row)
+{
+    if (! pageIsCurrent() || ! juce::isPositiveAndBelow (row, static_cast<int> (displayedPage->items.size()))) return;
+    std::vector<int> rows;
+    rows.reserve (displayedPage->items.size());
+    for (size_t i = 0; i < displayedPage->items.size(); ++i) rows.push_back (static_cast<int> (i));
+    sources.useTracks (rows, CatalogTrackAction::play, {}, row);
+}
+
 void OnlineMusicPanel::showCompactActions()
 {
     juce::PopupMenu menu;
@@ -233,12 +251,12 @@ void OnlineMusicPanel::showCompactActions()
     menu.addItem (6, manage.getButtonText());
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&more),
         [safe = juce::Component::SafePointer<OnlineMusicPanel> (this), page = displayedPage,
-         resource = selectedResource, row = results.getSelectedRow()] (int id)
+         selection = results.getSelectedRows()] (int id)
         {
             if (! safe || ! safe->more.isShowing()) return;
             if (id == 6) { if (safe->onManageSources) safe->onManageSources (false); return; }
             if (! safe->pageIsCurrent() || safe->displayedPage != page) return;
-            if (id <= 3 && (safe->selectedResource != resource || safe->results.getSelectedRow() != row)) return;
+            if (id <= 3 && safe->results.getSelectedRows() != selection) return;
             if (id == 5) { safe->updatePlaylist (safe->more); return; }
             const std::array<juce::Button*, 4> actions { &safe->play, &safe->enqueue, &safe->link, &safe->save };
             if (id >= 1 && id <= static_cast<int> (actions.size()))
@@ -303,14 +321,15 @@ void OnlineMusicPanel::updateActions()
     search.setEnabled (ready && allowed ("search")); preview.setEnabled (ready && allowed ("playlist"));
     const auto& p = displayedPage;
     const auto* selected = selectedTrack();
-    play.setEnabled (selected && usablePlayback && ! v.busy);
-    enqueue.setEnabled (selected && ! v.busy);
+    const auto hasSelection = pageIsCurrent() && results.getNumSelectedRows() > 0;
+    play.setEnabled (hasSelection && usablePlayback);
+    enqueue.setEnabled (hasSelection);
     link.setEnabled (selected && selected->externalUrl.isNotEmpty());
     previous.setEnabled (p && v.canGoBack && ! v.busy); next.setEnabled (p && p->nextCursor.isNotEmpty() && ! v.busy);
     manage.setVisible (! populated);
     save.setEnabled (pageIsCurrent() && ! v.busy); update.setEnabled (pageIsCurrent() && ! v.busy);
     const bool browsable = allowed ("collections");
-    for (auto* c : std::initializer_list<juce::Component*> { &collectionKind, &collectionList, &collectionHeading,
+    for (auto* c : std::initializer_list<juce::Component*> { &collectionKind, &collectionList,
         &collectionStatus, &reloadCollections, &moreCollections }) c->setVisible (browsable);
     reloadCollections.setEnabled (! v.busy);
     moreCollections.setVisible (browsable && displayedCollections && displayedCollections->nextCursor.isNotEmpty());
@@ -323,8 +342,7 @@ void OnlineMusicPanel::updateActions()
     {
         if (! populated) message = emptyHeading;
         else if (! cat) message = "Choose a catalogue provider.";
-        else if (p) message = (p->name.isEmpty() ? juce::String {} : p->name + juce::String::fromUTF8 (" · "))
-            + juce::String (static_cast<int> (p->items.size())) + (p->items.size() == 1 ? " accessible track on this page" : " accessible tracks on this page")
+        else if (p) message = juce::String (static_cast<int> (p->items.size())) + (p->items.size() == 1 ? " accessible track on this page" : " accessible tracks on this page")
             + (p->total ? juce::String::fromUTF8 (" · ") + juce::String (*p->total) + " total" : juce::String {});
         else message = browsable ? "Choose a chart or playlist, or search the catalogue."
             : "This extension provides search or playlist links. Browsing is unavailable.";
@@ -333,6 +351,9 @@ void OnlineMusicPanel::updateActions()
                 ? juce::String::fromUTF8 (" · LX playback requires a catalogue with details.")
                 : juce::String::fromUTF8 (" · Choose a playback source.");
     }
+    resultsHeading.setText (p ? p->name : juce::String {}, juce::dontSendNotification);
+    resultsHeading.setTooltip (resultsHeading.getText());
+    resultsHeading.setVisible (populated && resultsHeading.getText().isNotEmpty());
     status.setText (message, juce::dontSendNotification); status.setTooltip (message);
     resized();
 }
@@ -401,11 +422,13 @@ void OnlineMusicPanel::applyStyles()
     {
         if (c == &contentTransition) continue;
         const char* glyph = c == &search ? "search" : c == &previous ? "previousPage" : c == &next ? "nextPage"
-            : c == &play ? "play" : c == &reloadCollections ? "reload" : nullptr;
+            : c == &play ? "play" : c == &reloadCollections ? "reload" : c == &more ? "more" : nullptr;
         if (glyph) adapter.applyActionIcon (*static_cast<juce::TextButton*> (c), *this, target, "action.icon", "action", glyph);
         else if (auto* button = dynamic_cast<juce::TextButton*> (c))
             adapter.applySlotStyle (*button, *this, target,
                                     c == (catalogueCanBeEnabled ? &manage : &import) ? "action.primary" : "action.secondary", "action");
+        else if (c == &resultsHeading || (c == &status && providers.empty()))
+            adapter.applySlotStyle (*c, *this, target, "heading", "status");
         else adapter.applySlotStyle (*c, *this, target, (c == &provider || c == &collectionKind) ? "provider" : c == &query ? "query"
             : (c == &results || c == &collectionList) ? "results" : "status");
     }
@@ -452,7 +475,7 @@ void OnlineMusicPanel::resized()
     {
         provider.setBounds (top.removeFromLeft (juce::jmin (220, top.getWidth() / 4)));
         top.removeFromLeft (gap);
-        query.setBounds (top.removeFromLeft (juce::jmin (400, top.getWidth() - searchWidth - previewWidth - 2 * gap)));
+        query.setBounds (top.removeFromLeft (top.getWidth() - searchWidth - previewWidth - 2 * gap));
         top.removeFromLeft (gap);
         placeSourceActions (adapter, top, gap, { &search, &preview });
     }
@@ -479,9 +502,8 @@ void OnlineMusicPanel::resized()
         area.removeFromLeft (gap * 2);
         auto heading = sidebar.removeFromTop (32);
         placeSourceActions (adapter, heading, gap, { &reloadCollections }, true);
-        collectionHeading.setBounds (heading);
-        sidebar.removeFromTop (gap);
-        collectionKind.setBounds (sidebar.removeFromTop (32));
+        heading.removeFromRight (gap);
+        collectionKind.setBounds (heading);
         sidebar.removeFromTop (gap);
         if (moreCollections.isVisible())
         {
@@ -505,7 +527,12 @@ void OnlineMusicPanel::resized()
         placeSourceActions (adapter, feedback, gap, { &previous, &next });
         feedback.removeFromLeft (gap);
     }
-    status.setBounds (feedback);
+    if (resultsHeading.isVisible())
+    {
+        resultsHeading.setBounds (feedback.removeFromTop (18));
+        status.setBounds (feedback);
+    }
+    else status.setBounds (feedback);
     previous.setExplicitFocusOrder (order++); next.setExplicitFocusOrder (order++);
     if (compact) more.setExplicitFocusOrder (order++);
     results.setExplicitFocusOrder (order++);

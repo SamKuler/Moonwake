@@ -548,6 +548,7 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     device.setProperty ("bufferSize", juce::jmax (0, state.audioDevice.bufferSize), nullptr);
     root.appendChild (device, nullptr);
     root.setProperty (workspaceModeProperty, toString (state.workspaceMode), nullptr);
+    root.setProperty ("preferredListeningView", juce::String (listeningViewName (state.preferredListeningView).data()), nullptr);
     root.setProperty ("darkAppearance", state.darkAppearance, nullptr);
     root.setProperty ("appearanceMode", state.appearanceMode == AppearanceMode::system ? "system"
         : state.darkAppearance ? "dark" : "light", nullptr);
@@ -698,6 +699,10 @@ PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
         : appearance == "dark" ? AppearanceMode::dark : AppearanceMode::light;
     if (state.appearanceMode != AppearanceMode::system) state.darkAppearance = state.appearanceMode == AppearanceMode::dark;
     state.visualiserWorkspace = readVisualiserWorkspace (tree);
+    const auto preferredView = tree.getProperty ("preferredListeningView").toString();
+    for (size_t index = 0; index < listeningViewNames.size(); ++index)
+        if (preferredView == listeningViewNames[index].data())
+            state.preferredListeningView = static_cast<ListeningView> (index);
     state.artworkStyle = tree.getProperty ("artworkStyle").toString() == "vinyl"
         ? ArtworkStyle::vinyl : ArtworkStyle::cover;
     const auto accent = tree.getProperty ("themeAccent").toString();

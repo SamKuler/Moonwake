@@ -235,7 +235,8 @@
         "results": "table.default",
         "status": "label.default",
         "action.primary": "textButton.primary",
-        "action.secondary": "textButton.default"
+        "action.secondary": "textButton.default",
+        "heading": "label.section"
       }
     }
   },

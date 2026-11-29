@@ -1,0 +1,764 @@
+#include "ui/AudioVisualiserComponent.h"
+#include "fixtures/TestComponentPeer.h"
+#include "skin/SkinManager.h"
+#include "state/VisualiserPreferences.h"
+
+namespace
+{
+struct ChannelObserver final : AudioVisualiserDisplay::Consumer { void displayChanged() override {} };
+juce::AudioBuffer<float> channelSignal (int channels)
+{
+    juce::AudioBuffer<float> signal (channels, 8192);
+    for (int channel = 0; channel < channels; ++channel)
+        for (int sample = 0; sample < signal.getNumSamples(); ++sample)
+            signal.setSample (channel, sample, static_cast<float> ((0.2 + channel * 0.03)
+                * std::sin (juce::MathConstants<double>::twoPi * (channel + 1) * 375 * sample / 48000.0)));
+    return signal;
+}
+void awaitChannelFrame (AudioVisualiserDisplay& display, AudioVisualiserFeed& feed)
+{
+    const auto deadline = juce::Time::getMillisecondCounter() + 1000;
+    do { juce::Thread::sleep (1); feed.poll(); }
+    while ((display.history().empty() || display.snapshot().rawEndSeconds * display.snapshot().sampleRate + 1.5
+                < static_cast<double> (display.snapshot().nextInputSample - display.snapshot().streamStartSample))
+           && juce::Time::getMillisecondCounter() < deadline);
+}
+}
+class VisualiserChannelTests final : public juce::UnitTest
+{
+public:
+    VisualiserChannelTests() : UnitTest ("Visualiser channel displays", "audio") {}
+    void runTest() override
+    {
+        beginTest ("Independent panels retain actual channel pairs across stereo and surround layouts");
+        for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })
+        {
+            AudioVisualiser analyser;
+            analyser.prepare (48000, toAudioChannelSet (layout));
+            AudioVisualiserFeed feed (analyser);
+            AudioVisualiserDisplay first (feed), last (feed);
+            ChannelObserver a, b;
+            first.setVisible (a, true); last.setVisible (b, true);
+            const auto count = getChannelCount (layout);
+            last.selectPair ({ count - 2, count - 1 });
+            auto signal = channelSignal (count);
+            analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock());
+            awaitChannelFrame (last, feed);
+            expect (first.snapshot().pair == VisualiserChannelPair { 0, 1 });
+            expect (last.snapshot().pair == VisualiserChannelPair { count - 2, count - 1 });
+            expect (first.snapshot().inputAvailable && last.snapshot().inputAvailable);
+            expectEquals (last.signalLabel (1), last.snapshot().channelLabels[count - 1]);
+            expect (! first.raw().empty() && ! last.raw().empty());
+            if (! first.raw().empty() && ! last.raw().empty())
+            {
+                expectWithinAbsoluteError (first.raw().back()[0], signal.getSample (0, signal.getNumSamples() - 1), 1.e-6f);
+                expectWithinAbsoluteError (last.raw().back()[1], signal.getSample (count - 1, signal.getNumSamples() - 1), 1.e-6f);
+            }
+            first.setFrozen (true);
+            const auto* held = &first.snapshot();
+            last.clear();
+            expect (&first.snapshot() == held && ! first.history().empty() && last.history().empty());
+            auto next = last.options(); next.input.mode = VisualiserChannelMode::side; last.setOptions (next);
+            expect (first.isFrozen() && &first.snapshot() == held && first.options().input.mode == VisualiserChannelMode::leftRight);
+            first.setVisible (a, false); last.setVisible (b, false);
+        }
+        beginTest ("LR, MS and individual modes expose separate signals and spatial plots request the original pair");
+        {
+            AudioVisualiser analyser; analyser.prepare (48000, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (analyser);
+            std::array<std::unique_ptr<AudioVisualiserDisplay>, 6> displays;
+            std::array<ChannelObserver, 6> views;
+            for (size_t i = 0; i < displays.size(); ++i)
+            {
+                displays[i] = std::make_unique<AudioVisualiserDisplay> (feed);
+                auto options = displays[i]->options(); options.input.mode = static_cast<VisualiserChannelMode> (i); options.peakHold = true;
+                options.separateSpectrumChannels = true;
+                displays[i]->setOptions (options); displays[i]->setVisible (views[i], true);
+            }
+            auto signal = channelSignal (2);
+            analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock());
+            awaitChannelFrame (*displays.back(), feed);
+            const auto left = signal.getSample (0, signal.getNumSamples() - 1), right = signal.getSample (1, signal.getNumSamples() - 1);
+            const std::array expected { left, (left + right) * 0.5f, left, right, (left + right) * 0.5f, (left - right) * 0.5f };
+            for (size_t i = 0; i < displays.size(); ++i)
+            {
+                expectEquals (displays[i]->signalCount(), i < 2 ? 2 : 1);
+                expectEquals (displays[i]->snapshot().nextInputSample, displays.back()->snapshot().nextInputSample);
+                expectWithinAbsoluteError (displays[i]->snapshot().rawEndSeconds, displays.back()->snapshot().rawEndSeconds, 1.e-9);
+                expect (! displays[i]->raw().empty());
+                if (! displays[i]->raw().empty()) expectWithinAbsoluteError (displays[i]->raw().back()[0], expected[i], 1.e-6f);
+            }
+            expectEquals (displays[1]->signalLabel (0), juce::String ("M"));
+            expectEquals (displays[1]->signalLabel (1), juce::String ("S"));
+            if (! displays[1]->raw().empty()) expectWithinAbsoluteError (displays[1]->raw().back()[1], (left - right) * 0.5f, 1.e-6f);
+            const auto peakBin = [] (std::span<const float> levels) { return std::max_element (levels.begin(), levels.end()) - levels.begin(); };
+            expect (peakBin (displays[0]->spectrum (0)) != peakBin (displays[0]->spectrum (1)));
+            expect (peakBin (displays[0]->peakSpectrum (0)) != peakBin (displays[0]->peakSpectrum (1)));
+            displays[1]->setFrozen (true); displays[1]->setSpatial (true);
+            expect (displays[1]->isFrozen() && displays[1]->snapshot().inputMode == VisualiserChannelMode::leftRight);
+            expect (displays[1]->options().input.mode == VisualiserChannelMode::midSide);
+            displays[1]->setSpatial (false);
+            expect (displays[1]->isFrozen() && displays[1]->snapshot().inputMode == VisualiserChannelMode::midSide);
+            for (size_t i = 0; i < displays.size(); ++i) displays[i]->setVisible (views[i], false);
+        }
+        beginTest ("Unavailable surround selections survive smaller device layouts without choosing different speakers");
+        {
+            AudioVisualiser analyser; analyser.prepare (48000, toAudioChannelSet (OutputLayout::sevenOneTwo));
+            AudioVisualiserFeed feed (analyser); AudioVisualiserDisplay display (feed); ChannelObserver view;
+            display.setVisible (view, true); display.selectPair ({ 8, 9 });
+            analyser.prepare (48000, juce::AudioChannelSet::stereo()); feed.poll();
+            expect (display.options().input.pair == VisualiserChannelPair { 8, 9 } && display.snapshot().pair == VisualiserChannelPair { 8, 9 });
+            expect (! display.snapshot().inputAvailable && display.history().empty() && display.raw().empty());
+            analyser.prepare (48000, toAudioChannelSet (OutputLayout::sevenOneTwo)); feed.poll();
+            expect (display.snapshot().inputAvailable && display.snapshot().pair == VisualiserChannelPair { 8, 9 });
+            display.setVisible (view, false);
+        }
+        beginTest ("Channel modes render offscreen and preserve their held frame across resizing");
+        juce::TemporaryFile temp; SkinManager manager; SkinValidationReport report;
+        if (! manager.initialise (temp.getFile(), report)) { expect (false, report.toText()); return; }
+        const auto session = manager.activeSession(); session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        { return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style), &session->animations(), session.get(), false, session.get() }; }, renderer);
+        AudioVisualiser analyser; analyser.prepare (48000, juce::AudioChannelSet::stereo());
+        AudioVisualiserFeed feed (analyser); AudioVisualiserDisplay display (feed);
+        TestUiRoot host;
+        AudioVisualiserComponent panel (display, adapter, VisualiserPlot::spectrogram);
+        host.setLookAndFeel (&adapter); host.addAndMakeVisible (panel); host.setSize (680, 420); panel.setBounds (host.getLocalBounds());
+        // TestUiRoot::createNewPeer returns TestComponentPeer with no native handle.
+        host.addToDesktop (0); host.setVisible (true); panel.refreshVisibility();
+        expect (host.getPeer()->getNativeHandle() == nullptr);
+        const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_CHANNEL_CAPTURES", {});
+        for (auto plot : visualiserPlots)
+        for (int mode = 0; mode < (plot == VisualiserPlot::stereo ? 1 : 6); ++mode)
+        {
+            panel.setPlot (plot);
+            auto options = display.options(); options.input.mode = static_cast<VisualiserChannelMode> (mode); options.historySeconds = 5;
+            display.setOptions (options);
+            auto signal = channelSignal (2); analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock()); awaitChannelFrame (display, feed);
+            expect (! display.history().empty());
+            display.setFrozen (true); const auto* held = &display.snapshot(); panel.setSize (620, 360);
+            expect (&display.snapshot() == held && display.isFrozen() && ! display.history().empty());
+            const auto image = panel.createComponentSnapshot (panel.getLocalBounds()); expect (image.isValid());
+            const auto saveCapture = [&] (const juce::Image& capture, const juce::String& suffix)
+            {
+                if (captures.isEmpty()) return;
+                const juce::File directory (captures); directory.createDirectory();
+                const auto file = directory.getChildFile ("plot-" + juce::String (static_cast<int> (plot)) + "-mode-"
+                    + juce::String (mode) + suffix + ".png");
+                auto output = file.createOutputStream();
+                expect (output && output->setPosition (0) && output->truncate().wasOk() && juce::PNGImageFormat().writeImageToStream (capture, *output));
+            };
+            saveCapture (image, {});
+            if (mode < 2 && plot != VisualiserPlot::stereo)
+            {
+                auto alternate = display.options();
+                if (plot == VisualiserPlot::spectrogram) alternate.spectrogram = SpectrogramMode::waterfall;
+                if (plot == VisualiserPlot::spectrum) alternate.spectrum = SpectrumMode::bars;
+                if (plot == VisualiserPlot::waveform) alternate.waveform = WaveformMode::scope;
+                display.setOptions (alternate);
+                const auto variant = panel.createComponentSnapshot (panel.getLocalBounds());
+                int changedSignalPixels = 0;
+                for (int y = 60; y < image.getHeight() - 50; ++y)
+                    for (int x = 80; x < image.getWidth() - 20; ++x)
+                        if (image.getPixelAt (x, y) != variant.getPixelAt (x, y)) ++changedSignalPixels;
+                expect (changedSignalPixels > 20, "The alternate renderer changes the signal drawing within the plot");
+                saveCapture (variant, "-alternate");
+                display.setOptions (options);
+            }
+            display.setFrozen (false);
+        }
+        host.setVisible (false); panel.refreshVisibility(); host.removeFromDesktop(); host.setLookAndFeel (nullptr);
+    }
+};
+static VisualiserChannelTests visualiserChannelTests;
+
+class VisualiserPaletteIsolationTests final : public juce::UnitTest
+{
+public:
+    VisualiserPaletteIsolationTests() : UnitTest ("Visualiser palette isolation", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Recolouring one same-input spectrogram preserves the other image, history and palette");
+        juce::TemporaryFile temp;
+        SkinManager manager;
+        SkinValidationReport report;
+        if (! manager.initialise (temp.getFile(), report)) { expect (false, report.toText()); return; }
+        const auto session = manager.activeSession();
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        AudioVisualiser analyser;
+        analyser.prepare (48000, juce::AudioChannelSet::stereo());
+        AudioVisualiserFeed feed (analyser);
+        AudioVisualiserDisplay first (feed), second (feed);
+        auto firstOptions = first.options(); firstOptions.historySeconds = 5;
+        auto secondOptions = firstOptions; secondOptions.palettes[0] = SignalPalette::viridis;
+        first.setOptions (firstOptions); second.setOptions (secondOptions);
+        TestUiRoot host;
+        AudioVisualiserComponent firstPlot (first, adapter, VisualiserPlot::spectrogram), secondPlot (second, adapter, VisualiserPlot::spectrogram);
+        host.setLookAndFeel (&adapter);
+        host.addAndMakeVisible (firstPlot); host.addAndMakeVisible (secondPlot);
+        host.setSize (1240, 360);
+        firstPlot.setBounds (0, 0, 620, 360); secondPlot.setBounds (620, 0, 620, 360);
+        host.addToDesktop (0); host.setVisible (true);
+        firstPlot.refreshVisibility(); secondPlot.refreshVisibility();
+        expect (host.getPeer()->getNativeHandle() == nullptr);
+        auto signal = channelSignal (2);
+        for (int block = 0; block < 24; ++block)
+        {
+            analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock());
+            awaitChannelFrame (second, feed);
+        }
+        expect (first.history().size() > 100 && &first.snapshot() == &second.snapshot());
+        const auto fingerprint = [] (juce::Component& component)
+        {
+            const auto image = component.createComponentSnapshot (component.getLocalBounds());
+            juce::Image::BitmapData pixels (image, juce::Image::BitmapData::readOnly);
+            uint64_t value = 1469598103934665603ULL;
+            for (int y = 0; y < pixels.height; ++y)
+                for (int x = 0; x < pixels.width; ++x)
+                    value = (value ^ pixels.getPixelColour (x, y).getARGB()) * 1099511628211ULL;
+            return value;
+        };
+        const auto otherImage = fingerprint (secondPlot);
+        const auto epoch = second.snapshot().epoch;
+        const auto rows = second.history().size();
+        const auto firstBins = second.history().front().spectrum;
+        const auto end = second.history().back().seconds;
+        for (int state = 0; state < 4; ++state)
+        {
+            first.setFrozen ((state & 1) != 0);
+            second.setFrozen ((state & 1) != 0);
+            const bool hidden = state >= 2;
+            const auto before = fingerprint (firstPlot);
+            if (hidden) { secondPlot.setVisible (false); secondPlot.refreshVisibility(); }
+            firstOptions.palettes[0] = state % 2 == 0 ? SignalPalette::ice : SignalPalette::ember;
+            first.setOptions (firstOptions);
+            expectEquals (first.history().size(), rows);
+            expectEquals (second.history().size(), rows);
+            expectEquals (second.snapshot().epoch, epoch);
+            expectWithinAbsoluteError (second.history().back().seconds, end, 1.e-9);
+            expect (second.history().front().spectrum == firstBins && second.options() == secondOptions);
+            expect (second.isFrozen() == ((state & 1) != 0));
+            if (hidden) { secondPlot.setVisible (true); secondPlot.refreshVisibility(); }
+            expect (fingerprint (firstPlot) != before, "The selected spectrogram is recoloured from its existing history");
+            expectEquals (fingerprint (secondPlot), otherImage, "The other spectrogram retains every rendered pixel");
+        }
+
+        beginTest ("A palette edit while both plots are hidden preserves their history after collection resumes");
+        first.setFrozen (false); second.setFrozen (false);
+        host.getPeer()->setVisible (false);
+        firstPlot.refreshVisibility(); secondPlot.refreshVisibility();
+        expectEquals (feed.visibleConsumers(), size_t { 0 });
+        firstOptions.palettes[0] = SignalPalette::inferno;
+        first.setOptions (firstOptions);
+        host.getPeer()->setVisible (true);
+        firstPlot.refreshVisibility(); secondPlot.refreshVisibility();
+        expectEquals (second.history().size(), rows);
+        expectEquals (second.snapshot().epoch, epoch);
+        expectWithinAbsoluteError (second.history().back().seconds, end, 1.e-9);
+        expectEquals (fingerprint (secondPlot), otherImage);
+        expect (second.options() == secondOptions);
+
+        beginTest ("Recolouring retains measured history through a bounded capture overflow");
+        juce::AudioBuffer<float> flood (2, AudioVisualiserSnapshot::fftSize * 256);
+        flood.clear();
+        analyser.push (flood, 0, flood.getNumSamples(), analyser.beginBlock());
+        double previous = analyser.snapshot().rawEndSeconds;
+        for (int attempt = 0; attempt < 100; ++attempt)
+        {
+            juce::Thread::sleep (10);
+            const auto next = analyser.snapshot().rawEndSeconds;
+            if (next == previous) break;
+            previous = next;
+        }
+        firstOptions.palettes[0] = SignalPalette::violet;
+        first.setOptions (firstOptions);
+        analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock());
+        awaitChannelFrame (second, feed);
+        expect (second.snapshot().droppedFrames > 0, "The fixture reaches an actual FIFO discontinuity");
+        expectEquals (second.snapshot().epoch, epoch);
+        expect (second.history().size() > rows && second.history().front().spectrum == firstBins);
+        expect (second.options() == secondOptions && first.options().palettes[0] == SignalPalette::violet);
+        const auto afterGap = fingerprint (secondPlot);
+        firstOptions.palettes[0] = SignalPalette::phosphor;
+        first.setOptions (firstOptions);
+        expectEquals (fingerprint (secondPlot), afterGap, "A later palette edit preserves the other chart's discontinuity rendering");
+        host.setVisible (false); firstPlot.refreshVisibility(); secondPlot.refreshVisibility();
+        host.removeFromDesktop(); host.setLookAndFeel (nullptr);
+    }
+};
+static VisualiserPaletteIsolationTests visualiserPaletteIsolationTests;
+
+
+class VisualiserSpectrogramSeamTests final : public juce::UnitTest
+{
+public:
+    VisualiserSpectrogramSeamTests() : UnitTest ("Visualiser spectrogram continuity", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Continuous history has identical pixels before and after rebuilding a wrapped raster");
+        juce::TemporaryFile temp;
+        SkinManager manager;
+        SkinValidationReport report;
+        if (! manager.initialise (temp.getFile(), report)) { expect (false, report.toText()); return; }
+        const auto session = manager.activeSession();
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        AudioVisualiser analyser;
+        analyser.prepare (48000, juce::AudioChannelSet::stereo());
+        AudioVisualiserFeed feed (analyser);
+        AudioVisualiserDisplay display (feed);
+        auto options = display.options();
+        options.historySeconds = 5;
+        options.palettes[0] = SignalPalette::inferno;
+        display.setOptions (options);
+        TestUiRoot host;
+        AudioVisualiserComponent plot (display, adapter, VisualiserPlot::spectrogram);
+        host.setLookAndFeel (&adapter); host.addAndMakeVisible (plot);
+        host.setSize (620, 360); plot.setBounds (host.getLocalBounds());
+        host.addToDesktop (0); host.setVisible (true); plot.refreshVisibility();
+        expect (host.getPeer()->getNativeHandle() == nullptr);
+        const auto signal = channelSignal (2);
+        const auto append = [&]
+        {
+            analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock());
+            awaitChannelFrame (display, feed);
+        };
+        for (int block = 0; block < 40; ++block) append();
+        expect (display.history().size() > 150);
+        expectEquals (display.snapshot().droppedFrames, uint64_t { 0 });
+        struct Size { int width; float scale; };
+        for (const bool separate : { false, true })
+        for (const auto size : { Size { 620, 1.f }, Size { 1240, 2.f }, Size { 2293, 1.5f } })
+        {
+            options.separateSpectrogramChannels = separate; display.setOptions (options);
+            host.setSize (size.width, 360); plot.setBounds (host.getLocalBounds());
+            append();
+            const auto before = plot.createComponentSnapshot (plot.getLocalBounds(), true, size.scale);
+            const auto rows = display.history().size();
+            plot.setVisible (false); plot.refreshVisibility();
+            plot.setVisible (true); plot.refreshVisibility();
+            expectEquals (display.history().size(), rows);
+            const auto after = plot.createComponentSnapshot (plot.getLocalBounds(), true, size.scale);
+            int different = 0;
+            for (int y = 0; y < before.getHeight(); ++y)
+                for (int x = 0; x < before.getWidth(); ++x)
+                    if (before.getPixelAt (x, y) != after.getPixelAt (x, y)) ++different;
+            expectEquals (different, 0, "Wrapped history differs at " + juce::String (size.width)
+                + " points / " + juce::String (size.scale) + " scale / " + (separate ? "separate" : "combined"));
+            const auto path = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_SEAM_CAPTURES", {});
+            if (path.isNotEmpty())
+            {
+                const juce::File directory (path); directory.createDirectory();
+                for (const auto& item : { std::pair { "wrapped", before }, std::pair { "rebuilt", after } })
+                {
+                    auto output = directory.getChildFile (juce::String (item.first) + "-" + juce::String (size.width)
+                        + (separate ? "-separate.png" : ".png")).createOutputStream();
+                    expect (output && output->setPosition (0) && output->truncate().wasOk()
+                            && juce::PNGImageFormat().writeImageToStream (item.second, *output));
+                }
+            }
+        }
+        host.setVisible (false); plot.refreshVisibility(); host.removeFromDesktop(); host.setLookAndFeel (nullptr);
+    }
+};
+static VisualiserSpectrogramSeamTests visualiserSpectrogramSeamTests;
+
+class VisualiserStereoSelectionTests final : public juce::UnitTest
+{
+public:
+    VisualiserStereoSelectionTests() : UnitTest ("Visualiser stereo selection", "audio") {}
+    void runTest() override
+    {
+        beginTest ("Channel selectors swap occupied positions and capture each selected physical signal");
+        for (const auto layout : { juce::AudioChannelSet::stereo(), juce::AudioChannelSet::quadraphonic(),
+                toAudioChannelSet (OutputLayout::fiveOne), toAudioChannelSet (OutputLayout::fiveOneTwo),
+                toAudioChannelSet (OutputLayout::sevenOneTwo) })
+        {
+            AudioVisualiser analyser;
+            analyser.prepare (48000, layout);
+            AudioVisualiserFeed feed (analyser);
+            AudioVisualiserDisplay display (feed);
+            ChannelObserver observer;
+            auto options = display.options();
+            options.input.mode = VisualiserChannelMode::midSide;
+            display.setOptions (options);
+            display.setSpatial (true);
+            display.setVisible (observer, true);
+            auto pcm = channelSignal (layout.size());
+            const auto verifyPair = [&] (VisualiserChannelPair expected)
+            {
+                expect (display.options().input.pair == expected, "Requested pair for " + juce::String (layout.size()) + " outputs");
+                expect (display.availablePair() == expected);
+                analyser.push (pcm, 0, pcm.getNumSamples(), analyser.beginBlock());
+                awaitChannelFrame (display, feed);
+                const auto& frame = display.snapshot();
+                expect (frame.inputAvailable && frame.pair == expected);
+                expect (frame.inputMode == VisualiserChannelMode::leftRight);
+                expect (display.raw().size() >= static_cast<size_t> (pcm.getNumSamples()));
+                if (display.raw().size() < static_cast<size_t> (pcm.getNumSamples())) return;
+                const auto raw = display.raw().last (static_cast<size_t> (pcm.getNumSamples()));
+                for (const auto sample : { 13, 117, 997, 8191 })
+                {
+                    expectWithinAbsoluteError (raw[static_cast<size_t> (sample)][0], pcm.getSample (expected.left, sample), 1.e-6f);
+                    expectWithinAbsoluteError (raw[static_cast<size_t> (sample)][1], pcm.getSample (expected.right, sample), 1.e-6f);
+                }
+                expectEquals (display.signalLabel (0), frame.channelLabels[expected.left]);
+                expectEquals (display.signalLabel (1), frame.channelLabels[expected.right]);
+            };
+            verifyPair ({ 0, 1 });
+            display.selectFirstChannel (1);
+            verifyPair ({ 1, 0 });
+            display.selectSecondChannel (1);
+            verifyPair ({ 0, 1 });
+            display.selectPair ({ layout.size() - 1, 0 });
+            verifyPair ({ layout.size() - 1, 0 });
+
+            for (const float polarity : { 1.f, -1.f })
+            {
+                for (int sample = 0; sample < pcm.getNumSamples(); ++sample)
+                {
+                    const auto value = static_cast<float> (0.6 * std::sin (juce::MathConstants<double>::twoPi * sample / 64));
+                    pcm.setSample (layout.size() - 1, sample, value);
+                    pcm.setSample (0, sample, polarity * value);
+                }
+                analyser.push (pcm, 0, pcm.getNumSamples(), analyser.beginBlock());
+                awaitChannelFrame (display, feed);
+                expectWithinAbsoluteError (display.correlation(), polarity, 1.e-6f);
+                for (const auto& sample : display.xy())
+                {
+                    const auto point = VisualiserPolarHistory::project (sample[0], sample[1]);
+                    expectWithinAbsoluteError (polarity > 0 ? point.side : point.mid, 0.f, 1.e-6f);
+                }
+            }
+            for (const bool firstOnly : { true, false })
+            {
+                pcm.clear();
+                std::fill_n (pcm.getWritePointer (firstOnly ? layout.size() - 1 : 0), pcm.getNumSamples(), 0.6f);
+                analyser.push (pcm, 0, pcm.getNumSamples(), analyser.beginBlock());
+                awaitChannelFrame (display, feed);
+                VisualiserPolarHistory polar;
+                polar.update (display.snapshot(), display.xy(), 0);
+                const auto peak = std::max_element (polar.levels().begin(), polar.levels().end());
+                expectEquals (static_cast<int> (peak - polar.levels().begin()),
+                              (VisualiserPolarHistory::bands - 1) * (firstOnly ? 1 : 3) / 4);
+            }
+            display.setVisible (observer, false);
+        }
+
+        beginTest ("Stereo plot axes follow the selected physical pair independently of equal signal geometry");
+        juce::TemporaryFile temp;
+        SkinManager manager;
+        SkinValidationReport report;
+        if (! manager.initialise (temp.getFile(), report)) { expect (false, report.toText()); return; }
+        const auto session = manager.activeSession();
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        AudioVisualiser analyser;
+        analyser.prepare (48000, toAudioChannelSet (OutputLayout::fiveOne));
+        AudioVisualiserFeed feed (analyser);
+        AudioVisualiserDisplay display (feed);
+        TestUiRoot host;
+        AudioVisualiserComponent plot (display, adapter, VisualiserPlot::stereo);
+        host.setLookAndFeel (&adapter); host.addAndMakeVisible (plot);
+        host.setSize (680, 420); plot.setBounds (host.getLocalBounds());
+        host.addToDesktop (0); host.setVisible (true); plot.refreshVisibility();
+        expect (host.getPeer()->getNativeHandle() == nullptr);
+        juce::AudioBuffer<float> pcm (6, 8192);
+        for (int channel = 0; channel < pcm.getNumChannels(); ++channel)
+            std::fill_n (pcm.getWritePointer (channel), pcm.getNumSamples(), 0.2f);
+        const auto capture = [&] (VisualiserChannelPair pair)
+        {
+            display.setFrozen (false);
+            display.selectPair (pair);
+            display.clear();
+            analyser.push (pcm, 0, pcm.getNumSamples(), analyser.beginBlock());
+            awaitChannelFrame (display, feed);
+            display.setFrozen (true);
+            expect (! display.history().empty());
+            return plot.createComponentSnapshot (plot.getLocalBounds());
+        };
+        for (const auto mode : { StereoMode::midSide, StereoMode::lissajous, StereoMode::fan,
+                               StereoMode::trail, StereoMode::polarSample, StereoMode::polarLevel })
+        {
+            auto options = display.options();
+            options.stereo = mode;
+            options.stereoCamera = { 0, 0, 1 };
+            options.trailMs = 100;
+            display.setOptions (options);
+            const auto front = capture ({ 0, 1 });
+            const auto centreLfe = capture ({ 2, 3 });
+            const auto reversed = capture ({ 1, 0 });
+            for (const auto& selected : { centreLfe, reversed })
+            {
+                int changedAxisPixels = 0;
+                for (int y = 70; y < front.getHeight() - 40; ++y)
+                    for (int x = 40; x < front.getWidth() - 15; ++x)
+                        if (front.getPixelAt (x, y) != selected.getPixelAt (x, y)) ++changedAxisPixels;
+                expect (changedAxisPixels > 10, "Physical axis captions must change in mode " + juce::String (static_cast<int> (mode)));
+            }
+            const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_STEREO_CAPTURES", {});
+            if (captures.isNotEmpty())
+            {
+                const juce::File directory (captures); directory.createDirectory();
+                for (const auto& item : { std::pair { "front", front }, std::pair { "centre-lfe", centreLfe }, std::pair { "reversed", reversed } })
+                {
+                    auto output = directory.getChildFile (juce::String (item.first) + "-" + juce::String (static_cast<int> (mode)) + ".png").createOutputStream();
+                    expect (output && output->setPosition (0) && output->truncate().wasOk()
+                            && juce::PNGImageFormat().writeImageToStream (item.second, *output));
+                }
+            }
+        }
+
+        beginTest ("M/S vectorscope and raw XY retain their distinct same-polarity and opposite-polarity geometry");
+        for (const auto mode : { StereoMode::midSide, StereoMode::lissajous })
+        {
+            auto options = display.options(); options.stereo = mode; display.setOptions (options);
+            pcm.clear();
+            const auto silence = capture ({ 0, 1 });
+            for (const float polarity : { 1.f, -1.f })
+            {
+                for (int sample = 0; sample < pcm.getNumSamples(); ++sample)
+                {
+                    const auto value = static_cast<float> (0.6 * std::sin (juce::MathConstants<double>::twoPi * sample / 64));
+                    pcm.setSample (0, sample, value);
+                    pcm.setSample (1, sample, polarity * value);
+                }
+                const auto signal = capture ({ 0, 1 });
+                juce::Rectangle<int> changed;
+                double count = 0, sumX = 0, sumY = 0, sumXY = 0;
+                for (int y = 70; y < signal.getHeight() - 40; ++y)
+                    for (int x = 40; x < signal.getWidth() - 15; ++x)
+                        if (signal.getPixelAt (x, y) != silence.getPixelAt (x, y))
+                        {
+                            const juce::Rectangle<int> pixel { x, y, 1, 1 };
+                            changed = count == 0 ? pixel : changed.getUnion (pixel);
+                            ++count; sumX += x; sumY += y; sumXY += x * y;
+                        }
+                expect (count > 50);
+                if (mode == StereoMode::midSide)
+                {
+                    expect ((polarity > 0 ? changed.getWidth() : changed.getHeight()) < 8);
+                    expect ((polarity > 0 ? changed.getHeight() : changed.getWidth()) > 60);
+                }
+                else
+                {
+                    expect (changed.getWidth() > 60 && changed.getHeight() > 60);
+                    expect ((count * sumXY - sumX * sumY) * polarity < 0,
+                            "XY is a rising diagonal for equal inputs and a falling diagonal for opposite inputs");
+                }
+            }
+        }
+        host.setVisible (false); plot.refreshVisibility(); host.removeFromDesktop(); host.setLookAndFeel (nullptr);
+    }
+};
+static VisualiserStereoSelectionTests visualiserStereoSelectionTests;
+
+class VisualiserCombinedSpectrogramTests final : public juce::UnitTest
+{
+public:
+    VisualiserCombinedSpectrogramTests() : UnitTest ("Visualiser combined displays", "audio") {}
+    void runTest() override
+    {
+        beginTest ("Combined bin power precedes max-band reduction for live and compressed spectra");
+        for (const auto scale : { VisualiserScale::linear, VisualiserScale::logarithmic })
+        {
+            VisualiserFilterBank bank; bank.prepare (40960, 20000, scale, 1);
+            std::array<float, VisualiserHistoryRow::bands> first {}, second {};
+            first[8] = 1; second[12] = 1;
+            auto a = std::make_shared<VisualiserHistoryRow::Spectrum>();
+            auto b = std::make_shared<VisualiserHistoryRow::Spectrum>();
+            (*a)[8] = 255; (*b)[12] = 255;
+            VisualiserHistoryRow row; row.spectrum = a; row.spectrumSecondary = b;
+            std::array<float, 1> live {}, history {};
+            for (const auto mode : { VisualiserChannelMode::leftRight, VisualiserChannelMode::midSide, VisualiserChannelMode::left })
+            {
+                bank.projectCombined (first, second, live, mode);
+                bank.projectCombined (row, history, mode);
+                const float expected = mode == VisualiserChannelMode::leftRight ? 0.5f : 1.f;
+                expectWithinAbsoluteError (live[0], expected, 1.e-6f);
+                expectWithinAbsoluteError (history[0], expected, 1.e-6f);
+            }
+        }
+
+        beginTest ("LR and half-sum MS retain the same physical pair energy across polarity and single-sided signals");
+        for (const float rightGain : { 1.f, -1.f, 0.f })
+        {
+            AudioVisualiser analyser; analyser.prepare (48000, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (analyser);
+            AudioVisualiserDisplay lr (feed), ms (feed);
+            ChannelObserver leftView, midView;
+            auto options = lr.options(); options.peakHold = true; lr.setOptions (options);
+            options.input.mode = VisualiserChannelMode::midSide; ms.setOptions (options);
+            lr.setVisible (leftView, true); ms.setVisible (midView, true);
+            juce::AudioBuffer<float> pcm (2, 8192);
+            for (int sample = 0; sample < pcm.getNumSamples(); ++sample)
+            {
+                const auto value = static_cast<float> (0.5 * std::sin (juce::MathConstants<double>::twoPi * sample / 64));
+                pcm.setSample (0, sample, value); pcm.setSample (1, sample, value * rightGain);
+            }
+            analyser.push (pcm, 0, pcm.getNumSamples(), analyser.beginBlock()); awaitChannelFrame (ms, feed);
+            expect (! lr.history().empty() && ! ms.history().empty());
+            expectWithinAbsoluteError (*std::max_element (lr.peakSpectrum().begin(), lr.peakSpectrum().end()),
+                                       *std::max_element (ms.peakSpectrum().begin(), ms.peakSpectrum().end()), 1.e-6f);
+            if (! lr.history().empty() && ! ms.history().empty())
+                for (const auto scale : { VisualiserScale::linear, VisualiserScale::logarithmic, VisualiserScale::mel })
+                {
+                    VisualiserFilterBank bank; bank.prepare (48000, 20000, scale, 64);
+                    std::array<float, 64> lrPower {}, msPower {}, lrHistory {}, msHistory {};
+                    bank.projectCombined (lr.snapshot().spectrumPower, lr.snapshot().spectrumPowerSecondary,
+                                          lrPower, VisualiserChannelMode::leftRight);
+                    bank.projectCombined (ms.snapshot().spectrumPower, ms.snapshot().spectrumPowerSecondary,
+                                          msPower, VisualiserChannelMode::midSide);
+                    bank.projectCombined (lr.history().back(), lrHistory, VisualiserChannelMode::leftRight);
+                    bank.projectCombined (ms.history().back(), msHistory, VisualiserChannelMode::midSide);
+                    const auto peak = static_cast<size_t> (std::max_element (lrPower.begin(), lrPower.end()) - lrPower.begin());
+                    for (size_t band = 0; band < lrPower.size(); ++band)
+                        expectWithinAbsoluteError (lrPower[band], msPower[band], 1.e-6f);
+                    if (scale == VisualiserScale::linear)
+                        expectWithinAbsoluteError (lrPower[peak], rightGain == 0 ? 0.125f : 0.25f, 0.0001f);
+                    // Independently quantized histories differ by at most one 160/254 dB step.
+                    expect (std::abs (10.f * std::log10 (lrHistory[peak] / msHistory[peak])) <= 160.f / 254.f + 0.001f);
+                }
+            lr.setVisible (leftView, false); ms.setVisible (midView, false);
+        }
+
+        beginTest ("Presentation preferences persist independently in panels and windows with combined legacy defaults");
+        {
+            const auto defaults = readVisualiserPreferences ({});
+            expect (! defaults.separateSpectrogramChannels && ! defaults.separateSpectrumChannels && ! defaults.overlay);
+            auto separate = defaults; separate.separateSpectrogramChannels = separate.separateSpectrumChannels = true; separate.overlay = true;
+            expect (readVisualiserPreferences (storeVisualiserPreferences (separate)) == separate);
+            auto legacy = storeVisualiserPreferences (separate);
+            legacy.removeProperty ("separateSpectrogramChannels", nullptr); legacy.removeProperty ("separateSpectrumChannels", nullptr);
+            const auto migrated = readVisualiserPreferences (legacy);
+            expect (! migrated.separateSpectrogramChannels && ! migrated.separateSpectrumChannels && migrated.overlay);
+            VisualiserWorkspaceState state;
+            state.panels = { { "combined", VisualiserPlot::spectrogram, defaults }, { "separate", VisualiserPlot::spectrum, separate } };
+            state.windows = { { { "overlay", VisualiserPlot::waveform, separate }, {} } };
+            juce::ValueTree app ("AppState"); app.appendChild (storeVisualiserWorkspace (state), nullptr);
+            expect (readVisualiserWorkspace (app) == state);
+        }
+
+        beginTest ("Equal stereo signals share a full-size spectrogram and spectrum by default");
+        juce::TemporaryFile temp;
+        SkinManager manager;
+        SkinValidationReport report;
+        if (! manager.initialise (temp.getFile(), report)) { expect (false, report.toText()); return; }
+        const auto session = manager.activeSession();
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        AudioVisualiser analyser;
+        analyser.prepare (48000, juce::AudioChannelSet::stereo());
+        AudioVisualiserFeed feed (analyser);
+        AudioVisualiserDisplay combined (feed), single (feed);
+        auto options = single.options(); options.input.mode = VisualiserChannelMode::left; single.setOptions (options);
+        TestUiRoot host;
+        AudioVisualiserComponent combinedPlot (combined, adapter, VisualiserPlot::spectrogram);
+        AudioVisualiserComponent singlePlot (single, adapter, VisualiserPlot::spectrogram);
+        host.setLookAndFeel (&adapter); host.addAndMakeVisible (combinedPlot); host.addAndMakeVisible (singlePlot);
+        host.setSize (1360, 420); combinedPlot.setBounds (0, 0, 680, 420); singlePlot.setBounds (680, 0, 680, 420);
+        host.addToDesktop (0); host.setVisible (true); combinedPlot.refreshVisibility(); singlePlot.refreshVisibility();
+        expect (host.getPeer()->getNativeHandle() == nullptr);
+        auto pcm = channelSignal (2);
+        pcm.copyFrom (1, 0, pcm, 0, 0, pcm.getNumSamples());
+        analyser.push (pcm, 0, pcm.getNumSamples(), analyser.beginBlock());
+        awaitChannelFrame (combined, feed);
+        combined.setFrozen (true); single.setFrozen (true);
+        const auto difference = [] (const juce::Image& a, const juce::Image& b, juce::Rectangle<int> bounds)
+        {
+            int count = 0;
+            for (int y = bounds.getY(); y < bounds.getBottom(); ++y)
+                for (int x = bounds.getX(); x < bounds.getRight(); ++x)
+                    if (a.getPixelAt (x, y) != b.getPixelAt (x, y)) ++count;
+            return count;
+        };
+        const auto save = [&] (const juce::Image& image, const juce::String& name)
+        {
+            const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_COMBINED_CAPTURES", {});
+            if (captures.isEmpty()) return;
+            const juce::File directory (captures); directory.createDirectory();
+            auto output = directory.getChildFile (name + ".png").createOutputStream();
+            expect (output && output->setPosition (0) && output->truncate().wasOk()
+                    && juce::PNGImageFormat().writeImageToStream (image, *output));
+        };
+        const juce::Rectangle<int> signalArea { 80, 70, 585, 310 };
+        for (const auto kind : { VisualiserPlot::spectrogram, VisualiserPlot::spectrum })
+        for (int variant = 0; variant < 2; ++variant)
+        {
+            combinedPlot.setPlot (kind); singlePlot.setPlot (kind);
+            options = combined.options(); options.spectrogram = static_cast<SpectrogramMode> (variant);
+            options.spectrum = static_cast<SpectrumMode> (variant); combined.setOptions (options);
+            options = single.options(); options.spectrogram = static_cast<SpectrogramMode> (variant);
+            options.spectrum = static_cast<SpectrumMode> (variant); single.setOptions (options);
+            const auto stereoImage = combinedPlot.createComponentSnapshot (combinedPlot.getLocalBounds());
+            const auto singleImage = singlePlot.createComponentSnapshot (singlePlot.getLocalBounds());
+            expectEquals (difference (stereoImage, singleImage, signalArea), 0,
+                          "Combined equal stereo must match the physical single-signal energy image");
+            const auto* held = &combined.snapshot();
+            const auto rows = combined.history().size();
+            options = combined.options();
+            if (kind == VisualiserPlot::spectrogram) options.separateSpectrogramChannels = true;
+            else options.separateSpectrumChannels = true;
+            combined.setOptions (options);
+            const auto separateImage = combinedPlot.createComponentSnapshot (combinedPlot.getLocalBounds());
+            expect (difference (stereoImage, separateImage, signalArea) > 10);
+            expect (&combined.snapshot() == held && combined.isFrozen() && combined.history().size() == rows);
+            expectEquals (difference (singleImage, singlePlot.createComponentSnapshot (singlePlot.getLocalBounds()), singleImage.getBounds()), 0,
+                          "Changing presentation leaves the other panel's pixels unchanged");
+            const auto name = kind == VisualiserPlot::spectrogram ? (variant == 0 ? "spectrogram-flat" : "spectrogram-waterfall")
+                                                                 : (variant == 0 ? "spectrum-curve" : "spectrum-bars");
+            save (stereoImage, juce::String (name) + "-combined"); save (separateImage, juce::String (name) + "-separate");
+            if (kind == VisualiserPlot::spectrogram) options.separateSpectrogramChannels = false;
+            else options.separateSpectrumChannels = false;
+            combined.setOptions (options);
+            expectEquals (difference (stereoImage, combinedPlot.createComponentSnapshot (combinedPlot.getLocalBounds()), stereoImage.getBounds()), 0,
+                          "Restoring combined presentation rebuilds the same frozen image");
+        }
+
+        beginTest ("Waveform overlay shares the plot while preserving both samples and other presentation choices");
+        combined.setFrozen (false);
+        pcm = channelSignal (2);
+        analyser.push (pcm, 0, pcm.getNumSamples(), analyser.beginBlock()); awaitChannelFrame (combined, feed);
+        combined.setFrozen (true); combinedPlot.setPlot (VisualiserPlot::waveform);
+        const auto* held = &combined.snapshot();
+        const std::vector<AudioVisualiserSnapshot::StereoSample> raw (combined.raw().begin(), combined.raw().end());
+        for (const auto mode : { WaveformMode::overview, WaveformMode::scope })
+        {
+            options = combined.options(); options.waveform = mode; options.overlay = false; combined.setOptions (options);
+            const auto separate = combinedPlot.createComponentSnapshot (combinedPlot.getLocalBounds());
+            options.overlay = true; combined.setOptions (options);
+            const auto overlay = combinedPlot.createComponentSnapshot (combinedPlot.getLocalBounds());
+            expect (difference (separate, overlay, signalArea) > 10);
+            expect (&combined.snapshot() == held && combined.isFrozen());
+            expect (std::equal (raw.begin(), raw.end(), combined.raw().begin(), combined.raw().end()));
+            expect (! combined.options().separateSpectrogramChannels && ! combined.options().separateSpectrumChannels);
+            const auto name = mode == WaveformMode::overview ? "waveform-overview" : "waveform-scope";
+            save (separate, juce::String (name) + "-separate"); save (overlay, juce::String (name) + "-overlay");
+        }
+        host.setVisible (false); combinedPlot.refreshVisibility(); singlePlot.refreshVisibility();
+        host.removeFromDesktop(); host.setLookAndFeel (nullptr);
+    }
+};
+static VisualiserCombinedSpectrogramTests visualiserCombinedSpectrogramTests;

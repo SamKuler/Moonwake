@@ -12,6 +12,7 @@ const std::map<juce::String, SkinExpressionType>& skinLayoutContextTypes()
         { "view.queueOpen", SkinExpressionType::boolean },
         { "view.lyricsOpen", SkinExpressionType::boolean },
         { "view.listeningView", SkinExpressionType::string },
+        { "view.navigationCanGoBack", SkinExpressionType::boolean },
         { "view.customAccent", SkinExpressionType::boolean },
         { "view.settingsTaskActive", SkinExpressionType::boolean },
         { "view.settingsSection", SkinExpressionType::string },
@@ -46,6 +47,7 @@ std::optional<SkinExpressionValue> SkinLayoutState::lookup (std::string_view pat
     if (path == "view.queueOpen") return queueOpen;
     if (path == "view.lyricsOpen") return lyricsOpen;
     if (path == "view.listeningView") return juce::String (listeningViewName (listeningView).data());
+    if (path == "view.navigationCanGoBack") return navigationCanGoBack;
     if (path == "view.customAccent") return customAccent;
     if (path == "view.settingsTaskActive") return settingsTaskActive;
     if (path == "view.settingsSection") return juce::String (settingsSectionName (settingsSection).data());
@@ -88,6 +90,8 @@ std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String
     if (mediaState) expand (&SkinLayoutState::systemMediaAvailable, std::array { false, true });
     if (paths.contains ("view.systemPlaybackActive"))
         expand (&SkinLayoutState::systemPlaybackActive, std::array { false, true });
+    if (paths.contains ("view.navigationCanGoBack"))
+        expand (&SkinLayoutState::navigationCanGoBack, std::array { false, true });
     if (paths.contains ("view.darkAppearance"))
         expand (&SkinLayoutState::darkAppearance, std::array { false, true });
     // Queue and lyrics controls have reachability contracts even without expressions.

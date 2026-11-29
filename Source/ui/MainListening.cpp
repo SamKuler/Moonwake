@@ -167,6 +167,13 @@ void MainComponent::initialiseListeningControls()
              &nowPlayingPositionLabel, &nowPlayingFavourite, &miniExpandButton, &miniOptionsButton,
              &effectsBrowserOpenButton, &effectsBrowserCloseButton, &transportArtwork, &transportTitleLabel, &transportArtistLabel })
         addAndMakeVisible (component);
+    transportArtwork.setOpenAction ([this]
+    {
+        if (playerPresentation == PlayerPresentation::mini) restorePresentation();
+        setListeningView (controller.getPreferredListeningView());
+        setWorkspaceMode (WorkspaceMode::listening);
+        musicLibraryPanel.showPlayer();
+    });
     lyricsToggleButton.setButtonText ("Lyrics");
     lyricsToggleButton.setTooltip ("Show or hide lyrics");
     lyricsActionsButton.setButtonText ("Lyrics options");
@@ -378,6 +385,7 @@ SkinLayoutState MainComponent::layoutState() const
              controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID
                  && systemMedia->hasMedia() };
     result.systemPlaybackActive = controller.isSystemPlaybackActive();
+    result.navigationCanGoBack = musicLibraryPanel.canGoBack();
     if (settingsDrawerOpen)
         switch (settingsSection)
         {
@@ -465,6 +473,7 @@ void MainComponent::setListeningView (ListeningView view)
 {
     if (listeningView == view) return;
     listeningView = view;
+    controller.rememberListeningView (view);
     revealPlayerControls (false);
     updateLyricsControls();
     resized();

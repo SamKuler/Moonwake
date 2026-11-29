@@ -12,16 +12,20 @@ public:
         auto first = makeVisualiserPanel (VisualiserPlot::spectrum);
         first.options.spectrumFrequency.scale = VisualiserScale::linear;
         first.options.palettes[1] = SignalPalette::ice;
+        first.options.input = { { 4, 5 }, VisualiserChannelMode::midSide };
         first.options.waterfallCamera = { 0.25f, -0.5f, 2.f };
         auto second = makeVisualiserPanel (VisualiserPlot::spectrum);
         second.options.spectrumFrequency.scale = VisualiserScale::mel;
         second.options.bands = 128;
+        second.options.input = { { 8, 9 }, VisualiserChannelMode::side };
         second.options.palettes[1] = SignalPalette::viridis;
         second.options.stereoCamera = { -1.f, 0.75f, 0.5f };
         saved.visualiserWorkspace.panels = { first, second };
         auto a = makeVisualiserPanel (VisualiserPlot::stereo), b = makeVisualiserPanel (VisualiserPlot::stereo);
         a.options.stereo = StereoMode::polarSample;
+        a.options.input.pair = { 6, 7 };
         b.options.stereo = StereoMode::polarLevel;
+        b.options.input.pair = { 2, 3 };
         saved.visualiserWorkspace.windows = { { a, { "10 20 640 360", true } }, { b, { "700 40 440 480", false } } };
         const auto document = AppStateStore::toValueTree (saved).createXml();
         expect (document != nullptr);
@@ -63,6 +67,18 @@ public:
         juce::ValueTree converted ("MoonwakeState");
         converted.appendChild (storeVisualiserWorkspace (migrated), nullptr);
         expect (readVisualiserWorkspace (converted) == migrated);
+
+        beginTest ("Legacy input defaults and invalid persisted channel selections resolve to usable inputs");
+        const juce::ValueTree oldOptions ("Visualiser");
+        expect (readVisualiserPreferences (oldOptions).input == VisualiserInput {});
+        auto invalid = storeVisualiserPreferences (first.options);
+        invalid.setProperty ("inputLeft", -1, nullptr);
+        invalid.setProperty ("inputRight", maximumOutputChannels, nullptr);
+        invalid.setProperty ("inputMode", 99, nullptr);
+        expect (readVisualiserPreferences (invalid).input == VisualiserInput {});
+        invalid.setProperty ("inputLeft", 5, nullptr);
+        invalid.setProperty ("inputRight", 5, nullptr);
+        expect (readVisualiserPreferences (invalid).input.pair == VisualiserChannelPair {});
 
         beginTest ("Invalid or duplicate stored instance identifiers cannot alias a different panel");
         auto tree = storeVisualiserWorkspace (saved.visualiserWorkspace);

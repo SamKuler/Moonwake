@@ -30,9 +30,6 @@ private:
     std::function<void (VisualiserPlot)> add;
     std::function<void()> freezeAll, clearAll;
     std::function<bool()> allFrozen;
-    juce::ComboBox pairs;
-    juce::Label trackLabel, pairLabel, status;
+    juce::Label trackLabel, status;
     juce::String windowIcon = "openWindow", rateText, fullStatus;
-    std::vector<VisualiserChannelPair> choices;
-    juce::StringArray labels;
 };

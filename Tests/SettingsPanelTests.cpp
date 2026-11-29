@@ -213,7 +213,8 @@ struct PanelSkin
     PanelSkin() : adapter ([this] (const juce::Component&, SkinRenderTarget target,
                                    const juce::String& style)
     {
-        return JuceSkinAdapter::RuntimeBinding { compiled ? compiled->resolveStyle (target, style) : nullptr };
+        return JuceSkinAdapter::RuntimeBinding { compiled ? compiled->resolveStyle (target, style) : nullptr,
+            session ? &session->animations() : nullptr, session.get(), false, session.get() };
     }, renderer)
     {
         const auto package = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
@@ -222,6 +223,7 @@ struct PanelSkin
 
     SkinValidationReport report;
     std::shared_ptr<const CompiledSkin> compiled;
+    std::shared_ptr<SkinSession> session;
     SkinRenderer renderer;
     JuceSkinAdapter adapter;
 };
@@ -1610,7 +1612,105 @@ public:
                                 expect (skins.applyControl().isVisible());
                         }
                     }
+            beginTest ("built-in Settings keeps form controls aligned and separates collection and selection actions");
+            const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_SETTINGS_FLOW_CAPTURES", {});
+            if (captures.isNotEmpty())
+            {
+                expect (juce::File (captures).createDirectory().wasOk());
+                root.setLookAndFeel (&foundationSkin.adapter);
+                title.setText ("Settings", juce::dontSendNotification);
+                for (size_t index = 0; index < sectionButtons.size(); ++index)
+                    sectionButtons[index].setButtonText (juce::String (settingsSectionNames[index].data()).toUpperCase().substring (0, 1)
+                        + juce::String (settingsSectionNames[index].data()).substring (1));
+                for (const auto& [id, caption] : std::map<juce::String, juce::String> {
+                    { "settings.appearance.heading", "Appearance" }, { "settings.appearance.modeLabel", "Theme" },
+                    { "settings.appearance.accentLabel", "Accent" }, { "app.brand.title", "Moonwake" } })
+                    if (auto* label = dynamic_cast<juce::Label*> (bindings.find (id))) label->setText (caption, juce::dontSendNotification);
+                for (const auto& [id, caption] : std::map<juce::String, juce::String> {
+                    { "settings.appearance.mode", "System" }, { "settings.appearance.accent", "Neutral" } })
+                    if (auto* selector = dynamic_cast<juce::ComboBox*> (bindings.find (id)))
+                    {
+                        selector->addItem (caption, 1);
+                        selector->setSelectedId (1, juce::dontSendNotification);
+                    }
+                loudness.refresh();
+            }
+            for (const auto skin : { SkinSelection { "builtin.default", "1.1.0" }, SkinSelection { "builtin.foundation", "1.0.0" } })
+            {
+                if (skin.id == "builtin.foundation") manager.restoreFoundation();
+                else expect (manager.activate (skin, false, report), report.toText());
+                if (captures.isNotEmpty())
+                {
+                    foundationSkin.session = manager.activeSession();
+                    foundationSkin.compiled = foundationSkin.session->compiledSkin();
+                    foundationSkin.session->animations().setReduceMotionEnabled (true);
+                }
+                for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
+                    for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
+                        for (const bool dark : { false, true })
+                        for (const auto section : { SettingsSection::plugins, SettingsSection::appearance, SettingsSection::loudness })
+                            for (const bool active : { false, true })
+                {
+                    root.setSize (size.x, size.y);
+                    SkinLayoutState state;
+                    state.settingsSection = section;
+                    state.settingsTaskActive = active;
+                    state.darkAppearance = dark;
+                    SkinValidationReport result;
+                    expect (host.apply (SkinLayoutEntry::settings, root.getLocalBounds(), 1.0f, result, workspace, state), result.toText());
+                    const auto bounds = [&] (const char* id)
+                    {
+                        auto* control = bindings.find (id);
+                        return root.getLocalArea (control, control->getLocalBounds());
+                    };
+                    const juce::String prefix = section == SettingsSection::plugins ? "settings.plugins."
+                        : section == SettingsSection::appearance ? "settings.skins." : "settings.loudness.";
+                    for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+                    {
+                        auto* control = bindings.find (descriptor.id);
+                        if (! descriptor.id.startsWith (prefix) || ! control || ! control->isVisible()) continue;
+                        if (descriptor.kind == SkinComponentKind::textButton || descriptor.kind == SkinComponentKind::toggleButton
+                            || descriptor.kind == SkinComponentKind::comboBox || descriptor.kind == SkinComponentKind::textEditor)
+                            expectEquals (control->getHeight(), 32, skin.id + ": " + descriptor.id);
+                    }
+                    if (section == SettingsSection::appearance)
+                    {
+                        expect (skins.removeControl().isVisible());
+                        expect (bounds ("settings.skins.import").getBottom() <= bounds ("settings.skins.library").getY());
+                        expect (bounds ("settings.skins.remove").getY() >= bounds ("settings.skins.library").getBottom());
+                        expect (skins.importControl().getExplicitFocusOrder() < skins.libraryControl().getExplicitFocusOrder());
+                        expect (skins.libraryControl().getExplicitFocusOrder() < skins.removeControl().getExplicitFocusOrder());
+                        expect (skins.previewControl().isVisible() != active);
+                        expect (skins.cancelPreviewControl().isVisible() == active && skins.applyControl().isVisible() == active);
+                    }
+                    if (section == SettingsSection::plugins)
+                    {
+                        expectEquals (bounds ("settings.plugins.scanFolder").getY(), bounds ("settings.plugins.customDirectories").getY());
+                        expectEquals (bounds ("settings.plugins.filter").getY(), bounds ("settings.plugins.typeFilter").getY());
+                        expect (bounds ("settings.plugins.scanScope").getBottom() < bounds ("settings.plugins.filter").getY());
+                        expect (bounds ("settings.plugins.filter").getBottom() <= bounds ("settings.plugins.knownList").getY());
+                        expect (plugins.scanAllControl().isVisible() != active && plugins.cancelControl().isVisible() == active);
+                    }
+                    if (section == SettingsSection::loudness)
+                    {
+                        expect (bindings.find ("settings.loudness.analyze")->isVisible() != active);
+                        expect (bindings.find ("settings.loudness.cancel")->isVisible() == active);
+                    }
+                    if (captures.isNotEmpty() && skin.id == "builtin.default" && workspace == WorkspaceMode::listening && active == dark)
+                    {
+                        for (size_t index = 0; index < sectionButtons.size(); ++index)
+                            sectionButtons[index].setToggleState (index == static_cast<size_t> (section), juce::dontSendNotification);
+                        const auto name = juce::String (settingsSectionNames[static_cast<size_t> (section)].data())
+                            + "-" + juce::String (size.x) + (dark ? "-dark-active" : "-light-idle") + ".png";
+                        const auto image = root.createComponentSnapshot (root.getLocalBounds());
+                        auto output = juce::File (captures).getChildFile (name).createOutputStream();
+                        expect (output && output->setPosition (0) && output->truncate().wasOk()
+                            && juce::PNGImageFormat().writeImageToStream (image, *output));
+                    }
+                }
+            }
             host.clear();
+            root.setLookAndFeel (nullptr);
             static_cast<void> (rootDirectory.deleteRecursively());
         }
     }

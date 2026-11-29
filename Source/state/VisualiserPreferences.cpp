@@ -27,6 +27,9 @@ juce::ValueTree storeVisualiserPreferences (const VisualiserOptions& o)
 {
     juce::ValueTree t ("Visualiser");
     auto write = [&] (auto key, auto value) { t.setProperty (key, value, nullptr); };
+    write ("inputLeft", o.input.pair.left);
+    write ("inputRight", o.input.pair.right);
+    write ("inputMode", static_cast<int> (o.input.mode));
     write ("spectrogram", static_cast<int> (o.spectrogram));
     write ("spectrum", static_cast<int> (o.spectrum));
     write ("waveform", static_cast<int> (o.waveform));
@@ -39,6 +42,8 @@ juce::ValueTree storeVisualiserPreferences (const VisualiserOptions& o)
     write ("amplitude", o.amplitude);
     write ("overlay", o.overlay);
     write ("peakHold", o.peakHold);
+    write ("separateSpectrogramChannels", o.separateSpectrogramChannels);
+    write ("separateSpectrumChannels", o.separateSpectrumChannels);
     for (size_t i = 0; i < o.palettes.size(); ++i)
         write ("palette" + juce::String (static_cast<int> (i)), static_cast<int> (o.palettes[i]));
     const auto frequency = [&] (const char* name, FrequencyOptions f)
@@ -67,6 +72,11 @@ juce::ValueTree storeVisualiserPreferences (const VisualiserOptions& o)
 VisualiserOptions readVisualiserPreferences (const juce::ValueTree& t)
 {
     VisualiserOptions o;
+    o.input.pair.left = enumChoice (t, "inputLeft", 0, maximumOutputChannels);
+    o.input.pair.right = enumChoice (t, "inputRight", 1, maximumOutputChannels);
+    o.input.mode = enumChoice (t, "inputMode", o.input.mode, 6);
+    if (o.input.pair.left == o.input.pair.right && o.input.mode != VisualiserChannelMode::left
+        && o.input.mode != VisualiserChannelMode::right) o.input.pair = {};
     o.spectrogram = enumChoice (t, "spectrogram", o.spectrogram, 2);
     o.spectrum = enumChoice (t, "spectrum", o.spectrum, 2);
     o.waveform = enumChoice (t, "waveform", o.waveform, 2);
@@ -84,6 +94,8 @@ VisualiserOptions readVisualiserPreferences (const juce::ValueTree& t)
             if (parsed == value) o.amplitude = value;
     o.overlay = choice (t, "overlay", 0, { 0, 1 }) == 1;
     o.peakHold = choice (t, "peakHold", 0, { 0, 1 }) == 1;
+    o.separateSpectrogramChannels = choice (t, "separateSpectrogramChannels", 0, { 0, 1 }) == 1;
+    o.separateSpectrumChannels = choice (t, "separateSpectrumChannels", 0, { 0, 1 }) == 1;
     for (size_t i = 0; i < o.palettes.size(); ++i)
         o.palettes[i] = enumChoice (t, "palette" + juce::String (static_cast<int> (i)), o.palettes[i], 8);
     const auto frequency = [&] (const char* name, FrequencyOptions& f)

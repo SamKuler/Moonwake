@@ -23,11 +23,11 @@ private:
 };
 }
 
-void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle<float> r)
+void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle<float> r, int channel)
 {
     if (! columns || spectrogram.isNull()) return;
     const Projection project (r, opts.waterfallCamera);
-    const int width = spectrogram.getWidth();
+    const int width = spectrogram.getWidth() / 2;
     const int slices = std::min (columns, 100);
     const VisualiserBandAxis axis { opts.historyFrequency.scale, textureBands };
     const bool lightCanvas = colours (0)[0].getPerceivedBrightness() >= 0.5f;
@@ -48,7 +48,7 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
         bool aboveFloor = false;
         for (int b = 0; b < textureBands; ++b)
         {
-            const auto offset = static_cast<size_t> (column * textureBands + b);
+            const auto offset = static_cast<size_t> ((channel * width + column) * textureBands + b);
             const float level = heights[offset] / 255.f;
             strongest = std::max (strongest, level);
             const auto pt = project (static_cast<float> (2 * axis.centre (b) - 1), 2 * level - 0.8f, z);
@@ -122,7 +122,7 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
             g.setColour (ink.withMultipliedAlpha (0.07f + 0.72f * age * age));
             g.strokePath (path, juce::PathStrokeType (style.traceWidth.value_or (1.05f) * 0.85f, juce::PathStrokeType::curved));
         }
-        const std::array names { "L", "R", "Now" };
+        const std::array names { shared.signalLabel (0), shared.signalLabel (1), juce::String ("Now") };
         const float labelH = std::min (r.getHeight(), axisLineHeight());
         for (size_t i = 0; i < axes.size(); ++i)
         {
@@ -169,8 +169,11 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
                 const auto edge = origin.getPointOnCircumference (radius, angle);
                 g.setColour (grid);
                 g.drawLine ({ origin, edge });
-                const char* name = i == 32 ? "M" : i == 16 ? "L" : i == 48 ? "R" : "Anti";
-                drawCaption (g, "plot.axis", name, { edge.x - 9, std::clamp (edge.y - 16, r.getY(), r.getBottom() - 16), 36, 16 });
+                const auto name = i == 32 ? juce::String ("M") : i == 16 ? shared.signalLabel (0)
+                    : i == 48 ? shared.signalLabel (1) : juce::String ("Anti");
+                drawCaption (g, "plot.axis", name,
+                    juce::Rectangle<float> (axisTextWidth (name), axisLineHeight())
+                        .withCentre ({ edge.x, edge.y - axisLineHeight() * 0.6f }).constrainedWithin (r));
             }
             const auto length = peak > 0 ? static_cast<float> (std::sqrt (energy[i] / peak)) : 0.f;
             fan.lineTo (origin.getPointOnCircumference (radius * length, angle));
@@ -188,6 +191,24 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         g.drawLine (centre.x - h, centre.y - h * d, centre.x + h, centre.y + h * d);
     g.drawLine (centre.x - h, centre.y, centre.x + h, centre.y);
     g.drawLine (centre.x, centre.y - h, centre.x, centre.y + h);
+    const auto label = [&] (const juce::String& text, juce::Point<float> point)
+    {
+        drawCaption (g, "plot.axis", text,
+            juce::Rectangle<float> (axisTextWidth (text), axisLineHeight()).withCentre (point).constrainedWithin (r));
+    };
+    if (ms)
+    {
+        label (shared.signalLabel (0), { centre.x - h, centre.y - h });
+        label (shared.signalLabel (1), { centre.x + h, centre.y - h });
+        label ("M", { centre.x, centre.y - h - axisLineHeight() * 0.6f });
+        label ("+S", { centre.x - h, centre.y + axisLineHeight() });
+        label ("-S", { centre.x + h, centre.y + axisLineHeight() });
+    }
+    else
+    {
+        label (shared.signalLabel (0), { centre.x + h, centre.y + axisLineHeight() });
+        label (shared.signalLabel (1), { centre.x, centre.y - h - axisLineHeight() * 0.6f });
+    }
     const auto position = [&] (const AudioVisualiserSnapshot::StereoSample& xy)
     {
         const float x = ms ? (xy[1] - xy[0]) * 0.5f : xy[0];
@@ -237,7 +258,8 @@ void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<flo
         const auto edge = origin.getPointOnCircumference (radius, angle);
         g.setColour (grid);
         g.drawLine ({ origin, edge }, i == 1 || i == 3 ? 0.8f : 0.55f);
-        const juce::String label = i == 0 || i == 4 ? "Anti" : i == 1 ? "L" : i == 3 ? "R" : "M";
+        const auto label = i == 0 || i == 4 ? juce::String ("Anti") : i == 1 ? shared.signalLabel (0)
+            : i == 3 ? shared.signalLabel (1) : juce::String ("M");
         const auto width = axisTextWidth (label);
         drawCaption (g, "plot.axis", label,
             juce::Rectangle<float> (width, labelHeight).withCentre ({ edge.x, edge.y - labelHeight * 0.6f }).constrainedWithin (r));

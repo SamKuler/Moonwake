@@ -304,6 +304,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
              button.dimensions = SkinComponentDimensions { 68, 28, 96, 32 }; return button; }(),
         version013Descriptor (makeDescriptor ("library.online.panel", Kind::onlineCatalog, { Entry::online }, {}, {}, {
             { "provider", "comboBox" }, { "query", "textEditor" }, { "action", "textButton" }, { "action.icon", "textButton", false },
+            { "heading", "label", false },
             { "action.primary", "textButton", false }, { "action.secondary", "textButton", false },
             { "results", "table" }, { "status", "label" }
         })),

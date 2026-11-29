@@ -188,7 +188,8 @@
                     "height": 32,
                     "width": 112,
                     "style": "textButton.default",
-                    "focusOrder": 111
+                    "focusOrder": 111,
+                    "visibleWhen": "view.navigationCanGoBack"
                   },
                   {
                     "id": "library-online-panel-page0",
@@ -827,7 +828,8 @@
                         "height": 32,
                         "width": 112,
                         "style": "textButton.default",
-                        "focusOrder": 111
+                        "focusOrder": 111,
+                        "visibleWhen": "view.navigationCanGoBack"
                       },
                       {
                         "id": "library-online-panel-page1",
@@ -1361,7 +1363,8 @@
                         "height": 32,
                         "width": 112,
                         "style": "textButton.default",
-                        "focusOrder": 111
+                        "focusOrder": 111,
+                        "visibleWhen": "view.navigationCanGoBack"
                       },
                       {
                         "id": "library-online-panel-page2",
@@ -2005,7 +2008,8 @@
                         "height": 32,
                         "width": 112,
                         "style": "textButton.default",
-                        "focusOrder": 111
+                        "focusOrder": 111,
+                        "visibleWhen": "view.navigationCanGoBack"
                       },
                       {
                         "id": "library-online-panel-page3",

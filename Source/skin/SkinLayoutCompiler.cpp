@@ -305,6 +305,7 @@ private:
         declaredSections = definition.settingsSections;
         const auto explicitPaths = statePaths;
         if (entry == SkinLayoutEntry::immersive) statePaths.insert ("window.fullscreen");
+        if (entry == SkinLayoutEntry::collection || entry == SkinLayoutEntry::online) statePaths.insert ("view.navigationCanGoBack");
         auto samples = skinLayoutStateSamples (statePaths);
         if (! supportsSourcesSection)
             std::erase_if (samples, [] (const auto& state) { return state.settingsSection == SettingsSection::sources; });
@@ -825,6 +826,10 @@ private:
                 if (viewState.liveInput && (descriptor.id == "transport.previous"
                     || descriptor.id == "transport.next" || descriptor.id == "transport.seek"
                     || descriptor.id == "transport.time" || descriptor.id == "queue.table")) continue;
+                if (descriptor.id == "library.back" && ! viewState.navigationCanGoBack) continue;
+                const auto processingFormat = descriptor.id == "settings.audio.sampleRate"
+                    || descriptor.id == "settings.audio.bufferSize" || descriptor.id == "settings.audio.channelLayout";
+                if (viewState.systemPlaybackActive && processingFormat) continue;
                 if (task && (viewState.settingsTaskActive ? descriptor.id == task->start
                     : descriptor.id == task->cancel || (task->apply && descriptor.id == task->apply)
                         || (task->progress && descriptor.id == task->progress))) continue;

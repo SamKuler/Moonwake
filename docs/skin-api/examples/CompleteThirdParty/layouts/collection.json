@@ -200,7 +200,8 @@
                     "height": 32,
                     "alignSelf": "start",
                     "shrink": 0,
-                    "focusOrder": 120
+                    "focusOrder": 120,
+                    "visibleWhen": "view.navigationCanGoBack"
                   },
                   {
                     "id": "room-collection-3",
@@ -1008,7 +1009,8 @@
                         "height": 32,
                         "alignSelf": "start",
                         "shrink": 0,
-                        "focusOrder": 120
+                        "focusOrder": 120,
+                        "visibleWhen": "view.navigationCanGoBack"
                       },
                       {
                         "id": "live-branch-00--room-collection-71",
@@ -1711,7 +1713,8 @@
                         "height": 32,
                         "alignSelf": "start",
                         "shrink": 0,
-                        "focusOrder": 120
+                        "focusOrder": 120,
+                        "visibleWhen": "view.navigationCanGoBack"
                       },
                       {
                         "id": "room-collection-71",
@@ -2524,7 +2527,8 @@
                         "height": 32,
                         "alignSelf": "start",
                         "shrink": 0,
-                        "focusOrder": 120
+                        "focusOrder": 120,
+                        "visibleWhen": "view.navigationCanGoBack"
                       },
                       {
                         "id": "live-branch-02--room-collection-3",

@@ -105,16 +105,16 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     fields[4].setPasswordCharacter (0x2022);
     fields[4].setTooltip ("Leave blank to keep the saved password for this server and user.");
     for (auto* c : std::initializer_list<juce::Component*> { &test, &list, &save, &directory, &up, &edit, &open, &add, &items,
-        &extensionLabel, &installed, &enabled, &extensionActions, &inspect, &accept,
+        &extensionLabel, &installed, &enabled, &extensionActions, &inspect, &accept, &dismiss,
         &providerLabel, &provider, &catalogueLabel, &catalogue, &playbackLabel, &playback,
         &qualityLabel, &quality, &updateNotice, &homepage, &updateLink, &budgetLabel, &cacheBudget, &usage, &measure, &clear,
         &assignments, &candidate }) addControl (*c);
-    label (assignments, "Source assignments");
+    label (assignments, "Online sources");
     label (candidate, "Package to install");
     status.setTitle ("Source task status"); progress.setTitle ("Source task progress");
     feedback.addAndMakeVisible (status); feedback.addAndMakeVisible (progress); feedback.addAndMakeVisible (cancel);
     cancel.setExplicitFocusOrder (++order);
-    for (const auto& [l, box, name] : { std::tuple { &extensionLabel, &installed, "Extension" },
+    for (const auto& [l, box, name] : { std::tuple { &extensionLabel, &installed, "Installed extensions" },
         { &providerLabel, &provider, "Provider" }, { &catalogueLabel, &catalogue, "Catalogue source" },
         { &playbackLabel, &playback, "Playback source" }, { &qualityLabel, &quality, "Audio quality" },
         { &budgetLabel, &cacheBudget, "Audio cache budget" } })
@@ -131,7 +131,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     {
         if (! updating) { updateDirectoryActions(); resized(); }
     };
-    items.activate = [this] { drill(); };
+    items.activate = [this] (int) { drill(); };
     area.onChange = [this] { switchArea(); };
     connections.onChange = [this] { if (! updating) selectConnection(); };
     test.onClick = [this] { browse ({}, false); };
@@ -156,7 +156,17 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     cancel.onClick = [this] { sources.cancel(); browsing = tested = false; refresh(); };
     installed.onChange = [this]
     { if (! updating) { extensionId = extensionIds[installed.getSelectedItemIndex()]; refresh(); } };
+    inspect.setTitle ("Import extension");
+    inspect.setTooltip ("Add a new catalogue or playback extension.");
     inspect.onClick = [this] { chooseScript ({}); };
+    dismiss.setTitle ("Cancel extension review");
+    dismiss.setTooltip ("Discard this package and return to installed extensions.");
+    dismiss.onClick = [this]
+    {
+        sources.discardInspected();
+        replacementId.clear();
+        refresh();
+    };
     extensionActions.onClick = [this] { showExtensionActions(); };
     for (const auto& [button, name] : { std::pair { &extensionActions, "Extension actions" },
          { &connectionActions, "Connection actions" }, { &up, "Parent folder" }, { &measure, "Refresh cache usage" } })
@@ -167,7 +177,10 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     accept.onClick = [this]
     {
         if (sources.acceptInspected (replacementId).wasOk())
+        {
             extensionId = replacementId.isEmpty() ? sources.view().configuration.importedSources.back().id : replacementId;
+            replacementId.clear();
+        }
         refresh();
     };
     enabled.onClick = [this] { sources.setEnabled (extensionId, enabled.getToggleState()); refresh(); };
@@ -436,6 +449,9 @@ void MusicSourcesPanel::refreshContent()
     enabled.setToggleState (source && source->enabled, juce::dontSendNotification);
     enabled.setEnabled (source && ! v.busy);
     extensionActions.setEnabled (source && ! v.busy);
+    inspect.setEnabled (! v.busy);
+    accept.setEnabled (v.inspected.has_value() && ! v.busy);
+    dismiss.setEnabled (! v.busy);
     auto* detail = v.inspected ? &*v.inspected : source;
     const auto lines = detail ? describe (*detail, v.inspected.has_value()) : juce::StringArray {};
     const auto log = detail ? detail->updateLog : juce::String {};
@@ -448,7 +464,7 @@ void MusicSourcesPanel::refreshContent()
         if (i == metadata.size()) form.addAndMakeVisible (metadata.add (std::make_unique<juce::Label>()));
         label (*metadata[i], lines[i]);
     }
-    candidate.setText (replacementId.isEmpty() ? "Package to install" : "Replacement package", juce::dontSendNotification);
+    candidate.setText (replacementId.isEmpty() ? "Review extension" : "Review replacement", juce::dontSendNotification);
     accept.setButtonText (replacementId.isEmpty() ? "Install" : "Install replacement");
     updatePreferences();
     updateDirectoryActions();
@@ -487,12 +503,12 @@ void MusicSourcesPanel::applyStyles()
             : c == &extensionActions || c == &connectionActions ? "more" : nullptr;
         if (glyph) adapter.applyActionIcon (*static_cast<juce::TextButton*> (c), *this, target, "action.icon", "action", glyph);
         else if (c == &areaLabel) adapter.applySlotStyle (*c, *this, target, "heading", slot);
-        else if (c == &assignments || c == &candidate || (c == &connectionLabel && connectionIds.size() == 1))
+        else if (c == &extensionLabel || c == &assignments || c == &candidate || (c == &connectionLabel && connectionIds.size() == 1))
             adapter.applySlotStyle (*c, *this, target, "section", slot);
         else if (c == &updateNotice) adapter.applySlotStyle (*c, *this, target, "notice", slot);
         else if (c == &save || c == &accept || c == &add || (c == &inspect && ! extension() && ! sources.view().inspected))
             adapter.applySlotStyle (*c, *this, target, "action.primary", slot);
-        else if (c == &test || c == &list || c == &open || c == &inspect || c == &clear)
+        else if (c == &test || c == &list || c == &open || c == &inspect || c == &dismiss || c == &clear)
             adapter.applySlotStyle (*c, *this, target, "action.secondary", slot);
         else if (std::any_of (navigation.begin(), navigation.end(), [c] (const auto& tab) { return c == &tab; }))
             adapter.applySlotStyle (*c, *this, target, "navigation", slot);
@@ -645,18 +661,31 @@ void MusicSourcesPanel::resized()
     }
     else if (area.getSelectedId() == extensions)
     {
-        if (extension())
+        const bool reviewing = sources.view().inspected.has_value();
+        if (reviewing)
+            place (candidate, line (controlHeight));
+        else
         {
-            place (extensionLabel, line (16));
-            auto selector = line (32);
-            actions (selector, { &enabled, &extensionActions }, true);
-            selector.removeFromRight (gap);
-            place (installed, selector);
-        }
-        if (sources.view().inspected)
-        {
-            y += groupGap - gap;
-            place (candidate, line (24));
+            auto heading = line (controlHeight);
+            if (width >= 340)
+            {
+                actions (heading, { &inspect }, true);
+                heading.removeFromRight (gap);
+                place (extensionLabel, heading);
+            }
+            else
+            {
+                place (extensionLabel, heading);
+                auto importRow = line (controlHeight);
+                actions (importRow, { &inspect });
+            }
+            if (extension())
+            {
+                auto selector = line (controlHeight);
+                actions (selector, { &enabled, &extensionActions }, true);
+                selector.removeFromRight (gap);
+                place (installed, selector);
+            }
         }
         for (auto* detail : metadata) place (*detail, line (22));
         if (updateNotice.getText().isNotEmpty())
@@ -675,15 +704,18 @@ void MusicSourcesPanel::resized()
             if (hasHome && hasUpdate) actions (links, { &homepage, &updateLink });
             else actions (links, { hasHome ? &homepage : &updateLink });
         }
-        auto install = line (32);
-        if (sources.view().inspected) actions (install, { &accept, &inspect });
-        else actions (install, { &inspect });
-        if (! providerIds.isEmpty())
+        if (reviewing)
+        {
+            auto install = line (controlHeight);
+            actions (install, { &accept, &dismiss });
+        }
+        if (! reviewing && ! providerIds.isEmpty())
         {
             y += groupGap;
             place (assignments, line (24));
-            pair (providerLabel, provider, catalogueLabel, catalogue);
-            pair (playbackLabel, playback, qualityLabel, quality);
+            field (line (fieldHeight).withWidth (juce::jmin (300, width)), providerLabel, provider);
+            pair (catalogueLabel, catalogue, playbackLabel, playback);
+            field (line (fieldHeight).withWidth (juce::jmin (200, width)), qualityLabel, quality);
         }
     }
     else

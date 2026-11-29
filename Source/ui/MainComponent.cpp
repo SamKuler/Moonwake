@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <unordered_map>
 
 namespace
 {
@@ -617,6 +618,7 @@ MainComponent::MainComponent()
 
     playlistTable.setModel (this);
     playlistTable.setOutlineThickness (0);
+    playlistTable.setMultipleSelectionEnabled (true);
     playlistTable.setRowHeight (32);
     playlistTable.setHeaderHeight (24);
     playlistTable.getHeader().addColumn ("Track", 1, 240, 80, -1, juce::TableHeaderComponent::defaultFlags & ~juce::TableHeaderComponent::sortable);
@@ -836,7 +838,7 @@ MainComponent::MainComponent()
     previousButton.setTooltip ("Previous track");
     playPauseButton.setTooltip ("Play");
     nextButton.setTooltip ("Next track");
-    removeTrackButton.setTooltip ("Remove the selected track");
+    removeTrackButton.setTooltip ("Remove selected upcoming tracks");
     moveTrackUpButton.setTooltip ("Move the selected track up");
     moveTrackDownButton.setTooltip ("Move the selected track down");
 
@@ -1000,7 +1002,12 @@ MainComponent::MainComponent()
     queueOpenButton.onClick = [this] { setQueueOpen (true); };
     addAndMakeVisible (queueActionsButton);
     queueActionsButton.setTooltip ("Play queue actions");
-    queueActionsButton.onClick = [this] { musicLibraryPanel.showQueueActions (queueActionsButton); };
+    queueActionsButton.onClick = [this]
+    {
+        auto selected = selectedQueueTracks();
+        if (selected.empty()) musicLibraryPanel.showQueueActions (queueActionsButton);
+        else musicLibraryPanel.showQueueTrackActions (std::move (selected), queueActionsButton);
+    };
     queueToggleButton.onClick = [this] { setQueueOpen (! queueOpen); };
 
     const auto reportStatus = [this] (const juce::String& message, bool isError)
@@ -1074,17 +1081,7 @@ MainComponent::MainComponent()
         applyWorkspaceVisuals();
         resized();
     };
-    removeTrackButton.onClick = [this]
-    {
-        const auto* selected = queueEntryAtRow (playlistTable.getSelectedRow());
-        if (selected == nullptr) return;
-        const auto id = selected->track.id;
-        if (! controller.removeUpcomingQueueEntries ({ id }))
-            showStatus ("Select a track to remove.", true);
-
-        refreshPlaylist();
-        updateTransportState();
-    };
+    removeTrackButton.onClick = [this] { removeQueueSelection(); };
     clearPlaylistButton.onClick = [this]
     {
         controller.clearPlaylist();
@@ -1826,7 +1823,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
             resized();
             return true;
         }
-        if (activeSkinLayoutEntry == SkinLayoutEntry::online) { musicLibraryPanel.leaveOnline(); return true; }
+        if (activeSkinLayoutEntry == SkinLayoutEntry::online) { musicLibraryPanel.goBack(); return true; }
         if (activeLayoutState.listeningView != ListeningView::deck && activeSkinLayoutEntry == SkinLayoutEntry::listening)
         { setListeningView (ListeningView::deck); return true; }
         if (statusLabel.isVisible())
@@ -2187,22 +2184,44 @@ juce::String MainComponent::getCellTooltip (int rowNumber, int)
 
 void MainComponent::selectedRowsChanged (int lastRowSelected)
 {
-    if (refreshingPlaylist)
-        return;
-    if (const auto* entry = queueEntryAtRow (lastRowSelected))
-        selectedQueueKey = entry->key;
-    else selectedQueueKey.clear();
+    if (refreshingPlaylist) return;
+    selectedQueueKeys.clear();
+    const auto selected = playlistTable.getSelectedRows();
+    for (int i = 0; i < selected.size(); ++i)
+        if (const auto* entry = queueEntryAtRow (selected[i])) selectedQueueKeys.add (entry->key);
+    if (const auto* entry = queueEntryAtRow (lastRowSelected)) selectedQueueAnchorKey = entry->key;
+    else selectedQueueAnchorKey.clear();
     updateTransportState();
 }
 
+std::vector<TrackItem> MainComponent::selectedQueueTracks() const
+{
+    std::vector<TrackItem> tracks;
+    const auto selected = playlistTable.getSelectedRows();
+    for (int i = 0; i < selected.size(); ++i)
+        if (const auto* entry = queueEntryAtRow (selected[i])) tracks.push_back (entry->track);
+    return tracks;
+}
+
+void MainComponent::removeQueueSelection()
+{
+    std::vector<juce::String> ids;
+    const auto selected = playlistTable.getSelectedRows();
+    for (int i = 0; i < selected.size(); ++i)
+        if (const auto* entry = queueEntryAtRow (selected[i])) ids.push_back (entry->track.id);
+    if (ids.empty()) return;
+    if (! controller.removeUpcomingQueueEntries (ids)) showStatus (controller.getLastStatusMessage(), true);
+    refreshPlaylist();
+    updateTransportState();
+}
+
+void MainComponent::deleteKeyPressed (int) { removeQueueSelection(); }
+
 void MainComponent::cellClicked (int row, int, const juce::MouseEvent& event)
 {
-    if (! event.mods.isPopupMenu()) return;
-    if (const auto* track = controller.getPlaylist().getTrack (queueSourceIndex (row)))
-    {
-        playlistTable.selectRow (row);
-        musicLibraryPanel.showQueueTrackActions (*track, playlistTable);
-    }
+    if (! event.mods.isPopupMenu() || queueEntryAtRow (row) == nullptr) return;
+    if (! playlistTable.isRowSelected (row)) playlistTable.selectRow (row);
+    musicLibraryPanel.showQueueTrackActions (selectedQueueTracks(), playlistTable);
 }
 
 void MainComponent::cellDoubleClicked (int row, int, const juce::MouseEvent& event)
@@ -2226,6 +2245,7 @@ int MainComponent::queueSourceIndex (int row) const
 
 bool MainComponent::canMoveQueueSelection (int direction) const
 {
+    if (playlistTable.getNumSelectedRows() != 1) return false;
     const auto row = playlistTable.getSelectedRow();
     const auto* from = queueEntryAtRow (row);
     const auto* to = queueEntryAtRow (row + direction);
@@ -2710,46 +2730,66 @@ void MainComponent::refreshPlaylist()
         && session->compiledSkin()->layouts.contains (SkinLayoutEntry::collection))
         libraryFilter.setQuery ({});
     const auto nextVersion = controller.getPlaybackQueueVersion();
-    juce::String editedSelection;
-    if ((std::get<0> (queueViewVersion) != std::get<0> (nextVersion)
+    const bool remapEditedOccurrences = (std::get<0> (queueViewVersion) != std::get<0> (nextVersion)
          || std::get<3> (nextVersion).isEmpty())
-        && std::get<3> (queueViewVersion) == std::get<3> (nextVersion))
-    {
+        && std::get<3> (queueViewVersion) == std::get<3> (nextVersion);
+    std::unordered_map<std::string, juce::String> previousIdentities;
+    std::unordered_map<std::string, int> previousCounts;
+    if (remapEditedOccurrences)
         for (const auto& entry : visibleQueue)
-            if (entry.key == selectedQueueKey) editedSelection = entry.track.id;
-        if (std::count_if (visibleQueue.begin(), visibleQueue.end(),
-                [&] (const auto& entry) { return entry.track.id == editedSelection; }) != 1)
-            editedSelection.clear();
-    }
+        {
+            previousIdentities.emplace (entry.key.toStdString(), entry.track.id);
+            ++previousCounts[entry.track.id.toStdString()];
+        }
     queueViewVersion = nextVersion;
     visibleQueue = controller.getPlaybackQueue();
     std::vector<TrackItem> rows;
+    std::unordered_map<std::string, int> indexByKey, uniqueIndexByIdentity;
     rows.reserve (visibleQueue.size());
-    for (const auto& item : visibleQueue) rows.push_back (item.track);
+    for (size_t i = 0; i < visibleQueue.size(); ++i)
+    {
+        const auto& item = visibleQueue[i];
+        rows.push_back (item.track);
+        indexByKey.emplace (item.key.toStdString(), static_cast<int> (i));
+        if (remapEditedOccurrences)
+        {
+            const auto [identity, inserted] = uniqueIndexByIdentity.emplace (item.track.id.toStdString(), static_cast<int> (i));
+            if (! inserted) identity->second = -1;
+        }
+    }
     libraryFilter.rebuild (rows);
+    std::vector<int> visibleRowByIndex (visibleQueue.size(), -1);
+    for (int row = 0; row < libraryFilter.visibleCount(); ++row)
+        visibleRowByIndex[static_cast<size_t> (libraryFilter.playlistIndexForRow (row))] = row;
     const juce::ScopedValueSetter<bool> guard (refreshingPlaylist, true);
     playlistTable.updateContent();
-    auto selectedIndex = -1;
-    for (size_t i = 0; i < visibleQueue.size(); ++i)
-        if (visibleQueue[i].key == selectedQueueKey) selectedIndex = static_cast<int> (i);
-    if (selectedIndex < 0 && editedSelection.isNotEmpty())
+    juce::SparseSet<int> selection;
+    juce::StringArray retainedKeys;
+    juce::String retainedAnchor;
+    int anchorRow = -1;
+    for (const auto& key : selectedQueueKeys)
     {
-        const auto matches = std::count_if (visibleQueue.begin(), visibleQueue.end(),
-            [&] (const auto& entry) { return entry.track.id == editedSelection; });
-        if (matches == 1)
-            for (size_t i = 0; i < visibleQueue.size(); ++i)
-                if (visibleQueue[i].track.id == editedSelection)
-                {
-                    selectedIndex = static_cast<int> (i);
-                    selectedQueueKey = visibleQueue[i].key;
-                    break;
-                }
+        int index = -1;
+        if (const auto found = indexByKey.find (key.toStdString()); found != indexByKey.end()) index = found->second;
+        else if (const auto old = previousIdentities.find (key.toStdString()); old != previousIdentities.end())
+        {
+            const auto id = old->second.toStdString();
+            if (previousCounts.at (id) == 1)
+                if (const auto replacement = uniqueIndexByIdentity.find (id); replacement != uniqueIndexByIdentity.end())
+                    index = replacement->second;
+        }
+        if (index < 0) continue;
+        const auto& retainedKey = visibleQueue[static_cast<size_t> (index)].key;
+        retainedKeys.add (retainedKey);
+        const auto visibleRow = visibleRowByIndex[static_cast<size_t> (index)];
+        if (visibleRow >= 0) selection.addRange ({ visibleRow, visibleRow + 1 });
+        if (key == selectedQueueAnchorKey) { retainedAnchor = retainedKey; anchorRow = visibleRow; }
     }
-    const auto visibleSelected = libraryFilter.rowForPlaylistIndex (selectedIndex);
-    if (visibleSelected >= 0)
-        playlistTable.selectRow (visibleSelected);
-    else
-        playlistTable.deselectAllRows();
+    selectedQueueKeys = std::move (retainedKeys);
+    selectedQueueAnchorKey = std::move (retainedAnchor);
+    if (anchorRow >= 0) selection.removeRange ({ anchorRow, anchorRow + 1 });
+    playlistTable.setSelectedRows (selection, juce::dontSendNotification);
+    if (anchorRow >= 0) playlistTable.selectRow (anchorRow, true, false);
     queueCountLabel.setText (
         libraryFilter.query().isEmpty()
             ? workCountText (static_cast<int> (visibleQueue.size()))
@@ -3061,12 +3101,11 @@ void MainComponent::updateTransportState()
         onlineMusicPanel.refresh();
     }
     refreshSourceContent (state.liveInputSelected ? nullptr : controller.getPlaylist().getSelectedTrack(), sourcesChanged);
-    const auto remoteStatus = state.loading ? state.statusMessage : state.remotePlaybackError;
-    if (lastRemoteStatus != remoteStatus)
+    if (lastRemotePlaybackError != state.remotePlaybackError)
     {
-        lastRemoteStatus = remoteStatus;
-        showStatus (remoteStatus.isNotEmpty() ? remoteStatus : state.statusMessage,
-                    state.remotePlaybackError.isNotEmpty());
+        const auto previousError = std::exchange (lastRemotePlaybackError, state.remotePlaybackError);
+        if (lastRemotePlaybackError.isNotEmpty()) showStatus (lastRemotePlaybackError, true);
+        else if (statusLabel.getText() == previousError) showStatus ({});
     }
     const auto systemAudioSelected = state.liveInputSelected
         && controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID;
@@ -3380,16 +3419,20 @@ void MainComponent::updateTransportState()
     refreshLyricsTrack();
     if (! mediaPending)
     {
-        transportArtistLabel.setText (nowPlayingArtistLabel.getText(), juce::dontSendNotification);
-        transportArtistLabel.setTooltip (nowPlayingArtistLabel.getText());
+        const auto loading = state.loading && ! state.liveInputSelected;
+        transportArtistLabel.setText (loading ? juce::String::fromUTF8 ("Loading…") : nowPlayingArtistLabel.getText(),
+                                      juce::dontSendNotification);
+        transportArtistLabel.setTooltip (loading ? state.statusMessage : nowPlayingArtistLabel.getText());
     }
-    visualizerFeed.setTrack (transportTitleLabel.getText(), transportArtistLabel.getText());
+    visualizerFeed.setTrack (transportTitleLabel.getText(), nowPlayingArtistLabel.getText());
     refreshPresetControls();
 
-    const auto hasSelection = playlistTable.getSelectedRow() >= 0;
-    const auto* selectedQueueEntry = queueEntryAtRow (playlistTable.getSelectedRow());
-    removeTrackButton.setEnabled (hasSelection && selectedQueueEntry != nullptr
-        && selectedQueueEntry->track.id != controller.getLoadedTrackId());
+    bool canRemoveSelection = false;
+    const auto selectedRows = playlistTable.getSelectedRows();
+    for (int i = 0; i < selectedRows.size(); ++i)
+        if (const auto* entry = queueEntryAtRow (selectedRows[i]))
+            canRemoveSelection |= entry->track.id != controller.getLoadedTrackId();
+    removeTrackButton.setEnabled (canRemoveSelection);
     clearPlaylistButton.setEnabled (state.playlistSize > 0);
     moveTrackUpButton.setEnabled (canMoveQueueSelection (-1));
     moveTrackDownButton.setEnabled (canMoveQueueSelection (1));

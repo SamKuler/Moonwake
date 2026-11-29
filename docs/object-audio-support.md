@@ -40,11 +40,12 @@ macOS 的 **System audio** 创建立体声全局 Process Tap，排除 Moonwake �
 
 macOS 的 AVPlayer 可对符合条件的内容进行空间化播放。在 macOS 27.2.1 用 Apple Atmos HLS 示例的本地音轨进行独立验证时，系统播放进入了 Atmos 空间化路径。另两次公开音频处理 tap 测量中，缓冲格式为 12 通道，测量窗口内仅索引 0、1 出现非零样本。这些结果不足以向效果链提供已验证的 12 路扬声器 PCM。默认处理播放使用上文的 OpenObjectAudio 路径。Settings → Audio 的 System playback 将原始媒体交给平台播放器，并旁路 Moonwake 的效果链、声道路由、校准和响度处理。[Apple 空间化播放设置](https://developer.apple.com/documentation/avfoundation/avplayeritem/allowedaudiospatializationformats) · [Apple 音频处理 tap](https://developer.apple.com/documentation/mediatoolbox/mtaudioprocessingtap) · [Apple HLS 示例](https://developer.apple.com/streaming/examples/)
 
+
 ## 系统直出
 
-Settings → Audio → **System playback** 默认关闭，并随应用状态保存。macOS 使用 AVPlayer，Windows 使用 MediaPlayer；实际可播放格式与输出表现由系统和已选设备决定。该开关表示平台原生播放，HDMI 压缩码流、Atmos 渲染和接收器状态须按设备分别验证。播放中切换会短暂重开音源，恢复曲目、时间和播放意图。
+Settings → Audio 在 **Music player** 来源下提供 **Use system playback**，适用于本地文件和网络音乐。开关默认关闭，并随应用状态保存。macOS 使用 AVPlayer，Windows 使用 MediaPlayer；实际可播放格式与输出表现由系统和已选设备决定。该开关表示平台原生播放，HDMI 压缩码流、Atmos 渲染和接收器状态须按设备分别验证。播放中切换会短暂重开音源，恢复曲目、时间和播放意图。
 
-启用后，Effects 原位显示旁路提示，原插件实例、参数、顺序及旁路偏好保留。输出路由、校准、处理采样率和缓冲、响度处理及输出分析不可用于此路径。应用音量交给平台播放器。实时输入继续经过原有 PCM 效果链。关闭开关后恢复处理播放。
+启用后，Effects 原位显示旁路提示，原插件实例、参数、顺序及旁路偏好保留。Audio 设置保留输出设备选择，并收起处理路径使用的设备配置、采样率、缓冲、扬声器布局和路由控件。校准、响度处理及输出分析显示旁路状态，应用音量交给平台播放器。System audio 和硬件输入沿用 Moonwake 的 PCM 效果链，Audio 设置显示输入启停、监听状态与处理控件。切回 Music player 后恢复保存的播放偏好；关闭开关后恢复处理播放。
 
 macOS 网络歌曲沿用现有鉴权、HTTPS／本地网络策略及原始字节缓存。支持可验证范围请求的来源按平台播放器所需的位置下载，收到必要片段后即可开始解码；跳转取消旧范围请求并读取新位置。地址过期时续期，并核对媒体版本和长度。服务器忽略范围请求或缺少可靠版本标识时，缓存仍需获取完整文件。活动媒体受现有缓存预算约束，超出预算会在系统播放器打开前返回错误。系统无法打开媒体或输出时保留原始错误，曲库条目继续可用于处理播放。
 

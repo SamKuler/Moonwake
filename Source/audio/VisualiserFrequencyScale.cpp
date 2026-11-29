@@ -4,6 +4,18 @@ namespace
 {
 double melCoordinate (double hz) { return 2595.0 * std::log10 (1.0 + hz / 700.0); }
 constexpr int fftSize = AudioVisualiserSnapshot::fftSize;
+
+float historyBinPower (const std::shared_ptr<const VisualiserHistoryRow::Spectrum>& bins, int index)
+{
+    static const auto power = []
+    {
+        std::array<float, 256> result {};
+        for (size_t i = 1; i < result.size(); ++i)
+            result[i] = std::pow (10.0f, (VisualiserHistoryRow::floorDb * (1.f - static_cast<float> (i - 1) / 254.f)) / 10.0f);
+        return result;
+    }();
+    return bins ? power[(*bins)[static_cast<size_t> (index)]] : 0.f;
+}
 }
 
 double visualiserFrequency (double position, double maximum, VisualiserScale scale)
@@ -72,13 +84,33 @@ void VisualiserFilterBank::project (std::span<const float> bins, std::span<float
     projectBins ([&] (int k) { return bins[static_cast<size_t> (k)]; }, output);
 }
 
-void VisualiserFilterBank::project (const VisualiserHistoryRow& row, std::span<float> output) const
+void VisualiserFilterBank::project (const VisualiserHistoryRow& row, std::span<float> output, bool secondary) const
 {
-    static const auto power = []
+    const auto& bins = secondary ? row.spectrumSecondary : row.spectrum;
+    projectBins ([&] (int k) { return historyBinPower (bins, k); }, output);
+}
+
+void VisualiserFilterBank::projectCombined (std::span<const float> first, std::span<const float> second,
+                                           std::span<float> output, VisualiserChannelMode mode) const
+{
+    if (mode != VisualiserChannelMode::leftRight && mode != VisualiserChannelMode::midSide)
     {
-        std::array<float, 256> result {};
-        for (size_t i = 1; i < result.size(); ++i) result[i] = std::pow (10.0f, (VisualiserHistoryRow::floorDb * (1.f - static_cast<float> (i - 1) / 254.f)) / 10.0f);
-        return result;
-    }();
-    projectBins ([&] (int k) { return power[row.spectrum[static_cast<size_t> (k)]]; }, output);
+        project (first, output);
+        return;
+    }
+    // Half-sum/half-difference MS power sums to the physical pair's average LR power.
+    const float gain = mode == VisualiserChannelMode::leftRight ? 0.5f : 1.f;
+    projectBins ([&] (int k) { return gain * (first[static_cast<size_t> (k)] + second[static_cast<size_t> (k)]); }, output);
+}
+
+void VisualiserFilterBank::projectCombined (const VisualiserHistoryRow& row, std::span<float> output,
+                                           VisualiserChannelMode mode) const
+{
+    if (mode != VisualiserChannelMode::leftRight && mode != VisualiserChannelMode::midSide)
+    {
+        project (row, output);
+        return;
+    }
+    const float gain = mode == VisualiserChannelMode::leftRight ? 0.5f : 1.f;
+    projectBins ([&] (int k) { return gain * (historyBinPower (row.spectrum, k) + historyBinPower (row.spectrumSecondary, k)); }, output);
 }

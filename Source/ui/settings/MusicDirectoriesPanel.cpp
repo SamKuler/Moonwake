@@ -160,28 +160,44 @@ void MusicDirectoriesPanel::layoutInSources (juce::Component& parent, const juce
     const int groupGap = juce::jmax (12, 2 * gap);
     constexpr int height = 32;
     auto bounds = parent.getLocalBounds();
-    int x = bounds.getX(), y = bounds.getY(), order = 0;
-    for (auto* button : std::initializer_list<juce::Button*> { &add, &scan, &remove, &automatic })
+    int y = bounds.getY(), order = 0;
+    const auto layoutActions = [&] (std::initializer_list<juce::Button*> buttons, bool apply)
     {
-        auto width = sourceActionWidth (adapter, *button, height);
-        if (button == &scan) width = juce::jmax (width, sourceActionWidth (adapter, cancel, height));
-        width = juce::jmin (width, bounds.getWidth());
-        if (x > bounds.getX() && x + width > bounds.getRight()) { x = bounds.getX(); y += height + gap; }
-        button->setBounds (x, y, width, height);
-        button->setExplicitFocusOrder (++order);
-        x += width + gap;
-    }
+        int x = bounds.getX(), rowY = y;
+        for (auto* button : buttons)
+        {
+            auto width = sourceActionWidth (adapter, *button, height);
+            if (button == &scan) width = juce::jmax (width, sourceActionWidth (adapter, cancel, height));
+            width = juce::jmin (width, bounds.getWidth());
+            if (x > bounds.getX() && x + width > bounds.getRight())
+            {
+                x = bounds.getX();
+                rowY += height + gap;
+            }
+            if (apply)
+            {
+                button->setBounds (x, rowY, width, height);
+                button->setExplicitFocusOrder (++order);
+            }
+            x += width + gap;
+        }
+        return rowY + height - y;
+    };
+    y += layoutActions ({ &add, &scan }, true);
     cancel.setBounds (scan.getBounds());
     cancel.setExplicitFocusOrder (scan.getExplicitFocusOrder());
     scan.setVisible (! taskButtons.isActive());
     cancel.setVisible (taskButtons.isActive());
-    y += height + groupGap;
-    const int maximumListHeight = juce::jmax (96, bounds.getBottom() - y - gap - 24);
+    status.setBounds (bounds.getX(), y + gap, bounds.getWidth(), 24);
+    y = status.getBottom() + groupGap;
+    const int selectionActionsHeight = layoutActions ({ &automatic, &remove }, false);
+    const int maximumListHeight = juce::jmax (96, bounds.getBottom() - y - gap - selectionActionsHeight);
     const int rowsHeight = directories->getRowHeight() * static_cast<int> (directories->items.size());
     const int listHeight = juce::jlimit (96, maximumListHeight, rowsHeight);
     directories->setBounds (bounds.getX(), y, bounds.getWidth(), listHeight);
     directories->setExplicitFocusOrder (++order);
-    status.setBounds (bounds.getX(), directories->getBottom() + gap, bounds.getWidth(), 24);
+    y = directories->getBottom() + gap;
+    layoutActions ({ &automatic, &remove }, true);
 }
 void MusicDirectoriesPanel::bind (SkinComponentBindings& bindings, SkinValidationReport& report)
 {

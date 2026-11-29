@@ -43,7 +43,8 @@ public:
     }
     std::function<int()> rowCount;
     std::function<Row(int)> row;
-    std::function<void()> selectionChanged, activate;
+    std::function<void()> selectionChanged;
+    std::function<void(int)> activate;
 private:
     int getNumRows() override { return rowCount ? rowCount() : 0; }
     void paintRowBackground (juce::Graphics& g, int index, int width, int height, bool selected) override
@@ -70,8 +71,9 @@ private:
         return lines.joinIntoString ("\n");
     }
     void selectedRowsChanged (int) override { if (selectionChanged) selectionChanged(); }
-    void returnKeyPressed (int) override { if (activate) activate(); }
-    void cellDoubleClicked (int, int, const juce::MouseEvent&) override { if (activate) activate(); }
+    void returnKeyPressed (int index) override { if (activate) activate (index); }
+    void cellDoubleClicked (int index, int, const juce::MouseEvent& event) override
+    { if (! event.mods.isPopupMenu() && activate) activate (index); }
     JuceSkinAdapter& adapter;
     bool numberedRows = false;
 };

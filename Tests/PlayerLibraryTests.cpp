@@ -1223,6 +1223,10 @@ public:
             expect (! AppStateStore::fromValueTree (AppStateStore::toValueTree (failed)).library.getTrack (id)->available);
             expect (a.copyFileTo (temporary));
             expect (controller.selectTrack (0));
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
+            while (controller.getViewState().loading && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            expect (! controller.getViewState().loading, controller.getLastStatusMessage());
             expect (controller.getLibrary().getTrack (id)->available);
             expect (controller.getPlaylist().getTrack (1)->available);
         }

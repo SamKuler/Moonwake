@@ -629,7 +629,7 @@ public:
             expect (offset > 0 && list.getSelectedRow() == 12);
             fixture.panel.showOnline();
             expect (fixture.panel.page() == MusicLibraryPanel::Page::online);
-            fixture.panel.leaveOnline();
+            fixture.panel.goBack();
             expect (fixture.panel.page() == MusicLibraryPanel::Page::collection);
             expectEquals (fixture.controller.getLibrarySearchQuery(), query);
             expectEquals (fixture.controller.getLibraryCollectionId(), "playlist:" + fixture.playlistId);

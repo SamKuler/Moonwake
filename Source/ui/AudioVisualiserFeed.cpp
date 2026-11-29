@@ -7,15 +7,34 @@ AudioVisualiserFeed::~AudioVisualiserFeed()
 {
     stopTimer();
     analyser.setActive (false);
+    for (const auto& [consumer, input] : inputs) { juce::ignoreUnused (consumer); analyser.removeInput (input); }
 }
 
-void AudioVisualiserFeed::addConsumer (Consumer& consumer) { consumers.add (&consumer); }
+void AudioVisualiserFeed::addConsumer (Consumer& consumer, VisualiserInput selection)
+{
+    if (inputs.contains (&consumer)) return;
+    const auto token = analyser.addInput (selection);
+    inputs.emplace (&consumer, token);
+    if (! frames.contains (token))
+        frames.emplace (token, token == 0 ? frame : std::make_shared<const AudioVisualiserSnapshot> (analyser.capture (token)));
+    consumers.add (&consumer);
+}
+void AudioVisualiserFeed::releaseInput (AudioVisualiser::InputToken token)
+{
+    analyser.removeInput (token);
+    if (std::none_of (inputs.begin(), inputs.end(), [token] (const auto& item) { return item.second == token; }))
+        frames.erase (token);
+}
 void AudioVisualiserFeed::removeConsumer (Consumer& consumer)
 {
     consumers.remove (&consumer);
     setVisible (consumer, false);
+    const auto it = inputs.find (&consumer);
+    if (it == inputs.end()) return;
+    const auto token = it->second;
+    inputs.erase (it);
+    releaseInput (token);
 }
-
 void AudioVisualiserFeed::setVisible (Consumer& consumer, bool showing)
 {
     if (showing)
@@ -35,24 +54,42 @@ void AudioVisualiserFeed::setVisible (Consumer& consumer, bool showing)
         poll();
     }
 }
-
 void AudioVisualiserFeed::poll()
 {
-    frame = std::make_shared<const AudioVisualiserSnapshot> (analyser.capture());
+    std::vector<AudioVisualiser::InputToken> tokens { 0 };
+    tokens.reserve (frames.size() + 1);
+    for (const auto& [token, latest] : frames)
+    {
+        juce::ignoreUnused (latest);
+        if (token != 0) tokens.push_back (token);
+    }
+    auto captured = analyser.captureInputs (tokens);
+    frame = std::make_shared<const AudioVisualiserSnapshot> (std::move (captured.front()));
+    size_t index = 1;
+    for (auto& [token, latest] : frames)
+        latest = token == 0 ? frame : std::make_shared<const AudioVisualiserSnapshot> (std::move (captured[index++]));
     notify();
 }
-
 void AudioVisualiserFeed::notify()
 {
     consumers.call ([] (Consumer& consumer) { consumer.feedChanged(); });
 }
-
-void AudioVisualiserFeed::selectPair (VisualiserChannelPair pair)
+void AudioVisualiserFeed::selectInput (Consumer& consumer, VisualiserInput selection)
 {
-    analyser.configure (pair, AudioVisualiserSnapshot::maxHistorySeconds);
-    poll();
+    const auto it = inputs.find (&consumer);
+    if (it == inputs.end()) return;
+    const auto old = it->second;
+    inputs.erase (it);
+    releaseInput (old);
+    const auto token = analyser.addInput (selection);
+    inputs.emplace (&consumer, token);
+    if (! frames.contains (token))
+        frames.emplace (token, token == 0 ? frame : std::make_shared<const AudioVisualiserSnapshot> (analyser.capture (token)));
 }
-
+std::shared_ptr<const AudioVisualiserSnapshot> AudioVisualiserFeed::snapshotPtr (const Consumer& consumer) const
+{
+    return frames.at (inputs.at (&consumer));
+}
 void AudioVisualiserFeed::setTrack (const juce::String& title, const juce::String& artist)
 {
     auto caption = title;
@@ -65,10 +102,12 @@ void AudioVisualiserFeed::setTrack (const juce::String& title, const juce::Strin
     track = std::move (caption);
     notify();
 }
-
 AudioVisualiser::PeakToken AudioVisualiserFeed::addPeakHold (VisualiserScale scale, double maximumHz, int bands, uint64_t firstSample)
 { return analyser.addPeakHold (scale, maximumHz, bands, firstSample); }
-uint64_t AudioVisualiserFeed::updatePeakHold (AudioVisualiser::PeakToken token, VisualiserScale scale, double maximumHz, int bands)
-{ return analyser.updatePeakHold (token, scale, maximumHz, bands); }
+AudioVisualiser::PeakToken AudioVisualiserFeed::addPeakHold (const Consumer& consumer, VisualiserScale scale,
+                                                          double maximumHz, int bands, uint64_t firstSample, bool combineChannels)
+{ return analyser.addPeakHold (scale, maximumHz, bands, firstSample, inputs.at (&consumer), combineChannels); }
+uint64_t AudioVisualiserFeed::updatePeakHold (AudioVisualiser::PeakToken token, VisualiserScale scale, double maximumHz, int bands, bool combineChannels)
+{ return analyser.updatePeakHold (token, scale, maximumHz, bands, combineChannels); }
 uint64_t AudioVisualiserFeed::clearPeakHold (AudioVisualiser::PeakToken token) { return analyser.clearPeakHold (token); }
 void AudioVisualiserFeed::removePeakHold (AudioVisualiser::PeakToken token) { analyser.removePeakHold (token); }

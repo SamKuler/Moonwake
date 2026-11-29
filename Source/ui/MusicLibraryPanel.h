@@ -34,11 +34,13 @@ public:
     void selectCollection (const juce::String&);
     void showLibrary();
     void showOnline();
-    void leaveOnline();
+    void goBack();
     void showPlayer();
     void showQueueActions (juce::Component& anchor);
     void showQueueTrackActions (const TrackItem&, juce::Component& anchor);
+    void showQueueTrackActions (std::vector<TrackItem>, juce::Component& anchor);
     [[nodiscard]] Page page() const { return currentPage; }
+    [[nodiscard]] bool canGoBack() const { return ! navigationHistory.empty(); }
     void updateNavigation (bool libraryPageSupported, bool showingPage = true);
     bool focusOverviewSearch();
     [[nodiscard]] bool isActive() const;
@@ -128,7 +130,14 @@ private:
     };
     std::map<juce::String, PlaybackOrigin> playbackOrigins;
     bool refreshing = false;
-    Page beforeOnline = Page::overview;
+    struct NavigationLocation
+    {
+        Page page;
+        juce::String collection, category, collectionQuery, overviewQuery;
+    };
+    void rememberNavigation (Page, const juce::String& collection = {}, const juce::String& category = {});
+    std::vector<NavigationLocation> navigationHistory;
+    bool restoringNavigation = false;
     Page currentPage = Page::overview;
     juce::String category { "playlists" }, detailArtworkKey, detailArtworkName;
     bool overviewNeedsRefresh = true;

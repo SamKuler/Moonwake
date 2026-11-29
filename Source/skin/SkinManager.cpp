@@ -367,7 +367,7 @@ std::shared_ptr<SkinSession> SkinManager::sessionForSystemPlayback (
     const auto projected = found->second.projectState (state);
     const auto& root = found->second.select (bounds, 1.0f, workspace, projected).root;
     const auto has = [&] (const char* id) { return root.visibleComponent (id, projected) != nullptr; };
-    if (entry == SkinLayoutEntry::settings && state.settingsSection == SettingsSection::audio
+    if (entry == SkinLayoutEntry::settings && state.settingsSection == SettingsSection::audio && ! state.liveInput
         && (! has ("settings.audio.systemPlayback") || ! has ("settings.audio.systemPlaybackDescription")))
         return foundationPageSession();
     if (state.systemPlaybackActive

@@ -1,4 +1,5 @@
 #include "ui/OnlineMusicPanel.h"
+#include "ui/MusicLibraryPanel.h"
 #include "app/PlayerController.h"
 #include "fixtures/LibraryAudioBackend.h"
 #include "fixtures/LoopbackHttp.h"
@@ -425,5 +426,293 @@ moonwake.register({name:'Collection fixture',version:'1',providers:[
     }
 };
 static OnlineCollectionBrowsingTests onlineCollectionBrowsingTests;
+class OnlineCataloguePlaybackTests final : public juce::UnitTest
+{
+public:
+    OnlineCataloguePlaybackTests() : UnitTest ("Online catalogue playback", "ui") {}
+    void runTest() override
+    {
+        beginTest ("A real double click plays the current page from the clicked occurrence once");
+        const auto root = juce::File ("/tmp").getChildFile ("moonwake-online-queue-" + juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        const juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        WavServer first (144000), second (4800, 48000, 3000), last (4800, 48000, 6000);
+        first.hold = true;
+        const juce::ScopeGuard release ([&] { first.hold = false; });
+        const auto script = root.getChildFile ("catalogue.js");
+        const auto source = juce::String (R"JS(
+moonwake.register({name:'Queue fixture',version:'1',providers:[
+ {id:'archive',name:'Recordings',actions:['search','playlist','resolve']}]},async ({action,params})=>{
+ if(action==='resolve')return {url:params.id==='two'?'SECOND':params.id==='last'?'LAST':'FIRST',version:'1'};
+ const track=id=>({id,title:id,artists:['Fixture'],album:'Fixture recordings',durationSeconds:id==='one'?3:0.1});
+ return {id:'ordered',name:'Ordered recordings',items:params.cursor?[track('later')]:
+  [track('before'),track('one'),track('two'),track('one'),track('last')],nextCursor:params.cursor?null:'next',total:6};
+});
+)JS").replace ("FIRST", first.resource().url.toString (true))
+      .replace ("SECOND", second.resource().url.toString (true))
+      .replace ("LAST", last.resource().url.toString (true));
+        expect (script.replaceWithText (source));
+        auto backend = std::make_unique<LibraryAudioBackend>();
+        auto* device = backend.get();
+        PluginScannerConfiguration scanner;
+        scanner.candidateProvider = [] (const juce::String&, const juce::FileSearchPath&) { return juce::StringArray {}; };
+        CollectionPlayer player (std::move (backend), scanner, root.getChildFile ("art"), root.getChildFile ("audio"),
+            MusicSourceStore (root.getChildFile ("sources.xml")), MusicSourceRuntime (juce::File (MOONWAKE_RUNNER_PATH)));
+        auto& api = player.musicSources();
+        const auto completed = [&]
+        {
+            const auto done = awaitCollections ([&] { return ! api.view().busy; });
+            expect (done && api.view().error.isEmpty(), api.view().error);
+            return done && api.view().error.isEmpty();
+        };
+        api.inspect (script);
+        if (! completed() || ! api.view().inspected) return;
+        expect (api.acceptInspected().wasOk());
+        const auto id = api.view().configuration.importedSources.front().id;
+        expect (api.setEnabled (id, true).wasOk());
+        api.playlist (id, "archive", "ordered");
+        if (! completed() || ! api.view().page) return;
+        const auto page = api.view().page;
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        TestUiRoot host;
+        host.setLookAndFeel (&adapter); host.setSize (1000, 600); host.addToDesktop (0); host.setVisible (true);
+        const juce::ScopeGuard clearLookAndFeel ([&] { host.setLookAndFeel (nullptr); });
+        OnlineMusicPanel panel (player, adapter);
+        host.addAndMakeVisible (panel); panel.setBounds (host.getLocalBounds()); panel.refresh();
+        auto* table = collectionControl<SourceItemTable> (panel, "Catalogue results");
+        expect (table != nullptr);
+        if (! table) return;
+        int activations = 0;
+        auto activate = table->activate;
+        table->activate = [&] (int row) { ++activations; activate (row); };
+        auto time = juce::Time::currentTimeMillis();
+        const auto point = host.getLocalPoint (table, table->getCellPosition (1, 1, true).getCentre()).toFloat();
+        auto* peer = host.getPeer();
+        const auto click = [&] (juce::int64 at)
+        {
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, at);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point,
+                juce::ModifierKeys::leftButtonModifier, 0, 0, at + 1);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, at + 2);
+        };
+        click (time);
+        expectEquals (player.getPlaylist().size(), 0, "Selecting a row leaves playback unchanged");
+        click (time + 40);
+        expectEquals (activations, 1);
+        expectEquals (table->getSelectedRow(), 1);
+        expectEquals (player.getPlaylist().size(), 5);
+        expectEquals (player.getPlaylist().getSelectedIndex(), 1);
+        expect (player.getViewState().loading);
+        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 4);
+        expect (api.view().page == page && ! api.view().busy, "Playback retains the current bounded catalogue page");
+        expectEquals (second.requests.load(), 0);
+        expectEquals (last.requests.load(), 0);
+        if (player.getPlaylist().size() != 5) return;
+        const auto queue = player.getPlaylist().getTracks();
+        for (size_t i = 0; i < queue.size(); ++i)
+            expectEquals (queue[i].source.itemId, page->items[i].track.source.itemId);
+        expect (queue[1].id != queue[3].id && queue[1].libraryId == queue[3].libraryId,
+                "Repeated playlist recordings retain distinct queue occurrences");
+
+        beginTest ("Return during remote preparation keeps one page and one current occurrence");
+        expect (table->keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
+        expectEquals (activations, 2);
+        expectEquals (player.getPlaylist().size(), 5);
+        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 4);
+        first.hold = false;
+        expect (awaitCollections ([&] { return ! player.getViewState().loading; }));
+        expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
+        expect (player.isPlaying());
+        const auto playbackQueue = player.getPlaylist().getTracks();
+        expectEquals (player.getLoadedTrackId(), playbackQueue[1].id);
+        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 4);
+        expectEquals (last.requests.load(), 0, "Distant page entries are not resolved eagerly");
+
+        beginTest ("Natural completion reads the next remote recording and retains repeated playlist positions");
+        juce::AudioBuffer<float> pcm (2, 256);
+        for (const auto index : { 2, 3, 4 })
+        {
+            bool heard = false;
+            expect (awaitCollections ([&]
+            {
+                device->render (pcm);
+                player.synchronizePlayback();
+                if (player.getLoadedTrackId() == playbackQueue[static_cast<size_t> (index)].id && pcm.getMagnitude (0, 256) > 0)
+                    heard = true;
+                return heard;
+            }), "Expected audio from queue position " + juce::String (index));
+            expectEquals (player.getPlaylist().getSelectedIndex(), index);
+        }
+        expect (second.requests.load() > 0 && last.requests.load() > 0);
+        expect (awaitCollections ([&]
+        {
+            device->render (pcm); player.synchronizePlayback();
+            return ! player.isPlaying();
+        }));
+        expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
+        expect (api.view().page == page && ! api.view().busy);
+
+        beginTest ("Repeat all shows each queue occurrence once while retaining a repeated recording");
+        player.setRepeatMode (RepeatMode::all);
+        table->selectRow (1);
+        expect (table->keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
+        const auto checkCycle = [&]
+        {
+            const auto visible = player.getPlaybackQueue();
+            expectEquals (static_cast<int> (visible.size()), 5);
+            std::unordered_set<std::string> occurrenceIds;
+            for (const auto& item : visible) occurrenceIds.insert (item.track.id.toStdString());
+            expectEquals (static_cast<int> (occurrenceIds.size()), 5);
+            expectEquals (static_cast<int> (std::count_if (visible.begin(), visible.end(), [] (const auto& item)
+                { return item.track.source.itemId == "one"; })), 2);
+        };
+        checkCycle();
+        expect (awaitCollections ([&] { return ! player.getViewState().loading; }));
+        checkCycle();
+        table->selectRow (4);
+        expect (table->keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
+        expect (awaitCollections ([&] { return ! player.getViewState().loading; }));
+        const auto wrappedId = player.getPlaylist().getTrack (0)->id;
+        expect (awaitCollections ([&]
+        {
+            device->render (pcm); player.synchronizePlayback();
+            return player.getLoadedTrackId() == wrappedId && pcm.getMagnitude (0, 256) > 0;
+        }), "The last remote recording continues into the next repeat cycle");
+        expect (player.isPlaying());
+        checkCycle();
+        expect (player.setPlaying (false));
+
+        beginTest ("A later page starts from its own first row and explicit enqueue remains additive");
+        api.nextPage();
+        if (! completed()) return;
+        panel.refresh();
+        table->selectRow (0);
+        expect (table->keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
+        expectEquals (player.getPlaylist().size(), 1);
+        expectEquals (player.getPlaylist().getTrack (0)->source.itemId, juce::String ("later"));
+        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 1);
+        auto* enqueue = collectionControl<juce::Button> (panel, "Add to queue");
+        expect (enqueue && enqueue->isEnabled());
+        if (enqueue && enqueue->isEnabled()) enqueue->onClick();
+        expectEquals (player.getPlaylist().size(), 2);
+        expect (player.getPlaylist().getTrack (0)->id != player.getPlaylist().getTrack (1)->id);
+        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 2);
+        beginTest ("Online modifier selection and select all feed ordered bulk queue actions");
+        api.previousPage();
+        if (! completed()) return;
+        panel.refresh();
+        const auto selectionPage = api.view().page;
+        player.clearPlaylist();
+        const auto clickRow = [&] (juce::TableListBox& list, int row, int modifiers = 0, int interval = 1000)
+        {
+            const juce::ScopedValueSetter<juce::ModifierKeys> heldModifiers (
+                juce::ModifierKeys::currentModifiers, juce::ModifierKeys (modifiers));
+            time += interval;
+            const auto position = host.getLocalPoint (&list, list.getCellPosition (1, row, true).getCentre()).toFloat();
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, position, modifiers, 0, 0, time);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, position,
+                modifiers | juce::ModifierKeys::leftButtonModifier, 0, 0, time + 1);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, position, modifiers, 0, 0, time + 2);
+        };
+        clickRow (*table, 1);
+        clickRow (*table, 3, juce::ModifierKeys::shiftModifier);
+        expectEquals (table->getNumSelectedRows(), 3);
+        expect (table->isRowSelected (1) && table->isRowSelected (2) && table->isRowSelected (3));
+        clickRow (*table, 4, juce::ModifierKeys::commandModifier);
+        clickRow (*table, 2, juce::ModifierKeys::commandModifier);
+        expectEquals (table->getNumSelectedRows(), 3);
+        expect (table->isRowSelected (1) && table->isRowSelected (3) && table->isRowSelected (4));
+        auto* playButton = collectionControl<juce::Button> (panel, "Play");
+        auto* linkButton = collectionControl<juce::Button> (panel, "Open source link");
+        expect (enqueue && enqueue->isEnabled() && playButton && playButton->isEnabled());
+        expect (linkButton && ! linkButton->isEnabled());
+        if (! enqueue || ! playButton) return;
+        enqueue->onClick();
+        expectEquals (player.getPlaylist().size(), 3);
+        if (player.getPlaylist().size() == 3)
+        {
+            expectEquals (player.getPlaylist().getTrack (0)->source.itemId, juce::String ("one"));
+            expectEquals (player.getPlaylist().getTrack (1)->source.itemId, juce::String ("one"));
+            expectEquals (player.getPlaylist().getTrack (2)->source.itemId, juce::String ("last"));
+            expect (player.getPlaylist().getTrack (0)->id != player.getPlaylist().getTrack (1)->id);
+        }
+        playButton->onClick();
+        expectEquals (player.getPlaylist().size(), 3, "Play selection uses every selected occurrence in visible order");
+        expectEquals (player.getPlaylist().getSelectedIndex(), 0);
+        table->grabKeyboardFocus();
+        expect (peer->handleKeyPress (juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0)));
+        expectEquals (table->getNumSelectedRows(), 5, "Select all remains within the loaded page");
+        player.clearPlaylist();
+        enqueue->onClick();
+        expectEquals (player.getPlaylist().size(), 5);
+        expect (api.view().page == selectionPage && ! api.view().busy);
+
+        beginTest ("Return starts from the last selected row while text select all stays in the search field");
+        clickRow (*table, 1);
+        clickRow (*table, 3, juce::ModifierKeys::shiftModifier);
+        expect (peer->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey)));
+        expectEquals (player.getPlaylist().size(), 5);
+        expectEquals (player.getPlaylist().getSelectedIndex(), 3);
+        auto* searchText = collectionControl<juce::TextEditor> (panel, "Search terms or playlist link");
+        expect (searchText != nullptr);
+        if (searchText)
+        {
+            searchText->setText ("selected search text", false);
+            searchText->grabKeyboardFocus();
+            expect (peer->handleKeyPress (juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0)));
+            expectEquals (searchText->getHighlightedRegion().getLength(), searchText->getText().length());
+            expectEquals (table->getNumSelectedRows(), 3);
+        }
+        player.clearPlaylist();
+
+        beginTest ("Saved playlists retain modifier selection and apply Delete to visible selected occurrences");
+        panel.setVisible (false);
+        MusicLibraryPanel libraryPanel (player, adapter);
+        libraryPanel.addTo (host);
+        const auto saved = player.createSavedPlaylist ("Selection fixture");
+        expect (player.addTracksToSavedPlaylist (saved, { queue[0].libraryId, queue[1].libraryId,
+                                                        queue[1].libraryId, queue[4].libraryId }));
+        libraryPanel.selectCollection ("playlist:" + saved);
+        auto& libraryTable = dynamic_cast<juce::TableListBox&> (libraryPanel.tableControl());
+        libraryTable.setBounds (0, 80, 900, 400);
+        clickRow (libraryTable, 0);
+        clickRow (libraryTable, 2, juce::ModifierKeys::shiftModifier);
+        expectEquals (libraryTable.getNumSelectedRows(), 3);
+        clickRow (libraryTable, 3, juce::ModifierKeys::commandModifier);
+        clickRow (libraryTable, 1, juce::ModifierKeys::commandModifier);
+        expectEquals (libraryTable.getNumSelectedRows(), 3);
+        expect (libraryTable.isRowSelected (0) && libraryTable.isRowSelected (2) && libraryTable.isRowSelected (3));
+        clickRow (libraryTable, 1);
+        clickRow (libraryTable, 2, juce::ModifierKeys::shiftModifier);
+        expect (peer->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey)));
+        expectEquals (player.getPlaylist().size(), 4);
+        expectEquals (player.getPlaylist().getSelectedIndex(), 2, "Return keeps the selected duplicate's own occurrence");
+        const auto originalEntries = player.getLibrary().getPlaylist (saved)->entries;
+        expect (peer->handleKeyPress (juce::KeyPress (juce::KeyPress::deleteKey)));
+        const auto retained = player.getLibrary().getPlaylist (saved)->entries;
+        expect (retained == std::vector<PlaylistEntry> { originalEntries[0], originalEntries[3] });
+        libraryPanel.setQuery ("last");
+        libraryTable.grabKeyboardFocus();
+        expect (peer->handleKeyPress (juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0)));
+        expectEquals (libraryTable.getNumSelectedRows(), 1);
+        expect (peer->handleKeyPress (juce::KeyPress (juce::KeyPress::deleteKey)));
+        expect (player.getLibrary().getPlaylist (saved)->entries == std::vector<PlaylistEntry> { originalEntries[0] });
+        player.clearPlaylist();
+
+    }
+};
+static OnlineCataloguePlaybackTests onlineCataloguePlaybackTests;
+
 }
 #endif

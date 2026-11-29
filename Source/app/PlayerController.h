@@ -192,6 +192,8 @@ public:
     juce::String setAudioSampleRate (double sampleRate);
     juce::String setAudioBufferSize (int bufferSize);
     void setWorkspaceMode (WorkspaceMode mode);
+    void rememberListeningView (ListeningView);
+    [[nodiscard]] ListeningView getPreferredListeningView() const noexcept { return preferredListeningView; }
     void setDarkAppearance (bool);
     void setAppearanceMode (AppearanceMode);
     void setSystemDarkAppearance (bool);
@@ -375,6 +377,7 @@ private:
     PlaybackCoordinator playbackCoordinator;
     PlaybackCheckpoint playbackCheckpoint;
     WorkspaceMode workspaceMode = WorkspaceMode::listening;
+    ListeningView preferredListeningView = ListeningView::deck;
     bool darkAppearance = false;
     bool systemDarkAppearance = false;
     AppearanceMode appearanceMode = AppearanceMode::light;

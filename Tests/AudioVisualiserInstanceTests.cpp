@@ -44,6 +44,54 @@ public:
     AudioVisualiserInstanceTests() : UnitTest ("AudioVisualiser instances", "audio") {}
     void runTest() override
     {
+        beginTest ("Visibility suspends collection while retaining history, peaks and clear boundaries");
+        {
+            AudioVisualiser source;
+            source.prepare (sampleRate, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (source);
+            AudioVisualiserDisplay live (feed), cleared (feed), frozen (feed);
+            PlotConsumer liveView, clearedView, frozenView;
+            auto options = live.options(); options.peakHold = true;
+            live.setOptions (options); cleared.setOptions (options); frozen.setOptions (options);
+            live.setVisible (liveView, true); cleared.setVisible (clearedView, true); frozen.setVisible (frozenView, true);
+            juce::AudioBuffer<float> pcm (2, fftSamples);
+            fillTone (pcm, 750, 0);
+            source.push (pcm, 0, fftSamples, source.beginBlock());
+            waitForSamples (source, fftSamples); feed.poll();
+            frozen.setFrozen (true);
+            const auto* held = &frozen.snapshot();
+            const auto before = source.snapshot();
+            const auto oldTicket = source.beginBlock();
+            const auto peak = largest (live.peakSpectrum());
+            cleared.clear();
+            live.setVisible (liveView, false); cleared.setVisible (clearedView, false); frozen.setVisible (frozenView, false);
+            expect (source.beginBlock() == 0);
+            expectEquals (live.history().size(), before.history.size());
+            live.setVisible (liveView, true); cleared.setVisible (clearedView, true); frozen.setVisible (frozenView, true);
+            expect (source.beginBlock() != oldTicket && source.beginBlock() != 0);
+            expectEquals (live.snapshot().epoch, before.epoch);
+            expectEquals (live.history().size(), before.history.size());
+            expectWithinAbsoluteError (largest (live.peakSpectrum()), peak, 1.e-7f);
+            expect (cleared.history().empty() && cleared.raw().empty());
+            expect (&frozen.snapshot() == held && frozen.isFrozen());
+            // A callback captured before suspension must never enter the resumed FFT.
+            for (int ch = 0; ch < 2; ++ch) std::fill_n (pcm.getWritePointer (ch), fftSamples, 1.f);
+            source.push (pcm, 0, fftSamples, oldTicket);
+            pcm.clear();
+            source.push (pcm, 0, 64, source.beginBlock());
+            waitForSamples (source, 2 * fftSamples + 64); feed.poll();
+            expectEquals (live.raw().size(), size_t { 64 });
+            expectEquals (live.history().size(), before.history.size());
+            expect (std::all_of (live.raw().begin(), live.raw().end(), [] (const auto& s) { return s[0] == 0 && s[1] == 0; }));
+            source.push (pcm, 0, fftSamples, source.beginBlock());
+            waitForSamples (source, 3 * fftSamples + 64); feed.poll();
+            expect (live.history().size() > before.history.size());
+            expectWithinAbsoluteError (largest (live.peakSpectrum()), peak, 1.e-7f);
+            expectEquals (cleared.history().size(), size_t { 1 });
+            expect (largest (cleared.spectrum()) == 0.f && largest (cleared.peakSpectrum()) == 0.f);
+            expect (&frozen.snapshot() == held);
+        }
+
         beginTest ("Independent subscriptions preserve exact frame peaks while UI collection pauses");
         {
             AudioVisualiser source;
@@ -412,29 +460,37 @@ public:
             expect (largest (reset.peakHolds.front().bands) == 0.f);
         }
 
-        beginTest ("Channel epochs and sample-rate changes renew live instance analysis");
+        beginTest ("Channel changes renew one instance while sample-rate changes renew every live stream");
         {
             AudioVisualiser source;
             source.prepare (sampleRate, juce::AudioChannelSet::create5point1());
             AudioVisualiserFeed feed (source);
-            AudioVisualiserDisplay display (feed);
-            PlotConsumer view;
+            AudioVisualiserDisplay display (feed), unchanged (feed);
+            PlotConsumer view, unchangedView;
             auto options = display.options(); options.peakHold = true; options.stereo = StereoMode::polarLevel;
             display.setOptions (options); display.setVisible (view, true);
+            unchanged.setOptions (options); unchanged.setVisible (unchangedView, true);
             juce::AudioBuffer<float> pcm (6, fftSamples); pcm.clear();
             for (int i = 0; i < fftSamples; ++i) { pcm.setSample (0, i, 0.5f); pcm.setSample (1, i, 0.5f); }
             source.push (pcm, 0, fftSamples, source.beginBlock());
             waitForSamples (source, fftSamples); feed.poll();
+            const auto retained = unchanged.history().size();
+            const auto retainedPeak = largest (unchanged.peakSpectrum());
             display.clear();
             const auto epoch = display.snapshot().epoch;
-            feed.selectPair ({ 2, 3 });
+            display.selectPair ({ 2, 3 });
             expect (display.snapshot().epoch != epoch && display.history().empty() && display.raw().empty());
-            source.push (pcm, 0, fftSamples, source.beginBlock());
-            waitForSamples (source, fftSamples * 2); feed.poll();
+            expectEquals (unchanged.history().size(), retained);
+            expectWithinAbsoluteError (largest (unchanged.peakSpectrum()), retainedPeak, 1.e-7f);
+            juce::AudioBuffer<float> nextPair (6, fftSamples + 1600);
+            nextPair.clear();
+            source.push (nextPair, 0, nextPair.getNumSamples(), source.beginBlock());
+            waitForSamples (source, fftSamples * 2 + 1600); feed.poll();
             expect (! display.history().empty() && largest (display.peakSpectrum()) == 0.f);
             source.prepare (96000, juce::AudioChannelSet::stereo()); feed.poll();
             expectEquals (display.snapshot().sampleRate, 96000.0);
             expect (display.history().empty() && display.raw().empty() && largest (display.polarHistory().levels()) == 0.f);
+            expect (unchanged.history().empty() && unchanged.raw().empty());
         }
     }
 };

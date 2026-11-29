@@ -4,6 +4,9 @@
 #include "ui/CurrentArtwork.h"
 #include "ui/JuceSkinAdapter.h"
 #include "ui/SkinLayoutHost.h"
+#include "ui/SkinInputScope.h"
+#include "ui/MusicLibraryPanel.h"
+#include "fixtures/LibraryAudioBackend.h"
 #include "fixtures/SkinTestControl.h"
 #include "fixtures/TestComponentPeer.h"
 
@@ -232,4 +235,282 @@ public:
     }
 };
 ArtworkPresentationTests artworkPresentationTests;
+
+class ArtworkNavigationTests final : public juce::UnitTest
+{
+public:
+    ArtworkNavigationTests() : UnitTest ("Artwork navigation", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Optional cover action accepts mouse, keyboard and accessibility activation with placeholder artwork");
+        const auto temporary = juce::File ("/tmp").getChildFile ("moonwake-artwork-navigation-" + juce::Uuid().toString());
+        juce::ScopeGuard cleanup ([&] { temporary.deleteRecursively(); });
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (temporary.getChildFile ("skin"), report), report.toText());
+        const auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        PlayerController controller (std::make_unique<LibraryAudioBackend>(), {}, temporary.getChildFile ("artwork"),
+            temporary.getChildFile ("cache"), MusicSourceStore (temporary.getChildFile ("sources.xml")));
+        MusicLibraryPanel library (controller, adapter);
+        TestUiRoot root;
+        root.setLookAndFeel (&adapter);
+        SkinInputScope inputScope (root);
+        library.addTo (root);
+        AlbumArtworkComponent cover, decorative, ambience (AlbumArtworkComponent::Display::ambience);
+        root.addAndMakeVisible (cover);
+        root.setSize (400, 300);
+        cover.setBounds (20, 20, 48, 48);
+        cover.getProperties().set (JuceSkinAdapter::styleProperty, "artwork.mini");
+        cover.setImage ("placeholder", "Current track", {});
+        root.addToDesktop (0);
+        root.setVisible (true);
+        auto* button = [&]() -> juce::Button*
+        {
+            for (auto* child : cover.getChildren()) if (auto* action = dynamic_cast<juce::Button*> (child)) return action;
+            return nullptr;
+        }();
+        expect (button != nullptr);
+        if (! button) return;
+        expect (! button->isVisible() && ! button->isEnabled());
+        int actions = 0, routes = 0;
+        library.onPageChanged = [&] { ++routes; };
+        const auto action = [&] { ++actions; library.showPlayer(); };
+        const auto before = cover.createComponentSnapshot (cover.getLocalBounds());
+        cover.setOpenAction (action);
+        expectEquals (artworkPixelChanges (before, cover.createComponentSnapshot (cover.getLocalBounds())), 0);
+        expect (button->getWantsKeyboardFocus() && button->getMouseCursor() == juce::MouseCursor::PointingHandCursor);
+        SkinComponentBindings bindings;
+        expect (bindings.bind ("transport.artwork", cover, report), report.toText());
+        SkinLayoutHost layout (manager, bindings);
+        const auto stops = layout.createKeyboardFocusTraverser()->getAllComponents (&root);
+        expect (std::find (stops.begin(), stops.end(), button) != stops.end());
+        const auto click = [&] (juce::Point<int> local)
+        {
+            const auto point = root.getLocalPoint (&cover, local).toFloat();
+            const auto time = juce::Time::currentTimeMillis();
+            auto* peer = root.getPeer();
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, time);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point,
+                juce::ModifierKeys::leftButtonModifier, 0, 0, time + 1);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, time + 2);
+        };
+        for (const auto size : { juce::Point<int> { 48, 48 }, juce::Point<int> { 84, 60 }, juce::Point<int> { 220, 140 } })
+        {
+            cover.setSize (size.x, size.y);
+            expect (button->getBounds() == cover.getLocalBounds());
+            library.showOnline();
+            const auto actionCount = actions, routeCount = routes;
+            click ({ size.x - 2, size.y - 2 });
+            expect (awaitArtworkPresentation ([&] { return actions > actionCount; }));
+            expectEquals (actions, actionCount + 1);
+            expectEquals (routes, routeCount + 1);
+            expect (library.page() == MusicLibraryPanel::Page::player);
+        }
+        library.showLibrary();
+        const auto placeholderBeforeFocus = cover.createComponentSnapshot (cover.getLocalBounds());
+        button->grabKeyboardFocus();
+        const auto beforeKey = actions;
+        expect (button->hasKeyboardFocus (false));
+        expect (root.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey)));
+        expect (awaitArtworkPresentation ([&] { return actions > beforeKey; }));
+        expectEquals (actions, beforeKey + 1);
+        expect (library.page() == MusicLibraryPanel::Page::player);
+        expect (artworkPixelChanges (placeholderBeforeFocus, cover.createComponentSnapshot (cover.getLocalBounds())) > 0);
+        library.showOnline();
+        // Synthetic peers have no native window handle; use the button's actual handler directly.
+        auto accessible = static_cast<juce::Component*> (button)->createAccessibilityHandler();
+        expect (accessible != nullptr);
+        if (accessible)
+        {
+            expect (accessible->getRole() == juce::AccessibilityRole::button);
+            expectEquals (accessible->getTitle(), juce::String ("Show now playing"));
+            const auto beforePress = actions;
+            expect (accessible->getActions().invoke (juce::AccessibilityActionType::press));
+            expect (awaitArtworkPresentation ([&] { return actions > beforePress; }));
+            expectEquals (actions, beforePress + 1);
+            expect (library.page() == MusicLibraryPanel::Page::player);
+        }
+
+        beginTest ("Action binding preserves artwork pixels and unbinding cancels a queued activation");
+        cover.setOpenAction ({});
+        cover.setImage ("cover", "Current track", presentationCover());
+        const auto image = cover.createComponentSnapshot (cover.getLocalBounds());
+        cover.setOpenAction (action);
+        expectEquals (artworkPixelChanges (image, cover.createComponentSnapshot (cover.getLocalBounds())), 0);
+        button->grabKeyboardFocus();
+        root.getProperties().set (JuceSkinAdapter::focusVisibleProperty, true);
+        const auto focusedImage = cover.createComponentSnapshot (cover.getLocalBounds());
+        expect (artworkPixelChanges (image, focusedImage) > 0);
+        const auto centre = image.getBounds().reduced (8);
+        expectEquals (artworkPixelChanges (image.getClippedImage (centre), focusedImage.getClippedImage (centre)), 0);
+        click (cover.getLocalBounds().getCentre());
+        expectEquals (artworkPixelChanges (image, cover.createComponentSnapshot (cover.getLocalBounds())), 0);
+        const auto beforeUnbind = actions;
+        button->triggerClick();
+        cover.setOpenAction ({});
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        expectEquals (actions, beforeUnbind);
+        expect (! button->isVisible() && ! button->isEnabled());
+        const auto unboundStops = layout.createKeyboardFocusTraverser()->getAllComponents (&root);
+        expect (std::find (unboundStops.begin(), unboundStops.end(), button) == unboundStops.end());
+        expect (cover.getComponentAt (10, 10) == &cover);
+        expect (cover.getMouseCursor() == juce::MouseCursor::NormalCursor);
+        expectEquals (artworkPixelChanges (image, cover.createComponentSnapshot (cover.getLocalBounds())), 0);
+        ambience.setOpenAction (action);
+        for (auto* item : { &decorative, &ambience })
+            for (auto* child : item->getChildren())
+                if (auto* control = dynamic_cast<juce::Button*> (child)) expect (! control->isVisible() && ! control->isEnabled());
+        beginTest ("Returning through the deck and catalogue preserves the chosen playback view across restart");
+        expect (controller.getPreferredListeningView() == ListeningView::deck);
+        const auto defaultRevision = controller.getStateRevision();
+        controller.rememberListeningView (ListeningView::deck);
+        expectEquals (controller.getStateRevision(), defaultRevision);
+        const auto stateFile = temporary.getChildFile ("state.xml");
+        const auto pluginsFile = temporary.getChildFile ("plugins.xml");
+        for (const auto view : { ListeningView::artwork, ListeningView::lyrics, ListeningView::visualizer })
+        {
+            controller.rememberListeningView (view);
+            const auto revision = controller.getStateRevision();
+            controller.rememberListeningView (ListeningView::deck);
+            expect (controller.getPreferredListeningView() == view);
+            expectEquals (controller.getStateRevision(), revision);
+            library.showOnline();
+            library.showLibrary();
+            controller.setWorkspaceMode (WorkspaceMode::studio);
+            expect (controller.getPreferredListeningView() == view);
+            expect (controller.saveState (stateFile, pluginsFile), controller.getLastStatusMessage());
+            PlayerController reopened (std::make_unique<LibraryAudioBackend>(), {}, temporary.getChildFile ("reopened-artwork"),
+                temporary.getChildFile ("reopened-cache"), MusicSourceStore (temporary.getChildFile ("reopened-sources.xml")));
+            expect (reopened.loadState (stateFile, pluginsFile), reopened.getLastStatusMessage());
+            expect (reopened.getPreferredListeningView() == view);
+            reopened.rememberListeningView (ListeningView::deck);
+            expect (reopened.getPreferredListeningView() == view);
+        }
+        root.removeFromDesktop();
+        root.setLookAndFeel (nullptr);
+    }
+} artworkNavigationTests;
+
+class PageNavigationTests final : public juce::UnitTest
+{
+public:
+    PageNavigationTests() : UnitTest ("Page navigation", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Back follows visited pages and repeated navigation does not create duplicate history");
+        const auto temporary = juce::File ("/tmp").getChildFile ("moonwake-page-navigation-" + juce::Uuid().toString());
+        juce::ScopeGuard cleanup ([&] { temporary.deleteRecursively(); });
+        SkinManager manager;
+        SkinValidationReport report;
+        if (! manager.initialise (temporary.getChildFile ("skin"), report)) { expect (false, report.toText()); return; }
+        const auto session = manager.activeSession();
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        PlayerController controller (std::make_unique<LibraryAudioBackend>(), {}, temporary.getChildFile ("artwork"),
+            temporary.getChildFile ("cache"), MusicSourceStore (temporary.getChildFile ("sources.xml")));
+        MusicLibraryPanel library (controller, adapter);
+        expect (! library.canGoBack());
+        library.showPlayer(); library.showOnline(); library.showOnline(); library.selectCollection ("favourites");
+        library.goBack(); expect (library.page() == MusicLibraryPanel::Page::online);
+        library.goBack(); expect (library.page() == MusicLibraryPanel::Page::player);
+        library.goBack(); expect (library.page() == MusicLibraryPanel::Page::overview && ! library.canGoBack());
+        library.goBack(); expect (library.page() == MusicLibraryPanel::Page::overview && ! library.canGoBack());
+        const auto playlist = controller.createSavedPlaylist ("Navigation fixture");
+        library.selectCollection ("playlist:" + playlist);
+        library.setQuery ("saved query");
+        library.showOnline(); library.selectCollection ("favourites");
+        library.goBack(); library.goBack();
+        expect (library.page() == MusicLibraryPanel::Page::collection);
+        expectEquals (controller.getLibraryCollectionId(), "playlist:" + playlist);
+        expectEquals (controller.getLibrarySearchQuery(), juce::String ("saved query"));
+        library.goBack(); expect (library.page() == MusicLibraryPanel::Page::overview && ! library.canGoBack());
+
+        beginTest ("Main page headers share one back position and reclaim it when history is empty");
+        TestUiRoot window;
+        window.setLookAndFeel (&adapter); library.addTo (window);
+        SkinComponentBindings bindings;
+        library.bind (bindings, report);
+        double progress = 0;
+        std::vector<std::unique_ptr<juce::Component>> controls;
+        for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+        {
+            if (bindings.find (descriptor.id)) continue;
+            controls.push_back (makeSkinTestControl (descriptor.kind, progress));
+            window.addAndMakeVisible (*controls.back());
+            expect (bindings.bind (descriptor.id, *controls.back(), report), report.toText());
+        }
+        for (const auto& [id, text] : { std::pair { "nowPlaying.eyebrow", "Now playing" },
+                                       { "app.brand.title", "Moonwake" }, { "app.brand.eyebrow", "by Sam Kuler" } })
+            dynamic_cast<juce::Label*> (bindings.find (id))->setText (text, juce::dontSendNotification);
+        SkinLayoutHost host (manager, bindings);
+        window.addToDesktop (0); window.setVisible (true);
+        auto* back = dynamic_cast<juce::Button*> (bindings.find ("library.back"));
+        expect (back != nullptr && window.getPeer()->getNativeHandle() == nullptr);
+        if (! back) return;
+        const auto apply = [&] (SkinLayoutEntry entry, bool dark)
+        {
+            SkinLayoutState state; state.darkAppearance = dark; state.navigationCanGoBack = library.canGoBack();
+            expect (host.apply (entry, window.getLocalBounds(), 1, report, WorkspaceMode::listening, state), report.toText());
+            library.updateNavigation (true);
+        };
+        const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_NAVIGATION_CAPTURES", {});
+        for (bool dark : { false, true })
+        for (const auto width : { 1040, 1240 })
+        {
+            while (library.canGoBack()) library.goBack();
+            window.setSize (width, 800);
+            apply (SkinLayoutEntry::library, dark);
+            expect (! back->isShowing() && ! back->isEnabled());
+            const auto baseline = window.getLocalArea (bindings.find ("library.breadcrumb"), bindings.find ("library.breadcrumb")->getLocalBounds());
+            juce::Rectangle<int> backBounds;
+            std::vector<juce::Image> backImages;
+            int titleX = -1;
+            for (int page = 0; page < 4; ++page)
+            {
+                auto entry = SkinLayoutEntry::listening;
+                if (page == 0) library.showPlayer();
+                if (page == 1) { library.showOnline(); entry = SkinLayoutEntry::online; }
+                if (page == 2) { library.selectCollection ("favourites"); entry = SkinLayoutEntry::collection; }
+                if (page == 3) { library.showLibrary(); entry = SkinLayoutEntry::library; }
+                apply (entry, dark);
+                expect (back->isShowing() && back->isEnabled());
+                backImages.push_back (back->createComponentSnapshot (back->getLocalBounds()));
+                const auto bounds = window.getLocalArea (back, back->getLocalBounds());
+                auto* title = bindings.find (page == 0 ? "nowPlaying.eyebrow" : "library.breadcrumb");
+                const auto heading = window.getLocalArea (title, title->getLocalBounds());
+                if (page == 0) { backBounds = bounds; titleX = heading.getX(); }
+                expect (bounds == backBounds && heading.getX() == titleX && heading.getX() > baseline.getX());
+                expect (bounds.getWidth() == 32 && bounds.getHeight() == 32 && ! bounds.intersects (heading));
+                if (page == 2) expectEquals (dynamic_cast<juce::Label*> (title)->getText(), juce::String ("Favourites"));
+                if (captures.isNotEmpty())
+                {
+                    const auto directory = juce::File (captures); directory.createDirectory();
+                    auto output = directory.getChildFile ((dark ? "dark-" : "light-") + juce::String (width)
+                        + "-page-" + juce::String (page) + ".png").createOutputStream();
+                    expect (output && output->setPosition (0) && output->truncate().wasOk()
+                        && juce::PNGImageFormat().writeImageToStream (window.createComponentSnapshot (window.getLocalBounds()), *output));
+                }
+            }
+            for (const auto& image : backImages)
+                expectEquals (artworkPixelChanges (image, backImages[2]), 0,
+                    "Every page uses the same back icon contrast in the current theme");
+            back->onClick();
+            expect (library.page() == MusicLibraryPanel::Page::collection && controller.getLibraryCollectionId() == "favourites");
+        }
+        window.removeFromDesktop(); window.setLookAndFeel (nullptr);
+    }
+} pageNavigationTests;
 }

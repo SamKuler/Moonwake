@@ -486,6 +486,15 @@ void PlayerMusicSources::inspect (juce::File file)
     });
 }
 
+void PlayerMusicSources::discardInspected()
+{
+    impl->state.inspected.reset();
+    impl->candidate.reset();
+    impl->state.error.clear();
+    impl->state.message.clear();
+    ++impl->state.revision;
+}
+
 juce::Result PlayerMusicSources::acceptInspected (juce::String replaceId)
 {
     if (! impl->state.inspected || ! impl->candidate) return impl->report (Status::fail ("Inspect a script first."));
@@ -815,7 +824,7 @@ void PlayerMusicSources::details (juce::String id, juce::String provider, juce::
     }, sourceBinding (*it, impl->state.configuration, provider));
 }
 
-juce::Result PlayerMusicSources::useTracks (const std::vector<int>& rows, CatalogTrackAction action, juce::String target)
+juce::Result PlayerMusicSources::useTracks (const std::vector<int>& rows, CatalogTrackAction action, juce::String target, int startIndex)
 {
     auto& player = impl->player;
     if (! impl->state.page || rows.empty()) return impl->report (Status::fail ("Choose catalogue tracks first."));
@@ -827,13 +836,15 @@ juce::Result PlayerMusicSources::useTracks (const std::vector<int>& rows, Catalo
     }
     for (auto row : rows) if (row < 0 || static_cast<size_t> (row) >= page.items.size())
         return impl->report (Status::fail ("Catalogue selection has changed."));
+    if (action == CatalogTrackAction::play && ! juce::isPositiveAndBelow (startIndex, static_cast<int> (rows.size())))
+        return impl->report (Status::fail ("Choose a track to play."));
     std::vector<juce::String> ids;
     for (auto row : rows) ids.push_back (player.library.upsertTrack (page.items[static_cast<size_t> (row)].track));
     player.refreshQueueMetadata();
     ++player.stateRevision;
     if (target.isNotEmpty()) player.addTracksToSavedPlaylist (target, ids);
     bool ok = true;
-    if (action == CatalogTrackAction::play) ok = player.playLibraryTracks (ids);
+    if (action == CatalogTrackAction::play) ok = player.playLibraryTracks (ids, startIndex);
     else if (action == CatalogTrackAction::enqueue || action == CatalogTrackAction::playNext)
         ok = player.enqueueLibraryTracks (ids, action == CatalogTrackAction::playNext);
     else if (action == CatalogTrackAction::favourite) player.setTrackFavourites (ids, true);

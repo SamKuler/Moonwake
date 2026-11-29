@@ -251,7 +251,7 @@ public:
     AudioVisualiserEngineTests() : UnitTest ("AudioVisualiserEngine", "audio") {}
     void runTest() override
     {
-        beginTest ("Analysis observes calibrated logical outputs before physical routing and shares transport epochs");
+        beginTest ("Analysis observes calibrated logical outputs and retains output history across transport edits");
         juce::TemporaryFile file (".wav");
         juce::WavAudioFormat format;
         auto output = std::unique_ptr<juce::OutputStream> (file.getFile().createOutputStream());
@@ -304,9 +304,29 @@ public:
         expect (analyser.snapshot().epoch == frame.epoch);
         expect (engine.seekToSeconds (0.5));
         const auto sought = analyser.snapshot();
-        expect (sought.epoch != frame.epoch && sought.history.empty());
+        expect (sought.epoch == frame.epoch && ! sought.history.empty());
+        if (! sought.history.empty() && ! frame.history.empty())
+        {
+            expectEquals (sought.history.front().seconds, frame.history.front().seconds);
+            expect (sought.history.front().spectrum == frame.history.front().spectrum);
+        }
         expect (engine.loadFile (file.getFile()));
-        expect (analyser.snapshot().epoch != sought.epoch);
+        expect (analyser.snapshot().epoch == sought.epoch && ! analyser.snapshot().history.empty());
+        engine.play();
+        for (int i = 0; i < 20; ++i) device->renderPhysicalOutputs (physical);
+        const auto resumedDeadline = juce::Time::getMillisecondCounterHiRes() + 3000;
+        auto resumed = analyser.snapshot();
+        while (resumed.history.size() <= sought.history.size() && juce::Time::getMillisecondCounterHiRes() < resumedDeadline)
+        {
+            juce::Thread::sleep (2);
+            resumed = analyser.snapshot();
+        }
+        expect (resumed.history.size() > sought.history.size() && resumed.epoch == sought.epoch);
+        if (! resumed.history.empty() && ! sought.history.empty())
+        {
+            expectEquals (resumed.history.front().seconds, sought.history.front().seconds);
+            expect (resumed.history.back().seconds > sought.history.back().seconds);
+        }
         engine.shutdown();
         expect (analyser.beginBlock() == 0);
     }

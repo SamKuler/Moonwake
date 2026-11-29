@@ -245,4 +245,271 @@ public:
     }
 };
 SourceActionHierarchyTests sourceActionHierarchyTests;
+#if JUCE_MAC
+class OnlineLayoutTests final : public juce::UnitTest
+{
+public:
+    OnlineLayoutTests() : UnitTest ("Online catalogue layout", "ui") {}
+    void runTest() override
+    {
+        beginTest ("A synthetic catalogue supplies real collections and a titled playlist offscreen");
+        const auto root = juce::File ("/tmp").getChildFile ("moonwake-online-layout-" + juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        const auto script = root.getChildFile ("catalogue.js");
+        expect (script.replaceWithText (R"JS(
+moonwake.register({name:'Session archive',version:'1',providers:[
+ {id:'archive',name:'Recordings',actions:['search','playlist','collections','resolve']}]},
+ async ({action,params}) => {
+  if(action==='collections') return {nextCursor:null,items:[
+   {id:'evening',name:'Evening sessions',kind:'playlist'},
+   {id:'weekly',name:'Weekly selections',kind:'chart'}]};
+  return {id:'evening',name:'Evening sessions',total:3,nextCursor:null,items:[
+   {id:'1',title:'A room by the water',artists:['Northbound'],album:'Evening sessions',durationSeconds:217},
+   {id:'2',title:'Last light',artists:['Northbound'],album:'Evening sessions',durationSeconds:184},
+   {id:'3',title:'The walk home',artists:['Northbound'],album:'Evening sessions',durationSeconds:246}]};
+});
+)JS"));
+        PluginScannerConfiguration scanner;
+        scanner.candidateProvider = [] (const juce::String&, const juce::FileSearchPath&) { return juce::StringArray {}; };
+        PlayerController player (std::make_unique<LibraryAudioBackend>(), scanner, root.getChildFile ("art"),
+            root.getChildFile ("audio"), MusicSourceStore (root.getChildFile ("sources.xml")),
+            MusicSourceRuntime (juce::File (MOONWAKE_RUNNER_PATH)));
+        auto& service = player.musicSources();
+        const auto complete = [&]
+        {
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
+            while (service.view().busy && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            expect (! service.view().busy && service.view().error.isEmpty(), service.view().error);
+        };
+        service.inspect (script); complete();
+        expect (service.acceptInspected().wasOk());
+        if (service.view().configuration.importedSources.empty()) return;
+        const auto id = service.view().configuration.importedSources.front().id;
+        expect (service.setEnabled (id, true).wasOk());
+        service.collections (id, "archive"); complete();
+        service.playlist (id, "archive", "evening"); complete();
+        expect (service.view().page && service.view().collections);
+        if (! service.view().page || ! service.view().collections) return;
+
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        auto session = manager.activeSession();
+        if (! session) return;
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        TestUiRoot host;
+        host.setLookAndFeel (&adapter);
+        host.addToDesktop (0); host.setVisible (true);
+        OnlineMusicPanel panel (player, adapter);
+        host.addAndMakeVisible (panel);
+        const auto titled = [&]<class T> (const char* title) -> T*
+        {
+            for (auto* child : panel.getChildren())
+                if (auto* control = dynamic_cast<T*> (child); control && child->getTitle() == title) return control;
+            return nullptr;
+        };
+        auto* table = titled.operator()<SourceItemTable> ("Catalogue results");
+        auto* collections = titled.operator()<juce::ListBox> ("Charts and playlists");
+        auto* heading = titled.operator()<juce::Label> ("Catalogue page title");
+        auto* status = titled.operator()<juce::Label> ("Online catalogue status");
+        auto* query = titled.operator()<juce::TextEditor> ("Search terms or playlist link");
+        auto* more = titled.operator()<juce::TextButton> ("Catalogue actions");
+        expect (table && collections && heading && status && query && more);
+        if (! table || ! collections || ! heading || ! status || ! query || ! more) return;
+        const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_ONLINE_LAYOUT_CAPTURES", {});
+        for (const bool foundation : { false, true })
+        {
+            if (foundation) manager.restoreFoundation();
+            session = manager.activeSession(); session->animations().setReduceMotionEnabled (true);
+            for (const bool dark : { false, true })
+                for (const auto size : { juce::Point<int> (850, 480), juce::Point<int> (1050, 580), juce::Point<int> (440, 248) })
+            {
+                beginTest ((foundation ? "Foundation " : "Default ") + juce::String (size.x) + (dark ? " dark" : " light"));
+                host.setSize (size.x, size.y);
+                panel.getProperties().set (JuceSkinAdapter::styleProperty, foundation ? "onlineCatalog.default"
+                    : dark ? "onlineCatalog.studio" : "onlineCatalog.listening");
+                panel.setBounds (host.getLocalBounds()); panel.refresh();
+                expect (heading->isShowing() && heading->getText() == service.view().page->name);
+                expect (heading->getBounds().getBottom() <= status->getY());
+                expectEquals (collections->getY(), table->getY());
+                expect (table->getHeight() >= table->getHeaderHeight() + table->getRowHeight());
+                for (auto* child : panel.getChildren())
+                    if (child->isVisible()) expect (panel.getLocalBounds().contains (child->getBounds()), child->getTitle());
+                expect (! more->getBounds().intersects (table->getBounds()));
+                table->selectRow (1);
+                expect (actionButton (panel, "Play")->isEnabled());
+                query->grabKeyboardFocus();
+                if (captures.isNotEmpty() && size.x != 440)
+                {
+                    juce::Image image (juce::Image::ARGB, size.x, size.y, true);
+                    juce::Graphics g (image);
+                    const auto* background = session->compiledSkin()->tokens.find<juce::Colour> (
+                        foundation ? "colors.background" : dark ? "colors.studio.background" : "colors.listening.background");
+                    expect (background != nullptr);
+                    if (background) g.fillAll (*background);
+                    g.drawImageAt (host.createComponentSnapshot (host.getLocalBounds()), 0, 0);
+                    auto file = juce::File (captures).getChildFile ((foundation ? "foundation" : "default")
+                        + juce::String (size.x) + (dark ? "-dark" : "-light") + ".png");
+                    expect (file.getParentDirectory().createDirectory().wasOk());
+                    auto out = file.createOutputStream();
+                    expect (out && out->setPosition (0) && out->truncate().wasOk()
+                        && juce::PNGImageFormat().writeImageToStream (image, *out));
+                }
+                table->deselectAllRows();
+            }
+        }
+        host.removeFromDesktop(); host.setLookAndFeel (nullptr);
+    }
+};
+OnlineLayoutTests onlineLayoutTests;
+#endif
+
 }
+
+
+#if JUCE_MAC
+#include "ui/settings/MusicSourcesPanel.h"
+
+namespace {
+template<class T> T* extensionFlowControl (juce::Component& root, const juce::String& title)
+{
+    for (auto* child : root.getChildren())
+    {
+        if (auto* typed = dynamic_cast<T*> (child); typed && (typed->getTitle() == title || typed->getName() == title)) return typed;
+        if (auto* nested = extensionFlowControl<T> (*child, title)) return nested;
+    }
+    return nullptr;
+}
+class ExtensionManagementFlowTests final : public juce::UnitTest
+{
+public:
+    ExtensionManagementFlowTests() : UnitTest ("Extension management flow", "ui") {}
+    void runTest() override
+    {
+        beginTest ("Global import and selected extension actions have distinct rows and stable assignments");
+        const auto root = juce::File ("/tmp").getChildFile ("moonwake-extension-flow-" + juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        MusicSourceStore store (root.getChildFile ("sources.xml"));
+        MusicSourceConfiguration config;
+        ImportedMusicSource original;
+        original.id = "original"; original.name = "Installed source"; original.version = "1"; original.enabled = true;
+        original.scriptFile = root.getChildFile ("original.js"); original.digest = "fixture";
+        original.providers.emplace ("test", MusicSourceProvider {"Test provider", {"search", "resolve"}, {"128k"}});
+        config.importedSources.push_back (original);
+        config.preferences["test"] = { original.id, original.id, "128k" };
+        expect (store.save (config).wasOk());
+        PlayerController player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("art"), root.getChildFile ("audio"),
+            store, MusicSourceRuntime { juce::File (MOONWAKE_RUNNER_PATH) });
+        auto& api = player.musicSources();
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding {session->compiledSkin()->resolveStyle (target, style), &session->animations(), session.get(), false, session.get()};
+        }, renderer);
+        TestUiRoot host;
+        host.setLookAndFeel (&adapter); host.setSize (700, 700); host.addToDesktop (0); host.setVisible (true);
+        MusicDirectoriesPanel folders (adapter);
+        MusicSourcesPanel panel (api, adapter, folders);
+        host.addAndMakeVisible (panel);
+        panel.getProperties().set (JuceSkinAdapter::styleProperty, "musicSources.listening");
+        panel.setBounds (0, 0, 640, 600);
+        auto* area = extensionFlowControl<juce::ComboBox> (panel, "Music sources");
+        auto* imported = extensionFlowControl<juce::ComboBox> (panel, "Installed extensions");
+        auto* provider = extensionFlowControl<juce::ComboBox> (panel, "Provider");
+        auto* import = extensionFlowControl<juce::TextButton> (panel, "Import extension");
+        auto* enabled = extensionFlowControl<juce::ToggleButton> (panel, "Enabled");
+        auto* more = extensionFlowControl<juce::TextButton> (panel, "Extension actions");
+        auto* cancel = extensionFlowControl<juce::TextButton> (panel, "Cancel extension review");
+        auto* install = extensionFlowControl<juce::TextButton> (panel, "Install");
+        expect (area && imported && provider && import && enabled && more && cancel && install);
+        if (! (area && imported && provider && import && enabled && more && cancel && install)) return;
+        area->setSelectedId (2, juce::sendNotificationSync);
+        const auto capture = [&] (const juce::String& name)
+        {
+            const auto directory = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_EXTENSION_FLOW_CAPTURES", {});
+            if (directory.isEmpty()) return;
+            auto file = juce::File (directory).getChildFile (name + ".png");
+            expect (file.getParentDirectory().createDirectory().wasOk());
+            juce::Image image (juce::Image::ARGB, panel.getWidth(), panel.getHeight(), true);
+            juce::Graphics g (image); g.fillAll (juce::Colour (0xfff4f4f4));
+            g.drawImageAt (panel.createComponentSnapshot (panel.getLocalBounds()), 0, 0);
+            auto output = file.createOutputStream();
+            expect (output && juce::PNGImageFormat().writeImageToStream (image, *output));
+        };
+        for (int width : {640, 360, 300})
+        {
+            panel.setSize (width, 600);
+            expect (import->isShowing() && imported->isShowing() && enabled->isShowing() && more->isShowing());
+            expect (import->getBottom() < imported->getY(), "Import belongs above the selected extension row");
+            expectEquals (imported->getHeight(), 32);
+            expectEquals (enabled->getHeight(), imported->getHeight());
+            expectEquals (import->getHeight(), imported->getHeight());
+            expect (! imported->getBounds().intersects (enabled->getBounds()));
+            expect (! imported->getBounds().intersects (more->getBounds()));
+            expect (provider->isVisible());
+            capture ("installed-" + juce::String (width));
+        }
+        const auto candidate = root.getChildFile ("candidate.js");
+        expect (candidate.replaceWithText (R"JS(moonwake.register({name:'New extension',version:'2',providers:[{id:'test',name:'Test provider',actions:['details']}]},async()=>({items:[]}));)JS"));
+        const auto inspect = [&]
+        {
+            api.inspect (candidate);
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
+            while (api.view().busy && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            expect (! api.view().busy && api.view().error.isEmpty(), api.view().error);
+            expect (api.view().inspected.has_value());
+            panel.refresh();
+        };
+        beginTest ("Review isolates staged package actions and cancel preserves installed sources and choices");
+        panel.setSize (640, 600);
+        inspect();
+        if (! api.view().inspected) return;
+        auto staged = api.view().inspected->scriptFile;
+        expect (staged.existsAsFile());
+        expect (! imported->isVisible() && ! enabled->isVisible() && ! more->isVisible() && ! provider->isVisible());
+        expect (! import->isVisible() && install->isShowing() && cancel->isShowing());
+        expect (! install->getBounds().intersects (cancel->getBounds()));
+        capture ("review");
+        cancel->onClick();
+        expect (! api.view().inspected && ! staged.existsAsFile());
+        expectEquals (static_cast<int> (api.view().configuration.importedSources.size()), 1);
+        expect (api.view().configuration.importedSources.front().enabled);
+        const auto preserved = api.view().configuration.preferences.at ("test");
+        expect (preserved.catalog == original.id && preserved.playback == original.id && preserved.quality == "128k");
+        expect (imported->isShowing() && enabled->isShowing() && provider->isVisible() && import->isShowing());
+        expect (! cancel->isVisible() && ! install->isVisible());
+        expectEquals (imported->getText(), original.name);
+
+        beginTest ("Install selects the new extension without changing activation or source assignments");
+        inspect();
+        if (! api.view().inspected) return;
+        install->onClick();
+        expect (! api.view().inspected);
+        expectEquals (static_cast<int> (api.view().configuration.importedSources.size()), 2);
+        const auto& added = api.view().configuration.importedSources.back();
+        expectEquals (imported->getText(), added.name);
+        expect (! added.enabled && ! enabled->getToggleState());
+        expect (added.scriptFile.existsAsFile());
+        expectEquals (api.view().configuration.preferences.at ("test").playback, original.id);
+        expect (player.getPlaybackQueue().empty());
+        host.setLookAndFeel (nullptr);
+    }
+};
+static ExtensionManagementFlowTests extensionManagementFlowTests;
+}
+#endif

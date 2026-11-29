@@ -56,7 +56,8 @@
         for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.length }
         return result
     }
-    function request(url, options, callback) {
+    let lastFailedHttpStatus
+    function request(url, options, callback, lxResponse = false) {
         check(typeof callback === 'function', 'Expected an HTTP callback')
         options = options || {}
         const headers = Object.assign(Object.create(null), options.headers || {})
@@ -78,7 +79,8 @@
             if (record(options.body) && !ArrayBuffer.isView(options.body) && !(options.body instanceof ArrayBuffer))
                 setType('application/json')
         }
-        const id = host.http(JSON.stringify({ url, headers, method: options.method || 'GET', timeout: options.timeout ?? 10000 }), body,
+        const timeout = lxResponse ? (options.timeout ?? 60000) : (options.timeout ?? 10000)
+        const id = host.http(JSON.stringify({ url, headers, method: options.method || 'GET', timeout }), body,
             (error, statusCode, responseHeaders, data) => {
                 if (error) {
                     const transportError = Error(error)
@@ -88,10 +90,14 @@
                         throw Error(error + ' Source HTTP callback failed: ' + errorText(callbackError))
                     }
                 }
+                if (statusCode >= 400) lastFailedHttpStatus = statusCode
                 const type = Object.entries(responseHeaders).find(([k]) => k.toLowerCase() === 'content-type')?.[1] || ''
                 let content = data
                 try {
-                    if (/json/i.test(type)) content = JSON.parse(utils.buffer.bufToString(data))
+                    if (lxResponse) {
+                        content = utils.buffer.bufToString(data)
+                        try { content = JSON.parse(content) } catch (_) {}
+                    } else if (/json/i.test(type)) content = JSON.parse(utils.buffer.bufToString(data))
                     else if (/^text\/|xml|javascript|urlencoded/i.test(type) || !type) content = utils.buffer.bufToString(data)
                 } catch (err) { return callback(err, null, null) }
                 callback(null, { statusCode, headers: responseHeaders, body: content }, content)
@@ -143,7 +149,8 @@
     }
     globalThis.moonwake = Object.freeze({ version:'1.0.0', request, utils, register:(info,fn) => register('moonwake1', info, fn) })
     globalThis.lx = Object.freeze({
-        version:'2.0.0', env:'desktop', currentScriptInfo:Object.freeze({ ...header, rawScript }), EVENT_NAMES, request, utils,
+        version:'2.0.0', env:'desktop', currentScriptInfo:Object.freeze({ ...header, rawScript }), EVENT_NAMES,
+        request:(url, options, callback) => request(url, options, callback, true), utils,
         on(event, fn) {
             check(event === EVENT_NAMES.request && typeof fn === 'function' && !lxHandler, 'Invalid or duplicate LX request handler')
             lxHandler = fn
@@ -206,9 +213,13 @@
         check(typeof text === 'string' && text.length <= limit, 'Source result exceeds 8 MiB')
         return text
     }
+    const failedResult = () => {
+        const suffix = lastFailedHttpStatus === undefined ? '' : ' Last failed source response: HTTP ' + lastFailedHttpStatus + '.'
+        return JSON.stringify({ error:failure.slice(0, 1024 - suffix.length) + suffix })
+    }
     return function poll() {
         if (!failure && outcome === undefined) runTimers()
-        if (failure) { timers.clear(); return JSON.stringify({ error:failure }) }
+        if (failure) { timers.clear(); return failedResult() }
         if (manifest && !started) {
             started = true
             try {
@@ -229,7 +240,7 @@
                 }
             } catch (error) { failure = errorText(error) }
         }
-        if (failure) { timers.clear(); return JSON.stringify({ error:failure }) }
+        if (failure) { timers.clear(); return failedResult() }
         if (outcome !== undefined) timers.clear()
         return outcome
     }

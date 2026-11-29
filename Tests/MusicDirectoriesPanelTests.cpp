@@ -44,6 +44,28 @@ public:
         automatic->onClick();
         expectEquals (changed, juce::String ("two"));
         expect (monitored);
+        beginTest ("folder collection actions precede the list and selected folder controls follow it");
+        for (const int width : { 320, 640 })
+        {
+            host.setSize (width, 300);
+            panel.layoutInSources (host, host);
+            auto* add = button ("settings.music.add");
+            auto* scan = button ("settings.music.scan");
+            auto* remove = button ("settings.music.remove");
+            auto* status = bindings.find ("settings.music.status");
+            for (auto* control : std::initializer_list<juce::Component*> { add, scan, remove, automatic })
+            {
+                expectEquals (control->getHeight(), 32);
+                expect (host.getLocalBounds().contains (control->getBounds()));
+            }
+            expect (add->getBottom() <= list->getY() && scan->getBottom() <= status->getY());
+            expect (status->getBottom() <= list->getY());
+            expect (automatic->getY() >= list->getBottom() && remove->getY() >= list->getBottom());
+            expect (scan->getExplicitFocusOrder() < list->getExplicitFocusOrder());
+            expect (list->getExplicitFocusOrder() < automatic->getExplicitFocusOrder());
+            expect (automatic->getExplicitFocusOrder() < remove->getExplicitFocusOrder());
+            expect (! automatic->getBounds().intersects (remove->getBounds()));
+        }
         beginTest ("scan state prevents conflicting edits and exposes cancellation");
         panel.setScanState (true, "Scanning first");
         expect (! button ("settings.music.add")->isEnabled());

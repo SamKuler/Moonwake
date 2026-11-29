@@ -23,7 +23,16 @@ public:
     // Actions consume the latest feed capture; batches poll once before iterating.
     void setFrozen (bool);
     void clear();
-    void selectPair (VisualiserChannelPair pair) { feed.selectPair (pair); }
+    void selectPair (VisualiserChannelPair pair) { auto next = preferences; next.input.pair = pair; setOptions (next); }
+    void selectFirstChannel (int channel);
+    void selectSecondChannel (int channel);
+    void setSpatial (bool);
+    [[nodiscard]] int signalCount() const;
+    [[nodiscard]] juce::String signalLabel (int channel) const;
+    [[nodiscard]] juce::String inputCaption() const;
+    [[nodiscard]] juce::String pairCaption() const;
+    [[nodiscard]] const juce::StringArray& availableChannels() const { return feed.snapshot().channelLabels; }
+    [[nodiscard]] VisualiserChannelPair availablePair() const { return feed.snapshot (*this).pair; }
     void setOptions (const VisualiserOptions&);
     void setTrack (const juce::String& title, const juce::String& artist) { feed.setTrack (title, artist); }
     const juce::String& trackCaption() const { return feed.trackCaption(); }
@@ -35,8 +44,8 @@ public:
     [[nodiscard]] std::span<const AudioVisualiserSnapshot::StereoSample> trail() const;
     [[nodiscard]] std::span<const AudioVisualiserSnapshot::StereoSample> xy() const;
     [[nodiscard]] float correlation() const;
-    [[nodiscard]] std::span<const float> spectrum() const { return { levels.data(), bandCount }; }
-    [[nodiscard]] std::span<const float> peakSpectrum() const { return { peaks.data(), bandCount }; }
+    [[nodiscard]] std::span<const float> spectrum (size_t channel = 0) const { return { levels[channel].data(), bandCount }; }
+    [[nodiscard]] std::span<const float> peakSpectrum (size_t channel = 0) const { return { peaks[channel].data(), bandCount }; }
     [[nodiscard]] const VisualiserPolarHistory& polarHistory() const;
     [[nodiscard]] bool isFrozen() const { return frozen; }
     std::function<void (const VisualiserOptions&)> onOptionsChanged;
@@ -47,6 +56,9 @@ private:
     void notify();
     void updateSpectrum (bool rebuild);
     void updatePolar();
+    VisualiserInput effectiveInput() const;
+    juce::String outputLabel (int channel) const;
+    void changeInput();
     [[nodiscard]] uint64_t clearBoundary() const;
     [[nodiscard]] std::span<const AudioVisualiserSnapshot::StereoSample> clippedSamples
         (const std::vector<AudioVisualiserSnapshot::StereoSample>&, double endSeconds, int stride) const;
@@ -56,11 +68,11 @@ private:
     VisualiserFilterBank bank;
     double bankSampleRate = 0;
     std::unique_ptr<VisualiserPolarHistory> polar;
-    std::array<float, AudioVisualiserSnapshot::curveBands> levels {}, peaks {};
-    size_t bandCount = levels.size();
+    std::array<std::array<float, AudioVisualiserSnapshot::curveBands>, 2> levels {}, peaks {};
+    size_t bandCount = AudioVisualiserSnapshot::curveBands;
     AudioVisualiser::PeakToken peakToken = 0;
     uint64_t peakRevision = 0, clearEpoch = 0, clearNextSample = 0;
     std::set<Consumer*> visible;
     juce::ListenerList<Consumer> observers;
-    bool frozen = false;
+    bool frozen = false, spatial = false;
 };

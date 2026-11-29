@@ -1,16 +1,17 @@
 #include "AudioVisualiserDisplay.h"
 
 AudioVisualiserDisplay::AudioVisualiserDisplay (AudioVisualiserFeed& source)
-    : feed (source), frame (source.snapshotPtr())
+    : feed (source)
 {
-    feed.addConsumer (*this);
+    feed.addConsumer (*this, preferences.input);
+    frame = feed.snapshotPtr (*this);
     updateSpectrum (true);
 }
 
 AudioVisualiserDisplay::~AudioVisualiserDisplay()
 {
-    feed.removeConsumer (*this);
     if (peakToken != 0) feed.removePeakHold (peakToken);
+    feed.removeConsumer (*this);
 }
 
 void AudioVisualiserDisplay::setVisible (Consumer& consumer, bool showing)
@@ -28,24 +29,23 @@ void AudioVisualiserDisplay::setVisible (Consumer& consumer, bool showing)
     else if (visible.erase (&consumer) && visible.empty())
     {
         feed.setVisible (*this, false);
-        if (! frozen)
-        {
-            frame = feed.snapshotPtr();
-            polar.reset();
-        }
+        if (! frozen) frame = feed.snapshotPtr (*this);
     }
 }
 
 void AudioVisualiserDisplay::sample()
 {
-    const auto next = feed.snapshotPtr();
+    const auto next = feed.snapshotPtr (*this);
     frame = next;
     updateSpectrum (false);
-    peaks.fill (0);
+    for (auto& channel : peaks) channel.fill (0);
     if (peakToken != 0)
         for (const auto& held : frame->peakHolds)
             if (held.token == peakToken && held.revision == peakRevision)
-                std::copy_n (held.bands.begin(), std::min (held.bands.size(), bandCount), peaks.begin());
+            {
+                std::copy_n (held.bands.begin(), std::min (held.bands.size(), bandCount), peaks[0].begin());
+                std::copy_n (held.bandsSecondary.begin(), std::min (held.bandsSecondary.size(), bandCount), peaks[1].begin());
+            }
     updatePolar();
 }
 
@@ -56,7 +56,7 @@ void AudioVisualiserDisplay::updateSpectrum (bool rebuild)
         bankSampleRate = frame->sampleRate;
         // Mel sums a fixed-width triangular band; retain its analysis bandwidth.
         bandCount = preferences.spectrum == SpectrumMode::bars ? static_cast<size_t> (preferences.bands)
-            : preferences.spectrumFrequency.scale == VisualiserScale::mel ? AudioVisualiserSnapshot::melBands : levels.size();
+            : preferences.spectrumFrequency.scale == VisualiserScale::mel ? AudioVisualiserSnapshot::melBands : AudioVisualiserSnapshot::curveBands;
         const auto& f = preferences.spectrumFrequency;
         bank.prepare (frame->sampleRate, f.maximumHz, f.scale, static_cast<int> (bandCount));
     }
@@ -64,9 +64,21 @@ void AudioVisualiserDisplay::updateSpectrum (bool rebuild)
     const auto latestEnd = frame->history.empty() ? uint64_t { 0 }
         : frame->streamStartSample + static_cast<uint64_t> (std::llround (frame->history.back().seconds * frame->sampleRate));
     if (boundary != 0 && latestEnd < boundary + AudioVisualiserSnapshot::fftSize)
-        levels.fill (0);
+        for (auto& channel : levels) channel.fill (0);
     else
-        bank.project (frame->spectrumPower, std::span (levels).first (bandCount));
+    {
+        if (preferences.separateSpectrumChannels)
+        {
+            bank.project (frame->spectrumPower, std::span (levels[0]).first (bandCount));
+            bank.project (frame->spectrumPowerSecondary, std::span (levels[1]).first (bandCount));
+        }
+        else
+        {
+            bank.projectCombined (frame->spectrumPower, frame->spectrumPowerSecondary,
+                                  std::span (levels[0]).first (bandCount), frame->inputMode);
+            levels[1].fill (0);
+        }
+    }
 }
 
 void AudioVisualiserDisplay::updatePolar()
@@ -86,7 +98,7 @@ void AudioVisualiserDisplay::feedChanged()
 {
     if (! frozen)
     {
-        if (visible.empty()) frame = feed.snapshotPtr();
+        if (visible.empty()) frame = feed.snapshotPtr (*this);
         else sample();
     }
     notify();
@@ -104,24 +116,28 @@ void AudioVisualiserDisplay::setOptions (const VisualiserOptions& next)
     const bool rebuild = preferences.spectrum != next.spectrum || preferences.bands != next.bands
         || preferences.spectrumFrequency.scale != next.spectrumFrequency.scale
         || preferences.spectrumFrequency.maximumHz != next.spectrumFrequency.maximumHz;
-    const bool reset = rebuild || preferences.peakHold != next.peakHold;
+    const auto previousInput = effectiveInput();
+    const bool reset = rebuild || preferences.peakHold != next.peakHold
+        || preferences.separateSpectrumChannels != next.separateSpectrumChannels;
     preferences = next;
+    const bool inputChanged = previousInput != effectiveInput();
+    if (inputChanged) changeInput();
     if (! isPolarStereoMode (preferences.stereo)) polar.reset();
     else if (! polar && ! visible.empty()) updatePolar();
-    if (reset)
+    if (reset || inputChanged)
     {
         updateSpectrum (rebuild);
-        peaks.fill (0);
+        for (auto& channel : peaks) channel.fill (0);
         if (next.peakHold)
         {
             const auto& f = next.spectrumFrequency;
             if (peakToken == 0)
             {
-                peakToken = feed.addPeakHold (f.scale, f.maximumHz, static_cast<int> (bandCount), clearBoundary());
+                peakToken = feed.addPeakHold (*this, f.scale, f.maximumHz, static_cast<int> (bandCount), clearBoundary(), ! next.separateSpectrumChannels);
                 peakRevision = 1;
             }
             else
-                peakRevision = feed.updatePeakHold (peakToken, f.scale, f.maximumHz, static_cast<int> (bandCount));
+                peakRevision = feed.updatePeakHold (peakToken, f.scale, f.maximumHz, static_cast<int> (bandCount), ! next.separateSpectrumChannels);
             peaks = levels;
         }
         else if (peakToken != 0)
@@ -132,6 +148,95 @@ void AudioVisualiserDisplay::setOptions (const VisualiserOptions& next)
     }
     if (onOptionsChanged) onOptionsChanged (preferences);
     notify();
+}
+
+void AudioVisualiserDisplay::selectFirstChannel (int channel)
+{
+    auto pair = availablePair();
+    if (pair.right == channel) std::swap (pair.left, pair.right);
+    else pair.left = channel;
+    selectPair (pair);
+}
+
+void AudioVisualiserDisplay::selectSecondChannel (int channel)
+{
+    auto pair = availablePair();
+    if (pair.left == channel) std::swap (pair.left, pair.right);
+    else pair.right = channel;
+    selectPair (pair);
+}
+
+VisualiserInput AudioVisualiserDisplay::effectiveInput() const
+{
+    auto input = preferences.input;
+    if (spatial) input.mode = VisualiserChannelMode::leftRight;
+    return input;
+}
+
+void AudioVisualiserDisplay::changeInput()
+{
+    if (peakToken != 0) { feed.removePeakHold (peakToken); peakToken = 0; }
+    feed.selectInput (*this, effectiveInput());
+    frame = feed.snapshotPtr (*this);
+    polar.reset();
+    updateSpectrum (true);
+    for (auto& channel : peaks) channel.fill (0);
+    updatePolar();
+}
+
+void AudioVisualiserDisplay::setSpatial (bool value)
+{
+    if (spatial == value) return;
+    const auto previous = effectiveInput();
+    spatial = value;
+    if (previous != effectiveInput())
+    {
+        changeInput();
+        if (preferences.peakHold)
+        {
+            const auto& f = preferences.spectrumFrequency;
+            peakToken = feed.addPeakHold (*this, f.scale, f.maximumHz, static_cast<int> (bandCount), clearBoundary(), ! preferences.separateSpectrumChannels);
+            peakRevision = 1;
+            peaks = levels;
+        }
+        notify();
+    }
+}
+
+int AudioVisualiserDisplay::signalCount() const
+{
+    return frame->inputMode == VisualiserChannelMode::leftRight
+        || frame->inputMode == VisualiserChannelMode::midSide ? 2 : 1;
+}
+
+juce::String AudioVisualiserDisplay::signalLabel (int channel) const
+{
+    const auto mode = frame->inputMode;
+    if (mode == VisualiserChannelMode::mid || (mode == VisualiserChannelMode::midSide && channel == 0)) return "M";
+    if (mode == VisualiserChannelMode::side || (mode == VisualiserChannelMode::midSide && channel == 1)) return "S";
+    const auto index = mode == VisualiserChannelMode::right || channel == 1 ? frame->pair.right : frame->pair.left;
+    return outputLabel (index);
+}
+
+juce::String AudioVisualiserDisplay::outputLabel (int channel) const
+{
+    const auto label = frame->channelLabels[channel];
+    return label.isNotEmpty() ? label : "Channel " + juce::String (channel + 1);
+}
+
+juce::String AudioVisualiserDisplay::pairCaption() const
+{
+    return outputLabel (frame->pair.left) + " / " + outputLabel (frame->pair.right);
+}
+
+juce::String AudioVisualiserDisplay::inputCaption() const
+{
+    auto caption = signalLabel (0);
+    if (signalCount() == 2) caption += " / " + signalLabel (1);
+    const auto mode = frame->inputMode;
+    if (mode == VisualiserChannelMode::midSide || mode == VisualiserChannelMode::mid || mode == VisualiserChannelMode::side)
+        caption += " (" + pairCaption() + ")";
+    return caption;
 }
 
 void AudioVisualiserDisplay::setFrozen (bool hold)
@@ -145,12 +250,12 @@ void AudioVisualiserDisplay::setFrozen (bool hold)
 
 void AudioVisualiserDisplay::clear()
 {
-    frame = feed.snapshotPtr();
+    frame = feed.snapshotPtr (*this);
     clearEpoch = frame->epoch;
     clearNextSample = frame->nextInputSample;
     if (peakToken != 0) peakRevision = feed.clearPeakHold (peakToken);
-    levels.fill (0);
-    peaks.fill (0);
+    for (auto& channel : levels) channel.fill (0);
+    for (auto& channel : peaks) channel.fill (0);
     if (polar) polar->reset();
     notify();
 }

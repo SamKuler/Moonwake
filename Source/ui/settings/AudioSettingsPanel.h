@@ -58,7 +58,7 @@ private:
     juce::TextButton inputToggleButton { "Start input" };
     juce::StringArray inputIds;
     juce::String lastSyncedInputId;
-    juce::ToggleButton systemPlaybackToggle { "System playback" };
+    juce::ToggleButton systemPlaybackToggle { "Use system playback" };
     juce::Label systemPlaybackDescription;
     juce::Label deviceLabel, sampleRateFieldLabel, bufferSizeLabel, channelLayoutLabel;
     juce::ComboBox deviceBox;

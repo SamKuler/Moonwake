@@ -25,6 +25,7 @@ private:
     void submit (bool playlist);
     void chooseProvider();
     void playSelection (CatalogTrackAction);
+    void playFromRow (int);
     void updatePlaylist (juce::Button& anchor);
     void showCompactActions();
     int getNumRows() override;
@@ -45,7 +46,7 @@ private:
     juce::TextButton search { "Search" }, preview { "Preview playlist" }, import { "Import extension" },
         manage { "Music sources" }, previous { "Previous" }, next { "Next" }, play { "Play" },
         enqueue { "Add to queue" }, link { "Open source link" }, save { "Save as new" }, update { "Update playlist" }, more { "Actions" }, reloadCollections { "Refresh" }, moreCollections { "Load more" };
-    juce::Label status, emptyGuidance, collectionHeading, collectionStatus;
+    juce::Label status, emptyGuidance, resultsHeading, collectionStatus;
     juce::ComboBox collectionKind;
     juce::ListBox collectionList { "Charts and playlists", this };
     SourceItemTable results;

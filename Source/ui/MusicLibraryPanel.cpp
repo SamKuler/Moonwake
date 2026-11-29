@@ -86,7 +86,7 @@ MusicLibraryPanel::MusicLibraryPanel (PlayerController& owner, JuceSkinAdapter& 
             { if (safe != nullptr && result != 0) performAction (result, {}, {}, collectionId); });
     };
     libraryOpen.onClick = [this] { showLibrary(); };
-    back.onClick = [this] { if (currentPage == Page::online) leaveOnline(); else showLibrary(); };
+    back.onClick = [this] { goBack(); };
     onlineOpen.onClick = [this] { showOnline(); };
     playerOpen.onClick = [this] { showPlayer(); };
     playerOpen.setTooltip ("Show the current track and playback workspace");
@@ -275,6 +275,7 @@ void MusicLibraryPanel::setQuery (const juce::String& query)
 void MusicLibraryPanel::selectCollection (const juce::String& id)
 {
     if (id == "queue") { if (onShowQueue) onShowQueue(); return; }
+    rememberNavigation (Page::collection, id);
     if (onPageWillChange) onPageWillChange();
     if (currentPage == Page::collection && table->isVisible())
         scrollByCollection[collectionId] = table->getViewport()->getViewPositionY();
@@ -451,7 +452,12 @@ void MusicLibraryPanel::showQueueActions (juce::Component& anchor)
 
 void MusicLibraryPanel::showQueueTrackActions (const TrackItem& track, juce::Component& anchor)
 {
-    showActionsForTracks ({ track }, "queue", anchor, false);
+    showQueueTrackActions (std::vector<TrackItem> { track }, anchor);
+}
+
+void MusicLibraryPanel::showQueueTrackActions (std::vector<TrackItem> selected, juce::Component& anchor)
+{
+    showActionsForTracks (std::move (selected), "queue", anchor, false);
 }
 
 bool MusicLibraryPanel::isSmartCollection() const
@@ -595,7 +601,7 @@ void MusicLibraryPanel::removeSelection()
 
 bool MusicLibraryPanel::handleKey (const juce::KeyPress& key)
 {
-    if (key == juce::KeyPress::returnKey) { playFromRow (table->getSelectedRow()); return true; }
+    if (key == juce::KeyPress::returnKey) { playFromRow (table->getLastRowSelected()); return true; }
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
     {
         if (collectionId == "queue" || collectionId == "favourites" || collectionId.startsWith ("playlist:")) removeSelection();
@@ -676,8 +682,8 @@ void MusicLibraryPanel::showActionsForTracks (std::vector<TrackItem> selected, j
         if (! playlistIds.empty()) playlists.addSeparator();
         playlists.addItem (9, juce::String::fromUTF8 ("New playlist…"));
         menu.addSubMenu ("Add to playlist", playlists, selection);
-        const auto removableQueue = origin == "queue" && std::none_of (entryIds.begin(), entryIds.end(),
-            [this] (const auto& id) { return id == controller.getLoadedTrackId(); });
+        const auto removableQueue = origin == "queue" && std::any_of (entryIds.begin(), entryIds.end(),
+            [this] (const auto& id) { return id != controller.getLoadedTrackId(); });
         if (! smart)
         {
             menu.addItem (6, origin == "queue" ? "Remove from play queue" : "Remove selected entries",
@@ -874,6 +880,7 @@ void MusicLibraryPanel::performAction (int action, std::vector<juce::String> ids
 
 void MusicLibraryPanel::showLibrary()
 {
+    rememberNavigation (Page::overview, {}, category);
     if (onPageWillChange) onPageWillChange();
     if (currentPage == Page::collection) scrollByCollection[collectionId] = table->getViewport()->getViewPositionY();
     finishRename (true);
@@ -885,21 +892,46 @@ void MusicLibraryPanel::showLibrary()
 void MusicLibraryPanel::showOnline()
 {
     if (currentPage == Page::online) { if (onPageChanged) onPageChanged(); return; }
-    beforeOnline = currentPage;
+    rememberNavigation (Page::online);
+    if (onPageWillChange) onPageWillChange();
     if (currentPage == Page::collection) scrollByCollection[collectionId] = table->getViewport()->getViewPositionY();
     finishRename (true);
     currentPage = Page::online;
     if (onPageChanged) onPageChanged();
 }
-void MusicLibraryPanel::leaveOnline()
+void MusicLibraryPanel::rememberNavigation (Page next, const juce::String& nextCollection, const juce::String& nextCategory)
 {
-    if (beforeOnline == Page::collection) selectCollection (collectionId);
-    else if (beforeOnline == Page::overview) showLibrary();
-    else showPlayer();
+    if (restoringNavigation || (currentPage == next
+        && (next != Page::collection || collectionId == nextCollection)
+        && (next != Page::overview || category == nextCategory))) return;
+    navigationHistory.push_back ({ currentPage, collectionId, category,
+        controller.getLibrarySearchQuery(), gridSearch.getText() });
+}
+
+void MusicLibraryPanel::goBack()
+{
+    if (navigationHistory.empty()) return;
+    const auto destination = navigationHistory.back();
+    navigationHistory.pop_back();
+    const juce::ScopedValueSetter<bool> restoring (restoringNavigation, true);
+    if (category != destination.category) overviewNeedsRefresh = true;
+    category = destination.category;
+    gridSearch.setText (destination.overviewQuery, false);
+    switch (destination.page)
+    {
+        case Page::overview: showLibrary(); break;
+        case Page::collection:
+            controller.setLibraryBrowseState (destination.collection, destination.collectionQuery);
+            selectCollection (destination.collection);
+            break;
+        case Page::online: showOnline(); break;
+        case Page::player: showPlayer(); break;
+    }
 }
 
 void MusicLibraryPanel::showPlayer()
 {
+    rememberNavigation (Page::player);
     if (onPageWillChange) onPageWillChange();
     if (currentPage == Page::collection) scrollByCollection[collectionId] = table->getViewport()->getViewPositionY();
     finishRename (true);
@@ -909,6 +941,8 @@ void MusicLibraryPanel::showPlayer()
 
 void MusicLibraryPanel::setCategory (juce::String next)
 {
+    rememberNavigation (Page::overview, {}, next);
+    const juce::ScopedValueSetter<bool> navigating (restoringNavigation, true);
     if (onPageWillChange) onPageWillChange();
     if (category != next) overviewNeedsRefresh = true;
     category = std::move (next);
@@ -919,12 +953,21 @@ void MusicLibraryPanel::setCategory (juce::String next)
 void MusicLibraryPanel::updateNavigation (bool supported, bool showingPage)
 {
     onlineOpen.setToggleState (showingPage && currentPage == Page::online, juce::dontSendNotification);
-    const juce::String destination = currentPage != Page::online || beforeOnline == Page::overview ? "Back to library"
-        : beforeOnline == Page::collection ? "Back to collection" : "Back to player";
+    juce::String destination = "Back";
+    if (canGoBack())
+    {
+        const auto& previous = navigationHistory.back();
+        const auto name = previous.page == Page::overview ? juce::String ("Library")
+            : previous.page == Page::online ? juce::String ("Online")
+            : previous.page == Page::player ? juce::String ("Now playing")
+            : libraryCollectionSummary (controller.getLibrary(), controller.getPlaylist(), previous.collection).name;
+        destination = "Back to " + name;
+    }
     back.setTitle (destination);
     back.setTooltip (destination);
-    back.setButtonText (currentPage == Page::online ? "Back" : destination);
-    breadcrumb.setText (currentPage == Page::collection ? "Library / " + title.getText()
+    back.setButtonText ("Back");
+    back.setEnabled (canGoBack());
+    breadcrumb.setText (currentPage == Page::collection ? (collectionId == "favourites" ? "" : "Library / ") + title.getText()
         : currentPage == Page::online ? juce::String ("Online catalogue") : juce::String ("Library"), juce::dontSendNotification);
     const auto favouritesOpen = supported && currentPage == Page::collection && collectionId == "favourites";
     libraryOpen.setToggleState (supported && showingPage && currentPage != Page::player && currentPage != Page::online && ! favouritesOpen, juce::dontSendNotification);

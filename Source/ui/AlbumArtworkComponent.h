@@ -15,9 +15,12 @@ public:
     explicit AlbumArtworkComponent (Display = Display::cover);
     ~AlbumArtworkComponent() override;
     void setImage (juce::String stableId, juce::String title, juce::Image cover, juce::Image blur = {});
+    void setOpenAction (std::function<void()>);
     void setArtworkStyle (ArtworkStyle);
     void setPlaybackActive (bool);
     void paint (juce::Graphics&) override;
+    void resized() override;
+    void focusOfChildComponentChanged (FocusChangeType) override { repaint(); }
     void visibilityChanged() override;
     void parentHierarchyChanged() override;
     void lookAndFeelChanged() override;
@@ -29,6 +32,7 @@ private:
     void timerCallback() override;
     void drawVinyl (juce::Graphics&, juce::Rectangle<float>);
     Display display;
+    juce::DrawableButton open { "Show now playing", juce::DrawableButton::ImageRaw };
     ArtworkStyle artworkStyle = ArtworkStyle::cover;
     bool playbackActive = false;
     double rotation = 0.0, lastRotationTick = 0.0;

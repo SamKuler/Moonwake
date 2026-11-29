@@ -35,6 +35,234 @@ public:
     AudioVisualiserTests() : UnitTest ("AudioVisualiser", "audio") {}
     void runTest() override
     {
+        beginTest ("Real output channels produce independent LR, MS and single-channel subscriptions");
+        for (auto layoutMode : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo, OutputLayout::nineOneSix })
+        {
+            AudioVisualiser source;
+            const auto layout = toAudioChannelSet (layoutMode);
+            constexpr double rate = 40960;
+            source.prepare (rate, layout);
+            const VisualiserChannelPair pair { layout.size() - 2, layout.size() - 1 };
+            const std::array modes { VisualiserChannelMode::leftRight, VisualiserChannelMode::midSide,
+                VisualiserChannelMode::left, VisualiserChannelMode::right, VisualiserChannelMode::mid, VisualiserChannelMode::side };
+            std::array<AudioVisualiser::InputToken, 6> inputs;
+            for (size_t i = 0; i < modes.size(); ++i) inputs[i] = source.addInput ({ pair, modes[i] });
+            const auto duplicate = source.addInput ({ pair, VisualiserChannelMode::leftRight });
+            expectEquals (duplicate, inputs[0]);
+            const auto front = source.addInput ({ { 0, 1 }, VisualiserChannelMode::leftRight });
+            source.setActive (true);
+            juce::AudioBuffer<float> pcm (layout.size(), n);
+            for (int ch = 0; ch < layout.size(); ++ch)
+                for (int sample = 0; sample < n; ++sample)
+                    pcm.setSample (ch, sample, 0.4f * std::sin (juce::MathConstants<float>::twoPi
+                        * static_cast<float> ((24 + 12 * ch) * sample) / n));
+            source.push (pcm, 0, n, source.beginBlock());
+            waitFor (source, n / rate);
+            std::array<Snapshot, 6> frames;
+            for (size_t i = 0; i < modes.size(); ++i) frames[i] = source.snapshot (inputs[i]);
+            const auto leftBin = static_cast<size_t> (24 + 12 * pair.left);
+            const auto rightBin = static_cast<size_t> (24 + 12 * pair.right);
+            for (size_t mode = 0; mode < frames.size(); ++mode)
+            {
+                const auto& frame = frames[mode];
+                expect (frame.inputAvailable && frame.pair == pair && frame.inputMode == modes[mode]);
+                expectEquals (static_cast<int> (frame.history.size()), 1);
+                expectEquals (static_cast<int> (frame.raw.size()), n);
+                if (frame.raw.size() != n || frame.history.empty()) continue;
+                for (int sample : { 0, 1, 19, 317, n - 1 })
+                {
+                    const auto l = pcm.getSample (pair.left, sample), r = pcm.getSample (pair.right, sample);
+                    const auto m = (l + r) * 0.5f, s = (l - r) * 0.5f;
+                    const std::array<Snapshot::StereoSample, 6> expected {{{l,r},{m,s},{l,l},{r,r},{m,m},{s,s}}};
+                    expectWithinAbsoluteError (frame.raw[static_cast<size_t> (sample)][0], expected[mode][0], 1.e-6f);
+                    expectWithinAbsoluteError (frame.raw[static_cast<size_t> (sample)][1], expected[mode][1], 1.e-6f);
+                }
+                const bool left = mode == 0 || mode == 2, right = mode == 3;
+                expectWithinAbsoluteError (frame.spectrumPower[leftBin], left ? 0.16f : right ? 0.f : 0.04f, 0.0002f);
+                expectWithinAbsoluteError (frame.spectrumPower[rightBin], right ? 0.16f : left ? 0.f : 0.04f, 0.0002f);
+                if (mode == 0)
+                {
+                    expectWithinAbsoluteError (frame.spectrumPowerSecondary[leftBin], 0.f, 0.0002f);
+                    expectWithinAbsoluteError (frame.spectrumPowerSecondary[rightBin], 0.16f, 0.0002f);
+                }
+                VisualiserFilterBank bank;
+                bank.prepare (rate, rate / 2, VisualiserScale::linear, 128);
+                std::array<float, 128> primary {}, secondary {};
+                bank.project (frame.history.back(), primary);
+                bank.project (frame.history.back(), secondary, true);
+                expect (*std::max_element (primary.begin(), primary.end()) > 0.03f);
+                expect ((*std::max_element (secondary.begin(), secondary.end()) > 0.f) == (mode < 2));
+            }
+            expect (frames[0].history.back().spectrum == frames[2].history.back().spectrum);
+            expect (frames[0].history.back().spectrumSecondary == frames[3].history.back().spectrum);
+            expect (frames[1].history.back().spectrum == frames[4].history.back().spectrum);
+            expect (frames[1].history.back().spectrumSecondary == frames[5].history.back().spectrum);
+            const auto frontFrame = source.snapshot (front);
+            expectWithinAbsoluteError (frontFrame.spectrumPower[24], 0.16f, 0.0002f);
+            if (layout.size() > 2) expect (frontFrame.spectrumPower[leftBin] < 1.e-7f);
+            source.removeInput (duplicate);
+            expect (! source.snapshot (inputs[0]).history.empty());
+            for (auto token : inputs) source.removeInput (token);
+            source.removeInput (front);
+        }
+
+        beginTest ("Mid and Side use complex phase and half-sum amplitude semantics");
+        for (float phase : { 0.f, juce::MathConstants<float>::halfPi, juce::MathConstants<float>::pi })
+        {
+            AudioVisualiser source;
+            source.prepare (40960, juce::AudioChannelSet::stereo());
+            const auto input = source.addInput ({ {0,1}, VisualiserChannelMode::midSide });
+            const auto midPeak = source.addPeakHold (VisualiserScale::linear, 20000, 128, 0, input);
+            source.setActive (true);
+            juce::AudioBuffer<float> pcm (2, n);
+            for (int sample = 0; sample < n; ++sample)
+            {
+                const auto angle = juce::MathConstants<float>::twoPi * 100 * sample / n;
+                pcm.setSample (0, sample, 0.5f * std::sin (angle));
+                pcm.setSample (1, sample, 0.5f * std::sin (angle + phase));
+            }
+            source.push (pcm, 0, n, source.beginBlock());
+            waitFor (source, n / 40960.0);
+            const auto frame = source.capture (input);
+            const float mid = 0.125f * (1 + std::cos (phase)), side = 0.125f * (1 - std::cos (phase));
+            expectWithinAbsoluteError (frame.spectrumPower[100], mid, 0.0002f);
+            expectWithinAbsoluteError (frame.spectrumPowerSecondary[100], side, 0.0002f);
+            expectEquals (static_cast<int> (frame.peakHolds.size()), 1);
+            if (! frame.peakHolds.empty())
+            {
+                const auto& peak = frame.peakHolds.front();
+                expectWithinAbsoluteError (*std::max_element (peak.bands.begin(), peak.bands.end()), mid, 0.0002f);
+                expectWithinAbsoluteError (*std::max_element (peak.bandsSecondary.begin(), peak.bandsSecondary.end()), side, 0.0002f);
+            }
+            source.removePeakHold (midPeak);
+            source.removeInput (input);
+        }
+
+        beginTest ("Combined peak subscriptions hold simultaneous pair energy across alternating bursts");
+        for (bool switchPhase : { false, true })
+        {
+            AudioVisualiser source;
+            constexpr double rate = 40960;
+            source.prepare (rate, juce::AudioChannelSet::stereo());
+            const auto lr = source.addInput ({});
+            const auto ms = source.addInput ({ {0,1}, VisualiserChannelMode::midSide });
+            const auto left = source.addInput ({ {0,1}, VisualiserChannelMode::left });
+            const auto combinedLR = source.addPeakHold (VisualiserScale::linear, 20000, 128, 0, lr, true);
+            const auto combinedMS = source.addPeakHold (VisualiserScale::linear, 20000, 128, 0, ms, true);
+            const auto separateLR = source.addPeakHold (VisualiserScale::linear, 20000, 128, 0, lr);
+            const auto separateMS = source.addPeakHold (VisualiserScale::linear, 20000, 128, 0, ms);
+            const auto combinedLeft = source.addPeakHold (VisualiserScale::linear, 20000, 128, 0, left, true);
+            source.setActive (true);
+            int written = 0;
+            const auto burst = [&] (float leftGain, float rightGain)
+            {
+                juce::AudioBuffer<float> pcm (2, n * 3);
+                for (int sample = 0; sample < pcm.getNumSamples(); ++sample)
+                {
+                    const auto value = static_cast<float> (std::sin (juce::MathConstants<double>::twoPi * 100 * sample / n));
+                    pcm.setSample (0, sample, leftGain * value);
+                    pcm.setSample (1, sample, rightGain * value);
+                }
+                written += pcm.getNumSamples();
+                source.push (pcm, 0, pcm.getNumSamples(), source.beginBlock());
+                waitFor (source, written / rate);
+            };
+            const auto heldPower = [] (const Snapshot& frame, AudioVisualiser::PeakToken token, bool secondary = false)
+            {
+                for (const auto& peak : frame.peakHolds)
+                    if (peak.token == token)
+                    {
+                        const auto& bands = secondary ? peak.bandsSecondary : peak.bands;
+                        return bands.empty() ? 0.f : *std::max_element (bands.begin(), bands.end());
+                    }
+                return 0.f;
+            };
+            burst (0.5f, switchPhase ? 0.5f : 0.f);
+            burst (0.f, 0.f);
+            burst (switchPhase ? 0.5f : 0.f, switchPhase ? -0.5f : 0.5f);
+            const std::array inputs { lr, ms, left };
+            const auto frames = source.captureInputs (inputs);
+            const float pairPower = switchPhase ? 0.25f : 0.125f;
+            expectWithinAbsoluteError (heldPower (frames[0], combinedLR), pairPower, 0.0002f);
+            expectWithinAbsoluteError (heldPower (frames[1], combinedMS), pairPower, 0.0002f);
+            expectWithinAbsoluteError (heldPower (frames[2], combinedLeft), 0.25f, 0.0002f);
+            const auto wrongLR = (heldPower (frames[0], separateLR) + heldPower (frames[0], separateLR, true)) * 0.5f;
+            const auto wrongMS = heldPower (frames[1], separateMS) + heldPower (frames[1], separateMS, true);
+            if (switchPhase) expect (wrongMS > pairPower * 1.9f);
+            else expect (wrongLR > pairPower * 1.9f);
+
+            const auto revision = source.clearPeakHold (combinedLR);
+            expectEquals (heldPower (source.snapshot (lr), combinedLR), 0.f);
+            expectWithinAbsoluteError (heldPower (source.snapshot (ms), combinedMS), pairPower, 0.0002f);
+            burst (0.f, 0.25f);
+            expectWithinAbsoluteError (heldPower (source.snapshot (lr), combinedLR), 0.03125f, 0.0002f);
+            expectWithinAbsoluteError (heldPower (source.snapshot (ms), combinedMS), pairPower, 0.0002f);
+            const auto separateRevision = source.updatePeakHold (combinedLR, VisualiserScale::linear, 20000, 128, false);
+            const auto separate = source.snapshot (lr);
+            expect (separateRevision > revision);
+            expectWithinAbsoluteError (heldPower (separate, combinedLR), 0.f, 0.0002f);
+            expectWithinAbsoluteError (heldPower (separate, combinedLR, true), 0.0625f, 0.0002f);
+            expect (source.updatePeakHold (combinedLR, VisualiserScale::linear, 20000, 128, true) > separateRevision);
+            expectWithinAbsoluteError (heldPower (source.snapshot (lr), combinedLR), 0.03125f, 0.0002f);
+            for (auto peak : { combinedLR, combinedMS, separateLR, separateMS, combinedLeft }) source.removePeakHold (peak);
+            for (auto input : inputs) source.removeInput (input);
+        }
+
+        beginTest ("Layout changes preserve valid channel identity and mark removed inputs unavailable");
+        {
+            AudioVisualiser source;
+            source.prepare (48000, toAudioChannelSet (OutputLayout::sevenOneTwo));
+            const auto front = source.addInput ({});
+            const auto height = source.addInput ({ {8,9}, VisualiserChannelMode::leftRight });
+            source.setActive (true);
+            juce::AudioBuffer<float> pcm (10, n);
+            for (int ch = 0; ch < 10; ++ch) std::fill_n (pcm.getWritePointer (ch), n, 0.02f * (ch + 1));
+            source.push (pcm, 0, n, source.beginBlock());
+            waitFor (source, n / 48000.0);
+            const auto before = source.snapshot (front);
+            source.prepare (48000, toAudioChannelSet (OutputLayout::sevenOneTwo));
+            expect (source.snapshot (front).epoch == before.epoch && source.snapshot (front).history.size() == before.history.size());
+            source.prepare (48000, juce::AudioChannelSet::stereo());
+            const auto retained = source.snapshot (front), missing = source.snapshot (height);
+            expect (retained.inputAvailable && retained.epoch == before.epoch && retained.history.size() == before.history.size());
+            expect (! missing.inputAvailable && missing.pair == VisualiserChannelPair {8,9});
+            expect (missing.history.empty() && missing.raw.empty());
+            source.prepare (48000, toAudioChannelSet (OutputLayout::sevenOneTwo));
+            expect (source.snapshot (height).inputAvailable);
+            expect (source.snapshot (height).history.empty());
+            source.removeInput (height);
+            source.removeInput (front);
+        }
+
+        beginTest ("More than 32 distinct inputs share history bins and release retired signal storage");
+        {
+            AudioVisualiser source;
+            source.prepare (48000, toAudioChannelSet (OutputLayout::sevenOneTwo));
+            std::array<AudioVisualiser::InputToken, 48> inputs;
+            for (int i = 0; i < static_cast<int> (inputs.size()); ++i)
+                inputs[static_cast<size_t> (i)] = source.addInput ({ {i / 9, (i / 9 + i % 9 + 1) % 10}, VisualiserChannelMode::midSide });
+            source.setActive (true);
+            juce::AudioBuffer<float> pcm (10, n);
+            for (int ch = 0; ch < 10; ++ch) std::fill_n (pcm.getWritePointer (ch), n, 0.025f * (ch + 1));
+            source.push (pcm, 0, n, source.beginBlock());
+            waitFor (source, n / 48000.0);
+            std::weak_ptr<const VisualiserHistoryRow::Spectrum> retired;
+            {
+                const auto frozen = source.snapshot (inputs.back());
+                expect (! frozen.history.empty());
+                if (! frozen.history.empty()) retired = frozen.history.front().spectrum;
+                for (auto token : inputs) source.removeInput (token);
+                expect (! retired.expired());
+            }
+            expect (retired.expired());
+            // Retiring each selection releases its signal storage before the next subscription.
+            for (int i = 0; i < 128; ++i)
+            {
+                const auto token = source.addInput ({ {i % 9, i % 9 + 1}, VisualiserChannelMode::side });
+                source.removeInput (token);
+            }
+        }
+
         beginTest ("Polar coordinates retain channel direction and absolute amplitude");
         {
             constexpr float radians = 180.f / juce::MathConstants<float>::pi;
@@ -351,7 +579,7 @@ public:
             }
         }
 
-        beginTest ("Peak hold consumes every projected frame, then clears all measurements at a FIFO gap");
+        beginTest ("FIFO gaps restart contiguous FFT samples while retaining measured history and peaks");
         {
             constexpr double rate = 48000;
             AudioVisualiser source;
@@ -403,9 +631,16 @@ public:
                 juce::Thread::sleep (2);
                 after = source.snapshot();
             }
-            expect (after.droppedFrames > 0 && after.raw.size() == 64 && after.history.empty());
+            expect (after.droppedFrames > 0 && after.raw.size() == 64 && ! after.history.empty());
+            if (! after.history.empty() && ! frame.history.empty())
+            {
+                expectEquals (after.history.front().seconds, frame.history.front().seconds);
+                expect (after.history.front().spectrum == frame.history.front().spectrum);
+            }
+            expect (peakBands (after, peakToken)[b] >= peakBands (frame, peakToken)[b]);
             expect (after.correlation == 0 && *std::max_element (after.spectrumPower.begin(), after.spectrumPower.end()) == 0);
             expect (std::all_of (after.xy.begin(), after.xy.end(), [] (const auto& x) { return x[0] == 0 && x[1] == 0; }));
+            (void) source.capture();
             (void) source.clearPeakHold (peakToken);
             (void) source.clearPeakHold (otherPeak);
             after = source.snapshot();
@@ -492,7 +727,7 @@ public:
                     expectWithinAbsoluteError (s.history.back().minimum[0], -0.5f, 0.001f);
                     expectWithinAbsoluteError (s.history.back().maximum[1], 0.5f, 0.001f);
                 }
-                else expect (*std::max_element (s.history.back().spectrum.begin(), s.history.back().spectrum.end()) == 0);
+                else expect (*std::max_element (s.history.back().spectrum->begin(), s.history.back().spectrum->end()) == 0);
             }
             const auto old = analyser.beginBlock();
             analyser.prepare (48000, juce::AudioChannelSet::mono());
@@ -500,7 +735,7 @@ public:
             stale.clear();
             analyser.push (stale, 0, n, old);
             auto s = analyser.snapshot();
-            expect (s.sampleRate == 48000 && s.history.empty() && s.pair.left == 0 && s.pair.right == 0);
+            expect (s.sampleRate == 48000 && s.history.empty() && s.pair == pair && ! s.inputAvailable);
             analyser.setActive (false);
             expect (analyser.beginBlock() == 0);
             analyser.release();

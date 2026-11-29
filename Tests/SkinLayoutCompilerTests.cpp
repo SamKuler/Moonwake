@@ -156,8 +156,8 @@ public:
 
         beginTest ("Settings task breakpoints require the action for each effective phase");
         {
-            const auto skins = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Resources/Skins");
-            const auto foundation = juce::JSON::parse (skins.getChildFile ("Foundation/layouts/settings.json"));
+            const auto sectionedExample = juce::JSON::parse (juce::File (MOONWAKE_SOURCE_DIR)
+                .getChildFile ("docs/skin-api/examples/CompleteThirdParty/layouts/settings.json"));
             const auto removeControl = [] (auto&& self, juce::var node, const char* id) -> void
             {
                 if (! node.isObject()) return;
@@ -174,7 +174,7 @@ public:
                                         SettingsSection::plugins, SettingsSection::appearance })
             {
                 const auto task = *SkinSettingsTaskControls::forSection (section);
-                auto document = foundation.clone();
+                auto document = sectionedExample.clone();
                 auto idle = document.getProperty ("root", {});
                 auto busy = idle.clone();
                 const auto nameBranch = [] (auto&& self, juce::var node) -> void
@@ -243,6 +243,26 @@ public:
                 expect (compileLayout (layoutDocument (root), SkinLayoutEntry::listening, report).has_value() == mutuallyExclusive);
                 if (! mutuallyExclusive) expect (report.hasCode ("LAYOUT021"), report.toText());
             }
+        }
+
+        beginTest ("Audio format controls remain required for PCM and live input, while output stays common");
+        {
+            for (const auto* condition : { "not view.systemPlaybackActive", "not view.liveInput", "false" })
+            {
+                auto root = entryRoot (SkinLayoutEntry::settings, "audio-format-");
+                for (const auto* id : { "settings.audio.sampleRate", "settings.audio.bufferSize", "settings.audio.channelLayout" })
+                    directComponent (root, id)->getDynamicObject()->setProperty ("visibleWhen", condition);
+                SkinValidationReport report;
+                const auto compiled = compileLayout (layoutDocument (root), SkinLayoutEntry::settings, report);
+                expect (compiled.has_value() == (juce::String (condition) == "not view.systemPlaybackActive"), report.toText());
+                if (! compiled) expect (report.hasCode ("LAYOUT011"), report.toText());
+            }
+            auto root = entryRoot (SkinLayoutEntry::settings, "audio-output-");
+            directComponent (root, "settings.audio.device")->getDynamicObject()->setProperty (
+                "visibleWhen", "not view.systemPlaybackActive");
+            SkinValidationReport report;
+            expect (! compileLayout (layoutDocument (root), SkinLayoutEntry::settings, report));
+            expect (report.hasCode ("LAYOUT011"), report.toText());
         }
 
         beginTest ("song controls may hide in Live while the music branch remains complete");

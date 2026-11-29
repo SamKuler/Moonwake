@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 enum class VisualiserScale;
@@ -15,12 +16,23 @@ struct VisualiserChannelPair
     bool operator== (const VisualiserChannelPair&) const = default;
 };
 
+enum class VisualiserChannelMode { leftRight, midSide, left, right, mid, side };
+
+struct VisualiserInput
+{
+    VisualiserChannelPair pair;
+    VisualiserChannelMode mode = VisualiserChannelMode::leftRight;
+    bool operator== (const VisualiserInput&) const = default;
+};
+
 struct VisualiserHistoryRow
 {
     static constexpr int bands = 2049;
     // Code 0 is silence/below -160 dBFS. Finite codes 1..255 span -160..0 dBFS.
     static constexpr float floorDb = -160.f, floorPower = 1.e-16f;
-    std::array<uint8_t, bands> spectrum {};
+    using Spectrum = std::array<uint8_t, bands>;
+    // Immutable bins are shared by signal projections, live frames and frozen displays.
+    std::shared_ptr<const Spectrum> spectrum, spectrumSecondary;
     std::array<float, 2> minimum {}, maximum {};
     uint32_t sampleCount = 0;
     double seconds = 0.0;
@@ -32,20 +44,23 @@ struct VisualiserPeakSnapshot
 {
     VisualiserPeakToken token = 0;
     uint64_t revision = 0;
-    std::vector<float> bands;
+    std::vector<float> bands, bandsSecondary;
 };
 
 struct AudioVisualiserSnapshot
 {
     static constexpr int fftSize = 4096, framesPerSecond = 30, maxHistorySeconds = 60;
+    static constexpr int maxChannels = maximumOutputChannels;
     static float maximumSampleMagnitude() noexcept;
     double sampleRate = 0;
     juce::StringArray channelLabels;
     VisualiserChannelPair pair;
+    VisualiserChannelMode inputMode = VisualiserChannelMode::leftRight;
+    bool inputAvailable = false;
     int historySeconds = maxHistorySeconds;
     uint64_t epoch = 0, droppedFrames = 0;
     uint64_t streamStartSample = 0, nextInputSample = 0;
-    std::array<float, fftSize / 2 + 1> spectrumPower {};
+    std::array<float, fftSize / 2 + 1> spectrumPower {}, spectrumPowerSecondary {};
     static constexpr int curveBands = 1024, melBands = 256;
     std::vector<VisualiserPeakSnapshot> peakHolds;
     std::array<std::array<float, 2>, 256> xy {};
@@ -59,7 +74,7 @@ struct AudioVisualiserSnapshot
 };
 
 // prepare/release require a detached producer. Other controls and snapshot
-// run off the audio thread. beginBlock captures routing and epoch before render.
+// run off the audio thread. beginBlock captures the collection generation before render.
 class AudioVisualiser final
 {
 public:
@@ -70,17 +85,22 @@ public:
     void setActive (bool);
     void configure (VisualiserChannelPair, int historySeconds);
     void reset();
+    using InputToken = uint64_t;
+    // Identical inputs share a subscription. Token zero is the default input.
+    [[nodiscard]] InputToken addInput (VisualiserInput);
+    void removeInput (InputToken);
     using PeakToken = VisualiserPeakToken;
-    [[nodiscard]] PeakToken addPeakHold (VisualiserScale, double maximumHz, int bands, uint64_t firstSample = 0);
-    [[nodiscard]] uint64_t updatePeakHold (PeakToken, VisualiserScale, double maximumHz, int bands);
-    // Clear retains complete analysis frames after the latest shared capture.
+    [[nodiscard]] PeakToken addPeakHold (VisualiserScale, double maximumHz, int bands, uint64_t firstSample = 0,
+                                         InputToken input = 0, bool combineChannels = false);
+    [[nodiscard]] uint64_t updatePeakHold (PeakToken, VisualiserScale, double maximumHz, int bands, bool combineChannels = false);
     [[nodiscard]] uint64_t clearPeakHold (PeakToken);
     void removePeakHold (PeakToken);
     [[nodiscard]] uint64_t beginBlock() const noexcept;
     void push (const juce::AudioBuffer<float>&, int start, int count, uint64_t epoch) noexcept;
-    [[nodiscard]] AudioVisualiserSnapshot snapshot() const;
-    // Capture publishes one frame and starts its per-token post-boundary peak interval.
-    [[nodiscard]] AudioVisualiserSnapshot capture();
+    [[nodiscard]] AudioVisualiserSnapshot snapshot (InputToken input = 0) const;
+    [[nodiscard]] AudioVisualiserSnapshot capture (InputToken input = 0);
+    // One worker checkpoint and clear boundary for every input in a UI update.
+    [[nodiscard]] std::vector<AudioVisualiserSnapshot> captureInputs (std::span<const InputToken>);
 
 private:
     struct Impl;

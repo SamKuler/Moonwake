@@ -42,6 +42,22 @@ public:
             }
         }
 
+        beginTest ("Playback view preference survives XML and older state opens the deck");
+        {
+            PlayerAppState state;
+            for (const auto view : { ListeningView::deck, ListeningView::artwork, ListeningView::lyrics, ListeningView::visualizer })
+            {
+                state.preferredListeningView = view;
+                const auto tree = AppStateStore::toValueTree (state);
+                expect (AppStateStore::fromValueTree (juce::ValueTree::fromXml (*tree.createXml())).preferredListeningView == view);
+            }
+            auto tree = AppStateStore::toValueTree (state);
+            tree.removeProperty ("preferredListeningView", nullptr);
+            expect (AppStateStore::fromValueTree (tree).preferredListeningView == ListeningView::deck);
+            tree.setProperty ("preferredListeningView", "unknown", nullptr);
+            expect (AppStateStore::fromValueTree (tree).preferredListeningView == ListeningView::deck);
+        }
+
         beginTest ("theme accent persists as opaque RGB and legacy sessions use neutral grey");
         {
             PlayerAppState state;

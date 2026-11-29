@@ -55,7 +55,11 @@ private:
     float axisTextWidth (const juce::String&) const;
     float axisLineHeight() const;
     void drawHistory (juce::Graphics&, juce::Rectangle<float>);
-    void drawWaterfall (juce::Graphics&, juce::Rectangle<float>);
+    void drawWaterfall (juce::Graphics&, juce::Rectangle<float>, int channel);
+    juce::Rectangle<float> signalBounds (juce::Rectangle<float>, int channel) const;
+    int plottedSignalCount() const;
+    juce::String plottedSignalLabel (int channel) const;
+    void drawSignalLegend (juce::Graphics&, juce::Rectangle<float>, int channel);
     void drawSpectrum (juce::Graphics&, juce::Rectangle<float>);
     void drawWaveform (juce::Graphics&, juce::Rectangle<float>);
     void drawStereo (juce::Graphics&, juce::Rectangle<float>);

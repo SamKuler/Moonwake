@@ -121,6 +121,9 @@ private:
     void cellDoubleClicked (int row, int column, const juce::MouseEvent&) override;
     void cellClicked (int row, int column, const juce::MouseEvent&) override;
     void returnKeyPressed (int row) override;
+    void deleteKeyPressed (int) override;
+    void removeQueueSelection();
+    std::vector<TrackItem> selectedQueueTracks() const;
     void playQueueRow (int row);
     const PlaybackQueueEntry* queueEntryAtRow (int row) const;
     int queueSourceIndex (int row) const;
@@ -185,7 +188,7 @@ private:
     PlayerController controller;
     NowPlayingCoordinator nowPlayingCoordinator;
     SystemNowPlayingService systemNowPlayingService;
-    juce::String lastNowPlayingError, lastSystemNowPlayingError, lastRemoteStatus;
+    juce::String lastNowPlayingError, lastSystemNowPlayingError, lastRemotePlaybackError;
     std::shared_ptr<std::atomic_bool> remoteCommandLifetime;
     AutoSaveScheduler autoSaveScheduler;
     StateSaveService stateSaveService;
@@ -231,7 +234,8 @@ private:
         juce::String relocateTrackId;
     };
     std::vector<PendingLibraryImport> pendingLibraryImports;
-    juce::String selectedQueueKey;
+    juce::StringArray selectedQueueKeys;
+    juce::String selectedQueueAnchorKey;
     bool autoSaveFailureVisible = false;
     double statusVisibleUntil = 0.0;
 

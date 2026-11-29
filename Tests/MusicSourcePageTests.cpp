@@ -543,7 +543,7 @@ public:
         };
         waitForService();
         results->selectRow (0);
-        button (online, "Add to queue").onClick(); results->activate();
+        button (online, "Add to queue").onClick(); results->activate (results->getLastRowSelected());
         expect (player.getPlaylist().isEmpty(), "A new service page cannot consume a selection in the previous displayed snapshot");
         online.refresh();
         expect (results->getSelectedRow() < 0);
