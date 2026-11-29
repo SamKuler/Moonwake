@@ -247,6 +247,49 @@ public:
         }
         juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
         sources.refresh();
+        beginTest ("Settings subpage titles share the same height, origin and font metrics");
+        const auto findSourceHeading = [&] (auto&& self, juce::Component& owner) -> juce::Label*
+        {
+            for (auto* child : owner.getChildren())
+            {
+                if (auto* label = dynamic_cast<juce::Label*> (child); label && label->getText() == "Music sources") return label;
+                if (auto* found = self (self, *child)) return found;
+            }
+            return nullptr;
+        };
+        for (const auto skin : { SkinSelection { "builtin.default", "1.1.0" }, SkinSelection { "builtin.foundation", "1.0.0" } })
+        {
+            if (skin.id == "builtin.foundation") manager.restoreFoundation();
+            else expect (manager.activate (skin, false, report), report.toText());
+            session = manager.activeSession(); session->animations().setReduceMotionEnabled (true);
+            for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
+                for (const bool dark : { false, true })
+            {
+                host.setSize (size.x, size.y);
+                juce::Point<int> titleOrigin;
+                float fontHeight = 0;
+                for (const auto& [section, id] : std::initializer_list<std::pair<SettingsSection, const char*>> {
+                    { SettingsSection::audio, "settings.audio.heading" }, { SettingsSection::calibration, "settings.calibration.title" },
+                    { SettingsSection::loudness, "settings.loudness.heading" }, { SettingsSection::plugins, "settings.plugins.formats" },
+                    { SettingsSection::appearance, "settings.appearance.heading" }, { SettingsSection::sources, "settings.sources.panel" } })
+                {
+                    SkinLayoutState state; state.settingsSection = section; state.darkAppearance = dark;
+                    expect (layout.apply (SkinLayoutEntry::settings, host.getLocalBounds(), 1, report, WorkspaceMode::listening, state, session), report.toText());
+                    auto* heading = section == SettingsSection::sources ? findSourceHeading (findSourceHeading, sources) : dynamic_cast<juce::Label*> (bindings.find (id));
+                    if (section == SettingsSection::appearance && heading && ! heading->isShowing())
+                        heading = dynamic_cast<juce::Label*> (bindings.find ("settings.skins.heading"));
+                    expect (heading && heading->isShowing(), id);
+                    if (! heading) continue;
+                    const auto bounds = host.getLocalArea (heading, heading->getLocalBounds());
+                    SkinRenderContext context; context.bounds = context.contentBounds = heading->getLocalBounds().toFloat();
+                    const auto text = adapter.textStyleFor (*heading, SkinRenderTarget::label, context);
+                    if (section == SettingsSection::audio) { titleOrigin = bounds.getPosition(); if (text) fontHeight = text->font.getHeight(); }
+                    expectEquals (bounds.getHeight(), 32, skin.id + " " + id);
+                    expect (bounds.getPosition() == titleOrigin, skin.id + " " + id + " title origin " + bounds.toString() + " vs " + titleOrigin.toString());
+                    if (text) expectWithinAbsoluteError (text->font.getHeight(), fontHeight, 0.1f, skin.id + " " + id);
+                }
+            }
+        }
         layout.clear(); host.removeFromDesktop(); host.setLookAndFeel (nullptr);
     }
 };

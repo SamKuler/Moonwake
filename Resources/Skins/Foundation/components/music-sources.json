@@ -3,7 +3,7 @@
   "target": "musicSources",
   "layers": [],
   "controlStyle": {
-    "padding": 10,
+    "padding": 20,
     "itemGap": 6
   }
 }

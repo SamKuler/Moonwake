@@ -304,7 +304,7 @@
                                   "type": "component",
                                   "component": "settings.audio.heading",
                                   "style": "label.listeningSection",
-                                  "height": 28,
+                                  "height": 32,
                                   "shrink": 0
                                 },
                                 {
@@ -1023,7 +1023,7 @@
                                   "type": "component",
                                   "component": "settings.appearance.heading",
                                   "style": "label.listeningSection",
-                                  "height": 28,
+                                  "height": 32,
                                   "shrink": 0
                                 },
                                 {
@@ -1911,7 +1911,7 @@
                                       "type": "component",
                                       "component": "settings.audio.heading",
                                       "style": "label.listeningSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -2630,7 +2630,7 @@
                                       "type": "component",
                                       "component": "settings.appearance.heading",
                                       "style": "label.listeningSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -3526,7 +3526,7 @@
                                       "type": "component",
                                       "component": "settings.audio.heading",
                                       "style": "label.listeningSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -4245,7 +4245,7 @@
                                       "type": "component",
                                       "component": "settings.appearance.heading",
                                       "style": "label.listeningSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -5009,7 +5009,7 @@
                                       "type": "component",
                                       "component": "settings.audio.heading",
                                       "style": "label.listeningSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -5728,7 +5728,7 @@
                                       "type": "component",
                                       "component": "settings.appearance.heading",
                                       "style": "label.listeningSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -6615,7 +6615,7 @@
                                       "type": "component",
                                       "component": "settings.audio.heading",
                                       "style": "label.studioSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -7334,7 +7334,7 @@
                                       "type": "component",
                                       "component": "settings.appearance.heading",
                                       "style": "label.studioSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -8230,7 +8230,7 @@
                                       "type": "component",
                                       "component": "settings.audio.heading",
                                       "style": "label.studioSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -8949,7 +8949,7 @@
                                       "type": "component",
                                       "component": "settings.appearance.heading",
                                       "style": "label.studioSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -9713,7 +9713,7 @@
                                       "type": "component",
                                       "component": "settings.audio.heading",
                                       "style": "label.studioSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -10432,7 +10432,7 @@
                                       "type": "component",
                                       "component": "settings.appearance.heading",
                                       "style": "label.studioSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -11318,7 +11318,7 @@
                                       "type": "component",
                                       "component": "settings.audio.heading",
                                       "style": "label.studioSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -12037,7 +12037,7 @@
                                       "type": "component",
                                       "component": "settings.appearance.heading",
                                       "style": "label.studioSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -12932,7 +12932,7 @@
                                       "type": "component",
                                       "component": "settings.audio.heading",
                                       "style": "label.studioSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -13651,7 +13651,7 @@
                                       "type": "component",
                                       "component": "settings.appearance.heading",
                                       "style": "label.studioSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -14414,7 +14414,7 @@
                                       "type": "component",
                                       "component": "settings.audio.heading",
                                       "style": "label.studioSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -15133,7 +15133,7 @@
                                       "type": "component",
                                       "component": "settings.appearance.heading",
                                       "style": "label.studioSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -16019,7 +16019,7 @@
                                       "type": "component",
                                       "component": "settings.audio.heading",
                                       "style": "label.listeningSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -16738,7 +16738,7 @@
                                       "type": "component",
                                       "component": "settings.appearance.heading",
                                       "style": "label.listeningSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -17626,7 +17626,7 @@
                                       "type": "component",
                                       "component": "settings.audio.heading",
                                       "style": "label.listeningSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
@@ -18345,7 +18345,7 @@
                                       "type": "component",
                                       "component": "settings.appearance.heading",
                                       "style": "label.listeningSection",
-                                      "height": 28,
+                                      "height": 32,
                                       "shrink": 0
                                     },
                                     {
