@@ -412,6 +412,57 @@ public:
                 releaseReplacement.signal();
                 loadingGrid.setLookAndFeel (nullptr);
             }
+
+            beginTest ("grid reserves vertical scrollbar space so cover sizes stay constant across item counts and queries");
+            {
+                for (const auto size : { juce::Point<int> (640, 400), juce::Point<int> (512, 400) })
+                {
+                    PlaylistGridComponent consistentGrid;
+                    consistentGrid.setLookAndFeel (&adapter);
+                    consistentGrid.setVisible (true);
+                    consistentGrid.setBounds (0, 0, size.x, size.y);
+
+                    std::vector<LibraryCollectionSummary> oneCollection (1);
+                    oneCollection[0].id = "playlist:0";
+                    oneCollection[0].name = "Unique";
+                    consistentGrid.setCollections (oneCollection, {});
+
+                    auto* gridViewport = dynamic_cast<juce::Viewport*> (consistentGrid.getChildComponent (0));
+                    expect (gridViewport != nullptr);
+                    if (gridViewport == nullptr) continue;
+
+                    auto* content = gridViewport->getViewedComponent();
+                    expectEquals (content->getNumChildComponents(), 1);
+                    expect (! gridViewport->getVerticalScrollBar().isVisible());
+                    expect (! gridViewport->getHorizontalScrollBar().isVisible());
+                    const auto singleCover = content->getChildComponent (0)->getChildComponent (0)->getBounds();
+                    expect (singleCover.getWidth() > 0 && singleCover.getWidth() == singleCover.getHeight());
+
+                    std::vector<LibraryCollectionSummary> many = oneCollection;
+                    for (int index = 1; index < 12; ++index)
+                    {
+                        LibraryCollectionSummary item;
+                        item.id = "album:" + juce::String (index);
+                        item.name = "Album " + juce::String (index);
+                        many.push_back (std::move (item));
+                    }
+                    consistentGrid.setCollections (many, {});
+                    expect (gridViewport->getVerticalScrollBar().isVisible());
+                    expect (! gridViewport->getHorizontalScrollBar().isVisible());
+                    const auto scrolledCover = content->getChildComponent (0)->getChildComponent (0)->getBounds();
+                    expect (scrolledCover == singleCover,
+                            "Cover size changed between non-scrolling (" + singleCover.toString()
+                            + ") and scrolling (" + scrolledCover.toString() + ") at width " + juce::String (size.x));
+
+                    consistentGrid.setQuery ("Unique");
+                    expectEquals (consistentGrid.visibleCollectionCount(), 1);
+                    expect (! gridViewport->getVerticalScrollBar().isVisible());
+                    const auto filteredCover = content->getChildComponent (0)->getChildComponent (0)->getBounds();
+                    expect (filteredCover == singleCover);
+
+                    consistentGrid.setLookAndFeel (nullptr);
+                }
+            }
         }
         expect (directory.deleteRecursively());
     }

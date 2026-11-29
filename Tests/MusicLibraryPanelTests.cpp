@@ -1,11 +1,14 @@
 #include "fixtures/TestComponentPeer.h"
 #include "fixtures/NativeTestWindow.h"
 #include "fixtures/FlacArtwork.h"
+#include "fixtures/SkinTestControl.h"
 #include "ui/MusicLibraryPanel.h"
 #include "ui/SkinEffectChainViewport.h"
 #include "ui/SkinInputScope.h"
+#include "ui/SkinLayoutHost.h"
 #include "skin/SkinBuiltInPackages.h"
 #include "skin/SkinCompiler.h"
+#include "skin/SkinManager.h"
 
 #include <algorithm>
 #include <array>
@@ -716,6 +719,126 @@ public:
                 fixture.panel.refresh();
                 search->setText ("Renamed playlist");
                 expect (LibraryPanelFixture::waitUntil ([&] { return grid->visibleCollectionCount() == 1; }));
+            }
+        }
+
+        beginTest ("library overview subpages keep identical cover sizes across playlists, albums and artists");
+        {
+            const auto skinRoot = root.getChildFile ("overview-skin");
+            SkinManager manager;
+            SkinValidationReport layoutReport;
+            expect (manager.initialise (skinRoot, layoutReport), layoutReport.toText());
+            const auto session = manager.activeSession();
+            expect (session != nullptr);
+            if (session != nullptr)
+            {
+                session->animations().setReduceMotionEnabled (true);
+                SkinRenderer renderer;
+                JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+                {
+                    return JuceSkinAdapter::RuntimeBinding {
+                        session->compiledSkin()->resolveStyle (target, style),
+                        &session->animations(), session.get(), false, session.get()
+                    };
+                }, renderer);
+                PlayerController controller (std::make_unique<LibraryPanelAudioBackend>(), {},
+                                             root.getChildFile ("overview-artwork"),
+                                             root.getChildFile ("overview-cache"),
+                                             MusicSourceStore (root.getChildFile ("overview-sources.xml")));
+                std::vector<TrackMetadataResult> catalog;
+                for (int index = 0; index < 14; ++index)
+                {
+                    auto item = prepared[static_cast<size_t> (index) % prepared.size()];
+                    item.track.id = "track-" + juce::String (index);
+                    item.track.file = root.getChildFile ("overview-" + juce::String (index) + ".wav");
+                    item.track.fileIdentity = "overview:" + juce::String (index);
+                    item.track.title = "Song " + juce::String (index);
+                    item.track.album = "Album " + juce::String (index);
+                    item.track.artist = "Artist " + juce::String (index);
+                    item.track.artists = { item.track.artist };
+                    catalog.push_back (std::move (item));
+                }
+                controller.importPreparedTracks (catalog, "all");
+                const auto playlistId = controller.createSavedPlaylist ("Evening Mix");
+                expect (playlistId.isNotEmpty());
+
+                TestUiRoot host;
+                host.setLookAndFeel (&adapter);
+                MusicLibraryPanel panel (controller, adapter);
+                panel.addTo (host);
+                SkinComponentBindings bindings;
+                panel.bind (bindings, layoutReport);
+                double progress = 0.0;
+                std::vector<std::unique_ptr<juce::Component>> extras;
+                for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+                {
+                    if (bindings.find (descriptor.id) != nullptr) continue;
+                    extras.push_back (makeSkinTestControl (descriptor.kind, progress));
+                    host.addAndMakeVisible (*extras.back());
+                    expect (bindings.bind (descriptor.id, *extras.back(), layoutReport), layoutReport.toText());
+                }
+                SkinLayoutHost layoutHost (manager, bindings);
+                host.addToDesktop (0);
+                host.setVisible (true);
+
+                auto* grid = dynamic_cast<PlaylistGridComponent*> (bindings.find ("library.grid"));
+                auto* gridViewport = grid != nullptr ? dynamic_cast<juce::Viewport*> (grid->getChildComponent (0)) : nullptr;
+                expect (grid != nullptr && gridViewport != nullptr);
+                const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_LIBRARY_CAPTURES", {});
+                if (grid != nullptr && gridViewport != nullptr)
+                {
+                    const auto capturePage = [&] (const juce::String& prefix, const juce::String& name)
+                    {
+                        if (captures.isEmpty()) return;
+                        const auto dir = juce::File (captures);
+                        expect (dir.createDirectory().wasOk());
+                        const auto file = dir.getChildFile (prefix + "-" + name + ".png");
+                        file.deleteFile();
+                        auto stream = file.createOutputStream();
+                        expect (stream != nullptr && juce::PNGImageFormat().writeImageToStream (
+                                    host.createComponentSnapshot (host.getLocalBounds()), *stream));
+                    };
+                    const auto measureCover = [&] (const juce::String& buttonId, const juce::String& prefix, const juce::String& name) -> juce::Rectangle<int>
+                    {
+                        dynamic_cast<juce::Button*> (bindings.find (buttonId))->onClick();
+                        panel.updateNavigation (true, true);
+                        capturePage (prefix, name);
+                        auto* content = gridViewport->getViewedComponent();
+                        if (content == nullptr || content->getNumChildComponents() == 0) return {};
+                        auto* card = content->getChildComponent (0);
+                        return card->getNumChildComponents() > 0 ? card->getChildComponent (0)->getBounds() : juce::Rectangle<int> {};
+                    };
+
+                    for (const bool studioDark : { false, true })
+                    for (const auto windowSize : { juce::Point<int> (1240, 800), juce::Point<int> (1140, 800), juce::Point<int> (1040, 700) })
+                    {
+                        host.setSize (windowSize.x, windowSize.y);
+                        SkinLayoutState state;
+                        state.darkAppearance = studioDark;
+                        const auto mode = studioDark ? WorkspaceMode::studio : WorkspaceMode::listening;
+                        expect (layoutHost.apply (SkinLayoutEntry::library, host.getLocalBounds(), 1.0f, layoutReport,
+                                                  mode, state, session), layoutReport.toText());
+                        panel.showLibrary();
+                        panel.updateNavigation (true, true);
+
+                        const auto prefix = juce::String (studioDark ? "studio-dark-" : "listening-light-")
+                            + juce::String (windowSize.x) + "x" + juce::String (windowSize.y);
+                        const auto playlistsCover = measureCover ("library.browsePlaylists", prefix, "playlists");
+                        const auto albumsCover = measureCover ("library.browseAlbums", prefix, "albums");
+                        const auto artistsCover = measureCover ("library.browseArtists", prefix, "artists");
+                        expect (playlistsCover.getWidth() > 0 && playlistsCover.getWidth() == playlistsCover.getHeight());
+                        expect (albumsCover == playlistsCover,
+                                "Albums cover " + albumsCover.toString() + " differed from Playlists cover "
+                                + playlistsCover.toString() + " at " + prefix);
+                        expect (artistsCover == playlistsCover,
+                                "Artists cover " + artistsCover.toString() + " differed from Playlists cover "
+                                + playlistsCover.toString() + " at " + prefix);
+                        if (windowSize.x == 1240) expectEquals (playlistsCover.getWidth(), 181);
+                        if (windowSize.x == 1040) expectEquals (playlistsCover.getWidth(), 186);
+                    }
+                }
+                host.removeFromDesktop();
+                host.setLookAndFeel (nullptr);
             }
         }
 

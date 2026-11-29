@@ -303,13 +303,11 @@ void PlaylistGridComponent::resized()
             const auto rows = (visibleCollectionCount() + columns - 1) / columns;
             return rows * (cardHeight + cardGap) - (rows == 0 ? 0 : cardGap);
         };
-        auto width = getWidth();
-        auto height = layoutAtWidth (width);
-        if (height > getHeight())
-        {
-            width = juce::jmax (0, width - viewport->getScrollBarThickness());
-            height = layoutAtWidth (width);
-        }
+        // Reserve vertical scrollbar space unconditionally so cover sizes stay constant across non-scrolling and scrolling views.
+        const auto scrollBarWidth = getWidth() > viewport->getScrollBarThickness()
+            ? viewport->getScrollBarThickness() : 0;
+        const auto width = getWidth() - scrollBarWidth;
+        const auto height = layoutAtWidth (width);
         content.setSize (width, height);
     }
     updateVisibleCards();
