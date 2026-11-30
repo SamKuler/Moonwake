@@ -1,6 +1,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_graphics/juce_graphics.h>
 
+#include "audio/AudioFormatName.h"
 #include "library/ArtworkStore.h"
 #include "library/LibraryRestore.h"
 #include "library/MusicDirectoryScanService.h"
@@ -111,6 +112,44 @@ public:
             expectEquals (library.getTrack (id)->artworkCacheKey, metadata.track.artworkCacheKey);
             expectEquals (library.getTrack (id)->reservedEffectChainState, juce::String ("saved-effects"));
             expect (library.getTrack (id)->available && warnings.isEmpty());
+        }
+
+        beginTest ("generic cached decoder format names trigger a refresh on restore");
+        {
+            RestoreDirectory directory;
+            const auto audio = directory.root.getChildFile ("stale-format.wav");
+            expect (writeRestoreWave (audio));
+            auto metadata = TrackMetadataReader().read (audio);
+            expect (metadata.ok, metadata.error);
+            metadata.track.title = "Stale cached title";
+            metadata.track.formatName = "CoreAudio supported file";
+            MusicLibrary library;
+            const auto id = library.upsertTrack (metadata.track);
+            PlaylistModel queue;
+            juce::StringArray warnings;
+            const auto cache = directory.root.getChildFile ("cache");
+            expect (prepareLibraryRestore (library, queue, cache, nullptr, warnings));
+            expectEquals (library.getTrack (id)->formatName, juce::String ("WAV"));
+            expectEquals (library.getTrack (id)->title, juce::String ("Fresh title"));
+        }
+
+        beginTest ("restoring unchanged files reuses cached metadata with an unresolved format");
+        {
+            RestoreDirectory directory;
+            const auto audio = directory.root.getChildFile ("cached-format.wav");
+            expect (writeRestoreWave (audio));
+            auto metadata = TrackMetadataReader().read (audio);
+            expect (metadata.ok && metadata.track.artworkAbsent, metadata.error);
+            metadata.track.title = "Cached title";
+            metadata.track.formatName = resolvePlaybackFormatName ("CoreAudio supported file", {});
+            MusicLibrary library;
+            const auto id = library.upsertTrack (metadata.track);
+            PlaylistModel queue;
+            juce::StringArray warnings;
+            const auto cache = directory.root.getChildFile ("cache");
+            expect (prepareLibraryRestore (library, queue, cache, nullptr, warnings));
+            expectEquals (library.getTrack (id)->title, metadata.track.title);
+            expectEquals (library.getTrack (id)->formatName, juce::String ("Audio"));
         }
 
         beginTest ("empty artwork lookups reuse audio metadata and discover newly added sidecar covers");

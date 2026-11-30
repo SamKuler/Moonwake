@@ -1,5 +1,6 @@
 #include "RemotePlaybackService.h"
 #include "app/ProductPaths.h"
+#include "audio/AudioFormatName.h"
 #include "audio/OutputLayout.h"
 #include "audio/ObjectAudioReader.h"
 #include "sources/MusicSourceStore.h"
@@ -385,9 +386,11 @@ struct RemotePlaybackService::Worker
             job->post ({ true, -1, 0, std::move (error) });
         };
         RemoteAudioCache::OpenResult input;
+        juce::String resolvedLocationHint;
         if (job->source.kind == TrackSource::Kind::local)
         {
             const juce::File file (job->source.path);
+            resolvedLocationHint = file.getFullPathName();
             input.status = std::make_shared<RemoteStreamStatus>();
             input.representation.url = file.getFullPathName();
             input.representation.length = file.getSize();
@@ -411,6 +414,7 @@ struct RemotePlaybackService::Worker
                 const std::lock_guard lock (job->mutex);
                 job->systemExtension = resource.url.getFileName().fromLastOccurrenceOf (".", false, false);
             }
+            resolvedLocationHint = resource.url.toString (false);
             // The compressed stream may outlive preparation and continues on the PCM thread.
             input = cache.open (std::move (resource), job->cancelled,
                 [weak = std::weak_ptr (job), last = -1] (juce::int64 bytes, juce::int64 total) mutable
@@ -448,6 +452,10 @@ struct RemotePlaybackService::Worker
         }
         const auto cancel = [flag = job->cancelled] { return flag->load(); };
         const auto report = [status = input.status] (juce::String message) { status->fail (std::move (message)); };
+        const auto locationHint = input.representation.url.isNotEmpty() ? input.representation.url : resolvedLocationHint;
+        const auto sniffedFormat = job->source.kind == TrackSource::Kind::local
+            ? juce::String {}
+            : identifyAudioFormatFromStream (input.stream.get(), input.mimeType, locationHint, {});
         auto opened = job->source.kind == TrackSource::Kind::local
             ? ObjectAudio::open (formats, juce::File (job->source.path), job->layout, cancel, report)
             : ObjectAudio::open (formats, std::move (input.stream), job->layout, cancel, report);
@@ -458,7 +466,12 @@ struct RemotePlaybackService::Worker
         if (! raw || raw->numChannels == 0 || raw->numChannels > maximumOutputChannels
             || ! std::isfinite (raw->sampleRate) || raw->sampleRate <= 0 || raw->lengthInSamples <= 0)
         { failure ("The remote audio format or channel layout is unsupported."); return; }
-        PreparedAudioFormat meta { ChannelMappedAudioSource::getUsableSourceLayout (*raw), raw->sampleRate, raw->lengthInSamples, opened.objectScene, opened.programme, raw->getFormatName(), opened.sourceChannels };
+        const auto fallbackFormat = (job->source.kind == TrackSource::Kind::local
+                                     && normaliseAudioFormatName (raw->getFormatName()).isEmpty())
+            ? identifyAudioFormatFromFile (juce::File (job->source.path), {})
+            : sniffedFormat;
+        const auto sourceFormat = resolvePlaybackFormatName (raw->getFormatName(), fallbackFormat);
+        PreparedAudioFormat meta { ChannelMappedAudioSource::getUsableSourceLayout (*raw), raw->sampleRate, raw->lengthInSamples, opened.objectScene, opened.programme, sourceFormat, opened.sourceChannels };
         {
             const std::lock_guard lock (job->metadata->mutex);
             const auto& known = job->metadata->format;

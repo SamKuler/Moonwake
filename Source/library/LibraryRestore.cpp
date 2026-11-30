@@ -1,3 +1,4 @@
+#include "audio/AudioFormatName.h"
 #include "audio/ObjectAudioReader.h"
 #include "LibraryRestore.h"
 
@@ -97,7 +98,7 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
             && saved.fileSizeBytes == currentStamp.size
             && saved.fileModifiedAtMs == currentStamp.modifiedAtMs
             && saved.sampleRate > 0.0 && saved.channelCount > 0
-            && saved.formatName.isNotEmpty()
+            && (saved.formatName == unresolvedAudioFormatName || ! isGenericAudioDecoderFormat (saved.formatName))
             && (saved.inspectedPresentation || ! ObjectAudio::requiresProbe (saved.file))
             && (saved.artist.isEmpty() || ! saved.artists.isEmpty());
         if (cachedMetadataIsCurrent && ! needsArtwork)

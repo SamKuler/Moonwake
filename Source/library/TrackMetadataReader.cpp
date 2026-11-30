@@ -1,4 +1,5 @@
 #include "TrackMetadataReader.h"
+#include "audio/AudioFormatName.h"
 #include "audio/ObjectAudioReader.h"
 #include "TrackTagReader.h"
 
@@ -261,7 +262,11 @@ TrackMetadataResult TrackMetadataReader::read (const juce::File& file,
         result.track.inspectedPresentation = true;
 #endif
         result.track.bitDepth = static_cast<int> (reader->bitsPerSample);
-        result.track.formatName = reader->getFormatName().trim();
+        const auto rawFormatName = reader->getFormatName().trim();
+        const auto normalisedFormat = normaliseAudioFormatName (rawFormatName);
+        result.track.formatName = normalisedFormat.isNotEmpty()
+            ? normalisedFormat
+            : resolvePlaybackFormatName (rawFormatName, identifyAudioFormatFromFile (file, {}));
 
         metadata = reader->metadataValues;
     }

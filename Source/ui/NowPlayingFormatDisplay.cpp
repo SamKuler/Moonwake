@@ -1,0 +1,82 @@
+#include "ui/NowPlayingFormatDisplay.h"
+
+#include "audio/AudioFormatName.h"
+
+namespace
+{
+juce::String resolveDisplayFormat (const TrackItem& track)
+{
+    const auto trimmedFormat = track.formatName.trim();
+    if (trimmedFormat == "E-AC-3 JOC" || trimmedFormat == "E-AC-3" || trimmedFormat == "AC-3")
+        return trimmedFormat;
+
+    if (! isGenericAudioDecoderFormat (trimmedFormat))
+    {
+        if (const auto normalised = normaliseAudioFormatName (trimmedFormat); normalised.isNotEmpty())
+            return normalised;
+    }
+
+    if (const auto fromExtension = identifyAudioFormatFromLocation (track.file.getFileName());
+        fromExtension.isNotEmpty())
+        return fromExtension;
+
+    return track.file.getFileExtension().substring (1).toUpperCase();
+}
+} // namespace
+
+NowPlayingTechnicalPresentation buildTrackTechnicalPresentation (const TrackItem& track)
+{
+    const auto format = resolveDisplayFormat (track);
+    const auto separator = juce::String::fromUTF8 (" \xc2\xb7 ");
+
+    juce::StringArray details;
+    if (format.isNotEmpty())
+        details.add (format);
+    if (track.bitDepth > 0)
+        details.add (juce::String (track.bitDepth) + "-bit");
+    if (track.sampleRate > 0.0)
+        details.add (juce::String (track.sampleRate / 1000.0, 1) + " kHz");
+    if (track.channelCount > 0)
+        details.add (juce::String (track.channelCount)
+                     + (track.channelCount == 1 ? " channel" : " channels"));
+
+    const auto text = details.joinIntoString (separator);
+    if (text.isEmpty())
+        return {};
+
+    auto tooltip = "Source audio: " + text;
+    if (format == "E-AC-3 JOC")
+        tooltip += "\nObject-based spatial audio (base channel layout shown)";
+
+    return { text, tooltip };
+}
+
+NowPlayingTechnicalPresentation buildLiveInputTechnicalPresentation (const LiveInputStatus& input,
+                                                                     const SystemNowPlayingSnapshot* systemMedia)
+{
+    const auto channelLabel = input.channels == 1 ? " channel" : " channels";
+    const auto text = input.active
+        ? juce::String (input.sampleRate / 1000.0, 1) + " kHz / " + juce::String (input.channels) + channelLabel
+        : (input.error.isNotEmpty() ? input.error : juce::String ("Ready to listen"));
+
+    const auto hasSystemMedia = systemMedia != nullptr && systemMedia->hasMedia();
+    auto tooltip = (hasSystemMedia ? juce::String ("Source player stream: ") : juce::String ("Live input: ")) + text;
+    if (systemMedia != nullptr && systemMedia->error.isNotEmpty())
+        tooltip += "\n" + systemMedia->error;
+
+    return { text, tooltip };
+}
+
+NowPlayingTechnicalPresentation buildEmptyFormatPresentation()
+{
+    return {};
+}
+
+juce::String combineNowPlayingTooltip (const juce::String& primary, const juce::String& secondary)
+{
+    const auto trimmedPrimary = primary.trim();
+    const auto trimmedSecondary = secondary.trim();
+    if (trimmedPrimary.isNotEmpty() && trimmedSecondary.isNotEmpty())
+        return trimmedPrimary + "\n" + trimmedSecondary;
+    return trimmedPrimary.isNotEmpty() ? trimmedPrimary : trimmedSecondary;
+}

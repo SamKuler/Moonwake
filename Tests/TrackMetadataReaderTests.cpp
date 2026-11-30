@@ -405,7 +405,7 @@ public:
             expectWithinAbsoluteError (result.track.sampleRate, 44100.0, 0.001);
             expectEquals (result.track.channelCount, 2);
             expectEquals (result.track.bitDepth, 16);
-            expect (result.track.formatName.isNotEmpty());
+            expectEquals (result.track.formatName, juce::String ("WAV"));
             expectEquals (result.track.title, juce::String ("Dawn Current"));
             expectEquals (result.track.artist, juce::String ("Sam Kuler"));
             expectEquals (result.track.album, juce::String ("Natural Works"));
@@ -420,6 +420,39 @@ public:
 
             expect (wavFile.deleteFile());
         }
+
+#if JUCE_MAC
+        beginTest ("replaces generic CoreAudio format labels on local files with real container format");
+        {
+            const auto cafFile = getMetadataTestDirectory().getNonexistentChildFile ("one-tenth-second", ".caf");
+            {
+                juce::MemoryOutputStream bytes;
+                bytes.write ("caff", 4);
+                bytes.writeShortBigEndian (1);
+                bytes.writeShortBigEndian (0);
+                bytes.write ("desc", 4);
+                bytes.writeInt64BigEndian (32);
+                bytes.writeDoubleBigEndian (48000.0);
+                bytes.write ("lpcm", 4);
+                bytes.writeIntBigEndian (2); // little-endian signed int
+                bytes.writeIntBigEndian (2);
+                bytes.writeIntBigEndian (1);
+                bytes.writeIntBigEndian (1);
+                bytes.writeIntBigEndian (16);
+                constexpr int sampleCount = 4800;
+                bytes.write ("data", 4);
+                bytes.writeInt64BigEndian (4 + sampleCount * 2);
+                bytes.writeIntBigEndian (0);
+                for (int i = 0; i < sampleCount; ++i)
+                    bytes.writeShort (static_cast<short> ((i % 64) * 200));
+                expect (cafFile.replaceWithData (bytes.getData(), bytes.getDataSize()));
+            }
+            const auto result = TrackMetadataReader().read (cafFile);
+            expect (result.ok, result.error);
+            expectEquals (result.track.formatName, juce::String ("CAF"));
+            expect (cafFile.deleteFile());
+        }
+#endif
 
 #if JUCE_MAC
         beginTest ("reads metadata from a long non-ASCII macOS path safely");

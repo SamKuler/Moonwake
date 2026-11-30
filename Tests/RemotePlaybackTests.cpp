@@ -269,6 +269,46 @@ public:
             auto lease = service.reference (imported)(juce::AudioChannelSet::stereo());
             expect (pumpUntil ([&] { return lease->read (sample, frame, 1) == PreparedRead::ready; }));
             expectWithinAbsoluteError (sample.getSample (0, 0), (WavServer::sample (frame) + (alternate ? 333 : 0)) / 32768.0f, 0.00001f);
+            expectEquals (lease->format().sourceFormatName, juce::String ("WAV"));
+        }
+        beginTest ("Resolves real container format instead of generic CoreAudio label over remote HTTP");
+        {
+            WavServer cafServer;
+            cafServer.genericMime = true;
+            cafServer.wav.reset();
+            cafServer.wav.write ("caff", 4);
+            cafServer.wav.writeShortBigEndian (1);
+            cafServer.wav.writeShortBigEndian (0);
+            cafServer.wav.write ("desc", 4);
+            cafServer.wav.writeInt64BigEndian (32);
+            cafServer.wav.writeDoubleBigEndian (48000.0);
+            cafServer.wav.write ("lpcm", 4);
+            cafServer.wav.writeIntBigEndian (2);
+            cafServer.wav.writeIntBigEndian (2);
+            cafServer.wav.writeIntBigEndian (1);
+            cafServer.wav.writeIntBigEndian (1);
+            cafServer.wav.writeIntBigEndian (16);
+            constexpr int cafSamples = 4800;
+            cafServer.wav.write ("data", 4);
+            cafServer.wav.writeInt64BigEndian (4 + cafSamples * 2);
+            cafServer.wav.writeIntBigEndian (0);
+            for (int i = 0; i < cafSamples; ++i)
+                cafServer.wav.writeShort (static_cast<short> ((i % 64) * 200));
+            RemotePlaybackService cafService (directory.getChildFile ("caf-remote"), store);
+            cafService.setResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& r)
+            {
+                r.url = juce::URL ("http://127.0.0.1:" + juce::String (cafServer.listener.getBoundPort()) + "/stream");
+                r.identity = "caf-stream";
+                r.sizeBytes = static_cast<juce::int64> (cafServer.wav.getDataSize());
+                return juce::Result::ok();
+            });
+            TrackSource cafSource;
+            cafSource.kind = TrackSource::Kind::catalog;
+            cafSource.provider = "fixture";
+            cafSource.itemId = "caf-item";
+            auto cafLease = cafService.reference (cafSource)(juce::AudioChannelSet::stereo());
+            expect (pumpUntil ([&] { return cafLease->format().frames > 0; }));
+            expectEquals (cafLease->format().sourceFormatName, juce::String ("CAF"));
         }
         testBudget (directory);
         testExpiredAddress (directory, imported);

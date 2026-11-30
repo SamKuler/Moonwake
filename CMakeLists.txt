@@ -263,6 +263,7 @@ set(MOONWAKE_SOURCES
     ${MOONWAKE_SYSTEM_PLAYBACK_SOURCE}
     Source/audio/SystemPlaybackTransport.cpp
     Source/audio/AudioEngine.cpp
+    Source/audio/AudioFormatName.cpp
     Source/audio/LiveAudioInput.cpp
     Source/audio/LiveAudioCapture.cpp
     Source/audio/LiveAudioRoute_windows.cpp
@@ -355,6 +356,7 @@ set(MOONWAKE_SOURCES
     Source/ui/CurrentArtwork.cpp
     Source/ui/MainComponent.cpp
     Source/ui/MainListening.cpp
+    Source/ui/NowPlayingFormatDisplay.cpp
     Source/ui/PlayerWindow.cpp
     Source/ui/OutputMixerComponent.cpp
     Source/ui/OutputCalibrationComponent.cpp
@@ -620,6 +622,7 @@ add_executable(MoonwakeTests
         ${MOONWAKE_SYSTEM_PLAYBACK_SOURCE}
     Source/audio/SystemPlaybackTransport.cpp
     Source/audio/AudioEngine.cpp
+        Source/audio/AudioFormatName.cpp
         Source/audio/LiveAudioInput.cpp
         Source/audio/LiveAudioCapture.cpp
         Source/audio/LiveAudioRoute_windows.cpp
@@ -713,6 +716,7 @@ add_executable(MoonwakeTests
         Source/ui/settings/SkinLibraryPanel.cpp
         Source/ui/AlbumArtworkComponent.cpp
         Source/ui/CurrentArtwork.cpp
+        Source/ui/NowPlayingFormatDisplay.cpp
         Source/ui/OutputMixerComponent.cpp
         Source/ui/OutputCalibrationComponent.cpp
         Source/ui/PresetControls.cpp
@@ -745,6 +749,7 @@ add_executable(MoonwakeTests
         Tests/SystemPlaybackSourceTests.cpp
         Tests/SystemPlaybackSettingsTests.cpp
         Tests/AudioEngineTests.cpp
+        Tests/AudioFormatNameTests.cpp
         Tests/QueuePublicationTests.cpp
         Tests/AudioVisualiserComponentTests.cpp
         Tests/AudioVisualiserTests.cpp
@@ -832,6 +837,7 @@ add_executable(MoonwakeTests
         Tests/LibraryReadBatchTests.cpp
         Tests/LibraryImportServiceTests.cpp
         Tests/NowPlayingCoordinatorTests.cpp
+        Tests/NowPlayingFormatDisplayTests.cpp
 )
 
 target_include_directories(MoonwakeTests

@@ -1,0 +1,37 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+
+#include <cstddef>
+
+/** Persisted format name when decoding succeeds and the codec is unknown. */
+inline constexpr auto unresolvedAudioFormatName = "Audio";
+
+/** Normalises JUCE/decoder format strings into concise names and strips generic platform labels. */
+juce::String normaliseAudioFormatName (const juce::String& rawFormatName);
+
+/** Returns true for empty, unresolved, or opaque platform-decoder format strings. */
+bool isGenericAudioDecoderFormat (const juce::String& formatName);
+
+/** Sniffs audio container/codec names cross-platform from leading file or stream bytes. */
+juce::String identifyAudioFormatFromBytes (const void* data, size_t size);
+
+/** Maps an HTTP or source MIME type to a displayable audio format name. */
+juce::String identifyAudioFormatFromMimeType (const juce::String& mimeType);
+
+/** Maps a file path or HTTP URL extension (ignoring query/fragment) to a format name. */
+juce::String identifyAudioFormatFromLocation (const juce::String& pathOrUrl);
+
+/** Resolves an audio format name from a seekable stream, MIME type, URL/path hint, and optional reader name. */
+juce::String identifyAudioFormatFromStream (juce::InputStream* stream,
+                                            const juce::String& mimeType,
+                                            const juce::String& locationHint,
+                                            const juce::String& readerFormatName);
+
+/** Resolves an audio format name for a local file, falling back to header bytes and extension. */
+juce::String identifyAudioFormatFromFile (const juce::File& file,
+                                          const juce::String& readerFormatName);
+
+/** Chooses the final persisted format name for a decoded stream, preserving object-audio labels. */
+juce::String resolvePlaybackFormatName (const juce::String& readerFormatName,
+                                        const juce::String& sniffedFormatName);

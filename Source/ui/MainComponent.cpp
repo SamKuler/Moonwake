@@ -2,6 +2,7 @@
 #include "MainComponent.h"
 
 #include "EffectRackLayout.h"
+#include "NowPlayingFormatDisplay.h"
 #include "OutputLayoutMenu.h"
 #include "RackIconButton.h"
 #include "EffectScopeMenu.h"
@@ -3267,18 +3268,19 @@ void MainComponent::updateTransportState()
         if (state.liveInputSelected)
         {
             const auto input = controller.getLiveInputStatus();
-            const auto technical = input.active
-                ? juce::String (input.sampleRate / 1000.0, 1) + " kHz / " + juce::String (input.channels) + " channels"
-                : input.error.isNotEmpty() ? input.error : juce::String ("Ready to listen");
+            const auto presentation = buildLiveInputTechnicalPresentation (input, systemMedia.get());
             nowPlayingLabel.setText (hasSystemMedia ? systemMedia->title : state.selectedTrackTitle, juce::dontSendNotification);
             nowPlayingLabel.setTooltip (nowPlayingLabel.getText());
             const auto byline = hasSystemMedia ? systemMedia->artist
-                + (systemMedia->album.isNotEmpty() ? juce::String::fromUTF8 (" · ") + systemMedia->album : juce::String {})
+                + (systemMedia->album.isNotEmpty() ? juce::String::fromUTF8 (" \xc2\xb7 ") + systemMedia->album : juce::String {})
                 : juce::String ("Live input");
             trackMetaLabel.setText (byline, juce::dontSendNotification);
-            trackMetaLabel.setTooltip (technical + (systemMedia->error.isNotEmpty() ? "\n" + systemMedia->error : juce::String {}));
-            artworkMetaLabel.setText (technical, juce::dontSendNotification);
-            nowPlayingFormatLabel.setText (technical, juce::dontSendNotification);
+            trackMetaLabel.setTooltip (combineNowPlayingTooltip (hasSystemMedia ? byline : juce::String {},
+                                                                 presentation.tooltip));
+            artworkMetaLabel.setText (presentation.text, juce::dontSendNotification);
+            artworkMetaLabel.setTooltip (presentation.tooltip);
+            nowPlayingFormatLabel.setText (presentation.text, juce::dontSendNotification);
+            nowPlayingFormatLabel.setTooltip (presentation.tooltip);
             if (hasSystemMedia)
             {
                 currentArtwork.setImage (systemMedia->identity, systemMedia->title, systemMedia->artwork);
@@ -3294,43 +3296,42 @@ void MainComponent::updateTransportState()
 
             if (const auto* track = controller.getPlaylist().getSelectedTrack())
             {
-                const auto extension = track->file.getFileExtension().substring (1).toUpperCase();
-                const auto format = extension.isNotEmpty() ? extension : track->formatName;
                 const auto separator = juce::String::fromUTF8 (" \xc2\xb7 ");
-                juce::StringArray details;
-                if (format.isNotEmpty()) details.add (format);
-                if (track->bitDepth > 0) details.add (juce::String (track->bitDepth) + "-bit");
-                if (track->sampleRate > 0) details.add (juce::String (track->sampleRate / 1000.0, 1) + " kHz");
-                if (track->channelCount > 0)
-                    details.add (juce::String (track->channelCount) + (track->channelCount == 1 ? " channel" : " channels"));
-                const auto technical = details.joinIntoString (separator);
+                const auto presentation = buildTrackTechnicalPresentation (*track);
                 const auto workByline = track->artist.isNotEmpty() || track->album.isNotEmpty()
                     ? (track->artist.isNotEmpty() ? track->artist : "Unknown artist")
                         + (track->album.isNotEmpty() && track->album != track->title
                                ? separator + track->album : juce::String{})
                     : track->file.getParentDirectory().getFileName();
                 trackMetaLabel.setText (workspaceMode == WorkspaceMode::studio
-                                            ? technical
+                                            ? presentation.text
                                             : workByline,
                                         juce::dontSendNotification);
-                artworkMetaLabel.setText (technical, juce::dontSendNotification);
-                nowPlayingFormatLabel.setText (technical, juce::dontSendNotification);
+                artworkMetaLabel.setText (presentation.text, juce::dontSendNotification);
+                artworkMetaLabel.setTooltip (presentation.tooltip);
+                nowPlayingFormatLabel.setText (presentation.text, juce::dontSendNotification);
+                nowPlayingFormatLabel.setTooltip (presentation.tooltip);
                 nowPlayingLabel.setTooltip (track->title);
-                trackMetaLabel.setTooltip (workByline + "\n" + technical);
+                trackMetaLabel.setTooltip (combineNowPlayingTooltip (workByline, presentation.tooltip));
                 currentArtwork.setFile (track->id, track->title, track->source.kind == TrackSource::Kind::catalog
                     ? currentSourceCover : juce::File (state.selectedTrackArtworkPath));
             }
         }
         else
         {
+            const auto emptyFormat = buildEmptyFormatPresentation();
             nowPlayingLabel.setText ("No track loaded", juce::dontSendNotification);
+            nowPlayingLabel.setTooltip ({});
             trackMetaLabel.setText (controller.getLibrary().getTracks().empty()
                 ? "Use + Music to add audio" : "Double-click a song or press Play", juce::dontSendNotification);
+            trackMetaLabel.setTooltip ({});
             auto formats = controller.getRegisteredPluginFormats();
             for (auto& format : formats) if (format == "AudioUnit") format = "AU";
             artworkMetaLabel.setText ("Local audio / " + formats.joinIntoString (" + "), juce::dontSendNotification);
+            artworkMetaLabel.setTooltip ({});
             currentArtwork.setImage ({}, {}, {});
-            nowPlayingFormatLabel.setText ({}, juce::dontSendNotification);
+            nowPlayingFormatLabel.setText (emptyFormat.text, juce::dontSendNotification);
+            nowPlayingFormatLabel.setTooltip (emptyFormat.tooltip);
         }
 
         transportTitleLabel.setText (nowPlayingLabel.getText(), juce::dontSendNotification);
