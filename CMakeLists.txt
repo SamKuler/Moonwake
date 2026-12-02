@@ -33,7 +33,39 @@ if (NOT APPLE)
     set(MOONWAKE_SOURCE_CREDENTIALS Source/sources/SourceCredentials_unavailable.cpp)
 endif()
 
+set(MOONWAKE_DISTRIBUTION_CHANNEL "OPENSOURCE" CACHE STRING
+    "Distribution licensing channel: OPENSOURCE (AGPL-3.0-only) or APPSTORE (commercial JUCE EULA)")
+set_property(CACHE MOONWAKE_DISTRIBUTION_CHANNEL PROPERTY STRINGS OPENSOURCE APPSTORE)
+string(TOUPPER "${MOONWAKE_DISTRIBUTION_CHANNEL}" MOONWAKE_DISTRIBUTION_CHANNEL_UPPER)
+if (MOONWAKE_DISTRIBUTION_CHANNEL_UPPER STREQUAL "OPENSOURCE")
+    set(MOONWAKE_IS_APPSTORE_BUILD OFF)
+elseif (MOONWAKE_DISTRIBUTION_CHANNEL_UPPER STREQUAL "APPSTORE")
+    set(MOONWAKE_IS_APPSTORE_BUILD ON)
+else()
+    message(FATAL_ERROR
+        "Invalid MOONWAKE_DISTRIBUTION_CHANNEL '${MOONWAKE_DISTRIBUTION_CHANNEL}'. Expected OPENSOURCE or APPSTORE.")
+endif()
+
+set(MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER "AUTO" CACHE STRING
+    "Bundle MediaRemoteAdapter for macOS system media source: AUTO, ON, or OFF")
+set_property(CACHE MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER PROPERTY STRINGS AUTO ON OFF)
+string(TOUPPER "${MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER}" MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER_UPPER)
+if (NOT MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER_UPPER MATCHES "^(AUTO|ON|OFF)$")
+    message(FATAL_ERROR
+        "Invalid MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER '${MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER}'. Expected AUTO, ON, or OFF.")
+endif()
+if (APPLE AND (MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER_UPPER STREQUAL "ON"
+        OR (MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER_UPPER STREQUAL "AUTO" AND NOT MOONWAKE_IS_APPSTORE_BUILD)))
+    set(MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER ON)
+else()
+    set(MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER OFF)
+endif()
+
 option(MOONWAKE_OBJECT_AUDIO "Enable OpenObjectAudio AC-3 and E-AC-3 presentations" OFF)
+if (MOONWAKE_IS_APPSTORE_BUILD AND MOONWAKE_OBJECT_AUDIO)
+    message(FATAL_ERROR
+        "MOONWAKE_OBJECT_AUDIO=ON (statically linked LGPL-2.1 FFmpeg and ETSI tables) cannot be enabled when MOONWAKE_DISTRIBUTION_CHANNEL=APPSTORE.")
+endif()
 if (MOONWAKE_OBJECT_AUDIO)
     find_package(OpenObjectAudio 0.2.0 EXACT CONFIG REQUIRED)
     set(MOONWAKE_FFMPEG_PREFIX "" CACHE PATH "File-I/O prefix from the OpenObjectAudio FFmpeg 9.0.2 build")
@@ -105,7 +137,7 @@ include(cmake/PreparePatchedJuce.cmake)
 moonwake_prepare_patched_juce(MOONWAKE_JUCE_DIR)
 add_subdirectory("${MOONWAKE_JUCE_DIR}" "${MOONWAKE_JUCE_DIR_BINARY_DIR}")
 
-if (APPLE)
+if (MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER)
     # Pinned BSD-3-Clause source; only the system Perl child loads this framework.
     add_subdirectory(ThirdParty/mediaremote-adapter
         "${CMAKE_CURRENT_BINARY_DIR}/mediaremote-adapter" EXCLUDE_FROM_ALL)
@@ -431,18 +463,32 @@ target_sources(Moonwake
         ${MOONWAKE_MAC_APP_SOURCES}
 )
 
-file(GLOB_RECURSE MOONWAKE_JUCE_PROVENANCE_FILES CONFIGURE_DEPENDS
-    "${MOONWAKE_JUCE_DIR_PROVENANCE_DIR}/*")
-set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS ${MOONWAKE_JUCE_PROVENANCE_FILES})
 if (APPLE)
-    set(MOONWAKE_JUCE_BUNDLED_NOTICES "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/juce")
+    set(MOONWAKE_BUNDLED_LICENSES_DIR "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses")
 else()
-    set(MOONWAKE_JUCE_BUNDLED_NOTICES "$<TARGET_FILE_DIR:Moonwake>/licenses/juce")
+    set(MOONWAKE_BUNDLED_LICENSES_DIR "$<TARGET_FILE_DIR:Moonwake>/licenses")
 endif()
+set(MOONWAKE_APPSTORE_NOTICES_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Licenses/APPSTORE_THIRD_PARTY_NOTICES.md")
+set(MOONWAKE_BUNDLE_NOTICES_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BundleDistributionNotices.cmake")
+include("${MOONWAKE_BUNDLE_NOTICES_SCRIPT}")
+set(MOONWAKE_DISTRIBUTION_NOTICE_INPUTS "${MOONWAKE_BUNDLE_NOTICES_SCRIPT}" "${MOONWAKE_APPSTORE_NOTICES_SOURCE}")
+foreach(relative IN LISTS MOONWAKE_JUCE_DEPENDENCY_NOTICES)
+    list(APPEND MOONWAKE_DISTRIBUTION_NOTICE_INPUTS "${MOONWAKE_JUCE_DIR}/${relative}")
+endforeach()
+if (NOT MOONWAKE_IS_APPSTORE_BUILD)
+    file(GLOB_RECURSE MOONWAKE_JUCE_PROVENANCE_FILES CONFIGURE_DEPENDS
+        "${MOONWAKE_JUCE_DIR_PROVENANCE_DIR}/*")
+    list(APPEND MOONWAKE_DISTRIBUTION_NOTICE_INPUTS ${MOONWAKE_JUCE_PROVENANCE_FILES})
+endif()
+set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS ${MOONWAKE_DISTRIBUTION_NOTICE_INPUTS})
 add_custom_command(TARGET Moonwake POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E rm -rf "${MOONWAKE_JUCE_BUNDLED_NOTICES}"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${MOONWAKE_JUCE_DIR_PROVENANCE_DIR}" "${MOONWAKE_JUCE_BUNDLED_NOTICES}"
+    COMMAND ${CMAKE_COMMAND}
+        "-DJUCE_SOURCE_DIR=${MOONWAKE_JUCE_DIR}"
+        "-DJUCE_PROVENANCE_DIR=${MOONWAKE_JUCE_DIR_PROVENANCE_DIR}"
+        "-DAPPSTORE_NOTICE=${MOONWAKE_APPSTORE_NOTICES_SOURCE}"
+        "-DLICENSES_DIR=${MOONWAKE_BUNDLED_LICENSES_DIR}"
+        "-DCHANNEL=${MOONWAKE_DISTRIBUTION_CHANNEL_UPPER}"
+        -P "${MOONWAKE_BUNDLE_NOTICES_SCRIPT}"
     VERBATIM)
 
 target_include_directories(Moonwake
@@ -457,6 +503,8 @@ target_compile_definitions(Moonwake
         JUCE_PLUGINHOST_AU=$<BOOL:${APPLE}>
         JUCE_PLUGINHOST_VST3=1
         JUCE_USE_MP3AUDIOFORMAT=1
+        MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER=$<BOOL:${MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER}>
+        MOONWAKE_DISTRIBUTION_APPSTORE=$<BOOL:${MOONWAKE_IS_APPSTORE_BUILD}>
 )
 
 if (MOONWAKE_OBJECT_AUDIO)
@@ -531,19 +579,22 @@ if (APPLE)
         "$<TARGET_FILE:MoonwakePluginScanner>"
         "${MOONWAKE_INFO_PLIST}"
         "${MOONWAKE_SCANNER_INFO_PLIST}" "$<TARGET_FILE:MoonwakeSourceRunner>" "${MOONWAKE_RUNNER_INFO_PLIST}")
-    add_dependencies(Moonwake MediaRemoteAdapter)
-    set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS
-        "$<TARGET_FILE:MediaRemoteAdapter>"
-        "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl")
-    target_sources(Moonwake PRIVATE ThirdParty/libebur128/COPYING
-        ThirdParty/mediaremote-adapter/LICENSE
-        ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl)
-    set_source_files_properties(ThirdParty/mediaremote-adapter/LICENSE PROPERTIES
-        MACOSX_PACKAGE_LOCATION "Resources/licenses/mediaremote-adapter")
-    set_source_files_properties(ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl PROPERTIES
-        MACOSX_PACKAGE_LOCATION "Resources")
+    target_sources(Moonwake PRIVATE ThirdParty/libebur128/COPYING)
     set_source_files_properties(ThirdParty/libebur128/COPYING PROPERTIES
         MACOSX_PACKAGE_LOCATION "Resources/licenses/libebur128")
+    if (MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER)
+        add_dependencies(Moonwake MediaRemoteAdapter)
+        set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS
+            "$<TARGET_FILE:MediaRemoteAdapter>"
+            "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl")
+        target_sources(Moonwake PRIVATE
+            ThirdParty/mediaremote-adapter/LICENSE
+            ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl)
+        set_source_files_properties(ThirdParty/mediaremote-adapter/LICENSE PROPERTIES
+            MACOSX_PACKAGE_LOCATION "Resources/licenses/mediaremote-adapter")
+        set_source_files_properties(ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl PROPERTIES
+            MACOSX_PACKAGE_LOCATION "Resources")
+    endif()
     target_link_libraries(Moonwake PRIVATE
         LibXml2::LibXml2
         "-framework Security"
@@ -570,19 +621,34 @@ if (APPLE)
             "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakeSourceRunner.app"
         VERBATIM
     )
-    add_custom_command(TARGET Moonwake POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory
-            "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks"
-        COMMAND ${CMAKE_COMMAND} -E rm -rf
-            "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/MediaRemoteAdapter.framework"
-        COMMAND /usr/bin/ditto
-            "$<TARGET_BUNDLE_DIR:MediaRemoteAdapter>"
-            "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/MediaRemoteAdapter.framework"
-        VERBATIM)
-    if (MOONWAKE_ADHOC_SIGN_LOCAL_BUILDS)
+    if (MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER)
         add_custom_command(TARGET Moonwake POST_BUILD
-            COMMAND /usr/bin/codesign --force --sign - --timestamp=none
+            COMMAND ${CMAKE_COMMAND} -E make_directory
+                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks"
+            COMMAND ${CMAKE_COMMAND} -E rm -rf
                 "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/MediaRemoteAdapter.framework"
+            COMMAND /usr/bin/ditto
+                "$<TARGET_BUNDLE_DIR:MediaRemoteAdapter>"
+                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/MediaRemoteAdapter.framework"
+            VERBATIM)
+    else()
+        add_custom_command(TARGET Moonwake POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E rm -rf
+                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/MediaRemoteAdapter.framework"
+                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/mediaremote-adapter"
+            COMMAND ${CMAKE_COMMAND} -E rm -f
+                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/mediaremote-adapter.pl"
+            VERBATIM)
+    endif()
+    if (MOONWAKE_ADHOC_SIGN_LOCAL_BUILDS)
+        if (MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER)
+            add_custom_command(TARGET Moonwake POST_BUILD
+                COMMAND /usr/bin/codesign --force --sign - --timestamp=none
+                    "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/MediaRemoteAdapter.framework"
+                VERBATIM
+            )
+        endif()
+        add_custom_command(TARGET Moonwake POST_BUILD
             COMMAND /usr/bin/codesign --force --sign - --timestamp=none
                 "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakePluginScanner.app"
             COMMAND /usr/bin/codesign --force --sign - --options runtime --timestamp=none
@@ -869,6 +935,8 @@ target_compile_definitions(MoonwakeTests
         MOONWAKE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
         JUCE_ENABLE_ALLOCATION_HOOKS=1
         MOONWAKE_PLUGIN_SCANNER_PATH="$<TARGET_FILE:MoonwakePluginScanner>"
+        MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER=$<BOOL:${MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER}>
+        MOONWAKE_DISTRIBUTION_APPSTORE=$<BOOL:${MOONWAKE_IS_APPSTORE_BUILD}>
 )
 
 if (APPLE)
@@ -968,6 +1036,19 @@ if (APPLE)
             -DGENERATED_INFO_PLIST=${MOONWAKE_INFO_PLIST}
             -DINFO_PLIST=$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Info.plist
             -P ${CMAKE_CURRENT_SOURCE_DIR}/Tests/VerifyBundleDocumentRole.cmake)
+    add_test(NAME MoonwakeDistributionBundle
+        COMMAND ${CMAKE_COMMAND}
+            -DBUNDLE_DIR=$<TARGET_BUNDLE_DIR:Moonwake>
+            -DCHANNEL=${MOONWAKE_DISTRIBUTION_CHANNEL_UPPER}
+            -DMEDIAREMOTE=$<BOOL:${MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER}>
+            -DJUCE_SOURCE_DIR=${MOONWAKE_JUCE_DIR}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/Tests/VerifyDistributionBundle.cmake)
+    add_test(NAME MoonwakeDistributionNotices
+        COMMAND ${CMAKE_COMMAND}
+            -DJUCE_SOURCE_DIR=${MOONWAKE_JUCE_DIR}
+            -DJUCE_PROVENANCE_DIR=${MOONWAKE_JUCE_DIR_PROVENANCE_DIR}
+            -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/distribution-notices-test
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/Tests/DistributionNoticesTests.cmake)
 endif()
 if (WIN32)
     add_test(NAME MoonwakeScannerDeployment

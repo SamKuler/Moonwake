@@ -1,9 +1,10 @@
 #include "PlaylistFile.h"
 #include "platform/StrictUtf8.h"
 
-#include <charconv>
+#include <cerrno>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 
 namespace
@@ -41,8 +42,12 @@ bool isUrlOrNetworkPath (const juce::String& path)
 bool parseDuration (const juce::String& text, double& duration)
 {
     const auto value = text.trim().toStdString();
-    const auto parsed = std::from_chars (value.data(), value.data() + value.size(), duration);
-    return parsed.ec == std::errc() && parsed.ptr == value.data() + value.size()
+    if (value.empty() || value.find_first_of ("xX") != std::string::npos || value.front() == '+')
+        return false;
+    char* end = nullptr;
+    errno = 0;
+    duration = std::strtod (value.c_str(), &end);
+    return errno != ERANGE && end == value.c_str() + value.size()
         && std::isfinite (duration) && (duration >= 0.0 || juce::exactlyEqual (duration, -1.0));
 }
 

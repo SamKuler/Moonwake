@@ -107,6 +107,17 @@ cmake --build build-release --target Moonwake -j 8
 
 镜像与 SHA256 文件位于 `build-release/packages/`。脚本检查应用签名，完整保留内嵌 helper、framework 和许可证，再校验生成的 DMG。镜像中的应用保留现有签名；ad-hoc 构建用于本机开发验收。应用图标由 `Resources/AppIcon.svg` 通过 JUCE 生成。
 
+### 分发通道构建选项
+
+CMake 提供以下构建开关以区分开源分发与官方 Mac App Store 商业构建：
+
+- `-DMOONWAKE_DISTRIBUTION_CHANNEL=OPENSOURCE|APPSTORE`（默认 `OPENSOURCE`）：
+  - `OPENSOURCE`：按 `AGPL-3.0-only` 构建，随包附带 JUCE provenance、补丁记录及上游 `LICENSE.md`。
+  - `APPSTORE`：用于维护者依据自有版权及已取得的贡献和第三方授权制作的官方商业 / Mac App Store 构建，JUCE 的使用须符合适用的 JUCE EULA（包括符合资格的 Starter 档位）。该模式强制禁止 `MOONWAKE_OBJECT_AUDIO=ON`，默认剥离 `mediaremote-adapter`，包内采用 [APPSTORE_THIRD_PARTY_NOTICES.md](Resources/Licenses/APPSTORE_THIRD_PARTY_NOTICES.md)（`THIRD_PARTY_NOTICES.md`）。
+- `-DMOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER=AUTO|ON|OFF`（默认 `AUTO`）：`OPENSOURCE` 下默认启用 `mediaremote-adapter`；`APPSTORE` 下默认关闭，避免打包调用私有 `MediaRemote` 框架的子进程脚本。
+
+两个通道均在 `licenses/juce-dependencies/` 保留固定 JUCE 源码中的依赖版权与许可原文；开源通道另外保留 `licenses/juce/` provenance。构建复用同一目录切换通道时会更新相应材料。`MoonwakeDistributionBundle` 核对依赖原文的文件集合与 SHA-256，`MoonwakeDistributionNotices` 验证通道往返切换和陈旧文件清理。
+
 ### Windows 适配
 
 macOS 是优先验证平台。Windows 已加入平台格式选择、扫描 helper 部署、文件读取及系统媒体控制适配。设备播放和第三方 VST3 插件兼容性仍需在目标机器上验证。

@@ -1,12 +1,16 @@
 #include "SystemNowPlayingService.h"
 #include "ProductIdentity.h"
 
+#ifndef MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER
+ #define MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER 1
+#endif
+
 #include <cerrno>
 #include <cmath>
 #include <limits>
 #include <string>
 
-#if JUCE_MAC
+#if JUCE_MAC && MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER
  #include <fcntl.h>
  #include <poll.h>
  #include <signal.h>
@@ -21,7 +25,7 @@ namespace
 double monotonicNow() { return juce::Time::getMillisecondCounterHiRes() / 1000.0; }
 double nonNegative (double value) { return std::isfinite (value) ? juce::jmax (0.0, value) : 0.0; }
 
-#if JUCE_MAC
+#if JUCE_MAC && MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER
 // The system Perl executable supplies the MediaRemote entitlement used by the adapter.
 // The private framework is loaded exclusively in this child process.
 class AdapterProcess final
@@ -223,7 +227,7 @@ void SystemNowPlayingService::setEnabled (bool value)
     // Clear before publishing the new generation: its first event must survive.
     auto initial = std::make_shared<SystemNowPlayingSnapshot>();
     initial->selectionGeneration = previous + 1;
-   #if ! JUCE_MAC
+   #if ! (JUCE_MAC && MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER)
     initial->availabilityResolved = true;
    #endif
     std::atomic_store (&current, std::shared_ptr<const SystemNowPlayingSnapshot> (std::move (initial)));
@@ -233,7 +237,7 @@ void SystemNowPlayingService::setEnabled (bool value)
 
 bool SystemNowPlayingService::sendCommand (SystemMediaCommand command)
 {
-   #if JUCE_MAC
+   #if JUCE_MAC && MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER
     const auto media = snapshot();
     if (! media->hasMedia()) return false;
     PendingCommand queued;
@@ -271,7 +275,7 @@ bool SystemNowPlayingService::sendCommand (SystemMediaCommand command)
 
 bool SystemNowPlayingService::seekTo (double seconds, const juce::String& expectedIdentity)
 {
-   #if JUCE_MAC
+   #if JUCE_MAC && MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER
     const auto media = snapshot();
     if (! media->hasMedia() || ! media->canSeek || media->identity != expectedIdentity
         || ! std::isfinite (seconds)) return false;
@@ -324,7 +328,7 @@ std::shared_ptr<const SystemNowPlayingSnapshot> SystemNowPlayingService::snapsho
 
 void SystemNowPlayingService::run()
 {
-   #if JUCE_MAC
+   #if JUCE_MAC && MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER
     const auto bundle = juce::File::getSpecialLocation (juce::File::currentApplicationFile);
     const auto script = bundle.getChildFile ("Contents/Resources/mediaremote-adapter.pl");
     const auto framework = bundle.getChildFile ("Contents/Frameworks/MediaRemoteAdapter.framework");
