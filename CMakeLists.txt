@@ -352,6 +352,8 @@ set(MOONWAKE_SOURCES
     Source/ui/settings/AudioSettingsPanel.cpp
     Source/ui/settings/PluginSettingsPanel.cpp
     Source/ui/settings/SkinLibraryPanel.cpp
+    Source/ui/settings/LyricsAppearancePanel.cpp
+    Source/ui/settings/LyricsFontPreview.cpp
     Source/ui/AlbumArtworkComponent.cpp
     Source/ui/CurrentArtwork.cpp
     Source/ui/MainComponent.cpp
@@ -714,6 +716,8 @@ add_executable(MoonwakeTests
         Source/ui/settings/AudioSettingsPanel.cpp
         Source/ui/settings/PluginSettingsPanel.cpp
         Source/ui/settings/SkinLibraryPanel.cpp
+        Source/ui/settings/LyricsAppearancePanel.cpp
+        Source/ui/settings/LyricsFontPreview.cpp
         Source/ui/AlbumArtworkComponent.cpp
         Source/ui/CurrentArtwork.cpp
         Source/ui/NowPlayingFormatDisplay.cpp
@@ -737,6 +741,7 @@ add_executable(MoonwakeTests
         Tests/LyricsEmbeddedTests.cpp
         Tests/LyricsServiceTests.cpp
         Tests/LyricsComponentTests.cpp
+        Tests/LyricsAppearancePanelTests.cpp
         Tests/ListeningPresetsTests.cpp
         Tests/PlayerPresetControllerTests.cpp
         Tests/PresetControlsTests.cpp

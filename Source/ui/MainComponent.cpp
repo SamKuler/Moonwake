@@ -953,6 +953,7 @@ MainComponent::MainComponent()
     smartPlaylistEditor = std::make_unique<SmartPlaylistEditor> (skinAdapter,
         [this] (bool entering) { return panelTransitionDuration (entering); });
     skinLibraryPanel.addTo (*this);
+    lyricsAppearancePanel.addTo (*this);
     addAndMakeVisible (onlineMusicPanel);
     addAndMakeVisible (musicSourcesPanel);
     onlineMusicPanel.onManageSources = [this] (bool import)
@@ -1306,6 +1307,7 @@ MainComponent::MainComponent()
 
 MainComponent::~MainComponent()
 {
+    lyricsAppearancePanel.commitPendingChanges();
     visualizerWindows.closeAll();
     currentArtwork.onChange = {};
     currentArtwork.onReadFailure = {};
@@ -1560,6 +1562,7 @@ void MainComponent::bindSkinComponents()
     pluginSettingsPanel.bind (skinBindings, report);
     musicDirectoriesPanel.bind (skinBindings, report);
     skinLibraryPanel.bind (skinBindings, report);
+    lyricsAppearancePanel.bind (skinBindings, report);
     musicLibraryPanel.bind (skinBindings, report);
     skinBindings.bind ("library.online.panel", onlineMusicPanel, report);
     skinBindings.bind ("settings.sources.panel", musicSourcesPanel, report);

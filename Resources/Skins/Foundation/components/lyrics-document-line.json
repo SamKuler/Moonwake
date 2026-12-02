@@ -15,7 +15,7 @@
         "$ref": "fonts.body"
       },
       "fontSize": {
-        "$ref": "metrics.lyricsText"
+        "$ref": "metrics.lyricsCurrentText"
       },
       "color": {
         "$ref": "colors.textMuted"
@@ -27,12 +27,6 @@
   ],
   "variants": {
     "selected": {
-      "label.font": {
-        "$ref": "fonts.title"
-      },
-      "label.fontSize": {
-        "$ref": "metrics.lyricsCurrentText"
-      },
       "label.color": {
         "$ref": "colors.text"
       }

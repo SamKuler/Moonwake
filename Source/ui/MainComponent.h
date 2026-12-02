@@ -38,6 +38,7 @@
 #include "ui/settings/AudioSettingsPanel.h"
 #include "ui/settings/PluginSettingsPanel.h"
 #include "ui/settings/SkinLibraryPanel.h"
+#include "ui/settings/LyricsAppearancePanel.h"
 
 #include <atomic>
 #include <memory>
@@ -214,6 +215,7 @@ private:
     LoudnessControls loudnessControls { controller };
     PluginSettingsPanel pluginSettingsPanel;
     MusicDirectoriesPanel musicDirectoriesPanel;
+    LyricsAppearancePanel lyricsAppearancePanel { skinAdapter };
     SkinLibraryPanel skinLibraryPanel;
     MusicLibraryPanel musicLibraryPanel;
     OnlineMusicPanel onlineMusicPanel { controller, skinAdapter };

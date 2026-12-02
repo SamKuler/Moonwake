@@ -27,12 +27,6 @@
   ],
   "variants": {
     "selected": {
-      "label.font": {
-        "$ref": "fonts.example.body"
-      },
-      "label.fontSize": {
-        "$ref": "metrics.lyricsImmersiveCurrentText"
-      },
       "label.color": {
         "$ref": "colors.example.text"
       }

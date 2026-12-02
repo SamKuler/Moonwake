@@ -178,6 +178,153 @@ public:
         expectWithinAbsoluteError (component.scrollPosition, 0.0f, 0.01f);
         component.setPlaybackPosition (9);
 
+        beginTest ("Playback focus sharpens in place and then follows lines with stable type metrics");
+        {
+            component.setPlaybackPosition (0);
+            const auto initialHeight = component.rows.front().height;
+            auto ordinary = component.contextFor (0, { 0, 0, 280, 120 });
+            ordinary.state.selected = false;
+            auto selected = ordinary;
+            selected.state.selected = true;
+            const auto ordinaryText = adapter.slotTextStyleFor (component, SkinRenderTarget::lyrics, "line.text", ordinary);
+            const auto selectedText = adapter.slotTextStyleFor (component, SkinRenderTarget::lyrics, "line.text", selected);
+            expect (ordinaryText && selectedText && ordinaryText->font == selectedText->font,
+                    "Activating a lyric preserves its font, size and shaping");
+            animation.setReduceMotionEnabled (false);
+            component.setPlaybackPosition (1);
+            expect (component.isTimerRunning());
+            expectWithinAbsoluteError (component.focusActivation, 0.0f, 0.001f);
+            component.lastAnimationTime -= 35;
+            component.timerCallback();
+            expect (component.focusActivation > 0.0f && component.focusActivation < 1.0f);
+            expectWithinAbsoluteError (component.scrollPosition, 0.0f, 0.01f);
+            component.createComponentSnapshot (component.getLocalBounds());
+            const auto cached = component.rows.front().parts.front().blurredText.getPixelData();
+            expect (cached != nullptr, "The first cue blends from its cached soft image");
+            component.createComponentSnapshot (component.getLocalBounds());
+            expect (cached == component.rows.front().parts.front().blurredText.getPixelData(),
+                    "Consecutive animation frames reuse the visible line cache");
+            if (cached != nullptr)
+            {
+                const auto& part = component.rows.front().parts.front();
+                juce::Image sharp (juce::Image::ARGB, part.blurredText.getWidth(), part.blurredText.getHeight(), true);
+                {
+                    juce::Graphics graphics (sharp);
+                    const auto inset = std::ceil (component.inactiveBlurRadius * 3.0f);
+                    component.drawPart (graphics, 0, 0,
+                        { inset, inset, component.getWidth() - 2 * component.padding, part.height }, true);
+                }
+                const auto edgeEnergy = [] (const juce::Image& image)
+                {
+                    juce::Image::BitmapData pixels (image, juce::Image::BitmapData::readOnly);
+                    double total = 0;
+                    for (int y = 1; y < pixels.height; ++y)
+                        for (int x = 1; x < pixels.width; ++x)
+                        {
+                            const auto alpha = pixels.getPixelColour (x, y).getAlpha();
+                            total += std::abs (alpha - pixels.getPixelColour (x - 1, y).getAlpha())
+                                   + std::abs (alpha - pixels.getPixelColour (x, y - 1).getAlpha());
+                        }
+                    return total;
+                };
+                expect (edgeEnergy (sharp) > 0);
+                expect (edgeEnergy (part.blurredText) < edgeEnergy (sharp) * 0.75,
+                        "Inactive cached glyphs have softer edges than the sharp source");
+                const auto& cjk = component.rows[1].parts.front().blurredText;
+                expect (cjk.isValid() && edgeEnergy (cjk) > 0,
+                        "Inactive CJK lyrics retain their native font fallback glyphs");
+            }
+            component.setPlaybackPosition (4);
+            const auto start = component.scrollPosition;
+            component.lastAnimationTime -= 35;
+            component.timerCallback();
+            expect (component.scrollPosition > start && component.scrollPosition < component.targetScroll);
+            expectWithinAbsoluteError (component.rows.front().height, initialHeight, 0.001f);
+            animation.setReduceMotionEnabled (true);
+            component.setPlaybackPosition (9);
+            expect (! component.isTimerRunning());
+            expectWithinAbsoluteError (component.focusActivation, 1.0f, 0.001f);
+        }
+
+        beginTest ("A chosen system font controls measurement, painting and fallback, and resets to the skin");
+        {
+            const auto available = juce::Font::findAllTypefaceNames();
+            juce::String chosen;
+            for (const auto* name : { "Georgia", "Times New Roman", "DejaVu Serif" })
+                if (available.contains (name)) { chosen = name; break; }
+            if (chosen.isEmpty() && ! available.isEmpty()) chosen = available[0];
+            expect (chosen.isNotEmpty());
+            if (chosen.isNotEmpty())
+            {
+                const auto bounds = juce::Rectangle<float> (0, 0, 280, 400);
+                const auto original = adapter.slotTextStyleFor (component, SkinRenderTarget::lyrics,
+                    "line.text", component.contextFor (0, bounds));
+                component.setFontFamily (chosen);
+                const auto customContext = component.contextFor (0, bounds);
+                const auto custom = adapter.slotTextStyleFor (component, SkinRenderTarget::lyrics, "line.text", customContext);
+                expect (custom && customContext.textFont);
+                if (custom) expectEquals (custom->font.getTypefaceName(), chosen);
+                expect (component.rows.front().parts.front().blurredText.isNull());
+                const auto capture = component.createComponentSnapshot (component.getLocalBounds());
+                expect (capture.isValid() && ! component.fontFaces.empty());
+                juce::Image cjk (juce::Image::ARGB, 320, 400, true);
+                {
+                    juce::Graphics graphics (cjk);
+                    component.drawPart (graphics, 1, 0, bounds);
+                }
+                int ink = 0;
+                for (int y = 0; y < cjk.getHeight(); ++y)
+                    for (int x = 0; x < cjk.getWidth(); ++x)
+                        if (cjk.getPixelAt (x, y).getAlpha() > 0) ++ink;
+                expect (ink > 100, "CJK glyphs remain visible with a Latin font selection");
+                component.setFontFamily ({});
+                const auto restoredContext = component.contextFor (0, bounds);
+                const auto restored = adapter.slotTextStyleFor (component, SkinRenderTarget::lyrics, "line.text", restoredContext);
+                expect (! restoredContext.textFont && restored && original && restored->font == original->font);
+                component.setFontFamily ("Moonwake unavailable font fixture");
+                expect (component.getFontFamily().isEmpty());
+            }
+        }
+
+        beginTest ("Text size and line spacing preserve the document and scale all lyric roles consistently");
+        {
+            auto annotated = std::make_shared<LyricsDocument>();
+            annotated->lines = { { 1, "Original", "Reading", "Translation" }, { 4, "Next line" } };
+            component.setDocument (annotated);
+            component.setPlaybackPosition (1);
+            const auto baseGap = component.lineGap;
+            std::array<float, 3> baseSizes {};
+            for (int part = 0; part < 3; ++part)
+            {
+                const auto context = component.contextFor (0, { 0, 0, 280, 100 }, part);
+                const auto style = adapter.slotTextStyleFor (component, SkinRenderTarget::lyrics,
+                    component.slotFor (component.rows[0].parts[static_cast<size_t> (part)].role), context);
+                expect (style.has_value());
+                if (style) baseSizes[static_cast<size_t> (part)] = style->font.getHeight();
+            }
+            component.setAppearance ({ {}, 1.5f, 1.8f });
+            expect (component.document == annotated);
+            expectEquals (component.activeLine, 0);
+            expectWithinAbsoluteError (component.lineGap, baseGap * 1.8f, 0.01f);
+            for (int part = 0; part < 3; ++part)
+            {
+                const auto context = component.contextFor (0, { 0, 0, 280, 100 }, part);
+                const auto style = adapter.slotTextStyleFor (component, SkinRenderTarget::lyrics,
+                    component.slotFor (component.rows[0].parts[static_cast<size_t> (part)].role), context);
+                expect (style.has_value());
+                if (style) expectWithinAbsoluteError (style->font.getHeight(), baseSizes[static_cast<size_t> (part)] * 1.5f, 0.01f);
+                expect (component.rows[0].parts[static_cast<size_t> (part)].blurredText.isNull());
+            }
+            const auto& parts = component.rows[0].parts;
+            expectWithinAbsoluteError (parts[1].y - parts[0].height, component.lineGap * 0.25f, 0.01f);
+            expectWithinAbsoluteError (component.rows[1].y - component.rows[0].y - component.rows[0].height, component.lineGap, 0.01f);
+            expect (component.createComponentSnapshot (component.getLocalBounds()).isValid());
+            component.setAppearance ({});
+            expectWithinAbsoluteError (component.lineGap, baseGap, 0.01f);
+            component.setDocument (document);
+            component.setPlaybackPosition (9);
+        }
+
         beginTest ("keyboard focus belongs to one lyric or the empty title without changing text geometry");
         {
             TestUiRoot root;

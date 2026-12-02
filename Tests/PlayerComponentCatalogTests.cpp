@@ -37,7 +37,7 @@ juce::StringArray exactIds()
         "effects.typeFilter", "effects.manufacturerFilter", "effects.formatFilter", "effects.catalog", "effects.scope", "effects.scopeLabel",
         "effects.add", "effects.clearTails", "effects.bypassAll", "effects.compare.original", "effects.compare.processed",
         "effects.compare.match", "effects.compare.reset", "effects.compare.status", "effects.chain", "effects.empty", "effects.outputLayout",
-        "output.stage", "output.mixer", "output.calibration", "output.title", "output.mode", "output.reset", "settings.appearance.heading", "settings.appearance.modeLabel", "settings.appearance.mode", "settings.appearance.accentLabel", "settings.appearance.accent", "settings.appearance.accentCustom", "settings.title", "settings.section.audio", "settings.section.calibration",
+        "output.stage", "output.mixer", "output.calibration", "output.title", "output.mode", "output.reset", "settings.appearance.heading", "settings.appearance.modeLabel", "settings.appearance.mode", "settings.appearance.accentLabel", "settings.appearance.accent", "settings.appearance.accentCustom", "settings.appearance.lyrics.heading", "settings.appearance.lyrics.fontLabel", "settings.appearance.lyrics.font", "settings.appearance.lyrics.textSizeLabel", "settings.appearance.lyrics.textSizeValue", "settings.appearance.lyrics.lineSpacingLabel", "settings.appearance.lyrics.lineSpacingValue", "settings.appearance.lyrics.textSize", "settings.appearance.lyrics.lineSpacing", "settings.appearance.lyrics.reset", "settings.appearance.lyrics.preview", "settings.title", "settings.section.audio", "settings.section.calibration",
         "settings.section.loudness", "settings.section.music", "settings.section.sources", "settings.sources.panel", "settings.section.plugins", "settings.section.appearance", "settings.close", "settings.audio.heading",
         "settings.audio.inputLabel", "settings.audio.input", "settings.audio.inputToggle", "settings.audio.inputStatus",
         "settings.audio.deviceLabel", "settings.audio.sampleRateLabel", "settings.audio.bufferSizeLabel", "settings.audio.channelLayoutLabel",
@@ -96,6 +96,28 @@ public:
 
     void runTest() override
     {
+        beginTest ("Lyrics appearance exposes a compact selector and relative metric controls");
+        {
+            const auto* selector = PlayerComponentCatalog::find ("settings.appearance.lyrics.font");
+            expect (selector != nullptr);
+            if (selector != nullptr)
+            {
+                expect (selector->kind == SkinComponentKind::comboBox && selector->interactive);
+                expect (slotsOf (selector->id) == std::map<juce::String, juce::String> {
+                    { "font.search", "textEditor" }, { "font.list", "table" } });
+                expect (selector->dimensions.has_value());
+                if (selector->dimensions) expect (selector->dimensions->minimumWidth >= 180.0f);
+            }
+            for (const auto* id : { "settings.appearance.lyrics.textSize", "settings.appearance.lyrics.lineSpacing" })
+                if (const auto* slider = PlayerComponentCatalog::find (id))
+                {
+                    expect (slider->kind == SkinComponentKind::linearSlider && slider->interactive);
+                    expect (slider->dimensions && slider->dimensions->minimumWidth >= 180.0f
+                        && slider->dimensions->minimumHeight >= 28.0f);
+                }
+                else expect (false, id);
+        }
+
         beginTest ("freezes the exact Skin API 1 ID list and unique descriptor table");
         {
             const auto expected = exactIds();
@@ -286,6 +308,8 @@ public:
                 { "app.deviceStatus", "right" },
                 { "transport.volumeLabel", "right" },
                 { "transport.volumeValue", "right" },
+                { "settings.appearance.lyrics.textSizeValue", "right" },
+                { "settings.appearance.lyrics.lineSpacingValue", "right" },
                 { "transport.time", "center" }, { "transport.systemTime", "center" }, { "transport.liveStatus", "center" },
                 { "queue.empty", "center" },
                 { "library.empty", "center" },
@@ -361,7 +385,8 @@ public:
             { "cell.artist", "label" }, { "cell.album", "label" }
         }));
         expect (slotsOf ("lyrics.view") == std::map<juce::String, juce::String> ({
-            { "line.text", "label" }, { "empty.title", "label" }, { "empty.detail", "label" }
+            { "line.text", "label" }, { "line.romanization", "label" }, { "line.translation", "label" },
+            { "empty.title", "label" }, { "empty.detail", "label" }
         }));
         expect (slotsOf ("artwork.cover") == std::map<juce::String, juce::String> ({
             { "frame.background", "surface" }, { "frame.overlay", "surface" }

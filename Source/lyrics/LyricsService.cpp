@@ -169,6 +169,10 @@ struct LyricsService::Impl final : private juce::Timer
             online.store (read.wasOk() && json["online"].isBool() && static_cast<bool> (json["online"]));
             translationVisible = ! json["translationVisible"].isBool() || static_cast<bool> (json["translationVisible"]);
             romanizationVisible = ! json["romanizationVisible"].isBool() || static_cast<bool> (json["romanizationVisible"]);
+            if (json["fontFamily"].isString()) appearance.fontFamily = json["fontFamily"].toString().trim();
+            if (json["textScale"].isDouble() || json["textScale"].isInt()) appearance.textScale = static_cast<float> (json["textScale"]);
+            if (json["lineSpacingScale"].isDouble() || json["lineSpacingScale"].isInt()) appearance.lineSpacingScale = static_cast<float> (json["lineSpacingScale"]);
+            appearance = appearance.normalised();
         }
         startTimer (50);
         worker = std::thread ([this] { run(); });
@@ -549,17 +553,22 @@ struct LyricsService::Impl final : private juce::Timer
         return result;
     }
 
-    juce::Result saveSettings (bool onlineValue, bool translationValue, bool romanizationValue)
+    juce::Result saveSettings (bool onlineValue, bool translationValue, bool romanizationValue,
+                               const LyricsAppearance& nextAppearance)
     {
         auto* value = new juce::DynamicObject();
         value->setProperty ("online", onlineValue);
         value->setProperty ("translationVisible", translationValue);
         value->setProperty ("romanizationVisible", romanizationValue);
+        value->setProperty ("fontFamily", nextAppearance.fontFamily);
+        value->setProperty ("textScale", nextAppearance.textScale);
+        value->setProperty ("lineSpacingScale", nextAppearance.lineSpacingScale);
         const auto saved = writeJson (root.getChildFile ("settings.json"), juce::var (value));
         if (saved.wasOk())
         {
             translationVisible = translationValue;
             romanizationVisible = romanizationValue;
+            appearance = nextAppearance;
             if (online.exchange (onlineValue) && ! onlineValue) nextRequest();
         }
         return saved;
@@ -569,6 +578,7 @@ struct LyricsService::Impl final : private juce::Timer
     HttpGet http;
     std::shared_ptr<Lifetime> lifetime = std::make_shared<Lifetime>();
     std::atomic<bool> online { true }, translationVisible { true }, romanizationVisible { true };
+    LyricsAppearance appearance;
     std::mutex mutex, networkMutex;
     std::condition_variable condition;
     std::deque<Work> queue;
@@ -707,18 +717,34 @@ bool LyricsService::isOnlineLookupEnabled() const noexcept { return impl->online
 
 juce::Result LyricsService::setOnlineLookupEnabled (bool enabled)
 {
-    return impl->saveSettings (enabled, impl->translationVisible, impl->romanizationVisible);
+    return impl->saveSettings (enabled, impl->translationVisible, impl->romanizationVisible, impl->appearance);
 }
 
 bool LyricsService::isTranslationVisible() const noexcept { return impl->translationVisible.load(); }
 bool LyricsService::isRomanizationVisible() const noexcept { return impl->romanizationVisible.load(); }
 juce::Result LyricsService::setTranslationVisible (bool enabled)
 {
-    return impl->saveSettings (impl->online, enabled, impl->romanizationVisible);
+    return impl->saveSettings (impl->online, enabled, impl->romanizationVisible, impl->appearance);
 }
 juce::Result LyricsService::setRomanizationVisible (bool enabled)
 {
-    return impl->saveSettings (impl->online, impl->translationVisible, enabled);
+    return impl->saveSettings (impl->online, impl->translationVisible, enabled, impl->appearance);
+}
+
+juce::String LyricsService::getFontFamily() const { return impl->appearance.fontFamily; }
+
+juce::Result LyricsService::setFontFamily (juce::String family)
+{
+    auto next = impl->appearance;
+    next.fontFamily = std::move (family);
+    return setAppearance (std::move (next));
+}
+
+LyricsAppearance LyricsService::getAppearance() const { return impl->appearance; }
+
+juce::Result LyricsService::setAppearance (LyricsAppearance next)
+{
+    return impl->saveSettings (impl->online, impl->translationVisible, impl->romanizationVisible, next.normalised());
 }
 
 juce::String LyricsService::trackKey (const TrackItem& track)

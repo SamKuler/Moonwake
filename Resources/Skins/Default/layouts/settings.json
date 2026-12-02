@@ -1211,6 +1211,176 @@
                                     }
                                   ],
                                   "justify": "end"
+                                },
+                                {
+                                  "id": "room-settings-74-lyrics",
+                                  "type": "column",
+                                  "gap": 12,
+                                  "shrink": 0,
+                                  "children": [
+                                    {
+                                      "id": "room-settings-74-lyrics-heading-row",
+                                      "type": "row",
+                                      "gap": 16,
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "room-settings-74-lyrics-heading",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.heading",
+                                          "style": "label.listeningSection",
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "grow": 1
+                                        },
+                                        {
+                                          "id": "room-settings-74-lyrics-reset",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.reset",
+                                          "style": "textButton.listeningNeutral",
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "width": 112,
+                                          "focusOrder": 76
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "room-settings-74-lyrics-fields",
+                                      "type": "row",
+                                      "height": 56,
+                                      "shrink": 0,
+                                      "gap": 24,
+                                      "children": [
+                                        {
+                                          "id": "room-settings-74-lyrics-fields-font",
+                                          "type": "column",
+                                          "grow": 1,
+                                          "gap": 4,
+                                          "children": [
+                                            {
+                                              "id": "room-settings-74-lyrics-fields-font-label",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.fontLabel",
+                                              "style": "label.listeningFieldLabel",
+                                              "height": 20,
+                                              "shrink": 0
+                                            },
+                                            {
+                                              "id": "room-settings-74-lyrics-fields-font-select",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.font",
+                                              "style": "comboBox.lyricsFontListening",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "focusOrder": 77
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "room-settings-74-lyrics-fields-textSize",
+                                          "type": "column",
+                                          "grow": 1,
+                                          "gap": 4,
+                                          "children": [
+                                            {
+                                              "id": "room-settings-74-lyrics-fields-textSize-label-row",
+                                              "type": "row",
+                                              "gap": 12,
+                                              "height": 20,
+                                              "shrink": 0,
+                                              "children": [
+                                                {
+                                                  "id": "room-settings-74-lyrics-fields-textSize-label",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.textSizeLabel",
+                                                  "style": "label.listeningFieldLabel",
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "grow": 1
+                                                },
+                                                {
+                                                  "id": "room-settings-74-lyrics-fields-textSize-value",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.textSizeValue",
+                                                  "style": "label.listening",
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "width": 48
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "room-settings-74-lyrics-fields-textSize-slider",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.textSize",
+                                              "style": "linearSlider.listening",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "focusOrder": 78
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "room-settings-74-lyrics-fields-lineSpacing",
+                                          "type": "column",
+                                          "grow": 1,
+                                          "gap": 4,
+                                          "children": [
+                                            {
+                                              "id": "room-settings-74-lyrics-fields-lineSpacing-label-row",
+                                              "type": "row",
+                                              "gap": 12,
+                                              "height": 20,
+                                              "shrink": 0,
+                                              "children": [
+                                                {
+                                                  "id": "room-settings-74-lyrics-fields-lineSpacing-label",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.lineSpacingLabel",
+                                                  "style": "label.listeningFieldLabel",
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "grow": 1
+                                                },
+                                                {
+                                                  "id": "room-settings-74-lyrics-fields-lineSpacing-value",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.lineSpacingValue",
+                                                  "style": "label.listening",
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "width": 48
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "room-settings-74-lyrics-fields-lineSpacing-slider",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.lineSpacing",
+                                              "style": "linearSlider.listening",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "focusOrder": 79
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "room-settings-74-lyrics-fields-preview",
+                                      "type": "component",
+                                      "component": "settings.appearance.lyrics.preview",
+                                      "style": "lyrics.lyricsAppearanceListening",
+                                      "height": 192,
+                                      "shrink": 0,
+                                      "focusOrder": 80
+                                    }
+                                  ],
+                                  "margin": {
+                                    "top": 12
+                                  }
                                 }
                               ],
                               "visibleWhen": "view.settingsSection == 'appearance'"
@@ -2833,6 +3003,176 @@
                                         }
                                       ],
                                       "justify": "end"
+                                    },
+                                    {
+                                      "id": "system-live-branch-00--room-settings-181-lyrics",
+                                      "type": "column",
+                                      "gap": 12,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "system-live-branch-00--room-settings-181-lyrics-heading-row",
+                                          "type": "row",
+                                          "gap": 16,
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "children": [
+                                            {
+                                              "id": "system-live-branch-00--room-settings-181-lyrics-heading",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.heading",
+                                              "style": "label.listeningSection",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "grow": 1
+                                            },
+                                            {
+                                              "id": "system-live-branch-00--room-settings-181-lyrics-reset",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.reset",
+                                              "style": "textButton.listeningNeutral",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "width": 112,
+                                              "focusOrder": 76
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "system-live-branch-00--room-settings-181-lyrics-fields",
+                                          "type": "row",
+                                          "height": 56,
+                                          "shrink": 0,
+                                          "gap": 24,
+                                          "children": [
+                                            {
+                                              "id": "system-live-branch-00--room-settings-181-lyrics-fields-font",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "system-live-branch-00--room-settings-181-lyrics-fields-font-label",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.fontLabel",
+                                                  "style": "label.listeningFieldLabel",
+                                                  "height": 20,
+                                                  "shrink": 0
+                                                },
+                                                {
+                                                  "id": "system-live-branch-00--room-settings-181-lyrics-fields-font-select",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.font",
+                                                  "style": "comboBox.lyricsFontListening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 77
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "system-live-branch-00--room-settings-181-lyrics-fields-textSize",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "system-live-branch-00--room-settings-181-lyrics-fields-textSize-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "system-live-branch-00--room-settings-181-lyrics-fields-textSize-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeLabel",
+                                                      "style": "label.listeningFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "system-live-branch-00--room-settings-181-lyrics-fields-textSize-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeValue",
+                                                      "style": "label.listening",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "system-live-branch-00--room-settings-181-lyrics-fields-textSize-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.textSize",
+                                                  "style": "linearSlider.listening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 78
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "system-live-branch-00--room-settings-181-lyrics-fields-lineSpacing",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "system-live-branch-00--room-settings-181-lyrics-fields-lineSpacing-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "system-live-branch-00--room-settings-181-lyrics-fields-lineSpacing-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingLabel",
+                                                      "style": "label.listeningFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "system-live-branch-00--room-settings-181-lyrics-fields-lineSpacing-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingValue",
+                                                      "style": "label.listening",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "system-live-branch-00--room-settings-181-lyrics-fields-lineSpacing-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.lineSpacing",
+                                                  "style": "linearSlider.listening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 79
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "system-live-branch-00--room-settings-181-lyrics-fields-preview",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.preview",
+                                          "style": "lyrics.lyricsAppearanceListening",
+                                          "height": 192,
+                                          "shrink": 0,
+                                          "focusOrder": 80
+                                        }
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'appearance'"
@@ -4463,6 +4803,176 @@
                                         }
                                       ],
                                       "justify": "end"
+                                    },
+                                    {
+                                      "id": "live-branch-00--room-settings-181-lyrics",
+                                      "type": "column",
+                                      "gap": 12,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "live-branch-00--room-settings-181-lyrics-heading-row",
+                                          "type": "row",
+                                          "gap": 16,
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "children": [
+                                            {
+                                              "id": "live-branch-00--room-settings-181-lyrics-heading",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.heading",
+                                              "style": "label.listeningSection",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "grow": 1
+                                            },
+                                            {
+                                              "id": "live-branch-00--room-settings-181-lyrics-reset",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.reset",
+                                              "style": "textButton.listeningNeutral",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "width": 112,
+                                              "focusOrder": 70
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "live-branch-00--room-settings-181-lyrics-fields",
+                                          "type": "row",
+                                          "height": 56,
+                                          "shrink": 0,
+                                          "gap": 24,
+                                          "children": [
+                                            {
+                                              "id": "live-branch-00--room-settings-181-lyrics-fields-font",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "live-branch-00--room-settings-181-lyrics-fields-font-label",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.fontLabel",
+                                                  "style": "label.listeningFieldLabel",
+                                                  "height": 20,
+                                                  "shrink": 0
+                                                },
+                                                {
+                                                  "id": "live-branch-00--room-settings-181-lyrics-fields-font-select",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.font",
+                                                  "style": "comboBox.lyricsFontListening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 71
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "live-branch-00--room-settings-181-lyrics-fields-textSize",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "live-branch-00--room-settings-181-lyrics-fields-textSize-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "live-branch-00--room-settings-181-lyrics-fields-textSize-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeLabel",
+                                                      "style": "label.listeningFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "live-branch-00--room-settings-181-lyrics-fields-textSize-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeValue",
+                                                      "style": "label.listening",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "live-branch-00--room-settings-181-lyrics-fields-textSize-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.textSize",
+                                                  "style": "linearSlider.listening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 72
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "live-branch-00--room-settings-181-lyrics-fields-lineSpacing",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "live-branch-00--room-settings-181-lyrics-fields-lineSpacing-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "live-branch-00--room-settings-181-lyrics-fields-lineSpacing-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingLabel",
+                                                      "style": "label.listeningFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "live-branch-00--room-settings-181-lyrics-fields-lineSpacing-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingValue",
+                                                      "style": "label.listening",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "live-branch-00--room-settings-181-lyrics-fields-lineSpacing-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.lineSpacing",
+                                                  "style": "linearSlider.listening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 73
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "live-branch-00--room-settings-181-lyrics-fields-preview",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.preview",
+                                          "style": "lyrics.lyricsAppearanceListening",
+                                          "height": 192,
+                                          "shrink": 0,
+                                          "focusOrder": 74
+                                        }
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'appearance'"
@@ -5961,6 +6471,176 @@
                                         }
                                       ],
                                       "justify": "end"
+                                    },
+                                    {
+                                      "id": "room-settings-181-lyrics",
+                                      "type": "column",
+                                      "gap": 12,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "room-settings-181-lyrics-heading-row",
+                                          "type": "row",
+                                          "gap": 16,
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "children": [
+                                            {
+                                              "id": "room-settings-181-lyrics-heading",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.heading",
+                                              "style": "label.listeningSection",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "grow": 1
+                                            },
+                                            {
+                                              "id": "room-settings-181-lyrics-reset",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.reset",
+                                              "style": "textButton.listeningNeutral",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "width": 112,
+                                              "focusOrder": 76
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "room-settings-181-lyrics-fields",
+                                          "type": "row",
+                                          "height": 56,
+                                          "shrink": 0,
+                                          "gap": 24,
+                                          "children": [
+                                            {
+                                              "id": "room-settings-181-lyrics-fields-font",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "room-settings-181-lyrics-fields-font-label",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.fontLabel",
+                                                  "style": "label.listeningFieldLabel",
+                                                  "height": 20,
+                                                  "shrink": 0
+                                                },
+                                                {
+                                                  "id": "room-settings-181-lyrics-fields-font-select",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.font",
+                                                  "style": "comboBox.lyricsFontListening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 77
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "room-settings-181-lyrics-fields-textSize",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "room-settings-181-lyrics-fields-textSize-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "room-settings-181-lyrics-fields-textSize-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeLabel",
+                                                      "style": "label.listeningFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "room-settings-181-lyrics-fields-textSize-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeValue",
+                                                      "style": "label.listening",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "room-settings-181-lyrics-fields-textSize-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.textSize",
+                                                  "style": "linearSlider.listening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 78
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "room-settings-181-lyrics-fields-lineSpacing",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "room-settings-181-lyrics-fields-lineSpacing-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "room-settings-181-lyrics-fields-lineSpacing-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingLabel",
+                                                      "style": "label.listeningFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "room-settings-181-lyrics-fields-lineSpacing-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingValue",
+                                                      "style": "label.listening",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "room-settings-181-lyrics-fields-lineSpacing-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.lineSpacing",
+                                                  "style": "linearSlider.listening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 79
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "room-settings-181-lyrics-fields-preview",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.preview",
+                                          "style": "lyrics.lyricsAppearanceListening",
+                                          "height": 192,
+                                          "shrink": 0,
+                                          "focusOrder": 80
+                                        }
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'appearance'"
@@ -7582,6 +8262,176 @@
                                         }
                                       ],
                                       "justify": "end"
+                                    },
+                                    {
+                                      "id": "system-live-branch-02--room-settings-181-dark-lyrics",
+                                      "type": "column",
+                                      "gap": 12,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "system-live-branch-02--room-settings-181-dark-lyrics-heading-row",
+                                          "type": "row",
+                                          "gap": 16,
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "children": [
+                                            {
+                                              "id": "system-live-branch-02--room-settings-181-dark-lyrics-heading",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.heading",
+                                              "style": "label.studioSection",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "grow": 1
+                                            },
+                                            {
+                                              "id": "system-live-branch-02--room-settings-181-dark-lyrics-reset",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.reset",
+                                              "style": "textButton.studioNeutral",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "width": 112,
+                                              "focusOrder": 76
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields",
+                                          "type": "row",
+                                          "height": 56,
+                                          "shrink": 0,
+                                          "gap": 24,
+                                          "children": [
+                                            {
+                                              "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields-font",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields-font-label",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.fontLabel",
+                                                  "style": "label.studioFieldLabel",
+                                                  "height": 20,
+                                                  "shrink": 0
+                                                },
+                                                {
+                                                  "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields-font-select",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.font",
+                                                  "style": "comboBox.lyricsFontStudio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 77
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields-textSize",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields-textSize-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields-textSize-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeLabel",
+                                                      "style": "label.studioFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields-textSize-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeValue",
+                                                      "style": "label.studio",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields-textSize-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.textSize",
+                                                  "style": "linearSlider.studio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 78
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields-lineSpacing",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields-lineSpacing-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields-lineSpacing-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingLabel",
+                                                      "style": "label.studioFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields-lineSpacing-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingValue",
+                                                      "style": "label.studio",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields-lineSpacing-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.lineSpacing",
+                                                  "style": "linearSlider.studio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 79
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "system-live-branch-02--room-settings-181-dark-lyrics-fields-preview",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.preview",
+                                          "style": "lyrics.lyricsAppearanceStudio",
+                                          "height": 192,
+                                          "shrink": 0,
+                                          "focusOrder": 80
+                                        }
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'appearance'"
@@ -9212,6 +10062,176 @@
                                         }
                                       ],
                                       "justify": "end"
+                                    },
+                                    {
+                                      "id": "live-branch-02--room-settings-181-dark-lyrics",
+                                      "type": "column",
+                                      "gap": 12,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "live-branch-02--room-settings-181-dark-lyrics-heading-row",
+                                          "type": "row",
+                                          "gap": 16,
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "children": [
+                                            {
+                                              "id": "live-branch-02--room-settings-181-dark-lyrics-heading",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.heading",
+                                              "style": "label.studioSection",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "grow": 1
+                                            },
+                                            {
+                                              "id": "live-branch-02--room-settings-181-dark-lyrics-reset",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.reset",
+                                              "style": "textButton.studioNeutral",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "width": 112,
+                                              "focusOrder": 70
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "live-branch-02--room-settings-181-dark-lyrics-fields",
+                                          "type": "row",
+                                          "height": 56,
+                                          "shrink": 0,
+                                          "gap": 24,
+                                          "children": [
+                                            {
+                                              "id": "live-branch-02--room-settings-181-dark-lyrics-fields-font",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "live-branch-02--room-settings-181-dark-lyrics-fields-font-label",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.fontLabel",
+                                                  "style": "label.studioFieldLabel",
+                                                  "height": 20,
+                                                  "shrink": 0
+                                                },
+                                                {
+                                                  "id": "live-branch-02--room-settings-181-dark-lyrics-fields-font-select",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.font",
+                                                  "style": "comboBox.lyricsFontStudio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 71
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "live-branch-02--room-settings-181-dark-lyrics-fields-textSize",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "live-branch-02--room-settings-181-dark-lyrics-fields-textSize-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "live-branch-02--room-settings-181-dark-lyrics-fields-textSize-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeLabel",
+                                                      "style": "label.studioFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "live-branch-02--room-settings-181-dark-lyrics-fields-textSize-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeValue",
+                                                      "style": "label.studio",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "live-branch-02--room-settings-181-dark-lyrics-fields-textSize-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.textSize",
+                                                  "style": "linearSlider.studio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 72
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "live-branch-02--room-settings-181-dark-lyrics-fields-lineSpacing",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "live-branch-02--room-settings-181-dark-lyrics-fields-lineSpacing-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "live-branch-02--room-settings-181-dark-lyrics-fields-lineSpacing-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingLabel",
+                                                      "style": "label.studioFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "live-branch-02--room-settings-181-dark-lyrics-fields-lineSpacing-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingValue",
+                                                      "style": "label.studio",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "live-branch-02--room-settings-181-dark-lyrics-fields-lineSpacing-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.lineSpacing",
+                                                  "style": "linearSlider.studio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 73
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "live-branch-02--room-settings-181-dark-lyrics-fields-preview",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.preview",
+                                          "style": "lyrics.lyricsAppearanceStudio",
+                                          "height": 192,
+                                          "shrink": 0,
+                                          "focusOrder": 74
+                                        }
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'appearance'"
@@ -10710,6 +11730,176 @@
                                         }
                                       ],
                                       "justify": "end"
+                                    },
+                                    {
+                                      "id": "room-settings-181-dark-lyrics",
+                                      "type": "column",
+                                      "gap": 12,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "room-settings-181-dark-lyrics-heading-row",
+                                          "type": "row",
+                                          "gap": 16,
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "children": [
+                                            {
+                                              "id": "room-settings-181-dark-lyrics-heading",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.heading",
+                                              "style": "label.studioSection",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "grow": 1
+                                            },
+                                            {
+                                              "id": "room-settings-181-dark-lyrics-reset",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.reset",
+                                              "style": "textButton.studioNeutral",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "width": 112,
+                                              "focusOrder": 76
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "room-settings-181-dark-lyrics-fields",
+                                          "type": "row",
+                                          "height": 56,
+                                          "shrink": 0,
+                                          "gap": 24,
+                                          "children": [
+                                            {
+                                              "id": "room-settings-181-dark-lyrics-fields-font",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "room-settings-181-dark-lyrics-fields-font-label",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.fontLabel",
+                                                  "style": "label.studioFieldLabel",
+                                                  "height": 20,
+                                                  "shrink": 0
+                                                },
+                                                {
+                                                  "id": "room-settings-181-dark-lyrics-fields-font-select",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.font",
+                                                  "style": "comboBox.lyricsFontStudio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 77
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "room-settings-181-dark-lyrics-fields-textSize",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "room-settings-181-dark-lyrics-fields-textSize-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "room-settings-181-dark-lyrics-fields-textSize-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeLabel",
+                                                      "style": "label.studioFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "room-settings-181-dark-lyrics-fields-textSize-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeValue",
+                                                      "style": "label.studio",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "room-settings-181-dark-lyrics-fields-textSize-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.textSize",
+                                                  "style": "linearSlider.studio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 78
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "room-settings-181-dark-lyrics-fields-lineSpacing",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "room-settings-181-dark-lyrics-fields-lineSpacing-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "room-settings-181-dark-lyrics-fields-lineSpacing-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingLabel",
+                                                      "style": "label.studioFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "room-settings-181-dark-lyrics-fields-lineSpacing-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingValue",
+                                                      "style": "label.studio",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "room-settings-181-dark-lyrics-fields-lineSpacing-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.lineSpacing",
+                                                  "style": "linearSlider.studio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 79
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "room-settings-181-dark-lyrics-fields-preview",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.preview",
+                                          "style": "lyrics.lyricsAppearanceStudio",
+                                          "height": 192,
+                                          "shrink": 0,
+                                          "focusOrder": 80
+                                        }
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'appearance'"
@@ -12330,6 +13520,176 @@
                                         }
                                       ],
                                       "justify": "end"
+                                    },
+                                    {
+                                      "id": "system-live-branch-04--room-settings-74-dark-lyrics",
+                                      "type": "column",
+                                      "gap": 12,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "system-live-branch-04--room-settings-74-dark-lyrics-heading-row",
+                                          "type": "row",
+                                          "gap": 16,
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "children": [
+                                            {
+                                              "id": "system-live-branch-04--room-settings-74-dark-lyrics-heading",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.heading",
+                                              "style": "label.studioSection",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "grow": 1
+                                            },
+                                            {
+                                              "id": "system-live-branch-04--room-settings-74-dark-lyrics-reset",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.reset",
+                                              "style": "textButton.studioNeutral",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "width": 112,
+                                              "focusOrder": 76
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields",
+                                          "type": "row",
+                                          "height": 56,
+                                          "shrink": 0,
+                                          "gap": 24,
+                                          "children": [
+                                            {
+                                              "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields-font",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields-font-label",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.fontLabel",
+                                                  "style": "label.studioFieldLabel",
+                                                  "height": 20,
+                                                  "shrink": 0
+                                                },
+                                                {
+                                                  "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields-font-select",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.font",
+                                                  "style": "comboBox.lyricsFontStudio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 77
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields-textSize",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields-textSize-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields-textSize-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeLabel",
+                                                      "style": "label.studioFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields-textSize-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeValue",
+                                                      "style": "label.studio",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields-textSize-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.textSize",
+                                                  "style": "linearSlider.studio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 78
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields-lineSpacing",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields-lineSpacing-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields-lineSpacing-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingLabel",
+                                                      "style": "label.studioFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields-lineSpacing-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingValue",
+                                                      "style": "label.studio",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields-lineSpacing-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.lineSpacing",
+                                                  "style": "linearSlider.studio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 79
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "system-live-branch-04--room-settings-74-dark-lyrics-fields-preview",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.preview",
+                                          "style": "lyrics.lyricsAppearanceStudio",
+                                          "height": 192,
+                                          "shrink": 0,
+                                          "focusOrder": 80
+                                        }
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'appearance'"
@@ -13959,6 +15319,176 @@
                                         }
                                       ],
                                       "justify": "end"
+                                    },
+                                    {
+                                      "id": "live-branch-04--room-settings-74-dark-lyrics",
+                                      "type": "column",
+                                      "gap": 12,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "live-branch-04--room-settings-74-dark-lyrics-heading-row",
+                                          "type": "row",
+                                          "gap": 16,
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "children": [
+                                            {
+                                              "id": "live-branch-04--room-settings-74-dark-lyrics-heading",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.heading",
+                                              "style": "label.studioSection",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "grow": 1
+                                            },
+                                            {
+                                              "id": "live-branch-04--room-settings-74-dark-lyrics-reset",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.reset",
+                                              "style": "textButton.studioNeutral",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "width": 112,
+                                              "focusOrder": 70
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "live-branch-04--room-settings-74-dark-lyrics-fields",
+                                          "type": "row",
+                                          "height": 56,
+                                          "shrink": 0,
+                                          "gap": 24,
+                                          "children": [
+                                            {
+                                              "id": "live-branch-04--room-settings-74-dark-lyrics-fields-font",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "live-branch-04--room-settings-74-dark-lyrics-fields-font-label",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.fontLabel",
+                                                  "style": "label.studioFieldLabel",
+                                                  "height": 20,
+                                                  "shrink": 0
+                                                },
+                                                {
+                                                  "id": "live-branch-04--room-settings-74-dark-lyrics-fields-font-select",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.font",
+                                                  "style": "comboBox.lyricsFontStudio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 71
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "live-branch-04--room-settings-74-dark-lyrics-fields-textSize",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "live-branch-04--room-settings-74-dark-lyrics-fields-textSize-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "live-branch-04--room-settings-74-dark-lyrics-fields-textSize-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeLabel",
+                                                      "style": "label.studioFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "live-branch-04--room-settings-74-dark-lyrics-fields-textSize-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeValue",
+                                                      "style": "label.studio",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "live-branch-04--room-settings-74-dark-lyrics-fields-textSize-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.textSize",
+                                                  "style": "linearSlider.studio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 72
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "live-branch-04--room-settings-74-dark-lyrics-fields-lineSpacing",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "live-branch-04--room-settings-74-dark-lyrics-fields-lineSpacing-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "live-branch-04--room-settings-74-dark-lyrics-fields-lineSpacing-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingLabel",
+                                                      "style": "label.studioFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "live-branch-04--room-settings-74-dark-lyrics-fields-lineSpacing-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingValue",
+                                                      "style": "label.studio",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "live-branch-04--room-settings-74-dark-lyrics-fields-lineSpacing-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.lineSpacing",
+                                                  "style": "linearSlider.studio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 73
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "live-branch-04--room-settings-74-dark-lyrics-fields-preview",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.preview",
+                                          "style": "lyrics.lyricsAppearanceStudio",
+                                          "height": 192,
+                                          "shrink": 0,
+                                          "focusOrder": 74
+                                        }
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'appearance'"
@@ -15456,6 +16986,176 @@
                                         }
                                       ],
                                       "justify": "end"
+                                    },
+                                    {
+                                      "id": "room-settings-74-dark-lyrics",
+                                      "type": "column",
+                                      "gap": 12,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "room-settings-74-dark-lyrics-heading-row",
+                                          "type": "row",
+                                          "gap": 16,
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "children": [
+                                            {
+                                              "id": "room-settings-74-dark-lyrics-heading",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.heading",
+                                              "style": "label.studioSection",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "grow": 1
+                                            },
+                                            {
+                                              "id": "room-settings-74-dark-lyrics-reset",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.reset",
+                                              "style": "textButton.studioNeutral",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "width": 112,
+                                              "focusOrder": 76
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "room-settings-74-dark-lyrics-fields",
+                                          "type": "row",
+                                          "height": 56,
+                                          "shrink": 0,
+                                          "gap": 24,
+                                          "children": [
+                                            {
+                                              "id": "room-settings-74-dark-lyrics-fields-font",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "room-settings-74-dark-lyrics-fields-font-label",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.fontLabel",
+                                                  "style": "label.studioFieldLabel",
+                                                  "height": 20,
+                                                  "shrink": 0
+                                                },
+                                                {
+                                                  "id": "room-settings-74-dark-lyrics-fields-font-select",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.font",
+                                                  "style": "comboBox.lyricsFontStudio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 77
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "room-settings-74-dark-lyrics-fields-textSize",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "room-settings-74-dark-lyrics-fields-textSize-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "room-settings-74-dark-lyrics-fields-textSize-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeLabel",
+                                                      "style": "label.studioFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "room-settings-74-dark-lyrics-fields-textSize-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeValue",
+                                                      "style": "label.studio",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "room-settings-74-dark-lyrics-fields-textSize-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.textSize",
+                                                  "style": "linearSlider.studio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 78
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "room-settings-74-dark-lyrics-fields-lineSpacing",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "room-settings-74-dark-lyrics-fields-lineSpacing-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "room-settings-74-dark-lyrics-fields-lineSpacing-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingLabel",
+                                                      "style": "label.studioFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "room-settings-74-dark-lyrics-fields-lineSpacing-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingValue",
+                                                      "style": "label.studio",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "room-settings-74-dark-lyrics-fields-lineSpacing-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.lineSpacing",
+                                                  "style": "linearSlider.studio",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 79
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "room-settings-74-dark-lyrics-fields-preview",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.preview",
+                                          "style": "lyrics.lyricsAppearanceStudio",
+                                          "height": 192,
+                                          "shrink": 0,
+                                          "focusOrder": 80
+                                        }
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'appearance'"
@@ -17076,6 +18776,176 @@
                                         }
                                       ],
                                       "justify": "end"
+                                    },
+                                    {
+                                      "id": "system-live-branch-06--room-settings-74-lyrics",
+                                      "type": "column",
+                                      "gap": 12,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "system-live-branch-06--room-settings-74-lyrics-heading-row",
+                                          "type": "row",
+                                          "gap": 16,
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "children": [
+                                            {
+                                              "id": "system-live-branch-06--room-settings-74-lyrics-heading",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.heading",
+                                              "style": "label.listeningSection",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "grow": 1
+                                            },
+                                            {
+                                              "id": "system-live-branch-06--room-settings-74-lyrics-reset",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.reset",
+                                              "style": "textButton.listeningNeutral",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "width": 112,
+                                              "focusOrder": 76
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "system-live-branch-06--room-settings-74-lyrics-fields",
+                                          "type": "row",
+                                          "height": 56,
+                                          "shrink": 0,
+                                          "gap": 24,
+                                          "children": [
+                                            {
+                                              "id": "system-live-branch-06--room-settings-74-lyrics-fields-font",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "system-live-branch-06--room-settings-74-lyrics-fields-font-label",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.fontLabel",
+                                                  "style": "label.listeningFieldLabel",
+                                                  "height": 20,
+                                                  "shrink": 0
+                                                },
+                                                {
+                                                  "id": "system-live-branch-06--room-settings-74-lyrics-fields-font-select",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.font",
+                                                  "style": "comboBox.lyricsFontListening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 77
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "system-live-branch-06--room-settings-74-lyrics-fields-textSize",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "system-live-branch-06--room-settings-74-lyrics-fields-textSize-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "system-live-branch-06--room-settings-74-lyrics-fields-textSize-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeLabel",
+                                                      "style": "label.listeningFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "system-live-branch-06--room-settings-74-lyrics-fields-textSize-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeValue",
+                                                      "style": "label.listening",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "system-live-branch-06--room-settings-74-lyrics-fields-textSize-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.textSize",
+                                                  "style": "linearSlider.listening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 78
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "system-live-branch-06--room-settings-74-lyrics-fields-lineSpacing",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "system-live-branch-06--room-settings-74-lyrics-fields-lineSpacing-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "system-live-branch-06--room-settings-74-lyrics-fields-lineSpacing-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingLabel",
+                                                      "style": "label.listeningFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "system-live-branch-06--room-settings-74-lyrics-fields-lineSpacing-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingValue",
+                                                      "style": "label.listening",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "system-live-branch-06--room-settings-74-lyrics-fields-lineSpacing-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.lineSpacing",
+                                                  "style": "linearSlider.listening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 79
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "system-live-branch-06--room-settings-74-lyrics-fields-preview",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.preview",
+                                          "style": "lyrics.lyricsAppearanceListening",
+                                          "height": 192,
+                                          "shrink": 0,
+                                          "focusOrder": 80
+                                        }
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'appearance'"
@@ -18698,6 +20568,176 @@
                                         }
                                       ],
                                       "justify": "end"
+                                    },
+                                    {
+                                      "id": "live-branch-06--room-settings-74-lyrics",
+                                      "type": "column",
+                                      "gap": 12,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "live-branch-06--room-settings-74-lyrics-heading-row",
+                                          "type": "row",
+                                          "gap": 16,
+                                          "height": 32,
+                                          "shrink": 0,
+                                          "children": [
+                                            {
+                                              "id": "live-branch-06--room-settings-74-lyrics-heading",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.heading",
+                                              "style": "label.listeningSection",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "grow": 1
+                                            },
+                                            {
+                                              "id": "live-branch-06--room-settings-74-lyrics-reset",
+                                              "type": "component",
+                                              "component": "settings.appearance.lyrics.reset",
+                                              "style": "textButton.listeningNeutral",
+                                              "height": 32,
+                                              "shrink": 0,
+                                              "width": 112,
+                                              "focusOrder": 70
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "live-branch-06--room-settings-74-lyrics-fields",
+                                          "type": "row",
+                                          "height": 56,
+                                          "shrink": 0,
+                                          "gap": 24,
+                                          "children": [
+                                            {
+                                              "id": "live-branch-06--room-settings-74-lyrics-fields-font",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "live-branch-06--room-settings-74-lyrics-fields-font-label",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.fontLabel",
+                                                  "style": "label.listeningFieldLabel",
+                                                  "height": 20,
+                                                  "shrink": 0
+                                                },
+                                                {
+                                                  "id": "live-branch-06--room-settings-74-lyrics-fields-font-select",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.font",
+                                                  "style": "comboBox.lyricsFontListening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 71
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "live-branch-06--room-settings-74-lyrics-fields-textSize",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "live-branch-06--room-settings-74-lyrics-fields-textSize-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "live-branch-06--room-settings-74-lyrics-fields-textSize-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeLabel",
+                                                      "style": "label.listeningFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "live-branch-06--room-settings-74-lyrics-fields-textSize-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.textSizeValue",
+                                                      "style": "label.listening",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "live-branch-06--room-settings-74-lyrics-fields-textSize-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.textSize",
+                                                  "style": "linearSlider.listening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 72
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "live-branch-06--room-settings-74-lyrics-fields-lineSpacing",
+                                              "type": "column",
+                                              "grow": 1,
+                                              "gap": 4,
+                                              "children": [
+                                                {
+                                                  "id": "live-branch-06--room-settings-74-lyrics-fields-lineSpacing-label-row",
+                                                  "type": "row",
+                                                  "gap": 12,
+                                                  "height": 20,
+                                                  "shrink": 0,
+                                                  "children": [
+                                                    {
+                                                      "id": "live-branch-06--room-settings-74-lyrics-fields-lineSpacing-label",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingLabel",
+                                                      "style": "label.listeningFieldLabel",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "grow": 1
+                                                    },
+                                                    {
+                                                      "id": "live-branch-06--room-settings-74-lyrics-fields-lineSpacing-value",
+                                                      "type": "component",
+                                                      "component": "settings.appearance.lyrics.lineSpacingValue",
+                                                      "style": "label.listening",
+                                                      "height": 20,
+                                                      "shrink": 0,
+                                                      "width": 48
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "id": "live-branch-06--room-settings-74-lyrics-fields-lineSpacing-slider",
+                                                  "type": "component",
+                                                  "component": "settings.appearance.lyrics.lineSpacing",
+                                                  "style": "linearSlider.listening",
+                                                  "height": 32,
+                                                  "shrink": 0,
+                                                  "focusOrder": 73
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "live-branch-06--room-settings-74-lyrics-fields-preview",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.preview",
+                                          "style": "lyrics.lyricsAppearanceListening",
+                                          "height": 192,
+                                          "shrink": 0,
+                                          "focusOrder": 74
+                                        }
+                                      ],
+                                      "margin": {
+                                        "top": 12
+                                      }
                                     }
                                   ],
                                   "visibleWhen": "view.settingsSection == 'appearance'"

@@ -1,0 +1,58 @@
+{
+  "apiVersion": 1,
+  "target": "table",
+  "layers": [
+    {
+      "id": "body",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": {
+        "$ref": "metrics.controlRadius"
+      },
+      "fill": {
+        "$ref": "colors.listening.control"
+      },
+      "stroke": {
+        "color": {
+          "$ref": "colors.listening.border"
+        },
+        "width": 1,
+        "placement": "inside"
+      }
+    }
+  ],
+  "variants": {
+    "focused": {
+      "body.stroke.color": {
+        "$context": "appearance.accentLight"
+      }
+    }
+  },
+  "rowLayout": {
+    "rowHeight": 32,
+    "rowGap": 0,
+    "headerHeight": 0,
+    "slots": {
+      "row.surface": {
+        "x": 1,
+        "y": 0,
+        "width": {
+          "$expr": "bounds.width - 2"
+        },
+        "height": 32
+      },
+      "cell.title": {
+        "x": 10,
+        "y": 0,
+        "width": {
+          "$expr": "max(0, bounds.width - 20)"
+        },
+        "height": 32
+      }
+    }
+  },
+  "contentClip": "body"
+}

@@ -161,6 +161,15 @@ void MainComponent::initialiseListeningControls()
     };
     lyricsService = std::make_unique<LyricsService> (ProductPaths::applicationDataRoot().getChildFile ("Lyrics"));
     lyricsView.setAnnotationsVisible (lyricsService->isTranslationVisible(), lyricsService->isRomanizationVisible());
+    lyricsView.setAppearance (lyricsService->getAppearance());
+    lyricsAppearancePanel.setAppearance (lyricsService->getAppearance());
+    lyricsAppearancePanel.onAppearancePreview = [this] (const LyricsAppearance& appearance) { lyricsView.setAppearance (appearance); };
+    lyricsAppearancePanel.onAppearanceChanged = [this] (const LyricsAppearance& appearance)
+    {
+        const auto result = lyricsService->setAppearance (appearance);
+        if (result.failed()) showStatus (result.getErrorMessage(), true);
+        return result;
+    };
     for (auto* component : std::initializer_list<juce::Component*> {
              &outputTitleLabel, &appearanceHeading, &appearanceModeLabel, &appearanceModeBox, &themeAccentLabel, &themeAccentBox, &themeAccentCustomButton, &visualizerView, &visualizerTools, &lyricsView, &lyricsToggleButton, &lyricsActionsButton, &lyricsFollowButton, &artworkActionsButton,
              &fullscreenButton, &miniButton, &restorePlayerButton, &pinPlayerButton, &appearanceButton, &nowPlayingArtistLabel, &nowPlayingAlbumLabel, &nowPlayingFormatLabel,
@@ -714,8 +723,8 @@ void MainComponent::applyLyricsResult (const juce::String& key, LyricsLoadResult
         lyricsDocument = std::make_shared<const LyricsDocument> (std::move (result.document));
         lyricsView.setStatus (lyricsDocument->instrumental ? "Instrumental" : "Lyrics",
             lyricsDocument->instrumental ? "This recording has no vocals." : juce::String {});
-        lyricsView.setDocument (lyricsDocument);
         lyricsView.setPlaybackPosition (lyricsPlaybackPosition() + lyricsOffsetSeconds);
+        lyricsView.setDocument (lyricsDocument);
     }
     else
     {
@@ -879,6 +888,7 @@ void MainComponent::showLyricsActions()
     }
     menu.addItem (9, "Show translation", true, lyricsService->isTranslationVisible());
     menu.addItem (10, "Show pronunciation", true, lyricsService->isRomanizationVisible());
+    menu.addItem (11, "Lyrics appearance...");
     menu.addSeparator();
     menu.addItem (1, "Find lyrics online...");
     menu.addItem (2, "Import LRC or text...");
@@ -897,6 +907,16 @@ void MainComponent::showLyricsActions()
             if (! safe) return;
             switch (action)
             {
+                case 11:
+                    if (safe->playerPresentation == PlayerPresentation::mini) safe->restorePresentation();
+                    safe->controller.stopCalibrationTestSignal();
+                    safe->effectsDrawerOpen = false;
+                    safe->settingsDrawerOpen = true;
+                    safe->settingsSection = SettingsSection::appearance;
+                    safe->applyWorkspaceVisuals();
+                    safe->resized();
+                    safe->skinLayoutHost.revealComponent (safe->lyricsAppearancePanel.headingControl());
+                    break;
                 case 1: safe->searchLyrics (track); break;
                 case 2: safe->chooseLyricsFile (track); break;
                 case 3: safe->reloadLyrics (true); break;

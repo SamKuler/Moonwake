@@ -836,6 +836,10 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                 && renderer.renderer.controlStyle
                 && renderer.renderer.controlStyle->properties.contains ("edgeFadeHeight"))
                 requireFeatureVersion ("Lyrics edge fade");
+            if (renderer.renderer.target == SkinRenderTarget::lyrics
+                && renderer.renderer.controlStyle
+                && renderer.renderer.controlStyle->properties.contains ("inactiveBlurRadius"))
+                requireFeatureVersion ("Lyrics focus blur", "0.13.0");
             if (const auto inherited = compiled->renderers.find (name); inherited != compiled->renderers.end())
             {
                 if (! renderer.renderer.rowLayout) renderer.renderer.rowLayout = inherited->second.renderer.rowLayout;

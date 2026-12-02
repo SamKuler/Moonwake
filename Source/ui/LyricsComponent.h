@@ -1,7 +1,9 @@
 #pragma once
 
 #include "lyrics/LyricsDocument.h"
+#include "lyrics/LyricsAppearance.h"
 #include "skin/SkinRenderer.h"
+#include "skin/SkinFontResolver.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <memory>
@@ -20,6 +22,10 @@ public:
     void setFollowing (bool);
     void setSeekEnabled (bool);
     void setAnnotationsVisible (bool translation, bool romanization);
+    void setFontFamily (juce::String);
+    void setAppearance (LyricsAppearance);
+    [[nodiscard]] LyricsAppearance getAppearance() const { return { fontFamily, textScale, lineSpacingScale }; }
+    [[nodiscard]] const juce::String& getFontFamily() const noexcept { return fontFamily; }
     [[nodiscard]] bool isTranslationVisible() const noexcept { return showTranslation; }
     [[nodiscard]] bool isRomanizationVisible() const noexcept { return showRomanization; }
     [[nodiscard]] bool hasTranslation() const;
@@ -34,6 +40,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void lookAndFeelChanged() override;
+    void enablementChanged() override;
     void focusGained (FocusChangeType) override;
     void focusLost (FocusChangeType) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
@@ -47,7 +54,13 @@ private:
     friend class LyricsComponentTests;
     friend class LyricsMultilingualTests;
     enum class Role { original, romanization, translation };
-    struct Part { juce::String text; Role role = Role::original; float y = 0, height = 0; };
+    struct Part
+    {
+        juce::String text;
+        Role role = Role::original;
+        float y = 0, height = 0;
+        juce::Image blurredText;
+    };
     struct Row { juce::String text; float y = 0, height = 0; std::vector<Part> parts; };
     [[nodiscard]] static const char* roleName (Role);
     [[nodiscard]] juce::String slotFor (Role) const;
@@ -59,18 +72,25 @@ private:
     [[nodiscard]] float maximumScroll() const;
     void rebuildRows();
     void rebuildEdgeMasks (float height);
+    void drawPart (juce::Graphics&, int row, int part, juce::Rectangle<float>, bool inactive = false);
+    void drawBlurredPart (juce::Graphics&, int row, int part, juce::Rectangle<float>, float amount);
     bool seekToLine (int index);
     void updateFollowPosition (bool animate);
     void scrollTo (float);
     void timerCallback() override;
+    [[nodiscard]] juce::Font textFont (const SkinFontValue&, float) const;
 
     std::shared_ptr<const LyricsDocument> document;
     std::vector<Row> rows;
     juce::String statusTitle, statusDetail;
+    juce::String fontFamily;
+    float textScale = 1.0f, lineSpacingScale = 1.0f;
+    mutable std::vector<SkinResolvedFontFace> fontFaces;
     double playbackPosition = 0;
     int activeLine = -1, keyboardLine = -1, hoveredLine = -1;
     float scrollPosition = 0, targetScroll = 0, documentHeight = 0;
     float padding = 0, lineGap = 0, followAnchor = 0, followDurationMs = 0;
+    float inactiveBlurRadius = 0, focusActivation = 0;
     juce::Image topEdgeMask, bottomEdgeMask;
     float edgeFadeHeight = 0;
     bool following = true, seekEnabled = true;

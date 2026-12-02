@@ -683,7 +683,7 @@ renderer 可声明 `controlStyle`，为宿主的原生命中区域和附属窗�
 | playlistGrid | minItemWidth（至少 120）、itemGap（至少 0） |
 | channelMixer | minItemWidth（至少 120）、itemGap（至少 0）；可选，省略时继承 target.default；默认值也未声明时为单列 |
 | popupMenu | padding（0–64） |
-| lyrics | padding、lineGap（至少 0）、followAnchor（0–1）、followDurationMs（0–2000）；可选 edgeFadeHeight（0–256，缺省为 0） |
+| lyrics | padding、lineGap（至少 0）、followAnchor（0–1）、followDurationMs（0–2000）；可选 edgeFadeHeight（0–256，缺省为 0）、inactiveBlurRadius（0–8，缺省为 0） |
 
 `popupMenu.controlStyle.padding` 从应用 0.12.0 起表示菜单内容相对外边界的统一内边距，单位为逻辑像素，范围为 0–64。宿主向上取整后映射到 JUCE 菜单边距：上下预留同等空间，每一列中的条目绘制在左右各内缩同等空间的区域；滚动中的条目按实际菜单 bounds 内缩该距离裁剪。绘制 renderer 的背景和边框继续使用完整菜单 bounds。建议令 padding 覆盖背景描边和圆角处需要保留的空间，内置值为 6。该值在菜单测量前解析，支持数值与 number token，以及仅使用全局常量的表达式；bounds、状态与其他运行时 context 留给绘制属性。省略 controlStyle 时继承 popupMenu.default；默认 renderer 也省略时使用 6，兼容既有 Skin API 1 包。显式声明时须提供 padding，越界沿用 RENDER004，缺失字段沿用 SCHEMA004，context／token 类型错误沿用 RENDER005／RENDER006。使用此字段的包应将 minAppVersion 设为 0.12.0 或更高。
 
@@ -1525,6 +1525,12 @@ artwork renderer 还可声明一个顶层 `roundedRect` layer，ID 为 `image-am
 
 应用 0.12.0 起可声明 `edgeFadeHeight`，表示正文视口上下边缘的透明渐隐高度，单位为逻辑像素，范围为 0–256。宿主将实际渐隐高度限制为视口高度的四分之一；只有对应方向仍有正文内容时才渐隐该边缘。渐隐作用于歌词文字，透出其后的皮肤背景；空态与 `line` 呈现保持完整显示。省略或设为 0 时保留直接裁切行为，兼容既有 Skin API 1 包。使用该字段的包需声明 `minAppVersion: "0.12.0"` 或更高，越界沿用 `RENDER004`，类型错误沿用 `RENDER005`／`RENDER006`。
 
+应用 0.13.0 起可声明 `inactiveBlurRadius`，指定正文非当前歌词的最大高斯虚化半径，单位为逻辑像素。自动跟随时，虚化程度随歌词距跟随锚点的距离连续变化；当前行清晰，鼠标指向、键盘浏览和手动滚动时提供清晰文字。宿主缓存可见段落的虚化图像，并在段落离开视口后释放。省略或设为 0 时保持清晰正文。
+
+歌词字体可由用户在歌词操作菜单中选择本机已安装的字族。用户选择覆盖原文、译文、读音和迷你歌词的字族，字号、字重、字距、行高以及后备字族继续来自对应 label slot。宿主使用同一字体解析结果进行测量、换行、清晰绘制与虚化缓存，恢复 Follow skin 后使用完整的皮肤字体配置。
+
+内置歌词使用稳定的字体、字号与换行尺寸，通过平滑滚动、亮度和虚化过渡标识当前行。首句在原位置渐显，后续切行沿正文方向移动；减少动态效果时直接定位到当前行。
+
 | slot | target | 内容 |
 |---|---|---|
 | line.text | label | 原文段；`text.primary` 为完整文本，可包含换行 |
@@ -1866,6 +1872,24 @@ Studio 可直接绑定 effects.chain 及添加插件组件，和 Output／Mixer 
 应用 0.12.0 起提供 `effects.browser.list`（pluginList）。它复用 `settings.plugins.knownList` 的行 slots 和 plugin.* context，增加 `state.selected` 及选中行的 `state.focused`。建议最小尺寸 180 × 100，焦点顺序为搜索、列表、声道选择、添加。上下方向键选择项目，Return 或双击添加；过滤后保留仍可见的选择，否则选择首项。加载插件时添加操作禁用。列表与 `effects.catalog` 互为选择器，Effects 页面可使用任意一个；已有 comboBox 绑定保持有效。完整示例在 Effects 页面演示列表，在 Studio 保留 comboBox。控件沿用 pluginList、COMPONENT004 和 LAYOUT011 等现有约束与错误码。
 
 `output.title` 为可选 label，提供应用拥有的 Output 标题。它使用标准 label context 与 16px 最小高度，无键盘焦点。`settings.appearance.modeLabel` 同样为只读标签；`settings.appearance.mode` 使用标准 comboBox context，最小尺寸 60 × 28，位于皮肤包列表之前。`view.darkAppearance` 始终反映解析后的实际明暗状态，系统外观变化仅在选择“跟随系统”时生效。工具栏的 `player.appearance` 将当前外观切换为显式亮色或暗色。
+
+应用 0.13.0 起提供 Appearance 歌词外观设置。字体来自系统已安装字族，字号与行距分别按皮肤定义乘以用户比例。字号范围为 80–160%，行距范围为 50–200%，默认均为 100%。字号同时作用于原文、译文和读音的测量、换行与绘制；行距作用于歌词行与注释之间的间隙。拖动即时预览并在松手时保存，键盘连续调整在停顿 250ms 后合并保存。Follow skin 通过一次原子保存恢复字族、字号与行距，保存失败恢复上一组偏好。
+
+| Component ID | Kind | 最小尺寸 | 状态与用途 |
+|---|---|---|---|
+| `settings.appearance.lyrics.heading` | label | 0 × 16 | Lyrics 分区标题，无键盘焦点 |
+| `settings.appearance.lyrics.fontLabel` | label | 0 × 16 | Font 字段标签 |
+| `settings.appearance.lyrics.font` | comboBox | 180 × 32 | 收起状态显示当前字体；主动打开应用窗口内的字体选择弹层 |
+| `settings.appearance.lyrics.textSizeLabel` / `settings.appearance.lyrics.lineSpacingLabel` | label | 0 × 16 | Text size / Line spacing 字段标签 |
+| `settings.appearance.lyrics.textSizeValue` / `settings.appearance.lyrics.lineSpacingValue` | label | 0 × 16 | 当前百分比，右对齐 |
+| `settings.appearance.lyrics.textSize` | linearSlider | 180 × 28 | 80–160%，步长 1%；双击恢复 100% |
+| `settings.appearance.lyrics.lineSpacing` | linearSlider | 180 × 28 | 50–200%，步长 1%；双击恢复 100% |
+| `settings.appearance.lyrics.reset` | textButton | 104 × 32 | 恢复全部歌词外观为 Follow skin；三项均默认时 disabled |
+| `settings.appearance.lyrics.preview` | lyrics | 240 × 160 | 控件下方整行预览，按用户语言排列并可滚动 |
+
+字体选择器通过 `font.search`（textEditor）与 `font.list`（table）slots 指定弹层内容样式，背景使用所在 Settings 布局的 popupMenu renderer。弹层高度最高 320px，列表内部滚动；输入搜索不会自动选择第一项。Down / Return 从搜索进入列表，方向键浏览，Return 或单击确认，Escape 或外部点击关闭。页面入口只定位 Lyrics 标题，用户主动打开字体弹层时才聚焦搜索。
+
+弹层中的搜索与列表由字体选择器管理。列表使用标准 table context 和 `row.surface` / `cell.title` slots，无匹配状态沿用 `cell.title`。预览复用完整的 `line.text` / `line.translation` / `line.romanization` / `empty.title` / `empty.detail` slots；内置样式关闭非当前行模糊。macOS 语言顺序来自系统偏好，同一语言的地区变体去重，中文保留简繁差异；缺少内置样本文案的语言显示系统返回的语言本名及数字。默认布局的焦点顺序为恢复按钮、字体选择器、字号、行距、预览，每项声明唯一正数 `focusOrder`。Foundation 与完整第三方示例提供相同设置入口。
 
 `player.mini.options` 为可选 textButton（应用 0.12.0 起），语义图标为 `more`，最小点击区域为 28 × 28，支持标准按钮状态和唯一正数 `focusOrder`。应用提供封面展开、置顶、明暗及打开完整歌词的菜单，菜单使用当前布局的 popupMenu renderer。内置 Mini 将次要操作收进此菜单；既有 `player.pin`、`player.appearance`、`player.mini.expand` 和歌词控件保持可用。完整示例的 Mini 展示此入口。
 

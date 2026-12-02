@@ -13,6 +13,7 @@
     "followDurationMs": {
       "$ref": "durations.lyricsFollow"
     },
-    "edgeFadeHeight": 48
+    "edgeFadeHeight": 48,
+    "inactiveBlurRadius": 3.0
   }
 }

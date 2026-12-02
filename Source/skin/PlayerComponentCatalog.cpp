@@ -505,6 +505,27 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeViewDescriptor ("settings.appearance.accentLabel", Kind::label),
         makeViewDescriptor ("settings.appearance.accent", Kind::comboBox),
         makeViewDescriptor ("settings.appearance.accentCustom", Kind::textButton),
+        version013Descriptor (makeLabelDescriptor ("settings.appearance.lyrics.heading")),
+        version013Descriptor (makeLabelDescriptor ("settings.appearance.lyrics.fontLabel")),
+        [] { auto descriptor = version013Descriptor (makeDescriptor ("settings.appearance.lyrics.font", Kind::comboBox, {}, {}, {}, {
+                 Slot { "font.search", "textEditor", false }, Slot { "font.list", "table", false }
+             }));
+             descriptor.dimensions = SkinComponentDimensions { 180, 32, 280, 32 }; return descriptor; }(),
+        version013Descriptor (makeLabelDescriptor ("settings.appearance.lyrics.textSizeLabel")),
+        version013Descriptor (makeLabelDescriptor ("settings.appearance.lyrics.textSizeValue", "right")),
+        version013Descriptor (makeLabelDescriptor ("settings.appearance.lyrics.lineSpacingLabel")),
+        version013Descriptor (makeLabelDescriptor ("settings.appearance.lyrics.lineSpacingValue", "right")),
+        [] { auto descriptor = version013Descriptor (makeDescriptor ("settings.appearance.lyrics.textSize", Kind::linearSlider));
+             descriptor.dimensions = SkinComponentDimensions { 180, 28, 240, 28 }; return descriptor; }(),
+        [] { auto descriptor = version013Descriptor (makeDescriptor ("settings.appearance.lyrics.lineSpacing", Kind::linearSlider));
+             descriptor.dimensions = SkinComponentDimensions { 180, 28, 240, 28 }; return descriptor; }(),
+        [] { auto descriptor = version013Descriptor (makeDescriptor ("settings.appearance.lyrics.reset", Kind::textButton));
+             descriptor.dimensions = SkinComponentDimensions { 104, 32, 112, 32 }; return descriptor; }(),
+        [] { auto descriptor = version013Descriptor (makeDescriptor ("settings.appearance.lyrics.preview", Kind::lyrics, {}, {}, {}, {
+                 Slot { "line.text", "label", false }, Slot { "line.translation", "label", false },
+                 Slot { "line.romanization", "label", false }
+             }));
+             descriptor.dimensions = SkinComponentDimensions { 240, 160, 400, 192 }; return descriptor; }(),
         makeLabelDescriptor ("settings.title"),
         makeViewDescriptor ("settings.section.audio"),
         makeViewDescriptor ("settings.section.calibration"),

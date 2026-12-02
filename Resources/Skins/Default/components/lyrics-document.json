@@ -15,6 +15,7 @@
     },
     "edgeFadeHeight": {
       "$ref": "metrics.lyricsEdgeFadeHeight"
-    }
+    },
+    "inactiveBlurRadius": 3.0
   }
 }

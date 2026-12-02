@@ -881,8 +881,10 @@ std::optional<JuceSkinAdapter::TextStyle> JuceSkinAdapter::textStyleFor (
     const auto fontBinding = layer.properties.find ("font");
     const auto assets = fontBinding != layer.properties.end() && fontBinding->second.assets != nullptr
         ? fontBinding->second.assets : binding.styleEntry->assets;
-    const auto font = assets != nullptr ? assets->makeFont (*fontValue, static_cast<float> (*fontSize))
-                                       : SkinFontResolver::makeFallbackFont (*fontValue, static_cast<float> (*fontSize));
+    const auto scaledFontSize = static_cast<float> (*fontSize) * context.textScale;
+    const auto font = context.textFont ? context.textFont (*fontValue, scaledFontSize)
+        : assets != nullptr ? assets->makeFont (*fontValue, scaledFontSize)
+                            : SkinFontResolver::makeFallbackFont (*fontValue, scaledFontSize);
     const auto opacity = resolvedProperty<bool> (layer, "visible", expressionContext, bounds).value_or (true)
         ? juce::jlimit (0.0, 1.0, resolvedProperty<double> (layer, "opacity", expressionContext, bounds).value_or (1.0))
         : 0.0;

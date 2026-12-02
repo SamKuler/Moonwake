@@ -12,10 +12,10 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceLyricsBody"
+        "$ref": "fonts.workspaceLyricsCurrent"
       },
       "fontSize": {
-        "$ref": "metrics.lyricsText"
+        "$ref": "metrics.lyricsCurrentText"
       },
       "color": {
         "$ref": "colors.listening.text"
@@ -54,12 +54,6 @@
   ],
   "variants": {
     "selected": {
-      "label.font": {
-        "$ref": "fonts.workspaceLyricsCurrent"
-      },
-      "label.fontSize": {
-        "$ref": "metrics.lyricsCurrentText"
-      },
       "label.color": {
         "$ref": "colors.listening.text"
       },
@@ -75,7 +69,7 @@
   "transitions": {
     "selected": {
       "durationMs": {
-        "$ref": "durations.lyricsEmphasis"
+        "$ref": "durations.lyricsFollow"
       },
       "easing": "easeOut",
       "properties": [

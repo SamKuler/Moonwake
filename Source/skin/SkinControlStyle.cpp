@@ -50,6 +50,9 @@ skinControlStylePropertyDescriptors (SkinRenderTarget target)
         number (SkinRenderTarget::lyrics, "edgeFadeHeight", 0.0);
         result[SkinRenderTarget::lyrics].back().maximum = 256.0;
         result[SkinRenderTarget::lyrics].back().optional = true;
+        number (SkinRenderTarget::lyrics, "inactiveBlurRadius", 0.0);
+        result[SkinRenderTarget::lyrics].back().maximum = 8.0;
+        result[SkinRenderTarget::lyrics].back().optional = true;
         for (auto target : { SkinRenderTarget::onlineCatalog, SkinRenderTarget::musicSources })
         {
             number (target, "padding", 0);
@@ -169,7 +172,8 @@ std::optional<SkinResolvedControlStyle> resolveSkinControlStyle (
              std::pair { "lineGap", &result.lineGap }, std::pair { "padding", &result.padding },
              std::pair { "followAnchor", &result.followAnchor },
              std::pair { "followDurationMs", &result.followDurationMs },
-             std::pair { "edgeFadeHeight", &result.edgeFadeHeight }, std::pair { "traceWidth", &result.traceWidth } })
+             std::pair { "edgeFadeHeight", &result.edgeFadeHeight },
+             std::pair { "inactiveBlurRadius", &result.inactiveBlurRadius }, std::pair { "traceWidth", &result.traceWidth } })
         if (const auto found = values.find (name); found != values.end())
             *destination = static_cast<float> (std::get<double> (found->second));
     for (const auto& [name, destination] : {

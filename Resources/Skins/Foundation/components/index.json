@@ -23,7 +23,11 @@
     },
     "lyricsImmersiveAnnotation": {
       "renderer": "components/lyricsImmersiveAnnotation.json"
-    }
+    },
+    "lyricsFontsLabel": "components/lyricsFontsLabel.json",
+    "lyricsAppearanceText": "components/lyricsAppearanceText.json",
+    "lyricsAppearanceAnnotation": "components/lyricsAppearanceAnnotation.json",
+    "settingsGroup": "components/settings-group.json"
   },
   "textButton": {
     "defaultCompact": "components/default-compact-button.json",
@@ -163,7 +167,14 @@
     "shuffle": "components/shuffle-button.json"
   },
   "comboBox": {
-    "default": "components/combo-box.json"
+    "default": "components/combo-box.json",
+    "lyricsFont": {
+      "renderer": "components/combo-box.json",
+      "slots": {
+        "font.search": "textEditor.default",
+        "font.list": "table.lyricsFonts"
+      }
+    }
   },
   "textEditor": {
     "default": "components/text-editor.json",
@@ -209,6 +220,13 @@
         "cell.location": "label.default",
         "cell.duration": "label.default"
       }
+    },
+    "lyricsFonts": {
+      "renderer": "components/lyricsFonts.json",
+      "slots": {
+        "row.surface": "surface.lyricsFontsRow",
+        "cell.title": "label.lyricsFontsLabel"
+      }
     }
   },
   "surface": {
@@ -219,7 +237,8 @@
     "icon": "components/icon.json",
     "onPrimaryIcon": "components/on-primary-icon.json",
     "artworkOverlay": "components/artwork-overlay.json",
-    "dragHandle": "components/drag-handle.json"
+    "dragHandle": "components/drag-handle.json",
+    "lyricsFontsRow": "components/lyricsFontsRow.json"
   },
   "artwork": {
     "default": {
@@ -434,6 +453,16 @@
         "empty.detail": "label.lyricsEmptyDetail",
         "line.romanization": "label.lyricsAnnotation",
         "line.translation": "label.lyricsAnnotation"
+      }
+    },
+    "lyricsAppearance": {
+      "renderer": "components/lyricsAppearance.json",
+      "slots": {
+        "line.text": "label.lyricsAppearanceText",
+        "line.translation": "label.lyricsAppearanceAnnotation",
+        "line.romanization": "label.lyricsAppearanceAnnotation",
+        "empty.title": "label.lyricsEmptyTitle",
+        "empty.detail": "label.lyricsEmptyDetail"
       }
     }
   },

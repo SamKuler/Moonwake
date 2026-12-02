@@ -30,6 +30,7 @@ struct SkinRenderContext
     juce::Rectangle<float> bounds;
     juce::Rectangle<float> contentBounds;
     float scaleFactor = 1.0f;
+    float textScale = 1.0f;
     SkinControlState state;
     juce::Colour accentLight { 0xff60646a };
     juce::Colour onAccentLight { juce::Colours::white };
@@ -42,6 +43,7 @@ struct SkinRenderContext
     juce::String secondaryText;
     juce::String textAlignment { "left" };
     juce::String displayValue;
+    std::function<juce::Font (const SkinFontValue&, float)> textFont;
     juce::String iconName;
     juce::String iconPathData;
     std::shared_ptr<const juce::Path> iconPath;

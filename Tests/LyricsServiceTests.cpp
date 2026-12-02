@@ -458,19 +458,66 @@ public:
                 expect (service.setTranslationVisible (false).wasOk());
                 expect (service.setOnlineLookupEnabled (false).wasOk());
                 expect (service.setRomanizationVisible (false).wasOk());
+                expect (service.setFontFamily ("Georgia").wasOk());
             }
             {
                 LyricsService service (settingsCache, http);
                 expect (! service.isOnlineLookupEnabled());
                 expect (! service.isTranslationVisible() && ! service.isRomanizationVisible());
+                expectEquals (service.getFontFamily(), juce::String ("Georgia"));
                 expect (service.setTranslationVisible (true).wasOk());
                 expect (! service.isOnlineLookupEnabled() && ! service.isRomanizationVisible());
+                expectEquals (service.getFontFamily(), juce::String ("Georgia"));
+                expect (service.setFontFamily ({}).wasOk());
+            }
+            {
+                LyricsService reopened (settingsCache, http);
+                expect (reopened.getFontFamily().isEmpty());
+                expect (reopened.isTranslationVisible() && ! reopened.isRomanizationVisible());
+                expect (! reopened.isOnlineLookupEnabled());
             }
             const auto legacySettings = settingsCache.getChildFile ("settings.json");
             expect (legacySettings.replaceWithText ("{\"online\":false}"));
             LyricsService legacy (settingsCache, http);
             expect (! legacy.isOnlineLookupEnabled());
             expect (legacy.isTranslationVisible() && legacy.isRomanizationVisible());
+            expect (legacy.getFontFamily().isEmpty());
+        }
+        beginTest ("A failed font preference save retains the applied preference");
+        {
+            const auto blockedRoot = directory.getChildFile ("font-settings-file");
+            expect (blockedRoot.replaceWithText ("A file occupies the cache directory"));
+            LyricsService service (blockedRoot, http);
+            expect (service.setFontFamily ("Georgia").failed());
+            expect (service.getFontFamily().isEmpty());
+        }
+
+        beginTest ("Appearance preferences save atomically, survive visibility updates and reset together");
+        {
+            const auto cache = directory.getChildFile ("appearance-settings");
+            const LyricsAppearance selected { "Georgia", 1.35f, 1.7f };
+            {
+                LyricsService service (cache, http);
+                expect (service.setAppearance (selected).wasOk());
+                expect (service.setTranslationVisible (false).wasOk());
+                expect (service.setRomanizationVisible (false).wasOk());
+                expect (service.getAppearance() == selected);
+            }
+            {
+                LyricsService service (cache, http);
+                expect (service.getAppearance() == selected);
+                const auto savedFile = cache.getChildFile ("settings.json");
+                expect (savedFile.deleteFile());
+                expect (savedFile.createDirectory().wasOk());
+                expect (savedFile.getChildFile ("occupied").replaceWithText ("retain"));
+                expect (service.setAppearance ({}).failed());
+                expect (service.getAppearance() == selected, "A failed reset must retain the whole previous appearance");
+                expect (savedFile.deleteRecursively());
+                expect (service.setAppearance ({}).wasOk());
+            }
+            LyricsService reopened (cache, http);
+            expect (reopened.getAppearance() == LyricsAppearance {});
+            expect (! reopened.isTranslationVisible() && ! reopened.isRomanizationVisible());
         }
 
         beginTest ("An offline refresh keeps the previously downloaded document");

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LyricsDocument.h"
+#include "LyricsAppearance.h"
 #include "playlist/TrackItem.h"
 #include <atomic>
 #include <functional>
@@ -72,6 +73,10 @@ public:
     [[nodiscard]] bool isRomanizationVisible() const noexcept;
     juce::Result setTranslationVisible (bool);
     juce::Result setRomanizationVisible (bool);
+    [[nodiscard]] juce::String getFontFamily() const;
+    juce::Result setFontFamily (juce::String);
+    [[nodiscard]] LyricsAppearance getAppearance() const;
+    juce::Result setAppearance (LyricsAppearance);
     [[nodiscard]] static juce::String trackKey (const TrackItem&);
 
 private:

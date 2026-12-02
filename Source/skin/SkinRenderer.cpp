@@ -898,9 +898,9 @@ private:
         const auto fontValue = valueOr<SkinFontValue> (
             property (layer, "font", frame, item, insideRepeat), SkinFontValue());
         const auto fontSize = std::max (1.0f, numberValue (
-            property (layer, "fontSize", frame, item, insideRepeat), 12.0f));
+            property (layer, "fontSize", frame, item, insideRepeat), 12.0f) * context.textScale);
         const auto fontAssets = assetCacheFor (layer, "font", insideRepeat);
-        graphics.setFont (fontAssets != nullptr
+        graphics.setFont (context.textFont ? context.textFont (fontValue, fontSize) : fontAssets != nullptr
                               ? fontAssets->makeFont (fontValue, fontSize)
                               : juce::Font (juce::FontOptions (fontSize)));
         graphics.setColour (valueOr<juce::Colour> (
