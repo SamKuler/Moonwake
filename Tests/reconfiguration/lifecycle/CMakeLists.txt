@@ -15,6 +15,7 @@ endif()
 add_executable(MoonwakeReconfigurationLifecycleTests LifecycleTests.cpp)
 set(audio_sources
     AudioEngine EffectGraph PluginReconfigurationTransition LiveAudioInput LiveAudioCapture LiveAudioRoute_windows
+    SystemPlaybackTransport SystemPlayback_stub
     OutputMeter AudioVisualiser VisualiserFrequencyScale LoudnessNormalization LoudnessComparison
     OutputCalibrationProcessor GaplessAudioSource ChannelRouter ChannelMappedAudioSource OutputLayout ObjectAudioReader)
 foreach(source IN LISTS audio_sources)
