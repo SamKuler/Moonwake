@@ -8,6 +8,8 @@ struct VisualiserAxisTick
     float labelStart, labelSize;
 };
 
+inline constexpr int visualiserMaximumLinearIntervals = 4;
+
 inline juce::String visualiserFrequencyText (double hz)
 {
     if (hz < 1000) return juce::String (juce::roundToInt (hz)) + " Hz";
@@ -53,6 +55,17 @@ inline std::vector<double> visualiserLinearTickValues (double minimum, double ma
     return values;
 }
 
+inline std::vector<double> visualiserLinearTickCandidates (double minimum, double maximum)
+{
+    std::vector<double> values;
+    for (int intervals = 1; intervals <= visualiserMaximumLinearIntervals; ++intervals)
+    {
+        const auto ticks = visualiserLinearTickValues (minimum, maximum, intervals);
+        values.insert (values.end(), ticks.begin(), ticks.end());
+    }
+    return values;
+}
+
 template <class Format, class Measure>
 std::vector<VisualiserAxisTick> visualiserLinearTicks (double minimum, double maximum, float length, float gap,
                                                       bool vertical, Format format, Measure measure)
@@ -60,18 +73,17 @@ std::vector<VisualiserAxisTick> visualiserLinearTicks (double minimum, double ma
     const float labelSize = std::max ({ measure (format (minimum)), measure (format (maximum)), measure (format ((minimum + maximum) * 0.5)) });
     // Major labels are landmarks, not a packing problem. Keep a small, stable
     // budget as plots grow, and leave breathing room between adjacent labels.
-    const auto intervals = std::min (4.0, std::floor (static_cast<double> (length / (2 * labelSize + gap))));
+    const auto intervals = std::min (static_cast<double> (visualiserMaximumLinearIntervals),
+                                     std::floor (static_cast<double> (length / (2 * labelSize + gap))));
     const auto values = visualiserLinearTickValues (minimum, maximum, intervals);
     return visualiserPlaceTicks (values, length, gap, vertical,
         [=] (double value) { return (value - minimum) / (maximum - minimum); }, format, measure);
 }
 
-template <class Measure>
-std::vector<VisualiserAxisTick> visualiserFrequencyTicks (double maximum, VisualiserScale scale,
-                                                         float length, float gap, bool vertical, Measure measure)
+inline std::vector<double> visualiserFrequencyTickValues (double maximum, VisualiserScale scale)
 {
     if (scale == VisualiserScale::linear)
-        return visualiserLinearTicks (0, maximum, length, gap, vertical, visualiserFrequencyText, measure);
+        return visualiserLinearTickCandidates (0, maximum);
     const double minimum = visualiserFrequency (0, maximum, scale);
     std::vector<double> values { minimum, maximum };
     // Use conventional major frequencies; retain whitespace between landmarks.
@@ -81,6 +93,16 @@ std::vector<VisualiserAxisTick> visualiserFrequencyTicks (double maximum, Visual
             const double hz = multiple * decade;
             if (hz > minimum && hz < maximum) values.push_back (hz);
         }
+    return values;
+}
+
+template <class Measure>
+std::vector<VisualiserAxisTick> visualiserFrequencyTicks (double maximum, VisualiserScale scale,
+                                                         float length, float gap, bool vertical, Measure measure)
+{
+    if (scale == VisualiserScale::linear)
+        return visualiserLinearTicks (0, maximum, length, gap, vertical, visualiserFrequencyText, measure);
+    const auto values = visualiserFrequencyTickValues (maximum, scale);
     return visualiserPlaceTicks (values, length, gap, vertical,
         [=] (double value) { return visualiserPosition (value, maximum, scale); }, visualiserFrequencyText, measure);
 }

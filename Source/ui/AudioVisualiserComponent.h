@@ -52,7 +52,7 @@ private:
         std::optional<double> middlePosition;
     };
     Footer plotFooter (size_t plot) const;
-    float axisGutter (size_t plot) const;
+    float axisGutter (size_t plot, std::optional<float> height) const;
     float axisSpacing() const;
     float minimumFooterWidth (size_t plot);
     float axisTextWidth (const juce::String&) const;

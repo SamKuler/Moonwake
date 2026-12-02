@@ -46,6 +46,7 @@ public:
     [[nodiscard]] std::span<const AudioVisualiserSnapshot::StereoSample> trail() const;
     [[nodiscard]] std::span<const AudioVisualiserSnapshot::StereoSample> xy() const;
     [[nodiscard]] float correlation() const;
+    [[nodiscard]] std::array<double, 64> fanRadii() const;
     [[nodiscard]] std::span<const float> spectrum (size_t channel = 0) const { return { levels[channel].data(), bandCount }; }
     [[nodiscard]] std::span<const float> peakSpectrum (size_t channel = 0) const { return { peaks[channel].data(), bandCount }; }
     [[nodiscard]] const VisualiserPolarHistory& polarHistory() const;

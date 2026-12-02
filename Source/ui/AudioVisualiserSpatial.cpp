@@ -138,7 +138,6 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
 void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<float> r)
 {
     const auto& data = shared.snapshot();
-    const auto raw = shared.raw();
     const auto trail = shared.trail();
     const auto xy = shared.xy();
     if (data.channelLabels.size() < 2 || shared.history().empty()) return;
@@ -193,55 +192,9 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         return;
     }
 
-    if (isPolarStereoMode (opts.stereo))
+    if (opts.stereo == StereoMode::fan || isPolarStereoMode (opts.stereo))
     {
         drawPolar (g, r);
-        return;
-    }
-    if (opts.stereo == StereoMode::fan)
-    {
-        // Fold antipodal samples together: angle zero is in-phase, either horizontal endpoint is antiphase.
-        std::array<double, 65> energy {};
-        constexpr float pi = juce::MathConstants<float>::pi;
-        const size_t samples = std::min<size_t> (4096, raw.size());
-        for (auto it = raw.end() - samples; it != raw.end(); ++it)
-        {
-            auto mid = ((*it)[0] + (*it)[1]) * 0.5f, side = ((*it)[1] - (*it)[0]) * 0.5f;
-            const auto angle = std::remainder (std::atan2 (side, mid), pi);
-            auto bin = static_cast<size_t> (juce::jlimit (0, 64, juce::roundToInt (64 * (angle / pi + 0.5f))));
-            energy[bin] += mid * mid + side * side;
-        }
-        const float radius = std::min (r.getWidth() * 0.39f, (r.getHeight() - 18) * 0.86f);
-        const auto origin = juce::Point<float> (r.getCentreX(), r.getBottom() - 4);
-        g.setColour (grid);
-        relativeEnergyScale (g, r, origin, radius, axisLineHeight(),
-            [this] (const juce::String& text) { return axisTextWidth (text); },
-            [&] (const juce::String& text, juce::Rectangle<float> bounds) { drawCaption (g, "plot.axis", text, bounds); });
-        const auto peak = *std::max_element (energy.begin(), energy.end());
-        juce::Path fan;
-        fan.startNewSubPath (origin);
-        for (size_t i = 0; i < energy.size(); ++i)
-        {
-            const float angle = (static_cast<float> (i) / 64 - 0.5f) * pi;
-            if (i % 16 == 0)
-            {
-                const auto edge = origin.getPointOnCircumference (radius, angle);
-                g.setColour (grid);
-                g.drawLine ({ origin, edge });
-                const auto name = i == 32 ? juce::String ("M") : i == 16 ? shared.signalLabel (0)
-                    : i == 48 ? shared.signalLabel (1) : juce::String ("Anti");
-                drawCaption (g, "plot.axis", name,
-                    juce::Rectangle<float> (axisTextWidth (name), axisLineHeight())
-                        .withCentre ({ edge.x, edge.y - axisLineHeight() * 0.6f }).constrainedWithin (r));
-            }
-            const auto length = peak > 0 ? static_cast<float> (std::sqrt (energy[i] / peak)) : 0.f;
-            fan.lineTo (origin.getPointOnCircumference (radius * length, angle));
-        }
-        fan.closeSubPath();
-        g.setColour (ink.withMultipliedAlpha (0.16f));
-        g.fillPath (fan);
-        g.setColour (ink);
-        g.strokePath (fan, juce::PathStrokeType (style.traceWidth.value_or (1.05f), juce::PathStrokeType::curved));
         return;
     }
     const bool ms = opts.stereo == StereoMode::midSide;
@@ -307,7 +260,6 @@ juce::Rectangle<float> AudioVisualiserComponent::polarPlotBounds (juce::Rectangl
 
 void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<float> r)
 {
-    const auto& history = shared.polarHistory();
     const auto ink = traceColour (3);
     const auto grid = style.gridColour.value_or (juce::Colours::grey);
     const auto labelHeight = axisLineHeight();
@@ -316,12 +268,17 @@ void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<flo
     const juce::Point<float> origin { plot.getCentreX(), plot.getBottom() };
     constexpr float pi = juce::MathConstants<float>::pi;
     g.setColour (grid);
-    for (float amplitude : { 0.25f, 0.5f, 1.f })
-    {
-        juce::Path arc;
-        arc.addCentredArc (origin.x, origin.y, radius * amplitude, radius * amplitude, 0, -pi * 0.5f, pi * 0.5f, true);
-        g.strokePath (arc, juce::PathStrokeType (0.65f));
-    }
+    if (opts.stereo == StereoMode::fan)
+        relativeEnergyScale (g, r, origin, radius, labelHeight,
+            [this] (const juce::String& text) { return axisTextWidth (text); },
+            [&] (const juce::String& text, juce::Rectangle<float> bounds) { drawCaption (g, "plot.axis", text, bounds); });
+    if (isPolarStereoMode (opts.stereo))
+        for (float amplitude : { 0.25f, 0.5f, 1.f })
+        {
+            juce::Path arc;
+            arc.addCentredArc (origin.x, origin.y, radius * amplitude, radius * amplitude, 0, -pi * 0.5f, pi * 0.5f, true);
+            g.strokePath (arc, juce::PathStrokeType (0.65f));
+        }
     for (int i = 0; i <= 4; ++i)
     {
         const auto angle = (static_cast<float> (i) / 4.f - 0.5f) * pi;
@@ -334,6 +291,31 @@ void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<flo
         drawCaption (g, "plot.axis", label,
             juce::Rectangle<float> (width, labelHeight).withCentre ({ edge.x, edge.y - labelHeight * 0.6f }).constrainedWithin (r));
     }
+    if (opts.stereo == StereoMode::fan)
+    {
+        const auto radii = shared.fanRadii();
+        const float binWidth = pi / static_cast<float> (radii.size());
+        juce::Path fan;
+        fan.startNewSubPath (origin);
+        for (size_t i = 0; i <= radii.size(); ++i)
+        {
+            // The antiphase sector straddles the two ends of the semicircle.
+            const float centre = static_cast<float> (i) * binWidth - pi * 0.5f;
+            const float start = std::max (-pi * 0.5f, centre - binWidth * 0.5f);
+            const float end = std::min (pi * 0.5f, centre + binWidth * 0.5f);
+            const float length = radius * static_cast<float> (radii[i % radii.size()]);
+            fan.lineTo (origin.getPointOnCircumference (length, start));
+            fan.lineTo (origin.getPointOnCircumference (length, end));
+        }
+        fan.closeSubPath();
+        if (fan.getBounds().isEmpty()) return;
+        g.setColour (ink.withMultipliedAlpha (0.16f));
+        g.fillPath (fan);
+        g.setColour (ink);
+        g.strokePath (fan, juce::PathStrokeType (style.traceWidth.value_or (1.05f), juce::PathStrokeType::curved));
+        return;
+    }
+    const auto& history = shared.polarHistory();
     if (opts.stereo == StereoMode::polarSample)
     {
         if (polarSampleImage.isNull() || polarImageRevision != history.revision() || polarImageColour != ink)

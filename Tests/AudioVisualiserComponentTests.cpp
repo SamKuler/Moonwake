@@ -315,11 +315,19 @@ public:
                 expect (expand != nullptr);
                 if (! expand) continue;
                 const auto before = expand->getBounds();
+                auto* plotView = dynamic_cast<AudioVisualiserComponent*> (expand->getParentComponent());
+                const auto minimumBefore = plotView->minimumPlotSize();
                 expand->onClick();
+                expect (plotView->minimumPlotSize() == minimumBefore,
+                        "Expanding a plot preserves its measured minimum size");
                 expect (expand->getButtonText() == "Restore" && expand->isVisible());
                 for (int j = 0; j < 4; ++j)
                     expect (controlAt<juce::Button> (panel, 5 + 2 * j)->getParentComponent()->isVisible() == (j == i));
-                expect (panel.restoreGrid() && before == expand->getBounds());
+                const auto restored = panel.restoreGrid();
+                expect (restored && before == expand->getBounds(),
+                        "Grid restore " + juce::String (dark ? "dark " : "light ") + juce::String (size.x)
+                            + " plot " + juce::String (i) + ": restored=" + juce::String (static_cast<int> (restored))
+                            + ", before=" + before.toString() + ", after=" + expand->getBounds().toString());
             }
         }
         const auto layoutCaptureDirectory = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_LAYOUT_CAPTURES", {});

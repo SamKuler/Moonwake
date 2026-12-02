@@ -110,7 +110,7 @@ void AudioVisualiserComponent::refreshStyles()
         else if (isPolarStereoMode (opts.stereo))
             tooltip += "\n0 dBFS: equal full-scale signals. Inner arcs: -6 and -12 dBFS. M: equal signals. Outside the selected channel guides: opposite polarity.";
         else
-            tooltip += "\nRelative energy is normalised per frame. M: equal signals. Outside the selected channel guides: opposite polarity.";
+            tooltip += "\nSector area shows energy relative to the strongest direction. M marks equal signals. The two Anti edges share one antiphase sector.";
     }
     settings.setTooltip (tooltip);
     adapter.applyActionIcon (settings, *this, target, "plot.options", "plot.focus", "more");
@@ -195,7 +195,9 @@ juce::Point<int> AudioVisualiserComponent::minimumPlotSize()
         + juce::roundToInt (title ? title->horizontalInset : 0.f);
     const auto action = sourceActionWidth (adapter, settings, 32)
         + (onExpand ? 2 + sourceActionWidth (adapter, expand, 32) : 0);
-    const int axes = static_cast<int> (std::ceil (axisGutter (i) + axisSpacing() + minimumFooterWidth (i)));
+    // Measure every candidate tick so the minimum stays independent of the previous layout height.
+    const int axes = static_cast<int> (std::ceil (axisGutter (i, std::nullopt)
+                                                + axisSpacing() + minimumFooterWidth (i)));
     return { std::max (std::max (padding, titleLeadingInset) + titleWidth + 8 + action + padding, 2 * padding + axes),
              32 + padding + juce::roundToInt (3 * axisLineHeight()) + 80 };
 }
@@ -377,17 +379,24 @@ float AudioVisualiserComponent::axisSpacing() const
     return std::max (4.f, style.itemGap.value_or (8.f) * 0.6f);
 }
 
-float AudioVisualiserComponent::axisGutter (size_t plot) const
+float AudioVisualiserComponent::axisGutter (size_t plot, std::optional<float> height) const
 {
     const float line = axisLineHeight();
     const float padding = style.padding.value_or (10);
     const float minimumHeight = 32 + padding + std::round (3 * line) + 80;
     // Match the content height below the header, legend and footer in drawPanel.
-    const float contentHeight = std::max (static_cast<float> (getHeight()), minimumHeight) - padding - 38 - 2.5f * line;
+    const float contentHeight = std::max (height.value_or (minimumHeight), minimumHeight) - padding - 38 - 2.5f * line;
+    const auto widest = [this] (const std::vector<double>& values, const auto& format)
+    {
+        float width = 0;
+        for (const auto value : values) width = std::max (width, axisTextWidth (format (value)));
+        return width;
+    };
     if (plot == 0)
     {
         const float laneHeight = signalBounds ({ 0, 0, 1, contentHeight }, 0).getHeight();
         const auto& frequency = opts.historyFrequency;
+        if (! height) return widest (visualiserFrequencyTickValues (maximumHz (frequency), frequency.scale), visualiserFrequencyText);
         const auto ticks = visualiserFrequencyTicks (maximumHz (frequency), frequency.scale, laneHeight, axisSpacing(), true,
             [line] (const juce::String&) { return line; });
         float width = 0;
@@ -400,6 +409,7 @@ float AudioVisualiserComponent::axisGutter (size_t plot) const
         const float laneHeight = plot == 2 && ! opts.overlay ? signalBounds ({ 0, 0, 1, contentHeight }, 0).getHeight() : contentHeight;
         const float amplitudeHeight = laneHeight * (plot == 2 ? 0.96f : 0.9f);
         const auto format = [] (double value) { return visualiserNumberText (value) + " FS"; };
+        if (! height) return widest (visualiserLinearTickCandidates (-limit, limit), format);
         const auto ticks = visualiserLinearTicks (-limit, limit, amplitudeHeight, axisSpacing(), true, format,
             [line] (const juce::String&) { return line; });
         float width = 0;
@@ -497,7 +507,7 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
     const auto& f = i == 0 ? opts.historyFrequency : opts.spectrumFrequency;
     const double high = maximumHz (f);
     const float axisGap = axisSpacing();
-    const float gutter = axisGutter (i);
+    const float gutter = axisGutter (i, static_cast<float> (getHeight()));
     const auto axis = area.removeFromLeft (gutter + axisGap).withTrimmedRight (axisGap);
     const auto caption = [&] (const juce::String& text, juce::Rectangle<float> rect) { drawCaption (g, "plot.axis", text, rect); };
     const auto yTick = [&] (const juce::String& text, float fraction)

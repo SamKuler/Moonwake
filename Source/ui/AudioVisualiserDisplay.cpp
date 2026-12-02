@@ -321,6 +321,25 @@ std::span<const AudioVisualiserSnapshot::StereoSample> AudioVisualiserDisplay::x
     return samples.last (std::min (samples.size(), frame->xy.size()));
 }
 
+std::array<double, 64> AudioVisualiserDisplay::fanRadii() const
+{
+    std::array<double, 64> energy {};
+    const auto samples = raw();
+    const auto tail = samples.last (std::min<size_t> (samples.size(), AudioVisualiserSnapshot::fftSize));
+    for (const auto& lr : tail)
+    {
+        const auto point = VisualiserPolarHistory::project (lr[0], lr[1]);
+        // Both horizontal endpoints represent the same undirected axis.
+        const auto position = point.angle / juce::MathConstants<float>::pi + 0.5f;
+        const auto bin = static_cast<size_t> (std::lround (position * energy.size())) % energy.size();
+        energy[bin] += static_cast<double> (point.mid) * point.mid + static_cast<double> (point.side) * point.side;
+    }
+    const auto peak = *std::max_element (energy.begin(), energy.end());
+    if (peak > 0)
+        for (auto& value : energy) value = std::sqrt (value / peak);
+    return energy;
+}
+
 float AudioVisualiserDisplay::correlation() const
 {
     const auto samples = raw();

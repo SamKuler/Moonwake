@@ -457,7 +457,7 @@ public:
             display.setVisible (observer, false);
         }
 
-        beginTest ("Stereo plot axes follow the selected physical pair independently of equal signal geometry");
+        beginTest ("The energy fan combines both antiphase half-cycles and measures each selected direction");
         juce::TemporaryFile temp;
         SkinManager manager;
         SkinValidationReport report;
@@ -481,8 +481,6 @@ public:
         host.addToDesktop (0); host.setVisible (true); plot.refreshVisibility();
         expect (host.getPeer()->getNativeHandle() == nullptr);
         juce::AudioBuffer<float> pcm (6, 8192);
-        for (int channel = 0; channel < pcm.getNumChannels(); ++channel)
-            std::fill_n (pcm.getWritePointer (channel), pcm.getNumSamples(), 0.2f);
         const auto capture = [&] (VisualiserChannelPair pair)
         {
             display.setFrozen (false);
@@ -494,6 +492,42 @@ public:
             expect (! display.history().empty());
             return plot.createComponentSnapshot (plot.getLocalBounds());
         };
+        {
+            auto options = display.options();
+            options.stereo = StereoMode::fan;
+            display.setOptions (options);
+            pcm.clear();
+            capture ({ 2, 3 });
+            const auto silence = display.fanRadii();
+            expect (std::all_of (silence.begin(), silence.end(), [] (auto radius) { return radius == 0; }));
+
+            // Equal durations of mono, antiphase, first-only and quieter second-only PCM.
+            constexpr std::array<std::array<float, 2>, 4> gains {{
+                { 0.5f, 0.5f }, { 0.5f, -0.5f }, { 0.5f, 0.f }, { 0.f, 0.25f }
+            }};
+            for (int i = 0; i < pcm.getNumSamples(); ++i)
+            {
+                const auto gain = gains[static_cast<size_t> (i / 1024) % gains.size()];
+                const auto sign = i % 2 == 0 ? 1.f : -1.f;
+                pcm.setSample (2, i, gain[0] * sign);
+                pcm.setSample (3, i, gain[1] * sign);
+            }
+            for (const auto reversed : { false, true })
+            {
+                capture (reversed ? VisualiserChannelPair { 3, 2 } : VisualiserChannelPair { 2, 3 });
+                const auto radii = display.fanRadii();
+                const auto quarter = radii.size() / 4;
+                decltype (display.fanRadii()) expected {};
+                expected[0] = expected[2 * quarter] = 1;
+                expected[(reversed ? 3 : 1) * quarter] = std::sqrt (0.5);
+                expected[(reversed ? 1 : 3) * quarter] = std::sqrt (0.125);
+                for (size_t i = 0; i < radii.size(); ++i)
+                    expectWithinAbsoluteError (radii[i], expected[i], 1.e-6);
+            }
+        }
+        beginTest ("Stereo plot axes follow the selected physical pair independently of equal signal geometry");
+        for (int channel = 0; channel < pcm.getNumChannels(); ++channel)
+            std::fill_n (pcm.getWritePointer (channel), pcm.getNumSamples(), 0.2f);
         for (const auto mode : { StereoMode::midSide, StereoMode::lissajous, StereoMode::fan,
                                StereoMode::trail, StereoMode::polarSample, StereoMode::polarLevel })
         {
@@ -526,8 +560,8 @@ public:
             }
         }
 
-        beginTest ("M/S vectorscope and raw XY retain their distinct same-polarity and opposite-polarity geometry");
-        for (const auto mode : { StereoMode::midSide, StereoMode::lissajous })
+        beginTest ("Known stereo polarities produce oriented traces and finite-area energy sectors");
+        for (const auto mode : { StereoMode::midSide, StereoMode::lissajous, StereoMode::fan })
         {
             auto options = display.options(); options.stereo = mode; display.setOptions (options);
             pcm.clear();
@@ -556,6 +590,12 @@ public:
                 {
                     expect ((polarity > 0 ? changed.getWidth() : changed.getHeight()) < 8);
                     expect ((polarity > 0 ? changed.getHeight() : changed.getWidth()) > 60);
+                }
+                else if (mode == StereoMode::fan)
+                {
+                    const auto thickness = polarity > 0 ? changed.getWidth() : changed.getHeight();
+                    const auto radius = polarity > 0 ? changed.getHeight() : changed.getWidth() / 2;
+                    expect (radius > 60 && thickness >= 4 && thickness < radius / 10);
                 }
                 else
                 {
