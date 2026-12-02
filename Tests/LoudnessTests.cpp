@@ -460,6 +460,71 @@ public:
         for (int block = 0; block < 16; ++block) device->render (output);
         expect (output.getRMSLevel (0, 0, output.getNumSamples()) > normalized * 1.3f);
         expect (controller.getStateRevision() > version);
+
+        beginTest ("temporary catalogue history leaves the saved album normalization intact");
+        {
+            juce::TemporaryFile quiet (".wav"), loud (".wav");
+            expect (writeTone (quiet.getFile(), juce::AudioChannelSet::stereo(), 0.1f, 480000));
+            expect (writeTone (loud.getFile(), juce::AudioChannelSet::stereo(), 0.2f, 480000));
+            TrackMetadataReader reader;
+            auto first = reader.read (quiet.getFile(), false), second = reader.read (loud.getFile(), false);
+            for (auto* track : { &first.track, &second.track })
+            {
+                track->artist = "Album artist";
+                track->album = "Saved album";
+            }
+            auto audio = std::make_unique<LibraryAudioBackend>();
+            auto* outputDevice = audio.get();
+            PlayerController player (std::move (audio));
+            player.importPreparedTracks ({ first, second }, "all");
+            const auto firstId = player.getLibrary().findTrackByFile (quiet.getFile())->id;
+            PlayerAppState state;
+            juce::String error;
+            expect (player.captureStateSnapshot (state, error), error);
+            TrackItem online;
+            online.source.kind = TrackSource::Kind::catalog;
+            online.source.provider = "album-history";
+            online.source.itemId = "preview";
+            online.artist = first.track.artist;
+            online.album = first.track.album;
+            online.inLibrary = false;
+            const auto onlineId = state.library.upsertTrack (online);
+            state.library.recordPlay (onlineId);
+            StateRestoreResult prepared;
+            prepared.state = std::move (state);
+            expect (player.applyPreparedState (std::move (prepared)));
+            expect (player.startLoudnessScan());
+            const auto scanDeadline = juce::Time::getMillisecondCounterHiRes() + 10000;
+            while (player.getLoudnessScanStatus().running && juce::Time::getMillisecondCounterHiRes() < scanDeadline)
+            { player.synchronizePlayback(); juce::Thread::sleep (2); }
+            player.synchronizePlayback();
+            expect (! player.getLoudnessScanStatus().running);
+            expectEquals (player.getLoudnessScanStatus().failed, 0);
+            expectEquals (player.getMeasuredTrackCount(), 2);
+            const auto analyzed = player.getLibrary().getTrack (firstId)->loudness;
+            expect (analyzed.trackGainDb && analyzed.albumGainDb);
+            expect (player.playLibraryTracks ({ firstId }));
+            const auto occurrenceId = player.getLoadedTrackId();
+            const auto callbackAttachments = outputDevice->callbackAttachments;
+            juce::AudioBuffer<float> samples (2, 256);
+            player.setLoudnessPreferences ({ LoudnessMode::off, -18, false });
+            for (int block = 0; block < 16; ++block) outputDevice->render (samples);
+            const auto unnormalized = samples.getRMSLevel (0, 0, samples.getNumSamples());
+            const LoudnessPreferences album { LoudnessMode::album, -18, false };
+            player.setLoudnessPreferences (album);
+            for (int block = 0; block < 16; ++block) outputDevice->render (samples);
+            expectWithinAbsoluteError (samples.getRMSLevel (0, 0, samples.getNumSamples()),
+                unnormalized * normalizationGain (analyzed, album, true), 0.002f);
+            expectEquals (player.getLoadedTrackId(), occurrenceId);
+            expectEquals (outputDevice->callbackAttachments, callbackAttachments);
+            expect (! player.getLibrary().getTrack (onlineId)->inLibrary);
+
+            expect (player.setTrackFavourites ({ onlineId }, true));
+            expect (player.getLibrary().getTrack (onlineId)->inLibrary);
+            for (int block = 0; block < 16; ++block) outputDevice->render (samples);
+            expectWithinAbsoluteError (samples.getRMSLevel (0, 0, samples.getNumSamples()),
+                unnormalized * normalizationGain (analyzed, album, false), 0.002f);
+        }
     }
 } controllerTests;
 

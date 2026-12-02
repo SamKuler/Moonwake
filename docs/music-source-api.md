@@ -31,7 +31,7 @@ moonwake.register({
 | `album` | `id, cursor?, limit` | `{ id, name, artists?, artistRefs?, year?, description?, artworkUrl?, items, nextCursor, total? }` |
 | `details` | `ids` | `{ items }` |
 | `lyrics` | `id, publicMusicInfo?` | `{ lyric, tlyric?, rlyric?, lxlyric? }` |
-| `artwork` | `id, publicMusicInfo?` | `{ url }` |
+| `artwork` | `id, publicMusicInfo?` | 有封面时返回 `{ url }`，缺少封面时返回 `{}` 或 `null` |
 | `resolve` | `id, quality?, publicMusicInfo?` | `{ url, headers?, version?, mimeType?, sizeBytes? }` |
 
 歌词响应中的 `lyric` 是原文字符串；`tlyric` 是译文，`rlyric` 是读音文本，`lxlyric` 是兼容逐字歌词。三个可选字段接受省略、`null` 或空字符串。原文可为空，此时至少另一路包含可读内容。每路解析文本最多 1 MiB。来源缓存保留四路原始文本，离线读取也保留译文与读音。

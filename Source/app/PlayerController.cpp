@@ -726,12 +726,16 @@ bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progres
             if (found == playbackTracks.end()) continue;
             if (! playlist.recordPlayback (found->second.id)) continue;
             playbackCoordinator.trackStarted (found->second.id, playbackCoordinator.getIntent());
+            lastPlayedOccurrence.clear();
+            if (! isSystemPlaybackActive()) recordStartedOccurrence();
             if (found->second.observed)
                 if (auto observed = found->second.observed()) recordRemotePresentation (found->second.id, *observed);
             audioEngine.resetLoudnessComparison();
             ++stateRevision;
             changed = true;
         }
+        if (isSystemPlaybackActive() && audioEngine.isPlaying() && ! progress.buffering && ! progress.readError)
+            recordStartedOccurrence();
         if (changed)
         {
             playbackCheckpoint.reset (playbackCoordinator.getLoadedTrackId(), progress.positionSeconds);
@@ -1331,6 +1335,8 @@ void PlayerController::setArtworkStyle (ArtworkStyle style)
     ++stateRevision;
 }
 
+
+
 void PlayerController::setThemeAccentColour (juce::Colour colour)
 {
     colour = colour.withAlpha (1.0f);
@@ -1894,6 +1900,17 @@ uint64_t PlayerController::getStateRevision() const noexcept
          + pluginStateRevision.load (std::memory_order_relaxed);
 }
 
+void PlayerController::recordStartedOccurrence()
+{
+    const auto* track = playlist.getSelectedTrack();
+    if (track != nullptr && track->id != lastPlayedOccurrence)
+    {
+        library.recordPlay (track->libraryId);
+        lastPlayedOccurrence = track->id;
+        ++stateRevision;
+    }
+}
+
 bool PlayerController::execute (const PlaybackAction& action)
 {
     switch (action.type)
@@ -1905,6 +1922,7 @@ bool PlayerController::execute (const PlaybackAction& action)
         case PlaybackActionType::play:
             stopCalibrationTestSignal();
             audioEngine.play();
+            if (! isSystemPlaybackActive()) recordStartedOccurrence();
             return true;
         case PlaybackActionType::pause:
             audioEngine.pause();
@@ -1920,6 +1938,7 @@ bool PlayerController::execute (const PlaybackAction& action)
             return true;
         case PlaybackActionType::stop:
             audioEngine.stop();
+            lastPlayedOccurrence.clear();
             return true;
         case PlaybackActionType::none:
             return true;
@@ -1935,6 +1954,7 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
     const auto index = playlist.indexOfId (trackId);
     const auto* track = playlist.getTrack (index);
     if (track == nullptr) return false;
+    if (trackId != playbackCoordinator.getLoadedTrackId()) lastPlayedOccurrence.clear();
     const auto title = track->title;
     const auto path = track->file.getFullPathName();
     returnToMusicLibrary (false);
@@ -1979,7 +1999,12 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
         playbackCoordinator.loadFailed();
         return false;
     }
-    if (shouldPlay) { stopCalibrationTestSignal(); audioEngine.play(); }
+    if (shouldPlay)
+    {
+        stopCalibrationTestSignal();
+        audioEngine.play();
+        if (! isSystemPlaybackActive()) recordStartedOccurrence();
+    }
     playbackCheckpoint.reset (trackId, audioEngine.getCurrentPositionSeconds());
     ++stateRevision;
     lastStatusMessage = (shouldPlay ? "Playing " : "Loaded ") + title;
@@ -2074,6 +2099,12 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     EffectChainState chain;
     if (! captureEffectChainSnapshot (chain, errorMessage, false)) return false;
 
+    std::unordered_set<std::string> retained;
+    for (const auto& track : playlist.getTracks()) retained.insert (track.libraryId.toStdString());
+    for (const auto& edit : collectionUndo)
+        for (const auto& track : edit.queue) retained.insert (track.libraryId.toStdString());
+    const auto retiredArtwork = library.discardUnusedTracks (std::move (retained));
+    if (! retiredArtwork.isEmpty()) discardUnreferencedArtwork (retiredArtwork);
     state = {};
     state.effectChain = std::move (chain);
     state.playlist = playlist;
@@ -2175,6 +2206,7 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     retainArtworkForStateSave (state);
     playlist = std::move (state.playlist);
     library = std::move (state.library);
+    lastPlayedOccurrence.clear();
     musicDirectories = std::move (state.musicDirectories);
     auto restoredTracks = playlist.getTracks();
     bool linkedTracks = false;
@@ -2706,7 +2738,12 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
         }
         else
         {
-            if (shouldPlay) { stopCalibrationTestSignal(); audioEngine.play(); }
+            if (shouldPlay)
+            {
+                stopCalibrationTestSignal();
+                audioEngine.play();
+                recordStartedOccurrence();
+            }
             playbackCheckpoint.reset (id, update.seconds);
             lastStatusMessage = (shouldPlay ? "Playing " : "Loaded ") + title;
         }

@@ -121,7 +121,7 @@ private:
     std::map<juce::String, std::vector<juce::String>> selectionByCollection;
     std::map<juce::String, int> scrollByCollection;
     std::map<juce::String, std::pair<int, bool>> viewSorts;
-    juce::String collectionId, renameId, playingQueueId, playingLibraryId;
+    juce::String collectionId, renameId, playingQueueId, playingLibraryId, latestHistoryId;
     bool indicatorPlaybackActive = false;
     uint64_t renameGeneration = 0;
     struct PlaybackOrigin
@@ -134,6 +134,7 @@ private:
     {
         Page page;
         juce::String collection, category, collectionQuery, overviewQuery;
+        int scrollY = 0;
     };
     void rememberNavigation (Page, const juce::String& collection = {}, const juce::String& category = {});
     std::vector<NavigationLocation> navigationHistory;

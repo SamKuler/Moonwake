@@ -205,7 +205,8 @@ juce::String PlayerController::addPreparedTracks (std::vector<TrackMetadataResul
 }
 
 juce::String PlayerController::importPreparedTracks (std::vector<TrackMetadataResult> prepared,
-                                                    const juce::String& target)
+                                                    const juce::String& target,
+                                                    juce::String* warningMessage)
 {
     synchronizePlayback();
     std::vector<juce::String> ids;
@@ -234,9 +235,8 @@ juce::String PlayerController::importPreparedTracks (std::vector<TrackMetadataRe
         else if (target.startsWith ("playlist:"))
         {
             const auto* destination = library.getPlaylist (playlistId (target));
-            if (destination != nullptr && destination->smartRules)
-                destinationWarning = " The smart playlist will include songs that match its rules.";
-            else if (! addTracksToSavedPlaylist (playlistId (target), ids))
+            if ((destination == nullptr || ! destination->smartRules)
+                && ! addTracksToSavedPlaylist (playlistId (target), ids))
                 destinationWarning = " The destination playlist no longer exists; tracks were retained in the library.";
         }
         else if (target != "all")
@@ -244,15 +244,38 @@ juce::String PlayerController::importPreparedTracks (std::vector<TrackMetadataRe
         if (target != "queue" && ! refreshUpcomingPlayback()) destinationWarning += " " + lastStatusMessage;
     }
     discardUnreferencedArtwork (artworkCandidates);
+    if (! skipped.isEmpty()) destinationWarning += " Skipped: " + skipped.joinIntoString (", ");
+    if (! warnings.isEmpty()) destinationWarning += " Artwork warnings: " + warnings.joinIntoString (", ");
+    if (warningMessage != nullptr) *warningMessage = destinationWarning.trim();
     lastStatusMessage = "Imported " + juce::String (static_cast<int> (ids.size())) + " tracks." + destinationWarning;
-    if (! skipped.isEmpty()) lastStatusMessage += " Skipped: " + skipped.joinIntoString (", ");
-    if (! warnings.isEmpty()) lastStatusMessage += " Artwork warnings: " + warnings.joinIntoString (", ");
     return lastStatusMessage;
 }
 
-juce::String PlayerController::importPreparedPlaylist (juce::String name,
-                                                       std::vector<TrackMetadataResult> prepared)
+bool PlayerController::playDroppedTracks (std::vector<TrackMetadataResult> tracks, juce::String* warningMessage)
 {
+    const auto first = playlist.size();
+    const auto imported = importPreparedTracks (std::move (tracks), "queue", warningMessage);
+    juce::String playbackWarnings;
+    for (int index = first; index < playlist.size(); ++index)
+    {
+        const auto id = playlist.getTrack (index)->id;
+        if (loadTrackById (id, true))
+        {
+            lastStatusMessage = imported + playbackWarnings;
+            return true;
+        }
+        playbackWarnings += " " + lastStatusMessage;
+        if (warningMessage != nullptr)
+            *warningMessage = (*warningMessage + " " + lastStatusMessage).trim();
+    }
+    return false;
+}
+
+juce::String PlayerController::importPreparedPlaylist (juce::String name,
+                                                       std::vector<TrackMetadataResult> prepared,
+                                                       juce::String* warningMessage)
+{
+    if (warningMessage != nullptr) warningMessage->clear();
     if (name.trim().isEmpty())
     {
         juce::StringArray artworkCandidates;
@@ -270,9 +293,10 @@ juce::String PlayerController::importPreparedPlaylist (juce::String name,
     refreshQueueMetadata();
     ++stateRevision;
     discardUnreferencedArtwork (artworkCandidates);
-    const auto playbackWarning = refreshUpcomingPlayback() ? juce::String {} : " " + lastStatusMessage;
+    auto playbackWarning = refreshUpcomingPlayback() ? juce::String {} : " " + lastStatusMessage;
+    if (! warnings.isEmpty()) playbackWarning += " Artwork warnings: " + warnings.joinIntoString (", ");
+    if (warningMessage != nullptr) *warningMessage = playbackWarning.trim();
     lastStatusMessage = "Imported playlist with " + juce::String (static_cast<int> (ids.size())) + " entries." + playbackWarning;
-    if (! warnings.isEmpty()) lastStatusMessage += " Artwork warnings: " + warnings.joinIntoString (", ");
     return id;
 }
 
@@ -524,6 +548,7 @@ bool PlayerController::addTracksToSavedPlaylist (const juce::String& id,
         return false;
     }
     invalidateCollectionUndo ("playlist:" + id);
+    refreshNormalizationGains();
     ++stateRevision;
     lastStatusMessage = "Tracks added to playlist.";
     return true;
@@ -538,7 +563,12 @@ bool PlayerController::setTrackFavourites (const std::vector<juce::String>& ids,
     }
     bool changed = false;
     for (const auto& id : ids) changed = library.setFavourite (id, favourite) || changed;
-    if (changed) { invalidateCollectionUndo ("favourites"); ++stateRevision; }
+    if (changed)
+    {
+        invalidateCollectionUndo ("favourites");
+        refreshNormalizationGains();
+        ++stateRevision;
+    }
     lastStatusMessage = favourite ? "Tracks added to favourites." : "Tracks removed from favourites.";
     return true;
 }
@@ -604,6 +634,7 @@ juce::String PlayerController::saveQueueAsPlaylist (juce::String name)
     std::vector<juce::String> ids;
     for (const auto& track : playlist.getTracks()) ids.push_back (track.libraryId);
     library.addToPlaylist (id, ids);
+    refreshNormalizationGains();
     ++stateRevision;
     lastStatusMessage = "Queue saved as a playlist.";
     return id;

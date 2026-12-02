@@ -232,6 +232,9 @@ public:
             rules.rules.push_back ({ SmartPlaylistField::title, SmartPlaylistOperator::equals, "A" });
             const auto saved = controller.createSmartPlaylist ("First selection", rules);
             expect (saved.isNotEmpty());
+            juce::String warning;
+            controller.importPreparedTracks ({ reader.read (a) }, "playlist:" + saved, &warning);
+            expect (warning.isEmpty(), "Importing into a rule-based collection completes without a warning.");
             const auto firstResults = libraryTracks (controller.getLibrary(), controller.getPlaylist(), "playlist:" + saved);
             expectEquals (static_cast<int> (firstResults.size()), 1);
             if (! firstResults.empty()) expectEquals (firstResults.front().libraryId, aid);
@@ -298,6 +301,86 @@ public:
             expect (! controller.moveUpcomingQueueEntry (third, -1));
             expect (controller.isPlaying());
             expectEquals (controller.getPlaylist().size(), 3);
+        }
+
+        beginTest ("play history records actual starts and gapless boundaries and survives queue replacement and restart");
+        {
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            PlayerController controller (std::move (backend));
+            const auto shortFile = write ("History", 0.1f, 4800);
+            controller.importPreparedTracks ({ reader.read (shortFile), reader.read (b) }, "all");
+            const auto first = idFor (controller, shortFile), second = idFor (controller, b);
+            expect (controller.enqueueLibraryTracks ({ first, second }, false));
+            expect (controller.selectTrack (0));
+            expect (controller.getLibrary().getPlayHistory().empty());
+            expect (controller.setPlaying (true));
+            expect (controller.setPlaying (false));
+            expect (controller.setPlaying (true));
+            const auto& history = controller.getLibrary().getPlayHistory();
+            expectEquals (static_cast<int> (history.size()), 1);
+            juce::AudioBuffer<float> output (2, 256);
+            for (int block = 0; block < 24; ++block)
+            {
+                device->render (output);
+                juce::Thread::sleep (1);
+            }
+            controller.synchronizePlayback();
+            expectEquals (static_cast<int> (history.size()), 2);
+            if (history.size() == 2)
+            {
+                expectEquals (history[0].trackId, second);
+                expectEquals (history[1].trackId, first);
+            }
+            controller.clearPlaylist();
+            const auto session = root.getChildFile ("play-history.xml"), plugins = root.getChildFile ("history-plugins.xml");
+            expect (controller.saveState (session, plugins), controller.getLastStatusMessage());
+            PlayerController restarted (std::make_unique<LibraryAudioBackend>());
+            expect (restarted.loadState (session, plugins), restarted.getLastStatusMessage());
+            const auto& restored = restarted.getLibrary().getPlayHistory();
+            expect (restored == history);
+            auto rows = libraryTracks (restarted.getLibrary(), restarted.getPlaylist(), "history");
+            expectEquals (static_cast<int> (rows.size()), 2);
+            if (rows.size() == 2)
+            {
+                expect (restarted.playLibraryTracks ({ rows[1].libraryId }));
+                expectEquals (static_cast<int> (restored.size()), 3);
+                expectEquals (restored.front().trackId, first);
+                expect (restored.front().id != rows[1].id && restored.front().playedAtMs > 0);
+            }
+        }
+
+        beginTest ("undoing removal of the current queue occurrence records a fresh playback start");
+        for (const bool clearQueue : { false, true })
+        {
+            PlayerController controller (std::make_unique<LibraryAudioBackend>());
+            controller.importPreparedTracks ({ reader.read (a), reader.read (b) }, "queue");
+            expect (controller.selectTrack (0));
+            expect (controller.setPlaying (true));
+            const auto occurrence = controller.getLoadedTrackId();
+            const auto libraryId = controller.getPlaylist().getSelectedTrack()->libraryId;
+            const auto& history = controller.getLibrary().getPlayHistory();
+            expectEquals (static_cast<int> (history.size()), 1);
+            const auto firstPlay = history.front().id;
+
+            if (clearQueue) controller.clearPlaylist();
+            else expect (controller.removeTrack (0));
+            expect (controller.getLoadedTrackId().isEmpty());
+            expect (controller.undoCollectionEdit ("queue"));
+            expectEquals (controller.getPlaylist().getTrack (0)->id, occurrence);
+            expect (controller.selectTrack (0));
+            expect (controller.setPlaying (true));
+            expectEquals (static_cast<int> (history.size()), 2);
+            expectEquals (history.front().trackId, libraryId);
+            expect (history.front().id != firstPlay);
+
+            expect (controller.removeTrack (1));
+            expect (controller.undoCollectionEdit ("queue"));
+            expect (controller.setPlaying (false));
+            expect (controller.setPlaying (true));
+            expect (controller.seekToSeconds (1.0));
+            expectEquals (static_cast<int> (history.size()), 2);
+            expectEquals (controller.getLoadedTrackId(), occurrence);
         }
 
         beginTest ("published shuffle order survives natural progress and manual Next");
@@ -556,7 +639,9 @@ public:
             const auto artworkRoot = root.getChildFile ("playlist-covers");
             PlayerController controller (std::make_unique<LibraryAudioBackend>(), {}, artworkRoot);
             const auto id = controller.createSavedPlaylist ("Cover playlist");
-            const auto imageFile = root.getChildFile ("cover.png");
+            const auto coverSource = root.getChildFile ("playlist-cover-source");
+            expect (coverSource.createDirectory());
+            const auto imageFile = coverSource.getChildFile ("cover.png");
             juce::Image image (juce::Image::RGB, 80, 50, true);
             image.clear (image.getBounds(), juce::Colours::coral);
             { auto stream = imageFile.createOutputStream(); juce::PNGImageFormat png; expect (png.writeImageToStream (image, *stream)); }
@@ -912,12 +997,51 @@ public:
             for (const auto& entry : saved->entries) expectEquals (entry.trackId, id);
         }
 
+        beginTest ("dropped tracks preserve the queue and start the first playable occurrence");
+        {
+            PlayerController controller (std::make_unique<LibraryAudioBackend>());
+            controller.importPreparedTracks ({ reader.read (a) }, "queue");
+            const auto original = controller.getPlaylist().getTrack (0)->id;
+            const auto unavailable = reader.read (root.getChildFile ("missing-drop.wav"));
+            juce::String warning;
+            expect (controller.playDroppedTracks ({ unavailable, reader.read (b), reader.read (c) }, &warning));
+            expect (warning.isNotEmpty(), "A partial import retains its warning after playback starts.");
+            expectEquals (controller.getPlaylist().size(), 3);
+            expect (controller.isPlaying());
+            expectEquals (controller.getLoadedTrackId(), controller.getPlaylist().getTrack (1)->id);
+            expectEquals (controller.getPlaylist().getTrack (0)->id, original);
+            expect (controller.getPlaylist().getTrack (1)->file == b && controller.getPlaylist().getTrack (2)->file == c);
+            expect (! controller.playDroppedTracks ({ unavailable }));
+            expectEquals (controller.getPlaylist().size(), 3);
+            expectEquals (controller.getLoadedTrackId(), controller.getPlaylist().getTrack (1)->id);
+            expect (controller.isPlaying());
+        }
+
+        beginTest ("dropped playback reports a file lost after metadata reading while starting the next track");
+        {
+            PlayerController controller (std::make_unique<LibraryAudioBackend>());
+            const auto vanished = write ("Vanished-drop", 0.3f);
+            auto metadata = reader.read (vanished);
+            expect (metadata.ok);
+            expect (vanished.deleteFile());
+            juce::String warning;
+            expect (controller.playDroppedTracks ({ metadata, reader.read (b) }, &warning));
+            expect (warning.isNotEmpty(), "A later playable file retains the earlier load failure for notification.");
+            expectEquals (controller.getPlaylist().size(), 2);
+            expect (controller.isPlaying());
+            expectEquals (controller.getLoadedTrackId(), controller.getPlaylist().getTrack (1)->id);
+            expect (! controller.getPlaylist().getTrack (0)->available);
+            expect (controller.getPlaylist().getTrack (1)->file == b);
+        }
+
         beginTest ("captured import destinations survive browsing changes and deleted targets retain library records");
         {
             PlayerController controller (std::make_unique<LibraryAudioBackend>());
             const auto target = controller.createSavedPlaylist ("Target"), other = controller.createSavedPlaylist ("Other");
             controller.setLibraryBrowseState ("playlist:" + other, "B");
-            controller.importPreparedTracks ({ reader.read (a), reader.read (a) }, "playlist:" + target);
+            juce::String warning = "Earlier import warning";
+            controller.importPreparedTracks ({ reader.read (a), reader.read (a) }, "playlist:" + target, &warning);
+            expect (warning.isEmpty(), "Successful imports leave the warning channel empty. " + warning);
             expectEquals (static_cast<int> (controller.getLibrary().getTracks().size()), 1);
             expectEquals (static_cast<int> (controller.getLibrary().getPlaylist (target)->entries.size()), 2);
             expect (controller.getLibrary().getPlaylist (other)->entries.empty());
@@ -927,7 +1051,8 @@ public:
             controller.importPreparedTracks ({ reader.read (b) }, "playlist:" + target);
             expect (! controller.canUndoCollectionEdit ("playlist:" + target));
             expect (controller.deleteSavedPlaylist (target));
-            const auto status = controller.importPreparedTracks ({ reader.read (c) }, "playlist:" + target);
+            const auto status = controller.importPreparedTracks ({ reader.read (c) }, "playlist:" + target, &warning);
+            expect (warning.isNotEmpty(), "A lost destination is reported even when the tracks reach the library.");
             expect (status.containsIgnoreCase ("no longer exists"), status);
             expectEquals (static_cast<int> (controller.getLibrary().getTracks().size()), 3);
             expect (controller.getLibrary().getPlaylist (other)->entries.empty());

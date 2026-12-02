@@ -5,6 +5,7 @@
 #include "fixtures/LibraryAudioBackend.h"
 #include "fixtures/TestComponentPeer.h"
 #include "fixtures/SkinTestControl.h"
+#include <cmath>
 
 namespace
 {
@@ -139,6 +140,11 @@ public:
                     expectEquals (button->getHeight(), 32);
                     expect (button->getParentComponent()->getLocalBounds().contains (button->getBounds()));
                 }
+                for (auto* button : { add, scan, remove, cancel })
+                {
+                    expectEquals (button->getWidth(), 32);
+                    expect (button->getTitle().isNotEmpty() && button->getTooltip().isNotEmpty());
+                }
                 expect (! add->getBounds().intersects (scan->getBounds()));
                 expect (! scan->getBounds().intersects (remove->getBounds()));
                 expect (list->getParentComponent()->getLocalBounds().contains (list->getBounds()));
@@ -160,18 +166,27 @@ public:
                     expect (stream && stream->setPosition (0) && stream->truncate().wasOk() && juce::PNGImageFormat().writeImageToStream (host.createComponentSnapshot (host.getLocalBounds()), *stream));
                 }
                 area->setSelectedId (2, juce::sendNotificationSync);
-                auto* enabled = sourceControl<juce::ToggleButton> (sources, "Enabled");
+                auto* enabled = sourceControl<juce::ToggleButton> (sources, "Enable extension");
                 expect (enabled != nullptr);
                 if (enabled)
+                {
+                    const auto bounds = enabled->getBounds();
                     for (const bool on : { false, true })
                     {
-                        enabled->setToggleState (on, juce::dontSendNotification);
+                        enabled->triggerClick();
+                        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1000.0;
+                        while (enabled->getToggleState() != on && juce::Time::getMillisecondCounterHiRes() < deadline)
+                            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+                        expect (player.musicSources().view().configuration.importedSources.front().enabled == on);
+                        expect (enabled->getToggleState() == on);
+                        expectEquals (enabled->getButtonText(), juce::String (on ? "Enabled" : "Enable"));
+                        expect (enabled->getBounds() == bounds);
                         SkinRenderContext context; context.bounds = context.contentBounds = enabled->getLocalBounds().toFloat();
                         context.state.selected = on; context.state.enabled = true;
                         context.primaryText = enabled->getButtonText();
                         const auto text = adapter.textStyleFor (*enabled, SkinRenderTarget::toggleButton, context);
                         expect (text.has_value());
-                        if (text) expectWithinAbsoluteError (text->bounds.getCentreX(), context.bounds.getCentreX(), 0.1f);
+                        if (text) expect (text->bounds.getWidth() >= juce::GlyphArrangement::getStringWidth (text->font, context.primaryText));
                         if (output.isNotEmpty() && size.x == 1040)
                         {
                             auto file = juce::File (output).getChildFile (skin.id + (dark ? "-dark" : "-light") + (on ? "-enabled" : "-disabled") + ".png");
@@ -179,6 +194,7 @@ public:
                             expect (stream && stream->setPosition (0) && stream->truncate().wasOk() && juce::PNGImageFormat().writeImageToStream (host.createComponentSnapshot (host.getLocalArea (&sources, sources.getLocalBounds())), *stream));
                         }
                     }
+                }
                 area->setSelectedId (4, juce::sendNotificationSync);
             }
         }
@@ -257,12 +273,18 @@ public:
             }
             return nullptr;
         };
+        const std::map<SettingsSection, juce::String> contentIds {
+            { SettingsSection::audio, "settings.audio.routing" }, { SettingsSection::calibration, "output.calibration" },
+            { SettingsSection::loudness, "settings.loudness.status" }, { SettingsSection::plugins, "settings.plugins.knownList" },
+            { SettingsSection::appearance, "settings.skins.library" }, { SettingsSection::sources, "settings.sources.panel" }
+        };
         for (const auto skin : { SkinSelection { "builtin.default", "1.1.0" }, SkinSelection { "builtin.foundation", "1.0.0" } })
         {
             if (skin.id == "builtin.foundation") manager.restoreFoundation();
             else expect (manager.activate (skin, false, report), report.toText());
             session = manager.activeSession(); session->animations().setReduceMotionEnabled (true);
-            for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
+            std::map<std::pair<SettingsSection, bool>, int> previousWidths;
+            for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800), juce::Point<int> (1600, 900) })
                 for (const bool dark : { false, true })
             {
                 host.setSize (size.x, size.y);
@@ -276,8 +298,6 @@ public:
                     SkinLayoutState state; state.settingsSection = section; state.darkAppearance = dark;
                     expect (layout.apply (SkinLayoutEntry::settings, host.getLocalBounds(), 1, report, WorkspaceMode::listening, state, session), report.toText());
                     auto* heading = section == SettingsSection::sources ? findSourceHeading (findSourceHeading, sources) : dynamic_cast<juce::Label*> (bindings.find (id));
-                    if (section == SettingsSection::appearance && heading && ! heading->isShowing())
-                        heading = dynamic_cast<juce::Label*> (bindings.find ("settings.skins.heading"));
                     expect (heading && heading->isShowing(), id);
                     if (! heading) continue;
                     const auto bounds = host.getLocalArea (heading, heading->getLocalBounds());
@@ -287,6 +307,57 @@ public:
                     expectEquals (bounds.getHeight(), 32, skin.id + " " + id);
                     expect (bounds.getPosition() == titleOrigin, skin.id + " " + id + " title origin " + bounds.toString() + " vs " + titleOrigin.toString());
                     if (text) expectWithinAbsoluteError (text->font.getHeight(), fontHeight, 0.1f, skin.id + " " + id);
+                    auto* content = bindings.find (contentIds.at (section));
+                    auto& previousWidth = previousWidths[{ section, dark }];
+                    expect (content->getWidth() > previousWidth + 100, skin.id + " " + contentIds.at (section)
+                        + " grows with the viewport at " + juce::String (size.x));
+                    previousWidth = content->getWidth();
+                    if (section == SettingsSection::appearance)
+                    {
+                        layout.finishAnimations();
+                        const auto backgroundKey = skin.id == "builtin.default"
+                            ? (dark ? "colors.studio.background" : "colors.listening.background") : "colors.background";
+                        const auto* background = session->compiledSkin()->tokens.find<juce::Colour> (backgroundKey);
+                        const auto luminance = [] (juce::Colour colour)
+                        {
+                            const auto linear = [] (float value)
+                            { return value <= 0.04045f ? static_cast<double> (value / 12.92f)
+                                                      : std::pow ((value + 0.055) / 1.055, 2.4); };
+                            return 0.2126 * linear (colour.getFloatRed()) + 0.7152 * linear (colour.getFloatGreen())
+                                + 0.0722 * linear (colour.getFloatBlue());
+                        };
+                        expect (background != nullptr);
+                        if (background != nullptr)
+                            for (const auto* actionId : { "settings.skins.import", "settings.skins.remove", "settings.skins.preview" })
+                            {
+                                auto* action = bindings.find (actionId);
+                                const bool enabled = action->isEnabled();
+                                action->setEnabled (false);
+                                const auto image = action->createComponentSnapshot (action->getLocalBounds());
+                                double contrast = 1.0;
+                                const auto floor = luminance (*background);
+                                for (int y = 0; y < image.getHeight(); ++y)
+                                    for (int x = 0; x < image.getWidth(); ++x)
+                                    {
+                                        const auto ink = luminance (background->overlaidWith (image.getPixelAt (x, y)));
+                                        contrast = std::max (contrast, (std::max (ink, floor) + 0.05) / (std::min (ink, floor) + 0.05));
+                                    }
+                                expect (contrast >= 1.5, skin.id + " " + actionId + " disabled icon contrast " + juce::String (contrast, 2));
+                                action->setEnabled (enabled);
+                            }
+                        auto lastY = bounds.getY();
+                        for (const auto* group : { "settings.skins.heading", "settings.appearance.themeHeading", "settings.appearance.lyrics.heading" })
+                        {
+                            auto* label = bindings.find (group);
+                            const auto geometry = host.getLocalArea (label, label->getLocalBounds());
+                            expect (geometry.getY() > lastY && geometry.getX() == titleOrigin.x, group);
+                            lastY = geometry.getY();
+                            SkinRenderContext groupContext;
+                            groupContext.bounds = groupContext.contentBounds = label->getLocalBounds().toFloat();
+                            const auto groupText = adapter.textStyleFor (*label, SkinRenderTarget::label, groupContext);
+                            expect (groupText && groupText->font.getHeight() < fontHeight, group);
+                        }
+                    }
                 }
             }
         }

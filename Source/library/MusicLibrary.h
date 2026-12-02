@@ -31,10 +31,18 @@ struct SavedPlaylist
     juce::String catalogSourceId, catalogProvider, catalogPlaylistId;
 };
 
+struct PlayHistoryEntry
+{
+    juce::String id, trackId;
+    juce::int64 playedAtMs;
+    bool operator== (const PlayHistoryEntry&) const = default;
+};
+
 class MusicLibrary
 {
 public:
     [[nodiscard]] const std::vector<TrackItem>& getTracks() const noexcept;
+    [[nodiscard]] int getSavedTrackCount() const;
     [[nodiscard]] const std::vector<SavedPlaylist>& getPlaylists() const noexcept;
     [[nodiscard]] const TrackItem* getTrack (const juce::String& id) const;
     [[nodiscard]] const TrackItem* findTrackBySource (const TrackSource&) const;
@@ -68,21 +76,26 @@ public:
     bool setFavourite (const juce::String& trackId, bool favourite);
     [[nodiscard]] bool isFavourite (const juce::String& trackId) const;
     [[nodiscard]] const std::vector<juce::String>& getFavouriteTrackIds() const noexcept;
+    void recordPlay (const juce::String& trackId);
+    [[nodiscard]] const std::vector<PlayHistoryEntry>& getPlayHistory() const noexcept { return playHistory; }
+    juce::StringArray discardUnusedTracks (std::unordered_set<std::string> retained);
 
     // Restores the complete graph atomically; duplicate IDs and dangling references fail.
     bool restore (std::vector<TrackItem>, std::vector<SavedPlaylist>,
-                  std::vector<juce::String> favouriteTrackIds);
+                  std::vector<juce::String> favouriteTrackIds, std::vector<PlayHistoryEntry> history = {});
 
 private:
     std::vector<TrackItem> tracks;
     std::vector<SavedPlaylist> playlists;
     std::vector<juce::String> favourites;
+    std::vector<PlayHistoryEntry> playHistory;
     std::unordered_set<std::string> favouriteIds;
     std::unordered_map<std::string, size_t> trackIndices, remoteIndices;
     // Restored records can share a physical file; the first record remains the alias match.
     std::unordered_map<std::string, std::set<size_t>> filePathIndices, fileIdentityIndices;
 
     void indexTrack (size_t index);
+    void includeTrackInLibrary (const juce::String& id);
     bool replaceTrackAt (size_t index, TrackItem, juce::String fileIdentity);
     SavedPlaylist* editablePlaylist (const juce::String& id);
     bool validEntries (const std::vector<PlaylistEntry>&) const;

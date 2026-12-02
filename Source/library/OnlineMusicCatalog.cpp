@@ -446,7 +446,12 @@ juce::Result OnlineMusicCatalog::content (const MusicSourceConfiguration& config
     const juce::String& action, juce::var info, const std::atomic_bool& cancelled, juce::var& value) const
 {
     auto* source = contentSource (config, track.provider, action);
-    if (! source) return juce::Result::fail ("The selected sources do not provide " + action + ".");
+    if (! source)
+    {
+        value = juce::var {};
+        return action == "artwork" ? juce::Result::ok()
+                                   : juce::Result::fail ("The selected sources do not provide " + action + ".");
+    }
     if (auto status = prepareInfo (config, *source, track, info, cancelled); status.failed()) return status;
     juce::var params (new juce::DynamicObject);
     params.getDynamicObject()->setProperty ("id", track.itemId);
@@ -457,8 +462,13 @@ juce::Result OnlineMusicCatalog::content (const MusicSourceConfiguration& config
     if (result.status.failed()) return result.status;
     if (action == "artwork")
     {
+        if (! result.value.isObject() && ! result.value.isVoid())
+            return juce::Result::fail ("Invalid artwork response.");
+        const auto& field = result.value["url"];
         juce::String url;
-        if (! optionalUrl (result.value, "url", url) || url.isEmpty()) return juce::Result::fail ("Invalid artwork URL.");
+        if (! field.isVoid() && ! (field.isString() && field.toString().isEmpty())
+            && ! optionalUrl (result.value, "url", url))
+            return juce::Result::fail ("Invalid artwork URL.");
     }
     else if (action == "lyrics")
     {

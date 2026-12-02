@@ -228,7 +228,7 @@ bool prepareLibraryRestore (MusicLibrary& library, PlaylistModel& playlist,
             saved.artworkCacheKey.clear();
         }
     MusicLibrary prepared;
-    if (! prepared.restore (std::move (tracks), std::move (savedPlaylists), library.getFavouriteTrackIds()))
+    if (! prepared.restore (std::move (tracks), std::move (savedPlaylists), library.getFavouriteTrackIds(), library.getPlayHistory()))
         return false;
     auto queue = playlist.getTracks();
     for (auto& occurrence : queue)

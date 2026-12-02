@@ -41,6 +41,7 @@ struct LibraryDiscoveryLimits
 class LibraryImportService final : private juce::Thread
 {
 public:
+    enum class InputPurpose { library, playback };
     using ProgressCallback = std::function<void (const LibraryImportProgress&)>;
     using CompletionCallback = std::function<void (LibraryImportResult)>;
 
@@ -49,7 +50,8 @@ public:
 
     bool start (juce::Array<juce::File> inputs,
                 ProgressCallback,
-                CompletionCallback);
+                CompletionCallback,
+                InputPurpose = InputPurpose::library);
     bool startPlaylist (juce::File playlistFile,
                         ProgressCallback,
                         CompletionCallback);
@@ -60,19 +62,21 @@ public:
         const juce::Array<juce::File>& inputs,
         const std::atomic_bool* cancelled = nullptr,
         juce::StringArray* skippedPaths = nullptr,
-        LibraryDiscoveryLimits limits = {});
+        LibraryDiscoveryLimits limits = {},
+        InputPurpose = InputPurpose::library);
     [[nodiscard]] static juce::String audioFileWildcard();
     static bool isSupportedAudioExtension (const juce::String&);
     [[nodiscard]] static bool isSupportedAudioFile (const juce::File&);
 
 private:
-    bool startImport (juce::Array<juce::File>, juce::File playlistFile,
+    bool startImport (juce::Array<juce::File>, juce::File playlistFile, InputPurpose,
                       ProgressCallback, CompletionCallback);
     void run() override;
     void postProgress (LibraryImportProgress) const;
 
     juce::Array<juce::File> pendingInputs;
     juce::File pendingPlaylistFile;
+    InputPurpose inputPurpose = InputPurpose::library;
     ProgressCallback progressCallback;
     CompletionCallback completionCallback;
     ArtworkStore artworkStore;

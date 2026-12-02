@@ -3,19 +3,20 @@
 #include "ui/JuceSkinAdapter.h"
 #include "skin/SkinComponentBindings.h"
 
-inline int sourceActionWidth (JuceSkinAdapter& skin, juce::Button& button, int height)
+inline int sourceActionWidth (JuceSkinAdapter& skin, juce::Button& button, int height,
+                              const juce::String& caption = {})
 {
     if (button.getProperties().getWithDefault (SkinComponentBindings::iconPresentationProperty, {}).toString() == "only")
         return juce::jmax (32, height);
     SkinRenderContext context;
     context.bounds = { 0, 0, 256.0f, static_cast<float> (height) };
     context.contentBounds = context.bounds;
-    context.primaryText = button.getButtonText();
+    context.primaryText = caption.isNotEmpty() ? caption : button.getButtonText();
     const auto target = dynamic_cast<juce::ToggleButton*> (&button) ? SkinRenderTarget::toggleButton : SkinRenderTarget::textButton;
     const auto style = skin.textStyleFor (button, target, context);
     const auto font = style ? style->font : button.getLookAndFeel().getPopupMenuFont();
     const int inset = style ? juce::roundToInt (context.bounds.getWidth() - style->bounds.getWidth()) : 0;
-    return juce::GlyphArrangement::getStringWidthInt (font, button.getButtonText())
+    return juce::GlyphArrangement::getStringWidthInt (font, context.primaryText)
         + juce::jmax (height, inset);
 }
 

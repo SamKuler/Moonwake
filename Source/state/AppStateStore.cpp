@@ -17,7 +17,7 @@ const juce::Identifier playlistType { "Playlist" };
 const juce::Identifier trackType { "Track" };
 
 const juce::Identifier schemaVersionProperty { "schemaVersion" };
-constexpr int currentSchemaVersion = 16;
+constexpr int currentSchemaVersion = 17;
 const juce::Identifier playbackPositionProperty { "playbackPositionSeconds" };
 const juce::Identifier pathProperty { "path" };
 const juce::Identifier idProperty { "id" };
@@ -146,6 +146,7 @@ juce::ValueTree trackToTree (const TrackItem& track)
     tree.setProperty (artworkCacheKeyProperty, track.artworkCacheKey, nullptr);
     tree.setProperty ("artworkAbsent", track.artworkAbsent, nullptr);
     tree.setProperty (availableProperty, track.available, nullptr);
+    if (! track.inLibrary) tree.setProperty ("inLibrary", false, nullptr);
     tree.setProperty ("addedAtMs", track.addedAtMs, nullptr);
     tree.setProperty ("reservedEffectChainState", track.reservedEffectChainState, nullptr);
     tree.appendChild (loudnessToTree (track.loudness), nullptr);
@@ -202,6 +203,7 @@ TrackItem trackFromTree (const juce::ValueTree& tree)
     track.artworkCacheKey = tree.getProperty (artworkCacheKeyProperty).toString();
     track.artworkAbsent = static_cast<bool> (tree.getProperty ("artworkAbsent", false));
     track.available = static_cast<bool> (tree.getProperty (availableProperty, true));
+    track.inLibrary = static_cast<bool> (tree.getProperty ("inLibrary", true));
     track.addedAtMs = juce::jmax (juce::int64 { 0 }, static_cast<juce::int64> (tree.getProperty ("addedAtMs", 0)));
     if (! source.isValid())
     {
@@ -362,7 +364,14 @@ bool restoreLibrary (const juce::ValueTree& root, MusicLibrary& library)
         if (! child.hasType ("Favourite")) return false;
         favourites.push_back (child.getProperty ("trackId").toString());
     }
-    return library.restore (std::move (tracks), std::move (playlists), std::move (favourites));
+    std::vector<PlayHistoryEntry> history;
+    for (const auto child : libraryTree.getChildWithName ("PlayHistory"))
+    {
+        if (! child.hasType ("Play")) return false;
+        history.push_back ({ child.getProperty (idProperty).toString(), child.getProperty ("trackId").toString(),
+                             static_cast<juce::int64> (child.getProperty ("playedAtMs")) });
+    }
+    return library.restore (std::move (tracks), std::move (playlists), std::move (favourites), std::move (history));
 }
 
 bool restoreCalibration (const juce::ValueTree& root, std::vector<OutputChannelCalibration>& result)
@@ -569,17 +578,30 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     playlistTree.setProperty (repeatProperty, toString (state.playlist.getRepeatMode()), nullptr);
 
     auto library = state.library;
+    std::unordered_set<std::string> retainedTracks;
     for (const auto& track : state.playlist.getTracks())
     {
         auto libraryId = track.libraryId;
         if (library.getTrack (libraryId) == nullptr)
             libraryId = library.upsertTrack (track);
+        retainedTracks.insert (libraryId.toStdString());
         juce::ValueTree entry (trackType);
         entry.setProperty (idProperty, track.id, nullptr);
         entry.setProperty ("libraryId", libraryId, nullptr);
         playlistTree.appendChild (entry, nullptr);
     }
     juce::ValueTree libraryTree ("MusicLibrary");
+    library.discardUnusedTracks (std::move (retainedTracks));
+    juce::ValueTree history ("PlayHistory");
+    for (const auto& entry : library.getPlayHistory())
+    {
+        juce::ValueTree play ("Play");
+        play.setProperty (idProperty, entry.id, nullptr);
+        play.setProperty ("trackId", entry.trackId, nullptr);
+        play.setProperty ("playedAtMs", entry.playedAtMs, nullptr);
+        history.appendChild (play, nullptr);
+    }
+    libraryTree.appendChild (history, nullptr);
     juce::ValueTree tracksTree ("Tracks");
     for (const auto& track : library.getTracks())
         tracksTree.appendChild (trackToTree (track), nullptr);

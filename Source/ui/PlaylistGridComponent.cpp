@@ -254,6 +254,9 @@ void PlaylistGridComponent::setQuery (juce::String value)
 
 int PlaylistGridComponent::visibleCollectionCount() const noexcept { return static_cast<int> (matchingCollections.size()); }
 
+int PlaylistGridComponent::scrollPosition() const { return viewport->getViewPositionY(); }
+void PlaylistGridComponent::setScrollPosition (int y) { viewport->setViewPosition (0, y); }
+
 void PlaylistGridComponent::rebuildMatches()
 {
     matchingCollections.clear();

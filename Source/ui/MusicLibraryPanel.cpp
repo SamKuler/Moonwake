@@ -54,6 +54,17 @@ MusicLibraryPanel::MusicLibraryPanel (PlayerController& owner, JuceSkinAdapter& 
 {
     table->setName ("Music collection tracks");
     table->setModel (this);
+    table->accessibleRowName = [this] (int row) -> juce::String
+    {
+        if (const auto* track = trackAtRow (row))
+        {
+            juce::StringArray parts { track->title, track->artist };
+            if (! track->available) parts.add ("Missing");
+            parts.removeEmptyStrings();
+            return parts.joinIntoString (", ");
+        }
+        return {};
+    };
     table->setOutlineThickness (0);
     table->setMultipleSelectionEnabled (true);
     table->getHeader().addColumn ("Track", 1, 240, 80, -1);
@@ -65,7 +76,7 @@ MusicLibraryPanel::MusicLibraryPanel (PlayerController& owner, JuceSkinAdapter& 
     collections.setTooltip ("All songs, favourites, playlists, albums, artists and the play queue");
     collections.onChange = [this]
     {
-        if (refreshing || renameId.isNotEmpty()) return;
+        if (refreshing || renameId.isNotEmpty() || ! collections.isShowing()) return;
         const auto index = collections.getSelectedId() - 1;
         if (juce::isPositiveAndBelow (index, static_cast<int> (collectionItems.size())))
             selectCollection (collectionItems[static_cast<size_t> (index)].id);
@@ -73,6 +84,8 @@ MusicLibraryPanel::MusicLibraryPanel (PlayerController& owner, JuceSkinAdapter& 
     actions.setName ("Collection and track actions");
     actions.setTooltip ("Collection and track actions");
     back.setTooltip ("Back to library");
+    create.setTitle ("New playlist");
+    create.setTooltip ("Create a playlist or smart playlist");
     actions.onClick = [this] { showActions(); };
     create.onClick = [this]
     {
@@ -125,6 +138,7 @@ MusicLibraryPanel::~MusicLibraryPanel()
     detailCover.removeMouseListener (this);
     title.removeMouseListener (this);
     artworkJobs.removeAllJobs (true, -1);
+    table->accessibleRowName = {};
     table->setModel (nullptr);
 }
 
@@ -291,6 +305,15 @@ void MusicLibraryPanel::selectCollection (const juce::String& id)
 
 void MusicLibraryPanel::updatePlayback()
 {
+    const auto& history = controller.getLibrary().getPlayHistory();
+    const auto newest = history.empty() ? juce::String {} : history.front().id;
+    if (newest != latestHistoryId)
+    {
+        latestHistoryId = newest;
+        overviewNeedsRefresh = true;
+        if (! refreshing && (collectionId == "history" || (currentPage == Page::overview && category == "playlists")))
+            refresh();
+    }
     const auto* current = controller.getPlaylist().getSelectedTrack();
     if (controller.isLiveInputSelected()
         || (current != nullptr && current->id != controller.getLoadedTrackId())) current = nullptr;
@@ -349,6 +372,11 @@ const TrackItem* MusicLibraryPanel::trackAtRow (int row) const
 bool MusicLibraryPanel::isCurrentTrack (const TrackItem& track) const
 {
     if (collectionId == "queue") return track.id == playingQueueId;
+    if (collectionId == "history")
+    {
+        const auto& history = controller.getLibrary().getPlayHistory();
+        return ! history.empty() && history.front().id == track.id && track.libraryId == playingLibraryId;
+    }
     if (const auto origin = playbackOrigins.find (playingQueueId);
         origin != playbackOrigins.end() && origin->second.collectionId == collectionId)
         return origin->second.entryId == track.id;
@@ -364,7 +392,7 @@ void MusicLibraryPanel::paintRowBackground (juce::Graphics& g, int row, int widt
     const auto duration = seconds > 0 ? juce::String (seconds / 60) + ":" + juce::String (seconds % 60).paddedLeft ('0', 2) : "--";
     const auto dropEdge = row == dropBeforeRow ? -1 : row == getNumRows() - 1 && dropBeforeRow == getNumRows() ? 1 : 0;
     adapter.drawListBoxRow (g, *table, row, width, height, selected,
-        track->title + (track->available ? juce::String{} : " (Missing)"), controller.musicSources().locationDescription (*track), duration,
+        track->title, controller.musicSources().locationDescription (*track), duration,
         table->rowGeometry (height), false, false, track->available, track->artist, track->album,
         playing, controller.getLibrary().isFavourite (track->libraryId), dropEdge,
         controller.isPlaying(), controller.getCurrentPositionSeconds());
@@ -372,7 +400,15 @@ void MusicLibraryPanel::paintRowBackground (juce::Graphics& g, int row, int widt
 
 juce::String MusicLibraryPanel::getCellTooltip (int row, int)
 {
-    if (const auto* track = trackAtRow (row)) return track->title + "\n" + track->artist + "\n" + controller.musicSources().locationDescription (*track);
+    if (const auto* track = trackAtRow (row))
+    {
+        auto text = track->title + "\n" + track->artist + "\n" + controller.musicSources().locationDescription (*track);
+        if (! track->available) text += "\nMissing";
+        if (collectionId == "history")
+            for (const auto& entry : controller.getLibrary().getPlayHistory())
+                if (entry.id == track->id) return text + "\nPlayed " + juce::Time (entry.playedAtMs).toString (true, true);
+        return text;
+    }
     return {};
 }
 
@@ -709,10 +745,7 @@ void MusicLibraryPanel::showActionsForTracks (std::vector<TrackItem> selected, j
         const auto* savedPlaylist = controller.getLibrary().getPlaylist (origin.substring (9));
         if (savedPlaylist && savedPlaylist->catalogPlaylistId.isNotEmpty()) menu.addItem (45, "Refresh from catalogue");
         menu.addItem (28, "Use automatic cover", savedPlaylist != nullptr && savedPlaylist->artworkCacheKey.isNotEmpty());
-        juce::PopupMenu deletion;
-        if (const auto* playlist = controller.getLibrary().getPlaylist (origin.substring (9)))
-            deletion.addItem (23, "Delete \"" + playlist->name + "\"");
-        menu.addSubMenu ("Delete playlist", deletion, saved);
+        menu.addItem (23, "Delete playlist", selectedPlaylist != nullptr);
         menu.addItem (24, "Save queue as playlist", ! controller.getPlaylist().isEmpty());
         menu.addItem (25, "Move playlist up", saved);
         menu.addItem (26, "Move playlist down", saved);
@@ -802,10 +835,9 @@ void MusicLibraryPanel::performAction (int action, std::vector<juce::String> ids
     }
     if (action == 45)
     {
-        if (onStatus) onStatus (juce::String::fromUTF8 ("Refreshing playlist…"), false);
         controller.musicSources().refreshPlaylist (origin.substring (9),
             [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this] (const juce::String& message, bool error)
-            { if (safe && onStatus) onStatus (message, error); });
+            { if (safe && error && onStatus) onStatus (message, true); });
         return;
     }
     if (action == 8) { if (! ids.empty() && onRelocateTrack) onRelocateTrack (ids.front()); return; }
@@ -905,7 +937,8 @@ void MusicLibraryPanel::rememberNavigation (Page next, const juce::String& nextC
         && (next != Page::collection || collectionId == nextCollection)
         && (next != Page::overview || category == nextCategory))) return;
     navigationHistory.push_back ({ currentPage, collectionId, category,
-        controller.getLibrarySearchQuery(), gridSearch.getText() });
+        controller.getLibrarySearchQuery(), gridSearch.getText(),
+        currentPage == Page::overview ? grid.scrollPosition() : table->getViewport()->getViewPositionY() });
 }
 
 void MusicLibraryPanel::goBack()
@@ -919,10 +952,14 @@ void MusicLibraryPanel::goBack()
     gridSearch.setText (destination.overviewQuery, false);
     switch (destination.page)
     {
-        case Page::overview: showLibrary(); break;
+        case Page::overview:
+            showLibrary();
+            grid.setScrollPosition (destination.scrollY);
+            break;
         case Page::collection:
             controller.setLibraryBrowseState (destination.collection, destination.collectionQuery);
             selectCollection (destination.collection);
+            table->getViewport()->setViewPosition (0, destination.scrollY);
             break;
         case Page::online: showOnline(); break;
         case Page::player: showPlayer(); break;
@@ -968,7 +1005,7 @@ void MusicLibraryPanel::updateNavigation (bool supported, bool showingPage)
     back.setButtonText ("Back");
     back.setEnabled (canGoBack());
     breadcrumb.setText (currentPage == Page::collection ? (collectionId == "favourites" ? "" : "Library / ") + title.getText()
-        : currentPage == Page::online ? juce::String ("Online catalogue") : juce::String ("Library"), juce::dontSendNotification);
+        : currentPage == Page::online ? juce::String ("Online") : juce::String ("Library"), juce::dontSendNotification);
     const auto favouritesOpen = supported && currentPage == Page::collection && collectionId == "favourites";
     libraryOpen.setToggleState (supported && showingPage && currentPage != Page::player && currentPage != Page::online && ! favouritesOpen, juce::dontSendNotification);
     browseQueue.setToggleState (false, juce::dontSendNotification);
@@ -1098,9 +1135,7 @@ void MusicLibraryPanel::showCollectionActions (const juce::String& id)
         }
         if (saved && saved->catalogPlaylistId.isNotEmpty()) menu.addItem (45, "Refresh from catalogue");
         menu.addItem (28, "Use automatic cover", saved != nullptr && saved->artworkCacheKey.isNotEmpty());
-        juce::PopupMenu deletion;
-        deletion.addItem (23, "Delete \"" + summary.name + "\"");
-        menu.addSubMenu ("Delete playlist", deletion);
+        menu.addItem (23, "Delete playlist");
     }
     menu.showMenuAsync (juce::PopupMenu::Options(),
         [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this, id] (int result)

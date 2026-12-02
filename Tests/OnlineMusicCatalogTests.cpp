@@ -418,7 +418,7 @@ public:
             expect (! api.view().busy && rejected.isNotEmpty());
             release.signal();
             juce::MessageManager::getInstance()->runDispatchLoopUntil (350);
-            expect (! api.view().page && api.view().error == rejected);
+            expect (api.view().page == lastGoodPage && api.view().error == rejected);
         }
         beginTest ("Imported duplicate playlist entries refresh from the persisted stable playlist ID");
         api.playlist (native, "performances", "share/field"); completed();
@@ -586,6 +586,24 @@ moonwake.register({name:'Recording texts',providers:[{id:'recordings',name:'Reco
         api.loadArtwork (row, [&] (auto r, auto cached)
         { expect (r.wasOk() && player.resolveArtworkFile (cached) == customCoverFile); searchCoverArrived = true; });
         expect (await ([&] { return searchCoverArrived; }));
+        beginTest ("Optional covers complete without an error or cache file");
+        for (const auto* provider : { "recordings", "performances" })
+        {
+            TrackItem withoutCover;
+            withoutCover.id = juce::Uuid().toString();
+            withoutCover.source = track.source;
+            withoutCover.source.provider = provider;
+            withoutCover.source.itemId = "no-cover";
+            bool finished = false;
+            api.loadArtwork (withoutCover, [&] (auto result, auto cacheKey)
+            {
+                expect (result.wasOk(), result.getErrorMessage());
+                expect (cacheKey.isEmpty());
+                finished = true;
+            });
+            expect (await ([&] { return finished; }));
+        }
+        beginTest ("Only the current search preview cover is retained");
         juce::File previousPreview;
         for (const auto& id : {"uncatalogued1", "uncatalogued2"})
         {
@@ -1112,6 +1130,37 @@ moonwake.register({
         expect (api.view().page == searchPage);
         expect (! api.view().artistAlbums);
         expect (! api.view().canNavigateBack);
+
+        beginTest ("Online history restores pages independently of result pagination");
+        api.setSearchGroup (3);
+        expect (api.view().canNavigateForward);
+        api.navigateForward();
+        expect (api.view().page && api.view().page->action == "artist");
+        expect (api.view().artistAlbums == loadedAlbums);
+        api.navigateForward();
+        expect (api.view().page && api.view().page->action == "album");
+        expect (! api.view().canNavigateForward);
+        api.nextPage();
+        if (! completed()) return;
+        expectEquals (api.view().pageNumber, 2);
+        const auto secondAlbumPage = api.view().page;
+        api.search (sourceId, "discog", "new search");
+        if (! completed()) return;
+        expectEquals (api.view().pageNumber, 1);
+        api.navigateBack();
+        expect (api.view().page == secondAlbumPage);
+        expectEquals (api.view().pageNumber, 2);
+        api.navigateForward();
+        expect (api.view().page && api.view().page->input == "new search");
+        api.navigateBack();
+        api.search (sourceId, "discog", "replacement search");
+        if (! completed()) return;
+        expect (! api.view().canNavigateForward);
+        api.navigateBack();
+        api.navigateBack();
+        api.navigateBack();
+        expect (api.view().page == searchPage);
+        expectEquals (api.view().searchGroup, 3);
 
         beginTest ("artistAlbums rejects mismatched ID, duplicate album IDs and cursor cycles");
         api.artist (sourceId, "discog", "art-mismatch");

@@ -6,7 +6,7 @@
 class SourceItemTable final : public SkinTableListBox, private juce::TableListBoxModel
 {
 public:
-    struct Row { juce::String title, location, detail, album, provider; };
+    struct Row { juce::String title, location, detail, album, tooltip; };
     SourceItemTable (JuceSkinAdapter& skin, juce::String first, juce::String second, juce::String third)
         : adapter (skin)
     {
@@ -17,12 +17,13 @@ public:
         getHeader().setStretchToFitActive (true);
         setMultipleSelectionEnabled (false);
     }
-    ~SourceItemTable() override { setModel (nullptr); }
+    ~SourceItemTable() override { removeMouseListener (this); setModel (nullptr); }
     void showPageRowNumbers()
     {
         if (numberedRows) return;
         resetPresentation();
         numberedRows = true;
+        addMouseListener (this, true);
         getHeader().addColumn ("#", 5, 40, 40, 40, juce::TableHeaderComponent::visible, 0);
         getHeader().moveColumn (4, 3);
         getHeader().setStretchToFitActive (true);
@@ -45,9 +46,29 @@ public:
     std::function<Row(int)> row;
     std::function<void()> selectionChanged;
     std::function<void(int)> activate;
+    std::function<bool(int row, int column)> isLink;
+    std::function<void(int row, int column, juce::Point<int>)> followLink;
     std::function<void(int row, juce::Point<int> screenPosition)> contextMenu;
 private:
+    void mouseMove (const juce::MouseEvent& event) override
+    {
+        if (! isLink) return;
+        const auto pos = event.getEventRelativeTo (this).getPosition();
+        const auto index = getRowContainingPosition (pos.x, pos.y);
+        if (index < 0 || event.eventComponent != getComponentForRowNumber (index)) return;
+        const int column = getHeader().getColumnIdAtX (event.getEventRelativeTo (&getHeader()).x);
+        event.eventComponent->setMouseCursor (isLink (index, column) ? juce::MouseCursor::PointingHandCursor
+                                                                    : juce::MouseCursor::NormalCursor);
+    }
     int getNumRows() override { return rowCount ? rowCount() : 0; }
+    juce::String getNameForRow (int index) override
+    {
+        if (! row || ! juce::isPositiveAndBelow (index, getNumRows())) return {};
+        const auto item = row (index);
+        juce::StringArray fields { item.title, item.location, item.album, item.detail };
+        fields.removeEmptyStrings();
+        return fields.joinIntoString (", ");
+    }
     void paintRowBackground (juce::Graphics& g, int index, int width, int height, bool selected) override
     {
         if (! row || ! juce::isPositiveAndBelow (index, getNumRows())) return;
@@ -65,22 +86,24 @@ private:
     void paintCell (juce::Graphics&, int, int, int, int, bool) override {}
     juce::String getCellTooltip (int index, int) override
     {
-        if (! row || ! juce::isPositiveAndBelow (index, getNumRows())) return {};
-        const auto item = row (index);
-        juce::StringArray lines { item.title, item.location, item.album, item.provider };
-        lines.removeEmptyStrings();
-        return lines.joinIntoString ("\n");
+        return row && juce::isPositiveAndBelow (index, getNumRows()) ? row (index).tooltip : juce::String {};
     }
     void selectedRowsChanged (int) override { if (selectionChanged) selectionChanged(); }
     void returnKeyPressed (int index) override { if (activate) activate (index); }
-    void cellClicked (int rowNumber, int, const juce::MouseEvent& event) override
+    void cellClicked (int rowNumber, int column, const juce::MouseEvent& event) override
     {
-        if (! event.mods.isPopupMenu() || ! contextMenu || ! juce::isPositiveAndBelow (rowNumber, getNumRows())) return;
-        if (! isRowSelected (rowNumber)) selectRow (rowNumber, false, true);
-        contextMenu (rowNumber, event.getScreenPosition());
+        if (! juce::isPositiveAndBelow (rowNumber, getNumRows())) return;
+        if (event.mods.isPopupMenu() && contextMenu)
+        {
+            if (! isRowSelected (rowNumber)) selectRow (rowNumber, false, true);
+            contextMenu (rowNumber, event.getScreenPosition());
+        }
+        else if (event.mods.isLeftButtonDown() && ! event.mods.isAnyModifierKeyDown()
+                 && event.getNumberOfClicks() == 1 && isLink && isLink (rowNumber, column) && followLink)
+            followLink (rowNumber, column, event.getScreenPosition());
     }
-    void cellDoubleClicked (int index, int, const juce::MouseEvent& event) override
-    { if (! event.mods.isPopupMenu() && activate) activate (index); }
+    void cellDoubleClicked (int index, int column, const juce::MouseEvent& event) override
+    { if (! event.mods.isPopupMenu() && (! isLink || ! isLink (index, column)) && activate) activate (index); }
     JuceSkinAdapter& adapter;
     bool numberedRows = false;
 };

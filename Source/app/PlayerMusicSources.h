@@ -27,6 +27,9 @@ struct MusicSourceView
     int processed = 0;
     std::optional<RemoteAudioCache::Usage> cacheUsage;
     uint64_t revision = 0;
+    bool canNavigateForward = false;
+    int pageNumber = 1;
+    int searchGroup = 1;
 };
 
 enum class CatalogTrackAction { library, play, playNext, enqueue, favourite };
@@ -65,6 +68,9 @@ public:
     void retainCatalogueView (const juce::String& sourceId, const juce::String& provider);
     void album (juce::String sourceId, juce::String provider, juce::String albumId);
     void navigateBack();
+    void navigateForward();
+    [[nodiscard]] juce::String navigationTitle (bool forward) const;
+    void setSearchGroup (int group);
     void nextPage();
     void previousPage();
     void details (juce::String sourceId, juce::String provider, juce::StringArray ids);

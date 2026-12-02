@@ -102,6 +102,32 @@ public:
             expect (root.deleteRecursively());
         }
 
+        beginTest ("player drops keep file order, sort folder tracks and expand local playlists in place");
+        {
+            const auto root = importFixtureDirectory();
+            const auto folder = root.getChildFile ("Album");
+            expect (folder.createDirectory());
+            const auto first = root.getChildFile ("Z.wav"), last = root.getChildFile ("A.wav");
+            const auto second = folder.getChildFile ("2.wav"), tenth = folder.getChildFile ("10.wav");
+            for (const auto& file : { first, last, second, tenth })
+                expect (writeImportWav (file, file.getFileNameWithoutExtension()));
+            const auto list = root.getChildFile ("Mix.m3u8");
+            expect (list.replaceWithText ("missing.wav\nA.wav\nZ.wav\nA.wav\n"));
+            LibraryImportService service;
+            bool completed = false;
+            expect (service.start ({ first, folder, list, last }, {}, [&] (LibraryImportResult result)
+            {
+                expect (! result.playlistImport && ! result.cancelled && result.error.isEmpty());
+                expect (! result.skippedPaths.isEmpty());
+                juce::Array<juce::File> actual;
+                for (const auto& item : result.tracks) actual.add (item.track.file);
+                expect (actual == juce::Array<juce::File> { first, second, tenth, last, first, last, last });
+                completed = true;
+            }, LibraryImportService::InputPurpose::playback));
+            expect (dispatchImportUntil ([&] { return completed; }));
+            expect (root.deleteRecursively());
+        }
+
         beginTest ("deduplicates direct file aliases by file identity");
         {
             const auto root = importFixtureDirectory();

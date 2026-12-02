@@ -8,6 +8,8 @@
 
 namespace
 {
+constexpr size_t maxPlayHistoryEntries = 500;
+
 std::string pathIndexKey (const juce::File& file)
 {
     const auto path = file.getFullPathName();
@@ -56,6 +58,10 @@ bool retainRemotePresentation (const TrackItem& current, const TrackItem& incomi
 }
 
 const std::vector<TrackItem>& MusicLibrary::getTracks() const noexcept { return tracks; }
+int MusicLibrary::getSavedTrackCount() const
+{
+    return static_cast<int> (std::count_if (tracks.begin(), tracks.end(), [] (const auto& track) { return track.inLibrary; }));
+}
 const std::vector<SavedPlaylist>& MusicLibrary::getPlaylists() const noexcept { return playlists; }
 const std::vector<juce::String>& MusicLibrary::getFavouriteTrackIds() const noexcept { return favourites; }
 
@@ -125,6 +131,7 @@ juce::String MusicLibrary::upsertTrack (TrackItem track)
                 track.inspectedPresentation = true;
             }
         }
+        track.inLibrary = current.inLibrary || track.inLibrary;
         static_cast<void> (replaceTrackAt (*existing, std::move (track), std::move (identity)));
         return id;
     }
@@ -151,6 +158,7 @@ bool MusicLibrary::replaceTrack (const juce::String& id, TrackItem replacement)
             && ! replacement.file.existsAsFile() && replacement.file == current.file)
             identity = current.fileIdentity;
     }
+    replacement.inLibrary = tracks[existing->second].inLibrary;
     return replaceTrackAt (existing->second, std::move (replacement), std::move (identity));
 }
 
@@ -282,7 +290,11 @@ std::vector<PlaylistEntry> MusicLibrary::addToPlaylist (
     if (playlist == nullptr || playlist->smartRules.has_value() || trackIds.empty() || std::any_of (trackIds.begin(), trackIds.end(),
         [&] (const auto& id) { return getTrack (id) == nullptr; })) return {};
     std::vector<PlaylistEntry> added;
-    for (const auto& id : trackIds) added.push_back ({ juce::Uuid().toString(), id });
+    for (const auto& id : trackIds)
+    {
+        includeTrackInLibrary (id);
+        added.push_back ({ juce::Uuid().toString(), id });
+    }
     const auto index = insertIndex < 0 ? static_cast<int> (playlist->entries.size())
                                       : juce::jmin (insertIndex, static_cast<int> (playlist->entries.size()));
     playlist->entries.insert (playlist->entries.begin() + index, added.begin(), added.end());
@@ -355,6 +367,7 @@ bool MusicLibrary::replacePlaylistEntries (const juce::String& playlistId,
 {
     auto* playlist = editablePlaylist (playlistId);
     if (playlist == nullptr || playlist->smartRules.has_value() || ! validEntries (entries) || playlist->entries == entries) return false;
+    for (const auto& entry : entries) includeTrackInLibrary (entry.trackId);
     playlist->entries = std::move (entries);
     playlist->updatedAtMs = juce::Time::currentTimeMillis();
     return true;
@@ -365,6 +378,7 @@ bool MusicLibrary::setFavourite (const juce::String& trackId, bool favourite)
     if (getTrack (trackId) == nullptr || isFavourite (trackId) == favourite) return false;
     if (favourite)
     {
+        includeTrackInLibrary (trackId);
         favourites.push_back (trackId);
         favouriteIds.insert (trackId.toStdString());
     }
@@ -381,9 +395,42 @@ bool MusicLibrary::isFavourite (const juce::String& trackId) const
     return favouriteIds.contains (trackId.toStdString());
 }
 
+void MusicLibrary::includeTrackInLibrary (const juce::String& id)
+{
+    tracks[trackIndices.at (id.toStdString())].inLibrary = true;
+}
+
+void MusicLibrary::recordPlay (const juce::String& trackId)
+{
+    if (getTrack (trackId) == nullptr) return;
+    playHistory.insert (playHistory.begin(), { juce::Uuid().toString(), trackId, juce::Time::currentTimeMillis() });
+    if (playHistory.size() > maxPlayHistoryEntries) playHistory.pop_back();
+}
+
+juce::StringArray MusicLibrary::discardUnusedTracks (std::unordered_set<std::string> retained)
+{
+    for (const auto& play : playHistory) retained.insert (play.trackId.toStdString());
+    juce::StringArray artwork;
+    const auto removed = std::erase_if (tracks, [&] (const TrackItem& track)
+    {
+        if (track.inLibrary || retained.contains (track.id.toStdString())) return false;
+        if (track.artworkCacheKey.isNotEmpty()) artwork.add (track.artworkCacheKey);
+        return true;
+    });
+    if (removed > 0)
+    {
+        trackIndices.clear();
+        remoteIndices.clear();
+        fileIdentityIndices.clear();
+        filePathIndices.clear();
+        for (size_t i = 0; i < tracks.size(); ++i) indexTrack (i);
+    }
+    return artwork;
+}
+
 bool MusicLibrary::restore (std::vector<TrackItem> restoredTracks,
                             std::vector<SavedPlaylist> restoredPlaylists,
-                            std::vector<juce::String> restoredFavourites)
+                            std::vector<juce::String> restoredFavourites, std::vector<PlayHistoryEntry> history)
 {
     MusicLibrary restored;
     std::set<juce::String> trackIds, playlistIds;
@@ -403,13 +450,25 @@ bool MusicLibrary::restore (std::vector<TrackItem> restoredTracks,
         restored.indexTrack (restored.tracks.size() - 1);
     }
     for (const auto& playlist : restoredPlaylists)
+    {
         if (playlist.id.isEmpty() || playlist.name.trim().isEmpty()
             || ! playlistIds.insert (playlist.id).second || ! restored.validEntries (playlist.entries)
             || (playlist.smartRules.has_value() && (! playlist.entries.empty()
                 || validateSmartPlaylistRules (*playlist.smartRules).failed())))
             return false;
+        for (const auto& entry : playlist.entries) restored.includeTrackInLibrary (entry.trackId);
+    }
     for (const auto& id : restoredFavourites)
+    {
         if (restored.getTrack (id) == nullptr || ! restored.favouriteIds.insert (id.toStdString()).second) return false;
+        restored.includeTrackInLibrary (id);
+    }
+    std::set<juce::String> historyIds;
+    for (const auto& entry : history)
+        if (entry.id.isEmpty() || ! historyIds.insert (entry.id).second || ! trackIds.contains (entry.trackId)
+            || entry.playedAtMs <= 0) return false;
+    if (history.size() > maxPlayHistoryEntries) history.resize (maxPlayHistoryEntries);
+    restored.playHistory = std::move (history);
     restored.playlists = std::move (restoredPlaylists);
     restored.favourites = std::move (restoredFavourites);
     *this = std::move (restored);

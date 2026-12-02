@@ -11,6 +11,31 @@ public:
 
     void runTest() override
     {
+        beginTest ("catalogue records outlive the queue only while saved or referenced by play history");
+        {
+            MusicLibrary library;
+            const auto add = [&] (juce::String item)
+            {
+                TrackItem track;
+                track.source.kind = TrackSource::Kind::catalog;
+                track.source.provider = "history";
+                track.source.itemId = item;
+                track.inLibrary = false;
+                return library.upsertTrack (std::move (track));
+            };
+            const auto played = add ("played"), expired = add ("expired"), queued = add ("queued"), saved = add ("saved");
+            expect (library.setFavourite (saved, true));
+            library.recordPlay (expired);
+            for (int i = 0; i < 500; ++i) library.recordPlay (played);
+            library.discardUnusedTracks ({ queued.toStdString() });
+            expectEquals (static_cast<int> (library.getPlayHistory().size()), 500);
+            expect (library.getTrack (expired) == nullptr && library.getTrack (queued) != nullptr);
+            library.discardUnusedTracks ({});
+            expect (library.getTrack (queued) == nullptr && library.getTrack (played) != nullptr);
+            expectEquals (library.getSavedTrackCount(), 1);
+            expect (library.isFavourite (saved));
+        }
+
         beginTest ("smart playlist lifecycle preserves rules and rejects manual entry edits");
         {
             MusicLibrary library;

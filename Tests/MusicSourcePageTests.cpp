@@ -85,14 +85,18 @@ public:
         if (! session) return;
         session->animations().setReduceMotionEnabled (true);
         SkinRenderer renderer;
-        SkinLayoutHost* activeLayout = nullptr;
+        struct SourcePageHost final : juce::Component
+        {
+            SkinLayoutHost* layout = nullptr;
+            std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() override
+            { return layout ? layout->createKeyboardFocusTraverser() : juce::Component::createKeyboardFocusTraverser(); }
+        } host;
         JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget t, const juce::String& style)
         {
-            const auto name = style == "default" && activeLayout ? activeLayout->ancillaryStyleFor (t) : style;
+            const auto name = style == "default" && host.layout ? host.layout->ancillaryStyleFor (t) : style;
             return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (t, name),
                 &session->animations(), session.get(), false, session.get() };
         }, renderer);
-        juce::Component host;
         host.setLookAndFeel (&adapter);
         OnlineMusicPanel online (player, adapter);
         juce::StringArray openedLinks;
@@ -133,7 +137,8 @@ public:
             host.addAndMakeVisible (c); expect (bindings.bind (desc.id, *c, report), report.toText());
         }
         SkinLayoutHost layout (manager, bindings);
-        activeLayout = &layout;
+        host.layout = &layout;
+        juce::ScopeGuard releaseLayout { [&] { host.layout = nullptr; host.setLookAndFeel (nullptr); } };
         host.setSize (1040, 700);
         host.addToDesktop (0); host.setVisible (true);
         activateNativeTestWindow (host);
@@ -189,11 +194,32 @@ public:
             if (! result) throw std::runtime_error ("Missing action " + std::string (title));
             return *result;
         };
+        const auto waitForMenu = [] ()
+        {
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1000;
+            while (! juce::Component::getCurrentlyModalComponent() && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            return juce::Component::getCurrentlyModalComponent();
+        };
+        const auto openKeyboardMenu = [&] (juce::Component& anchor)
+        {
+            activateNativeTestWindow (host);
+            anchor.grabKeyboardFocus();
+            expect (dispatchNativeFocusTestEvents (host, 5) && anchor.hasKeyboardFocus (false), anchor.getTitle());
+            host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey));
+            auto* menu = waitForMenu();
+            expect (menu != nullptr, "Return opens " + anchor.getTitle());
+            return menu;
+        };
         const auto click = [&] (juce::Component& owner, const char* title)
         {
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
             auto& b = button (owner, title);
-            expect (b.isShowing() && b.isEnabled(), title);
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1000;
+            while ((! b.isShowing() || ! b.isEnabled()) && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            expect (b.isShowing() && b.isEnabled(), juce::String (title)
+                + " showing=" + juce::String (static_cast<int> (b.isShowing()))
+                + " enabled=" + juce::String (static_cast<int> (b.isEnabled())));
             if (b.isShowing() && b.isEnabled()) { b.triggerClick(); juce::MessageManager::getInstance()->runDispatchLoopUntil (110); }
             completed();
         };
@@ -310,7 +336,7 @@ public:
             sources.setSize (380, 240);
             const auto metrics = adapter.controlStyleFor (sources, SkinRenderTarget::musicSources);
             expect (metrics && metrics->padding == 24.0f && metrics->itemGap == 12.0f);
-            auto* outer = dynamic_cast<juce::Viewport*> (sources.getChildComponent (0));
+            auto* outer = entries->findParentComponentOfClass<juce::Viewport>();
             if (! outer || ! outer->getViewedComponent()) { expect (false); return; }
             auto& form = *outer->getViewedComponent();
             auto* operationStatus = named<juce::Label> (sources, "Source task status");
@@ -338,7 +364,7 @@ public:
                         <= sources.getLocalArea (operationStatus, operationStatus->getLocalBounds()).getY());
                 if (busy)
                 {
-                    auto& stop = button (sources, "Cancel");
+                    auto& stop = button (sources, "Cancel source task");
                     expect (stop.isShowing() && stop.isEnabled() && jobProgress->isShowing());
                     expect (! stop.getBounds().intersects (operationStatus->getBounds())
                         && ! jobProgress->getBounds().intersects (operationStatus->getBounds())
@@ -346,7 +372,7 @@ public:
                 }
             };
             auto& webDavTab = button (sources, "WebDAV settings");
-            auto& cancelTask = button (sources, "Cancel");
+            auto& cancelTask = button (sources, "Cancel source task");
             const auto checkIntermediateSizes = [&] (bool busy)
             {
                 for (const auto skinId : { "com.example.tabbed-spacing", "com.example.directory-spacing" })
@@ -383,7 +409,7 @@ public:
             button (sources, "Import current folder").onClick();
             expect (dav.davBlocked.wait (3000)); sources.refresh();
             expect (service.view().busy); checkIntermediateSizes (true); checkDirectory (true); capture ("minimum-directory-busy", &sources);
-            button (sources, "Cancel").triggerClick();
+            cancelTask.triggerClick();
             juce::MessageManager::getInstance()->runDispatchLoopUntil (120);
             expect (! service.view().busy);
             dav.holdDav = false;
@@ -401,7 +427,7 @@ public:
         const auto selectorBeforeScroll = area->getBounds();
         click (sources, "Browse");
         expect (area->getBounds() == selectorBeforeScroll, "Switching scroll owners keeps the full-width area selector aligned");
-        auto* viewport = dynamic_cast<juce::Viewport*> (sources.getChildComponent (0));
+        auto* viewport = entries->findParentComponentOfClass<juce::Viewport>();
         auto* tableViewport = entries->getViewport();
         expect (viewport && viewport->getViewedComponent()->getHeight() == viewport->getHeight());
         expect (entries->rowCount() == 321, "The virtualized directory contains the complete listing");
@@ -467,11 +493,7 @@ public:
             expect (skinActions && skinActions->isShowing());
             if (skinActions)
             {
-                skinActions->grabKeyboardFocus();
-                host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey));
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
-                auto* popup = juce::Component::getCurrentlyModalComponent();
-                expect (popup != nullptr);
+                auto* popup = openKeyboardMenu (*skinActions);
                 if (popup) popup->getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::escapeKey));
                 dispatchNativeFocusTestEvents (host, 50);
                 expect (! juce::Component::getCurrentlyModalComponent() && skinActions->hasKeyboardFocus (false));
@@ -493,7 +515,7 @@ public:
             page (true, dark);
             expect (host.getLocalPoint (&sources, juce::Point<int>()) == sectionOrigin);
             expect (button (sources, "WebDAV settings").isShowing() && ! area->isShowing());
-            auto* view = dynamic_cast<juce::Viewport*> (sources.getChildComponent (0));
+            auto* view = entries->findParentComponentOfClass<juce::Viewport>();
             expect (view && sources.isShowing() && entries->getViewport()->isVerticalScrollBarShown()
                 && ! view->getVerticalScrollBar().isVisible());
             checkTitleInset (*entries);
@@ -503,37 +525,69 @@ public:
         server->setText ("not a server"); click (sources, "Test");
         expect (service.view().error.isNotEmpty()); capture ("sources-error");
         {
-            struct PaintCounter final : juce::Component { void paint (juce::Graphics&) override { ++calls; } int calls = 0; } counter;
-            password->addAndMakeVisible (counter);
-            counter.setBounds (password->getLocalBounds());
+            const auto capturePassword = [&] (const juce::String& value)
+            {
+                password->setText (value, false);
+                return password->createComponentSnapshot (password->getLocalBounds());
+            };
+            const auto first = capturePassword ("aaaaaa");
+            const auto second = capturePassword ("WWWWWW");
+            int differences = 0;
+            for (int y = 0; y < first.getHeight(); ++y)
+                for (int x = 0; x < first.getWidth(); ++x)
+                    if (first.getPixelAt (x, y) != second.getPixelAt (x, y)) ++differences;
+            expect (first.isValid() && first.getBounds() == second.getBounds());
+            expectEquals (differences, 0, "Outgoing snapshots render only the password mask");
+            password->setText ({}, false);
             session->animations().setReduceMotionEnabled (false);
             page (false);
-            expectEquals (counter.calls, 0, "Leaving the password editor must not capture the outgoing form");
             expect (online.isShowing());
             page (true);
             session->animations().setReduceMotionEnabled (true);
         }
 
-        beginTest ("Extension enablement opens search, playlist preview, page history and queue occurrence actions");
+        beginTest ("Extension enablement opens search, catalogue pages, page history and queue occurrence actions");
         area->setSelectedId (2, juce::sendNotificationSync);
         auto script = root.getChildFile ("recordings.js");
         auto text = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/sources/managed-catalogue.js").loadFileAsString();
         expect (script.replaceWithText (text.replace ("AUDIO_URL", address + "/music.wav")));
-        service.inspect (script); completed(); captureMatrix ("extension-candidate", true); click (sources, "Install"); click (sources, "Enabled");
+        service.inspect (script); completed(); captureMatrix ("extension-candidate", true); click (sources, "Install"); click (sources, "Enable extension");
         expect (service.view().configuration.importedSources.size() == 1 && service.view().configuration.importedSources.front().enabled);
         auto* q = named<juce::ComboBox> (sources, "Audio quality");
         expect (q && q->getNumItems() == 2);
         if (q) q->setSelectedId (2, juce::sendNotificationSync);
+        auto* lyricSource = named<juce::ComboBox> (sources, "Lyrics source");
+        expect (lyricSource && lyricSource->getNumItems() == 3);
+        if (lyricSource)
+        {
+            lyricSource->setSelectedId (2, juce::sendNotificationSync);
+            MusicSourceConfiguration reopened;
+            expect (MusicSourceStore (root.getChildFile ("sources.xml")).load (reopened).wasOk());
+            const auto& preference = reopened.preferences["performances"];
+            expectEquals (preference.lyrics, juce::String (MusicSourcePreference::lrclib));
+            expect (OnlineMusicCatalog::contentSource (reopened, "performances", "lyrics") == nullptr);
+            expect (OnlineMusicCatalog::selected (reopened, "performances", true) != nullptr);
+            lyricSource->setSelectedId (3, juce::sendNotificationSync);
+            const auto& config = service.view().configuration;
+            expect (OnlineMusicCatalog::contentSource (config, "performances", "lyrics") == &config.importedSources.front());
+        }
         capture ("sources-extensions"); captureMatrix ("extension-installed", true);
         page (false);
-        auto* query = named<juce::TextEditor> (online, "Search terms or playlist link");
+        auto* query = named<juce::TextEditor> (online, "Search terms");
         auto* results = named<SourceItemTable> (online, "Catalogue results");
         if (! query || ! results) { expect (false); return; }
+        const auto openPlaylist = [&] (const char* id)
+        {
+            const auto* catalogue = OnlineMusicCatalog::selected (service.view().configuration, "performances", false);
+            expect (catalogue != nullptr);
+            if (catalogue) service.playlist (catalogue->id, "performances", id);
+            completed();
+        };
         query->setText ("field"); click (online, "Search");
         expect (results->rowCount() == 1);
         results->selectRow (0);
         button (online, "Next").onClick();
-        expect (results->getSelectedRow() < 0 && ! button (online, "Add to queue").isEnabled());
+        expect (! button (online, "Add to queue").isEnabled());
         const auto waitForService = [&]
         {
             const auto end = juce::Time::getMillisecondCounterHiRes() + 5000;
@@ -562,16 +616,21 @@ public:
             bindings.find ("app.status")->setVisible (false);
             dynamic_cast<juce::Button*> (bindings.find ("library.browseAlbums"))->onClick();
             library.updateNavigation (true, true);
-            const auto libraryOrigin = host.getLocalPoint (bindings.find ("library.grid"), juce::Point<int>());
+            const auto libraryToolbar = host.getLocalArea (bindings.find ("library.browsePlaylists"),
+                bindings.find ("library.browsePlaylists")->getLocalBounds());
             capture ("library-native-" + juce::String (w) + (dark ? "-dark" : "-light"));
             page (false, dark); query->grabKeyboardFocus();
             auto* provider = named<juce::ComboBox> (online, "Catalogue provider and extension");
             const auto& search = button (online, "Search");
-            const auto& preview = button (online, "Preview playlist");
-            expect (provider && host.getLocalPoint (provider, juce::Point<int>()) == libraryOrigin);
+            auto* group = named<juce::ComboBox> (online, "Search result group");
+            const auto& back = button (online, "Previous view");
+            const auto onlineToolbar = host.getLocalArea (&back, back.getLocalBounds());
+            expect (onlineToolbar.getX() == libraryToolbar.getX()
+                && onlineToolbar.getCentreY() == libraryToolbar.getCentreY(),
+                "Library and Online align the leading edge and centre line of their top controls");
             expect (provider && ! provider->getBounds().intersects (query->getBounds()));
             expect (query->getBounds().getCentreY() == search.getBounds().getCentreY() && query->getRight() < search.getX());
-            expect (preview.getBounds().getCentreY() == search.getBounds().getCentreY() && search.getRight() < preview.getX());
+            expect (group && group->isShowing() && ! group->getBounds().intersects (search.getBounds()));
             expect (button (online, "Actions").isShowing() && ! button (online, "Music sources").isShowing());
             expect (query->hasKeyboardFocus (false) && results->getSelectedRow() == 0);
             expect (! button (online, "Open source link").isEnabled());
@@ -579,6 +638,32 @@ public:
             capture ("online-" + juce::String (w) + (dark ? "-dark" : "-light"));
         }
         beginTest ("Compact catalogue actions retain the selected resource and the page that opened the menu");
+        const auto menuAction = [&] (const juce::String& name)
+        {
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1000;
+            while (juce::Time::getMillisecondCounterHiRes() < deadline)
+            {
+                if (auto* menu = juce::Component::getCurrentlyModalComponent())
+                    for (auto* entry : menu->getChildren())
+                        if (auto* action = entry->getAccessibilityHandler(); action && action->getTitle() == name)
+                            return juce::Component::SafePointer<juce::Component> (entry);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            }
+            return juce::Component::SafePointer<juce::Component> {};
+        };
+        const auto invokeEntry = [] (juce::Component& entry)
+        {
+            auto* action = entry.getAccessibilityHandler();
+            return action && action->getActions().invoke (juce::AccessibilityActionType::press);
+        };
+        const auto chooseAction = [&] (const juce::String& name)
+        {
+            auto entry = menuAction (name);
+            const bool invoked = entry && invokeEntry (*entry);
+            expect (invoked, name);
+            if (! invoked) juce::PopupMenu::dismissAllActiveMenus();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
+        };
         {
             const auto originalSkin = manager.activeSelection();
             expect (manager.activate ({ "com.example.directory-spacing", "1.0.0" }, false, report), report.toText());
@@ -596,31 +681,27 @@ public:
                 expect (results->getViewport()->getMaximumVisibleHeight() >= results->getRowHeight());
             };
             checkCompact(); capture ("minimum-catalogue-selection", &online);
-            const auto dismiss = [&] (int id)
-            {
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
-                auto* menu = juce::Component::getCurrentlyModalComponent();
-                expect (menu != nullptr);
-                if (menu) menu->exitModalState (id);
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
-            };
             auto sizeBefore = player.getPlaylist().size();
             more.grabKeyboardFocus();
             expect (more.hasKeyboardFocus (false));
             host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey));
-            dismiss (2);
+            chooseAction ("Add to queue");
             expectEquals (player.getPlaylist().size(), sizeBefore + 1);
             more.onClick();
+            auto oldAction = menuAction ("Add to queue");
+            expect (oldAction != nullptr, "The current selection offers Add to queue before changing page");
             service.nextPage();
             waitForService();
-            dismiss (2);
+            if (oldAction) invokeEntry (*oldAction);
+            juce::PopupMenu::dismissAllActiveMenus();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
             expectEquals (player.getPlaylist().size(), sizeBefore + 1, "A compact-menu result from the old page cannot enqueue its successor");
             online.refresh();
             button (online, "Previous").onClick(); completed();
-            query->setText ("restricted"); click (online, "Preview playlist");
+            openPlaylist ("restricted");
             expect (service.view().error.isNotEmpty()); checkCompact(); capture ("minimum-catalogue-error", &online);
-            query->setText ("share/field"); click (online, "Preview playlist");
-            more.onClick(); dismiss (4); completed();
+            openPlaylist ("field");
+            more.onClick(); chooseAction ("Save as new"); completed();
             expect (service.view().error.isEmpty() && player.getLibrary().getPlaylists().size() == 1);
             if (! player.getLibrary().getPlaylists().empty())
             {
@@ -644,17 +725,15 @@ public:
         } while (! heard && juce::Time::getMillisecondCounterHiRes() < deadline);
         expect (heard, player.getViewState().remotePlaybackError);
         button (online, "Actions").onClick();
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
-        if (auto* menu = juce::Component::getCurrentlyModalComponent()) menu->exitModalState (6);
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
+        chooseAction ("Music sources");
         expect (sources.isShowing());
         page (false);
         expect (query->getText() == "field" && results->getSelectedRow() == 0);
-        query->setText ("share/field"); click (online, "Preview playlist"); click (online, "Save as new");
+        openPlaylist ("field"); click (online, "Save as new");
         expect (player.getLibrary().getPlaylists().size() == 1 && player.getLibrary().getPlaylists().front().entries.size() == 3);
         click (online, "Update playlist");
         expect (player.getLibrary().getPlaylists().size() == 1);
-        beginTest ("Playlist updates select only saved copies from the previewed extension");
+        beginTest ("Playlist updates select only saved copies from the current extension");
         const auto firstId = service.view().configuration.importedSources.front().id;
         const auto original = player.getLibrary().getPlaylists().front().id;
         expect (player.renameSavedPlaylist (original, "First source"));
@@ -674,7 +753,7 @@ public:
             return false;
         };
         expect (selectProvider ("Recordings / Second catalogue"));
-        click (online, "Preview playlist");
+        openPlaylist ("field");
         expect (service.view().page && service.view().page->sourceId == secondId);
         expect (! button (online, "Update playlist").isShowing());
         click (online, "Save as new");
@@ -684,9 +763,9 @@ public:
         click (online, "Save as new");
         expect (player.renameSavedPlaylist (player.getLibrary().getPlaylists().back().id, "Second B"));
         online.refresh();
+        activateNativeTestWindow (host);
         button (online, "Update playlist").onClick();
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
-        auto* choices = juce::Component::getCurrentlyModalComponent();
+        auto* choices = waitForMenu();
         expect (choices != nullptr);
         if (choices)
         {
@@ -700,7 +779,7 @@ public:
             completed();
             expect (service.view().error.isEmpty(), service.view().error);
         }
-        query->setText ("restricted"); click (online, "Preview playlist");
+        openPlaylist ("restricted");
         expect (service.view().error.isNotEmpty()); capture ("online-error"); captureMatrix ("online-error", false);
         beginTest ("Search-only catalogues switch independently of an implicit LX resolver");
         expect (service.setEnabled (firstId, false).wasOk());
@@ -738,8 +817,10 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         }
         beginTest ("Source details expose the inspected revision's update notice and homepage");
         page (true); area->setSelectedId (2, juce::sendNotificationSync); completed();
-        auto* installed = named<juce::ComboBox> (sources, "Extension");
-        if (installed) installed->setSelectedItemIndex (installed->getNumItems() - 1, juce::sendNotificationSync);
+        auto* installed = named<juce::ComboBox> (sources, "Installed extensions");
+        expect (installed && installed->getNumItems() > 1);
+        if (! installed || installed->getNumItems() < 2) return;
+        installed->setSelectedItemIndex (installed->getNumItems() - 1, juce::sendNotificationSync);
         auto* updateLabel = named<juce::TextEditor> (sources, "Source update");
         expect (updateLabel && updateLabel->isShowing() && updateLabel->getText().contains ("recording source update"));
         expect (named<juce::Button> (sources, "Homepage") && named<juce::Button> (sources, "Update link"));
@@ -749,13 +830,17 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         capture ("sources-update", &sources); captureMatrix ("extension-assignments", true);
         const auto checkExtensionFocus = [&] (bool pending)
         {
-            std::vector<juce::Component*> sequence { &button (sources, "Extension actions"), updateLabel,
-                &button (sources, "Homepage"), &button (sources, "Update link") };
-            if (pending) sequence.push_back (&button (sources, "Install"));
-            sequence.push_back (&button (sources, "Import extension"));
-            for (const auto title : { "Provider", "Catalogue source", "Playback source", "Audio quality" })
-                if (auto* field = named<juce::ComboBox> (sources, title); field && field->isShowing() && field->isEnabled())
-                    sequence.push_back (field);
+            std::vector<juce::Component*> sequence;
+            if (! pending)
+                sequence = { &button (sources, "Import extension"), installed,
+                             &button (sources, "Enable extension"), &button (sources, "Extension actions") };
+            sequence.insert (sequence.end(), { updateLabel, &button (sources, "Homepage"), &button (sources, "Update link") });
+            if (pending)
+                sequence.insert (sequence.end(), { &button (sources, "Install"), &button (sources, "Cancel extension review") });
+            else
+                for (const auto title : { "Provider", "Catalogue source", "Playback source", "Audio quality", "Lyrics source" })
+                    if (auto* field = named<juce::ComboBox> (sources, title); field && field->isShowing() && field->isEnabled())
+                        sequence.push_back (field);
             sequence.front()->grabKeyboardFocus();
             for (bool forward : { true, false })
             {
@@ -776,16 +861,12 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         service.inspect (candidateFile); completed();
         expect (service.view().inspected.has_value());
         checkExtensionFocus (true);
-        if (installed && installed->getNumItems() > 1)
+        click (sources, "Cancel extension review");
         {
             auto& actions = button (sources, "Extension actions");
             const int originalIndex = installed->getSelectedItemIndex();
             const int sourceCount = static_cast<int> (service.view().configuration.importedSources.size());
-            actions.grabKeyboardFocus();
-            host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey));
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
-            auto* menu = juce::Component::getCurrentlyModalComponent();
-            expect (menu != nullptr);
+            auto* menu = openKeyboardMenu (actions);
             installed->setSelectedItemIndex (originalIndex == 0 ? 1 : 0, juce::sendNotificationSync);
             if (menu) menu->exitModalState (3);
             dispatchNativeFocusTestEvents (host, 100);
@@ -807,34 +888,32 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         click (sources, "Clear unused audio");
         expect (service.view().error.isEmpty(), service.view().error);
         expect (service.setEnabled (firstId, true).wasOk());
-        beginTest ("Library refresh reports an unavailable original source at its menu entry point");
+        beginTest ("Library refresh updates saved entries quietly and reports an unavailable source through its menu");
+        const auto originalEntries = player.getLibrary().getPlaylist (original)->entries;
+        expect (! originalEntries.empty());
+        if (originalEntries.empty()) return;
+        expect (player.removeCollectionEntries ("playlist:" + original, { originalEntries.front().id }));
+        expectEquals (static_cast<int> (player.getLibrary().getPlaylist (original)->entries.size()), 2);
         library.selectCollection ("playlist:" + original);
         expect (layout.apply (SkinLayoutEntry::collection, host.getLocalBounds(), 1, report, WorkspaceMode::listening, {}, session), report.toText());
         juce::String notice;
         bool error = false;
-        library.onStatus = [&] (auto message, bool failed) { notice = message; error = failed; };
+        int statusMessages = 0;
+        library.onStatus = [&] (auto message, bool failed) { notice = message; error = failed; ++statusMessages; };
         const auto refreshFromMenu = [&]
         {
             auto* anchor = bindings.find ("library.actions");
-            anchor->grabKeyboardFocus();
-            expect (dispatchNativeFocusTestEvents (host, 10) && anchor->hasKeyboardFocus (false));
-            host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey));
-            const auto until = juce::Time::getMillisecondCounterHiRes() + 1000;
-            while (! juce::Component::getCurrentlyModalComponent() && juce::Time::getMillisecondCounterHiRes() < until)
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
-            auto* menu = juce::Component::getCurrentlyModalComponent();
-            expect (menu != nullptr);
+            auto* menu = openKeyboardMenu (*anchor);
             if (! menu) return;
-            menu->exitModalState (45);
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+            chooseAction ("Refresh from catalogue");
             waitForService();
         };
         refreshFromMenu();
-        expect (! error && notice.isNotEmpty() && notice == service.view().message
+        expect (! error && notice.isEmpty() && statusMessages == 0 && service.view().error.isEmpty()
                 && player.getLibrary().getPlaylist (original)->entries.size() == 3, notice);
         expect (service.setEnabled (firstId, false).wasOk());
         refreshFromMenu();
-        expect (error && notice == service.view().error && notice.containsIgnoreCase ("original"), notice);
+        expect (error && statusMessages == 1 && notice == service.view().error && notice.containsIgnoreCase ("original"), notice);
 
         beginTest ("A 0.12 Effects layout retains all six section states after visiting Sources");
         const auto legacy = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/LegacySettingsDomain");
@@ -859,34 +938,31 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         expect (bindings.find ("effects.chain")->isShowing() && ! bindings.find ("effects.chain")->getBounds().isEmpty());
         expect (! session->runtimeReport().hasErrors(), session->runtimeReport().toText());
         beginTest ("Native task buttons transfer keyboard focus at scan boundaries in staged and continuous skins");
-        const auto key = [&] (int code)
-        {
-            host.getPeer()->handleKeyPress (juce::KeyPress (code));
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (code == juce::KeyPress::tabKey ? 1 : 120);
-        };
-        const auto tabTo = [&] (juce::Component& control)
-        {
-            if (! host.hasKeyboardFocus (true))
-            {
-                auto* anchor = bindings.find ("settings.open");
-                layout.revealComponent (*anchor);
-                const auto point = host.getLocalPoint (anchor, anchor->getLocalBounds().getCentre()).toFloat();
-                const auto now = juce::Time::currentTimeMillis();
-                host.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, now);
-                host.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point,
-                    juce::ModifierKeys::leftButtonModifier, 0, 0, now + 1);
-                host.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, now + 2);
-            }
-            for (int i = 0; i < 100 && ! control.hasKeyboardFocus (true); ++i) key (juce::KeyPress::tabKey);
-            expect (control.hasKeyboardFocus (true), "Keyboard traversal reaches " + control.getTitle());
-            return control.hasKeyboardFocus (true);
-        };
-        const auto waitFor = [] (const auto& condition)
+        const auto waitFor = [&] (const auto& condition)
         {
             const auto until = juce::Time::getMillisecondCounterHiRes() + 4000;
             while (! condition() && juce::Time::getMillisecondCounterHiRes() < until)
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+                if (! dispatchNativeFocusTestEvents (host, 5)) return false;
             return condition();
+        };
+        const auto key = [&] (int code)
+        {
+            host.getPeer()->handleKeyPress (juce::KeyPress (code));
+            expect (dispatchNativeFocusTestEvents (host, 1), "Task input retains its foreground native peer");
+        };
+        const auto tabTo = [&] (juce::Component& control)
+        {
+            activateNativeTestWindow (host);
+            auto* previous = layout.createKeyboardFocusTraverser()->getPreviousComponent (&control);
+            expect (previous != nullptr, "Previous focus target for " + control.getTitle());
+            if (! previous) return false;
+            layout.revealComponent (*previous);
+            previous->grabKeyboardFocus();
+            expect (dispatchNativeFocusTestEvents (host, 5) && previous->hasKeyboardFocus (true), "Focus before " + control.getTitle());
+            key (juce::KeyPress::tabKey);
+            const auto reached = waitFor ([&] { return control.hasKeyboardFocus (true); });
+            expect (reached, "Keyboard traversal reaches " + control.getTitle());
+            return reached;
         };
         SettingsSection focusSection = SettingsSection::plugins;
         for (auto* task : { &plugins.taskButtons, &folders.taskButtons, &loudness.taskButtons })
@@ -905,12 +981,12 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
             key (juce::KeyPress::returnKey);
             expect (waitFor ([&] { return player.getPluginScanStatus().currentItem.isNotEmpty(); }));
             plugins.refreshScanState();
-            expect (cancel.isShowing() && cancel.hasKeyboardFocus (false), skin.id + " scan hands focus to Cancel");
+            expect (waitFor ([&] { return cancel.isShowing() && cancel.hasKeyboardFocus (false); }), skin.id + " scan hands focus to Cancel");
             if (cancel.hasKeyboardFocus (false)) key (juce::KeyPress::returnKey);
             else player.cancelPluginScan();
             expect (waitFor ([&] { return ! player.getPluginScanStatus().scanning; }));
             plugins.refreshScanState();
-            expect (start.isShowing() && start.hasKeyboardFocus (false), skin.id + " cancellation returns focus to Scan");
+            expect (waitFor ([&] { return start.isShowing() && start.hasKeyboardFocus (false); }), skin.id + " cancellation returns focus to Scan");
         }
         expect (manager.activate ({ "builtin.default", "1.1.0" }, false, report), report.toText());
         session = manager.activeSession();
@@ -946,7 +1022,7 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         page (true, false, focusSection); loudness.refresh();
         if (tabTo (*bindings.find ("settings.loudness.analyze"))) key (juce::KeyPress::returnKey);
         auto* stopAnalysis = bindings.find ("settings.loudness.cancel");
-        expect (player.getLoudnessScanStatus().running && stopAnalysis->hasKeyboardFocus (false),
+        expect (waitFor ([&] { return player.getLoudnessScanStatus().running && stopAnalysis->hasKeyboardFocus (false); }),
                 "A library analysis hands focus to Cancel");
         auto* other = bindings.find ("settings.section.sources");
         tabTo (*other);

@@ -177,7 +177,8 @@
                 const response = lxHandler({ source:provider, action:legacyAction, info })
                 check(typeof response?.then === 'function', 'LX handler must return a Promise')
                 const value = await response
-                if (action === 'resolve' || action === 'artwork') return { url:string(value,16384,'LX URL') }
+                if (action === 'artwork') return { url:optional(value,16384,'LX artwork URL') }
+                if (action === 'resolve') return { url:string(value,16384,'LX URL') }
                 return value
             })
         }

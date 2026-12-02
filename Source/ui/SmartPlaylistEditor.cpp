@@ -5,8 +5,9 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
+#include <cerrno>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 
 namespace
@@ -168,8 +169,11 @@ private:
                 {
                     const auto text = value.getText().trim().toStdString();
                     double number = 0;
-                    const auto parsed = std::from_chars (text.data(), text.data() + text.size(), number);
-                    rule().numberValue = parsed.ec == std::errc() && parsed.ptr == text.data() + text.size()
+                    char* end = nullptr;
+                    errno = 0;
+                    if (! text.empty() && text.find_first_of ("xX") == std::string::npos && text.front() != '+')
+                        number = std::strtod (text.c_str(), &end);
+                    rule().numberValue = errno != ERANGE && end == text.c_str() + text.size() && std::isfinite (number)
                         ? number : std::numeric_limits<double>::quiet_NaN();
                 }
                 list.owner.updatePreview();

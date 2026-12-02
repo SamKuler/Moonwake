@@ -46,6 +46,7 @@ public:
     SystemPlaybackControllerTests() : UnitTest ("SystemPlaybackController", "audio") {}
     void runTest() override
     {
+        beginTest ("Switching output preserves selected media, paused position and stored effect bypass");
         const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
         expect (root.createDirectory().wasOk());
         juce::ScopeGuard cleanup { [&] { deleteTestDirectory (root); } };
@@ -68,7 +69,6 @@ public:
         expect (player.seekToSeconds (2.5));
         player.setAllEffectsBypassed (true);
 
-        beginTest ("Switching output preserves selected media, paused position and stored effect bypass");
         expect (! player.isSystemPlaybackEnabled());
         const auto id = player.getViewState().selectedTrackId;
         expect (player.setSystemPlaybackEnabled (true), player.getLastStatusMessage());
@@ -145,6 +145,7 @@ public:
             track.track.source.kind = TrackSource::Kind::catalog;
             track.track.source.provider = "fixture"; track.track.source.itemId = "native-only";
             player.importPreparedTracks ({ track }, "all");
+            const auto priorHistory = player.getLibrary().getPlayHistory();
             expect (player.playLibraryTracks ({ track.track.id }));
             expect (player.setPlaying (false));
             expect (player.seekToSeconds (4.25));
@@ -165,12 +166,17 @@ public:
             release = true;
             expect (awaitNative(), player.getLastStatusMessage());
             expect (native.open && ! native.playing);
+            expect (player.getLibrary().getPlayHistory() == priorHistory);
             const auto beforeRefresh = native.opens;
             player.setRemotePlaybackResolver (resolver);
             expect (awaitNative(), player.getLastStatusMessage());
             expectEquals (native.opens, beforeRefresh + 1);
             expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 4.25, 0.0001);
             expect (! player.isPlaying());
+            expect (player.setPlaying (true));
+            player.synchronizePlayback();
+            expectEquals (static_cast<int> (player.getLibrary().getPlayHistory().size()), static_cast<int> (priorHistory.size()) + 1);
+            expect (player.setPlaying (false));
             juce::MemoryBlock original (server.wav.getDataSize());
             expect (native.media.stream != nullptr);
             if (native.media.stream)
@@ -187,6 +193,25 @@ public:
             player.synchronizePlayback();
         }
 #endif
+
+        beginTest ("Reloading the same occurrence after a native read error records a new playback start");
+        expect (player.setPlaying (true));
+        player.synchronizePlayback();
+        const auto failedOccurrence = player.getLoadedTrackId();
+        const auto previousPlayCount = static_cast<int> (player.getLibrary().getPlayHistory().size());
+        native.status.error = "Native audio read failed.";
+        player.synchronizePlayback();
+        expect (player.handlePlaybackReadError());
+        expect (player.getLoadedTrackId().isEmpty());
+        expect (player.setPlaying (true));
+        player.synchronizePlayback();
+        expectEquals (player.getLoadedTrackId(), failedOccurrence);
+        expectEquals (static_cast<int> (player.getLibrary().getPlayHistory().size()), previousPlayCount + 1);
+        expect (player.setPlaying (false));
+        expect (player.seekToSeconds (2.0));
+        expect (player.setPlaying (true));
+        player.synchronizePlayback();
+        expectEquals (static_cast<int> (player.getLibrary().getPlayHistory().size()), previousPlayCount + 1);
 
         beginTest ("Native format or output failures retain the file for processed playback");
         native.status.error = "Native decoder does not support this presentation.";

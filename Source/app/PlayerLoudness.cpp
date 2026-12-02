@@ -35,7 +35,8 @@ juce::String normalizationSourceKey (const TrackItem& track)
 void PlayerController::refreshNormalizationGains()
 {
     std::map<juce::String, std::vector<TrackItem>> albums;
-    for (const auto& track : library.getTracks()) albums[loudnessAlbumKey (track)].push_back (track);
+    for (const auto& track : library.getTracks())
+        if (track.inLibrary) albums[loudnessAlbumKey (track)].push_back (track);
     albumSignatures.clear();
     for (const auto& [key, tracks] : albums) albumSignatures[key] = loudnessAlbumSignature (tracks);
     std::set<juce::String> currentSources;
@@ -84,7 +85,9 @@ std::shared_ptr<std::atomic<float>> PlayerController::normalizationGainFor (cons
 bool PlayerController::startLoudnessScan()
 {
     pollLoudnessScan();
-    if (! loudnessScan.start (library.getTracks())) return false;
+    auto tracks = library.getTracks();
+    std::erase_if (tracks, [] (const auto& track) { return ! track.inLibrary; });
+    if (! loudnessScan.start (std::move (tracks))) return false;
     loudnessScanStatus = loudnessScan.drainUpdates();
     return true;
 }
@@ -93,7 +96,7 @@ void PlayerController::cancelLoudnessScan() { loudnessScan.cancel(); }
 int PlayerController::getMeasuredTrackCount() const
 {
     return static_cast<int> (std::count_if (library.getTracks().begin(), library.getTracks().end(),
-        [] (const auto& track) { return track.loudness.trackGainDb.has_value(); }));
+        [] (const auto& track) { return track.inLibrary && track.loudness.trackGainDb.has_value(); }));
 }
 
 void PlayerController::pollLoudnessScan()

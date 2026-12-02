@@ -21,6 +21,7 @@ struct TrackItem
     juce::String artworkUrl, externalUrl;
     juce::String id { juce::Uuid().toString() };
     juce::String libraryId;
+    bool inLibrary = true;
     juce::String title;
     juce::String artist;
     juce::StringArray artists;

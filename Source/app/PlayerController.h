@@ -96,8 +96,11 @@ public:
     [[nodiscard]] juce::String getLibrarySearchQuery() const { return librarySearchQuery; }
     void setLibraryBrowseState (juce::String collectionId, juce::String query);
     juce::String importPreparedTracks (std::vector<TrackMetadataResult>,
-                                      const juce::String& targetCollectionId);
-    juce::String importPreparedPlaylist (juce::String name, std::vector<TrackMetadataResult>);
+                                      const juce::String& targetCollectionId,
+                                      juce::String* warningMessage = nullptr);
+    bool playDroppedTracks (std::vector<TrackMetadataResult>, juce::String* warningMessage = nullptr);
+    juce::String importPreparedPlaylist (juce::String name, std::vector<TrackMetadataResult>,
+                                        juce::String* warningMessage = nullptr);
     juce::String createSavedPlaylist (juce::String name);
     juce::String createSmartPlaylist (juce::String name, const SmartPlaylistRules&);
     bool updateSmartPlaylist (const juce::String& id, juce::String name, const SmartPlaylistRules&);
@@ -377,6 +380,8 @@ private:
     std::map<juce::String, uint64_t> artworkRequests;
     uint64_t nextArtworkRequest = 0;
     PlaybackCoordinator playbackCoordinator;
+    juce::String lastPlayedOccurrence;
+    void recordStartedOccurrence();
     PlaybackCheckpoint playbackCheckpoint;
     WorkspaceMode workspaceMode = WorkspaceMode::listening;
     ListeningView preferredListeningView = ListeningView::deck;

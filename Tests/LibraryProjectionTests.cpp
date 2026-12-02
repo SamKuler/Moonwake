@@ -87,8 +87,8 @@ public:
             expectWithinAbsoluteError (summary.durationSeconds, 12.0, 0.001);
             expect (summary.artworkKeys == juce::StringArray { "cover-a" });
             const auto cards = libraryCollectionSummaries (library, "playlists", 10 * day);
-            expectEquals (static_cast<int> (cards.size()), 2);
-            if (cards.size() == 2) expect (cards[1] == summary);
+            expectEquals (static_cast<int> (cards.size()), 3);
+            if (cards.size() == 3) expect (cards[2] == summary);
             expect (libraryTracks (library, queue, "playlist:" + id, 10 * day + 1).empty());
             expect (library.setFavourite (b.id, true));
             const auto later = libraryTracks (library, queue, "playlist:" + id, 10 * day + 1);
@@ -103,7 +103,7 @@ public:
             MusicLibrary library;
             PlaylistModel queue;
             const auto empty = libraryCollectionSummaries (library, "playlists");
-            expectEquals (static_cast<int> (empty.size()), 1);
+            expectEquals (static_cast<int> (empty.size()), 2);
             expectEquals (empty.front().id, juce::String ("favourites"));
             const auto id = library.createPlaylist ("Custom cover");
             expect (library.setPlaylistArtwork (id, "custom-key"));
@@ -236,23 +236,23 @@ public:
             saved[1].createdAtMs = saved[1].updatedAtMs = 0;
             expect (library.restore (library.getTracks(), saved, { ids[0], ids[1] }));
             const auto summaries = libraryCollectionSummaries (library, "playlists");
-            expectEquals (static_cast<int> (summaries.size()), 3);
+            expectEquals (static_cast<int> (summaries.size()), 4);
             expectEquals (summaries.front().id, juce::String ("favourites"));
-            if (summaries.size() == 3)
+            if (summaries.size() == 4)
             {
-                expectEquals (summaries[1].id, "playlist:" + firstId);
-                expectEquals (summaries[2].id, "playlist:" + secondId);
-                expectEquals (summaries[1].name, juce::String ("Shared name"));
-                expectEquals (summaries[2].name, summaries[1].name);
-                expectEquals (summaries[1].trackCount, 8);
-                expectWithinAbsoluteError (summaries[1].durationSeconds, 74.25, 0.000001);
-                expectEquals (summaries[1].createdAtMs, saved[0].createdAtMs);
-                expect (summaries[1].artworkKeys == juce::StringArray { "cover-a", "cover-b", "cover-c", "cover-d" });
-                expectEquals (summaries[2].trackCount, 0);
-                expectWithinAbsoluteError (summaries[2].durationSeconds, 0.0, 0.000001);
-                expectEquals (summaries[2].createdAtMs, juce::int64 { 0 });
-                expect (summaries[2].artworkKeys.isEmpty());
-                expect (libraryCollectionSummary (library, queue, "playlist:" + firstId) == summaries[1]);
+                expectEquals (summaries[2].id, "playlist:" + firstId);
+                expectEquals (summaries[3].id, "playlist:" + secondId);
+                expectEquals (summaries[2].name, juce::String ("Shared name"));
+                expectEquals (summaries[3].name, summaries[2].name);
+                expectEquals (summaries[2].trackCount, 8);
+                expectWithinAbsoluteError (summaries[2].durationSeconds, 74.25, 0.000001);
+                expectEquals (summaries[2].createdAtMs, saved[0].createdAtMs);
+                expect (summaries[2].artworkKeys == juce::StringArray { "cover-a", "cover-b", "cover-c", "cover-d" });
+                expectEquals (summaries[3].trackCount, 0);
+                expectWithinAbsoluteError (summaries[3].durationSeconds, 0.0, 0.000001);
+                expectEquals (summaries[3].createdAtMs, juce::int64 { 0 });
+                expect (summaries[3].artworkKeys.isEmpty());
+                expect (libraryCollectionSummary (library, queue, "playlist:" + firstId) == summaries[2]);
             }
             const auto all = libraryCollectionSummary (library, queue, "all");
             expectEquals (all.name, juce::String ("All songs"));

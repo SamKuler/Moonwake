@@ -295,12 +295,30 @@ moonwake.register({name:'Collection fixture',version:'1',providers:[
             expect (button && button->isVisible() && button->isEnabled(), title);
             if (button && button->isVisible() && button->isEnabled()) button->onClick();
         };
+        MusicLibraryPanel browser (player, adapter);
+        browser.showOnline();
+        const auto catalogPage = api.view().page;
         invoke ("Add to queue");
         expectEquals (player.getPlaylist().size(), 1);
+        expect (libraryTracks (player.getLibrary(), player.getPlaylist(), "all").empty());
         invoke ("Play selected track");
         expect (awaitCollections ([&] { return ! player.getViewState().loading; }));
         expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
         expect (player.getLoadedTrackId().isNotEmpty());
+        browser.refresh();
+        expect (browser.page() == MusicLibraryPanel::Page::online && api.view().page == catalogPage);
+        expect (libraryTracks (player.getLibrary(), player.getPlaylist(), "all").empty());
+        const auto recentlyPlayed = libraryTracks (player.getLibrary(), player.getPlaylist(), "history");
+        expectEquals (static_cast<int> (recentlyPlayed.size()), 1);
+        if (! recentlyPlayed.empty()) expectEquals (recentlyPlayed.front().source.identity(), catalogPage->items.front().track.source.identity());
+        PlayerAppState playbackOnly;
+        juce::String stateError;
+        expect (player.captureStateSnapshot (playbackOnly, stateError), stateError);
+        playbackOnly.playlist = {};
+        const auto restored = AppStateStore::fromValueTree (AppStateStore::toValueTree (playbackOnly));
+        expectEquals (static_cast<int> (restored.library.getTracks().size()), 1);
+        expect (libraryTracks (restored.library, restored.playlist, "all").empty());
+        expect (restored.library.getPlayHistory() == playbackOnly.library.getPlayHistory());
         invoke ("Save as new");
         if (! completed()) return;
         panel.refresh();
@@ -309,6 +327,7 @@ moonwake.register({name:'Collection fixture',version:'1',providers:[
         {
             const auto& saved = player.getLibrary().getPlaylists().front();
             expect (saved.catalogSourceId == id && saved.catalogPlaylistId == "weekly" && saved.entries.size() == 3);
+            expectEquals (static_cast<int> (libraryTracks (player.getLibrary(), player.getPlaylist(), "all").size()), 3);
         }
         expectEquals (device->setupChanges, initialSetupChanges);
 
@@ -349,7 +368,7 @@ moonwake.register({name:'Collection fixture',version:'1',providers:[
             if (providers->getItemText (i).startsWith ("Search archive")) providers->setSelectedItemIndex (i, juce::sendNotificationSync);
         panel.refresh();
         expect (! list->isVisible() && ! type->isVisible());
-        auto* query = collectionControl<juce::TextEditor> (panel, "Search terms or playlist link");
+        auto* query = collectionControl<juce::TextEditor> (panel, "Search terms");
         expect (query != nullptr);
         if (query)
         {
@@ -441,7 +460,7 @@ moonwake.register({name:'Collection fixture',version:'1',providers:[
             table.getHeader().addColumn ("Album", 4, 150, 70, -1);
             table.showPageRowNumbers();
             table.rowCount = [] { return 1; };
-            table.row = [] (int) { return SourceItemTable::Row { "Title", "Artist", "3:03", "Album", "Archive" }; };
+            table.row = [] (int) { return SourceItemTable::Row { "Title", "Artist", "3:03", "Album", {} }; };
             host.addAndMakeVisible (table);
             table.setBounds (10, 10, 700, 150);
             table.updateContent();
@@ -705,7 +724,7 @@ moonwake.register({name:'Queue fixture',version:'1',providers:[
         expect (peer->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey)));
         expectEquals (player.getPlaylist().size(), 5);
         expectEquals (player.getPlaylist().getSelectedIndex(), 3);
-        auto* searchText = collectionControl<juce::TextEditor> (panel, "Search terms or playlist link");
+        auto* searchText = collectionControl<juce::TextEditor> (panel, "Search terms");
         expect (searchText != nullptr);
         if (searchText)
         {
@@ -1061,10 +1080,19 @@ moonwake.register({name:'Browse fixture',version:'1',providers:[
    albumRef:albumId?{id:albumId,name:album}:undefined
  });
  if(provider==='basic') {
+   if(params.query==='duet') return {items:[{id:'duet',title:'Night Tapes',artists:['Northbound','\u5317\u5cb8\u4e50\u56e2'],album:'Session '.repeat(32),durationSeconds:180}],nextCursor:null};
    return {items:[{id:'s1',title:'Found for ' + params.query,artists:['Northbound'],album:'Night Tapes',durationSeconds:180}],nextCursor:null,total:1};
  }
  if(action==='search') {
-   return {items:[track('t1','Harbour Song','Harbour Sessions','alb.harbour')],nextCursor:null,total:1};
+   if(params.query==='long list') return {items:Array.from({length:50},(_,i)=>track('long'+i,'Track '+i,'Harbour Sessions','alb.harbour')),nextCursor:null,total:50};
+   if(params.query==='namesakes') {
+     const first=track('t1','First','Shared Title','alb.first');
+     const second={...track('t2','Second','Shared Title','alb.second'),artistRefs:[{id:'art.second',name:'Northbound'}]};
+     return {items:[{...first,id:'anonymous',artistRefs:[],albumRef:undefined},first,second],nextCursor:null};
+   }
+   return {items:[track('t1','Harbour Song','Harbour Sessions','alb.harbour'),
+                  {...track('t2','Distant Bell','Harbour Sessions','alb.harbour'),artistRefs:[],albumRef:undefined},
+                  track('t3','December','Winter Sketches','alb.winter')],nextCursor:null,total:3};
  }
  if(action==='artist') {
    if(params.section==='albums') {
@@ -1131,18 +1159,19 @@ moonwake.register({name:'Browse fixture',version:'1',providers:[
         panel.refresh();
 
         auto* providerBox = collectionControl<juce::ComboBox> (panel, "Catalogue provider and extension");
-        auto* query = collectionControl<juce::TextEditor> (panel, "Search terms or playlist link");
+        auto* query = collectionControl<juce::TextEditor> (panel, "Search terms");
         auto* search = collectionControl<juce::Button> (panel, "Search catalogue");
         auto* table = collectionControl<SourceItemTable> (panel, "Catalogue results");
         auto* albumList = collectionControl<juce::ListBox> (panel, "Artist albums");
         auto* back = collectionControl<juce::Button> (panel, "Previous view");
+        auto* forward = collectionControl<juce::Button> (panel, "Next view");
         auto* songsTab = collectionControl<juce::Button> (panel, "Artist songs");
         auto* albumsTab = collectionControl<juce::Button> (panel, "Artist albums tab");
         auto* moreAlbums = collectionControl<juce::Button> (panel, "Load more albums");
         auto* more = collectionControl<juce::Button> (panel, "Actions");
         auto* heading = collectionControl<juce::Label> (panel, "Catalogue page title");
-        expect (providerBox && query && search && table && albumList && back && songsTab && albumsTab && moreAlbums && more && heading);
-        if (! providerBox || ! query || ! search || ! table || ! albumList || ! back || ! songsTab || ! albumsTab || ! moreAlbums || ! more || ! heading) return;
+        expect (providerBox && query && search && table && albumList && back && forward && songsTab && albumsTab && moreAlbums && more && heading);
+        if (! providerBox || ! query || ! search || ! table || ! albumList || ! back || ! forward || ! songsTab || ! albumsTab || ! moreAlbums || ! more || ! heading) return;
 
         const auto selectProvider = [&] (const juce::String& name)
         {
@@ -1155,11 +1184,95 @@ moonwake.register({name:'Browse fixture',version:'1',providers:[
             return false;
         };
         expect (selectProvider ("Rich archive"));
+        std::map<int, std::array<juce::Rectangle<int>, 5>> navigationBounds;
+        const auto checkNavigationLayout = [&] (bool record)
+        {
+            for (int width : { 440, 1040, 1240, 1600 })
+            {
+                host.setSize (width, width == 440 ? 248 : width == 1040 ? 700 : 800);
+                panel.setBounds (host.getLocalBounds());
+                panel.refresh();
+                expect (back->isVisible() && forward->isVisible());
+                expect (back->getWidth() == forward->getWidth() && back->getHeight() == forward->getHeight());
+                expectEquals (back->getBounds().getCentreY(), providerBox->getBounds().getCentreY());
+                expectEquals (forward->getX() - back->getRight(), providerBox->getX() - forward->getRight());
+                const std::array<juce::Rectangle<int>, 5> positions {
+                    back->getBounds(), forward->getBounds(), providerBox->getBounds(),
+                    query->getBounds(), search->getBounds()
+                };
+                if (record) navigationBounds[width] = positions;
+                else
+                {
+                    const auto& expected = navigationBounds.at (width);
+                    expect (positions[0] == expected[0] && positions[1] == expected[1]);
+                    expectEquals (positions[2].getX(), expected[2].getX());
+                    expect (positions[3] == expected[3] && positions[4] == expected[4]);
+                }
+            }
+            host.setSize (1240, 800);
+            panel.setBounds (host.getLocalBounds());
+            panel.refresh();
+        };
+        checkNavigationLayout (true);
+        expect (! back->isEnabled() && ! forward->isEnabled());
         query->setText ("harbour");
         search->onClick();
+        checkNavigationLayout (false);
         if (! completed()) return;
         panel.refresh();
-        expect (! back->isVisible() && ! songsTab->isVisible() && ! albumsTab->isVisible() && ! albumList->isVisible());
+        checkNavigationLayout (false);
+        expect (back->isVisible() && forward->isVisible() && ! back->isEnabled() && ! forward->isEnabled());
+        expect (! songsTab->isVisible() && ! albumsTab->isVisible() && ! albumList->isVisible());
+        expectEquals (heading->getText(), juce::String ("harbour"));
+
+        const auto captureDir = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_ONLINE_BROWSE_CAPTURES", {});
+        const auto capture = [&] (const juce::String& name)
+        {
+            if (captureDir.isEmpty()) return;
+            auto file = juce::File (captureDir).getChildFile (name + ".png");
+            expect (file.getParentDirectory().createDirectory().wasOk());
+            juce::Image image (juce::Image::ARGB, host.getWidth(), host.getHeight(), true);
+            juce::Graphics g (image);
+            g.fillAll (juce::Colour (0xfff4f4f4));
+            g.drawImageAt (host.createComponentSnapshot (host.getLocalBounds()), 0, 0);
+            auto out = file.createOutputStream();
+            expect (out && juce::PNGImageFormat().writeImageToStream (image, *out));
+        };
+
+        beginTest ("Search groups retain song order, deduplicate entities and open the matching album");
+        auto* groups = collectionControl<juce::ComboBox> (panel, "Search result group");
+        expect (groups && groups->isShowing());
+        if (! groups) return;
+        expectEquals (table->rowCount(), 3);
+        groups->setSelectedId (2, juce::sendNotificationSync);
+        expect (albumList->isShowing() && ! table->isShowing());
+        expectEquals (albumList->getListBoxModel()->getNumRows(), 1);
+        expectEquals (albumList->getListBoxModel()->getNameForRow (0), juce::String ("Northbound"));
+        capture ("search-artists-1240");
+        groups->setSelectedId (3, juce::sendNotificationSync);
+        expectEquals (albumList->getListBoxModel()->getNumRows(), 2);
+        capture ("search-albums-1240");
+        albumList->getListBoxModel()->returnKeyPressed (1);
+        if (! completed()) return;
+        panel.refresh();
+        checkNavigationLayout (false);
+        expect (api.view().page && api.view().page->entityId == "alb.winter");
+        back->onClick();
+        panel.refresh();
+        expect (groups->isShowing() && groups->getSelectedId() == 3);
+        expect (! back->isEnabled() && forward->isEnabled());
+        checkNavigationLayout (false);
+        expectEquals (query->getText(), juce::String ("harbour"));
+        forward->onClick();
+        panel.refresh();
+        expect (api.view().page && api.view().page->entityId == "alb.winter");
+        expect (back->isEnabled() && ! forward->isEnabled());
+        checkNavigationLayout (false);
+        back->onClick();
+        panel.refresh();
+        groups->setSelectedId (1, juce::sendNotificationSync);
+        expectEquals (table->row (0).title, juce::String ("Harbour Song"));
+        expectEquals (table->row (2).title, juce::String ("December"));
 
         beginTest ("View artist and playlist actions remain distinct with 1001 saved playlists");
         for (int i = 1; i <= 1001; ++i)
@@ -1177,19 +1290,6 @@ moonwake.register({name:'Browse fixture',version:'1',providers:[
         expectEquals (heading->getText(), juce::String ("Northbound"));
         expect (back->isVisible() && songsTab->isVisible() && albumsTab->isVisible() && table->isVisible() && ! albumList->isVisible());
 
-        const auto captureDir = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_ONLINE_BROWSE_CAPTURES", {});
-        const auto capture = [&] (const juce::String& name)
-        {
-            if (captureDir.isEmpty()) return;
-            auto file = juce::File (captureDir).getChildFile (name + ".png");
-            expect (file.getParentDirectory().createDirectory().wasOk());
-            juce::Image image (juce::Image::ARGB, host.getWidth(), host.getHeight(), true);
-            juce::Graphics g (image);
-            g.fillAll (juce::Colour (0xfff4f4f4));
-            g.drawImageAt (host.createComponentSnapshot (host.getLocalBounds()), 0, 0);
-            auto out = file.createOutputStream();
-            expect (out && juce::PNGImageFormat().writeImageToStream (image, *out));
-        };
         capture ("artist-songs-1240");
 
         // 2. Switch to Artist Albums tab and load more albums
@@ -1251,9 +1351,11 @@ moonwake.register({name:'Browse fixture',version:'1',providers:[
         checkBounds ("artist-albums");
         host.setSize (248, 480);
         panel.setBounds (host.getLocalBounds());
-        expect (! songsTab->isVisible() && ! albumsTab->isVisible());
-        more->onClick();
-        expect (chooseOnlineMenuItem ("Show artist songs"));
+        expect (songsTab->isVisible() && albumsTab->isVisible());
+        host.setSize (190, 480);
+        panel.setBounds (host.getLocalBounds());
+        expect (songsTab->isVisible() && albumsTab->isVisible());
+        songsTab->onClick();
         expect (table->isVisible() && ! albumList->isVisible());
         checkBounds ("artist-songs");
         table->selectRow (0);
@@ -1268,7 +1370,7 @@ moonwake.register({name:'Browse fixture',version:'1',providers:[
         expect (table->isVisible() && ! albumList->isVisible());
         back->onClick();
         panel.refresh();
-        expect (api.view().page && api.view().page->action == "search" && ! back->isVisible());
+        expect (api.view().page && api.view().page->action == "search" && ! back->isEnabled());
 
         beginTest ("Switching providers discards the old page, history and pending browse request");
         api.artist (sourceId, "rich", "art.north");
@@ -1278,11 +1380,14 @@ moonwake.register({name:'Browse fixture',version:'1',providers:[
         api.album (sourceId, "rich", "alb.winter");
         expect (api.view().busy);
         expect (selectProvider ("Search only"));
-        expect (! back->isVisible() && ! api.view().canNavigateBack && ! api.view().page && ! api.view().busy);
+        checkNavigationLayout (false);
+        expect (back->isVisible() && forward->isVisible() && ! back->isEnabled() && ! forward->isEnabled()
+            && ! api.view().canNavigateBack && ! api.view().page && ! api.view().busy);
         api.navigateBack();
         expect (! api.view().page);
         expect (selectProvider ("Rich archive"));
-        expect (! back->isVisible() && ! api.view().page);
+        expect (back->isVisible() && forward->isVisible() && ! back->isEnabled() && ! forward->isEnabled()
+            && ! api.view().page);
         expect (selectProvider ("Search only"));
 
         beginTest ("Search-only provider keeps artist and album search fallback");
@@ -1304,6 +1409,86 @@ moonwake.register({name:'Browse fixture',version:'1',providers:[
         panel.refresh();
         expectEquals (query->getText(), juce::String ("Night Tapes"));
         expect (api.view().page && api.view().page->input == "Night Tapes");
+
+        beginTest ("Clicking metadata cells searches the displayed artist or album in one click");
+        auto at = juce::Time::currentTimeMillis();
+        const auto clickCell = [&] (int column)
+        {
+            at += 1000;
+            const auto point = host.getLocalPoint (table, table->getCellPosition (column, 0, true).getCentre()).toFloat();
+            auto* peer = host.getPeer();
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, at);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point,
+                                    juce::ModifierKeys::leftButtonModifier, 0, 0, at + 1);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, at + 2);
+        };
+        clickCell (2);
+        if (! completed()) return;
+        panel.refresh();
+        expect (api.view().page && api.view().page->input == "Northbound");
+        clickCell (4);
+        if (! completed()) return;
+        panel.refresh();
+        expect (api.view().page && api.view().page->input == "Night Tapes");
+
+        beginTest ("A cell retains the complete album title and offers each credited artist");
+        const auto searchDuet = [&]
+        {
+            panel.refresh();
+            query->setText ("duet");
+            query->onReturnKey();
+            const bool finished = completed();
+            panel.refresh();
+            return finished;
+        };
+        if (! searchDuet()) return;
+        clickCell (2);
+        const auto artistName = juce::String::fromUTF8 ("北岸乐团");
+        expect (chooseOnlineMenuItem (artistName));
+        if (! completed()) return;
+        expect (api.view().page && api.view().page->input == artistName);
+        if (! searchDuet()) return;
+        clickCell (4);
+        if (! completed()) return;
+        expect (api.view().page && api.view().page->input == juce::String::repeatedString ("Session ", 32).trimEnd());
+
+        beginTest ("Different artist and album IDs with the same name keep separate entries");
+        expect (selectProvider ("Rich archive"));
+        query->setText ("namesakes");
+        search->onClick();
+        if (! completed()) return;
+        panel.refresh();
+        for (int group : { 2, 3 })
+        {
+            groups->setSelectedId (group, juce::sendNotificationSync);
+            expectEquals (albumList->getListBoxModel()->getNumRows(), 3);
+        }
+        albumList->getListBoxModel()->returnKeyPressed (2);
+        if (! completed()) return;
+        expect (api.view().page && api.view().page->entityId == "alb.second");
+
+        beginTest ("History restores the result selection and scroll position");
+        query->setText ("long list");
+        search->onClick();
+        if (! completed()) return;
+        panel.refresh();
+        table->selectRow (35);
+        table->getViewport()->setViewPosition (0, 420);
+        const auto previousScroll = table->getViewport()->getViewPositionY();
+        expect (previousScroll > 0);
+        api.album (sourceId, "rich", "alb.harbour");
+        if (! completed()) return;
+        panel.refresh();
+        table->selectRow (1);
+        back->onClick();
+        panel.refresh();
+        expectEquals (query->getText(), juce::String ("long list"));
+        expectEquals (table->getSelectedRow(), 35);
+        expectEquals (table->getViewport()->getViewPositionY(), previousScroll);
+        forward->onClick();
+        panel.refresh();
+        expect (api.view().page && api.view().page->entityId == "alb.harbour");
+        expectEquals (table->getSelectedRow(), 1);
     }
 };
 static OnlineArtistAlbumNavigationUiTests onlineArtistAlbumNavigationUiTests;

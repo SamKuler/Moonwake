@@ -40,20 +40,22 @@ LibraryImportService::~LibraryImportService()
 
 bool LibraryImportService::start (juce::Array<juce::File> inputs,
                                   ProgressCallback progress,
-                                  CompletionCallback completion)
+                                  CompletionCallback completion,
+                                  InputPurpose purpose)
 {
-    return startImport (std::move (inputs), {}, std::move (progress), std::move (completion));
+    return startImport (std::move (inputs), {}, purpose, std::move (progress), std::move (completion));
 }
 
 bool LibraryImportService::startPlaylist (juce::File playlistFile,
                                           ProgressCallback progress,
                                           CompletionCallback completion)
 {
-    return startImport ({}, std::move (playlistFile), std::move (progress), std::move (completion));
+    return startImport ({}, std::move (playlistFile), InputPurpose::library, std::move (progress), std::move (completion));
 }
 
 bool LibraryImportService::startImport (juce::Array<juce::File> inputs,
                                        juce::File playlistFile,
+                                       InputPurpose purpose,
                                        ProgressCallback progress,
                                        CompletionCallback completion)
 {
@@ -72,6 +74,7 @@ bool LibraryImportService::startImport (juce::Array<juce::File> inputs,
 
     pendingInputs = std::move (inputs);
     pendingPlaylistFile = std::move (playlistFile);
+    inputPurpose = purpose;
     progressCallback = std::move (progress);
     completionCallback = std::move (completion);
     cancellationRequested->store (false);
@@ -102,7 +105,8 @@ juce::Array<juce::File> LibraryImportService::collectAudioFiles (
     const juce::Array<juce::File>& inputs,
     const std::atomic_bool* cancelled,
     juce::StringArray* skippedPaths,
-    LibraryDiscoveryLimits limits)
+    LibraryDiscoveryLimits limits,
+    InputPurpose purpose)
 {
     std::set<juce::String> seen;
     juce::Array<juce::File> files;
@@ -114,15 +118,8 @@ juce::Array<juce::File> LibraryImportService::collectAudioFiles (
     {
         return cancelled != nullptr && cancelled->load();
     };
-    const auto addFile = [&] (const juce::File& file)
+    const auto append = [&] (const juce::File& file)
     {
-        if (! isSupportedAudioFile (file))
-            return;
-
-        const auto identity = trackFileIdentity (file);
-        if (seen.find (identity) != seen.end())
-            return;
-
         if (files.size() >= juce::jmax (1, limits.maximumFiles))
         {
             if (! fileLimitReported && skippedPaths != nullptr)
@@ -132,8 +129,16 @@ juce::Array<juce::File> LibraryImportService::collectAudioFiles (
             return;
         }
 
-        seen.insert (identity);
         files.add (file);
+    };
+    const auto addFile = [&] (const juce::File& file)
+    {
+        if (isSupportedAudioFile (file) && seen.insert (trackFileIdentity (file)).second)
+            append (file);
+    };
+    const auto naturalOrder = [] (const auto& left, const auto& right)
+    {
+        return left.getFullPathName().compareNatural (right.getFullPathName(), true) < 0;
     };
 
     for (const auto& input : inputs)
@@ -142,7 +147,21 @@ juce::Array<juce::File> LibraryImportService::collectAudioFiles (
             break;
         if (input.existsAsFile())
         {
-            addFile (input);
+            if (purpose == InputPurpose::playback && input.hasFileExtension ("m3u;m3u8"))
+            {
+                const auto playlist = PlaylistFile::read (input);
+                if (skippedPaths != nullptr)
+                {
+                    if (! playlist.ok()) skippedPaths->add (playlist.error);
+                    skippedPaths->addArray (playlist.warnings);
+                }
+                for (const auto& entry : playlist.entries)
+                {
+                    if (isCancelled() || safetyLimitReached) break;
+                    append (entry.file);
+                }
+            }
+            else addFile (input);
             continue;
         }
         if (! input.isDirectory())
@@ -153,6 +172,7 @@ juce::Array<juce::File> LibraryImportService::collectAudioFiles (
             continue;
         }
 
+        const auto folderStart = files.size();
         std::error_code error;
         const auto options = std::filesystem::directory_options::skip_permission_denied;
         std::filesystem::recursive_directory_iterator iterator (
@@ -202,13 +222,12 @@ juce::Array<juce::File> LibraryImportService::collectAudioFiles (
             if (iterator->is_regular_file (entryError))
                 addFile (nativeFilesystem::fromNativePath (iterator->path()));
         }
+        if (purpose == InputPurpose::playback && files.size() - folderStart > 1)
+            std::sort (files.begin() + folderStart, files.end(), naturalOrder);
     }
 
-    std::sort (files.begin(), files.end(), [] (const auto& left, const auto& right)
-    {
-        return left.getFullPathName().compareNatural (
-                   right.getFullPathName(), true) < 0;
-    });
+    if (purpose == InputPurpose::library && files.size() > 1)
+        std::sort (files.begin(), files.end(), naturalOrder);
     return files;
 }
 
@@ -266,7 +285,7 @@ void LibraryImportService::run()
     else
     {
         files = collectAudioFiles (
-            pendingInputs, cancellationRequested.get(), &result.skippedPaths);
+            pendingInputs, cancellationRequested.get(), &result.skippedPaths, {}, inputPurpose);
     }
     result.tracks.reserve (static_cast<size_t> (files.size()));
 
@@ -276,17 +295,18 @@ void LibraryImportService::run()
     std::vector<juce::File> uniqueFiles;
     std::vector<size_t> sourceIndices;
     std::map<juce::String, size_t> sourceByIdentity;
+    const bool mayRepeat = result.playlistImport || inputPurpose == InputPurpose::playback;
     for (const auto& file : files)
     {
         if (threadShouldExit() || cancellationRequested->load()) break;
-        const auto identity = result.playlistImport ? trackFileIdentity (file) : juce::String {};
+        const auto identity = mayRepeat ? trackFileIdentity (file) : juce::String {};
         const auto found = sourceByIdentity.find (identity);
-        if (result.playlistImport && found != sourceByIdentity.end())
+        if (mayRepeat && found != sourceByIdentity.end())
             sourceIndices.push_back (found->second);
         else
         {
             sourceIndices.push_back (uniqueFiles.size());
-            if (result.playlistImport) sourceByIdentity.emplace (identity, uniqueFiles.size());
+            if (mayRepeat) sourceByIdentity.emplace (identity, uniqueFiles.size());
             uniqueFiles.push_back (file);
         }
     }

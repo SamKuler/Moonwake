@@ -640,6 +640,55 @@ public:
             expectEquals (list.getViewport()->getViewPositionY(), offset);
         }
 
+        beginTest ("overview navigation restores the selected category, search and scroll");
+        {
+            LibraryPanelFixture fixture (skin, root, prepared);
+            for (int i = 0; i < 30; ++i)
+                fixture.controller.createSavedPlaylist ("Navigation playlist " + juce::String (i));
+            auto* grid = dynamic_cast<PlaylistGridComponent*> (fixture.bindings.find ("library.grid"));
+            auto* search = dynamic_cast<juce::TextEditor*> (fixture.bindings.find ("library.gridSearch"));
+            expect (grid && search);
+            if (grid && search)
+            {
+                grid->setBounds (0, 80, 640, 300);
+                fixture.table().setVisible (false);
+                fixture.panel.refresh();
+                fixture.panel.showLibrary();
+                search->setText ("Navigation playlist", true);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+                grid->setScrollPosition (700);
+                const auto offset = grid->scrollPosition();
+                expect (offset > 0);
+                auto* albums = dynamic_cast<juce::Button*> (fixture.bindings.find ("library.browseAlbums"));
+                auto* back = dynamic_cast<juce::Button*> (fixture.bindings.find ("library.back"));
+                expect (albums && back);
+                if (albums && back)
+                {
+                    albums->onClick();
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+                    back->onClick();
+                    expectEquals (search->getText(), juce::String ("Navigation playlist"));
+                    expectEquals (grid->visibleCollectionCount(), 30);
+                    expectEquals (grid->scrollPosition(), offset);
+                }
+            }
+        }
+
+        beginTest ("delayed collection selection cannot reopen the library after navigating to Online");
+        {
+            LibraryPanelFixture fixture (skin, root, prepared);
+            auto& selector = fixture.panel.collectionsControl();
+            selector.setVisible (true);
+            selector.setSelectedItemIndex (0, juce::sendNotificationAsync);
+            fixture.panel.onPageChanged = [&] { selector.setVisible (fixture.panel.page() == MusicLibraryPanel::Page::collection); };
+            fixture.panel.showOnline();
+            fixture.panel.refresh();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            expect (fixture.panel.page() == MusicLibraryPanel::Page::online);
+            fixture.panel.goBack();
+            expectEquals (fixture.controller.getLibraryCollectionId(), "playlist:" + fixture.playlistId);
+        }
+
         beginTest ("overview title survives a library refresh after leaving a collection");
         {
             LibraryPanelFixture fixture (skin, root, prepared);
@@ -714,7 +763,7 @@ public:
                 browse ("library.browseAlbums");
                 expectEquals (grid->visibleCollectionCount(), 0);
                 browse ("library.browsePlaylists");
-                expectEquals (grid->visibleCollectionCount(), 2);
+                expectEquals (grid->visibleCollectionCount(), 3);
                 expect (fixture.controller.renameSavedPlaylist (fixture.playlistId, "Renamed playlist"));
                 fixture.panel.refresh();
                 search->setText ("Renamed playlist");
@@ -998,7 +1047,15 @@ public:
             }
             menu = fixture.openDetailMenu ("library.detailCover");
             fixture.panel.selectCollection ("playlist:" + other);
-            expect (fixture.chooseAction (menu, 23));
+            bool pressed = false;
+            if (menu != nullptr)
+                for (auto* item : menu->getChildren())
+                    if (auto* accessible = item->getAccessibilityHandler(); accessible && accessible->getTitle() == "Delete playlist")
+                    {
+                        pressed = accessible->getActions().invoke (juce::AccessibilityActionType::press);
+                        break;
+                    }
+            expect (pressed && fixture.waitUntil ([&] { return menu == nullptr; }));
             expect (fixture.controller.getLibrary().getPlaylist (fixture.playlistId) == nullptr);
             expect (fixture.controller.getLibrary().getPlaylist (other) != nullptr);
             expectEquals (static_cast<int> (fixture.controller.getLibrary().getTracks().size()), 3);

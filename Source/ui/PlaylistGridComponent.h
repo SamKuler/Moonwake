@@ -21,6 +21,8 @@ public:
     ~PlaylistGridComponent() override;
     void setCollections (std::vector<LibraryCollectionSummary>, ArtworkResolver);
     void setQuery (juce::String);
+    [[nodiscard]] int scrollPosition() const;
+    void setScrollPosition (int);
     [[nodiscard]] int visibleCollectionCount() const noexcept;
     // Performs file I/O and image decoding; call from a worker thread.
     [[nodiscard]] static juce::Image buildCollectionCover (

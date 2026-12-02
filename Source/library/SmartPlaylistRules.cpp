@@ -159,7 +159,7 @@ juce::Result validateSmartPlaylistRules (const SmartPlaylistRules& rules)
 bool matchesSmartPlaylistRules (const SmartPlaylistRules& rules, const TrackItem& track,
                                 bool favourite, juce::int64 nowMs)
 {
-    if (validateSmartPlaylistRules (rules).failed()) return false;
+    if (! track.inLibrary || validateSmartPlaylistRules (rules).failed()) return false;
     const auto match = [&] (const auto& rule) { return matchesRule (rule, track, favourite, nowMs); };
     return rules.match == SmartPlaylistMatch::all
         ? std::all_of (rules.rules.begin(), rules.rules.end(), match)

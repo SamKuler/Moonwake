@@ -35,7 +35,7 @@ juce::String libraryAlbumId (const TrackItem& track)
 std::vector<LibraryCollection> libraryCollections (const MusicLibrary& library)
 {
     std::vector<LibraryCollection> result {
-        { "all", "All songs", {} }, { "favourites", "Favourites", "Playlists" }
+        { "all", "All songs", {} }, { "favourites", "Favourites", "Playlists" }, { "history", "Play history", "Playlists" }
     };
     for (const auto& playlist : library.getPlaylists())
         result.push_back ({ "playlist:" + playlist.id, playlist.name, "Playlists" });
@@ -43,6 +43,7 @@ std::vector<LibraryCollection> libraryCollections (const MusicLibrary& library)
     std::map<juce::String, juce::String> albums, artists;
     for (const auto& track : library.getTracks())
     {
+        if (! track.inLibrary) continue;
         if (track.album.isNotEmpty())
         {
             const auto artist = albumArtist (track);
@@ -74,6 +75,12 @@ std::vector<TrackItem> libraryTracks (const MusicLibrary& library,
     if (collectionId == "queue") return queue.getTracks();
 
     std::vector<TrackItem> result;
+    if (collectionId == "history")
+    {
+        for (const auto& entry : library.getPlayHistory())
+            if (const auto* track = library.getTrack (entry.trackId)) result.push_back (libraryRow (*track, entry.id));
+        return result;
+    }
     if (collectionId.startsWith ("playlist:"))
     {
         if (const auto* playlist = library.getPlaylist (collectionId.substring (9)))
@@ -95,6 +102,7 @@ std::vector<TrackItem> libraryTracks (const MusicLibrary& library,
     const auto isArtist = collectionId.startsWith ("artist:");
     for (const auto& track : library.getTracks())
     {
+        if (! track.inLibrary) continue;
         if (collectionId == "favourites" && ! library.isFavourite (track.id)) continue;
         if (isAlbum && libraryAlbumId (track) != collectionId) continue;
         if (isArtist && ! track.artistNames().contains (collectionId.substring (7))) continue;
@@ -125,10 +133,15 @@ std::vector<LibraryCollectionSummary> libraryCollectionSummaries (
         LibraryCollectionSummary favourites;
         favourites.id = "favourites";
         favourites.name = "Favourites";
-        favourites.subtitle = "Favourite songs";
         for (const auto& track : library.getTracks())
             if (library.isFavourite (track.id)) appendSummaryTrack (favourites, track);
         result.push_back (std::move (favourites));
+        LibraryCollectionSummary history;
+        history.id = "history";
+        history.name = "Play history";
+        for (const auto& entry : library.getPlayHistory())
+            if (const auto* track = library.getTrack (entry.trackId)) appendSummaryTrack (history, *track);
+        result.push_back (std::move (history));
         for (const auto& playlist : library.getPlaylists())
         {
             LibraryCollectionSummary summary;
@@ -154,6 +167,7 @@ std::vector<LibraryCollectionSummary> libraryCollectionSummaries (
     std::map<juce::String, std::vector<const TrackItem*>> groups;
     for (const auto& track : library.getTracks())
     {
+        if (! track.inLibrary) continue;
         if (album)
         {
             if (track.album.isNotEmpty()) groups[libraryAlbumId (track)].push_back (&track);
@@ -188,6 +202,7 @@ LibraryCollectionSummary libraryCollectionSummary (
     result.id = collectionId;
     if (collectionId == "all") result.name = "All songs";
     else if (collectionId == "favourites") result.name = "Favourites";
+    else if (collectionId == "history") result.name = "Play history";
     else if (collectionId == "queue") result.name = "Play queue";
     else if (collectionId.startsWith ("playlist:"))
         if (const auto* playlist = library.getPlaylist (collectionId.substring (9)))

@@ -90,7 +90,7 @@ bool PlayerController::applyMusicDirectoryScan (MusicDirectoryScanResult result)
             }
 
     // Commit all existing paths together, including swaps, before resolving new files by path.
-    if (changed && ! library.restore (std::move (nextTracks), library.getPlaylists(), library.getFavouriteTrackIds()))
+    if (changed && ! library.restore (std::move (nextTracks), library.getPlaylists(), library.getFavouriteTrackIds(), library.getPlayHistory()))
     {
         discardUnreferencedArtwork (artworkCandidates);
         lastStatusMessage = "The scanned music could not be applied to the library.";
