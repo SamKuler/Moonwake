@@ -1400,6 +1400,8 @@ void MainComponent::setRestoreControlsEnabled (bool enabled)
 void MainComponent::finishStateRestore (StateRestoreResult result)
 {
     const auto restoredState = controller.applyPreparedState (std::move (result));
+    if (controller.getArtworkStyle() == ArtworkStyle::tapeMachine)
+        albumArtwork.prepareTapeArtwork();
     if (restoredState)
     {
         visualizerView.setPanels (controller.getVisualiserWorkspace().panels, controller.getVisualiserWorkspace().layout);

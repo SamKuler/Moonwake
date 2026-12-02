@@ -32,6 +32,8 @@ public:
 
 namespace
 {
+bool awaitArtworkPresentation (const std::function<bool()>& ready);
+
 class TapeMechanismGeometryTests final : public juce::UnitTest
 {
 public:
@@ -53,6 +55,45 @@ public:
             artwork.draw (graphics, image.getBounds().toFloat(), frame);
             return image;
         };
+        beginTest ("Cold tape artwork renders its current mechanical pose before full resources are ready");
+        const auto alreadyReady = artwork.isReady();
+        const auto startup = render (0.2, 0.7, false, 0.25f);
+        const auto movedStartup = render (0.8, 1.9, false, 0.75f);
+        int visible = 0, moved = 0;
+        for (int y = 0; y < startup.getHeight(); ++y)
+            for (int x = 0; x < startup.getWidth(); ++x)
+            {
+                if (startup.getPixelAt (x, y).getAlpha() > 128) ++visible;
+                if (startup.getPixelAt (x, y) != movedStartup.getPixelAt (x, y)) ++moved;
+            }
+        expect (visible > 100000, "The first paint includes the machine instead of an empty surface");
+        expect (moved > 10000, "The startup atlas follows reel position and head engagement");
+        expect (artwork.isReady() == alreadyReady, "First paint does not synchronously prepare the full atlas");
+
+        beginTest ("Full resources replace startup detail at the same pose on the message thread");
+        bool notifiedOnMessageThread = false;
+        artwork.onReady = [&]
+        { notifiedOnMessageThread = juce::MessageManager::getInstance()->isThisTheMessageThread(); };
+        artwork.prepare();
+        expect (awaitArtworkPresentation ([&] { return artwork.isReady(); }));
+        if (! artwork.isReady()) return;
+        if (! alreadyReady) expect (awaitArtworkPresentation ([&] { return notifiedOnMessageThread; }));
+        const auto detailed = render (0.2, 0.7, false, 0.25f).rescaled (125, 56);
+        const auto compact = startup.rescaled (125, 56);
+        double error = 0;
+        for (int y = 0; y < compact.getHeight(); ++y)
+            for (int x = 0; x < compact.getWidth(); ++x)
+            {
+                const auto a = compact.getPixelAt (x, y), b = detailed.getPixelAt (x, y);
+                error += std::abs (int (a.getRed()) - int (b.getRed()))
+                       + std::abs (int (a.getGreen()) - int (b.getGreen()))
+                       + std::abs (int (a.getBlue()) - int (b.getBlue()))
+                       + std::abs (int (a.getAlpha()) - int (b.getAlpha()));
+            }
+        expect (error / (125 * 56 * 4) < 12.0, "Resource refinement preserves the projected geometry and pose");
+        TapeMachineArtwork anotherView;
+        expect (anotherView.isReady(), "Other views reuse the prepared images without another load");
+
         beginTest ("Complete reel revolutions preserve the atlas phase in either direction and renderer");
         for (const auto native : { false, true })
         {
@@ -546,6 +587,7 @@ public:
 
         beginTest ("Tape reels conserve tape area and follow playback, seeking and reduced motion");
         cover.setArtworkStyle (ArtworkStyle::tapeMachine);
+        expect (awaitArtworkPresentation ([&] { return cover.isTapeArtworkReady(); }));
         for (const auto fraction : { 0.0, 0.5, 1.0 })
         {
             AlbumArtworkTestAccess::position (cover, "tape", fraction * 240.0, 240.0, 1000.0 + fraction * 1000.0);
@@ -616,14 +658,18 @@ public:
         captureNeedle ("tape-unknown-duration");
         cover.setArtworkStyle (ArtworkStyle::vinyl);
         cover.setImage ("presentation-fixture", "After the Rain", incomingCover);
-        beginTest ("Cover and Vinyl replace the same content area with a real intermediate fade");
+        beginTest ("The page owns the intermediate fade when switching between Cover and Vinyl");
         cover.setPlaybackActive (false);
+        state.artworkStyle = ArtworkStyle::vinyl;
+        expect (host.apply (SkinLayoutEntry::listening, window.getLocalBounds(), 1, report, WorkspaceMode::listening, state), report.toText());
         session->animations().setReduceMotionEnabled (false);
         const auto* duration = skin->tokens.find<int64_t> ("durations.pageChange");
         expect (duration != nullptr && *duration > 0);
         if (duration != nullptr && *duration > 0)
         {
             const auto initial = window.createComponentSnapshot (window.getLocalBounds());
+            state.artworkStyle = ArtworkStyle::cover;
+            expect (host.apply (SkinLayoutEntry::listening, window.getLocalBounds(), 1, report, WorkspaceMode::listening, state), report.toText());
             cover.setArtworkStyle (ArtworkStyle::cover);
             juce::MessageManager::getInstance()->runDispatchLoopUntil (static_cast<int> (*duration / 2));
             const auto intermediate = window.createComponentSnapshot (window.getLocalBounds());

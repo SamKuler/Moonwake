@@ -1,0 +1,912 @@
+{
+  "schema": "MoonwakeTapeLayerContract/2",
+  "projection": {
+    "type": "orthographic",
+    "elevationDegrees": 18,
+    "sinElevation": 0.3090169943749474,
+    "cosElevation": 0.9510565162951535,
+    "pixelsPerWorldUnit": 200,
+    "previewPixelsPerWorldUnit": 160,
+    "worldAxes": {
+      "x": "right",
+      "y": "toward machine back",
+      "z": "up"
+    },
+    "screenBasis": [
+      [
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        -0.3090169943749474,
+        -0.9510565162951535
+      ]
+    ],
+    "screenFormula": [
+      "originX + scale * worldX",
+      "originY - scale * (worldY * sinElevation + worldZ * cosElevation)"
+    ]
+  },
+  "layout": {
+    "reel_left": [
+      -2.47,
+      1.52,
+      0.85
+    ],
+    "reel_right": [
+      2.47,
+      1.52,
+      0.85
+    ],
+    "guide_tall": [
+      -2.63,
+      -1.25,
+      0
+    ],
+    "guide_short": [
+      -4.15,
+      -1.1,
+      0
+    ],
+    "guide_tall_right": [
+      2.63,
+      -1.25,
+      0
+    ],
+    "guide_short_right": [
+      4.15,
+      -1.1,
+      0
+    ],
+    "head": [
+      0,
+      -1.43,
+      0
+    ],
+    "roller": [
+      -1.15,
+      -1.48,
+      0
+    ],
+    "roller_right": [
+      1.15,
+      -1.48,
+      0
+    ],
+    "key_up": [
+      -0.45,
+      -2.55,
+      0
+    ],
+    "key_down": [
+      0.45,
+      -2.55,
+      0
+    ],
+    "key_front_up": [
+      -1.25,
+      -2.72,
+      -0.53
+    ],
+    "key_front_down": [
+      -0.37,
+      -2.72,
+      -0.53
+    ]
+  },
+  "physicalDimensions": {
+    "guide_tall": {
+      "radius": 0.34,
+      "barrelContactRadius": 0.3196,
+      "height": 1.1
+    },
+    "guide_short": {
+      "radius": 0.29,
+      "barrelContactRadius": 0.2726,
+      "height": 0.94
+    },
+    "roller": {
+      "radius": 0.19,
+      "height": 1.08
+    },
+    "head": {
+      "width": 4.3,
+      "height": 1.165,
+      "coverY": [
+        -1.9,
+        -1.8
+      ],
+      "contactPlaneY": -1.67
+    },
+    "reel": {
+      "radius": 2.13,
+      "plateZ": 0.85,
+      "packRadiusMaximum": 1.83,
+      "packRadiusMinimum": 0.7,
+      "packTopZ": 0.79,
+      "packBottomZ": 0.57,
+      "lowerPlateZ": 0.55
+    },
+    "tape": {
+      "topZ": 0.79,
+      "bottomZ": 0.57,
+      "thicknessWorld": 0.006
+    },
+    "tensionCarriage": {
+      "travelWorld": 0.25,
+      "pausedGuideY": -1.5,
+      "engagedGuideY": -1.25,
+      "axisWorld": [
+        0,
+        1,
+        0
+      ]
+    }
+  },
+  "colorManagement": {
+    "workingSpace": "scene-linear Rec.709",
+    "outputSpace": "sRGB",
+    "viewTransform": "AgX",
+    "look": "AgX - Medium High Contrast",
+    "exposureEV": 0,
+    "alpha": "straight RGBA PNG; runtime premultiplies on decode"
+  },
+  "lighting": {
+    "worldColorLinear": [
+      0.22,
+      0.22,
+      0.22
+    ],
+    "worldStrength": 0.5,
+    "lights": [
+      {
+        "name": "Large neutral left softbox",
+        "positionWorld": [
+          -4.0,
+          -4.0,
+          7.0
+        ],
+        "energyWatts": 1800.0,
+        "colorLinear": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "sizeWorld": 5.0,
+        "shape": "RECTANGLE",
+        "sizeYWorld": 3.0
+      },
+      {
+        "name": "Front vertical reflection card",
+        "positionWorld": [
+          0.0,
+          -7.0,
+          3.0
+        ],
+        "energyWatts": 180.0,
+        "colorLinear": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "sizeWorld": 7.5,
+        "shape": "RECTANGLE",
+        "sizeYWorld": 1.2999999523162842
+      }
+    ]
+  },
+  "assets": {
+    "tape_deck_lower": {
+      "file": "tape_deck_lower_startup.png",
+      "kind": "linear-atlas",
+      "frameSize": [
+        254,
+        72
+      ],
+      "frameCount": 21,
+      "columns": 3,
+      "rows": 7,
+      "pixelSize": [
+        762,
+        504
+      ],
+      "positionRange": [
+        0,
+        1
+      ],
+      "positionStep": 0.05,
+      "positionDirection": 1,
+      "stateNames": [
+        "released",
+        "engaged"
+      ],
+      "worldAnchor": [
+        0,
+        0,
+        0
+      ],
+      "pivotPixels": [
+        127.0,
+        43.77358461761891
+      ],
+      "exportPPU": 25.0,
+      "worldProjectionBounds": [
+        -5.0,
+        -1.0281274970149537,
+        5.0,
+        1.6700142664244662
+      ],
+      "frameVisibleBounds": [
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ],
+        [
+          1.875,
+          2.0,
+          250.25,
+          67.125
+        ]
+      ],
+      "alpha": "straight",
+      "scalePolicy": "uniform",
+      "lightingPolicy": "same complete scene in both passes; current carriage position determines contact shadows and reflections",
+      "visibleBounds": [
+        1.875,
+        2.0,
+        250.25,
+        67.125
+      ],
+      "sha256": "ce1da563986b26dc753bd7706afe53217be3a4124ea3096ffaf2c35b312f86f9"
+    },
+    "tape_front_kit": {
+      "file": "tape_front_kit_startup.png",
+      "kind": "linear-atlas",
+      "frameSize": [
+        228,
+        40
+      ],
+      "frameCount": 21,
+      "columns": 3,
+      "rows": 7,
+      "pixelSize": [
+        684,
+        280
+      ],
+      "positionRange": [
+        0,
+        1
+      ],
+      "positionStep": 0.05,
+      "positionDirection": 1,
+      "stateNames": [
+        "released",
+        "engaged"
+      ],
+      "worldAnchor": [
+        0,
+        0,
+        0
+      ],
+      "pivotPixels": [
+        113.875,
+        22.96820974405898
+      ],
+      "exportPPU": 25.0,
+      "worldProjectionBounds": [
+        -4.474800109863281,
+        -0.5811991657316555,
+        4.474800109863281,
+        0.8386559452563741
+      ],
+      "frameVisibleBounds": [
+        [
+          1.875,
+          2.25,
+          224.0,
+          35.375
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          35.25
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          35.125
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          35.0
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          34.875
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          34.875
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          34.75
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          34.625
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          34.5
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          34.5
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          34.375
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          34.25
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          34.125
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          34.125
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          34.0
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          33.875
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          33.875
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          33.875
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          33.875
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          33.875
+        ],
+        [
+          1.875,
+          2.25,
+          224.0,
+          33.875
+        ]
+      ],
+      "alpha": "straight",
+      "scalePolicy": "uniform",
+      "lightingPolicy": "same complete scene in both passes; current carriage position determines contact shadows and reflections",
+      "visibleBounds": [
+        1.875,
+        2.25,
+        224.0,
+        35.375
+      ],
+      "sha256": "80b9ca9ed669c414413ef2a94d020c2e4a136b50c65a49cfe4afacf9ecbbc5ec"
+    },
+    "tape_plate_left_atlas": {
+      "frameSize": [
+        111,
+        39
+      ],
+      "worldAnchor": [
+        -2.47,
+        1.52,
+        0.85
+      ],
+      "pivotPixels": [
+        55.25000369548797,
+        19.125000419523072
+      ],
+      "exportPPU": 25.0,
+      "worldProjectionBounds": [
+        -4.600000381469727,
+        0.595170162507267,
+        -0.3399999141693115,
+        1.96103761165618
+      ],
+      "file": "tape_plate_left_atlas_startup.png",
+      "kind": "phase-atlas",
+      "periodDegrees": 120,
+      "stepDegrees": 1.5,
+      "frameCount": 80,
+      "columns": 8,
+      "rows": 10,
+      "phaseDirection": 1,
+      "pixelSize": [
+        888,
+        390
+      ],
+      "sha256": "af12e517e0b2aebebc6a83ead37715f7b1dabff6585d65cec41f6620a88a2bec"
+    },
+    "tape_plate_right_atlas": {
+      "frameSize": [
+        111,
+        39
+      ],
+      "worldAnchor": [
+        2.47,
+        1.52,
+        0.85
+      ],
+      "pivotPixels": [
+        55.24999630451203,
+        19.125000419523072
+      ],
+      "exportPPU": 25.0,
+      "worldProjectionBounds": [
+        0.3399999141693115,
+        0.595170162507267,
+        4.600000381469727,
+        1.96103761165618
+      ],
+      "file": "tape_plate_right_atlas_startup.png",
+      "kind": "phase-atlas",
+      "periodDegrees": 120,
+      "stepDegrees": 1.5,
+      "frameCount": 80,
+      "columns": 8,
+      "rows": 10,
+      "phaseDirection": 1,
+      "pixelSize": [
+        888,
+        390
+      ],
+      "sha256": "0d3c2f7532efa5158cb5d760a06aeba2d9958348065d2d27738db5d988a8419d"
+    },
+    "tape_hub_left_atlas": {
+      "frameSize": [
+        38,
+        20
+      ],
+      "worldAnchor": [
+        -2.47,
+        1.52,
+        0.85
+      ],
+      "pivotPixels": [
+        18.750000715255734,
+        12.240654279400221
+      ],
+      "exportPPU": 25.0,
+      "worldProjectionBounds": [
+        -3.140000104904175,
+        1.073440153135322,
+        -1.7999999523162842,
+        1.6870199298182968
+      ],
+      "file": "tape_hub_left_atlas_startup.png",
+      "kind": "phase-atlas",
+      "periodDegrees": 180,
+      "stepDegrees": 1.5,
+      "frameCount": 120,
+      "columns": 10,
+      "rows": 12,
+      "phaseDirection": 1,
+      "pixelSize": [
+        380,
+        240
+      ],
+      "sha256": "3fa089c2eb015d5b93f626642288d003ccc4ba75816cc823c1de914c64ddf60c"
+    },
+    "tape_hub_right_atlas": {
+      "frameSize": [
+        38,
+        20
+      ],
+      "worldAnchor": [
+        2.47,
+        1.52,
+        0.85
+      ],
+      "pivotPixels": [
+        18.749999284744266,
+        12.240654279400221
+      ],
+      "exportPPU": 25.0,
+      "worldProjectionBounds": [
+        1.7999999523162842,
+        1.073440153135322,
+        3.140000104904175,
+        1.6870199298182968
+      ],
+      "file": "tape_hub_right_atlas_startup.png",
+      "kind": "phase-atlas",
+      "periodDegrees": 180,
+      "stepDegrees": 1.5,
+      "frameCount": 120,
+      "columns": 10,
+      "rows": 12,
+      "phaseDirection": 1,
+      "pixelSize": [
+        380,
+        240
+      ],
+      "sha256": "fbb5856e8b03bdae20c2ccd10482de813a4411ce118c981d390fd2fb626593e1"
+    },
+    "tape_pack_top_left": {
+      "file": "tape_pack_top_left_startup.png",
+      "kind": "projected-material-field",
+      "pixelSize": [
+        151,
+        58
+      ],
+      "worldAnchor": [
+        -2.47,
+        1.52,
+        0.68
+      ],
+      "pivotPixels": [
+        75.25000352859496,
+        28.812499299584267
+      ],
+      "exportPPU": 40.0,
+      "visibleBounds": [
+        1.875,
+        2.0,
+        146.75,
+        53.75
+      ],
+      "worldProjectionBounds": [
+        -4.300000190734863,
+        0.4463069200739154,
+        -0.6399999856948853,
+        1.786541569966547
+      ],
+      "scalePolicy": "uniform",
+      "alpha": "straight",
+      "lightingPolicy": "all authoring-scene secondary geometry and lights retained; primary visibility selects this layer",
+      "materialPlaneZ": 0.79,
+      "coverageRadiusWorld": 1.83,
+      "use": "clip this fixed projected field to the instantaneous top ellipse; side pixels remain outside that clip",
+      "movingApertureShadowPolicy": "perforated upper-flange secondary rays replaced by same-material solid circular reflectors without direct cast shadows; common lights and static scene retained",
+      "sha256": "1cedd02561acca96991c17ad04c8008a964c1adfab04fdd62c2ef6a9e7e15f3a"
+    },
+    "tape_pack_top_right": {
+      "file": "tape_pack_top_right_startup.png",
+      "kind": "projected-material-field",
+      "pixelSize": [
+        151,
+        58
+      ],
+      "worldAnchor": [
+        2.47,
+        1.52,
+        0.68
+      ],
+      "pivotPixels": [
+        75.24999647140504,
+        28.812499299584267
+      ],
+      "exportPPU": 40.0,
+      "visibleBounds": [
+        1.875,
+        2.0,
+        146.75,
+        53.75
+      ],
+      "worldProjectionBounds": [
+        0.6399999856948853,
+        0.4463069200739154,
+        4.300000190734863,
+        1.786541569966547
+      ],
+      "scalePolicy": "uniform",
+      "alpha": "straight",
+      "lightingPolicy": "all authoring-scene secondary geometry and lights retained; primary visibility selects this layer",
+      "materialPlaneZ": 0.79,
+      "coverageRadiusWorld": 1.83,
+      "use": "clip this fixed projected field to the instantaneous top ellipse; side pixels remain outside that clip",
+      "movingApertureShadowPolicy": "perforated upper-flange secondary rays replaced by same-material solid circular reflectors without direct cast shadows; common lights and static scene retained",
+      "sha256": "b540a11438dcf96903249d3a5434147e2dc0b333806752a6213a6cffe8925c13"
+    },
+    "tape_pack_side_left": {
+      "file": "tape_pack_side_left_startup.png",
+      "kind": "cylinder-sidewall-UV",
+      "pixelSize": [
+        64,
+        12
+      ],
+      "worldAnchor": [
+        -2.47,
+        -0.31000000000000005,
+        0.68
+      ],
+      "pivotPixels": [
+        32.0,
+        6.0
+      ],
+      "visibleBounds": [
+        0.0,
+        0.0,
+        64.0,
+        12.0
+      ],
+      "sourceExportPPU": 320,
+      "scalePolicy": "UV-mapped",
+      "u": "normal_x from -1 to +1",
+      "v": "image top z=0.79, image bottom z=0.57",
+      "referenceRadiusWorld": 1.83,
+      "tapeTopZ": 0.79,
+      "tapeBottomZ": 0.57,
+      "heightScalePolicy": "fixed 0.22 world; radius changes horizontal/curved geometry only",
+      "alpha": "opaque material field; runtime applies cylinder silhouette",
+      "movingApertureShadowPolicy": "perforated upper-flange secondary rays replaced by same-material solid circular reflectors without direct cast shadows; common lights and static scene retained",
+      "sha256": "4bdb90d9d7192919722e2497714731376a9bf5a1bbfef619562fd9f94bb7545b"
+    },
+    "tape_pack_side_right": {
+      "file": "tape_pack_side_right_startup.png",
+      "kind": "cylinder-sidewall-UV",
+      "pixelSize": [
+        64,
+        12
+      ],
+      "worldAnchor": [
+        2.47,
+        -0.31000000000000005,
+        0.68
+      ],
+      "pivotPixels": [
+        32.0,
+        6.0
+      ],
+      "visibleBounds": [
+        0.0,
+        0.0,
+        64.0,
+        12.0
+      ],
+      "sourceExportPPU": 320,
+      "scalePolicy": "UV-mapped",
+      "u": "normal_x from -1 to +1",
+      "v": "image top z=0.79, image bottom z=0.57",
+      "referenceRadiusWorld": 1.83,
+      "tapeTopZ": 0.79,
+      "tapeBottomZ": 0.57,
+      "heightScalePolicy": "fixed 0.22 world; radius changes horizontal/curved geometry only",
+      "alpha": "opaque material field; runtime applies cylinder silhouette",
+      "movingApertureShadowPolicy": "perforated upper-flange secondary rays replaced by same-material solid circular reflectors without direct cast shadows; common lights and static scene retained",
+      "sha256": "a8a027985c11a1588768e1b47109a51ebe3f096403d8ded17e9113b2155053cc"
+    },
+    "tape_rear_material_left": {
+      "file": "tape_rear_material_left_startup.png",
+      "kind": "flat-ribbon-UV",
+      "pixelSize": [
+        32,
+        12
+      ],
+      "worldAnchor": [
+        -4.12467885017395,
+        0.37898945808410645,
+        0.68
+      ],
+      "pivotPixels": [
+        16.0,
+        6.0
+      ],
+      "visibleBounds": [
+        0.0,
+        0.0,
+        32.0,
+        12.0
+      ],
+      "sourceExportPPU": 320,
+      "scalePolicy": "UV-mapped",
+      "u": "longitudinal fraction along representative rear straight run",
+      "v": "image top z=0.79, image bottom z=0.57",
+      "tapeTopZ": 0.79,
+      "tapeBottomZ": 0.57,
+      "alpha": "opaque material field; runtime applies exact rear-run geometry",
+      "movingApertureShadowPolicy": "perforated upper-flange secondary rays replaced by same-material solid circular reflectors without direct cast shadows; common lights and static scene retained",
+      "sha256": "d51644c908a6aff4e623181d2bea86ddfee4485008c996e2747608f69831dfac"
+    },
+    "tape_rear_material_right": {
+      "file": "tape_rear_material_right_startup.png",
+      "kind": "flat-ribbon-UV",
+      "pixelSize": [
+        32,
+        12
+      ],
+      "worldAnchor": [
+        4.12467885017395,
+        0.37898945808410645,
+        0.68
+      ],
+      "pivotPixels": [
+        16.0,
+        6.0
+      ],
+      "visibleBounds": [
+        0.0,
+        0.0,
+        32.0,
+        12.0
+      ],
+      "sourceExportPPU": 320,
+      "scalePolicy": "UV-mapped",
+      "u": "longitudinal fraction along representative rear straight run",
+      "v": "image top z=0.79, image bottom z=0.57",
+      "tapeTopZ": 0.79,
+      "tapeBottomZ": 0.57,
+      "alpha": "opaque material field; runtime applies exact rear-run geometry",
+      "movingApertureShadowPolicy": "perforated upper-flange secondary rays replaced by same-material solid circular reflectors without direct cast shadows; common lights and static scene retained",
+      "sha256": "81ce19a52f848ff20809a7c33f470ef200ebf1ee417f62ca8a5f2db3c6593421"
+    }
+  },
+  "angleConvention": {
+    "positive": "world +Z right-handed radians; counterclockwise viewed from +Z",
+    "phaseZero": "authoring scene phase"
+  }
+}

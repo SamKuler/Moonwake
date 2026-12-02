@@ -207,6 +207,19 @@ juce_add_binary_data(MoonwakeArtworkResources
         Resources/Artwork/Tape/tape_pack_side_right.png
         Resources/Artwork/Tape/tape_rear_material_left.png
         Resources/Artwork/Tape/tape_rear_material_right.png
+        Resources/Artwork/Tape/startup/startup-contract.json
+        Resources/Artwork/Tape/startup/tape_deck_lower_startup.png
+        Resources/Artwork/Tape/startup/tape_front_kit_startup.png
+        Resources/Artwork/Tape/startup/tape_plate_left_atlas_startup.png
+        Resources/Artwork/Tape/startup/tape_plate_right_atlas_startup.png
+        Resources/Artwork/Tape/startup/tape_hub_left_atlas_startup.png
+        Resources/Artwork/Tape/startup/tape_hub_right_atlas_startup.png
+        Resources/Artwork/Tape/startup/tape_pack_top_left_startup.png
+        Resources/Artwork/Tape/startup/tape_pack_top_right_startup.png
+        Resources/Artwork/Tape/startup/tape_pack_side_left_startup.png
+        Resources/Artwork/Tape/startup/tape_pack_side_right_startup.png
+        Resources/Artwork/Tape/startup/tape_rear_material_left_startup.png
+        Resources/Artwork/Tape/startup/tape_rear_material_right_startup.png
 )
 
 target_compile_definitions(MoonwakeSkinResources

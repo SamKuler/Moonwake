@@ -22,3 +22,13 @@ python Resources/Artwork/Tape/export_assets.py --output-dir /path/to/output
 输出目录包含部件 PNG、完整元数据和素材清单，`authoring/` 保留场景与中间帧。机芯资源位于本目录；控制台、按键、旋钮和边框资源位于 `Resources/Skins/Default/assets/tape/unified/`。校准整图不用于应用背景。
 
 所有几何与材质由上述脚本定义。字体、文字和操作图标由应用实时绘制。
+
+`startup/` 保存八分之一线性分辨率的机芯图集，保留全部旋转相位与接合帧。首帧使用此图集；完整图集在后台解码并准备原生绘制缓存，就绪后沿用当前姿态绘制。两套图集共用世界坐标、投影和锚点，切换精度时保持布局与机械动作连续。
+
+仅重建启动图集时执行：
+
+```sh
+python Resources/Artwork/Tape/build_startup_assets.py \
+  --source-dir Resources/Artwork/Tape \
+  --output-dir Resources/Artwork/Tape/startup
+```

@@ -75,5 +75,7 @@ for asset_id, entry in body.items():
     manifest['files'].append({'asset': asset_id, 'file': target.name,
                              'sha256': hashlib.sha256(target.read_bytes()).hexdigest()})
 (output / 'asset-contract.json').write_text(json.dumps(contract, indent=2) + '\n')
+subprocess.run([sys.executable, str(source / 'build_startup_assets.py'),
+                '--source-dir', str(output), '--output-dir', str(output / 'startup')], check=True)
 (output / 'asset-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 print('Exported', len(manifest['files']), 'tape-machine textures to', output)

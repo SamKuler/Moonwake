@@ -1,7 +1,6 @@
 #include "AlbumArtworkComponent.h"
 
 #include "JuceSkinAdapter.h"
-#include "UiContentTransition.h"
 
 #include <cmath>
 
@@ -19,6 +18,7 @@ float ease (double value)
 
 AlbumArtworkComponent::AlbumArtworkComponent (Display mode) : display (mode)
 {
+    tapeMachine.onReady = [this] { repaint(); };
     addChildComponent (open);
     open.setTitle ("Show now playing");
     open.setTooltip (open.getTitle());
@@ -33,7 +33,7 @@ AlbumArtworkComponent::AlbumArtworkComponent (Display mode) : display (mode)
     }
 }
 
-AlbumArtworkComponent::~AlbumArtworkComponent() = default;
+AlbumArtworkComponent::~AlbumArtworkComponent() { tapeMachine.onReady = {}; }
 
 void AlbumArtworkComponent::setOpenAction (std::function<void()> action)
 {
@@ -191,21 +191,12 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
 
 void AlbumArtworkComponent::setArtworkStyle (ArtworkStyle style)
 {
+    if (style == ArtworkStyle::tapeMachine) prepareTapeArtwork();
     if (artworkStyle == style) return;
-    const auto change = [this, style]
-    {
-        artworkStyle = style;
-        updateRotationTimer();
-        repaint();
-    };
-    auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
-    if (skin != nullptr && isShowing())
-    {
-        if (styleTransition == nullptr)
-            styleTransition = std::make_unique<UiContentTransition> (*this, *skin, SkinRenderTarget::artwork);
-        styleTransition->replace (getLocalBounds(), change);
-    }
-    else change();
+    // SkinLayoutHost transitions the page, including its outgoing artwork.
+    artworkStyle = style;
+    updateRotationTimer();
+    repaint();
 }
 
 void AlbumArtworkComponent::setPlaybackActive (bool active)
@@ -356,7 +347,6 @@ void AlbumArtworkComponent::visibilityChanged()
 void AlbumArtworkComponent::parentHierarchyChanged() { updateRotationTimer(); }
 void AlbumArtworkComponent::lookAndFeelChanged()
 {
-    styleTransition.reset();
     updateRotationTimer();
 }
 

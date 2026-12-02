@@ -545,7 +545,7 @@ void MainComponent::updateLyricsControls()
     lyricsView.setSeekEnabled (canSeekLyrics());
     const auto focusedArtwork = activeLayoutState.listeningView == ListeningView::artwork
         && (activeSkinLayoutEntry == SkinLayoutEntry::listening || activeSkinLayoutEntry == SkinLayoutEntry::immersive);
-    albumArtwork.setArtworkStyle (focusedArtwork ? controller.getArtworkStyle() : ArtworkStyle::cover);
+    albumArtwork.setArtworkStyle (focusedArtwork ? activeLayoutState.artworkStyle : ArtworkStyle::cover);
     artworkActionsButton.setEnabled (ready && focusedArtwork);
     lyricsView.setDescription (playerPresentation == PlayerPresentation::mini
         ? "Open the full lyrics view."

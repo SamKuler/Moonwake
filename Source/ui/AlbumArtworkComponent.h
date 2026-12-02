@@ -7,7 +7,6 @@
 
 #include <juce_gui_extra/juce_gui_extra.h>
 
-class UiContentTransition;
 struct SkinRenderContext;
 
 class AlbumArtworkComponent final : public juce::Component, private juce::Timer
@@ -19,6 +18,8 @@ public:
     void setImage (juce::String stableId, juce::String title, juce::Image cover, juce::Image blur = {});
     void setOpenAction (std::function<void()>);
     void setArtworkStyle (ArtworkStyle);
+    void prepareTapeArtwork() { tapeMachine.prepare(); }
+    [[nodiscard]] bool isTapeArtworkReady() const { return tapeMachine.isReady(); }
     void setPlaybackActive (bool);
     void setPlaybackPosition (juce::String trackId, double positionSeconds, double durationSeconds);
     void paint (juce::Graphics&) override;
@@ -59,7 +60,6 @@ private:
     std::optional<PlaybackMove> playbackMove;
     juce::Image vinylScene;
     TapeMachineArtwork tapeMachine;
-    std::unique_ptr<UiContentTransition> styleTransition;
     juce::String stableId, title;
     juce::Image artwork, ambience, outgoing;
     float blend = 1.0f;

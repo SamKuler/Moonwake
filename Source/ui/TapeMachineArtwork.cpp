@@ -2,6 +2,7 @@
 #include "MoonwakeArtworkResources.h"
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <map>
 
@@ -38,10 +39,10 @@ struct Layer
 
 struct TapeAssets
 {
-    TapeAssets()
+    explicit TapeAssets (const char* contractResource = "assetcontract_json")
     {
         int size = 0;
-        const auto* data = MoonwakeArtworkData::getNamedResource ("assetcontract_json", size);
+        const auto* data = MoonwakeArtworkData::getNamedResource (contractResource, size);
         if (data == nullptr) return;
         contract = juce::JSON::parse (juce::String::fromUTF8 (data, size));
         const auto projection = contract["projection"];
@@ -51,6 +52,15 @@ struct TapeAssets
                                  "tape_hub_left_atlas", "tape_hub_right_atlas", "tape_pack_top_left", "tape_pack_top_right",
                                  "tape_pack_side_left", "tape_pack_side_right", "tape_rear_material_left", "tape_rear_material_right" })
             load (name);
+        // Native image backends prepare their drawing representation lazily.
+        // Build it alongside decoding before publishing any images to the UI.
+        juce::Image target (juce::Image::ARGB, 1, 1, true, juce::NativeImageType());
+        juce::Graphics graphics (target);
+        for (const auto& [name, layer] : layers)
+        {
+            juce::ignoreUnused (name);
+            graphics.drawImageAt (layer.image, 0, 0);
+        }
     }
 
     void load (const char* name)
@@ -62,7 +72,7 @@ struct TapeAssets
         const auto* data = MoonwakeArtworkData::getNamedResource (resourceName.toRawUTF8(), size);
         if (data == nullptr) return;
         Layer layer;
-        layer.image = juce::ImageCache::getFromMemory (data, size);
+        layer.image = juce::ImageFileFormat::loadFrom (data, static_cast<size_t> (size));
         layer.description = description;
         if (description["scalePolicy"].toString() != "UV-mapped")
         {
@@ -125,15 +135,8 @@ struct TapeAssets
     float sinElevation = 0.3090169944f, cosElevation = 0.9510565163f;
 };
 
-const TapeAssets& assets()
+void drawPack (juce::Graphics& g, const TapeAssets& art, Point centre, float radius, bool right)
 {
-    static const TapeAssets instance;
-    return instance;
-}
-
-void drawPack (juce::Graphics& g, Point centre, float radius, bool right)
-{
-    const auto& art = assets();
     const auto zTop = art.dimension ("tape", "topZ"), zBottom = art.dimension ("tape", "bottomZ");
     const auto topCentre = art.project (centre, zTop);
     {
@@ -221,9 +224,8 @@ RearRun rearRun (Point reel, Point guide, float packRadius, float guideRadius, b
     return run;
 }
 
-void drawRearRun (juce::Graphics& g, Point reel, Point guide, float radius, bool right)
+void drawRearRun (juce::Graphics& g, const TapeAssets& art, Point reel, Point guide, float radius, bool right)
 {
-    const auto& art = assets();
     const auto halfThickness = art.dimension ("tape", "thicknessWorld") * 0.5f;
     const auto run = rearRun (reel, guide, radius + halfThickness,
                              art.dimension ("guide_short", "barrelContactRadius") + halfThickness, right);
@@ -257,10 +259,62 @@ void drawRearRun (juce::Graphics& g, Point reel, Point guide, float radius, bool
 }
 }
 
+struct TapeMachineArtwork::Resources final : juce::ChangeBroadcaster
+{
+    ~Resources() override { worker.removeAllJobs (true, -1); }
+
+    void prepare()
+    {
+        if (requested) return;
+        requested = true;
+        worker.addJob ([this]
+        {
+            images = std::make_unique<TapeAssets>();
+            ready.store (true, std::memory_order_release);
+            sendChangeMessage();
+        });
+    }
+
+    const TapeAssets* get() const
+    {
+        return ready.load (std::memory_order_acquire) ? images.get() : nullptr;
+    }
+
+    const TapeAssets& forDrawing()
+    {
+        if (const auto* full = get())
+        {
+            startupImages.reset();
+            return *full;
+        }
+        // The small atlas retains every mechanical pose and uses the same world
+        // anchors. Loading the full atlas changes detail without changing motion.
+        if (startupImages == nullptr)
+            startupImages = std::make_unique<TapeAssets> ("startupcontract_json");
+        return *startupImages;
+    }
+
+    std::unique_ptr<TapeAssets> images;
+    std::unique_ptr<TapeAssets> startupImages;
+    std::atomic<bool> ready { false };
+    bool requested = false;
+    juce::ThreadPool worker { juce::ThreadPool::Options().withNumberOfThreads (1)
+        .withThreadName ("Tape artwork").withDesiredThreadPriority (juce::Thread::Priority::low) };
+};
+
+TapeMachineArtwork::TapeMachineArtwork() { resources->addChangeListener (this); }
+TapeMachineArtwork::~TapeMachineArtwork() { resources->removeChangeListener (this); }
+void TapeMachineArtwork::prepare() { resources->prepare(); }
+bool TapeMachineArtwork::isReady() const { return resources->get() != nullptr; }
+void TapeMachineArtwork::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    if (onReady) onReady();
+}
+
 void TapeMachineArtwork::draw (juce::Graphics& g, Rect bounds, const Frame& frame)
 {
     if (bounds.isEmpty()) return;
-    const auto& art = assets();
+    const auto& art = resources->forDrawing();
     const auto& deck = art.layer ("tape_deck_lower");
     const auto visible = deck.description["visibleBounds"];
     const auto pixelScale = units / deck.pixelsPerUnit;
@@ -277,10 +331,10 @@ void TapeMachineArtwork::draw (juce::Graphics& g, Rect bounds, const Frame& fram
     const auto leftRadius = static_cast<float> (tapeRadius (frame.progress, true) * 10);
     const auto rightRadius = static_cast<float> (tapeRadius (frame.progress, false) * 10);
     art.draw (g, "tape_deck_lower", frame.engagement);
-    drawRearRun (g, left, art.position ("guide_short"), leftRadius, false);
-    drawRearRun (g, right, art.position ("guide_short_right"), rightRadius, true);
-    drawPack (g, left, leftRadius, false);
-    drawPack (g, right, rightRadius, true);
+    drawRearRun (g, art, left, art.position ("guide_short"), leftRadius, false);
+    drawRearRun (g, art, right, art.position ("guide_short_right"), rightRadius, true);
+    drawPack (g, art, left, leftRadius, false);
+    drawPack (g, art, right, rightRadius, true);
     art.draw (g, "tape_plate_left_atlas", frame.supplyAngle);
     art.draw (g, "tape_plate_right_atlas", frame.takeupAngle);
     art.draw (g, "tape_hub_left_atlas", frame.supplyAngle);
