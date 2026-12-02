@@ -190,6 +190,25 @@ juce_add_binary_data(MoonwakeSkinResources
         "${MOONWAKE_SKIN_RESOURCE_INDEX_FILE}"
         ${MOONWAKE_SKIN_RESOURCE_FILES}
 )
+juce_add_binary_data(MoonwakeArtworkResources
+    NAMESPACE MoonwakeArtworkData
+    HEADER_NAME MoonwakeArtworkResources.h
+    SOURCES
+        Resources/Artwork/Tape/asset-contract.json
+        Resources/Artwork/Tape/tape_deck_lower_engagement_atlas.png
+        Resources/Artwork/Tape/tape_front_kit_engagement_atlas.png
+        Resources/Artwork/Tape/tape_plate_left_atlas.png
+        Resources/Artwork/Tape/tape_plate_right_atlas.png
+        Resources/Artwork/Tape/tape_hub_left_atlas.png
+        Resources/Artwork/Tape/tape_hub_right_atlas.png
+        Resources/Artwork/Tape/tape_pack_top_left.png
+        Resources/Artwork/Tape/tape_pack_top_right.png
+        Resources/Artwork/Tape/tape_pack_side_left.png
+        Resources/Artwork/Tape/tape_pack_side_right.png
+        Resources/Artwork/Tape/tape_rear_material_left.png
+        Resources/Artwork/Tape/tape_rear_material_right.png
+)
+
 target_compile_definitions(MoonwakeSkinResources
     INTERFACE MOONWAKE_VERSION="${PROJECT_VERSION}"
 )
@@ -390,6 +409,7 @@ set(MOONWAKE_SOURCES
     Source/ui/settings/LyricsAppearancePanel.cpp
     Source/ui/settings/LyricsFontPreview.cpp
     Source/ui/AlbumArtworkComponent.cpp
+    Source/ui/TapeMachineArtwork.cpp
     Source/ui/CurrentArtwork.cpp
     Source/ui/MainComponent.cpp
     Source/ui/MainListening.cpp
@@ -560,6 +580,7 @@ target_link_libraries(Moonwake
         juce::juce_gui_extra
         juce::juce_animation
         MoonwakeSkinResources
+        MoonwakeArtworkResources
         MoonwakeEbur128
     PUBLIC
         juce::juce_recommended_config_flags
@@ -791,6 +812,7 @@ add_executable(MoonwakeTests
         Source/ui/settings/LyricsAppearancePanel.cpp
         Source/ui/settings/LyricsFontPreview.cpp
         Source/ui/AlbumArtworkComponent.cpp
+        Source/ui/TapeMachineArtwork.cpp
         Source/ui/CurrentArtwork.cpp
         Source/ui/NowPlayingFormatDisplay.cpp
         Source/ui/OutputMixerComponent.cpp
@@ -979,6 +1001,7 @@ target_link_libraries(MoonwakeTests
         juce::juce_gui_basics
         juce::juce_animation
         MoonwakeSkinResources
+        MoonwakeArtworkResources
         MoonwakeEbur128
     PUBLIC
         juce::juce_recommended_config_flags

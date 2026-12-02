@@ -1,0 +1,631 @@
+{
+  "apiVersion": 1,
+  "target": "linearSlider",
+  "layers": [
+    {
+      "id": "track",
+      "type": "roundedRect",
+      "frame": {
+        "x": 7,
+        "y": {
+          "$expr": "bounds.height*0.5-1"
+        },
+        "width": {
+          "$expr": "max(0,bounds.width-14)"
+        },
+        "height": 2
+      },
+      "radius": 0.6,
+      "fill": "#505B58"
+    },
+    {
+      "id": "tick-0",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.0"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-5"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.0"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-1",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.05"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.05"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-2",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.1"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.1"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-3",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.15"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.15"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-4",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.2"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.2"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-5",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.25"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-5"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.25"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-6",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.3"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.3"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-7",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.35"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.35"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-8",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.4"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.4"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-9",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.45"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.45"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-10",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.5"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-5"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.5"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-11",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.55"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.55"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-12",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.6"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.6"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-13",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.65"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.65"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-14",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.7"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.7"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-15",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.75"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-5"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.75"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-16",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.8"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.8"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-17",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.85"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.85"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-18",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.9"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.9"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-19",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.95"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-3"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*0.95"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "tick-20",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*1.0"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-5"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*1.0"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-2"
+        }
+      },
+      "color": "#89958B",
+      "width": 0.7,
+      "cap": "round"
+    },
+    {
+      "id": "value",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*value.normalized"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-5"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "7+(bounds.width-14)*value.normalized"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5+4"
+        }
+      },
+      "color": "#E1C68D",
+      "width": 1.4,
+      "cap": "round",
+      "opacity": 0
+    },
+    {
+      "id": "thumb",
+      "type": "roundedRect",
+      "frame": {
+        "x": {
+          "$expr": "(bounds.width-14)*value.normalized"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5-5"
+        },
+        "width": 14,
+        "height": 10
+      },
+      "radius": 1,
+      "fill": {
+        "$ref": "gradients.knob.metal"
+      },
+      "stroke": {
+        "color": "#343E40",
+        "width": 1,
+        "placement": "inside"
+      },
+      "opacity": 0
+    }
+  ],
+  "variants": {
+    "disabled": {
+      "track.opacity": 0.4,
+      "value.opacity": 0,
+      "thumb.opacity": 0
+    },
+    "focused": {
+      "thumb.opacity": 1,
+      "value.opacity": 1
+    },
+    "hover": {
+      "thumb.opacity": 1,
+      "value.opacity": 1
+    },
+    "pressed": {
+      "thumb.opacity": 1,
+      "value.opacity": 1
+    },
+    "dragging": {
+      "thumb.opacity": 1,
+      "value.opacity": 1
+    }
+  },
+  "controlStyle": {
+    "trackBounds": {
+      "x": 4,
+      "y": {
+        "$expr": "bounds.height * 0.5 - 2"
+      },
+      "width": {
+        "$expr": "max(0,bounds.width - 8)"
+      },
+      "height": 4
+    },
+    "thumbRadius": 4
+  },
+  "transitions": {
+    "hover": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "thumb.opacity",
+        "value.opacity"
+      ]
+    },
+    "pressed": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "thumb.opacity",
+        "value.opacity"
+      ]
+    },
+    "focused": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "thumb.opacity",
+        "value.opacity"
+      ]
+    },
+    "disabled": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "thumb.opacity",
+        "value.opacity"
+      ]
+    }
+  }
+}

@@ -1575,5 +1575,49 @@ public:
     }
 };
 
+class VuReferenceStateTests final : public juce::UnitTest
+{
+public:
+    VuReferenceStateTests() : UnitTest ("VU reference state", "app") {}
+    void runTest() override
+    {
+        beginTest ("Reference changes save through the controller without altering output gain or device configuration");
+        auto backend = std::make_unique<LibraryAudioBackend>();
+        auto* device = backend.get();
+        PlayerController controller (std::move (backend));
+        controller.setVolume (0.73);
+        const auto gain = controller.getViewState().volume;
+        const auto setups = device->setupChanges;
+        const auto attachments = device->callbackAttachments;
+        for (const auto reference : vuReferenceLevelsDb)
+        {
+            const auto previous = controller.getVuReferenceDb();
+            const auto revision = controller.getStateRevision();
+            controller.setVuReferenceDb (reference);
+            expectEquals (controller.getVuReferenceDb(), reference);
+            expect (controller.getStateRevision() == revision + (previous == reference ? 0 : 1));
+            expectWithinAbsoluteError (controller.getViewState().volume, gain, 1.0e-12);
+            expectEquals (device->setupChanges, setups);
+            expectEquals (device->callbackAttachments, attachments);
+            PlayerAppState state;
+            juce::String error;
+            expect (controller.captureStateSnapshot (state, error), error);
+            expectEquals (state.vuReferenceDb, reference);
+            expectWithinAbsoluteError (state.volume, gain, 1.0e-12);
+        }
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+            .getChildFile ("moonwake-vu-reference-" + juce::Uuid().toString());
+        expect (root.createDirectory());
+        const auto stateFile = root.getChildFile ("state.xml"), pluginsFile = root.getChildFile ("plugins.xml");
+        expect (controller.saveState (stateFile, pluginsFile), controller.getLastStatusMessage());
+        PlayerController restored (std::make_unique<LibraryAudioBackend>());
+        expect (restored.loadState (stateFile, pluginsFile), restored.getLastStatusMessage());
+        expectEquals (restored.getVuReferenceDb(), -6);
+        expectWithinAbsoluteError (restored.getViewState().volume, gain, 1.0e-12);
+        expect (root.deleteRecursively());
+    }
+};
+VuReferenceStateTests vuReferenceStateTests;
+
 PlayerLibraryTests playerLibraryTests;
 }

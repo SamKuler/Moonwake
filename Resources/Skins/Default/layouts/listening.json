@@ -970,6 +970,1866 @@
   "breakpoints": [
     {
       "when": {
+        "state": "view.listeningView == 'artwork' and view.artworkStyle == 'tapeMachine' and not view.liveInput"
+      },
+      "root": {
+        "id": "tape-listening-local-stage",
+        "type": "stack",
+        "style": "surface.tapeStage",
+        "children": [
+          {
+            "id": "tape-listening-local-shell",
+            "type": "column",
+            "children": [
+              {
+                "id": "tape-listening-local-header-0",
+                "type": "column",
+                "height": 64,
+                "shrink": 0,
+                "children": [
+                  {
+                    "id": "tape-listening-local-header-1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tape-listening-local-header-2",
+                        "type": "component",
+                        "component": "player.view.deck",
+                        "style": "textButton.studioRoomBack",
+                        "focusOrder": 1,
+                        "width": 84,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-local-header-3",
+                        "type": "visual",
+                        "style": "surface.studioPlain",
+                        "grow": 1
+                      },
+                      {
+                        "id": "tape-listening-local-header-4",
+                        "type": "component",
+                        "component": "player.view.artwork",
+                        "style": "textButton.studioRoomMode",
+                        "focusOrder": 2,
+                        "width": 76,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-local-header-5",
+                        "type": "component",
+                        "component": "player.view.lyrics",
+                        "style": "textButton.studioRoomMode",
+                        "focusOrder": 3,
+                        "width": 76,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-local-header-6",
+                        "type": "component",
+                        "component": "player.view.visualizer",
+                        "style": "textButton.studioRoomMode",
+                        "width": 86,
+                        "height": 32,
+                        "focusOrder": 4,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-local-header-7",
+                        "type": "component",
+                        "component": "player.restore",
+                        "style": "textButton.studioIconNeutral",
+                        "visibleWhen": "window.fullscreen",
+                        "focusOrder": 5,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-local-header-8",
+                        "type": "row",
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "tape-listening-local-header-9",
+                            "type": "component",
+                            "component": "artwork.actions",
+                            "style": "textButton.studioActionMore",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 6
+                          }
+                        ]
+                      },
+                      {
+                        "id": "tape-listening-local-header-10",
+                        "type": "component",
+                        "component": "player.fullscreen",
+                        "style": "textButton.studioIconNeutral",
+                        "visibleWhen": "not window.fullscreen",
+                        "focusOrder": 7,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-local-header-11",
+                        "type": "component",
+                        "component": "player.mini",
+                        "style": "textButton.studioIconNeutral",
+                        "focusOrder": 8,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-local-header-12",
+                        "type": "component",
+                        "component": "player.appearance",
+                        "style": "textButton.darkListeningAppearance",
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 9
+                      }
+                    ],
+                    "gap": 8,
+                    "height": 64,
+                    "shrink": 0,
+                    "align": "center",
+                    "visibleWhen": "view.controlsVisible",
+                    "padding": {
+                      "left": 96,
+                      "right": 28,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "style": "surface.studioPlain"
+                  }
+                ]
+              },
+              {
+                "id": "tape-listening-local-rack",
+                "type": "column",
+                "style": "surface.tapeRack",
+                "grow": 1,
+                "padding": {
+                  "top": 0,
+                  "right": 18,
+                  "bottom": 12,
+                  "left": 18
+                },
+                "children": [
+                  {
+                    "id": "tape-listening-local-mechanism",
+                    "type": "stack",
+                    "grow": 1,
+                    "style": "surface.tapeMechanism",
+                    "children": [
+                      {
+                        "id": "tape-listening-local-artwork-cover",
+                        "type": "component",
+                        "component": "artwork.cover",
+                        "style": "artwork.studioFocus",
+                        "presentation": "contain",
+                        "anchors": {
+                          "top": 0,
+                          "right": 0,
+                          "bottom": 0,
+                          "left": 0
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tape-listening-local-lower-bay",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tape-listening-local-album-label",
+                        "type": "column",
+                        "children": [
+                          {
+                            "id": "tape-listening-local-sleeve",
+                            "type": "component",
+                            "component": "transport.artwork",
+                            "style": "artwork.studioCollection",
+                            "shrink": 0,
+                            "width": 104,
+                            "height": 104,
+                            "alignSelf": "center"
+                          },
+                          {
+                            "id": "tape-listening-local-nowPlaying-title",
+                            "type": "component",
+                            "component": "nowPlaying.title",
+                            "style": "label.tapeTitle",
+                            "shrink": 0,
+                            "height": 24
+                          },
+                          {
+                            "id": "tape-listening-local-nowPlaying-artist",
+                            "type": "component",
+                            "component": "nowPlaying.artist",
+                            "style": "label.tapeArtist",
+                            "shrink": 0,
+                            "height": 18
+                          }
+                        ],
+                        "width": 128,
+                        "height": 172,
+                        "shrink": 0,
+                        "gap": 5,
+                        "padding": 8,
+                        "style": "surface.tapeInsetPanel"
+                      },
+                      {
+                        "id": "tape-listening-local-control-panel",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "tape-listening-local-transport-module",
+                            "type": "column",
+                            "children": [
+                              {
+                                "id": "tape-listening-local-counter-window",
+                                "type": "stack",
+                                "height": 56,
+                                "shrink": 0,
+                                "children": [
+                                  {
+                                    "id": "tape-listening-local-transport-time",
+                                    "type": "component",
+                                    "component": "transport.time",
+                                    "style": "label.tapeTime",
+                                    "presentation": "split",
+                                    "anchors": {
+                                      "left": 12,
+                                      "right": 12,
+                                      "top": 4
+                                    },
+                                    "height": 16
+                                  },
+                                  {
+                                    "id": "tape-listening-local-transport-seek",
+                                    "type": "component",
+                                    "component": "transport.seek",
+                                    "style": "linearSlider.tapeSeek",
+                                    "presentation": "linearHorizontal",
+                                    "focusOrder": 10,
+                                    "anchors": {
+                                      "left": 7,
+                                      "right": 7,
+                                      "bottom": 2
+                                    },
+                                    "height": 28
+                                  }
+                                ]
+                              },
+                              {
+                                "id": "tape-listening-local-key-bank",
+                                "type": "row",
+                                "children": [
+                                  {
+                                    "id": "tape-listening-local-transport-previous",
+                                    "type": "component",
+                                    "component": "transport.previous",
+                                    "style": "textButton.tapeKey",
+                                    "shrink": 0,
+                                    "focusOrder": 11,
+                                    "width": 52,
+                                    "height": 46
+                                  },
+                                  {
+                                    "id": "tape-listening-local-transport-playPause",
+                                    "type": "component",
+                                    "component": "transport.playPause",
+                                    "style": "textButton.tapePlayKey",
+                                    "shrink": 0,
+                                    "focusOrder": 12,
+                                    "width": 60,
+                                    "height": 46
+                                  },
+                                  {
+                                    "id": "tape-listening-local-transport-next",
+                                    "type": "component",
+                                    "component": "transport.next",
+                                    "style": "textButton.tapeKey",
+                                    "shrink": 0,
+                                    "focusOrder": 13,
+                                    "width": 52,
+                                    "height": 46
+                                  },
+                                  {
+                                    "id": "tape-listening-local-key-gap",
+                                    "type": "column",
+                                    "children": [],
+                                    "width": 10,
+                                    "shrink": 0
+                                  },
+                                  {
+                                    "id": "tape-listening-local-transport-shuffle",
+                                    "type": "component",
+                                    "component": "transport.shuffle",
+                                    "style": "toggleButton.tapeShuffle",
+                                    "shrink": 0,
+                                    "focusOrder": 14,
+                                    "width": 32,
+                                    "height": 38
+                                  },
+                                  {
+                                    "id": "tape-listening-local-transport-repeatCycle",
+                                    "type": "component",
+                                    "component": "transport.repeatCycle",
+                                    "style": "textButton.tapeAuxKey",
+                                    "shrink": 0,
+                                    "focusOrder": 15,
+                                    "width": 32,
+                                    "height": 38
+                                  },
+                                  {
+                                    "id": "tape-listening-local-queue-toggle",
+                                    "type": "component",
+                                    "component": "queue.toggle",
+                                    "style": "textButton.tapeAuxKey",
+                                    "shrink": 0,
+                                    "focusOrder": 16,
+                                    "width": 32,
+                                    "height": 38
+                                  }
+                                ],
+                                "justify": "center",
+                                "align": "center",
+                                "gap": 3,
+                                "height": 64,
+                                "shrink": 0,
+                                "padding": 8
+                              }
+                            ],
+                            "height": 172,
+                            "grow": 1,
+                            "minWidth": 328,
+                            "maxWidth": 400,
+                            "justify": "center",
+                            "gap": 12,
+                            "style": "surface.tapeInsetPanel"
+                          },
+                          {
+                            "id": "tape-listening-local-output-module",
+                            "type": "row",
+                            "width": 472,
+                            "height": 172,
+                            "shrink": 0,
+                            "gap": 12,
+                            "align": "center",
+                            "style": "surface.tapeInsetPanel",
+                            "children": [
+                              {
+                                "id": "tape-listening-local-stereo-meters",
+                                "type": "row",
+                                "width": 364,
+                                "height": 140,
+                                "shrink": 0,
+                                "children": [
+                                  {
+                                    "id": "tape-listening-local-stereo-meters-display",
+                                    "type": "stack",
+                                    "width": 320,
+                                    "height": 140,
+                                    "shrink": 0,
+                                    "children": [
+                                      {
+                                        "id": "tape-listening-local-meter-face",
+                                        "type": "row",
+                                        "anchors": {
+                                          "top": 0,
+                                          "right": 0,
+                                          "bottom": 0,
+                                          "left": 0
+                                        },
+                                        "gap": 12,
+                                        "justify": "center",
+                                        "align": "center",
+                                        "children": [
+                                          {
+                                            "id": "tape-listening-local-meter-face-left",
+                                            "type": "visual",
+                                            "style": "surface.tapeVuFace",
+                                            "width": 148,
+                                            "height": 87,
+                                            "shrink": 0
+                                          },
+                                          {
+                                            "id": "tape-listening-local-meter-face-right",
+                                            "type": "visual",
+                                            "style": "surface.tapeVuFace",
+                                            "width": 148,
+                                            "height": 87,
+                                            "shrink": 0
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "id": "tape-listening-local-meter-needles",
+                                        "type": "component",
+                                        "component": "output.stage",
+                                        "style": "outputStage.tapeVu",
+                                        "anchors": {
+                                          "top": 0,
+                                          "right": 0,
+                                          "bottom": 0,
+                                          "left": 0
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "id": "tape-listening-local-vu-reference",
+                                    "type": "component",
+                                    "component": "output.vuReference",
+                                    "style": "linearSlider.tapeVuReference",
+                                    "width": 36,
+                                    "height": 140,
+                                    "focusOrder": 17,
+                                    "presentation": "linearVertical",
+                                    "shrink": 0
+                                  }
+                                ],
+                                "gap": 8,
+                                "align": "center"
+                              },
+                              {
+                                "id": "tape-listening-local-volume-module",
+                                "type": "column",
+                                "width": 96,
+                                "height": 156,
+                                "shrink": 0,
+                                "justify": "center",
+                                "align": "center",
+                                "gap": 3,
+                                "children": [
+                                  {
+                                    "id": "tape-listening-local-transport-volumeLabel",
+                                    "type": "component",
+                                    "component": "transport.volumeLabel",
+                                    "style": "label.tapeLabel",
+                                    "shrink": 0,
+                                    "height": 16,
+                                    "width": 96
+                                  },
+                                  {
+                                    "id": "tape-listening-local-transport-volume",
+                                    "type": "component",
+                                    "component": "transport.volume",
+                                    "style": "rotarySlider.tapeVolume",
+                                    "shrink": 0,
+                                    "presentation": "rotary",
+                                    "focusOrder": 18,
+                                    "width": 84,
+                                    "height": 84
+                                  },
+                                  {
+                                    "id": "tape-listening-local-transport-volumeValue",
+                                    "type": "component",
+                                    "component": "transport.volumeValue",
+                                    "style": "label.tapeData",
+                                    "shrink": 0,
+                                    "width": 96,
+                                    "height": 20
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ],
+                        "gap": 12,
+                        "align": "center",
+                        "height": 172,
+                        "grow": 1,
+                        "maxWidth": 888
+                      }
+                    ],
+                    "align": "center",
+                    "height": 200,
+                    "shrink": 0,
+                    "padding": {
+                      "top": 14,
+                      "right": 24,
+                      "bottom": 14,
+                      "left": 24
+                    },
+                    "gap": 12,
+                    "justify": "center"
+                  }
+                ]
+              }
+            ],
+            "anchors": {
+              "left": 0,
+              "top": 0,
+              "right": 0,
+              "bottom": 0
+            }
+          },
+          {
+            "id": "tape-listening-local-notice-0",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.studioNotice",
+            "anchors": {
+              "right": 24,
+              "top": 72
+            },
+            "zIndex": 50,
+            "width": 360,
+            "height": 48,
+            "shrink": 0
+          },
+          {
+            "id": "tape-listening-local-queue-0",
+            "type": "column",
+            "children": [
+              {
+                "id": "tape-listening-local-queue-1",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "tape-listening-local-queue-2",
+                    "type": "component",
+                    "component": "queue.title",
+                    "style": "label.studioSection",
+                    "height": 30,
+                    "shrink": 0,
+                    "width": 112
+                  },
+                  {
+                    "id": "tape-listening-local-queue-3",
+                    "type": "component",
+                    "component": "queue.count",
+                    "style": "label.studio",
+                    "height": 30,
+                    "shrink": 0,
+                    "grow": 1
+                  },
+                  {
+                    "id": "tape-listening-local-queue-4",
+                    "type": "component",
+                    "component": "queue.actions",
+                    "style": "textButton.studioActionMore",
+                    "focusOrder": 19,
+                    "width": 32,
+                    "height": 32,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10,
+                "height": 30
+              },
+              {
+                "id": "tape-listening-local-queue-5",
+                "type": "stack",
+                "grow": 1,
+                "children": [
+                  {
+                    "id": "tape-listening-local-queue-6",
+                    "type": "component",
+                    "component": "queue.table",
+                    "style": "table.studioQueue",
+                    "presentation": "list",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "focusOrder": 20
+                  },
+                  {
+                    "id": "tape-listening-local-queue-7",
+                    "type": "component",
+                    "component": "queue.empty",
+                    "style": "label.studioMuted",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    }
+                  }
+                ]
+              }
+            ],
+            "gap": 10,
+            "width": 360,
+            "padding": {
+              "left": 40,
+              "right": 20,
+              "top": 20,
+              "bottom": 20
+            },
+            "style": "surface.studioRoomDrawer",
+            "visibleWhen": "view.queueOpen",
+            "pointerEvents": "block",
+            "anchors": {
+              "right": 0,
+              "top": 64,
+              "bottom": 212
+            },
+            "zIndex": 30
+          }
+        ]
+      },
+      "ancillaryStyles": {
+        "popupMenu": "popupMenu.studio",
+        "tooltip": "tooltip.studio",
+        "scrollBar": "scrollBar.studio",
+        "smartPlaylistEditor": "smartPlaylistEditor.studio",
+        "textEditor": "textEditor.studio"
+      }
+    },
+    {
+      "when": {
+        "state": "view.listeningView == 'artwork' and view.artworkStyle == 'tapeMachine' and view.systemMediaAvailable"
+      },
+      "root": {
+        "id": "tape-listening-system-stage",
+        "type": "stack",
+        "style": "surface.tapeStage",
+        "children": [
+          {
+            "id": "tape-listening-system-shell",
+            "type": "column",
+            "children": [
+              {
+                "id": "tape-listening-system-header-0",
+                "type": "column",
+                "height": 64,
+                "shrink": 0,
+                "children": [
+                  {
+                    "id": "tape-listening-system-header-1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tape-listening-system-header-2",
+                        "type": "component",
+                        "component": "player.view.deck",
+                        "style": "textButton.studioRoomBack",
+                        "focusOrder": 1,
+                        "width": 84,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-system-header-3",
+                        "type": "visual",
+                        "style": "surface.studioPlain",
+                        "grow": 1
+                      },
+                      {
+                        "id": "tape-listening-system-header-4",
+                        "type": "component",
+                        "component": "player.view.artwork",
+                        "style": "textButton.studioRoomMode",
+                        "focusOrder": 2,
+                        "width": 76,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-system-header-5",
+                        "type": "component",
+                        "component": "player.view.lyrics",
+                        "style": "textButton.studioRoomMode",
+                        "focusOrder": 3,
+                        "width": 76,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-system-header-6",
+                        "type": "component",
+                        "component": "player.view.visualizer",
+                        "style": "textButton.studioRoomMode",
+                        "width": 86,
+                        "height": 32,
+                        "focusOrder": 4,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-system-header-7",
+                        "type": "component",
+                        "component": "player.restore",
+                        "style": "textButton.studioIconNeutral",
+                        "visibleWhen": "window.fullscreen",
+                        "focusOrder": 5,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-system-header-8",
+                        "type": "row",
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "tape-listening-system-header-9",
+                            "type": "component",
+                            "component": "artwork.actions",
+                            "style": "textButton.studioActionMore",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 6
+                          }
+                        ]
+                      },
+                      {
+                        "id": "tape-listening-system-header-10",
+                        "type": "component",
+                        "component": "player.fullscreen",
+                        "style": "textButton.studioIconNeutral",
+                        "visibleWhen": "not window.fullscreen",
+                        "focusOrder": 7,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-system-header-11",
+                        "type": "component",
+                        "component": "player.mini",
+                        "style": "textButton.studioIconNeutral",
+                        "focusOrder": 8,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-system-header-12",
+                        "type": "component",
+                        "component": "player.appearance",
+                        "style": "textButton.darkListeningAppearance",
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 9
+                      }
+                    ],
+                    "gap": 8,
+                    "height": 64,
+                    "shrink": 0,
+                    "align": "center",
+                    "visibleWhen": "view.controlsVisible",
+                    "padding": {
+                      "left": 96,
+                      "right": 28,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "style": "surface.studioPlain"
+                  }
+                ]
+              },
+              {
+                "id": "tape-listening-system-rack",
+                "type": "column",
+                "style": "surface.tapeRack",
+                "grow": 1,
+                "padding": {
+                  "top": 0,
+                  "right": 18,
+                  "bottom": 12,
+                  "left": 18
+                },
+                "children": [
+                  {
+                    "id": "tape-listening-system-mechanism",
+                    "type": "stack",
+                    "grow": 1,
+                    "style": "surface.tapeMechanism",
+                    "children": [
+                      {
+                        "id": "tape-listening-system-artwork-cover",
+                        "type": "component",
+                        "component": "artwork.cover",
+                        "style": "artwork.studioFocus",
+                        "presentation": "contain",
+                        "anchors": {
+                          "top": 0,
+                          "right": 0,
+                          "bottom": 0,
+                          "left": 0
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tape-listening-system-lower-bay",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tape-listening-system-album-label",
+                        "type": "column",
+                        "children": [
+                          {
+                            "id": "tape-listening-system-sleeve",
+                            "type": "component",
+                            "component": "transport.artwork",
+                            "style": "artwork.studioCollection",
+                            "shrink": 0,
+                            "width": 104,
+                            "height": 104,
+                            "alignSelf": "center"
+                          },
+                          {
+                            "id": "tape-listening-system-nowPlaying-title",
+                            "type": "component",
+                            "component": "nowPlaying.title",
+                            "style": "label.tapeTitle",
+                            "shrink": 0,
+                            "height": 24
+                          },
+                          {
+                            "id": "tape-listening-system-nowPlaying-artist",
+                            "type": "component",
+                            "component": "nowPlaying.artist",
+                            "style": "label.tapeArtist",
+                            "shrink": 0,
+                            "height": 18
+                          }
+                        ],
+                        "width": 128,
+                        "height": 172,
+                        "shrink": 0,
+                        "gap": 5,
+                        "padding": 8,
+                        "style": "surface.tapeInsetPanel"
+                      },
+                      {
+                        "id": "tape-listening-system-control-panel",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "tape-listening-system-transport-module",
+                            "type": "column",
+                            "children": [
+                              {
+                                "id": "tape-listening-system-counter-window",
+                                "type": "stack",
+                                "height": 56,
+                                "shrink": 0,
+                                "children": [
+                                  {
+                                    "id": "tape-listening-system-transport-systemTime",
+                                    "type": "component",
+                                    "component": "transport.systemTime",
+                                    "style": "label.tapeTime",
+                                    "presentation": "split",
+                                    "anchors": {
+                                      "left": 12,
+                                      "right": 12,
+                                      "top": 4
+                                    },
+                                    "height": 16
+                                  },
+                                  {
+                                    "id": "tape-listening-system-transport-systemSeek",
+                                    "type": "component",
+                                    "component": "transport.systemSeek",
+                                    "style": "linearSlider.tapeSeek",
+                                    "presentation": "linearHorizontal",
+                                    "focusOrder": 10,
+                                    "anchors": {
+                                      "left": 7,
+                                      "right": 7,
+                                      "bottom": 2
+                                    },
+                                    "height": 28
+                                  }
+                                ]
+                              },
+                              {
+                                "id": "tape-listening-system-key-bank",
+                                "type": "row",
+                                "children": [
+                                  {
+                                    "id": "tape-listening-system-transport-systemPrevious",
+                                    "type": "component",
+                                    "component": "transport.systemPrevious",
+                                    "style": "textButton.tapeKey",
+                                    "shrink": 0,
+                                    "focusOrder": 11,
+                                    "width": 52,
+                                    "height": 46
+                                  },
+                                  {
+                                    "id": "tape-listening-system-transport-systemPlayPause",
+                                    "type": "component",
+                                    "component": "transport.systemPlayPause",
+                                    "style": "textButton.tapePlayKey",
+                                    "shrink": 0,
+                                    "focusOrder": 12,
+                                    "width": 60,
+                                    "height": 46
+                                  },
+                                  {
+                                    "id": "tape-listening-system-transport-systemNext",
+                                    "type": "component",
+                                    "component": "transport.systemNext",
+                                    "style": "textButton.tapeKey",
+                                    "shrink": 0,
+                                    "focusOrder": 13,
+                                    "width": 52,
+                                    "height": 46
+                                  },
+                                  {
+                                    "id": "tape-listening-system-key-gap",
+                                    "type": "column",
+                                    "children": [],
+                                    "width": 10,
+                                    "shrink": 0
+                                  },
+                                  {
+                                    "id": "tape-listening-system-transport-systemShuffle",
+                                    "type": "component",
+                                    "component": "transport.systemShuffle",
+                                    "style": "toggleButton.tapeShuffle",
+                                    "shrink": 0,
+                                    "focusOrder": 14,
+                                    "width": 32,
+                                    "height": 38
+                                  },
+                                  {
+                                    "id": "tape-listening-system-transport-systemRepeat",
+                                    "type": "component",
+                                    "component": "transport.systemRepeat",
+                                    "style": "textButton.tapeAuxKey",
+                                    "shrink": 0,
+                                    "focusOrder": 15,
+                                    "width": 32,
+                                    "height": 38
+                                  },
+                                  {
+                                    "id": "tape-listening-system-transport-playPause",
+                                    "type": "component",
+                                    "component": "transport.playPause",
+                                    "style": "textButton.tapeAuxKey",
+                                    "shrink": 0,
+                                    "focusOrder": 16,
+                                    "width": 32,
+                                    "height": 38
+                                  }
+                                ],
+                                "justify": "center",
+                                "align": "center",
+                                "gap": 3,
+                                "height": 64,
+                                "shrink": 0,
+                                "padding": 8
+                              },
+                              {
+                                "id": "tape-listening-system-processing-state",
+                                "type": "row",
+                                "gap": 8,
+                                "height": 18,
+                                "shrink": 0,
+                                "children": [
+                                  {
+                                    "id": "tape-listening-system-transport-liveStatus",
+                                    "type": "component",
+                                    "component": "transport.liveStatus",
+                                    "style": "label.tapeArtist",
+                                    "shrink": 0,
+                                    "height": 18,
+                                    "grow": 1
+                                  },
+                                  {
+                                    "id": "tape-listening-system-transport-liveOutput",
+                                    "type": "component",
+                                    "component": "transport.liveOutput",
+                                    "style": "label.tapeArtist",
+                                    "shrink": 0,
+                                    "height": 18,
+                                    "width": 128
+                                  }
+                                ]
+                              }
+                            ],
+                            "height": 172,
+                            "grow": 1,
+                            "minWidth": 328,
+                            "maxWidth": 400,
+                            "justify": "center",
+                            "gap": 8,
+                            "style": "surface.tapeInsetPanel"
+                          },
+                          {
+                            "id": "tape-listening-system-output-module",
+                            "type": "row",
+                            "width": 472,
+                            "height": 172,
+                            "shrink": 0,
+                            "gap": 12,
+                            "align": "center",
+                            "style": "surface.tapeInsetPanel",
+                            "children": [
+                              {
+                                "id": "tape-listening-system-stereo-meters",
+                                "type": "row",
+                                "width": 364,
+                                "height": 140,
+                                "shrink": 0,
+                                "children": [
+                                  {
+                                    "id": "tape-listening-system-stereo-meters-display",
+                                    "type": "stack",
+                                    "width": 320,
+                                    "height": 140,
+                                    "shrink": 0,
+                                    "children": [
+                                      {
+                                        "id": "tape-listening-system-meter-face",
+                                        "type": "row",
+                                        "anchors": {
+                                          "top": 0,
+                                          "right": 0,
+                                          "bottom": 0,
+                                          "left": 0
+                                        },
+                                        "gap": 12,
+                                        "justify": "center",
+                                        "align": "center",
+                                        "children": [
+                                          {
+                                            "id": "tape-listening-system-meter-face-left",
+                                            "type": "visual",
+                                            "style": "surface.tapeVuFace",
+                                            "width": 148,
+                                            "height": 87,
+                                            "shrink": 0
+                                          },
+                                          {
+                                            "id": "tape-listening-system-meter-face-right",
+                                            "type": "visual",
+                                            "style": "surface.tapeVuFace",
+                                            "width": 148,
+                                            "height": 87,
+                                            "shrink": 0
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "id": "tape-listening-system-meter-needles",
+                                        "type": "component",
+                                        "component": "output.stage",
+                                        "style": "outputStage.tapeVu",
+                                        "anchors": {
+                                          "top": 0,
+                                          "right": 0,
+                                          "bottom": 0,
+                                          "left": 0
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "id": "tape-listening-system-vu-reference",
+                                    "type": "component",
+                                    "component": "output.vuReference",
+                                    "style": "linearSlider.tapeVuReference",
+                                    "width": 36,
+                                    "height": 140,
+                                    "focusOrder": 17,
+                                    "presentation": "linearVertical",
+                                    "shrink": 0
+                                  }
+                                ],
+                                "gap": 8,
+                                "align": "center"
+                              },
+                              {
+                                "id": "tape-listening-system-volume-module",
+                                "type": "column",
+                                "width": 96,
+                                "height": 156,
+                                "shrink": 0,
+                                "justify": "center",
+                                "align": "center",
+                                "gap": 3,
+                                "children": [
+                                  {
+                                    "id": "tape-listening-system-transport-volumeLabel",
+                                    "type": "component",
+                                    "component": "transport.volumeLabel",
+                                    "style": "label.tapeLabel",
+                                    "shrink": 0,
+                                    "height": 16,
+                                    "width": 96
+                                  },
+                                  {
+                                    "id": "tape-listening-system-transport-volume",
+                                    "type": "component",
+                                    "component": "transport.volume",
+                                    "style": "rotarySlider.tapeVolume",
+                                    "shrink": 0,
+                                    "presentation": "rotary",
+                                    "focusOrder": 18,
+                                    "width": 84,
+                                    "height": 84
+                                  },
+                                  {
+                                    "id": "tape-listening-system-transport-volumeValue",
+                                    "type": "component",
+                                    "component": "transport.volumeValue",
+                                    "style": "label.tapeData",
+                                    "shrink": 0,
+                                    "width": 96,
+                                    "height": 20
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ],
+                        "gap": 12,
+                        "align": "center",
+                        "height": 172,
+                        "grow": 1,
+                        "maxWidth": 888
+                      }
+                    ],
+                    "align": "center",
+                    "height": 200,
+                    "shrink": 0,
+                    "padding": {
+                      "top": 14,
+                      "right": 24,
+                      "bottom": 14,
+                      "left": 24
+                    },
+                    "gap": 12,
+                    "justify": "center"
+                  }
+                ]
+              }
+            ],
+            "anchors": {
+              "left": 0,
+              "top": 0,
+              "right": 0,
+              "bottom": 0
+            }
+          },
+          {
+            "id": "tape-listening-system-notice-0",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.studioNotice",
+            "anchors": {
+              "right": 24,
+              "top": 72
+            },
+            "zIndex": 50,
+            "width": 360,
+            "height": 48,
+            "shrink": 0
+          },
+          {
+            "id": "tape-listening-system-queue-0",
+            "type": "column",
+            "children": [
+              {
+                "id": "tape-listening-system-queue-1",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "tape-listening-system-queue-2",
+                    "type": "component",
+                    "component": "queue.title",
+                    "style": "label.studioSection",
+                    "height": 30,
+                    "shrink": 0,
+                    "width": 112
+                  },
+                  {
+                    "id": "tape-listening-system-queue-3",
+                    "type": "component",
+                    "component": "queue.count",
+                    "style": "label.studio",
+                    "height": 30,
+                    "shrink": 0,
+                    "grow": 1
+                  },
+                  {
+                    "id": "tape-listening-system-queue-4",
+                    "type": "component",
+                    "component": "queue.actions",
+                    "style": "textButton.studioActionMore",
+                    "focusOrder": 19,
+                    "width": 32,
+                    "height": 32,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10,
+                "height": 30
+              },
+              {
+                "id": "tape-listening-system-queue-5",
+                "type": "stack",
+                "grow": 1,
+                "children": [
+                  {
+                    "id": "tape-listening-system-queue-6",
+                    "type": "component",
+                    "component": "queue.table",
+                    "style": "table.studioQueue",
+                    "presentation": "list",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "focusOrder": 20
+                  },
+                  {
+                    "id": "tape-listening-system-queue-7",
+                    "type": "component",
+                    "component": "queue.empty",
+                    "style": "label.studioMuted",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    }
+                  }
+                ]
+              }
+            ],
+            "gap": 10,
+            "width": 360,
+            "padding": {
+              "left": 40,
+              "right": 20,
+              "top": 20,
+              "bottom": 20
+            },
+            "style": "surface.studioRoomDrawer",
+            "visibleWhen": "view.queueOpen and not view.liveInput",
+            "pointerEvents": "block",
+            "anchors": {
+              "right": 0,
+              "top": 64,
+              "bottom": 212
+            },
+            "zIndex": 30
+          }
+        ]
+      },
+      "ancillaryStyles": {
+        "popupMenu": "popupMenu.studio",
+        "tooltip": "tooltip.studio",
+        "scrollBar": "scrollBar.studio",
+        "smartPlaylistEditor": "smartPlaylistEditor.studio",
+        "textEditor": "textEditor.studio"
+      }
+    },
+    {
+      "when": {
+        "state": "view.listeningView == 'artwork' and view.artworkStyle == 'tapeMachine' and view.liveInput and not view.systemMediaAvailable"
+      },
+      "root": {
+        "id": "tape-listening-input-stage",
+        "type": "stack",
+        "style": "surface.tapeStage",
+        "children": [
+          {
+            "id": "tape-listening-input-shell",
+            "type": "column",
+            "children": [
+              {
+                "id": "tape-listening-input-header-0",
+                "type": "column",
+                "height": 64,
+                "shrink": 0,
+                "children": [
+                  {
+                    "id": "tape-listening-input-header-1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tape-listening-input-header-2",
+                        "type": "component",
+                        "component": "player.view.deck",
+                        "style": "textButton.studioRoomBack",
+                        "focusOrder": 1,
+                        "width": 84,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-input-header-3",
+                        "type": "visual",
+                        "style": "surface.studioPlain",
+                        "grow": 1
+                      },
+                      {
+                        "id": "tape-listening-input-header-4",
+                        "type": "component",
+                        "component": "player.view.artwork",
+                        "style": "textButton.studioRoomMode",
+                        "focusOrder": 2,
+                        "width": 76,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-input-header-5",
+                        "type": "component",
+                        "component": "player.view.lyrics",
+                        "style": "textButton.studioRoomMode",
+                        "focusOrder": 3,
+                        "width": 76,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-input-header-6",
+                        "type": "component",
+                        "component": "player.view.visualizer",
+                        "style": "textButton.studioRoomMode",
+                        "width": 86,
+                        "height": 32,
+                        "focusOrder": 4,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-input-header-7",
+                        "type": "component",
+                        "component": "player.restore",
+                        "style": "textButton.studioIconNeutral",
+                        "visibleWhen": "window.fullscreen",
+                        "focusOrder": 5,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-input-header-8",
+                        "type": "row",
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "children": [
+                          {
+                            "id": "tape-listening-input-header-9",
+                            "type": "component",
+                            "component": "artwork.actions",
+                            "style": "textButton.studioActionMore",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 6
+                          }
+                        ]
+                      },
+                      {
+                        "id": "tape-listening-input-header-10",
+                        "type": "component",
+                        "component": "player.fullscreen",
+                        "style": "textButton.studioIconNeutral",
+                        "visibleWhen": "not window.fullscreen",
+                        "focusOrder": 7,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-input-header-11",
+                        "type": "component",
+                        "component": "player.mini",
+                        "style": "textButton.studioIconNeutral",
+                        "focusOrder": 8,
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "tape-listening-input-header-12",
+                        "type": "component",
+                        "component": "player.appearance",
+                        "style": "textButton.darkListeningAppearance",
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 9
+                      }
+                    ],
+                    "gap": 8,
+                    "height": 64,
+                    "shrink": 0,
+                    "align": "center",
+                    "visibleWhen": "view.controlsVisible",
+                    "padding": {
+                      "left": 96,
+                      "right": 28,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "style": "surface.studioPlain"
+                  }
+                ]
+              },
+              {
+                "id": "tape-listening-input-rack",
+                "type": "column",
+                "style": "surface.tapeRack",
+                "grow": 1,
+                "padding": {
+                  "top": 0,
+                  "right": 18,
+                  "bottom": 12,
+                  "left": 18
+                },
+                "children": [
+                  {
+                    "id": "tape-listening-input-mechanism",
+                    "type": "stack",
+                    "grow": 1,
+                    "style": "surface.tapeMechanism",
+                    "children": [
+                      {
+                        "id": "tape-listening-input-artwork-cover",
+                        "type": "component",
+                        "component": "artwork.cover",
+                        "style": "artwork.studioFocus",
+                        "presentation": "contain",
+                        "anchors": {
+                          "top": 0,
+                          "right": 0,
+                          "bottom": 0,
+                          "left": 0
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tape-listening-input-lower-bay",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tape-listening-input-album-label",
+                        "type": "column",
+                        "children": [
+                          {
+                            "id": "tape-listening-input-sleeve",
+                            "type": "component",
+                            "component": "transport.artwork",
+                            "style": "artwork.studioCollection",
+                            "shrink": 0,
+                            "width": 104,
+                            "height": 104,
+                            "alignSelf": "center"
+                          },
+                          {
+                            "id": "tape-listening-input-nowPlaying-title",
+                            "type": "component",
+                            "component": "nowPlaying.title",
+                            "style": "label.tapeTitle",
+                            "shrink": 0,
+                            "height": 24
+                          },
+                          {
+                            "id": "tape-listening-input-nowPlaying-artist",
+                            "type": "component",
+                            "component": "nowPlaying.artist",
+                            "style": "label.tapeArtist",
+                            "shrink": 0,
+                            "height": 18
+                          }
+                        ],
+                        "width": 128,
+                        "height": 172,
+                        "shrink": 0,
+                        "gap": 5,
+                        "padding": 8,
+                        "style": "surface.tapeInsetPanel"
+                      },
+                      {
+                        "id": "tape-listening-input-control-panel",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "tape-listening-input-transport-module",
+                            "type": "column",
+                            "children": [
+                              {
+                                "id": "tape-listening-input-input-signal",
+                                "type": "row",
+                                "align": "center",
+                                "gap": 8,
+                                "height": 40,
+                                "shrink": 0,
+                                "children": [
+                                  {
+                                    "id": "tape-listening-input-transport-liveSignal",
+                                    "type": "component",
+                                    "component": "transport.liveSignal",
+                                    "style": "label.tapeArtist",
+                                    "height": 22,
+                                    "grow": 1
+                                  },
+                                  {
+                                    "id": "tape-listening-input-transport-liveLevel",
+                                    "type": "component",
+                                    "component": "transport.liveLevel",
+                                    "style": "outputStage.studioLiveMeter",
+                                    "shrink": 0,
+                                    "width": 120,
+                                    "height": 18
+                                  }
+                                ]
+                              },
+                              {
+                                "id": "tape-listening-input-key-bank",
+                                "type": "row",
+                                "height": 64,
+                                "shrink": 0,
+                                "padding": 8,
+                                "align": "center",
+                                "gap": 12,
+                                "children": [
+                                  {
+                                    "id": "tape-listening-input-transport-playPause",
+                                    "type": "component",
+                                    "component": "transport.playPause",
+                                    "style": "textButton.tapePlayKey",
+                                    "shrink": 0,
+                                    "focusOrder": 10,
+                                    "width": 60,
+                                    "height": 46
+                                  },
+                                  {
+                                    "id": "tape-listening-input-processing-state",
+                                    "type": "column",
+                                    "grow": 1,
+                                    "gap": 4,
+                                    "children": [
+                                      {
+                                        "id": "tape-listening-input-transport-liveStatus",
+                                        "type": "component",
+                                        "component": "transport.liveStatus",
+                                        "style": "label.tapeInsetText",
+                                        "shrink": 0,
+                                        "height": 18
+                                      },
+                                      {
+                                        "id": "tape-listening-input-transport-liveOutput",
+                                        "type": "component",
+                                        "component": "transport.liveOutput",
+                                        "style": "label.tapeInsetText",
+                                        "shrink": 0,
+                                        "height": 18
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ],
+                            "height": 172,
+                            "grow": 1,
+                            "minWidth": 328,
+                            "maxWidth": 400,
+                            "justify": "center",
+                            "gap": 12,
+                            "style": "surface.tapeInsetPanel"
+                          },
+                          {
+                            "id": "tape-listening-input-output-module",
+                            "type": "row",
+                            "width": 472,
+                            "height": 172,
+                            "shrink": 0,
+                            "gap": 12,
+                            "align": "center",
+                            "style": "surface.tapeInsetPanel",
+                            "children": [
+                              {
+                                "id": "tape-listening-input-stereo-meters",
+                                "type": "row",
+                                "width": 364,
+                                "height": 140,
+                                "shrink": 0,
+                                "children": [
+                                  {
+                                    "id": "tape-listening-input-stereo-meters-display",
+                                    "type": "stack",
+                                    "width": 320,
+                                    "height": 140,
+                                    "shrink": 0,
+                                    "children": [
+                                      {
+                                        "id": "tape-listening-input-meter-face",
+                                        "type": "row",
+                                        "anchors": {
+                                          "top": 0,
+                                          "right": 0,
+                                          "bottom": 0,
+                                          "left": 0
+                                        },
+                                        "gap": 12,
+                                        "justify": "center",
+                                        "align": "center",
+                                        "children": [
+                                          {
+                                            "id": "tape-listening-input-meter-face-left",
+                                            "type": "visual",
+                                            "style": "surface.tapeVuFace",
+                                            "width": 148,
+                                            "height": 87,
+                                            "shrink": 0
+                                          },
+                                          {
+                                            "id": "tape-listening-input-meter-face-right",
+                                            "type": "visual",
+                                            "style": "surface.tapeVuFace",
+                                            "width": 148,
+                                            "height": 87,
+                                            "shrink": 0
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "id": "tape-listening-input-meter-needles",
+                                        "type": "component",
+                                        "component": "output.stage",
+                                        "style": "outputStage.tapeVu",
+                                        "anchors": {
+                                          "top": 0,
+                                          "right": 0,
+                                          "bottom": 0,
+                                          "left": 0
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "id": "tape-listening-input-vu-reference",
+                                    "type": "component",
+                                    "component": "output.vuReference",
+                                    "style": "linearSlider.tapeVuReference",
+                                    "width": 36,
+                                    "height": 140,
+                                    "focusOrder": 11,
+                                    "presentation": "linearVertical",
+                                    "shrink": 0
+                                  }
+                                ],
+                                "gap": 8,
+                                "align": "center"
+                              },
+                              {
+                                "id": "tape-listening-input-volume-module",
+                                "type": "column",
+                                "width": 96,
+                                "height": 156,
+                                "shrink": 0,
+                                "justify": "center",
+                                "align": "center",
+                                "gap": 3,
+                                "children": [
+                                  {
+                                    "id": "tape-listening-input-transport-volumeLabel",
+                                    "type": "component",
+                                    "component": "transport.volumeLabel",
+                                    "style": "label.tapeLabel",
+                                    "shrink": 0,
+                                    "height": 16,
+                                    "width": 96
+                                  },
+                                  {
+                                    "id": "tape-listening-input-transport-volume",
+                                    "type": "component",
+                                    "component": "transport.volume",
+                                    "style": "rotarySlider.tapeVolume",
+                                    "shrink": 0,
+                                    "presentation": "rotary",
+                                    "focusOrder": 12,
+                                    "width": 84,
+                                    "height": 84
+                                  },
+                                  {
+                                    "id": "tape-listening-input-transport-volumeValue",
+                                    "type": "component",
+                                    "component": "transport.volumeValue",
+                                    "style": "label.tapeData",
+                                    "shrink": 0,
+                                    "width": 96,
+                                    "height": 20
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ],
+                        "gap": 12,
+                        "align": "center",
+                        "height": 172,
+                        "grow": 1,
+                        "maxWidth": 888
+                      }
+                    ],
+                    "align": "center",
+                    "height": 200,
+                    "shrink": 0,
+                    "padding": {
+                      "top": 14,
+                      "right": 24,
+                      "bottom": 14,
+                      "left": 24
+                    },
+                    "gap": 12,
+                    "justify": "center"
+                  }
+                ]
+              }
+            ],
+            "anchors": {
+              "left": 0,
+              "top": 0,
+              "right": 0,
+              "bottom": 0
+            }
+          },
+          {
+            "id": "tape-listening-input-notice-0",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.studioNotice",
+            "anchors": {
+              "right": 24,
+              "top": 72
+            },
+            "zIndex": 50,
+            "width": 360,
+            "height": 48,
+            "shrink": 0
+          },
+          {
+            "id": "tape-listening-input-queue-0",
+            "type": "column",
+            "children": [
+              {
+                "id": "tape-listening-input-queue-1",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "tape-listening-input-queue-2",
+                    "type": "component",
+                    "component": "queue.title",
+                    "style": "label.studioSection",
+                    "height": 30,
+                    "shrink": 0,
+                    "width": 112
+                  },
+                  {
+                    "id": "tape-listening-input-queue-3",
+                    "type": "component",
+                    "component": "queue.count",
+                    "style": "label.studio",
+                    "height": 30,
+                    "shrink": 0,
+                    "grow": 1
+                  },
+                  {
+                    "id": "tape-listening-input-queue-4",
+                    "type": "component",
+                    "component": "queue.actions",
+                    "style": "textButton.studioActionMore",
+                    "focusOrder": 13,
+                    "width": 32,
+                    "height": 32,
+                    "shrink": 0
+                  }
+                ],
+                "gap": 10,
+                "height": 30
+              },
+              {
+                "id": "tape-listening-input-queue-5",
+                "type": "stack",
+                "grow": 1,
+                "children": [
+                  {
+                    "id": "tape-listening-input-queue-6",
+                    "type": "component",
+                    "component": "queue.table",
+                    "style": "table.studioQueue",
+                    "presentation": "list",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    },
+                    "focusOrder": 14
+                  },
+                  {
+                    "id": "tape-listening-input-queue-7",
+                    "type": "component",
+                    "component": "queue.empty",
+                    "style": "label.studioMuted",
+                    "anchors": {
+                      "left": 0,
+                      "right": 0,
+                      "top": 0,
+                      "bottom": 0
+                    }
+                  }
+                ]
+              }
+            ],
+            "gap": 10,
+            "width": 360,
+            "padding": {
+              "left": 40,
+              "right": 20,
+              "top": 20,
+              "bottom": 20
+            },
+            "style": "surface.studioRoomDrawer",
+            "visibleWhen": "view.queueOpen and not view.liveInput",
+            "pointerEvents": "block",
+            "anchors": {
+              "right": 0,
+              "top": 64,
+              "bottom": 212
+            },
+            "zIndex": 30
+          }
+        ]
+      },
+      "ancillaryStyles": {
+        "popupMenu": "popupMenu.studio",
+        "tooltip": "tooltip.studio",
+        "scrollBar": "scrollBar.studio",
+        "smartPlaylistEditor": "smartPlaylistEditor.studio",
+        "textEditor": "textEditor.studio"
+      }
+    },
+    {
+      "when": {
         "state": "(((view.listeningView == 'artwork') and not view.darkAppearance) and view.liveInput) and view.systemMediaAvailable"
       },
       "root": {

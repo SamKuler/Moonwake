@@ -1,0 +1,28 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "bezel",
+      "type": "image",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "source": "assets/tape/unified/tape_control_bezel.png",
+      "nineSlice": {
+        "sourceInsets": {
+          "left": 15,
+          "top": 19,
+          "right": 15,
+          "bottom": 19
+        },
+        "destinationInsets": {
+          "left": 4,
+          "top": 4,
+          "right": 4,
+          "bottom": 4
+        }
+      }
+    }
+  ]
+}

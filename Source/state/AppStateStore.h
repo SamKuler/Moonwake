@@ -52,6 +52,7 @@ struct PlayerAppState
     VisualiserWorkspaceState visualiserWorkspace;
     AppearanceMode appearanceMode = AppearanceMode::light;
     ArtworkStyle artworkStyle = ArtworkStyle::cover;
+    int vuReferenceDb = defaultVuReferenceDb;
     juce::Colour themeAccent { 0xff60646a };
     juce::String activeSkinId = "builtin.default";
     juce::String activeSkinVersion;

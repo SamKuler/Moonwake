@@ -82,6 +82,7 @@ void OutputStageComponent::paint (juce::Graphics& graphics)
         if (path == "output.layout") return SkinExpressionValue (layoutName);
         if (path == "meter.mode") return SkinExpressionValue (juce::String (
             mode == MeterMode::peak ? "peak" : mode == MeterMode::rms ? "rms" : "loudness"));
+        if (path == "meter.vuReferenceDb") return SkinExpressionValue (static_cast<double> (vuReferenceDb));
         if (path == "meter.available") return SkinExpressionValue (readings.available);
         if (path == "meter.interrupted") return SkinExpressionValue (readings.measurementInterrupted);
         if (path == "meter.status") return SkinExpressionValue (juce::String (

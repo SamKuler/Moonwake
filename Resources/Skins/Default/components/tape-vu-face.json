@@ -1,0 +1,274 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "bezel",
+      "type": "image",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "source": "assets/tape/unified/tape_control_bezel.png",
+      "nineSlice": {
+        "sourceInsets": {
+          "left": 15,
+          "top": 19,
+          "right": 15,
+          "bottom": 19
+        },
+        "destinationInsets": {
+          "left": 4,
+          "top": 4,
+          "right": 4,
+          "bottom": 4
+        }
+      }
+    },
+    {
+      "id": "paper",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": {
+          "top": 6,
+          "right": 5,
+          "bottom": 5,
+          "left": 5
+        }
+      },
+      "fill": {
+        "$ref": "gradients.meter.light.face"
+      },
+      "radius": 2.9899
+    },
+    {
+      "id": "lamplight",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": {
+          "top": 6,
+          "right": 5,
+          "bottom": 5,
+          "left": 5
+        }
+      },
+      "fill": {
+        "$ref": "gradients.meter.light.recess"
+      },
+      "radius": 2.9899
+    },
+    {
+      "id": "side-shadow",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": {
+          "top": 6,
+          "right": 5,
+          "bottom": 5,
+          "left": 5
+        }
+      },
+      "fill": {
+        "$ref": "gradients.meter.light.sideRecess"
+      },
+      "radius": 2.9899
+    },
+    {
+      "id": "scale-black",
+      "type": "path",
+      "data": "M44.2 49.27 L44.83 48.58 L45.54 47.83 L46.34 47.01 L47.22 46.13 L48.22 45.17 L49.33 44.14 L50.58 43.04 L51.99 41.85 L53.57 40.59 L55.35 39.25 L57.35 37.84 L59.61 36.36 L62.15 34.83 L65.02 33.26 L68.26 31.69 L71.9 30.14 L76.0 28.67 L80.61 27.32 L85.76 26.19 L91.52 25.38 L97.9 25.01 L104.94 25.24 L112.62 26.26 L120.9 28.31 ",
+      "stroke": {
+        "color": "#382C23",
+        "width": 1.1212
+      },
+      "fill": "#00000000",
+      "transform": {
+        "scaleX": 0.7474747474747475,
+        "scaleY": 0.7474747474747475,
+        "pivotX": 0,
+        "pivotY": 0
+      }
+    },
+    {
+      "id": "ticks-black",
+      "type": "path",
+      "data": "M45.68 50.62L39.76 45.24 M50.67 45.63L47.32 41.92 M60.67 38.05L56.41 31.28 M71.16 32.6L69.23 27.99 M81.1 29.26L79.11 21.51 M87.19 27.97L86.37 23.04 M94.13 27.16L93.79 22.18 M101.96 27.06L102.17 22.07 M110.71 27.96L111.52 23.02 M120.3 30.22L122.67 22.58 ",
+      "stroke": {
+        "color": "#382C23",
+        "width": 0.897
+      },
+      "fill": "#00000000",
+      "transform": {
+        "scaleX": 0.7474747474747475,
+        "scaleY": 0.7474747474747475,
+        "pivotX": 0,
+        "pivotY": 0
+      }
+    },
+    {
+      "id": "scale-red",
+      "type": "path",
+      "data": "M120.9 28.31 L122.18 28.73 L123.48 29.17 L124.79 29.64 L126.11 30.14 L127.44 30.68 L128.77 31.25 L130.11 31.86 L131.46 32.5 L132.82 33.18 L134.18 33.9 L135.55 34.65 L136.92 35.45 L138.29 36.29 L139.66 37.17 L141.03 38.09 L142.4 39.06 L143.77 40.08 L145.13 41.14 L146.49 42.24 L147.83 43.4 L149.17 44.61 L150.5 45.86 L151.82 47.17 L153.12 48.53 ",
+      "stroke": {
+        "color": "#922F21",
+        "width": 2.2424
+      },
+      "fill": "#00000000",
+      "transform": {
+        "scaleX": 0.7474747474747475,
+        "scaleY": 0.7474747474747475,
+        "pivotX": 0,
+        "pivotY": 0
+      }
+    },
+    {
+      "id": "ticks-red",
+      "type": "path",
+      "data": "M120.3 30.22L122.67 22.58 M130.59 34.3L132.78 29.81 M141.23 40.68L144.16 36.63 M151.66 49.9L157.51 44.44 ",
+      "stroke": {
+        "color": "#922F21",
+        "width": 0.897
+      },
+      "fill": "#00000000",
+      "transform": {
+        "scaleX": 0.7474747474747475,
+        "scaleY": 0.7474747474747475,
+        "pivotX": 0,
+        "pivotY": 0
+      }
+    },
+    {
+      "id": "mark-minus20",
+      "type": "text",
+      "frame": {
+        "x": 16.3174,
+        "y": 25.3095,
+        "width": 17.9394,
+        "height": 8.9697
+      },
+      "text": "−20",
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": 6.7273,
+      "color": "#35291E",
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "mark-minus10",
+      "type": "text",
+      "frame": {
+        "x": 30.0111,
+        "y": 13.8358,
+        "width": 17.9394,
+        "height": 8.9697
+      },
+      "text": "−10",
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": 6.7273,
+      "color": "#35291E",
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "mark-minus5",
+      "type": "text",
+      "frame": {
+        "x": 48.683,
+        "y": 5.8004,
+        "width": 17.9394,
+        "height": 8.9697
+      },
+      "text": "−5",
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": 6.7273,
+      "color": "#35291E",
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "mark-0",
+      "type": "text",
+      "frame": {
+        "x": 84.4945,
+        "y": 6.6824,
+        "width": 17.9394,
+        "height": 8.9697
+      },
+      "text": "0",
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": 6.7273,
+      "color": "#8B2D21",
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "mark-3",
+      "type": "text",
+      "frame": {
+        "x": 113.1378,
+        "y": 24.6517,
+        "width": 17.9394,
+        "height": 8.9697
+      },
+      "text": "+3",
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": 6.7273,
+      "color": "#8B2D21",
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "units",
+      "type": "text",
+      "frame": {
+        "x": 58.303,
+        "y": 37.3737,
+        "width": 31.3939,
+        "height": 12.7071
+      },
+      "text": "VU",
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": 10.4646,
+      "color": "#53412C",
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "glass",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": {
+          "top": 6,
+          "right": 5,
+          "bottom": 5,
+          "left": 5
+        }
+      },
+      "fill": {
+        "$ref": "gradients.meter.light.glassReflection"
+      },
+      "radius": 2.9899
+    }
+  ]
+}

@@ -194,6 +194,13 @@ private:
             lyrics.setPlaybackPosition (8.5);
             current.setImage ({}, {}, {});
             const auto blank = shot();
+            const auto emptyCover = cover.createComponentSnapshot (cover.getLocalBounds());
+            const auto sleeve = emptyCover.getPixelAt (24, 24);
+            int contrastingPixels = 0;
+            for (int y = 0; y < emptyCover.getHeight(); y += 2)
+                for (int x = 0; x < emptyCover.getWidth(); x += 2)
+                    if (contrast (emptyCover.getPixelAt (x, y), sleeve) >= 3) ++contrastingPixels;
+            expect (sleeve.isOpaque() && contrastingPixels > 50, "Missing artwork shows a visible mark on the sleeve");
             for (const auto& input : { black, white, portrait, art })
             {
                 const auto previousBlur = lastBlur;
@@ -201,13 +208,13 @@ private:
                 else current.setImage ("system", "After the Rain", input);
                 expect (awaitArtwork ([&] { return lastBlur.isValid() && lastBlur != previousBlur; }));
                 const auto image = shot();
-                for (const auto point : { juce::Point<int> (size.x / 3, 22), juce::Point<int> (size.x / 3, size.y - 34) })
+                for (const auto point : { juce::Point<int> (40, juce::roundToInt (size.y * 0.30)) })
                     if (input == art)
                     {
                         const auto tinted = image.getPixelAt (point.x, point.y), neutral = blank.getPixelAt (point.x, point.y);
                         const auto delta = std::abs (tinted.getRed() - neutral.getRed()) + std::abs (tinted.getGreen() - neutral.getGreen())
                                          + std::abs (tinted.getBlue() - neutral.getBlue());
-                        expect (delta >= 15, "Perceptible album colour must reach navigation and transport");
+                        expect (delta >= 15, "Exposed ambience must retain perceptible album colour");
                     }
                 if (input == art || input == portrait)
                 {

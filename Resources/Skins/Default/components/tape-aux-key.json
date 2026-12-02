@@ -1,0 +1,88 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "key",
+      "type": "image",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "source": "assets/tape/unified/tape_key_front_aux_up.png",
+      "fit": "contain",
+      "tint": "#EEF1F0"
+    },
+    {
+      "id": "state-lamp",
+      "type": "roundedRect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*0.5-5"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5 + 16.4607426619*min(bounds.width/105,bounds.height/121)-10"
+        },
+        "width": 10,
+        "height": 1.6
+      },
+      "radius": 0.6,
+      "fill": {
+        "$ref": "colors.tape.active"
+      },
+      "opacity": 0
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 1
+      },
+      "radius": 3,
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.tape.focus"
+        },
+        "width": 1,
+        "placement": "inside"
+      },
+      "opacity": 0
+    }
+  ],
+  "variants": {
+    "pressed": {
+      "key.source": "assets/tape/unified/tape_key_front_aux_down.png",
+      "key.tint": "#FFFFFF",
+      "state-lamp.transform.translateY": -1.2530889485731331
+    },
+    "hover": {
+      "key.tint": "#FFFFFF"
+    },
+    "focused": {
+      "focus.opacity": 1
+    },
+    "disabled": {
+      "key.opacity": 0.42,
+      "focus.opacity": 0,
+      "state-lamp.opacity": 0
+    },
+    "selected": {
+      "key.source": "assets/tape/unified/tape_key_front_aux_down.png",
+      "state-lamp.opacity": 1,
+      "state-lamp.transform.translateY": -1.2530889485731331
+    }
+  },
+  "controlStyle": {
+    "iconBounds": {
+      "x": {
+        "$expr": "(bounds.width-18)*0.5"
+      },
+      "y": {
+        "$expr": "bounds.height*0.5 + 16.4607426619*min(bounds.width/105,bounds.height/121)-18*0.5"
+      },
+      "width": 18,
+      "height": 18
+    }
+  }
+}

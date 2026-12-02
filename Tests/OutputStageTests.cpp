@@ -123,13 +123,12 @@ public:
             expect (style != nullptr);
             if (! style) return;
             const auto background = *skin->tokens.find<juce::Colour> ("colors.studio.surface");
-            const auto fill = *skin->tokens.find<juce::Colour> ("colors.studio.active");
-            const auto activePixels = [fill] (const juce::Image& image)
+            const auto changedPixels = [] (const juce::Image& image, const juce::Image& silent)
             {
                 int count = 0;
                 for (int y = 0; y < image.getHeight(); ++y)
                     for (int x = 0; x < image.getWidth(); ++x)
-                        if (image.getPixelAt (x, y) == fill) ++count;
+                        if (image.getPixelAt (x, y) != silent.getPixelAt (x, y)) ++count;
                 return count;
             };
             for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne,
@@ -141,12 +140,14 @@ public:
                     OutputFaultSink sink;
                     std::array<float, maximumOutputChannels> peaks {};
                     const auto silent = drawOutput (*style, layout, peaks, size.x, size.y, sink, background);
-                    expectEquals (activePixels (silent), 0, "silence must leave all meters empty");
+                    peaks.fill (0.0005f);
+                    const auto belowFloor = drawOutput (*style, layout, peaks, size.x, size.y, sink, background);
+                    expectEquals (changedPixels (belowFloor, silent), 0, "levels below -60 dBFS share the silent meter floor");
                     peaks.fill (0.1f);
                     const auto loud = drawOutput (*style, layout, peaks, size.x, size.y, sink, background);
                     peaks.fill (0.01f);
                     const auto quiet = drawOutput (*style, layout, peaks, size.x, size.y, sink, background);
-                    const auto loudArea = activePixels (loud), quietArea = activePixels (quiet);
+                    const auto loudArea = changedPixels (loud, silent), quietArea = changedPixels (quiet, silent);
                     expect (quietArea > 0, toString (layout));
                     expectWithinAbsoluteError (static_cast<double> (loudArea) / juce::jmax (1, quietArea),
                                                2.0, 0.12, "-20 vs -40 dBFS occupy 2:1 areas on a -60 dB scale");
@@ -155,7 +156,7 @@ public:
                     {
                         peaks.fill (0.0f);
                         peaks[static_cast<size_t> (channel)] = 0.1f;
-                        if (activePixels (drawOutput (*style, layout, peaks, size.x, size.y, sink, background)) > 0)
+                        if (changedPixels (drawOutput (*style, layout, peaks, size.x, size.y, sink, background), silent) > 0)
                             ++representedChannels;
                     }
                     expectEquals (representedChannels, getChannelCount (layout), "every channel including heights must render");
@@ -164,5 +165,76 @@ public:
         }
     }
 };
+class VuReferenceTests final : public juce::UnitTest
+{
+public:
+    VuReferenceTests() : UnitTest ("VU reference", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Tape needle reference follows calibrated RMS while the source readings remain unchanged");
+        SkinValidationReport report;
+        const auto fp = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
+        const auto foundation = fp ? SkinCompiler::compile (*fp, {}, report) : nullptr;
+        const auto dp = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::defaultSkin, report);
+        const auto skin = dp && foundation ? SkinCompiler::compile (*dp, foundation, report) : nullptr;
+        expect (skin != nullptr, report.toText());
+        if (! skin) return;
+        const auto* style = skin->resolveStyle (SkinRenderTarget::outputStage, "outputStage.tapeVu");
+        expect (style != nullptr);
+        if (! style) return;
+        SkinRenderer renderer;
+        OutputFaultSink sink;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget, const juce::String&)
+            { return JuceSkinAdapter::RuntimeBinding { style, nullptr, &sink, true }; }, renderer);
+        OutputStageComponent output;
+        output.setBounds (0, 0, 320, 140);
+        output.setLookAndFeel (&adapter);
+        output.setState (OutputLayout::stereo, WorkspaceMode::listening, true, {}, {}, 2, {});
+        const auto draw = [&] (int reference, double leftDb, double rightDb)
+        {
+            OutputMeterReadings readings;
+            readings.available = true;
+            readings.channels = 2;
+            readings.rms[0] = static_cast<float> (std::pow (10.0, leftDb / 20.0) / std::sqrt (2.0));
+            readings.rms[1] = static_cast<float> (std::pow (10.0, rightDb / 20.0) / std::sqrt (2.0));
+            output.setMeterReadings (readings);
+            output.setVuReferenceDb (reference);
+            juce::Image image (juce::Image::ARGB, 320, 140, true);
+            juce::Graphics g (image);
+            output.paint (g);
+            return image;
+        };
+        const auto difference = [] (const juce::Image& a, const juce::Image& b, int x0, int x1)
+        {
+            int changed = 0;
+            for (int y = 0; y < 140; ++y)
+                for (int x = x0; x < x1; ++x)
+                    if (std::abs (static_cast<int> (a.getPixelAt (x, y).getAlpha())
+                        - static_cast<int> (b.getPixelAt (x, y).getAlpha())) > 5) ++changed;
+            return changed;
+        };
+        const auto zero = draw (-18, -18, -18);
+        for (const auto reference : vuReferenceLevelsDb)
+        {
+            expect (difference (zero, draw (reference, reference, reference), 0, 320) <= 4,
+                    "Each calibrated input lands on the same 0 VU tick");
+            expect (difference (draw (reference, reference + 3, reference + 3),
+                                draw (reference, reference + 12, reference + 12), 0, 320) <= 4,
+                    "Over-range signals remain at the physical +3 end stop");
+        }
+        const auto lowReference = draw (-18, -12, -18);
+        const auto matchingReference = draw (-12, -12, -18);
+        expect (difference (lowReference, matchingReference, 0, 160) > 50,
+                "Changing reference moves a fixed signal away from the end stop");
+        const auto changedLeft = draw (-12, -6, -18);
+        expect (difference (matchingReference, changedLeft, 0, 160) > 50);
+        expectEquals (difference (matchingReference, changedLeft, 160, 320), 0,
+                      "Left and right needles keep independent source readings");
+        expect (! sink.failed);
+        output.setLookAndFeel (nullptr);
+    }
+};
+VuReferenceTests vuReferenceTests;
+
 OutputStageTests outputStageTests;
 }

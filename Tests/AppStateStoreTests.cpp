@@ -58,6 +58,41 @@ public:
             expect (AppStateStore::fromValueTree (tree).preferredListeningView == ListeningView::deck);
         }
 
+        beginTest ("Artwork presentations survive XML and older sessions retain cover artwork");
+        {
+            PlayerAppState state;
+            for (const auto style : { ArtworkStyle::cover, ArtworkStyle::vinyl, ArtworkStyle::tapeMachine })
+            {
+                state.artworkStyle = style;
+                const auto tree = AppStateStore::toValueTree (state);
+                expect (AppStateStore::fromValueTree (juce::ValueTree::fromXml (*tree.createXml())).artworkStyle == style);
+            }
+            auto tree = AppStateStore::toValueTree (state);
+            tree.removeProperty ("artworkStyle", nullptr);
+            expect (AppStateStore::fromValueTree (tree).artworkStyle == ArtworkStyle::cover);
+            tree.setProperty ("artworkStyle", "unknown", nullptr);
+            expect (AppStateStore::fromValueTree (tree).artworkStyle == ArtworkStyle::cover);
+        }
+
+        beginTest ("VU display reference persists independently of output gain and older sessions retain -18 dBFS");
+        {
+            PlayerAppState state;
+            state.volume = 0.73;
+            for (const auto reference : vuReferenceLevelsDb)
+            {
+                state.vuReferenceDb = reference;
+                const auto tree = AppStateStore::toValueTree (state);
+                const auto restored = AppStateStore::fromValueTree (juce::ValueTree::fromXml (*tree.createXml()));
+                expectEquals (restored.vuReferenceDb, reference);
+                expectWithinAbsoluteError (restored.volume, 0.73, 1.0e-12);
+            }
+            auto tree = AppStateStore::toValueTree (state);
+            tree.removeProperty ("vuReferenceDb", nullptr);
+            expectEquals (AppStateStore::fromValueTree (tree).vuReferenceDb, defaultVuReferenceDb);
+            tree.setProperty ("vuReferenceDb", -100, nullptr);
+            expectEquals (AppStateStore::fromValueTree (tree).vuReferenceDb, defaultVuReferenceDb);
+        }
+
         beginTest ("theme accent persists as opaque RGB and legacy sessions use neutral grey");
         {
             PlayerAppState state;

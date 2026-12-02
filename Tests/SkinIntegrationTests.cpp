@@ -2490,6 +2490,195 @@ public:
     }
 };
 
+class TapeMachineLayoutTests final : public juce::UnitTest
+{
+public:
+    TapeMachineLayoutTests() : UnitTest ("Tape machine layout", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Tape layouts compile with the bundled renderer and component contracts");
+        SkinValidationReport report;
+        const auto foundationPackage = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
+        const auto foundation = foundationPackage ? SkinCompiler::compile (*foundationPackage, {}, report) : nullptr;
+        const auto package = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::defaultSkin, report);
+        const auto defaultSkin = package && foundation ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+        expect (defaultSkin != nullptr, report.toText());
+        beginTest ("Tape rack preserves instrument proportions and exposes the active transport");
+        if (defaultSkin)
+            for (const auto entry : { SkinLayoutEntry::listening, SkinLayoutEntry::immersive })
+                for (const auto bounds : { juce::Rectangle<float> (0, 0, 1040, 700),
+                                           juce::Rectangle<float> (0, 0, 1240, 800),
+                                           juce::Rectangle<float> (0, 0, 1600, 1000) })
+                    for (const auto [liveInput, systemMedia] : { std::pair { false, false },
+                                                                std::pair { true, true },
+                                                                std::pair { true, false } })
+                    {
+                        SkinLayoutState state;
+                        state.listeningView = ListeningView::artwork;
+                        state.artworkStyle = ArtworkStyle::tapeMachine;
+                        state.fullscreen = entry == SkinLayoutEntry::immersive;
+                        state.liveInput = liveInput;
+                        state.systemMediaAvailable = state.systemAudio = systemMedia;
+                        SkinValidationReport report;
+                        const auto resolve = [&]
+                        {
+                            return SkinLayoutEngine::resolve (defaultSkin->layouts.at (entry), bounds, 1, report,
+                                                              WorkspaceMode::listening, defaultSkin.get(), state);
+                        };
+                        const auto page = resolve();
+                        expect (page.has_value(), report.toText());
+                        if (! page) continue;
+                        const auto* scene = page->component ("artwork.cover");
+                        const auto* meters = page->component ("output.stage");
+                        const auto* reference = page->component ("output.vuReference");
+                        const auto* sleeve = page->component ("transport.artwork");
+                        const auto findModule = [] (const auto& self, const SkinResolvedNode& node,
+                                                    const juce::String& suffix) -> const SkinResolvedNode*
+                        {
+                            if (node.nodeId.endsWith (suffix)) return &node;
+                            for (const auto& child : node.children)
+                                if (const auto* found = self (self, child, suffix)) return found;
+                            return nullptr;
+                        };
+                        const auto* transportModule = findModule (findModule, page->root, "-transport-module");
+                        const auto* volumeModule = findModule (findModule, page->root, "-volume-module");
+                        const auto* albumModule = findModule (findModule, page->root, "-album-label");
+                        const auto* outputModule = findModule (findModule, page->root, "-output-module");
+                        expect (albumModule && transportModule && outputModule);
+                        if (albumModule && transportModule && outputModule)
+                            for (const auto* module : { transportModule, outputModule })
+                            {
+                                expectWithinAbsoluteError (module->bounds.getY(), albumModule->bounds.getY(), 0.1f);
+                                expectWithinAbsoluteError (module->bounds.getBottom(), albumModule->bounds.getBottom(), 0.1f,
+                                                           "Inset console modules share their top and bottom edges");
+                            }
+                        expect (transportModule && volumeModule && meters && reference);
+                        if (transportModule && volumeModule && meters && reference)
+                        {
+                            expectWithinAbsoluteError (meters->bounds.getX(), transportModule->bounds.getRight() + 12.0f, 0.1f,
+                                                       "VU meters follow the transport module");
+                            expectWithinAbsoluteError (volumeModule->bounds.getX(), reference->bounds.getRight() + 12.0f, 0.1f,
+                                                       "VU reference stays beside the output dial");
+                            const auto lastFocusOrder = [] (const auto& self, const SkinResolvedNode& node) -> int
+                            {
+                                auto order = node.focusOrder;
+                                for (const auto& child : node.children) order = std::max (order, self (self, child));
+                                return order;
+                            };
+                            const auto* volume = page->component ("transport.volume");
+                            expect (volume && reference->focusOrder > lastFocusOrder (lastFocusOrder, *transportModule)
+                                           && reference->focusOrder < volume->focusOrder,
+                                    "Keyboard focus follows transport, VU reference and output volume");
+                        }
+                        expect (reference && meters && reference->focusOrder > 0
+                            && reference->bounds.getX() >= meters->bounds.getRight() + 8.0f
+                            && reference->bounds.getWidth() == 36.0f && reference->bounds.getHeight() == 140.0f
+                            && reference->presentation == "linearVertical",
+                            "The three-position lever sits beside the full-sized meters");
+                        expect (scene && scene->bounds.getWidth() >= bounds.getWidth() * 0.8f);
+                        expect (meters && scene && meters->bounds.getY() >= scene->bounds.getBottom()
+                                      && juce::approximatelyEqual (meters->bounds.getWidth(), 320.0f)
+                                      && juce::approximatelyEqual (meters->bounds.getHeight(), 140.0f));
+                        expect (sleeve && scene && sleeve->bounds.getY() >= scene->bounds.getBottom()
+                                      && juce::approximatelyEqual (sleeve->bounds.getWidth(), 104.0f)
+                                      && juce::approximatelyEqual (sleeve->bounds.getWidth(), sleeve->bounds.getHeight()));
+                        expect (page->component ("artwork.ambience") == nullptr);
+                        if (! scene) continue;
+                        expect (scene->bounds.getHeight() > bounds.getHeight() * 0.55f,
+                                "Reels retain the main area above the control enclosure");
+                        if (meters && sleeve)
+                            expect (! meters->bounds.intersects (sleeve->bounds), "Album label overlaps the meters");
+                        std::vector<juce::Rectangle<float>> controls;
+                        const auto requireControl = [&] (const char* id)
+                        {
+                            const auto* node = page->component (id);
+                            expect (node && node->focusOrder > 0 && bounds.contains (node->bounds)
+                                         && node->bounds.getY() >= scene->bounds.getBottom(), id);
+                            if (! node) return;
+                            if (meters) expect (! node->bounds.intersects (meters->bounds), juce::String (id) + " overlaps the meters");
+                            if (sleeve) expect (! node->bounds.intersects (sleeve->bounds), juce::String (id) + " overlaps the album label");
+                            expect (std::none_of (controls.begin(), controls.end(), [&] (const auto& other)
+                                    { return other.intersects (node->bounds); }), juce::String (id) + " overlaps another control");
+                            controls.push_back (node->bounds);
+                        };
+                        requireControl ("transport.volume");
+                        requireControl ("output.vuReference");
+                        if (const auto* volume = page->component ("transport.volume"))
+                        {
+                            expectWithinAbsoluteError (volume->bounds.getWidth(), volume->bounds.getHeight(), 0.1f,
+                                                       "Physical volume dial stays circular");
+                            expect (volume->bounds.getWidth() >= 80.0f && volume->bounds.getWidth() <= 96.0f);
+                        }
+                        if (! state.liveInput || state.systemMediaAvailable)
+                        {
+                            const auto system = state.systemMediaAvailable;
+                            const auto* previous = page->component (system ? "transport.systemPrevious" : "transport.previous");
+                            const auto* play = page->component (system ? "transport.systemPlayPause" : "transport.playPause");
+                            const auto* next = page->component (system ? "transport.systemNext" : "transport.next");
+                            const auto* seek = page->component (system ? "transport.systemSeek" : "transport.seek");
+                            const auto* time = page->component (system ? "transport.systemTime" : "transport.time");
+                            const auto* volume = page->component ("transport.volume");
+                            expect (previous && play && next && seek && time && volume);
+                            if (previous && play && next && seek && time && volume)
+                            {
+                                expectWithinAbsoluteError (previous->bounds.getY(), play->bounds.getY(), 0.1f);
+                                expectWithinAbsoluteError (next->bounds.getY(), play->bounds.getY(), 0.1f);
+                                expectWithinAbsoluteError (previous->bounds.getWidth(), next->bounds.getWidth(), 0.1f);
+                                expect (previous->bounds.getWidth() >= 48.0f && play->bounds.getWidth() <= 64.0f,
+                                        "Transport keys keep their mechanical dimensions as the window grows");
+                                expect (seek->bounds.getWidth() <= 400.0f && time->bounds.getBottom() <= seek->bounds.getY(),
+                                        "Counter and seek scale occupy separate parts of one compact instrument window");
+                                expect (seek->bounds.getBottom() <= play->bounds.getY()
+                                        && volume->bounds.getX() > next->bounds.getRight(),
+                                        "Counter, transport keys and volume dial retain a stable hardware arrangement");
+                            }
+                        }
+                        if (state.liveInput) requireControl ("transport.playPause");
+                        if (state.systemMediaAvailable)
+                            for (const auto* id : { "transport.systemPrevious", "transport.systemPlayPause",
+                                    "transport.systemNext", "transport.systemSeek", "transport.systemShuffle",
+                                    "transport.systemRepeat" }) requireControl (id);
+                        if (! state.liveInput)
+                        {
+                            for (const auto* id : { "transport.previous", "transport.playPause", "transport.next",
+                                    "transport.seek", "transport.shuffle", "transport.repeatCycle", "queue.toggle" })
+                                requireControl (id);
+                            state.queueOpen = true;
+                            const auto opened = resolve();
+                            const auto* queue = opened ? opened->component ("queue.table") : nullptr;
+                            const auto* openScene = opened ? opened->component ("artwork.cover") : nullptr;
+                            expect (openScene && openScene->bounds == scene->bounds);
+                            expect (queue && queue->focusOrder > 0 && bounds.contains (queue->bounds)
+                                          && queue->bounds.getBottom() <= scene->bounds.getBottom());
+                            state.queueOpen = false;
+                        }
+                        else if (! state.systemMediaAvailable)
+                            expect (page->component ("transport.liveLevel") && ! page->component ("transport.systemPlayPause"));
+                        if (! state.fullscreen) continue;
+                        state.controlsVisible = false;
+                        const auto hidden = resolve();
+                        expect (hidden.has_value(), report.toText());
+                        if (! hidden) continue;
+                        for (const auto* id : { "artwork.cover", "output.stage", "output.vuReference", "transport.artwork",
+                                                "nowPlaying.title", "nowPlaying.artist" })
+                        {
+                            const auto* before = page->component (id);
+                            const auto* after = hidden->component (id);
+                            expect (before && after && before->bounds == after->bounds, id);
+                        }
+                        expect (! hidden->component ("player.view.deck"));
+                        for (const auto& id : { "transport.playPause", "transport.volume",
+                                               state.systemMediaAvailable ? "transport.systemSeek" : "transport.seek" })
+                            if (const auto* before = page->component (id))
+                            {
+                                const auto* after = hidden->component (id);
+                                expect (after && before->bounds == after->bounds && after->focusOrder > 0, id);
+                            }
+                    }
+
+    }
+} tapeMachineLayoutTests;
+
 class SkinPopupSizingTests final : public juce::UnitTest
 {
 public:

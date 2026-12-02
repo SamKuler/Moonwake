@@ -1335,7 +1335,13 @@ void PlayerController::setArtworkStyle (ArtworkStyle style)
     ++stateRevision;
 }
 
-
+void PlayerController::setVuReferenceDb (int reference)
+{
+    reference = normaliseVuReferenceDb (reference);
+    if (vuReferenceDb == reference) return;
+    vuReferenceDb = reference;
+    ++stateRevision;
+}
 
 void PlayerController::setThemeAccentColour (juce::Colour colour)
 {
@@ -2130,6 +2136,7 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.appearanceMode = appearanceMode;
     state.themeAccent = themeAccentColour;
     state.artworkStyle = artworkStyle;
+    state.vuReferenceDb = vuReferenceDb;
     state.preferredListeningView = preferredListeningView;
     state.visualiserWorkspace = visualiserWorkspace;
     state.activeSkinId = skinPersistenceState.activeSkinId;
@@ -2287,6 +2294,7 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     appearanceMode = state.appearanceMode;
     themeAccentColour = state.themeAccent.withAlpha (1.0f);
     artworkStyle = state.artworkStyle;
+    vuReferenceDb = normaliseVuReferenceDb (state.vuReferenceDb);
     preferredListeningView = state.preferredListeningView;
     darkAppearance = appearanceMode == AppearanceMode::system ? systemDarkAppearance : state.darkAppearance;
     visualiserWorkspace = std::move (state.visualiserWorkspace);

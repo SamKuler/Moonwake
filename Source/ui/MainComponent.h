@@ -273,6 +273,7 @@ private:
     juce::Label effectScopeLabel;
     std::vector<EffectScope> effectScopeChoices;
     juce::ComboBox meterModeBox;
+    juce::Slider vuReferenceSlider;
     juce::TextButton resetMeterButton { "Reset" };
     juce::TextButton addEffectButton { "Add effect" };
     juce::TextButton clearEffectTailsButton { "Clear tails" };

@@ -1,0 +1,118 @@
+{
+  "apiVersion": 1,
+  "target": "outputStage",
+  "layers": [
+    {
+      "id": "left-needle",
+      "type": "line",
+      "start": {
+        "x": 80.0,
+        "y": 100.6542
+      },
+      "end": {
+        "x": 80.0,
+        "y": 46.0748
+      },
+      "color": "#453425",
+      "width": 1.4579439252336448,
+      "cap": "round",
+      "transform": {
+        "pivotX": 80.0,
+        "pivotY": 100.65420560747663,
+        "rotation": {
+          "$expr": "-55 + 7.221*clamp((meter.channels[0].rmsSineDb - meter.vuReferenceDb + 42)/22,0,1) + 15.614*clamp((meter.channels[0].rmsSineDb - meter.vuReferenceDb + 20)/10,0,1) + 17.772*clamp((meter.channels[0].rmsSineDb - meter.vuReferenceDb + 10)/5,0,1) + 31.604*clamp((meter.channels[0].rmsSineDb - meter.vuReferenceDb + 5)/5,0,1) + 29.790*clamp((meter.channels[0].rmsSineDb - meter.vuReferenceDb + 0)/3,0,1)"
+        }
+      }
+    },
+    {
+      "id": "left-hub",
+      "type": "ellipse",
+      "frame": {
+        "x": 77.757,
+        "y": 98.4112,
+        "width": 4.486,
+        "height": 4.486
+      },
+      "fill": "#4A4031"
+    },
+    {
+      "id": "right-needle",
+      "type": "line",
+      "start": {
+        "x": 240.0,
+        "y": 100.6542
+      },
+      "end": {
+        "x": 240.0,
+        "y": 46.0748
+      },
+      "color": "#453425",
+      "width": 1.4579439252336448,
+      "cap": "round",
+      "transform": {
+        "pivotX": 240.0,
+        "pivotY": 100.65420560747663,
+        "rotation": {
+          "$expr": "-55 + 7.221*clamp((meter.channels[1].rmsSineDb - meter.vuReferenceDb + 42)/22,0,1) + 15.614*clamp((meter.channels[1].rmsSineDb - meter.vuReferenceDb + 20)/10,0,1) + 17.772*clamp((meter.channels[1].rmsSineDb - meter.vuReferenceDb + 10)/5,0,1) + 31.604*clamp((meter.channels[1].rmsSineDb - meter.vuReferenceDb + 5)/5,0,1) + 29.790*clamp((meter.channels[1].rmsSineDb - meter.vuReferenceDb + 0)/3,0,1)"
+        }
+      }
+    },
+    {
+      "id": "right-hub",
+      "type": "ellipse",
+      "frame": {
+        "x": 237.757,
+        "y": 98.4112,
+        "width": 4.486,
+        "height": 4.486
+      },
+      "fill": "#4A4031"
+    },
+    {
+      "id": "left-channel",
+      "type": "text",
+      "frame": {
+        "x": 66.5421,
+        "y": 113.3645,
+        "width": 26.9159,
+        "height": 8.2243
+      },
+      "text": {
+        "$context": "meter.channels[0].label"
+      },
+      "font": {
+        "$ref": "fonts.example.body"
+      },
+      "fontSize": 9,
+      "color": {
+        "$ref": "colors.example.text"
+      },
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "right-channel",
+      "type": "text",
+      "frame": {
+        "x": 226.5421,
+        "y": 113.3645,
+        "width": 26.9159,
+        "height": 8.2243
+      },
+      "text": {
+        "$context": "meter.channels[1].label"
+      },
+      "font": {
+        "$ref": "fonts.example.body"
+      },
+      "fontSize": 9,
+      "color": {
+        "$ref": "colors.example.text"
+      },
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    }
+  ]
+}

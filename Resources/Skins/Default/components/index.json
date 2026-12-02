@@ -142,6 +142,12 @@
     "lyricsAppearanceStudioAnnotation": "components/lyricsAppearanceStudioAnnotation.json",
     "listeningSettingsTitle": "components/listening-settings-title.json",
     "studioSettingsTitle": "components/studio-settings-title.json",
+    "tapeTitle": "components/tape-title.json",
+    "tapeArtist": "components/tape-artist.json",
+    "tapeTime": "components/tape-time.json",
+    "tapeLabel": "components/tape-label.json",
+    "tapeData": "components/tape-data.json",
+    "tapeInsetText": "components/tape-inset-text.json",
     "listeningLibraryEmpty": "components/listeningLibraryEmpty.json",
     "studioLibraryEmpty": "components/studioLibraryEmpty.json"
   },
@@ -602,7 +608,109 @@
     "listeningTaskIcon": "components/listeningTaskIcon.json",
     "studioTaskIcon": "components/studioTaskIcon.json",
     "listeningFieldAction": "components/listeningFieldAction.json",
-    "studioFieldAction": "components/studioFieldAction.json"
+    "studioFieldAction": "components/studioFieldAction.json",
+    "tapeKey": {
+      "renderer": "components/tape-key.json",
+      "slots": {
+        "icon.add": "surface.tapeKeyInk",
+        "icon.settings": "surface.tapeKeyInk",
+        "icon.effects": "surface.tapeKeyInk",
+        "icon.close": "surface.tapeKeyInk",
+        "icon.previous": "surface.tapeKeyInk",
+        "icon.play": "surface.tapeKeyInk",
+        "icon.pause": "surface.tapeKeyInk",
+        "icon.next": "surface.tapeKeyInk",
+        "icon.remove": "surface.tapeKeyInk",
+        "icon.moveUp": "surface.tapeKeyInk",
+        "icon.moveDown": "surface.tapeKeyInk",
+        "icon.scan": "surface.tapeKeyInk",
+        "icon.folderSearch": "surface.tapeKeyInk",
+        "icon.import": "surface.tapeKeyInk",
+        "icon.reload": "surface.tapeKeyInk",
+        "icon.preview": "surface.tapeKeyInk",
+        "icon.repeat": "surface.tapeKeyInk",
+        "icon.repeatOne": "surface.tapeKeyInk",
+        "icon.queue": "surface.tapeKeyInk",
+        "icon.lyrics": "surface.tapeKeyInk",
+        "icon.fullscreen": "surface.tapeKeyInk",
+        "icon.mini": "surface.tapeKeyInk",
+        "icon.restore": "surface.tapeKeyInk",
+        "icon.pin": "surface.tapeKeyInk",
+        "icon.more": "surface.tapeKeyInk",
+        "icon.stop": "surface.tapeKeyInk",
+        "icon.playlistAdd": "surface.tapeKeyInk",
+        "icon.folderAdd": "surface.tapeKeyInk",
+        "icon.folderRemove": "surface.tapeKeyInk"
+      }
+    },
+    "tapePlayKey": {
+      "renderer": "components/tape-play-key.json",
+      "slots": {
+        "icon.add": "surface.tapePlayKeyInk",
+        "icon.settings": "surface.tapePlayKeyInk",
+        "icon.effects": "surface.tapePlayKeyInk",
+        "icon.close": "surface.tapePlayKeyInk",
+        "icon.previous": "surface.tapePlayKeyInk",
+        "icon.play": "surface.tapePlayKeyInk",
+        "icon.pause": "surface.tapePlayKeyInk",
+        "icon.next": "surface.tapePlayKeyInk",
+        "icon.remove": "surface.tapePlayKeyInk",
+        "icon.moveUp": "surface.tapePlayKeyInk",
+        "icon.moveDown": "surface.tapePlayKeyInk",
+        "icon.scan": "surface.tapePlayKeyInk",
+        "icon.folderSearch": "surface.tapePlayKeyInk",
+        "icon.import": "surface.tapePlayKeyInk",
+        "icon.reload": "surface.tapePlayKeyInk",
+        "icon.preview": "surface.tapePlayKeyInk",
+        "icon.repeat": "surface.tapePlayKeyInk",
+        "icon.repeatOne": "surface.tapePlayKeyInk",
+        "icon.queue": "surface.tapePlayKeyInk",
+        "icon.lyrics": "surface.tapePlayKeyInk",
+        "icon.fullscreen": "surface.tapePlayKeyInk",
+        "icon.mini": "surface.tapePlayKeyInk",
+        "icon.restore": "surface.tapePlayKeyInk",
+        "icon.pin": "surface.tapePlayKeyInk",
+        "icon.more": "surface.tapePlayKeyInk",
+        "icon.stop": "surface.tapePlayKeyInk",
+        "icon.playlistAdd": "surface.tapePlayKeyInk",
+        "icon.folderAdd": "surface.tapePlayKeyInk",
+        "icon.folderRemove": "surface.tapePlayKeyInk"
+      }
+    },
+    "tapeAuxKey": {
+      "renderer": "components/tape-aux-key.json",
+      "slots": {
+        "icon.add": "surface.tapeAuxKeyInk",
+        "icon.settings": "surface.tapeAuxKeyInk",
+        "icon.effects": "surface.tapeAuxKeyInk",
+        "icon.close": "surface.tapeAuxKeyInk",
+        "icon.previous": "surface.tapeAuxKeyInk",
+        "icon.play": "surface.tapeAuxKeyInk",
+        "icon.pause": "surface.tapeAuxKeyInk",
+        "icon.next": "surface.tapeAuxKeyInk",
+        "icon.remove": "surface.tapeAuxKeyInk",
+        "icon.moveUp": "surface.tapeAuxKeyInk",
+        "icon.moveDown": "surface.tapeAuxKeyInk",
+        "icon.scan": "surface.tapeAuxKeyInk",
+        "icon.folderSearch": "surface.tapeAuxKeyInk",
+        "icon.import": "surface.tapeAuxKeyInk",
+        "icon.reload": "surface.tapeAuxKeyInk",
+        "icon.preview": "surface.tapeAuxKeyInk",
+        "icon.repeat": "surface.tapeAuxKeyInk",
+        "icon.repeatOne": "surface.tapeAuxKeyInk",
+        "icon.queue": "surface.tapeAuxKeyInk",
+        "icon.lyrics": "surface.tapeAuxKeyInk",
+        "icon.fullscreen": "surface.tapeAuxKeyInk",
+        "icon.mini": "surface.tapeAuxKeyInk",
+        "icon.restore": "surface.tapeAuxKeyInk",
+        "icon.pin": "surface.tapeAuxKeyInk",
+        "icon.more": "surface.tapeAuxKeyInk",
+        "icon.stop": "surface.tapeAuxKeyInk",
+        "icon.playlistAdd": "surface.tapeAuxKeyInk",
+        "icon.folderAdd": "surface.tapeAuxKeyInk",
+        "icon.folderRemove": "surface.tapeAuxKeyInk"
+      }
+    }
   },
   "toggleButton": {
     "listening": "components/listening-toggle-button.json",
@@ -616,7 +724,8 @@
     "lightStudioMixerMute": "components/appearance/toggleButton-lightStudioMixerMute.json",
     "lightStudioMixerSolo": "components/appearance/toggleButton-lightStudioMixerSolo.json",
     "listeningFormatToggle": "components/listeningFormatToggle.json",
-    "studioFormatToggle": "components/studioFormatToggle.json"
+    "studioFormatToggle": "components/studioFormatToggle.json",
+    "tapeShuffle": "components/tape-shuffle.json"
   },
   "comboBox": {
     "listening": "components/listening-combo-box.json",
@@ -652,13 +761,16 @@
     "studioGain": "components/studio-gain-slider.json",
     "listeningGain": "components/listening-gain-slider.json",
     "listeningSeek": "components/listening-seek-slider.json",
-    "studioSeek": "components/studio-seek-slider.json"
+    "studioSeek": "components/studio-seek-slider.json",
+    "tapeSeek": "components/tape-seek.json",
+    "tapeVuReference": "components/tape-vu-reference.json"
   },
   "rotarySlider": {
     "listening": "components/listeningCompactKnob.json",
     "darkListening": "components/studioCompactKnob.json",
     "listeningCompactKnob": "components/listeningCompactKnob.json",
-    "studioCompactKnob": "components/studioCompactKnob.json"
+    "studioCompactKnob": "components/studioCompactKnob.json",
+    "tapeVolume": "components/tape-volume.json"
   },
   "progressBar": {
     "listening": "components/listening-progress-bar.json",
@@ -871,8 +983,19 @@
     "lyricsFontsStudioRow": "components/lyricsFontsStudioRow.json",
     "listeningPanelInsertion": "components/listeningPanelInsertion.json",
     "studioPanelInsertion": "components/studioPanelInsertion.json",
+    "tapeStage": "components/tape-stage.json",
+    "tapeConsole": "components/tape-console.json",
+    "tapeKeyInk": "components/tape-main-key-ink.json",
+    "tapeRack": "components/tape-rack.json",
+    "tapeMechanism": "components/tape-mechanism.json",
+    "tapeVuFace": "components/tape-vu-face.json",
     "listeningLyricsReaderVeil": "components/listeningLyricsReaderVeil.json",
-    "studioLyricsReaderVeil": "components/studioLyricsReaderVeil.json"
+    "studioLyricsReaderVeil": "components/studioLyricsReaderVeil.json",
+    "tapeKeyBank": "components/tape-key-bank.json",
+    "tapeCounter": "components/tape-counter.json",
+    "tapePlayKeyInk": "components/tape-play-key-ink.json",
+    "tapeAuxKeyInk": "components/tape-aux-key-ink.json",
+    "tapeInsetPanel": "components/tape-counter.json"
   },
   "artwork": {
     "listening": {
@@ -998,7 +1121,8 @@
     "lightStudioRoomMeters": "components/appearance/outputStage-lightStudioRoomMeters.json",
     "liveLevel": "components/live-level.json",
     "listeningLiveMeter": "components/listeningLiveMeter.json",
-    "studioLiveMeter": "components/studioLiveMeter.json"
+    "studioLiveMeter": "components/studioLiveMeter.json",
+    "tapeVu": "components/tape-vu.json"
   },
   "channelMap": {
     "listening": {

@@ -1,0 +1,251 @@
+{
+  "apiVersion": 1,
+  "target": "linearSlider",
+  "layers": [
+    {
+      "id": "lever-up",
+      "type": "image",
+      "frame": {
+        "x": {
+          "$expr": "(bounds.width - (min(20, bounds.width - 16)) - 16) / 2"
+        },
+        "y": {
+          "$expr": "bounds.height / 2 - 45.7386772618 * min(20, bounds.width - 16) / 63"
+        },
+        "width": {
+          "$expr": "min(20, bounds.width - 16)"
+        },
+        "height": {
+          "$expr": "127 * ((min(20, bounds.width - 16)) / 63)"
+        }
+      },
+      "source": "assets/tape/unified/tape_vu_toggle_up.png",
+      "fit": "contain",
+      "visible": {
+        "$expr": "value.normalized >= 0.75"
+      }
+    },
+    {
+      "id": "lever-middle",
+      "type": "image",
+      "frame": {
+        "x": {
+          "$expr": "(bounds.width - (min(20, bounds.width - 16)) - 16) / 2"
+        },
+        "y": {
+          "$expr": "bounds.height / 2 - 45.7386772618 * min(20, bounds.width - 16) / 63"
+        },
+        "width": {
+          "$expr": "min(20, bounds.width - 16)"
+        },
+        "height": {
+          "$expr": "127 * ((min(20, bounds.width - 16)) / 63)"
+        }
+      },
+      "source": "assets/tape/unified/tape_vu_toggle_middle.png",
+      "fit": "contain",
+      "visible": {
+        "$expr": "value.normalized > 0.25 and value.normalized < 0.75"
+      }
+    },
+    {
+      "id": "lever-down",
+      "type": "image",
+      "frame": {
+        "x": {
+          "$expr": "(bounds.width - (min(20, bounds.width - 16)) - 16) / 2"
+        },
+        "y": {
+          "$expr": "bounds.height / 2 - 45.7386772618 * min(20, bounds.width - 16) / 63"
+        },
+        "width": {
+          "$expr": "min(20, bounds.width - 16)"
+        },
+        "height": {
+          "$expr": "127 * ((min(20, bounds.width - 16)) / 63)"
+        }
+      },
+      "source": "assets/tape/unified/tape_vu_toggle_down.png",
+      "fit": "contain",
+      "visible": {
+        "$expr": "value.normalized <= 0.25"
+      }
+    },
+    {
+      "id": "reference",
+      "type": "text",
+      "frame": {
+        "x": {
+          "$expr": "(bounds.width - (min(20, bounds.width - 16)) - 16) / 2"
+        },
+        "y": {
+          "$expr": "bounds.height / 2 + -36 - 7"
+        },
+        "width": {
+          "$expr": "(min(20, bounds.width - 16)) + 16"
+        },
+        "height": 14
+      },
+      "text": "0 VU",
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": 9,
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "high",
+      "type": "text",
+      "frame": {
+        "x": {
+          "$expr": "((bounds.width - (min(20, bounds.width - 16)) - 16) / 2) + (min(20, bounds.width - 16)) + 1"
+        },
+        "y": {
+          "$expr": "bounds.height / 2 + -14 - 7"
+        },
+        "width": 15,
+        "height": 14
+      },
+      "text": "-18",
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": 9,
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "middle-label",
+      "type": "text",
+      "frame": {
+        "x": {
+          "$expr": "((bounds.width - (min(20, bounds.width - 16)) - 16) / 2) + (min(20, bounds.width - 16)) + 1"
+        },
+        "y": {
+          "$expr": "bounds.height / 2 + 0 - 7"
+        },
+        "width": 15,
+        "height": 14
+      },
+      "text": "-12",
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": 9,
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "low",
+      "type": "text",
+      "frame": {
+        "x": {
+          "$expr": "((bounds.width - (min(20, bounds.width - 16)) - 16) / 2) + (min(20, bounds.width - 16)) + 1"
+        },
+        "y": {
+          "$expr": "bounds.height / 2 + 14 - 7"
+        },
+        "width": 15,
+        "height": 14
+      },
+      "text": "-6",
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": 9,
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "unit",
+      "type": "text",
+      "frame": {
+        "x": {
+          "$expr": "(bounds.width - (min(20, bounds.width - 16)) - 16) / 2"
+        },
+        "y": {
+          "$expr": "bounds.height / 2 + 36 - 7"
+        },
+        "width": {
+          "$expr": "(min(20, bounds.width - 16)) + 16"
+        },
+        "height": 14
+      },
+      "text": "dBFS",
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": 9,
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 3,
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.tape.focus"
+        },
+        "width": 1.25,
+        "placement": "inside"
+      },
+      "opacity": 0
+    }
+  ],
+  "controlStyle": {
+    "trackBounds": {
+      "x": 0,
+      "y": {
+        "$expr": "bounds.height / 2 - 14"
+      },
+      "width": {
+        "$context": "bounds.width"
+      },
+      "height": 28
+    },
+    "thumbRadius": 0
+  },
+  "variants": {
+    "focused": {
+      "focus.opacity": 1
+    },
+    "disabled": {
+      "lever-up.opacity": 0.45,
+      "lever-middle.opacity": 0.45,
+      "lever-down.opacity": 0.45,
+      "reference.opacity": 0.45,
+      "high.opacity": 0.45,
+      "middle-label.opacity": 0.45,
+      "low.opacity": 0.45,
+      "unit.opacity": 0.45,
+      "focus.opacity": 0
+    }
+  }
+}

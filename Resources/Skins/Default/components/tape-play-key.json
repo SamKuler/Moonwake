@@ -1,0 +1,84 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "key",
+      "type": "image",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "source": "assets/tape/unified/tape_key_front_play_up.png",
+      "fit": "contain",
+      "tint": "#EEF1F0"
+    },
+    {
+      "id": "running-light",
+      "type": "roundedRect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*0.5-5"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5 + 20.5314146670*min(bounds.width/194,bounds.height/146)-12"
+        },
+        "width": 10,
+        "height": 1.6
+      },
+      "radius": 0.6,
+      "fill": {
+        "$ref": "colors.tape.active"
+      },
+      "visible": {
+        "$expr": "icon.name == 'pause' or icon.name == 'stop'"
+      }
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 1
+      },
+      "radius": 3,
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.tape.focus"
+        },
+        "width": 1,
+        "placement": "inside"
+      },
+      "opacity": 0
+    }
+  ],
+  "variants": {
+    "pressed": {
+      "key.source": "assets/tape/unified/tape_key_front_play_down.png",
+      "key.tint": "#FFFFFF",
+      "running-light.transform.translateY": -1.5393772593457036
+    },
+    "hover": {
+      "key.tint": "#FFFFFF"
+    },
+    "focused": {
+      "focus.opacity": 1
+    },
+    "disabled": {
+      "key.opacity": 0.42,
+      "focus.opacity": 0
+    }
+  },
+  "controlStyle": {
+    "iconBounds": {
+      "x": {
+        "$expr": "(bounds.width-22)*0.5"
+      },
+      "y": {
+        "$expr": "bounds.height*0.5 + 20.5314146670*min(bounds.width/194,bounds.height/146)-22*0.5"
+      },
+      "width": 22,
+      "height": 22
+    }
+  }
+}

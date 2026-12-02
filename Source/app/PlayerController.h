@@ -204,6 +204,8 @@ public:
     void setSystemDarkAppearance (bool);
     void setThemeAccentColour (juce::Colour);
     void setArtworkStyle (ArtworkStyle);
+    void setVuReferenceDb (int);
+    [[nodiscard]] int getVuReferenceDb() const noexcept { return vuReferenceDb; }
     [[nodiscard]] ArtworkStyle getArtworkStyle() const noexcept { return artworkStyle; }
     [[nodiscard]] AppearanceMode getAppearanceMode() const noexcept { return appearanceMode; }
     [[nodiscard]] bool isDarkAppearance() const noexcept { return darkAppearance; }
@@ -389,6 +391,7 @@ private:
     bool systemDarkAppearance = false;
     AppearanceMode appearanceMode = AppearanceMode::light;
     ArtworkStyle artworkStyle = ArtworkStyle::cover;
+    int vuReferenceDb = defaultVuReferenceDb;
     juce::Colour themeAccentColour { 0xff60646a };
     VisualiserWorkspaceState visualiserWorkspace;
     SkinPersistenceState skinPersistenceState;

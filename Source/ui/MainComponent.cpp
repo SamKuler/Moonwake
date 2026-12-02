@@ -684,6 +684,30 @@ MainComponent::MainComponent()
     meterModeBox.addItem ("Mixer", 4);
     meterModeBox.setSelectedId (2, juce::dontSendNotification);
     meterModeBox.setTitle ("Output view");
+    vuReferenceSlider.setTitle ("VU reference level");
+    vuReferenceSlider.setDescription ("Three positions: top -18, middle -12, bottom -6 dBFS at 0 VU. Use Up and Down to adjust.");
+    vuReferenceSlider.setSliderStyle (juce::Slider::LinearVertical);
+    vuReferenceSlider.setRange (0, 2, 1);
+    vuReferenceSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    vuReferenceSlider.setSliderSnapsToMousePosition (true);
+    vuReferenceSlider.setScrollWheelEnabled (false);
+    vuReferenceSlider.setWantsKeyboardFocus (true);
+    vuReferenceSlider.textFromValueFunction = [] (double value)
+    {
+        return "0 VU = " + juce::String (vuReferenceLevelsDb[static_cast<size_t> (2 - juce::roundToInt (value))]) + " dBFS";
+    };
+    vuReferenceSlider.valueFromTextFunction = [this] (const juce::String& text)
+    {
+        const auto reference = text.replace ("0 VU =", "").replace ("dBFS", "").trim().getIntValue();
+        for (size_t index = 0; index < vuReferenceLevelsDb.size(); ++index)
+            if (reference == vuReferenceLevelsDb[index]) return static_cast<double> (2 - index);
+        return vuReferenceSlider.getValue();
+    };
+    vuReferenceSlider.onValueChange = [this]
+    {
+        controller.setVuReferenceDb (vuReferenceLevelsDb[static_cast<size_t> (2 - juce::roundToInt (vuReferenceSlider.getValue()))]);
+        updateOutputView();
+    };
     resetMeterButton.setTooltip ("Reset Moonwake loudness and peak history; plug-in meters use their own Reset and Hold controls");
     meterModeBox.onChange = [this]
     {
@@ -880,6 +904,7 @@ MainComponent::MainComponent()
                                     &effectScopeBox,
                                     &effectScopeLabel,
                                     &meterModeBox,
+                                    &vuReferenceSlider,
                                     &resetMeterButton,
                                     &addEffectButton,
                                     &clearEffectTailsButton,
@@ -1548,6 +1573,7 @@ void MainComponent::bindSkinComponents()
         { "effects.browser.open", &effectsBrowserOpenButton },
         { "effects.browser.close", &effectsBrowserCloseButton },
         { "output.mode", &meterModeBox },
+        { "output.vuReference", &vuReferenceSlider },
         { "output.reset", &resetMeterButton },
         { "settings.title", &settingsTitleLabel },
         { "settings.calibration.title", &calibrationTitleLabel },
@@ -3067,6 +3093,12 @@ void MainComponent::updateOutputView()
     outputCalibration.setVisible (calibrating && ! systemPlayback);
     outputStage.setVisible (stagePlaced && ! mixing && ! calibrating && ! systemPlayback);
     meterModeBox.setEnabled (! systemPlayback);
+    vuReferenceSlider.setEnabled (! systemPlayback && restoreStatus != RestoreStatus::loading);
+    for (size_t index = 0; index < vuReferenceLevelsDb.size(); ++index)
+        if (controller.getVuReferenceDb() == vuReferenceLevelsDb[index])
+            vuReferenceSlider.setValue (static_cast<double> (2 - index), juce::dontSendNotification);
+    vuReferenceSlider.setTooltip ("VU reference: 0 VU = " + juce::String (controller.getVuReferenceDb()) + " dBFS");
+    outputStage.setVuReferenceDb (controller.getVuReferenceDb());
     if (! calibrating || systemPlayback) controller.stopCalibrationTestSignal();
     if (meterModeBox.getSelectedId() >= 1 && meterModeBox.getSelectedId() <= 3)
         outputStage.setMeterMode (static_cast<OutputStageComponent::MeterMode> (meterModeBox.getSelectedId() - 1));
@@ -3210,7 +3242,14 @@ void MainComponent::updateTransportState()
     const auto hasSystemMedia = state.liveInputSelected && systemMedia->hasMedia();
     const auto mediaPending = systemAudioSelected && ! systemMedia->availabilityResolved;
     albumArtwork.setPlaybackActive (hasSystemMedia ? systemMedia->playing
-        : ! state.liveInputSelected && state.isPlaying);
+        : ! state.liveInputSelected && state.isPlaying && ! state.loading);
+    if (hasSystemMedia)
+        albumArtwork.setPlaybackPosition ("system:" + systemMedia->source + ":" + systemMedia->identity,
+                                           systemPlaybackPosition (*systemMedia), systemMedia->durationSeconds);
+    else if (! state.liveInputSelected)
+        albumArtwork.setPlaybackPosition (state.selectedTrackId, state.positionSeconds, state.lengthSeconds);
+    else if (! mediaPending)
+        albumArtwork.setPlaybackPosition ({}, 0.0, 0.0);
     if (! mediaPending)
     {
         systemPreviousButton.setEnabled (hasSystemMedia && systemMedia->canSkip);

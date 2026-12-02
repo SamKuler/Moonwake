@@ -1,0 +1,428 @@
+{
+  "apiVersion": 1,
+  "target": "rotarySlider",
+  "layers": [
+    {
+      "id": "dial-tick-0",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.46*-0.7071067811865477"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*0.7071067811865475"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.4*-0.7071067811865477"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.4*0.7071067811865475"
+        }
+      },
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "width": 1.1,
+      "cap": "round"
+    },
+    {
+      "id": "dial-tick-1",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.46*-0.9238795325112868"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*0.38268343236508967"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.425*-0.9238795325112868"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*0.38268343236508967"
+        }
+      },
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "width": 0.75,
+      "cap": "round"
+    },
+    {
+      "id": "dial-tick-2",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.46*-1.0"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-1.2246467991473532e-16"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.425*-1.0"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*-1.2246467991473532e-16"
+        }
+      },
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "width": 0.75,
+      "cap": "round"
+    },
+    {
+      "id": "dial-tick-3",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.46*-0.9238795325112867"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-0.3826834323650899"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.4*-0.9238795325112867"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.4*-0.3826834323650899"
+        }
+      },
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "width": 1.1,
+      "cap": "round"
+    },
+    {
+      "id": "dial-tick-4",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.46*-0.7071067811865475"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-0.7071067811865476"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.425*-0.7071067811865475"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*-0.7071067811865476"
+        }
+      },
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "width": 0.75,
+      "cap": "round"
+    },
+    {
+      "id": "dial-tick-5",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.46*-0.3826834323650897"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-0.9238795325112867"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.425*-0.3826834323650897"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*-0.9238795325112867"
+        }
+      },
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "width": 0.75,
+      "cap": "round"
+    },
+    {
+      "id": "dial-tick-6",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.46*6.123233995736766e-17"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-1.0"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.4*6.123233995736766e-17"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.4*-1.0"
+        }
+      },
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "width": 1.1,
+      "cap": "round"
+    },
+    {
+      "id": "dial-tick-7",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.46*0.38268343236508984"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-0.9238795325112867"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.425*0.38268343236508984"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*-0.9238795325112867"
+        }
+      },
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "width": 0.75,
+      "cap": "round"
+    },
+    {
+      "id": "dial-tick-8",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.46*0.7071067811865476"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-0.7071067811865475"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.425*0.7071067811865476"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*-0.7071067811865475"
+        }
+      },
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "width": 0.75,
+      "cap": "round"
+    },
+    {
+      "id": "dial-tick-9",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.46*0.9238795325112867"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-0.3826834323650898"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.4*0.9238795325112867"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.4*-0.3826834323650898"
+        }
+      },
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "width": 1.1,
+      "cap": "round"
+    },
+    {
+      "id": "dial-tick-10",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.46*1.0"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*0.0"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.425*1.0"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*0.0"
+        }
+      },
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "width": 0.75,
+      "cap": "round"
+    },
+    {
+      "id": "dial-tick-11",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.46*0.9238795325112867"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*0.3826834323650898"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.425*0.9238795325112867"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*0.3826834323650898"
+        }
+      },
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "width": 0.75,
+      "cap": "round"
+    },
+    {
+      "id": "dial-tick-12",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.46*0.7071067811865476"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*0.7071067811865475"
+        }
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5+bounds.width*0.4*0.7071067811865476"
+        },
+        "y": {
+          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.4*0.7071067811865475"
+        }
+      },
+      "color": {
+        "$ref": "colors.tape.ink"
+      },
+      "width": 1.1,
+      "cap": "round"
+    },
+    {
+      "id": "metal-face",
+      "type": "image",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 8
+      },
+      "source": "assets/tape/unified/tape_knob_front.png",
+      "fit": "contain"
+    },
+    {
+      "id": "face-projection",
+      "type": "group",
+      "children": [
+        {
+          "id": "pointer",
+          "type": "line",
+          "start": {
+            "x": {
+              "$expr": "bounds.width*0.5"
+            },
+            "y": {
+              "$expr": "bounds.height*0.5 + 14.9766600758*(min((bounds.width-16)/220,(bounds.height-16)/214))-61.5709010838*(min((bounds.width-16)/220,(bounds.height-16)/214))"
+            }
+          },
+          "end": {
+            "x": {
+              "$expr": "bounds.width*0.5"
+            },
+            "y": {
+              "$expr": "bounds.height*0.5 + 14.9766600758*(min((bounds.width-16)/220,(bounds.height-16)/214))-31.8981776699*(min((bounds.width-16)/220,(bounds.height-16)/214))"
+            }
+          },
+          "color": "#E4E7DF",
+          "width": 1.6,
+          "cap": "round",
+          "transform": {
+            "rotation": {
+              "$expr": "-135+value.normalized*270"
+            },
+            "pivotX": {
+              "$expr": "bounds.width*0.5"
+            },
+            "pivotY": {
+              "$expr": "bounds.height*0.5 + 14.9766600758*(min((bounds.width-16)/220,(bounds.height-16)/214))"
+            }
+          }
+        }
+      ],
+      "transform": {
+        "pivotX": {
+          "$expr": "bounds.width*0.5"
+        },
+        "pivotY": {
+          "$expr": "bounds.height*0.5 + 14.9766600758*(min((bounds.width-16)/220,(bounds.height-16)/214))"
+        },
+        "scaleY": 0.9510565162951535
+      }
+    },
+    {
+      "id": "focus",
+      "type": "ellipse",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 13
+      },
+      "visible": {
+        "$context": "state.focused"
+      },
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.tape.focus"
+        },
+        "width": 1.5,
+        "placement": "inside"
+      }
+    }
+  ],
+  "variants": {
+    "disabled": {
+      "metal-face.opacity": 0.4,
+      "pointer.opacity": 0.4
+    }
+  },
+  "controlStyle": {
+    "trackBounds": {
+      "x": 0,
+      "y": 0,
+      "width": {
+        "$expr": "bounds.width"
+      },
+      "height": {
+        "$expr": "bounds.height"
+      }
+    },
+    "thumbRadius": 0
+  }
+}

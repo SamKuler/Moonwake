@@ -9,10 +9,12 @@
     "collectionCard": "components/collection-card.json",
     "workspaceSelection": "components/workspace-selection.json",
     "panelInsertion": "components/panelInsertion.json",
-    "bitmapPanel": "components/bitmap-panel.json"
+    "bitmapPanel": "components/bitmap-panel.json",
+    "tapeVuFace": "components/tape-vu-face.json"
   },
   "linearSlider": {
-    "seek": "components/seek-slider.json"
+    "seek": "components/seek-slider.json",
+    "tapeVuReference": "components/tape-vu-reference.json"
   },
   "rotarySlider": {
     "default": "components/volume-knob.json"
@@ -44,7 +46,8 @@
   },
   "outputStage": {
     "default": "components/output-stage.json",
-    "liveLevel": "components/live-level.json"
+    "liveLevel": "components/live-level.json",
+    "tapeVu": "components/tape-vu.json"
   },
   "channelMixer": {
     "mixer": {

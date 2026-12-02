@@ -396,6 +396,7 @@ SkinLayoutState MainComponent::layoutState() const
                  && systemMedia->hasMedia() };
     result.systemPlaybackActive = controller.isSystemPlaybackActive();
     result.navigationCanGoBack = musicLibraryPanel.canGoBack();
+    result.artworkStyle = controller.getArtworkStyle();
     if (settingsDrawerOpen)
         switch (settingsSection)
         {
@@ -869,12 +870,14 @@ void MainComponent::showArtworkActions()
     const auto style = controller.getArtworkStyle();
     menu.addItem (1, "Cover", true, style == ArtworkStyle::cover);
     menu.addItem (2, "Vinyl", true, style == ArtworkStyle::vinyl);
+    menu.addItem (3, "Tape Machine", true, style == ArtworkStyle::tapeMachine);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&artworkActionsButton),
         [safe = juce::Component::SafePointer<MainComponent> (this)] (int action)
         {
-            if (! safe || (action != 1 && action != 2)) return;
-            safe->controller.setArtworkStyle (action == 2 ? ArtworkStyle::vinyl : ArtworkStyle::cover);
-            safe->updateLyricsControls();
+            if (! safe || action < 1 || action > 3) return;
+            safe->controller.setArtworkStyle (action == 3 ? ArtworkStyle::tapeMachine
+                : action == 2 ? ArtworkStyle::vinyl : ArtworkStyle::cover);
+            safe->resized();
         });
 }
 

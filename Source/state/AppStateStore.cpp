@@ -563,7 +563,9 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
         : state.darkAppearance ? "dark" : "light", nullptr);
     root.appendChild (storeVisualiserWorkspace (state.visualiserWorkspace), nullptr);
     root.setProperty ("themeAccent", state.themeAccent.toDisplayString (false), nullptr);
-    root.setProperty ("artworkStyle", state.artworkStyle == ArtworkStyle::vinyl ? "vinyl" : "cover", nullptr);
+    root.setProperty ("artworkStyle", state.artworkStyle == ArtworkStyle::tapeMachine ? "tapeMachine"
+        : state.artworkStyle == ArtworkStyle::vinyl ? "vinyl" : "cover", nullptr);
+    root.setProperty ("vuReferenceDb", normaliseVuReferenceDb (state.vuReferenceDb), nullptr);
     root.setProperty (activeSkinIdProperty, state.activeSkinId, nullptr);
     root.setProperty (activeSkinVersionProperty, state.activeSkinVersion, nullptr);
     if (state.developerSkinDirectory.isNotEmpty())
@@ -725,8 +727,10 @@ PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
     for (size_t index = 0; index < listeningViewNames.size(); ++index)
         if (preferredView == listeningViewNames[index].data())
             state.preferredListeningView = static_cast<ListeningView> (index);
-    state.artworkStyle = tree.getProperty ("artworkStyle").toString() == "vinyl"
-        ? ArtworkStyle::vinyl : ArtworkStyle::cover;
+    const auto artworkStyle = tree.getProperty ("artworkStyle").toString();
+    state.artworkStyle = artworkStyle == "tapeMachine" ? ArtworkStyle::tapeMachine
+        : artworkStyle == "vinyl" ? ArtworkStyle::vinyl : ArtworkStyle::cover;
+    state.vuReferenceDb = normaliseVuReferenceDb (static_cast<int> (tree.getProperty ("vuReferenceDb", defaultVuReferenceDb)));
     const auto accent = tree.getProperty ("themeAccent").toString();
     if (accent.length() == 6 && accent.containsOnly ("0123456789abcdefABCDEF"))
         state.themeAccent = juce::Colour::fromString ("ff" + accent);

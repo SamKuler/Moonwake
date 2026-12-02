@@ -1,0 +1,62 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "key",
+      "type": "image",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "source": "assets/tape/unified/tape_key_front_main_up.png",
+      "fit": "contain",
+      "tint": "#EEF1F0"
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 1
+      },
+      "radius": 3,
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.tape.focus"
+        },
+        "width": 1,
+        "placement": "inside"
+      },
+      "opacity": 0
+    }
+  ],
+  "variants": {
+    "pressed": {
+      "key.source": "assets/tape/unified/tape_key_front_main_down.png",
+      "key.tint": "#FFFFFF"
+    },
+    "hover": {
+      "key.tint": "#FFFFFF"
+    },
+    "focused": {
+      "focus.opacity": 1
+    },
+    "disabled": {
+      "key.opacity": 0.42,
+      "focus.opacity": 0
+    }
+  },
+  "controlStyle": {
+    "iconBounds": {
+      "x": {
+        "$expr": "(bounds.width-22)*0.5"
+      },
+      "y": {
+        "$expr": "bounds.height*0.5 + 20.5314146670*min(bounds.width/169,bounds.height/146)-22*0.5"
+      },
+      "width": 22,
+      "height": 22
+    }
+  }
+}

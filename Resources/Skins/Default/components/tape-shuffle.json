@@ -1,0 +1,106 @@
+{
+  "apiVersion": 1,
+  "target": "toggleButton",
+  "layers": [
+    {
+      "id": "key",
+      "type": "image",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "source": "assets/tape/unified/tape_key_front_aux_up.png",
+      "fit": "contain",
+      "tint": "#EEF1F0"
+    },
+    {
+      "id": "state-lamp",
+      "type": "roundedRect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width*0.5-5"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5 + 16.4607426619*min(bounds.width/105,bounds.height/121)-10"
+        },
+        "width": 10,
+        "height": 1.6
+      },
+      "radius": 0.6,
+      "fill": {
+        "$ref": "colors.tape.active"
+      },
+      "opacity": 0
+    },
+    {
+      "id": "shuffle",
+      "type": "path",
+      "data": "M3 7 L6 7 C10 7 14 17 18 17 L21 17 M18 14 L21 17 L18 20 M3 17 L6 17 C10 17 14 7 18 7 L21 7 M18 4 L21 7 L18 10",
+      "fill": "#00000000",
+      "stroke": {
+        "color": "#E4E7E1",
+        "width": 1.8,
+        "cap": "round"
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "scaleX": 0.75,
+        "scaleY": 0.75,
+        "translateX": {
+          "$expr": "(bounds.width-18)*0.5"
+        },
+        "translateY": {
+          "$expr": "bounds.height*0.5 + 16.4607426619*min(bounds.width/105,bounds.height/121)-9"
+        }
+      }
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 1
+      },
+      "radius": 3,
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.tape.focus"
+        },
+        "width": 1,
+        "placement": "inside"
+      },
+      "opacity": 0
+    }
+  ],
+  "variants": {
+    "pressed": {
+      "key.source": "assets/tape/unified/tape_key_front_aux_down.png",
+      "key.tint": "#FFFFFF",
+      "state-lamp.transform.translateY": -1.2530889485731331,
+      "shuffle.transform.translateY": {
+        "$expr": "bounds.height*0.5 + 16.4607426619*min(bounds.width/105,bounds.height/121)-9+-1.2530889486"
+      }
+    },
+    "hover": {
+      "key.tint": "#FFFFFF"
+    },
+    "focused": {
+      "focus.opacity": 1
+    },
+    "disabled": {
+      "key.opacity": 0.42,
+      "focus.opacity": 0,
+      "state-lamp.opacity": 0,
+      "shuffle.opacity": 0.45
+    },
+    "selected": {
+      "key.source": "assets/tape/unified/tape_key_front_aux_down.png",
+      "state-lamp.opacity": 1,
+      "state-lamp.transform.translateY": -1.2530889485731331,
+      "shuffle.transform.translateY": {
+        "$expr": "bounds.height*0.5 + 16.4607426619*min(bounds.width/105,bounds.height/121)-9+-1.2530889486"
+      }
+    }
+  }
+}
