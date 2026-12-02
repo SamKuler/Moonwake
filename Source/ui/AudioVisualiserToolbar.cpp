@@ -38,7 +38,7 @@ AudioVisualiserToolbar::AudioVisualiserToolbar (AudioVisualiserFeed& display, Ju
     freeze.setTitle ("Freeze all panels on this page");
     freeze.setTooltip (freeze.getTitle());
     addPanel.setTitle ("Add analysis panel");
-    addPanel.setTooltip ("Add another chart to this page");
+    addPanel.setTooltip ("Add a chart to this page or a new window");
     addPanel.onClick = [this] { showAddPanelMenu(); };
     window.setTooltip ("Choose an analysis plot to open in a window");
     clear.onClick = [this] { if (clear.isEnabled() && clearAll) clearAll(); };
@@ -101,7 +101,8 @@ void AudioVisualiserToolbar::resized()
     const int windowWidth = sourceActionWidth (adapter, window, 32);
     const int addWidth = sourceActionWidth (adapter, addPanel, 32);
     const int rateWidth = textWidth (adapter, status, SkinRenderTarget::label, rateText);
-    window.setVisible (freezeWidth + clearWidth + windowWidth + addWidth + rateWidth <= tool.getWidth());
+    const bool separateWindowAction = windowIcon != "openWindow" || ! add;
+    window.setVisible (separateWindowAction && freezeWidth + clearWidth + windowWidth + addWidth + rateWidth <= tool.getWidth());
     const int buttonCount = window.isVisible() ? 4 : 3;
     const int buttons = freezeWidth + clearWidth + addWidth + (window.isVisible() ? windowWidth : 0);
     // Size the controls from the rate field, which remains stable as signal/transport status changes.
@@ -160,6 +161,12 @@ void AudioVisualiserToolbar::setPanelActions (std::function<void (VisualiserPlot
     freeze.setEnabled (freezeAll != nullptr);
     clear.setEnabled (clearAll != nullptr);
     refresh();
+    resized();
+}
+
+void AudioVisualiserToolbar::setWindowCreationAction (std::function<void (VisualiserPlot)> action)
+{
+    createWindow = std::move (action);
 }
 
 void AudioVisualiserToolbar::showAddPanelMenu (juce::Component* anchor)
@@ -169,7 +176,18 @@ void AudioVisualiserToolbar::showAddPanelMenu (juce::Component* anchor)
     menu.setLookAndFeel (&adapter);
     juce::Component::SafePointer<AudioVisualiserToolbar> safe (this);
     for (auto plot : visualiserPlots)
-        menu.addItem (visualiserPlotTitles[static_cast<size_t> (plot)], [safe, plot] { if (safe && safe->isEnabled() && safe->add) safe->add (plot); });
+    {
+        const auto addHere = [safe, plot] { if (safe && safe->isEnabled() && safe->add) safe->add (plot); };
+        if (createWindow)
+        {
+            juce::PopupMenu destination;
+            destination.addItem ("Add to this page", addHere);
+            destination.addItem ("Open in new window", [safe, plot]
+                { if (safe && safe->isEnabled() && safe->createWindow) safe->createWindow (plot); });
+            menu.addSubMenu (visualiserPlotTitles[static_cast<size_t> (plot)], destination);
+        }
+        else menu.addItem (visualiserPlotTitles[static_cast<size_t> (plot)], addHere);
+    }
     if (! window.isVisible() && window.onClick)
     {
         menu.addSeparator();

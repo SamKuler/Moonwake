@@ -13,6 +13,7 @@ public:
     void setPanelActions (std::function<void (VisualiserPlot)> add, std::function<void()> freezeAll,
                           std::function<void()> clearAll, std::function<bool()> allFrozen);
     void showAddPanelMenu (juce::Component* anchor = nullptr);
+    void setWindowCreationAction (std::function<void (VisualiserPlot)>);
     void visibilityChanged() override { if (isShowing()) refresh(); }
     void resized() override;
     void lookAndFeelChanged() override { resized(); }
@@ -28,6 +29,7 @@ private:
     juce::ToggleButton freeze { "Freeze" };
     juce::TextButton clear { "Clear" }, window { "Open window" }, addPanel { "Add panel" };
     std::function<void (VisualiserPlot)> add;
+    std::function<void (VisualiserPlot)> createWindow;
     std::function<void()> freezeAll, clearAll;
     std::function<bool()> allFrozen;
     juce::Label trackLabel, status;

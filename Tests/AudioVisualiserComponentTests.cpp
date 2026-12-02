@@ -33,7 +33,7 @@ T* controlAt (AudioVisualiserDashboard& panel, int order)
     {
         if (auto* tools = panel.toolbar())
             for (auto* child : tools->getChildren())
-                if (child->getExplicitFocusOrder() == (order == 4 ? 4 : order + 1)) return dynamic_cast<T*> (child);
+                if (child->getExplicitFocusOrder() == order) return dynamic_cast<T*> (child);
         return nullptr;
     }
     for (auto* child : panel.getChildren())
@@ -130,7 +130,7 @@ public:
         const auto setPageFrozen = [&] (bool value)
         {
             navTools.refresh();
-            auto* freeze = controlAt<juce::ToggleButton> (panel, 1);
+            auto* freeze = controlAt<juce::ToggleButton> (panel, 2);
             if (freeze && freeze->getToggleState() != value) freeze->onClick();
         };
         double progress = 0;
@@ -186,7 +186,7 @@ public:
             // MainComponent presents the status overlay while a notice is active.
             bindings.find ("app.status")->setVisible (false);
             panel.refreshVisibility();
-            auto* freezeControl = controlAt<juce::ToggleButton> (panel, 1);
+            auto* freezeControl = controlAt<juce::ToggleButton> (panel, 2);
             expect (freezeControl != nullptr);
             if (! freezeControl) return;
             expectEquals (freezeControl->getProperties()[JuceSkinAdapter::styleProperty].toString(),
@@ -345,7 +345,7 @@ public:
         expect (expandSpectrum != nullptr);
         if (expandSpectrum)
         {
-            controlAt<juce::Button> (panel, 2)->onClick();
+            controlAt<juce::Button> (panel, 3)->onClick();
             juce::AudioBuffer<float> signal (2, 24000);
             for (int ch = 0; ch < 2; ++ch)
                 for (int i = 0; i < signal.getNumSamples(); ++i)
@@ -709,7 +709,7 @@ public:
         const auto stateCaptures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_CAPTURES", {});
         if (stateCaptures.isNotEmpty())
             expect (writePng (juce::File (stateCaptures).getChildFile ("state-quiet.png"), host.createComponentSnapshot (host.getLocalBounds())));
-        auto* freeze = controlAt<juce::ToggleButton> (panel, 1);
+        auto* freeze = controlAt<juce::ToggleButton> (panel, 2);
         expect (freeze != nullptr);
         if (freeze)
         {
@@ -785,7 +785,7 @@ public:
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
                 const auto resumedPlots = capturePlots();
                 expect (! samePlots (after, resumedPlots), "Resumed plots display the selected pair's new signal");
-                controlAt<juce::Button> (panel, 2)->onClick();
+                controlAt<juce::Button> (panel, 3)->onClick();
                 const auto clearedPlots = capturePlots();
                 expect (! samePlots (resumedPlots, clearedPlots), "Page Clear removes the visible analysis history");
                 analyser.push (signal, 0, signal.getNumSamples(), analyser.beginBlock());
@@ -805,7 +805,7 @@ public:
         if (stateCaptures.isNotEmpty())
         {
             analyser.release();
-            controlAt<juce::Button> (panel, 2)->onClick();
+            controlAt<juce::Button> (panel, 3)->onClick();
             expect (writePng (juce::File (stateCaptures).getChildFile ("state-no-device.png"), host.createComponentSnapshot (host.getLocalBounds())));
             navTools.setEnabled (false);
             expect (writePng (juce::File (stateCaptures).getChildFile ("state-disabled-tools.png"), host.createComponentSnapshot (host.getLocalBounds())));
@@ -829,19 +829,23 @@ public:
         analyser.push (tone, 0, tone.getNumSamples(), analyser.beginBlock());
         juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
         const auto edge = panel.createComponentSnapshot (panel.getLocalBounds());
-        for (const bool right : { false, true })
+        for (const int order : { 9, 11 })
         {
-            auto* expand = controlAt<juce::Button> (panel, right ? 12 : 10);
-            expect (expand != nullptr);
-            if (! expand) continue;
-            const auto rendered = edge.getBounds().withTrimmedTop (expand->getBottom() + 4).withTrimmedBottom (24);
-            const auto cut = (panel.getWidth() - 24) * 2 / 3;
-            const auto region = right ? rendered.withLeft (cut + 24) : rendered.withRight (cut);
-            const auto titleStyle = adapter.slotTextStyleFor (panel, SkinRenderTarget::visualizer, "plot.title", {});
+            auto* settings = controlAt<juce::Button> (panel, order);
+            expect (settings != nullptr);
+            if (! settings) continue;
+            const auto* plot = settings->getParentComponent();
+            const auto body = plot->getLocalBounds().withTrimmedTop (settings->getBottom() + 4).withTrimmedBottom (24);
+            const auto region = panel.getLocalArea (plot, body).getIntersection (edge.getBounds());
+            SkinRenderContext titleContext;
+            titleContext.bounds = titleContext.contentBounds = juce::Rectangle<int> (24, 0, settings->getX() - 2 - 24,
+                                                                                     settings->getHeight()).toFloat();
+            titleContext.primaryText = plot->getName();
+            const auto titleStyle = adapter.slotTextStyleFor (*plot, SkinRenderTarget::visualizer, "plot.title", titleContext);
             expect (titleStyle.has_value());
             if (titleStyle)
-                expect (expand->getX() - region.getX() - 24 >= juce::GlyphArrangement::getStringWidth (
-                    titleStyle->font, right ? "Stereo image" : "Waveform"), "Panel title must fit beside its control");
+                expect (titleStyle->bounds.getWidth() >= juce::GlyphArrangement::getStringWidth (titleStyle->font, plot->getName()),
+                        "Panel title must fit beside its control: " + plot->getName());
             juce::Rectangle<int> signal;
             for (int y = region.getY(); y < region.getBottom(); ++y)
                 for (int x = region.getX(); x < region.getRight(); ++x)
@@ -994,6 +998,7 @@ public:
             {
                 analyser.prepare (hz, juce::AudioChannelSet::create5point1());
                 display.selectPair ({ 4, 5 });
+                feed.poll();
                 toolbar.refresh();
                 toolbar.resized();
                 std::vector<juce::Rectangle<int>> regions;
@@ -1015,7 +1020,8 @@ public:
                     else if (auto* label = dynamic_cast<juce::Label*> (child))
                     {
                         value = label->getText();
-                        expectWithinAbsoluteError (value.getDoubleValue() * 1000, static_cast<double> (hz), 0.1);
+                        const auto rate = value.fromLastOccurrenceOf ("/", false, false).trimStart();
+                        expectWithinAbsoluteError (rate.getDoubleValue() * 1000, static_cast<double> (hz), 0.1);
                         expect (label->getTooltip().contains ("6 channels"));
                     }
                     SkinRenderContext context;

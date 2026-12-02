@@ -2603,18 +2603,23 @@ online 布局提供 `player.open`、`settings.open`、`app.status` 以及常规�
 | Slot | Target | 用途 |
 | --- | --- | --- |
 | plot.surface | surface | 图面背景 |
+| panel.insertion | surface | 可选的停靠预览与分隔线样式；bounds 为预览区域或分隔线绘制区域，支持 hover、focused、dragging、enabled 状态 |
 | plot.title | label | 图面标题 |
 | plot.axis | label | 单位、坐标、能量色标和相关系数 |
 | plot.focus | textButton | 放大和恢复的文字动作 |
 | plot.icon | textButton | 可选的紧凑图标，使用 icon.path 绘制 expandPlot、restorePlot |
 | plot.options | textButton | 可选的图表设置图标，使用 more。缺省时使用 plot.focus 文字动作 |
 | toolbar.actionIcon | textButton | 可选的工具栏图标，使用 add、reload 和 openWindow。按钮的名称和提示由应用提供 |
-| toolbar.window | textButton | 新建或管理按实例保存的独立窗口，同类图种可重复打开。缺省时沿用 toolbar.clear |
+| toolbar.window | textButton | 返回窗口或独立工具栏的窗口动作。普通页面的窗口管理入口收纳于添加菜单，缺省时沿用 toolbar.clear |
 | toolbar.freeze | toggleButton | 冻结或恢复当前页面全部面板 |
 | toolbar.clear | textButton | 清除当前页面各实例的历史 |
 | toolbar.selector | comboBox | 保留的兼容绘制槽；声道选择由各面板 Options 菜单提供 |
 | toolbar.status | label | 输出声道数、采样率、设备和中断状态 |
 | toolbar.track | label | 内嵌视图工具栏左侧的单行曲名与歌手。完整文本由 tooltip 提供。旧布局可继续使用外部曲目信息组件；省略本 slot 时，内嵌工具栏只显示操作和状态。单图浮窗的标题显示图名 |
+
+添加菜单按图种提供“当前页”和“新窗口”两个目的地。拖动面板标题至另一面板的左、右、上、下边缘，可在该区域建立横向或纵向分割；拖至整个画布的边缘，可建立外层分割。半透明预览显示停靠区域。分隔线默认隐藏，悬停、拖动分隔线或拖动面板时显示，键盘聚焦时保留焦点提示。拖动分隔线调整比例，方向键连续微调，双击恢复等分。分隔线具备滑块辅助功能与最小 8 逻辑像素的命中区域；命中区域独立于皮肤的 `itemGap`，面板间距继续按皮肤定义计算。
+
+初始排列由可用空间和图表最小尺寸决定。布局编辑后，窗口缩放保留分割关系和比例；空间不足时提供滚动。布局和比例随会话保存，单图放大后可返回原排列。自定义布局中复制面板会在原面板右侧创建副本，删除面板会合并空分区。拖到窗口外释放时，应用先打开独立窗口，再从原页移除面板，保留图种、显示选项和冻结画面。Escape 取消当前拖动，页边缘拖动会滚动画布。
 
 `controlStyle.padding` 与 `itemGap` 取 0–24 逻辑像素，`traceWidth` 取 0.5–6 逻辑像素。`gridColour`、`leftColour`、`rightColour` 分别设置网格、第一路和第二路信号颜色，`energyLow`、`energyMid`、`energyHigh` 定义声谱图的三级连续渐变。所有颜色接受颜色 token。单位与采样含义由应用定义，皮肤通过只读图形显示分析结果。
 

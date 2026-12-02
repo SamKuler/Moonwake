@@ -8,9 +8,9 @@ class SkinInputScope final : private juce::MouseListener,
                              private juce::FocusChangeListener
 {
 public:
-    explicit SkinInputScope (juce::Component& rootToUse) : root (rootToUse)
+    explicit SkinInputScope (juce::Component& rootToUse, bool keyboardInput = true) : root (rootToUse)
     {
-        root.getProperties().set (JuceSkinAdapter::focusVisibleProperty, true);
+        root.getProperties().set (JuceSkinAdapter::focusVisibleProperty, keyboardInput);
         root.addMouseListener (this, true);
         root.addKeyListener (this);
         juce::Desktop::getInstance().addFocusChangeListener (this);

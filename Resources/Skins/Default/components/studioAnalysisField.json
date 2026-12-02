@@ -11,25 +11,6 @@
       "fill": {
         "$ref": "colors.studio.analysis.field"
       }
-    },
-    {
-      "id": "rule",
-      "type": "rect",
-      "frame": {
-        "x": {
-          "$context": "bounds.x"
-        },
-        "y": {
-          "$context": "bounds.y"
-        },
-        "width": {
-          "$context": "bounds.width"
-        },
-        "height": 1
-      },
-      "fill": {
-        "$ref": "colors.studio.analysis.grid"
-      }
     }
   ]
 }

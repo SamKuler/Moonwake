@@ -248,6 +248,23 @@ void AudioVisualiserDisplay::setFrozen (bool hold)
     notify();
 }
 
+void AudioVisualiserDisplay::copyPresentationFrom (const AudioVisualiserDisplay& source)
+{
+    setSpatial (source.spatial);
+    setOptions (source.preferences);
+    frame = source.frame;
+    bank = source.bank;
+    bankSampleRate = source.bankSampleRate;
+    levels = source.levels;
+    peaks = source.peaks;
+    bandCount = source.bandCount;
+    clearEpoch = source.clearEpoch;
+    clearNextSample = source.clearNextSample;
+    polar = source.polar ? std::make_unique<VisualiserPolarHistory> (*source.polar) : nullptr;
+    frozen = source.frozen;
+    notify();
+}
+
 void AudioVisualiserDisplay::clear()
 {
     frame = feed.snapshotPtr (*this);

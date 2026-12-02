@@ -509,10 +509,17 @@ MainComponent::MainComponent()
           { return ArtworkStore (ProductPaths::artworkCacheRoot()).loadImage (file, &invalid); }),
       skinLayoutHost (skinManager, skinBindings)
 {
-    visualizerView.setPanels (controller.getVisualiserWorkspace().panels);
-    visualizerView.onPanelsChanged = [this] (const auto& panels) { controller.setVisualiserPanels (panels); };
+    visualizerView.setPanels (controller.getVisualiserWorkspace().panels, controller.getVisualiserWorkspace().layout);
+    visualizerView.onPanelsChanged = [this] (const auto& panels) { controller.setVisualiserPanels (panels, visualizerView.layout()); };
     visualizerView.onOpenWindow = [this] (const VisualiserPanelState& panel)
         { visualizerWindows.requestOpen (panel.plot, panel.options); };
+    visualizerView.onDetachPanel = [this] (const VisualiserPanelState& panel, const AudioVisualiserDisplay& display,
+                                         juce::Point<int> point)
+    {
+        if (controller.isSystemPlaybackActive() || restoreStatus != RestoreStatus::ready) return false;
+        const auto session = skinManager.sessionForListeningView (SkinLayoutEntry::listening, ListeningView::visualizer);
+        return visualizerWindows.openDetached (panel, display, point, session, layoutState());
+    };
     visualizerWindows.setRecords (controller.getVisualiserWorkspace().windows);
     visualizerWindows.onRecordsChanged = [this] (const auto& records) { controller.setVisualiserWindows (records); };
     visualizerView.setWindowAction ("Analysis windows", "Open or manage analysis windows", "openWindow",
@@ -1359,7 +1366,7 @@ void MainComponent::finishStateRestore (StateRestoreResult result)
     const auto restoredState = controller.applyPreparedState (std::move (result));
     if (restoredState)
     {
-        visualizerView.setPanels (controller.getVisualiserWorkspace().panels);
+        visualizerView.setPanels (controller.getVisualiserWorkspace().panels, controller.getVisualiserWorkspace().layout);
         visualizerWindows.setRecords (controller.getVisualiserWorkspace().windows);
     }
     restoreStatus = restoredState ? RestoreStatus::ready : RestoreStatus::failed;

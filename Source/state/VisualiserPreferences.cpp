@@ -22,6 +22,33 @@ Enum enumChoice (const juce::ValueTree& tree, const juce::Identifier& key, Enum 
         if (text == juce::String (i)) return static_cast<Enum> (i);
     return fallback;
 }
+
+juce::ValueTree storeLayout (const VisualiserLayoutNode& node)
+{
+    juce::ValueTree result (node.isLeaf() ? "Leaf" : "Split");
+    if (node.isLeaf()) result.setProperty ("panel", node.panelId, nullptr);
+    else
+    {
+        result.setProperty ("axis", node.axis == VisualiserSplitAxis::horizontal ? "horizontal" : "vertical", nullptr);
+        result.setProperty ("ratio", node.ratio, nullptr);
+        for (const auto& child : node.children) result.appendChild (storeLayout (child), nullptr);
+    }
+    return result;
+}
+
+std::optional<VisualiserLayoutNode> readLayout (const juce::ValueTree& tree, int depthRemaining)
+{
+    if (tree.hasType ("Leaf")) return VisualiserLayoutNode { tree["panel"].toString() };
+    if (depthRemaining <= 0 || ! tree.hasType ("Split") || tree.getNumChildren() != 2) return {};
+    const auto axis = tree["axis"].toString();
+    if (axis != "horizontal" && axis != "vertical") return {};
+    auto first = readLayout (tree.getChild (0), depthRemaining - 1);
+    auto second = readLayout (tree.getChild (1), depthRemaining - 1);
+    if (! first) return second;
+    if (! second) return first;
+    return VisualiserLayoutNode::split (axis == "horizontal" ? VisualiserSplitAxis::horizontal : VisualiserSplitAxis::vertical,
+        std::move (*first), std::move (*second), static_cast<double> (tree.getProperty ("ratio", 0.5)));
+}
 }
 juce::ValueTree storeVisualiserPreferences (const VisualiserOptions& o)
 {
@@ -146,6 +173,12 @@ juce::ValueTree storeVisualiserWorkspace (const VisualiserWorkspaceState& state)
     }
     workspace.appendChild (panels, nullptr);
     workspace.appendChild (windows, nullptr);
+    if (state.layout)
+    {
+        juce::ValueTree layout ("Layout");
+        layout.appendChild (storeLayout (*state.layout), nullptr);
+        workspace.appendChild (layout, nullptr);
+    }
     return workspace;
 }
 
@@ -190,5 +223,9 @@ VisualiserWorkspaceState readVisualiserWorkspace (const juce::ValueTree& appStat
         if (item.hasType ("Window"))
             if (auto panel = readPanel (item)) state.windows.push_back ({ std::move (*panel),
                 { item["bounds"].toString(), item["pinned"].toString() == "1" } });
+    juce::StringArray panelIds;
+    for (const auto& panel : state.panels) panelIds.add (panel.id);
+    state.layout = reconcileVisualiserLayout (
+        readLayout (workspace.getChildWithName ("Layout").getChild (0), panelIds.size()), panelIds);
     return state;
 }

@@ -169,10 +169,12 @@ public:
     bool setOutputChannelMix (juce::AudioChannelSet::ChannelType, float gain, bool muted, bool solo);
     void resetOutputChannelMix();
     const VisualiserWorkspaceState& getVisualiserWorkspace() const { return visualiserWorkspace; }
-    void setVisualiserPanels (const std::vector<VisualiserPanelState>& next)
+    void setVisualiserPanels (const std::vector<VisualiserPanelState>& next,
+                             const std::optional<VisualiserLayoutNode>& layout = {})
     {
-        if (visualiserWorkspace.panels == next) return;
+        if (visualiserWorkspace.panels == next && visualiserWorkspace.layout == layout) return;
         visualiserWorkspace.panels = next;
+        visualiserWorkspace.layout = layout;
         ++stateRevision;
     }
     void setVisualiserWindows (const std::vector<VisualiserWindowState>& next)

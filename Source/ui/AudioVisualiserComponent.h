@@ -19,10 +19,12 @@ public:
     void resized() override;
     void lookAndFeelChanged() override;
     void visibilityChanged() override;
-    void enablementChanged() override { if (! isEnabled()) dragPanel = -1; }
+    void enablementChanged() override { if (! isEnabled()) { dragPanel = -1; draggingTitle = false; } }
     void parentHierarchyChanged() override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     bool keyPressed (const juce::KeyPress&) override;
     void refreshVisibility();
@@ -30,6 +32,7 @@ public:
     void setTitleLeadingInset (int inset);
     std::function<void()> onTitleDrag, onReadoutLayoutChanged;
     std::function<void()> onExpand, onOpenWindow, onDuplicate, onRemove;
+    std::function<void (const juce::MouseEvent&)> onPanelDrag, onPanelDragEnd;
     std::function<void (VisualiserPlot)> onPlotChanged;
 
 private:
@@ -80,6 +83,7 @@ private:
     int titleLeadingInset = 0;
     juce::TextButton expand, settings;
     bool expanded = false;
+    bool draggingTitle = false;
     static constexpr int textureBands = 256;
     juce::Image spectrogram, polarSampleImage;
     uint64_t polarImageRevision = 0;

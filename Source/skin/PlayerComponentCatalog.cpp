@@ -388,7 +388,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
             auto slots = visualiserToolbarSlots();
             slots.insert (slots.end(), { { "plot.surface", "surface" }, { "plot.title", "label" }, { "plot.axis", "label" },
                 { "plot.focus", "textButton" }, { "plot.icon", "textButton", false }, { "plot.options", "textButton", false },
-                { "toolbar.track", "label", false } });
+                { "toolbar.track", "label", false }, { "panel.insertion", "surface", false } });
             return version013Descriptor (makeDescriptor ("visualizer.view", Kind::visualizer, {}, { "plotsOnly" },
                                                         { { "plotsOnly", "visualizer" } }, std::move (slots)));
         }(),

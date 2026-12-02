@@ -264,6 +264,25 @@ bool AudioVisualiserWindows::isOpen (const juce::String& id) const
     return found != windows.end() && found->second->isVisible();
 }
 
+bool AudioVisualiserWindows::openDetached (const VisualiserPanelState& panel, const AudioVisualiserDisplay& source,
+                                          juce::Point<int> point, std::shared_ptr<SkinSession> session,
+                                          SkinLayoutState state)
+{
+    if (! session || windows.contains (panel.id)) return false;
+    auto& window = open ({ panel, {} }, std::move (session), state);
+    if (! window.isOnDesktop() || ! window.isShowing())
+    {
+        forget (panel.id);
+        return false;
+    }
+    window.copyPresentationFrom (source);
+    auto bounds = window.getBounds().withPosition (point - juce::Point<int> (80, 16));
+    if (const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForPoint (point))
+        bounds = bounds.constrainedWithin (screen->userArea);
+    window.setBounds (bounds);
+    return true;
+}
+
 void AudioVisualiserWindows::handleAsyncUpdate()
 {
     const auto closed = std::exchange (closing, {});

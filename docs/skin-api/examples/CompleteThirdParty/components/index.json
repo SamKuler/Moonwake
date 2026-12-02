@@ -7,7 +7,8 @@
     "card": "components/surface-card.json",
     "studio": "components/surface-studio.json",
     "collectionCard": "components/collection-card.json",
-    "workspaceSelection": "components/workspace-selection.json"
+    "workspaceSelection": "components/workspace-selection.json",
+    "panelInsertion": "components/panelInsertion.json"
   },
   "linearSlider": {
     "seek": "components/seek-slider.json"
@@ -221,7 +222,8 @@
         "plot.options": "textButton.iconNeutral",
         "toolbar.window": "textButton.default",
         "toolbar.actionIcon": "textButton.iconNeutral",
-        "toolbar.track": "label.title"
+        "toolbar.track": "label.title",
+        "panel.insertion": "surface.panelInsertion"
       }
     }
   },

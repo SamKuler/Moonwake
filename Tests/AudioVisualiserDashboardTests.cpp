@@ -1,6 +1,9 @@
 #include "ui/AudioVisualiserDashboard.h"
+#include "ui/AudioVisualiserWindow.h"
+#include "ui/SkinInputScope.h"
 #include "fixtures/TestComponentPeer.h"
 #include "skin/SkinManager.h"
+#include "state/VisualiserPreferences.h"
 
 namespace
 {
@@ -126,6 +129,12 @@ public:
                 const auto plots = dashboardPlots (dashboard);
                 expectEquals (static_cast<int> (plots.size()), count);
                 expectEquals (notifications, 0, "State restoration does not publish a user edit");
+                if (! plots.empty())
+                {
+                    const auto image = plots.front()->createComponentSnapshot (plots.front()->getLocalBounds());
+                    const int x = image.getWidth() / 2;
+                    expect (image.getPixelAt (x, 0) == image.getPixelAt (x, 2), "Idle plot surfaces have no persistent top rule");
+                }
                 for (size_t i = 0; i < plots.size(); ++i)
                 {
                     const auto minimum = plots[i]->minimumPlotSize();
@@ -293,7 +302,13 @@ public:
         textToolbar.setPanelActions ([] (auto) {}, [] {}, [] {}, [] { return false; });
         textToolbar.setWindowAction ("Open window", "Open an analysis window", "openWindow", [] {});
         host.addAndMakeVisible (textToolbar);
-        textToolbar.setBounds (0, 0, 350, 32);
+        textToolbar.setBounds (0, 0, 600, 32);
+        auto* managedWindow = dashboardButton (textToolbar, "Open window");
+        expect (managedWindow && ! managedWindow->isVisible(), "The add menu owns normal window creation");
+        textToolbar.setWindowAction ("Return to player", "Return to player", "restore", [] {});
+        expect (managedWindow && managedWindow->isVisible(), "A dedicated return action stays in the toolbar");
+        textToolbar.setWindowAction ("Open window", "Open an analysis window", "openWindow", [] {});
+        textToolbar.setSize (350, 32);
         for (const int gap : { 8, 24 })
         for (const int rate : { 48000, 192000 })
         {
@@ -505,4 +520,597 @@ public:
         }
     }
 } visualiserHistoryLayoutTests;
+class VisualiserPanelDraggingTests final : public juce::UnitTest
+{
+public:
+    VisualiserPanelDraggingTests() : UnitTest ("Visualiser panel dragging", "ui") {}
+    void runTest() override
+    {
+        beginTest ("The visualizer fixture resolves its skin and audio feed");
+        juce::TemporaryFile temporary;
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (temporary.getFile(), report), report.toText());
+        auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        bool dark = false;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& name)
+        {
+            const auto style = target == SkinRenderTarget::visualizer && (name.isEmpty() || name == "default")
+                ? juce::String (dark ? "visualizer.studio" : "visualizer.listening") : name;
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        AudioVisualiser analyser;
+        analyser.prepare (48000, juce::AudioChannelSet::stereo());
+        AudioVisualiserFeed feed (analyser);
+        DashboardTestRoot host;
+        host.setLookAndFeel (&adapter);
+        AudioVisualiserDashboard dashboard (feed, adapter);
+        host.addAndMakeVisible (dashboard);
+        host.background = *session->compiledSkin()->tokens.find<juce::Colour> ("colors.listening.background");
+        host.setBounds (40, 50, 1240, 800);
+        host.addToDesktop (0);
+        host.setVisible (true);
+        const auto pump = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (220); };
+        const auto capture = [&] (juce::Component& component, const juce::String& name)
+        {
+            const auto path = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_DRAG_CAPTURES", {});
+            if (path.isEmpty()) return;
+            juce::File folder (path);
+            expect (folder.createDirectory().wasOk());
+            auto stream = folder.getChildFile (name + ".png").createOutputStream();
+            expect (stream && stream->setPosition (0) && stream->truncate().wasOk() && juce::PNGImageFormat().writeImageToStream (
+                component.createComponentSnapshot (component.getLocalBounds()), *stream));
+        };
+        const auto choose = [&] (const juce::String& title, juce::Component* previous = nullptr)
+        {
+            juce::Component* menu = nullptr;
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 3000;
+            while (juce::Time::getMillisecondCounterHiRes() < deadline)
+            {
+                menu = juce::Component::getCurrentlyModalComponent();
+                if (menu && menu != previous) break;
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            }
+            if (menu && menu != previous)
+                for (auto* child : menu->getChildren())
+                    if (auto* handler = child->getAccessibilityHandler(); handler && handler->getTitle() == title)
+                    {
+                        if (title == "Open in new window") capture (*menu, "add-destination");
+                        if (handler->getActions().invoke (juce::AccessibilityActionType::press)) return menu;
+                    }
+            expect (false, "The add menu exposes " + title);
+            juce::PopupMenu::dismissAllActiveMenus();
+            return static_cast<juce::Component*> (nullptr);
+        };
+        beginTest ("The add menu chooses a chart and its page or window destination");
+        std::vector<VisualiserPanelState> windowRequests;
+        dashboard.onOpenWindow = [&] (const auto& panel) { windowRequests.push_back (panel); };
+        dashboard.setWindowAction ("Analysis windows", "Manage analysis windows", "openWindow", [] {});
+        dashboard.setBounds (host.getLocalBounds());
+        dashboard.toolbar()->showAddPanelMenu();
+        auto* submenu = choose ("Waveform");
+        choose ("Add to this page", submenu);
+        pump();
+        expect (dashboard.panels().size() == 1 && dashboard.panels()[0].plot == VisualiserPlot::waveform);
+        dashboard.toolbar()->showAddPanelMenu();
+        submenu = choose ("Stereo image");
+        choose ("Open in new window", submenu);
+        pump();
+        expect (windowRequests.size() == 1 && windowRequests[0].plot == VisualiserPlot::stereo);
+        expect (dashboard.panels().size() == 1, "A new-window selection leaves the page's existing panels intact");
+
+        beginTest ("Title dragging preserves panel identity, options and saved order");
+        const auto pointer = [&] (juce::Point<int> position, bool down)
+        {
+            host.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, position.toFloat(),
+                down ? juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier) : juce::ModifierKeys {},
+                0, 0, juce::Time::currentTimeMillis());
+        };
+        const auto title = [&] (AudioVisualiserComponent& plot)
+            { return host.getLocalPoint (&plot, juce::Point<int> (60, 15)); };
+        const auto start = [&] (AudioVisualiserComponent& plot)
+        {
+            const auto point = title (plot);
+            pointer (point, false);
+            pointer (point, true);
+            pointer (point + juce::Point<int> (12, 0), true);
+            expect (dashboard.isDragAndDropActive(), "The real pointer crossed the title drag threshold");
+        };
+        auto first = makeVisualiserPanel (VisualiserPlot::spectrum);
+        first.options.spectrum = SpectrumMode::bars;
+        first.options.bands = 64;
+        first.options.spectrumFrequency.scale = VisualiserScale::mel;
+        first.options.palettes[1] = SignalPalette::ice;
+        const auto second = makeVisualiserPanel (VisualiserPlot::waveform);
+        const std::vector initial { first, second };
+        std::vector<VisualiserPanelState> published;
+        dashboard.onPanelsChanged = [&] (const auto& panels) { published = panels; };
+        for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
+            for (const bool appearance : { false, true })
+            {
+                dark = appearance;
+                host.background = *session->compiledSkin()->tokens.find<juce::Colour> (
+                    dark ? "colors.studio.background" : "colors.listening.background");
+                host.setSize (size.x, size.y);
+                dashboard.setBounds (host.getLocalBounds());
+                dashboard.setPanels (initial);
+                auto plots = dashboardPlots (dashboard);
+                expectEquals (static_cast<int> (plots.size()), 2);
+                if (plots.size() != 2) return;
+                start (*plots[0]);
+                const auto end = host.getLocalPoint (plots[1], juce::Point<int> { plots[1]->getWidth() - 20, 100 });
+                pointer (end, true);
+                capture (host, "insertion-" + juce::String (size.x) + (dark ? "-dark" : "-light"));
+                pointer (end, false);
+                pump();
+                expect (dashboard.panels() == std::vector<VisualiserPanelState> { second, first });
+                expect (published == dashboard.panels());
+                VisualiserWorkspaceState saved;
+                saved.panels = published;
+                juce::ValueTree document ("MoonwakeState");
+                document.appendChild (storeVisualiserWorkspace (saved), nullptr);
+                expect (readVisualiserWorkspace (document).panels == published);
+            }
+
+        beginTest ("Docking below the right panel creates a full-height left panel");
+        const auto third = makeVisualiserPanel (VisualiserPlot::stereo);
+        dashboard.setPanels ({ first, second, third });
+        const auto byId = [&] (const juce::String& id)
+        {
+            for (auto* plot : dashboardPlots (dashboard)) if (plot->getComponentID() == id) return plot;
+            return static_cast<AudioVisualiserComponent*> (nullptr);
+        };
+        start (*byId (third.id));
+        const auto dropBelow = host.getLocalPoint (byId (second.id),
+            juce::Point<int> { byId (second.id)->getWidth() / 2, byId (second.id)->getHeight() - 12 });
+        pointer (dropBelow, true);
+        pointer (dropBelow, false);
+        pump();
+        const auto leftBounds = byId (first.id)->getBounds();
+        const auto upperBounds = byId (second.id)->getBounds();
+        const auto lowerBounds = byId (third.id)->getBounds();
+        expectEquals (leftBounds.getY(), upperBounds.getY());
+        expectEquals (leftBounds.getBottom(), lowerBounds.getBottom(), "Left panel spans both right panels");
+        expectEquals (upperBounds.getX(), lowerBounds.getX(), "Both right panels occupy the same column");
+        expect (leftBounds.getRight() < upperBounds.getX());
+        expect (upperBounds.getBottom() < lowerBounds.getY());
+
+        beginTest ("Nested layouts resize, expand and restore at both supported window sizes");
+        const auto fourth = makeVisualiserPanel (VisualiserPlot::spectrogram);
+        const auto dockAt = [&] (const juce::String& sourceId, const juce::String& targetId, bool below)
+        {
+            start (*byId (sourceId));
+            auto* targetPlot = byId (targetId);
+            const auto endpoint = host.getLocalPoint (targetPlot, below
+                ? juce::Point<int> { targetPlot->getWidth() / 2, targetPlot->getHeight() - 12 }
+                : juce::Point<int> { targetPlot->getWidth() - 12, targetPlot->getHeight() / 2 });
+            pointer (endpoint, true);
+            capture (host, below ? "split-preview-below" : "split-preview-right");
+            pointer (endpoint, false);
+            pump();
+        };
+        for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
+        for (const bool appearance : { false, true })
+        {
+            dark = appearance;
+            host.background = *session->compiledSkin()->tokens.find<juce::Colour> (
+                dark ? "colors.studio.background" : "colors.listening.background");
+            host.setSize (size.x, size.y);
+            // Match the normal analysis page's outer margins and navigation height.
+            dashboard.setBounds (20, 64, size.x - 40, size.y - 96);
+            const auto suffix = juce::String (size.x) + (dark ? "-dark" : "-light");
+            dashboard.setPanels ({ first, second, third });
+            feedSignal (analyser, feed, 440);
+            dockAt (third.id, second.id, true);
+            expectEquals (byId (first.id)->getBottom(), byId (third.id)->getBottom());
+            expectEquals (byId (second.id)->getX(), byId (third.id)->getX());
+            capture (host, "left-one-right-two-" + suffix);
+            auto* divider = byId (first.id)->getParentComponent()->findChildWithID ("visualizer.split");
+            expect (divider != nullptr);
+            if (! divider) return;
+            const int oldWidth = byId (first.id)->getWidth();
+            const auto handlePoint = host.getLocalPoint (divider, divider->getLocalBounds().getCentre());
+            pointer (handlePoint, false);
+            pointer (handlePoint, true);
+            pointer (handlePoint + juce::Point<int> (60, 0), true);
+            pointer (handlePoint + juce::Point<int> (60, 0), false);
+            pump();
+            expect (byId (first.id)->getWidth() > oldWidth, "Dragging the divider adjusts both columns");
+            divider->grabKeyboardFocus();
+            expect (divider->keyPressed (juce::KeyPress (juce::KeyPress::leftKey)));
+            capture (host, "split-focused-" + suffix);
+            const auto layoutBeforeExpand = dashboard.layout();
+            const auto boundsBeforeExpand = byId (first.id)->getBounds();
+            byId (first.id)->onExpand();
+            expect (! byId (second.id)->isVisible() && ! divider->isVisible());
+            expect (dashboard.restoreGrid());
+            expect (dashboard.layout() == layoutBeforeExpand && byId (first.id)->getBounds() == boundsBeforeExpand);
+            dashboard.setEditingEnabled (false);
+            expect (! divider->keyPressed (juce::KeyPress (juce::KeyPress::rightKey)));
+            expect (dashboard.layout() == layoutBeforeExpand);
+            capture (host, "split-disabled-" + suffix);
+            dashboard.setEditingEnabled (true);
+
+            VisualiserWorkspaceState persisted { dashboard.panels(), {}, dashboard.layout() };
+            juce::ValueTree savedLayout ("MoonwakeState");
+            savedLayout.appendChild (storeVisualiserWorkspace (persisted), nullptr);
+            const auto reopened = readVisualiserWorkspace (juce::ValueTree::fromXml (*savedLayout.createXml()));
+            dashboard.setPanels (reopened.panels, reopened.layout);
+            expect (dashboard.layout() == layoutBeforeExpand && byId (first.id)->getBounds() == boundsBeforeExpand);
+            dashboard.setSize (size.x + 120, size.y + 40);
+            expect (dashboard.layout() == layoutBeforeExpand, "Window resizing preserves the stored split proportions");
+            dashboard.setBounds (20, 64, size.x - 40, size.y - 96);
+            expect (byId (first.id)->getBounds() == boundsBeforeExpand);
+
+            dashboard.setPanels ({ first, second, third, fourth });
+            feedSignal (analyser, feed, 440);
+            dockAt (third.id, second.id, false);
+            const auto aBounds = byId (first.id)->getBounds();
+            const auto bBounds = byId (second.id)->getBounds();
+            const auto cBounds = byId (third.id)->getBounds();
+            const auto dBounds = byId (fourth.id)->getBounds();
+            expect (aBounds.getY() == bBounds.getY() && bBounds.getY() == cBounds.getY());
+            expect (aBounds.getRight() < bBounds.getX() && bBounds.getRight() < cBounds.getX());
+            expect (dBounds.getX() == aBounds.getX() && dBounds.getRight() == cBounds.getRight());
+            expect (dBounds.getY() > aBounds.getBottom());
+            for (auto* plot : dashboardPlots (dashboard))
+            {
+                const auto minimum = plot->minimumPlotSize();
+                expect (plot->getWidth() >= minimum.x && plot->getHeight() >= minimum.y);
+                expect (dashboard.getLocalBounds().contains (dashboard.getLocalArea (plot, plot->getLocalBounds())),
+                        "All four plots fit the normal analysis page without scrolling");
+            }
+            capture (host, "top-three-bottom-one-" + suffix);
+            const auto layoutBeforeRemove = dashboard.layout();
+            dashboard.removePanel (third.id);
+            expect (dashboard.layout() && visualiserLayoutPanels (*dashboard.layout()).size() == 3);
+            expect (byId (first.id)->getY() == byId (second.id)->getY());
+            expect (byId (fourth.id)->getWidth() == byId (fourth.id)->getParentComponent()->getWidth());
+            expect (dashboard.layout() != layoutBeforeRemove);
+        }
+        dashboard.setBounds (host.getLocalBounds());
+
+        beginTest ("Clicks and cancelled outside drags leave the page unchanged");
+        dashboard.setPanels (initial);
+        auto plots = dashboardPlots (dashboard);
+        const auto point = title (*plots[0]);
+        pointer (point, false);
+        pointer (point, true);
+        pointer (point + juce::Point<int> (3, 0), true);
+        expect (! dashboard.isDragAndDropActive());
+        pointer (point, false);
+        start (*plots[0]);
+        pointer ({ 60, 10 }, true);
+        pointer ({ 60, 10 }, false);
+        pump();
+        expect (dashboard.panels() == initial, "Dropping in the toolbar keeps the original panel order");
+        int detached = 0;
+        dashboard.onDetachPanel = [&] (const auto&, const auto&, auto) { ++detached; return true; };
+        start (*plots[0]);
+        const juce::Point<int> outside { host.getWidth() + 100, 130 };
+        pointer (outside, true);
+        auto* drag = juce::Component::getCurrentlyFocusedComponent();
+        expect (drag != nullptr, "The drag image receives Escape while the pointer is held");
+        if (drag && drag->getPeer()) drag->getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::escapeKey));
+        pointer (outside, false);
+        pump();
+        expectEquals (detached, 0);
+        expect (dashboard.panels() == initial);
+
+        beginTest ("Outside release keeps the source until the destination accepts its frozen presentation");
+        std::unique_ptr<AudioVisualiserDisplay> destination;
+        bool accept = false;
+        uint64_t frozenSample = 0;
+        dashboard.onDetachPanel = [&] (const VisualiserPanelState& panel, const AudioVisualiserDisplay& source, auto)
+        {
+            ++detached;
+            expect (panel == first);
+            expect (source.isFrozen());
+            frozenSample = source.snapshot().nextInputSample;
+            if (! accept) return false;
+            destination = std::make_unique<AudioVisualiserDisplay> (feed);
+            destination->copyPresentationFrom (source);
+            expect (destination->options() == source.options());
+            expect (destination->isFrozen());
+            expect (&destination->snapshot() == &source.snapshot());
+            expect (std::equal (source.spectrum().begin(), source.spectrum().end(), destination->spectrum().begin()));
+            expect (std::equal (source.peakSpectrum().begin(), source.peakSpectrum().end(), destination->peakSpectrum().begin()));
+            return true;
+        };
+        auto* freeze = dashboardButton (dashboard, "Freeze all panels on this page");
+        expect (freeze != nullptr);
+        feedSignal (analyser, feed, 400);
+        if (freeze) freeze->onClick();
+        feedSignal (analyser, feed, 1200);
+        plots = dashboardPlots (dashboard);
+        start (*plots[0]);
+        pointer (outside, true);
+        pointer (outside, false);
+        pump();
+        expectEquals (detached, 1);
+        expect (dashboard.panels() == initial);
+        accept = true;
+        start (*plots[0]);
+        pointer (outside, true);
+        pointer (outside, false);
+        pump();
+        expectEquals (detached, 2);
+        expect (dashboard.panels() == std::vector<VisualiserPanelState> { second });
+        expect (destination != nullptr);
+        if (destination)
+        {
+            feedSignal (analyser, feed, 2400);
+            expect (destination->snapshot().nextInputSample == frozenSample);
+            expect (destination->isFrozen() && destination->options() == first.options);
+        }
+
+        beginTest ("Dragging by a scroll edge advances the page without changing panel state");
+        auto many = initial;
+        for (int i = 0; i < 28; ++i) many.push_back (makeVisualiserPanel (VisualiserPlot::spectrum));
+        dashboard.setPanels (many);
+        juce::Viewport* scroll = nullptr;
+        for (auto* child : dashboard.getChildren())
+            if (auto* value = dynamic_cast<juce::Viewport*> (child)) scroll = value;
+        expect (scroll != nullptr);
+        if (scroll)
+        {
+            expect (scroll->getViewedComponent()->getHeight() > scroll->getMaximumVisibleHeight(),
+                    "The edge-scroll fixture contains more panels than the viewport can display");
+            scroll->setViewPosition (0, 0);
+            plots = dashboardPlots (dashboard);
+            start (*plots[0]);
+            const auto edge = host.getLocalPoint (scroll, juce::Point<int> { 100, scroll->getHeight() - 2 });
+            pointer (edge, true);
+            pump();
+            expect (scroll->getViewPositionY() > 0);
+            if (auto* active = juce::Component::getCurrentlyFocusedComponent(); active && active->getPeer())
+                active->getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::escapeKey));
+            pointer (edge, false);
+            pump();
+            expect (dashboard.panels() == many);
+        }
+        beginTest ("A real detached window owns the moved instance and its saved placement");
+        dashboard.setPanels (initial);
+        feedSignal (analyser, feed, 800);
+        if (freeze && ! freeze->getToggleState()) freeze->onClick();
+        AudioVisualiserWindows windows (feed, renderer);
+        SkinLayoutState layoutState;
+        layoutState.darkAppearance = dark;
+        dashboard.onDetachPanel = [&] (const auto& panel, const auto& source, auto point)
+            { return windows.openDetached (panel, source, point, session, layoutState); };
+        plots = dashboardPlots (dashboard);
+        const auto source = std::find_if (plots.begin(), plots.end(),
+            [&] (const auto* plot) { return plot->getComponentID() == first.id; });
+        expect (source != plots.end());
+        if (source == plots.end()) return;
+        start (**source);
+        pointer (outside, true);
+        pointer (outside, false);
+        pump();
+        expect (dashboard.panels() == std::vector<VisualiserPanelState> { second });
+        expectEquals (static_cast<int> (windows.records().size()), 1);
+        if (! windows.records().empty())
+        {
+            const auto record = windows.records().front();
+            expect (record.panel == first && record.placement.bounds.isNotEmpty());
+            expect (windows.isOpen (first.id));
+            auto& window = windows.open (record, session, layoutState);
+            expect (window.isFrozen(), "The accepted window retains the frozen display");
+            VisualiserWorkspaceState saved { dashboard.panels(), windows.records() };
+            juce::ValueTree document ("MoonwakeState");
+            document.appendChild (storeVisualiserWorkspace (saved), nullptr);
+            expect (readVisualiserWorkspace (document) == saved);
+            capture (window, "detached-frozen");
+        }
+        windows.closeAll();
+        host.removeFromDesktop();
+        host.setLookAndFeel (nullptr);
+    }
+};
+static VisualiserPanelDraggingTests visualiserPanelDraggingTests;
+
+class VisualiserWindowFocusTests final : public juce::UnitTest
+{
+public:
+    VisualiserWindowFocusTests() : UnitTest ("Visualizer window focus", "ui") {}
+    void runTest() override
+    {
+        beginTest ("Window activation and mouse input keep focus quiet until keyboard navigation");
+        AudioVisualiser analyser;
+        AudioVisualiserFeed feed (analyser);
+        SkinRenderer renderer;
+        TestUiRoot host;
+        host.setSize (640, 480);
+        host.addToDesktop (0);
+        host.setVisible (true);
+        AudioVisualiserWindow window ({ makeVisualiserPanel (VisualiserPlot::spectrum), {} }, feed, renderer);
+        host.addAndMakeVisible (window);
+        window.setBounds (20, 20, 440, 300);
+        auto* options = dashboardButton (window, "Spectrum options");
+        expect (options != nullptr);
+        if (options != nullptr)
+        {
+            options->grabKeyboardFocus();
+            expect (options->hasKeyboardFocus (true));
+            expect (! JuceSkinAdapter::hasVisibleKeyboardFocus (*options), "Activating a window does not imply keyboard navigation");
+            host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::tabKey));
+            expect (static_cast<bool> (window.getProperties()[JuceSkinAdapter::focusVisibleProperty]));
+            options->grabKeyboardFocus();
+            expect (JuceSkinAdapter::hasVisibleKeyboardFocus (*options));
+            const auto time = juce::Time::currentTimeMillis();
+            const auto point = host.getLocalPoint (&window, juce::Point<int> (100, 110)).toFloat();
+            auto* peer = host.getPeer();
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, time);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, juce::ModifierKeys::leftButtonModifier, 0, 0, time + 1);
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, time + 2);
+            options->grabKeyboardFocus();
+            expect (! JuceSkinAdapter::hasVisibleKeyboardFocus (*options), "Mouse activation clears the keyboard-only treatment");
+        }
+        host.removeChildComponent (&window);
+        host.removeFromDesktop();
+    }
+};
+static VisualiserWindowFocusTests visualiserWindowFocusTests;
+
+class VisualiserSplitControlsTests final : public juce::UnitTest
+{
+public:
+    VisualiserSplitControlsTests() : UnitTest ("Visualiser split controls", "ui") {}
+    void runTest() override
+    {
+        beginTest ("The split-control fixture resolves panel bounds");
+        SkinRenderStyleEntry style;
+        style.renderer.target = SkinRenderTarget::visualizer;
+        style.renderer.controlStyle.emplace();
+        auto& gap = style.renderer.controlStyle->properties["itemGap"];
+        for (const auto& descriptor : skinControlStylePropertyDescriptors (SkinRenderTarget::visualizer))
+            if (descriptor.path == "itemGap") gap.descriptor = &descriptor;
+        gap.value = SkinCompiledRenderValue (8.0);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String&)
+        {
+            return JuceSkinAdapter::RuntimeBinding { target == SkinRenderTarget::visualizer ? &style : nullptr };
+        }, renderer);
+        AudioVisualiser analyser;
+        AudioVisualiserFeed feed (analyser);
+        DashboardTestRoot host;
+        host.setLookAndFeel (&adapter);
+        AudioVisualiserDashboard dashboard (feed, adapter);
+        host.addAndMakeVisible (dashboard);
+        host.setSize (1240, 800);
+        dashboard.setBounds (host.getLocalBounds());
+        host.addToDesktop (0);
+        host.setVisible (true);
+        const auto panels = defaultVisualiserPanels();
+        const auto layout = VisualiserLayoutNode::split (VisualiserSplitAxis::horizontal, { panels[0].id },
+            VisualiserLayoutNode::split (VisualiserSplitAxis::vertical, { panels[1].id }, { panels[2].id }));
+        dashboard.setPanels ({ panels[0], panels[1], panels[2] }, layout);
+        auto plots = dashboardPlots (dashboard);
+        auto* content = plots.front()->getParentComponent();
+        auto* divider = content->findChildWithID ("visualizer.split");
+        expect (divider != nullptr);
+        if (! divider) return;
+
+        beginTest ("Consecutive keyboard adjustments retain splitter focus");
+        divider->grabKeyboardFocus();
+        const int beforeKeys = plots.front()->getWidth();
+        host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::leftKey));
+        expect (divider->hasKeyboardFocus (false), "Layout preserves the focused handle");
+        expectEquals (plots.front()->getWidth(), beforeKeys - 8);
+        host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::leftKey));
+        expectEquals (plots.front()->getWidth(), beforeKeys - 16);
+
+        beginTest ("Accessibility exposes reachable resize limits and disabled state");
+        auto accessible = divider->createAccessibilityHandler();
+        auto* value = accessible->getValueInterface();
+        expect (value != nullptr && value->getRange().isValid());
+        if (value)
+        {
+            const auto previous = value->getCurrentValue();
+            value->setValue (previous + 8.0);
+            expectWithinAbsoluteError (value->getCurrentValue(), previous + 8.0, 1.0);
+            dashboard.setEditingEnabled (false);
+            const auto disabledLayout = dashboard.layout();
+            expect (value->isReadOnly());
+            value->setValue (previous);
+            expect (dashboard.layout() == disabledLayout);
+            dashboard.setEditingEnabled (true);
+        }
+        accessible.reset();
+
+        beginTest ("Zero-gap skins retain a draggable divider without changing panel spacing");
+        gap.value = SkinCompiledRenderValue (0.0);
+        dashboard.resized();
+        expect (divider->getWidth() >= 8);
+        expectEquals (plots[0]->getRight(), plots[1]->getX());
+        const auto pointer = [&] (juce::Point<int> position, bool down)
+        {
+            host.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, position.toFloat(),
+                down ? juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier) : juce::ModifierKeys {},
+                0, 0, juce::Time::currentTimeMillis());
+        };
+        const auto handle = host.getLocalPoint (divider, divider->getLocalBounds().getCentre());
+        const int beforeDrag = plots.front()->getWidth();
+        pointer (handle, false); pointer (handle, true);
+        pointer (handle + juce::Point<int> (30, 0), true);
+        pointer (handle + juce::Point<int> (30, 0), false);
+        expect (plots.front()->getWidth() > beforeDrag);
+
+        beginTest ("Divider ink follows hover, resizing and panel dragging while resting gaps stay clear");
+        SkinInputScope inputScope (host, false);
+        const auto inkAlpha = [] (juce::Component& component)
+        {
+            juce::Image image (juce::Image::ARGB, component.getWidth(), component.getHeight(), true);
+            juce::Graphics graphics (image);
+            component.paint (graphics);
+            return static_cast<int> (image.getPixelAt (image.getWidth() / 2, image.getHeight() / 2).getAlpha());
+        };
+        const juce::Point<int> away (20, 20);
+        pointer (away, false);
+        expectEquals (inkAlpha (*divider), 0, "Idle dividers leave the gap transparent");
+        auto dividerPoint = host.getLocalPoint (divider, divider->getLocalBounds().getCentre());
+        {
+            // JUCE checks the live desktop position when resolving mouse hover.
+            const auto originalPosition = juce::Desktop::getMousePosition();
+            juce::ScopeGuard restorePointer ([&] { juce::Desktop::setMousePosition (originalPosition); });
+            juce::Desktop::setMousePosition (host.localPointToGlobal (dividerPoint));
+            pointer (dividerPoint, false);
+            expect (inkAlpha (*divider) > 0, "Hover reveals the resize handle");
+        }
+        pointer (dividerPoint, true);
+        pointer (away, true);
+        expect (inkAlpha (*divider) > 0, "Resizing stays visible when the pointer leaves the handle");
+        pointer (away, false);
+        pointer (away, false);
+        expectEquals (inkAlpha (*divider), 0, "Mouse focus does not leave a persistent line after resizing");
+        dashboard.setEditingEnabled (false);
+        expectEquals (inkAlpha (*divider), 0);
+        dashboard.setEditingEnabled (true);
+
+        const auto titlePoint = host.getLocalPoint (plots.front(), juce::Point<int> (60, 15));
+        pointer (titlePoint, false); pointer (titlePoint, true);
+        pointer (titlePoint + juce::Point<int> (12, 0), true);
+        expect (dashboard.isDragAndDropActive());
+        expect (inkAlpha (*divider) > 0, "Moving a panel reveals all workspace dividers");
+        auto* innerDivider = content->findChildWithID ("visualizer.split.1");
+        expect (innerDivider && inkAlpha (*innerDivider) > 0);
+        pointer ({ -30, -30 }, true); pointer ({ -30, -30 }, false);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (220);
+        expect (! dashboard.isDragAndDropActive());
+        expectEquals (inkAlpha (*divider), 0, "Ending a panel drag clears the guide lines");
+        divider->grabKeyboardFocus();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::rightKey));
+        expect (inkAlpha (*divider) > 0, "Keyboard navigation retains a visible focus cue");
+
+        beginTest ("Duplicating a nested panel keeps its copy next to the source");
+        gap.value = SkinCompiledRenderValue (8.0);
+        dashboard.setPanels ({ panels[0], panels[1], panels[2] }, layout);
+        dashboard.duplicatePanel (panels[1].id);
+        AudioVisualiserComponent* original = nullptr;
+        AudioVisualiserComponent* duplicate = nullptr;
+        for (auto* plot : dashboardPlots (dashboard))
+        {
+            if (plot->getComponentID() == panels[1].id) original = plot;
+            if (plot->getComponentID() == dashboard.panels()[2].id) duplicate = plot;
+        }
+        expect (original && duplicate);
+        if (original && duplicate)
+        {
+            expectEquals (original->getY(), duplicate->getY());
+            expectEquals (original->getHeight(), duplicate->getHeight());
+            expect (original->getRight() < duplicate->getX());
+            dashboard.removePanel (duplicate->getComponentID());
+            expect (dashboard.layout() == std::optional<VisualiserLayoutNode> (layout));
+        }
+        host.removeFromDesktop();
+        host.setLookAndFeel (nullptr);
+    }
+} visualiserSplitControlsTests;
+
+
 }

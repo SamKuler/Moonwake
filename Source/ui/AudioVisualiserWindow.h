@@ -2,6 +2,7 @@
 
 #include "AudioVisualiserComponent.h"
 #include "AppTooltipWindow.h"
+#include "SkinInputScope.h"
 #include "skin/SkinManager.h"
 #include "skin/SkinLayoutEngine.h"
 
@@ -22,6 +23,7 @@ public:
     void setPlot (VisualiserPlot);
     void setOptions (const VisualiserOptions& options) { display.setOptions (options); }
     void setFrozen (bool frozen) { display.setFrozen (frozen); }
+    void copyPresentationFrom (const AudioVisualiserDisplay& source) { display.copyPresentationFrom (source); }
     bool isFrozen() const { return display.isFrozen(); }
     const VisualiserWindowState& state() const { return saved; }
     std::function<void (const VisualiserWindowState&)> onStateChanged;
@@ -43,6 +45,7 @@ private:
     JuceSkinAdapter adapter;
     AudioVisualiserComponent panel;
     AppTooltipWindow tooltip { *this };
+    SkinInputScope inputScope { *this, false };
 };
 
 class AudioVisualiserWindows final : private juce::AsyncUpdater
@@ -55,6 +58,8 @@ public:
     void setRecords (std::vector<VisualiserWindowState>);
     const std::vector<VisualiserWindowState>& records() const { return saved; }
     AudioVisualiserWindow& open (const VisualiserWindowState&, std::shared_ptr<SkinSession>, SkinLayoutState);
+    bool openDetached (const VisualiserPanelState&, const AudioVisualiserDisplay&, juce::Point<int>,
+                       std::shared_ptr<SkinSession>, SkinLayoutState);
     bool isOpen (const juce::String& id) const;
     void forget (const juce::String& id);
     void applySkin (std::shared_ptr<SkinSession>, SkinLayoutState);

@@ -304,6 +304,7 @@ set(MOONWAKE_SOURCES
     Source/plugins/PluginManager.cpp
     Source/plugins/PluginScanProcess.cpp
     Source/state/AppStateStore.cpp
+    Source/app/VisualiserLayout.cpp
     Source/state/VisualiserPreferences.cpp
     Source/state/ListeningPresets.cpp
     Source/state/ListeningPresetStore.cpp
@@ -669,6 +670,7 @@ add_executable(MoonwakeTests
         Source/app/NowPlayingCoordinator.cpp
         Source/audio/OutputLayout.cpp
         Source/state/AppStateStore.cpp
+        Source/app/VisualiserLayout.cpp
         Source/state/VisualiserPreferences.cpp
         Source/state/ListeningPresets.cpp
         Source/state/ListeningPresetStore.cpp

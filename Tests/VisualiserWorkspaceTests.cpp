@@ -34,6 +34,52 @@ public:
         expect (loaded.visualiserWorkspace == saved.visualiserWorkspace);
         expect (first.id != second.id && a.id != b.id && first.id != a.id);
 
+        beginTest ("Nested splits and user proportions survive XML and disk state restoration");
+        VisualiserWorkspaceState arranged;
+        arranged.panels = { first, second, makeVisualiserPanel (VisualiserPlot::stereo), makeVisualiserPanel (VisualiserPlot::spectrogram) };
+        const auto& c = arranged.panels[2].id;
+        const auto& d = arranged.panels[3].id;
+        arranged.layout = VisualiserLayoutNode::split (VisualiserSplitAxis::vertical,
+            VisualiserLayoutNode::split (VisualiserSplitAxis::horizontal, { first.id },
+                VisualiserLayoutNode::split (VisualiserSplitAxis::horizontal, { second.id }, { c }, 0.6), 0.34), { d }, 0.7);
+        juce::ValueTree arrangedState ("MoonwakeState");
+        arrangedState.appendChild (storeVisualiserWorkspace (arranged), nullptr);
+        expect (readVisualiserWorkspace (juce::ValueTree::fromXml (*arrangedState.createXml())) == arranged);
+
+        beginTest ("Removing and docking leaves collapses empty branches and retains panel identity");
+        auto layout = arranged.layout;
+        expect (dockVisualiserLayoutPanel (layout, c, second.id, VisualiserDockEdge::bottom));
+        expect (visualiserLayoutPanels (*layout) == juce::StringArray { first.id, second.id, c, d });
+        const auto kept = reconcileVisualiserLayout (layout, { first.id, c });
+        expect (kept && ! kept->isLeaf() && kept->children[0].panelId == first.id && kept->children[1].panelId == c);
+        const auto unchanged = layout;
+        expect (! dockVisualiserLayoutPanel (layout, c, c, VisualiserDockEdge::left) && layout == unchanged);
+        expect (! dockVisualiserLayoutPanel (layout, c, "missing", VisualiserDockEdge::left) && layout == unchanged);
+        expect (dockVisualiserLayoutPanel (layout, d, {}, VisualiserDockEdge::left));
+        expect (layout->axis == VisualiserSplitAxis::horizontal && layout->children[0].panelId == d);
+        expect (! reconcileVisualiserLayout (layout, {}).has_value());
+
+        beginTest ("Corrupt saved layouts recover every available panel once with finite proportions");
+        auto damaged = storeVisualiserWorkspace (arranged);
+        auto rootSplit = damaged.getChildWithName ("Layout").getChild (0);
+        rootSplit.setProperty ("ratio", "nan", nullptr);
+        auto upper = rootSplit.getChild (0);
+        upper.getChild (1).getChild (0).setProperty ("panel", first.id, nullptr);
+        upper.getChild (1).getChild (1).setProperty ("panel", "missing", nullptr);
+        juce::ValueTree damagedState ("MoonwakeState");
+        damagedState.appendChild (damaged, nullptr);
+        const auto repaired = readVisualiserWorkspace (damagedState);
+        expect (repaired.layout.has_value());
+        if (repaired.layout)
+        {
+            const auto ids = visualiserLayoutPanels (*repaired.layout);
+            expectEquals (ids.size(), 4);
+            for (const auto& panel : arranged.panels) expect (ids.contains (panel.id));
+            juce::ValueTree repairedState ("MoonwakeState");
+            repairedState.appendChild (storeVisualiserWorkspace (repaired), nullptr);
+            expect (readVisualiserWorkspace (repairedState) == repaired);
+        }
+
         beginTest ("An intentionally empty dashboard survives saving and reopening");
         saved.visualiserWorkspace.panels.clear();
         expect (AppStateStore::fromValueTree (AppStateStore::toValueTree (saved)).visualiserWorkspace.panels.empty());

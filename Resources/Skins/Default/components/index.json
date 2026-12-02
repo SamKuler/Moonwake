@@ -832,7 +832,9 @@
     "studioLyricsBase": "components/studioLyricsBase.json",
     "studioLyricsVeil": "components/studioLyricsVeil.json",
     "lyricsFontsListeningRow": "components/lyricsFontsListeningRow.json",
-    "lyricsFontsStudioRow": "components/lyricsFontsStudioRow.json"
+    "lyricsFontsStudioRow": "components/lyricsFontsStudioRow.json",
+    "listeningPanelInsertion": "components/listeningPanelInsertion.json",
+    "studioPanelInsertion": "components/studioPanelInsertion.json"
   },
   "artwork": {
     "listening": {
@@ -1386,7 +1388,8 @@
         "plot.options": "textButton.listeningTaskIcon",
         "toolbar.window": "textButton.listening",
         "toolbar.actionIcon": "textButton.listeningTaskIcon",
-        "toolbar.track": "label.listeningRoomTitle"
+        "toolbar.track": "label.listeningRoomTitle",
+        "panel.insertion": "surface.listeningPanelInsertion"
       }
     },
     "studio": {
@@ -1404,7 +1407,8 @@
         "plot.options": "textButton.studioTaskIcon",
         "toolbar.window": "textButton.studio",
         "toolbar.actionIcon": "textButton.studioTaskIcon",
-        "toolbar.track": "label.studioRoomTitle"
+        "toolbar.track": "label.studioRoomTitle",
+        "panel.insertion": "surface.studioPanelInsertion"
       }
     }
   },

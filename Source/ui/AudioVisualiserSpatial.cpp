@@ -302,9 +302,17 @@ int AudioVisualiserComponent::cameraPanelAt (juce::Point<int> pt) const
     if ((currentPlot == VisualiserPlot::stereo) && opts.stereo == StereoMode::trail && getLocalBounds().contains (pt)) return 3;
     return -1;
 }
+void AudioVisualiserComponent::mouseMove (const juce::MouseEvent& e)
+{
+    const auto header = plotHeader (static_cast<size_t> (currentPlot)).withRight (settings.getX());
+    setMouseCursor (onPanelDrag && header.contains (e.getPosition())
+        ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
 void AudioVisualiserComponent::mouseDown (const juce::MouseEvent& e)
 {
     dragPanel = -1;
+    draggingTitle = false;
     if (! isEnabled()) return;
     const auto point = e.getPosition();
     if (e.mods.isPopupMenu())
@@ -317,17 +325,32 @@ void AudioVisualiserComponent::mouseDown (const juce::MouseEvent& e)
         if (onTitleDrag) onTitleDrag();
         return;
     }
+    if (onPanelDrag && e.mods.isLeftButtonDown() && plotHeader (static_cast<size_t> (currentPlot)).contains (point))
+    {
+        draggingTitle = true;
+        return;
+    }
     dragPanel = cameraPanelAt (point);
     dragOrigin = dragPanel == 0 ? opts.waterfallCamera : opts.stereoCamera;
 }
 void AudioVisualiserComponent::mouseDrag (const juce::MouseEvent& e)
 {
+    if (isEnabled() && draggingTitle && onPanelDrag)
+    {
+        if (e.getDistanceFromDragStart() >= 6) onPanelDrag (e);
+        return;
+    }
     if (! isEnabled() || dragPanel < 0) return;
     auto next = opts;
     auto& camera = dragPanel == 0 ? next.waterfallCamera : next.stereoCamera;
     camera.yaw = std::remainder (dragOrigin.yaw + e.getDistanceFromDragStartX() * 0.008f, juce::MathConstants<float>::twoPi);
     camera.pitch = std::clamp (dragOrigin.pitch - e.getDistanceFromDragStartY() * 0.008f, -1.5f, 1.5f);
     shared.setOptions (next);
+}
+void AudioVisualiserComponent::mouseUp (const juce::MouseEvent& e)
+{
+    if (std::exchange (draggingTitle, false) && onPanelDragEnd) onPanelDragEnd (e);
+    dragPanel = -1;
 }
 void AudioVisualiserComponent::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {

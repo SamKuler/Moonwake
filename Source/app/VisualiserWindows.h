@@ -1,6 +1,7 @@
 #pragma once
 
 #include "VisualiserOptions.h"
+#include "VisualiserLayout.h"
 #include <juce_core/juce_core.h>
 #include <array>
 #include <vector>
@@ -51,5 +52,6 @@ struct VisualiserWorkspaceState
 {
     std::vector<VisualiserPanelState> panels = defaultVisualiserPanels();
     std::vector<VisualiserWindowState> windows;
+    std::optional<VisualiserLayoutNode> layout {};
     bool operator== (const VisualiserWorkspaceState&) const = default;
 };
