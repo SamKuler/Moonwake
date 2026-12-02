@@ -1,3 +1,5 @@
+#include "ui/VisualiserAxisTicks.h"
+#include <juce_graphics/juce_graphics.h>
 #include "ui/AudioVisualiserDisplay.h"
 
 namespace
@@ -585,5 +587,68 @@ public:
     }
 } visualiserFullRangeTests;
 
+class VisualiserFrequencyTickTests final : public juce::UnitTest
+{
+public:
+    VisualiserFrequencyTickTests() : UnitTest ("Visualiser axis ticks", "ui") {}
+    void runTest() override
+    {
+        beginTest ("Linear time and level ticks preserve units, bounds and zero across display ranges");
+        for (const auto range : { std::pair { -0.03125, 0.03125 }, std::pair { -1.0, 1.0 }, std::pair { -90.0, 0.0 }, std::pair { -120.0, 0.0 } })
+        {
+            const auto ticks = visualiserLinearTicks (range.first, range.second, 500.f, 5.f, true, visualiserNumberText,
+                [] (const juce::String&) { return 17.f; });
+            expectWithinAbsoluteError (ticks.front().value, range.first, 0.000001);
+            expectWithinAbsoluteError (ticks.back().value, range.second, 0.000001);
+            expect (std::any_of (ticks.begin(), ticks.end(), [] (auto tick) { return std::abs (tick.value) < 0.000001; }));
+            for (size_t i = 1; i < ticks.size(); ++i)
+            {
+                expect (ticks[i].value > ticks[i - 1].value);
+                expectWithinAbsoluteError (range.first + ticks[i].position * (range.second - range.first), ticks[i].value, 0.000001);
+                expect (ticks[i - 1].labelStart >= ticks[i].labelStart + ticks[i].labelSize + 4.999f);
+            }
+        }
+        beginTest ("Short split-channel axes retain distinct endpoints");
+        const auto shortTicks = visualiserFrequencyTicks (24000, VisualiserScale::logarithmic, 30.f, 5.f, true,
+            [] (const juce::String&) { return 17.f; });
+        expectEquals (static_cast<int> (shortTicks.size()), 2);
+        expect (shortTicks.front().labelStart >= shortTicks.back().labelStart + shortTicks.back().labelSize + 5.f);
+        beginTest ("Frequency labels cover the full axis without collisions across scales and sizes");
+        for (const double maximum : { 2000.0, 8000.0, 22050.0, 24000.0, 48000.0, 96000.0 })
+        for (const auto scale : { VisualiserScale::linear, VisualiserScale::logarithmic, VisualiserScale::mel })
+        for (const float length : { 160.f, 320.f, 960.f })
+        for (const bool vertical : { false, true })
+        for (const float fontSize : { 12.f, 20.f })
+        {
+            const juce::Font font { juce::FontOptions (fontSize) };
+            const auto ticks = visualiserFrequencyTicks (maximum, scale, length, 5.f, vertical,
+                [&] (const juce::String& text) { return vertical ? fontSize + 2 : juce::GlyphArrangement::getStringWidth (font, text) + 2; });
+            expectWithinAbsoluteError (ticks.front().value, visualiserFrequency (0, maximum, scale), 0.001);
+            expectWithinAbsoluteError (ticks.back().value, maximum, 0.001);
+            for (size_t i = 0; i < ticks.size(); ++i)
+            {
+                const auto& tick = ticks[i];
+                const float margin = vertical ? tick.labelSize * 0.5f : 0.f;
+                expect (tick.labelStart >= -margin && tick.labelStart + tick.labelSize <= length + margin + 0.001f);
+                expectWithinAbsoluteError (visualiserFrequency (tick.position, maximum, scale), tick.value, 0.001);
+                if (i > 0)
+                {
+                    const auto& previous = ticks[i - 1];
+                    expect (tick.value > previous.value);
+                    const float clearance = vertical ? previous.labelStart - tick.labelStart - tick.labelSize
+                                                     : tick.labelStart - previous.labelStart - previous.labelSize;
+                    expect (clearance >= 4.999f, "Axis labels must remain separated");
+                }
+            }
+            if (length == 960.f)
+            {
+                expect (ticks.size() > 3, "Large plots should include more than the previous three frequency labels");
+                if (maximum >= 48000 && scale == VisualiserScale::linear)
+                    expect (std::any_of (ticks.begin(), ticks.end(), [=] (const auto& tick) { return tick.value > 20000 && tick.value < maximum; }),
+                            "High-rate axes need intermediate labels above 20 kHz");
+            }
+        }
+    }
+} visualiserFrequencyTickTests;
 
 }

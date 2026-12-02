@@ -1,4 +1,5 @@
 #include "AudioVisualiserComponent.h"
+#include "VisualiserAxisTicks.h"
 
 namespace
 {
@@ -21,6 +22,57 @@ private:
     float width, height;
     juce::AffineTransform yaw, pitch;
 };
+
+template <class Format, class Measure, class Draw>
+void projectedAxisTicks (juce::Graphics& g, juce::Rectangle<float> bounds, juce::Line<float> axis,
+                         float lineHeight, std::vector<juce::Rectangle<float>>& occupied,
+                         Format format, Measure measure, Draw draw)
+{
+    const auto delta = axis.getEnd() - axis.getStart();
+    const float length = delta.getDistanceFromOrigin();
+    const auto normal = length > 0 ? juce::Point<float> (-delta.y, delta.x) / length : juce::Point<float> (0, 1);
+    for (const double position : { 0.0, 1.0, 0.5, 0.25, 0.75 })
+    {
+        const auto point = axis.getStart() + delta * static_cast<float> (position);
+        g.drawLine ({ point - normal * 2.f, point + normal * 2.f }, 0.65f);
+        const auto text = format (position);
+        const float width = measure (text);
+        if (width > bounds.getWidth() || lineHeight > bounds.getHeight()) continue;
+        const auto label = juce::Rectangle<float> (width, lineHeight)
+            .withCentre (point + normal * (lineHeight * 0.65f + 3)).constrainedWithin (bounds);
+        if (std::any_of (occupied.begin(), occupied.end(), [&] (auto other) { return other.expanded (3).intersects (label); })) continue;
+        occupied.push_back (label);
+        juce::Graphics::ScopedSaveState state (g);
+        draw (text, label);
+    }
+}
+
+
+template <class Measure, class Draw>
+void relativeEnergyScale (juce::Graphics& g, juce::Rectangle<float> area, juce::Point<float> origin,
+                          float radius, float lineHeight, Measure measure, Draw draw)
+{
+    std::vector<juce::Rectangle<float>> labels;
+    for (const double energy : { 0.0, 1.0, 0.25, 0.5 })
+    {
+        const float distance = radius * static_cast<float> (std::sqrt (energy));
+        const auto text = visualiserNumberText (energy * 100) + "%";
+        const auto bounds = juce::Rectangle<float> (area.getX(), origin.y - distance - lineHeight * 0.5f,
+                                                    measure (text), lineHeight).constrainedWithin (area);
+        if (std::any_of (labels.begin(), labels.end(), [&] (auto other) { return other.expanded (2).intersects (bounds); })) continue;
+        labels.push_back (bounds);
+        if (distance > 0)
+        {
+            juce::Path arc;
+            arc.addCentredArc (origin.x, origin.y, distance, distance, 0,
+                              -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
+            g.strokePath (arc, juce::PathStrokeType (0.65f));
+        }
+        juce::Graphics::ScopedSaveState state (g);
+        draw (text, bounds);
+    }
+}
+
 }
 
 void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle<float> r, int channel)
@@ -65,15 +117,21 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
         g.setColour (ink.withMultipliedAlpha (0.16f + 0.72f * (z + 1) / 2));
         g.strokePath (line, juce::PathStrokeType (style.traceWidth.value_or (1.05f) * 0.85f, juce::PathStrokeType::curved));
     }
-    const auto label = [&] (juce::String text, juce::Point<float> pt)
+    std::vector<juce::Rectangle<float>> labels;
+    const auto draw = [&] (const juce::String& text, juce::Rectangle<float> bounds) { drawCaption (g, "plot.axis", text, bounds); };
+    const auto measure = [this] (const juce::String& text) { return axisTextWidth (text); };
+    const auto drawAxis = [&] (juce::Line<float> line, auto format)
     {
-        const float labelWidth = std::min (r.getWidth(), axisTextWidth (text));
-        const float height = std::min (r.getHeight(), axisLineHeight());
-        drawCaption (g, "plot.axis", text, { std::clamp (pt.x + 3, r.getX(), r.getRight() - labelWidth),
-                    std::clamp (pt.y + 2, r.getY(), r.getBottom() - height), labelWidth, height });
+        g.setColour (style.gridColour.value_or (juce::Colours::grey));
+        g.drawLine (line, 0.8f);
+        projectedAxisTicks (g, r, line, axisLineHeight(), labels, format, measure, draw);
     };
-    label ("Now", project (1, -0.8f, 1));
-    label ("-" + juce::String (opts.historySeconds) + " s", project (1, -0.8f, -1));
+    drawAxis ({ project (-1, -0.8f, 1), project (1, -0.8f, 1) }, [&] (double position)
+        { return visualiserFrequencyText (visualiserFrequency (position, maximumHz (opts.historyFrequency), opts.historyFrequency.scale)); });
+    drawAxis ({ project (1, -0.8f, -1), project (1, -0.8f, 1) }, [&] (double position)
+        { return visualiserNumberText ((position - 1) * opts.historySeconds) + " s"; });
+    drawAxis ({ project (-1, -0.8f, -1), project (-1, 1.2f, -1) }, [&] (double position)
+        { return visualiserNumberText ((position - 1) * opts.historyFrequency.levelRange) + " dBFS"; });
 
 }
 
@@ -122,18 +180,15 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
             g.setColour (ink.withMultipliedAlpha (0.07f + 0.72f * age * age));
             g.strokePath (path, juce::PathStrokeType (style.traceWidth.value_or (1.05f) * 0.85f, juce::PathStrokeType::curved));
         }
-        const std::array names { shared.signalLabel (0), shared.signalLabel (1), juce::String ("Now") };
-        const float labelH = std::min (r.getHeight(), axisLineHeight());
+        std::vector<juce::Rectangle<float>> labels;
+        const auto measure = [this] (const juce::String& text) { return axisTextWidth (text); };
+        const auto draw = [&] (const juce::String& text, juce::Rectangle<float> bounds) { drawCaption (g, "plot.axis", text, bounds); };
         for (size_t i = 0; i < axes.size(); ++i)
         {
-            const auto at = axes[i].getEnd();
-            const auto vector = at - axes[i].getStart();
-            const auto length = vector.getDistanceFromOrigin();
-            const auto direction = length > 0.5f ? vector / length : juce::Point<float> (0, 1);
-            const float labelW = std::min (r.getWidth(), axisTextWidth (names[i]));
-            const juce::Point<float> offset { direction.x * (labelW * 0.5f + 7), direction.y * (labelH * 0.5f + 7) };
-            const auto bounds = juce::Rectangle<float> (labelW, labelH).withCentre (at + offset).constrainedWithin (r);
-            drawCaption (g, "plot.axis", names[i], bounds);
+            g.setColour (grid);
+            projectedAxisTicks (g, r, axes[i], axisLineHeight(), labels, [&] (double position)
+                { return i == 2 ? visualiserNumberText ((position - 1) * opts.trailMs) + " ms"
+                    : shared.signalLabel (static_cast<int> (i)) + " " + visualiserNumberText (2 * position - 1) + " FS"; }, measure, draw);
         }
         return;
     }
@@ -158,6 +213,10 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         }
         const float radius = std::min (r.getWidth() * 0.39f, (r.getHeight() - 18) * 0.86f);
         const auto origin = juce::Point<float> (r.getCentreX(), r.getBottom() - 4);
+        g.setColour (grid);
+        relativeEnergyScale (g, r, origin, radius, axisLineHeight(),
+            [this] (const juce::String& text) { return axisTextWidth (text); },
+            [&] (const juce::String& text, juce::Rectangle<float> bounds) { drawCaption (g, "plot.axis", text, bounds); });
         const auto peak = *std::max_element (energy.begin(), energy.end());
         juce::Path fan;
         fan.startNewSubPath (origin);
@@ -208,6 +267,17 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
     {
         label (shared.signalLabel (0), { centre.x + h, centre.y + axisLineHeight() });
         label (shared.signalLabel (1), { centre.x, centre.y - h - axisLineHeight() * 0.6f });
+    }
+    const auto xTicks = visualiserLinearTicks (-1, 1, 2 * h, axisSpacing(), false,
+        [ms] (double value) { return visualiserNumberText (ms ? -value : value) + " FS"; },
+        [this] (const juce::String& text) { return axisTextWidth (text); });
+    for (const auto& tick : xTicks)
+    {
+        const auto text = visualiserNumberText (ms ? -tick.value : tick.value) + " FS";
+        const float x = centre.x - h + static_cast<float> (tick.position) * 2 * h;
+        g.setColour (grid);
+        g.drawLine (x, centre.y + h - 3, x, centre.y + h, 0.65f);
+        label (text, { centre.x - h + tick.labelStart + tick.labelSize * 0.5f, centre.y + h + axisLineHeight() * 0.5f });
     }
     const auto position = [&] (const AudioVisualiserSnapshot::StereoSample& xy)
     {

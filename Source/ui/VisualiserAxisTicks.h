@@ -1,0 +1,83 @@
+#pragma once
+
+#include "audio/VisualiserFrequencyScale.h"
+
+struct VisualiserAxisTick
+{
+    double value, position;
+    float labelStart, labelSize;
+};
+
+inline juce::String visualiserFrequencyText (double hz)
+{
+    if (hz < 1000) return juce::String (juce::roundToInt (hz)) + " Hz";
+    const auto khz = hz / 1000;
+    return juce::String (khz, std::abs (khz - std::round (khz)) < 0.0001 ? 0 : 2) + " kHz";
+}
+
+inline juce::String visualiserNumberText (double value)
+{
+    return juce::String (std::abs (value) < 0.0000005 ? 0.0 : value, 6).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+}
+
+// Layout uses the resolved skin font, with endpoints taking precedence over interior labels.
+template <class Position, class Format, class Measure>
+std::vector<VisualiserAxisTick> visualiserPlaceTicks (const std::vector<double>& values, float length, float gap,
+                                                     bool vertical, Position positionFor, Format format, Measure measure)
+{
+    std::vector<VisualiserAxisTick> ticks;
+    for (size_t i = 0; i < values.size(); ++i)
+    {
+        const auto value = values[i];
+        const auto position = positionFor (value);
+        const float size = measure (format (value));
+        const float centre = static_cast<float> (vertical ? 1.0 - position : position) * length;
+        const float start = vertical ? centre - size * 0.5f : std::clamp (centre - size * 0.5f, 0.f, std::max (0.f, length - size));
+        const bool overlaps = std::any_of (ticks.begin(), ticks.end(), [&] (const auto& tick)
+            { return start < tick.labelStart + tick.labelSize + gap && start + size + gap > tick.labelStart; });
+        if (i < 2 || ! overlaps) ticks.push_back ({ value, position, start, size });
+    }
+    std::sort (ticks.begin(), ticks.end(), [] (const auto& a, const auto& b) { return a.position < b.position; });
+    return ticks;
+}
+
+inline std::vector<double> visualiserLinearTickValues (double minimum, double maximum, double count)
+{
+    std::vector<double> values { minimum, maximum };
+    const double rawStep = (maximum - minimum) / std::max (1.0, count);
+    const double decade = std::pow (10.0, std::floor (std::log10 (rawStep)));
+    const double fraction = rawStep / decade;
+    const double step = decade * (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10);
+    for (double value = std::ceil (minimum / step) * step; value < maximum; value += step)
+        if (value > minimum) values.push_back (value);
+    return values;
+}
+
+template <class Format, class Measure>
+std::vector<VisualiserAxisTick> visualiserLinearTicks (double minimum, double maximum, float length, float gap,
+                                                      bool vertical, Format format, Measure measure)
+{
+    const float labelSize = std::max ({ measure (format (minimum)), measure (format (maximum)), measure (format ((minimum + maximum) * 0.5)) });
+    const auto values = visualiserLinearTickValues (minimum, maximum, std::floor (length / (labelSize + gap)));
+    return visualiserPlaceTicks (values, length, gap, vertical,
+        [=] (double value) { return (value - minimum) / (maximum - minimum); }, format, measure);
+}
+
+template <class Measure>
+std::vector<VisualiserAxisTick> visualiserFrequencyTicks (double maximum, VisualiserScale scale,
+                                                         float length, float gap, bool vertical, Measure measure)
+{
+    if (scale == VisualiserScale::linear)
+        return visualiserLinearTicks (0, maximum, length, gap, vertical, visualiserFrequencyText, measure);
+    const double minimum = visualiserFrequency (0, maximum, scale);
+    std::vector<double> values { minimum, maximum };
+    // Decades and 2/5 steps take precedence; fill remaining space with finer ticks.
+    for (const double multiple : { 1.0, 2.0, 5.0, 3.0, 4.0, 6.0, 7.0, 8.0, 9.0 })
+        for (double decade = 10; decade < maximum; decade *= 10)
+        {
+            const double hz = multiple * decade;
+            if (hz > minimum && hz < maximum) values.push_back (hz);
+        }
+    return visualiserPlaceTicks (values, length, gap, vertical,
+        [=] (double value) { return visualiserPosition (value, maximum, scale); }, visualiserFrequencyText, measure);
+}
