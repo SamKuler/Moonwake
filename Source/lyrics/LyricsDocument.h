@@ -3,12 +3,19 @@
 #include <juce_core/juce_core.h>
 #include <vector>
 
+struct LyricWord
+{
+    juce::Range<int> characters;
+    double startSeconds = 0.0, endSeconds = 0.0;
+};
+
 struct LyricLine
 {
     double timeSeconds = 0.0;
     juce::String text;
     juce::String romanization {}, translation {};
     bool originalBreak = false;
+    std::vector<LyricWord> words {};
 };
 
 struct LyricsDocument

@@ -22,7 +22,9 @@ double meterPeakDecibels (double peak)
 }
 
 void drawShapedGlyphs (juce::Graphics& graphics, const juce::detail::ShapedText& text,
-                       juce::AffineTransform transform)
+                       juce::AffineTransform transform,
+                       const std::function<SkinRenderContext::GlyphStyle (int)>& glyphStyle = {},
+                       juce::Colour colour = {})
 {
     const juce::Graphics::ScopedSaveState state (graphics);
     auto& context = graphics.getInternalContext();
@@ -36,6 +38,17 @@ void drawShapedGlyphs (juce::Graphics& graphics, const juce::detail::ShapedText&
         {
             // Ligature placeholders carry caret advances, not another drawable glyph.
             if (glyphs[index].isPlaceholderForLigature()) continue;
+            if (glyphStyle)
+            {
+                const juce::Graphics::ScopedSaveState glyphState (graphics);
+                const auto style = glyphStyle (static_cast<int> (glyphs[index].cluster));
+                graphics.setColour (colour.withMultipliedAlpha (style.opacity));
+                const std::array<uint16_t, 1> glyph { static_cast<uint16_t> (glyphs[index].glyphId) };
+                const std::array<juce::Point<float>, 1> anchor { positions[index].translated (0, -style.rise) };
+                context.setFont (font);
+                context.drawGlyphs (glyph, anchor, transform);
+                continue;
+            }
             ids.push_back (static_cast<uint16_t> (glyphs[index].glyphId));
             anchors.push_back (positions[index]);
         }
@@ -903,9 +916,10 @@ private:
         graphics.setFont (context.textFont ? context.textFont (fontValue, fontSize) : fontAssets != nullptr
                               ? fontAssets->makeFont (fontValue, fontSize)
                               : juce::Font (juce::FontOptions (fontSize)));
-        graphics.setColour (valueOr<juce::Colour> (
+        const auto colour = valueOr<juce::Colour> (
             property (layer, "color", frame, item, insideRepeat),
-            juce::Colours::transparentBlack));
+            juce::Colours::transparentBlack);
+        graphics.setColour (colour);
         const auto alignment = justificationFrom (valueOr<juce::String> (
             property (layer, "align", frame, item, insideRepeat), "left"));
         const auto maxLines = juce::jlimit (1, 32, juce::roundToInt (numberValue (
@@ -913,8 +927,9 @@ private:
         const auto overflow = valueOr<juce::String> (
             property (layer, "overflow", frame, item, insideRepeat), "clip");
         if (frame.isEmpty() || text.isEmpty()) return;
-        graphics.reduceClipRegion (frame.getSmallestIntegerContainer());
-        if (overflow == "clip" && maxLines == 1)
+        const auto animateGlyphs = text == context.primaryText && context.primaryGlyphStyle;
+        graphics.reduceClipRegion (frame.expanded (0, animateGlyphs ? context.primaryGlyphOutset : 0.0f).getSmallestIntegerContainer());
+        if (overflow == "clip" && maxLines == 1 && ! animateGlyphs)
         {
             graphics.drawText (text, frame, alignment, false);
             return;
@@ -954,7 +969,8 @@ private:
                 shaped = juce::detail::ShapedText (
                     text.substring (0, end).trimEnd() + juce::String::charToString (0x2026), options);
         }
-        drawShapedGlyphs (graphics, shaped, juce::AffineTransform::translation (frame.getPosition()));
+        drawShapedGlyphs (graphics, shaped, juce::AffineTransform::translation (frame.getPosition()),
+                          animateGlyphs ? context.primaryGlyphStyle : decltype (context.primaryGlyphStyle) {}, colour);
     }
 
     void drawAsset (const SkinRenderLayer& layer, juce::Rectangle<float> frame,

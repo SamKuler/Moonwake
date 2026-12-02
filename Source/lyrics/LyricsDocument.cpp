@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 
 namespace
 {
@@ -29,26 +30,48 @@ bool timestamp (const juce::String& text, double& seconds)
     return true;
 }
 
-juce::String readableWords (const juce::String& text)
+LyricLine parseWords (const juce::String& text, double lineTime)
 {
-    juce::String result;
+    LyricLine line { lineTime, {} };
     int position = 0;
+    std::optional<LyricWord> pending;
+    const auto append = [&] (const juce::String& part)
+    {
+        const auto start = line.text.length();
+        line.text += part;
+        if (pending && part.isNotEmpty())
+        {
+            pending->characters = { start, line.text.length() };
+            line.words.push_back (*pending);
+            pending.reset();
+        }
+        else if (! line.words.empty())
+            line.words.back().characters.setEnd (line.text.length());
+    };
     while (position < text.length())
     {
         const auto open = text.indexOfChar (position, '<');
-        if (open < 0) { result += text.substring (position); break; }
-        result += text.substring (position, open);
+        if (open < 0) { append (text.substring (position)); break; }
+        append (text.substring (position, open));
         const auto close = text.indexOfChar (open + 1, '>');
-        if (close < 0) { result += text.substring (open); break; }
+        if (close < 0) { append (text.substring (open)); break; }
         const auto tag = text.substring (open + 1, close);
         double seconds = 0;
         const auto comma = tag.indexOfChar (',');
         const bool relativeWord = comma > 0 && decimal (tag.substring (0, comma))
             && decimal (tag.substring (comma + 1));
-        if (timestamp (tag, seconds) || relativeWord) position = close + 1;
-        else { result += '<'; position = open + 1; }
+        if (timestamp (tag, seconds) || relativeWord)
+        {
+            if (relativeWord) seconds = lineTime + tag.substring (0, comma).getDoubleValue() / 1000.0;
+            if (! line.words.empty() && line.words.back().endSeconds < line.words.back().startSeconds)
+                line.words.back().endSeconds = juce::jmax (line.words.back().startSeconds, seconds);
+            pending = LyricWord { {}, seconds, relativeWord
+                ? seconds + tag.substring (comma + 1).getDoubleValue() / 1000.0 : seconds - 1.0 };
+            position = close + 1;
+        }
+        else { append ("<"); position = open + 1; }
     }
-    return result;
+    return line;
 }
 }
 
@@ -112,13 +135,20 @@ juce::Result parseStream (const juce::String& input, LyricsDocument& document, b
         }
         if (badTiming && times.empty()) continue;
         if (metadata && times.empty() && row.isEmpty()) continue;
-        row = readableWords (row);
-        plain.add (row);
-        if (times.empty()) untimedRows.add (row);
+        const auto parsedRow = parseWords (row, times.empty() ? 0.0 : times.front());
+        plain.add (parsedRow.text);
+        if (times.empty()) untimedRows.add (parsedRow.text);
         for (const auto time : times)
         {
             if (parsed.lines.size() >= 20000) return juce::Result::fail ("Lyrics contain too many timestamps.");
-            parsed.lines.push_back ({ time, row });
+            auto line = parsedRow;
+            line.timeSeconds = time;
+            for (auto& word : line.words)
+            {
+                word.startSeconds += time - parsedRow.timeSeconds;
+                word.endSeconds += time - parsedRow.timeSeconds;
+            }
+            parsed.lines.push_back (std::move (line));
         }
     }
     parsed.plainText = plain.joinIntoString ("\n").trim();
@@ -130,13 +160,33 @@ juce::Result parseStream (const juce::String& input, LyricsDocument& document, b
     for (auto& line : parsed.lines)
     {
         line.timeSeconds -= offsetSeconds;
+        for (auto& word : line.words)
+        {
+            word.startSeconds -= offsetSeconds;
+            word.endSeconds -= offsetSeconds;
+        }
         if (! grouped.empty() && std::abs (grouped.back().timeSeconds - line.timeSeconds) < 0.0005)
         {
             if (line.text.isNotEmpty())
-                grouped.back().text += (grouped.back().text.isEmpty() ? "" : "\n") + line.text;
+            {
+                auto& previous = grouped.back();
+                const auto separator = previous.text.isEmpty() ? "" : "\n";
+                const auto shift = previous.text.length() + juce::String (separator).length();
+                previous.text += separator + line.text;
+                for (auto word : line.words)
+                {
+                    word.characters = word.characters + shift;
+                    previous.words.push_back (word);
+                }
+            }
         }
         else grouped.push_back (std::move (line));
     }
+    for (size_t index = 0; index < grouped.size(); ++index)
+        for (auto& word : grouped[index].words)
+            if (word.endSeconds < word.startSeconds)
+                word.endSeconds = index + 1 < grouped.size()
+                    ? juce::jmax (word.startSeconds, grouped[index + 1].timeSeconds) : word.startSeconds;
     parsed.lines = std::move (grouped);
     if (parsed.isSynced()) parsed.untimedOriginal = untimedRows.joinIntoString ("\n").trim();
     document = std::move (parsed);
@@ -161,6 +211,16 @@ juce::Result parseLyricsBundle (const LyricsBundle& bundle, LyricsDocument& docu
     // is absent or only plain text. Its untouched source remains in the cache.
     if (wordTimed.isSynced() && (! original.isSynced() || original.plainText.isEmpty())) original = std::move (wordTimed);
     else if (primaryStatus.failed()) return primaryStatus;
+    else
+    {
+        for (auto& line : original.lines)
+        {
+            const auto match = std::lower_bound (wordTimed.lines.begin(), wordTimed.lines.end(), line.timeSeconds - 0.0005,
+                [] (const LyricLine& candidate, double time) { return candidate.timeSeconds < time; });
+            if (match != wordTimed.lines.end() && std::abs (match->timeSeconds - line.timeSeconds) < 0.0005
+                && match->text == line.text && ! match->words.empty()) line.words = match->words;
+        }
+    }
     if (auto status = parseStream (bundle.rlyric, reading, true); status.failed()) return status;
     if (auto status = parseStream (bundle.tlyric, translation, true); status.failed()) return status;
 

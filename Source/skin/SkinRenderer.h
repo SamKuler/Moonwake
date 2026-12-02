@@ -27,6 +27,7 @@ struct SkinControlState
 
 struct SkinRenderContext
 {
+    struct GlyphStyle { float opacity = 1.0f, rise = 0.0f; };
     juce::Rectangle<float> bounds;
     juce::Rectangle<float> contentBounds;
     float scaleFactor = 1.0f;
@@ -44,6 +45,9 @@ struct SkinRenderContext
     juce::String textAlignment { "left" };
     juce::String displayValue;
     std::function<juce::Font (const SkinFontValue&, float)> textFont;
+    // Host-owned timing decorates shaped primary glyphs without changing skin layout.
+    std::function<GlyphStyle (int)> primaryGlyphStyle;
+    float primaryGlyphOutset = 0.0f;
     juce::String iconName;
     juce::String iconPathData;
     std::shared_ptr<const juce::Path> iconPath;

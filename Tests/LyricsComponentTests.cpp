@@ -246,6 +246,58 @@ public:
             component.setPlaybackPosition (9);
         }
 
+        beginTest ("Word timing changes glyph brightness and lift without changing text layout");
+        {
+            auto timed = std::make_shared<LyricsDocument>();
+            expect (parseLyrics (juce::String::fromUTF8 (
+                "[00:01]<00:01>Hello <00:02>世界<00:03>\n[00:04]Next"), *timed).wasOk());
+            component.setDocument (timed);
+            component.setPlaybackPosition (1);
+            const auto height = component.rows.front().height;
+            const auto bounds = juce::Rectangle<float> (10, 10, 280, height);
+            animation.setReduceMotionEnabled (false);
+            auto context = component.contextFor (0, bounds);
+            component.applyWordAnimation (context, 0);
+            expect (static_cast<bool> (context.primaryGlyphStyle));
+            if (context.primaryGlyphStyle)
+            {
+                const auto unsung = context.primaryGlyphStyle (0);
+                component.setPlaybackPosition (1.5);
+                const auto singing = context.primaryGlyphStyle (0);
+                expect (singing.opacity > unsung.opacity && singing.rise > 0);
+                expectWithinAbsoluteError (context.primaryGlyphStyle (6).opacity, unsung.opacity, 0.001f);
+                component.setPlaybackPosition (2.5);
+                expectWithinAbsoluteError (context.primaryGlyphStyle (0).opacity, 1.0f, 0.001f);
+                expect (context.primaryGlyphStyle (6).rise > 0);
+                animation.setReduceMotionEnabled (true);
+                component.applyWordAnimation (context, 0);
+                expectWithinAbsoluteError (context.primaryGlyphStyle (6).rise, 0.0f, 0.001f);
+                expect (context.primaryGlyphStyle (6).opacity > unsung.opacity);
+            }
+            const auto render = [&] (double time)
+            {
+                component.setPlaybackPosition (time);
+                juce::Image capture (juce::Image::ARGB, 320, 160, true);
+                juce::Graphics graphics (capture);
+                component.drawPart (graphics, 0, 0, bounds);
+                return capture;
+            };
+            const auto before = render (1), after = render (3);
+            saveCapture ("words-before", before);
+            saveCapture ("words-complete", after);
+            animation.setReduceMotionEnabled (false);
+            saveCapture ("words-middle", render (2.5));
+            animation.setReduceMotionEnabled (true);
+            int changedPixels = 0;
+            for (int y = 0; y < before.getHeight(); ++y)
+                for (int x = 0; x < before.getWidth(); ++x)
+                    if (before.getPixelAt (x, y) != after.getPixelAt (x, y)) ++changedPixels;
+            expect (changedPixels > 100, "Playback within one line updates the painted glyphs");
+            expectWithinAbsoluteError (component.rows.front().height, height, 0.001f);
+            component.setDocument (document);
+            component.setPlaybackPosition (9);
+        }
+
         beginTest ("Playback focus sharpens in place and then follows lines with stable type metrics");
         {
             component.setPlaybackPosition (0);

@@ -53,9 +53,15 @@ int LyricsComponent::visibleLineAt (double seconds) const
 
 void LyricsComponent::setPlaybackPosition (double seconds)
 {
+    if (playbackPosition == seconds) return;
     playbackPosition = seconds;
     const auto next = visibleLineAt (seconds);
-    if (activeLine == next) return;
+    if (activeLine == next)
+    {
+        if (document && juce::isPositiveAndBelow (activeLine, static_cast<int> (document->lines.size()))
+            && ! document->lines[static_cast<size_t> (activeLine)].words.empty()) repaint();
+        return;
+    }
     for (size_t index = 0; index < rows.size(); ++index)
         if ((static_cast<int> (index) < activeLine) != (static_cast<int> (index) < next))
             for (auto& part : rows[index].parts) part.blurredText = {};
@@ -371,7 +377,6 @@ void LyricsComponent::timerCallback()
     if (std::abs (targetScroll - scrollPosition) < 0.25f && std::abs (targetFocus - focusActivation) < 0.002f)
     {
         scrollPosition = targetScroll;
-        updateHoveredLine();
         focusActivation = targetFocus;
         stopTimer();
     }
@@ -399,6 +404,33 @@ void LyricsComponent::enablementChanged()
     repaint();
 }
 
+void LyricsComponent::applyWordAnimation (SkinRenderContext& context, int index, int textOffset) const
+{
+    if (index != activeLine || ! document
+        || ! juce::isPositiveAndBelow (index, static_cast<int> (document->lines.size()))) return;
+    const auto& words = document->lines[static_cast<size_t> (index)].words;
+    if (words.empty()) return;
+    const auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
+    const auto reduceMotion = adapter && adapter->reduceMotionFor (*this, SkinRenderTarget::lyrics);
+    const auto lift = reduceMotion ? 0.0f : 3.0f * textScale;
+    context.primaryGlyphOutset = lift;
+    context.primaryGlyphStyle = [this, index, textOffset, lift] (int character)
+    {
+        const auto& timedWords = document->lines[static_cast<size_t> (index)].words;
+        const auto found = std::lower_bound (timedWords.begin(), timedWords.end(), character + textOffset,
+            [] (const auto& word, int position) { return word.characters.getEnd() <= position; });
+        if (found == timedWords.end() || ! found->characters.contains (character + textOffset))
+            return SkinRenderContext::GlyphStyle {};
+        const auto duration = found->endSeconds - found->startSeconds;
+        const auto progress = duration > 0.0
+            ? juce::jlimit (0.0, 1.0, (playbackPosition - found->startSeconds) / duration)
+            : (playbackPosition >= found->startSeconds ? 1.0 : 0.0);
+        const auto eased = static_cast<float> (progress * progress * (3.0 - 2.0 * progress));
+        return SkinRenderContext::GlyphStyle { 0.4f + 0.6f * eased,
+            lift * static_cast<float> (std::sin (juce::MathConstants<double>::pi * progress)) };
+    };
+}
+
 void LyricsComponent::drawPart (juce::Graphics& graphics, int index, int part,
                                 juce::Rectangle<float> bounds, bool inactive)
 {
@@ -417,6 +449,7 @@ void LyricsComponent::drawPart (juce::Graphics& graphics, int index, int part,
             return lookup (path);
         };
     }
+    if (! inactive && segment.role == Role::original) applyWordAnimation (context, index);
     if (! compact())
         if (const auto textStyle = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, slot, context))
         {
@@ -433,6 +466,8 @@ void LyricsComponent::drawPart (juce::Graphics& graphics, int index, int part,
                     const auto end = juce::jmin (lines.size(), start + maximumLines);
                     context.primaryText = fullText.substring (static_cast<int> (lines[start].getStart()),
                         static_cast<int> (lines[end - 1].getEnd())).trimEnd();
+                    if (! inactive && segment.role == Role::original)
+                        applyWordAnimation (context, index, static_cast<int> (lines[start].getStart()));
                     context.bounds = context.contentBounds = bounds.withY (bounds.getY()
                         + static_cast<float> (start) * textStyle->font.getHeight())
                         .withHeight (std::ceil (static_cast<float> (end - start) * textStyle->font.getHeight()));

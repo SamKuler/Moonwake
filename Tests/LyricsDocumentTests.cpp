@@ -54,6 +54,15 @@ public:
         beginTest ("Enhanced LRC and LX word timing render readable original sentences");
         expect (parseLyrics ("[00:01.200]<00:01.200>Hello <00:01.700>world<00:02.100>", document).wasOk());
         expectEquals (document.lines.front().text, juce::String ("Hello world"));
+        expectEquals (static_cast<int> (document.lines.front().words.size()), 2);
+        if (document.lines.front().words.size() == 2)
+        {
+            const auto& words = document.lines.front().words;
+            expect (words[0].characters == juce::Range<int> (0, 6));
+            expectWithinAbsoluteError (words[0].startSeconds, 1.2, 0.00001);
+            expectWithinAbsoluteError (words[0].endSeconds, 1.7, 0.00001);
+            expectWithinAbsoluteError (words[1].endSeconds, 2.1, 0.00001);
+        }
         expect (parseLyricsBundle ({ {}, juce::String::fromUTF8 ("[00:01.2]你好世界"), {},
                                     "[00:01.200]<0,500>Hello <500,400>world" }, document).wasOk());
         if (! document.lines.empty())
@@ -61,6 +70,32 @@ public:
             expectEquals (document.lines.front().text, juce::String ("Hello world"));
             expectEquals (document.lines.front().translation, juce::String::fromUTF8 ("你好世界"));
         }
+        beginTest ("Word ranges survive stream matching, offsets, repeated cues and grouped lines");
+        expect (parseLyricsBundle ({ "[offset:200]\n[00:01.200]Hello world", {}, {},
+            "[offset:200]\n[00:01.200]<0,500>Hello <500,400>world" }, document).wasOk());
+        expectEquals (static_cast<int> (document.lines.front().words.size()), 2);
+        if (document.lines.front().words.size() == 2)
+        {
+            expectWithinAbsoluteError (document.lines.front().words[0].startSeconds, 1.0, 0.00001);
+            expectWithinAbsoluteError (document.lines.front().words[1].endSeconds, 1.9, 0.00001);
+        }
+        expect (parseLyricsBundle ({ "[00:01.2]Different text", {}, {},
+            "[00:01.2]<0,500>Hello <500,400>world" }, document).wasOk());
+        expect (document.lines.front().words.empty(), "Different recordings cannot share word ranges");
+        expect (parseLyrics ("[offset:200]\n[00:01][00:03]<00:01>One <00:01.5>two<00:02>\n[00:01]<00:01>Three<00:02>", document).wasOk());
+        expectEquals (static_cast<int> (document.lines.front().words.size()), 3);
+        if (document.lines.front().words.size() == 3)
+        {
+            expect (document.lines.front().words[2].characters == juce::Range<int> (8, 13));
+            expectWithinAbsoluteError (document.lines[1].words[0].startSeconds, 2.8, 0.00001);
+        }
+        expect (parseLyrics ("[00:01]<00:01>One\n[00:03]<00:03>Last", document).wasOk());
+        expectWithinAbsoluteError (document.lines.front().words.front().endSeconds, 3.0, 0.00001);
+        expectWithinAbsoluteError (document.lines.back().words.front().endSeconds, 3.0, 0.00001);
+        expect (parseLyrics ("[00:01]<00:01>A < B<00:02>", document).wasOk());
+        expect (document.lines.front().words.front().characters == juce::Range<int> (0, 5));
+        expectWithinAbsoluteError (document.lines.front().words.front().endSeconds, 2.0, 0.00001);
+
         beginTest ("Untimed auxiliary text stays complete without guessed line alignment");
         expect (parseLyricsBundle ({ "[00:01]One\n[00:03]Two", juce::String::fromUTF8 ("一\n二"), "ichi\nni", {} }, document).wasOk());
         expectEquals (static_cast<int> (document.lines.size()), 2);

@@ -79,6 +79,7 @@ private:
     void updateFollowPosition (bool animate);
     void scrollTo (float);
     void updateHoveredLine();
+    void applyWordAnimation (SkinRenderContext&, int row, int textOffset = 0) const;
     void timerCallback() override;
     [[nodiscard]] juce::Font textFont (const SkinFontValue&, float) const;
 
