@@ -1389,7 +1389,8 @@
         "toolbar.window": "textButton.listening",
         "toolbar.actionIcon": "textButton.listeningTaskIcon",
         "toolbar.track": "label.listeningRoomTitle",
-        "panel.insertion": "surface.listeningPanelInsertion"
+        "panel.insertion": "surface.listeningPanelInsertion",
+        "toolbar.freezeIcon": "textButton.listeningTaskIcon"
       }
     },
     "studio": {
@@ -1408,7 +1409,8 @@
         "toolbar.window": "textButton.studio",
         "toolbar.actionIcon": "textButton.studioTaskIcon",
         "toolbar.track": "label.studioRoomTitle",
-        "panel.insertion": "surface.studioPanelInsertion"
+        "panel.insertion": "surface.studioPanelInsertion",
+        "toolbar.freezeIcon": "textButton.studioTaskIcon"
       }
     }
   },

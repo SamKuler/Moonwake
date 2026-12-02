@@ -272,7 +272,7 @@ const std::map<juce::String, juce::String>& iconPathData()
 std::vector<SkinComponentDescriptor::Slot> visualiserToolbarSlots()
 {
     return { { "toolbar.window", "textButton", false }, { "toolbar.actionIcon", "textButton", false },
-             { "toolbar.freeze", "toggleButton" }, { "toolbar.clear", "textButton" },
+             { "toolbar.freezeIcon", "textButton", false }, { "toolbar.freeze", "toggleButton" }, { "toolbar.clear", "textButton" },
              { "toolbar.selector", "comboBox" }, { "toolbar.status", "label" } };
 }
 

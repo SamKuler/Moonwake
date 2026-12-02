@@ -190,7 +190,8 @@ public:
             expect (freezeControl != nullptr);
             if (! freezeControl) return;
             expectEquals (freezeControl->getProperties()[JuceSkinAdapter::styleProperty].toString(),
-                          dark ? juce::String ("toggleButton.studio") : juce::String ("toggleButton.listening"));
+                          dark ? juce::String ("textButton.studioTaskIcon") : juce::String ("textButton.listeningTaskIcon"));
+            expectEquals (freezeControl->getWidth(), freezeControl->getHeight());
             expect (analyser.beginBlock() != 0);
             const auto* tools = page->component ("visualizer.toolbar");
             const auto* title = page->component ("transport.title");
@@ -972,6 +973,7 @@ public:
         auto skin = std::make_shared<CompiledSkin> (*manager.activeSession()->compiledSkin());
         auto& textTools = skin->renderers.at ("visualizer.default");
         textTools.slotStyles.erase ("toolbar.actionIcon");
+        textTools.slotStyles.erase ("toolbar.freezeIcon");
         textTools.slotStyles.erase ("toolbar.window");
         auto session = std::make_shared<SkinSession> (skin, false);
         SkinRenderer renderer;

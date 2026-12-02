@@ -122,7 +122,7 @@ public:
     [[nodiscard]] std::optional<SkinResolvedControlStyle> controlStyleFor (
         const juce::Component&, SkinRenderTarget, SkinRenderContext = {}) const;
     [[nodiscard]] bool usesContext (const juce::Component&, SkinRenderTarget, juce::StringRef) const;
-    void applyActionIcon (juce::TextButton&, const juce::Component& owner, SkinRenderTarget,
+    void applyActionIcon (juce::Button&, const juce::Component& owner, SkinRenderTarget,
                           juce::StringRef iconSlot, juce::StringRef textSlot, juce::StringRef glyph) const;
     bool hasSlotStyle (const juce::Component& owner, SkinRenderTarget, juce::StringRef slot) const;
     void applySlotStyle (juce::Component& child, const juce::Component& owner,

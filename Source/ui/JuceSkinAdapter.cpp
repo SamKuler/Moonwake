@@ -792,6 +792,11 @@ void JuceSkinAdapter::drawToggleButton (
     juce::Graphics& graphics, juce::ToggleButton& button,
     bool highlighted, bool down)
 {
+    if (button.getProperties()[SkinComponentBindings::iconPresentationProperty].toString() == "only")
+    {
+        drawButtonBackground (graphics, button, {}, highlighted, down);
+        return;
+    }
     SkinRenderContext context;
     context.state = stateFor (button, highlighted, down, button.getToggleState());
     context.primaryText = button.getButtonText();
@@ -1460,7 +1465,7 @@ std::optional<SkinResolvedControlStyle> JuceSkinAdapter::controlStyleFor (
     return controls;
 }
 
-void JuceSkinAdapter::applyActionIcon (juce::TextButton& button, const juce::Component& owner,
+void JuceSkinAdapter::applyActionIcon (juce::Button& button, const juce::Component& owner,
                                        SkinRenderTarget target, juce::StringRef iconSlot,
                                        juce::StringRef textSlot, juce::StringRef glyph) const
 {

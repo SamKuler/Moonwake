@@ -64,6 +64,7 @@ void AudioVisualiserToolbar::refresh()
 {
     const auto& data = shared.snapshot();
     freeze.setToggleState (allFrozen && allFrozen(), juce::dontSendNotification);
+    freeze.setTooltip (freeze.getToggleState() ? "Resume all panels on this page" : freeze.getTitle());
     if (allowTrack && trackLabel.getText() != shared.trackCaption())
     {
         trackLabel.setText (shared.trackCaption(), juce::dontSendNotification);
@@ -85,7 +86,7 @@ void AudioVisualiserToolbar::refresh()
 void AudioVisualiserToolbar::resized()
 {
     if (getParentComponent() == nullptr) return;
-    adapter.applySlotStyle (freeze, owner, target, "toolbar.freeze");
+    adapter.applyActionIcon (freeze, owner, target, "toolbar.freezeIcon", "toolbar.freeze", "pause");
     adapter.applyActionIcon (addPanel, owner, target, "toolbar.actionIcon", "toolbar.clear", "add");
     adapter.applyActionIcon (clear, owner, target, "toolbar.actionIcon", "toolbar.clear", "reload");
     adapter.applyActionIcon (window, owner, target, "toolbar.actionIcon",

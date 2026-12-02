@@ -2611,7 +2611,8 @@ online 布局提供 `player.open`、`settings.open`、`app.status` 以及常规�
 | plot.options | textButton | 可选的图表设置图标，使用 more。缺省时使用 plot.focus 文字动作 |
 | toolbar.actionIcon | textButton | 可选的工具栏图标，使用 add、reload 和 openWindow。按钮的名称和提示由应用提供 |
 | toolbar.window | textButton | 返回窗口或独立工具栏的窗口动作。普通页面的窗口管理入口收纳于添加菜单，缺省时沿用 toolbar.clear |
-| toolbar.freeze | toggleButton | 冻结或恢复当前页面全部面板 |
+| toolbar.freezeIcon | textButton | 可选的冻结图标，用 pause 绘制。选中态表示当前页全部面板已冻结 |
+| toolbar.freeze | toggleButton | 文字版冻结开关，省略 toolbar.freezeIcon 时使用 |
 | toolbar.clear | textButton | 清除当前页面各实例的历史 |
 | toolbar.selector | comboBox | 保留的兼容绘制槽；声道选择由各面板 Options 菜单提供 |
 | toolbar.status | label | 输出声道数、采样率、设备和中断状态 |

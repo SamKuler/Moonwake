@@ -267,9 +267,16 @@ public:
         expect (freezePage && clearPage);
         if (freezePage && clearPage)
         {
+            // The dashboard fixture uses a peer without a native accessibility tree.
+            auto accessible = static_cast<juce::Component*> (freezePage)->createAccessibilityHandler();
+            expect (accessible && accessible->getRole() == juce::AccessibilityRole::toggleButton
+                    && accessible->getCurrentState().isCheckable() && ! accessible->getCurrentState().isChecked());
+            const auto liveButton = imageFingerprint (freezePage->createComponentSnapshot (freezePage->getLocalBounds()));
             freezePage->onClick();
             expectEquals (counter.count, 1);
             expect (freezePage->getToggleState());
+            expect (accessible && accessible->getCurrentState().isChecked());
+            expect (imageFingerprint (freezePage->createComponentSnapshot (freezePage->getLocalBounds())) != liveButton);
             expect (left.isFrozen() && ! right.isFrozen());
             const auto externalHistory = right.history().size();
             clearPage->onClick();
@@ -291,7 +298,7 @@ public:
         beginTest ("Text-only third-party toolbar fits the public minimum and keeps every action reachable");
         auto textSkin = std::make_shared<CompiledSkin> (*session->compiledSkin());
         auto& textTools = textSkin->renderers.at ("visualizer.default");
-        textTools.slotStyles.erase ("toolbar.actionIcon");
+        textTools.slotStyles.erase ("toolbar.freezeIcon");
         textTools.slotStyles.erase ("toolbar.window");
         auto textSession = std::make_shared<SkinSession> (textSkin, false);
         JuceSkinAdapter textAdapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& name)
@@ -311,6 +318,11 @@ public:
         expect (managedWindow && managedWindow->isVisible(), "A dedicated return action stays in the toolbar");
         textToolbar.setWindowAction ("Open window", "Open an analysis window", "openWindow", [] {});
         textToolbar.setSize (350, 32);
+        auto* legacyFreeze = dashboardButton (textToolbar, "Freeze all panels on this page");
+        auto* iconAdd = dashboardButton (textToolbar, "Add analysis panel");
+        expect (legacyFreeze && iconAdd && legacyFreeze->getWidth() > iconAdd->getWidth(),
+                "Skins with action icons and a text freeze toggle retain room for its caption");
+        textTools.slotStyles.erase ("toolbar.actionIcon");
         for (const int gap : { 8, 24 })
         for (const int rate : { 48000, 192000 })
         {

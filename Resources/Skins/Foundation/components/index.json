@@ -483,7 +483,8 @@
         "toolbar.window": "textButton.default",
         "toolbar.actionIcon": "textButton.iconNeutral",
         "toolbar.track": "label.title",
-        "panel.insertion": "surface.panelInsertion"
+        "panel.insertion": "surface.panelInsertion",
+        "toolbar.freezeIcon": "textButton.iconNeutral"
       }
     }
   },
