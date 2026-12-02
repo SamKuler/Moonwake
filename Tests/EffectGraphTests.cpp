@@ -343,9 +343,29 @@ public:
                 expectWithinAbsoluteError (block.getSample (channel, 0),
                     static_cast<float> (channel + 1) * (channel == 0 ? 2.0f : 1.0f), 0.0001f);
             expect (graph.beginStateCapture());
-            expect (! graph.clearTails (error));
-            expect (error.isNotEmpty());
+            expect (graph.clearTails (error), error);
+            expect (error.isEmpty());
+            block = signal (layout.size());
+            expect (! graph.processBlock (block, midi).processed,
+                    "The outer capture remains active after a nested clear finishes.");
+            for (int channel = 0; channel < layout.size(); ++channel)
+                expectWithinAbsoluteError (block.getSample (channel, 0), static_cast<float> (channel + 1), 0.0001f);
+
+            bool competingClear = true;
+            juce::String competingError;
+            std::thread competitor ([&] { competingClear = graph.clearTails (competingError); });
+            competitor.join();
+            expect (! competingClear, "A different control thread cannot clear tails during the outer capture.");
+            expect (competingError.isNotEmpty());
             graph.endStateCapture();
+            for (int i = 0; i < 3; ++i)
+            {
+                block = signal (layout.size());
+                expect (graph.processBlock (block, midi).processed, "Releasing the outer capture resumes processing.");
+            }
+            for (int channel = 0; channel < layout.size(); ++channel)
+                expectWithinAbsoluteError (block.getSample (channel, 0),
+                    static_cast<float> (channel + 1) * (channel == 0 ? 2.0f : 1.0f), 0.0001f);
         }
 
         beginTest ("rejects a stereo-only effect in an active 5.1 graph");
