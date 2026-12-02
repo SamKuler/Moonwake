@@ -7,6 +7,7 @@
 #include "ui/OutputMixerComponent.h"
 #include "ui/LyricsComponent.h"
 #include "ui/SkinEffectChainViewport.h"
+#include "ui/PluginEditorHost.h"
 #include "fixtures/NativeTestWindow.h"
 #include "fixtures/TestComponentPeer.h"
 
@@ -1212,11 +1213,21 @@ public:
                             && std::abs (static_cast<int> (actual.getBlue()) - expected.getBlue()) <= 2,
                             message + ": " + actual.toString() + " vs " + expected.toString());
                 };
+                const auto frameScale = UiMotionImage::snapshotScale (root, bounds);
+                const auto pixelAt = [frameScale] (const juce::Image& image, int x, int y)
+                {
+                    return image.getPixelAt (juce::roundToInt (static_cast<float> (x) * frameScale),
+                                             juce::roundToInt (static_cast<float> (y) * frameScale));
+                };
                 const auto render = [&]
                 {
-                    juce::Image image (juce::Image::ARGB, bounds.getWidth(), bounds.getHeight(), true);
+                    // Compare live frames and transition snapshots on the same device-pixel grid.
+                    juce::Image image (juce::Image::ARGB,
+                        juce::roundToInt (static_cast<float> (bounds.getWidth()) * frameScale),
+                        juce::roundToInt (static_cast<float> (bounds.getHeight()) * frameScale), true, juce::SoftwareImageType());
                     juce::Graphics g (image);
                     g.fillAll (host.backgroundColour());
+                    g.addTransform (juce::AffineTransform::scale (frameScale));
                     root.paintEntireComponent (g, true);
                     return image;
                 };
@@ -1237,16 +1248,16 @@ public:
                 apply (ListeningView::lyrics);
                 const auto initial = render();
                 for (const auto point : points)
-                    expectPixelNear (initial.getPixelAt (point.x, point.y), original.getPixelAt (point.x, point.y),
+                    expectPixelNear (pixelAt (initial, point.x, point.y), pixelAt (original, point.x, point.y),
                                      "Incoming region " + point.toString() + " starts on the outgoing frame");
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
                 const auto during = render();
                 std::vector<float> weights;
                 for (const auto point : points)
                 {
-                    const auto before = original.getPixelAt (point.x, point.y);
-                    const auto after = target.getPixelAt (point.x, point.y);
-                    const auto current = during.getPixelAt (point.x, point.y);
+                    const auto before = pixelAt (original, point.x, point.y);
+                    const auto after = pixelAt (target, point.x, point.y);
+                    const auto current = pixelAt (during, point.x, point.y);
                     if (point == backgroundPoint)
                     {
                         expectPixelNear (after, before, "Focused pages share the same artwork background");
@@ -1280,17 +1291,24 @@ public:
                 const auto reversed = render();
                 for (const auto point : points)
                 {
-                    const auto before = during.getPixelAt (point.x, point.y), after = reversed.getPixelAt (point.x, point.y);
+                    const auto before = pixelAt (during, point.x, point.y), after = pixelAt (reversed, point.x, point.y);
                     expectPixelNear (after, before, "Reversing the page transition preserves the displayed pixels");
                 }
                 host.finishAnimations();
-                expect (render().getPixelAt (points[0].x, points[0].y) == original.getPixelAt (points[0].x, points[0].y));
+                expect (pixelAt (render(), points[0].x, points[0].y) == pixelAt (original, points[0].x, points[0].y));
                 expect (host.apply (SkinLayoutEntry::effects, bounds, 1, report, WorkspaceMode::studio, state), report.toText());
                 expect (host.isAnimationDriveActive(), "An outgoing content frame overlaps the native editor during capture");
                 auto& native = dynamic_cast<ColourProbe&> (*controls.at ("effects.chain"));
-                native.paints = 0;
+                juce::AudioProcessorGraph nativeProcessor;
+                PluginEditorHost nativeEditor (nativeProcessor);
+                ColourProbe nativePaint (juce::Colours::green);
+                native.addAndMakeVisible (nativeEditor);
+                nativeEditor.setBounds (20, 20, 180, 100);
+                nativeEditor.addAndMakeVisible (nativePaint);
+                nativePaint.setBounds (nativeEditor.getLocalBounds());
+                nativePaint.paints = 0;
                 host.animateNextContentChange();
-                expectEquals (native.paints, 0, "Page capture must not paint an embedded native editor");
+                expectEquals (nativePaint.paints, 0, "Page capture must not paint an embedded native editor");
                 expect (native.isVisible());
                 host.finishAnimations();
                 expect (host.apply (SkinLayoutEntry::library, bounds, 1, report, WorkspaceMode::listening, state), report.toText());
@@ -1300,16 +1318,66 @@ public:
                 apply (ListeningView::lyrics);
                 const auto fromLibrary = render();
                 for (const auto point : points)
-                    expectPixelNear (fromLibrary.getPixelAt (point.x, point.y), libraryFrame.getPixelAt (point.x, point.y),
+                    expectPixelNear (pixelAt (fromLibrary, point.x, point.y), pixelAt (libraryFrame, point.x, point.y),
                                      "A pre-captured Library frame covers every incoming Lyrics region");
                 host.finishAnimations();
                 expect (host.apply (SkinLayoutEntry::library, bounds, 1, report, WorkspaceMode::listening, state), report.toText());
                 host.finishAnimations();
                 host.animateNextContentChange();
                 expect (host.apply (SkinLayoutEntry::studio, bounds, 1, report, WorkspaceMode::studio, state), report.toText());
-                const auto nativePoint = rootBoundsFor (root, native).getCentre();
-                expect (render().getPixelAt (nativePoint.x, nativePoint.y) == juce::Colours::green,
+                const auto nativePoint = rootBoundsFor (root, nativeEditor).getCentre();
+                expect (pixelAt (render(), nativePoint.x, nativePoint.y) == juce::Colours::green,
                         "A pre-captured Library frame leaves the incoming native editor unobscured");
+
+                nativeEditor.setBounds (80, 50, 280, 150);
+                nativePaint.setBounds (nativeEditor.getLocalBounds());
+                const auto resizedNativePoint = rootBoundsFor (root, nativeEditor).getBottomRight().translated (-8, -8);
+                expect (pixelAt (render(), resizedNativePoint.x, resizedNativePoint.y) == juce::Colours::green,
+                        "An editor resized after layout commit stays outside the page snapshot");
+                nativeEditor.setAlpha (0.0f);
+                expectPixelNear (pixelAt (render(), resizedNativePoint.x, resizedNativePoint.y),
+                                pixelAt (libraryFrame, resizedNativePoint.x, resizedNativePoint.y),
+                                "A transparent editor leaves the outgoing page intact");
+                nativeEditor.setAlpha (1.0f);
+                nativeEditor.setVisible (false);
+                const auto coveredNativePoint = pixelAt (render(), resizedNativePoint.x, resizedNativePoint.y);
+                expectPixelNear (coveredNativePoint, pixelAt (libraryFrame, resizedNativePoint.x, resizedNativePoint.y),
+                                "Hiding the editor restores the outgoing page over its former bounds");
+                beginTest ("Effect rack page switches preserve the complete outgoing frame at " + bounds.toString() + (dark ? " dark" : " light"));
+                for (const auto page : { SkinLayoutEntry::listening, SkinLayoutEntry::library,
+                                         SkinLayoutEntry::collection, SkinLayoutEntry::online, SkinLayoutEntry::settings })
+                for (const auto destination : { SkinLayoutEntry::studio, SkinLayoutEntry::effects })
+                for (const bool precaptured : { false, true })
+                {
+                    const auto switchTo = [&] (SkinLayoutEntry entry)
+                    {
+                        state.listeningView = ListeningView::deck;
+                        expect (host.apply (entry, bounds, 1, report,
+                            entry == SkinLayoutEntry::studio || entry == SkinLayoutEntry::effects
+                                ? WorkspaceMode::studio : WorkspaceMode::listening, state), report.toText());
+                    };
+                    switchTo (destination);
+                    host.finishAnimations();
+                    const auto rackPoint = rootBoundsFor (root, *controls.at ("effects.chain")).getCentre();
+                    switchTo (page);
+                    host.finishAnimations();
+                    const auto before = render();
+                    if (precaptured) host.animateNextContentChange();
+                    switchTo (destination);
+                    expectPixelNear (pixelAt (render(), rackPoint.x, rackPoint.y),
+                        pixelAt (before, rackPoint.x, rackPoint.y),
+                        skinLayoutEntryName (page) + " -> " + skinLayoutEntryName (destination) + " keeps the outgoing rack-region pixels");
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+                    const auto middle = render();
+                    if (precaptured) host.animateNextContentChange();
+                    switchTo (page);
+                    expectPixelNear (pixelAt (render(), rackPoint.x, rackPoint.y),
+                        pixelAt (middle, rackPoint.x, rackPoint.y), "Rapid reversal preserves the displayed rack region");
+                    host.finishAnimations();
+                    expectPixelNear (pixelAt (render(), rackPoint.x, rackPoint.y),
+                        pixelAt (before, rackPoint.x, rackPoint.y), "Returning restores the complete page");
+                    expect (root.getBounds() == bounds, "Page switching preserves window bounds");
+                }
 
                 beginTest ("Sources uses the settings page fade at " + bounds.toString() + (dark ? " dark" : " light"));
                 const auto settings = [&] (SettingsSection section)
@@ -1388,9 +1456,16 @@ public:
         expect (nativeHost.apply (SkinLayoutEntry::listening, nativeRoot.getLocalBounds(), 1, report), report.toText());
         auto& nativeOverlay = dynamic_cast<ColourProbe&> (*nativeControls.at ("effects.chain"));
         expect (nativeOverlay.isShowing() && rootBoundsFor (nativeRoot, nativeOverlay) == nativeRoot.getLocalBounds());
-        nativeOverlay.paints = 0;
+        juce::AudioProcessorGraph overlayProcessor;
+        PluginEditorHost overlayEditor (overlayProcessor);
+        ColourProbe overlayPaint (juce::Colours::green);
+        nativeOverlay.addAndMakeVisible (overlayEditor);
+        overlayEditor.setBounds (20, 20, 180, 100);
+        overlayEditor.addAndMakeVisible (overlayPaint);
+        overlayPaint.setBounds (overlayEditor.getLocalBounds());
+        overlayPaint.paints = 0;
         nativeHost.animateNextContentChange();
-        expectEquals (nativeOverlay.paints, 0, "Native isolation follows the editor binding, including auto-hide overlays");
+        expectEquals (overlayPaint.paints, 0, "Native isolation follows the editor host, including auto-hide overlays");
         nativeHost.clear();
 
         beginTest ("Page capture skips native children inside a buffered controls group");
@@ -1424,9 +1499,9 @@ public:
         for (auto* layer = nativeOverlay.getParentComponent(); layer != nullptr; layer = layer->getParentComponent())
             hasHostCache |= layer->getCachedComponentImage() != nullptr;
         expect (hasHostCache, "The fixture exercises an active host bitmap cache");
-        nativeOverlay.paints = 0;
+        overlayPaint.paints = 0;
         nativeHost.animateNextContentChange();
-        expectEquals (nativeOverlay.paints, 0, "Clipped page capture must bypass native-containing ancestor caches");
+        expectEquals (overlayPaint.paints, 0, "Clipped page capture must bypass native-containing ancestor caches");
         nativeHost.clear();
     }
 };

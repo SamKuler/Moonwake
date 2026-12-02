@@ -2,6 +2,7 @@
 #include "SkinLayoutHost.h"
 
 #include "JuceSkinAdapter.h"
+#include "PluginEditorHost.h"
 #include "SkinTableListBox.h"
 #include "UiValueAnimation.h"
 #include "UiMotionImage.h"
@@ -690,12 +691,42 @@ private:
 
 struct SkinLayoutHost::MotionState
 {
+    template <typename Callback>
+    static void forEachNativeEditor (juce::Component& component, Callback&& visit)
+    {
+        if (! component.isVisible() || component.getAlpha() <= 0.0f) return;
+        if (auto* editor = dynamic_cast<PluginEditorHost*> (&component))
+        {
+            if (! editor->isFloating()) visit (*editor);
+            return;
+        }
+        for (auto* child : component.getChildren()) forEachNativeEditor (*child, visit);
+    }
+    static juce::Rectangle<int> visibleEditorBounds (juce::Component& relativeTo, juce::Component& editor)
+    {
+        auto area = relativeTo.getLocalArea (&editor, editor.getLocalBounds());
+        for (auto* parent = editor.getParentComponent(); parent != nullptr; parent = parent->getParentComponent())
+        {
+            if (parent->getAlpha() <= 0.0f) return {};
+            area = area.getIntersection (relativeTo.getLocalArea (parent, parent->getLocalBounds()));
+        }
+        return area;
+    }
     class Snapshot final : public juce::Component
     {
     public:
         explicit Snapshot (juce::Image value, bool blocksPointer = false) : image (std::move (value))
         { setInterceptsMouseClicks (blocksPointer, false); }
-        void paint (juce::Graphics& g) override { g.drawImage (image, getLocalBounds().toFloat()); }
+        void paint (juce::Graphics& g) override
+        {
+            // Editor layout and creation can finish after the page is committed.
+            // Resolve live native regions at paint time, including viewport clipping.
+            if (nativeRack != nullptr && nativeRack->isShowing())
+                forEachNativeEditor (*nativeRack, [&] (juce::Component& editor)
+                { g.excludeClipRegion (visibleEditorBounds (*this, editor)); });
+            g.drawImage (image, getLocalBounds().toFloat());
+        }
+        juce::Component::SafePointer<juce::Component> nativeRack;
         juce::Image image;
     };
     struct Drawer
@@ -988,10 +1019,10 @@ struct SkinLayoutHost::MotionState
     {
         juce::Rectangle<int> area;
         for (const auto& group : current.contentGroups)
-            if (! group.nativeEditor && (selectedGroups == nullptr || selectedGroups->contains (group.id)))
+            if (selectedGroups == nullptr || selectedGroups->contains (group.id))
                 area = area.getUnion (scene.getLocalArea (group.component, group.component->getLocalBounds()));
         for (const auto& group : incoming.contentGroups)
-            if (! group.nativeEditor && (selectedGroups == nullptr || selectedGroups->contains (group.id)))
+            if (selectedGroups == nullptr || selectedGroups->contains (group.id))
                 area = area.getUnion (incoming.root->getLocalArea (group.component, group.component->getLocalBounds()));
         for (const auto& [key, group] : current.overlayGroups)
             if (key.startsWith ("controls:"))
@@ -1013,11 +1044,6 @@ struct SkinLayoutHost::MotionState
         // Before-content notifications arrive before the destination layout is known.
         const auto area = incoming != nullptr ? pageBounds (current, *incoming, selectedGroups) : scene.getLocalBounds();
         if (area.isEmpty()) return {};
-        // Host caches regenerate whole layers, bypassing the snapshot's native-editor clip.
-        for (const auto& placement : current.placements)
-            if (placement.id == "effects.chain" && placement.visible && placement.alpha > 0)
-                for (auto* layer = placement.wrapper; layer != &scene; layer = layer->getParentComponent())
-                    layer->setBufferedToImage (false);
         const auto scale = UiMotionImage::snapshotScale (scene, area);
         juce::Image image (juce::Image::ARGB,
             juce::jmax (1, juce::roundToInt (static_cast<float> (area.getWidth()) * scale)),
@@ -1033,12 +1059,18 @@ struct SkinLayoutHost::MotionState
         };
         const auto excludeIndependentLayers = [&] (const Runtime& tree)
         {
-            for (const auto& placement : tree.placements)
-                if (placement.id == "effects.chain" && placement.visible && placement.alpha > 0)
-                    excludeSceneBounds (tree.root->getLocalArea (placement.wrapper, placement.wrapper->getLocalBounds()));
             for (const auto& [key, bounds] : tree.overlayBounds)
                 if (! key.startsWith ("controls:")) excludeSceneBounds (bounds);
         };
+        for (const auto& placement : current.placements)
+            if (placement.id == "effects.chain" && placement.visible && placement.alpha > 0.0f)
+                forEachNativeEditor (*placement.component, [&] (juce::Component& editor)
+                {
+                    // Host caches regenerate whole layers, bypassing the native-editor clip.
+                    for (auto* layer = &editor; layer != &scene; layer = layer->getParentComponent())
+                        layer->setBufferedToImage (false);
+                    excludeSceneBounds (visibleEditorBounds (scene, editor));
+                });
         excludeIndependentLayers (current);
         for (const auto& [key, group] : current.overlayGroups)
             if (! key.startsWith ("controls:"))
@@ -1144,9 +1176,6 @@ struct SkinLayoutHost::MotionState
                                      static_cast<float> (captured->image.getHeight()) / static_cast<float> (area.getHeight()));
                         const auto clearRegion = [&] (juce::Rectangle<int> bounds)
                         { captured->image.clear (bounds.toFloat().transformedBy (toImage).getSmallestIntegerContainer()); };
-                        for (const auto& placement : next.placements)
-                            if (placement.id == "effects.chain" && placement.visible && placement.alpha > 0)
-                                clearRegion (next.root->getLocalArea (placement.wrapper, placement.wrapper->getLocalBounds()));
                         for (const auto& [key, bounds] : next.overlayBounds)
                             if (! key.startsWith ("controls:")) clearRegion (bounds);
                     }
@@ -1215,6 +1244,7 @@ struct SkinLayoutHost::MotionState
     {
         if (pageGhost != nullptr)
         {
+            pageGhost->nativeRack = next.bindings.find ("effects.chain");
             scene.addAndMakeVisible (*pageGhost);
             pageGhost->toFront (false);
         }
