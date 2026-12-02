@@ -983,47 +983,46 @@
                     "type": "row",
                     "children": [
                       {
-                        "id": "tape-immersive-local-album-label",
-                        "type": "column",
-                        "children": [
-                          {
-                            "id": "tape-immersive-local-sleeve",
-                            "type": "component",
-                            "component": "transport.artwork",
-                            "style": "artwork.default",
-                            "shrink": 0,
-                            "width": 104,
-                            "height": 104,
-                            "alignSelf": "center"
-                          },
-                          {
-                            "id": "tape-immersive-local-nowPlaying-title",
-                            "type": "component",
-                            "component": "nowPlaying.title",
-                            "style": "label.default",
-                            "shrink": 0,
-                            "height": 24
-                          },
-                          {
-                            "id": "tape-immersive-local-nowPlaying-artist",
-                            "type": "component",
-                            "component": "nowPlaying.artist",
-                            "style": "label.default",
-                            "shrink": 0,
-                            "height": 18
-                          }
-                        ],
-                        "width": 128,
-                        "height": 172,
-                        "shrink": 0,
-                        "gap": 5,
-                        "padding": 8,
-                        "style": "surface.default"
-                      },
-                      {
-                        "id": "tape-immersive-local-control-panel",
+                        "id": "tape-immersive-local-main-module",
                         "type": "row",
                         "children": [
+                          {
+                            "id": "tape-immersive-local-album-label",
+                            "type": "column",
+                            "children": [
+                              {
+                                "id": "tape-immersive-local-sleeve",
+                                "type": "component",
+                                "component": "transport.artwork",
+                                "style": "artwork.default",
+                                "shrink": 0,
+                                "width": 104,
+                                "height": 104,
+                                "alignSelf": "center"
+                              },
+                              {
+                                "id": "tape-immersive-local-nowPlaying-title",
+                                "type": "component",
+                                "component": "nowPlaying.title",
+                                "style": "label.default",
+                                "shrink": 0,
+                                "height": 24
+                              },
+                              {
+                                "id": "tape-immersive-local-nowPlaying-artist",
+                                "type": "component",
+                                "component": "nowPlaying.artist",
+                                "style": "label.default",
+                                "shrink": 0,
+                                "height": 18
+                              }
+                            ],
+                            "width": 128,
+                            "height": 172,
+                            "shrink": 0,
+                            "gap": 5,
+                            "padding": 8
+                          },
                           {
                             "id": "tape-immersive-local-transport-module",
                             "type": "column",
@@ -1148,142 +1147,144 @@
                             "minWidth": 328,
                             "maxWidth": 400,
                             "justify": "center",
-                            "gap": 12,
-                            "style": "surface.default"
-                          },
-                          {
-                            "id": "tape-immersive-local-output-module",
-                            "type": "row",
-                            "width": 472,
-                            "height": 172,
-                            "shrink": 0,
-                            "gap": 12,
-                            "align": "center",
-                            "style": "surface.default",
-                            "children": [
-                              {
-                                "id": "tape-immersive-local-stereo-meters",
-                                "type": "row",
-                                "width": 364,
-                                "height": 140,
-                                "shrink": 0,
-                                "children": [
-                                  {
-                                    "id": "tape-immersive-local-stereo-meters-display",
-                                    "type": "stack",
-                                    "width": 320,
-                                    "height": 140,
-                                    "shrink": 0,
-                                    "children": [
-                                      {
-                                        "id": "tape-immersive-local-meter-face",
-                                        "type": "row",
-                                        "anchors": {
-                                          "top": 0,
-                                          "right": 0,
-                                          "bottom": 0,
-                                          "left": 0
-                                        },
-                                        "gap": 12,
-                                        "justify": "center",
-                                        "align": "center",
-                                        "children": [
-                                          {
-                                            "id": "tape-immersive-local-meter-face-left",
-                                            "type": "visual",
-                                            "style": "surface.tapeVuFace",
-                                            "width": 148,
-                                            "height": 87,
-                                            "shrink": 0
-                                          },
-                                          {
-                                            "id": "tape-immersive-local-meter-face-right",
-                                            "type": "visual",
-                                            "style": "surface.tapeVuFace",
-                                            "width": 148,
-                                            "height": 87,
-                                            "shrink": 0
-                                          }
-                                        ]
-                                      },
-                                      {
-                                        "id": "tape-immersive-local-meter-needles",
-                                        "type": "component",
-                                        "component": "output.stage",
-                                        "style": "outputStage.tapeVu",
-                                        "anchors": {
-                                          "top": 0,
-                                          "right": 0,
-                                          "bottom": 0,
-                                          "left": 0
-                                        }
-                                      }
-                                    ]
-                                  },
-                                  {
-                                    "id": "tape-immersive-local-vu-reference",
-                                    "type": "component",
-                                    "component": "output.vuReference",
-                                    "style": "linearSlider.tapeVuReference",
-                                    "width": 36,
-                                    "height": 140,
-                                    "focusOrder": 17,
-                                    "presentation": "linearVertical",
-                                    "shrink": 0
-                                  }
-                                ],
-                                "gap": 8,
-                                "align": "center"
-                              },
-                              {
-                                "id": "tape-immersive-local-volume-module",
-                                "type": "column",
-                                "width": 96,
-                                "height": 156,
-                                "shrink": 0,
-                                "justify": "center",
-                                "align": "center",
-                                "gap": 3,
-                                "children": [
-                                  {
-                                    "id": "tape-immersive-local-transport-volumeLabel",
-                                    "type": "component",
-                                    "component": "transport.volumeLabel",
-                                    "style": "label.default",
-                                    "shrink": 0,
-                                    "height": 16,
-                                    "width": 96
-                                  },
-                                  {
-                                    "id": "tape-immersive-local-transport-volume",
-                                    "type": "component",
-                                    "component": "transport.volume",
-                                    "style": "rotarySlider.default",
-                                    "shrink": 0,
-                                    "presentation": "rotary",
-                                    "focusOrder": 18,
-                                    "width": 84,
-                                    "height": 84
-                                  },
-                                  {
-                                    "id": "tape-immersive-local-transport-volumeValue",
-                                    "type": "component",
-                                    "component": "transport.volumeValue",
-                                    "style": "label.data",
-                                    "shrink": 0,
-                                    "width": 96,
-                                    "height": 20
-                                  }
-                                ]
-                              }
-                            ]
+                            "gap": 12
                           }
                         ],
                         "gap": 12,
                         "align": "center",
                         "height": 172,
                         "grow": 1,
-                        "maxWidth": 888
+                        "minWidth": 468,
+                        "maxWidth": 540,
+                        "style": "surface.default",
+                        "width": 468
+                      },
+                      {
+                        "id": "tape-immersive-local-output-module",
+                        "type": "row",
+                        "width": 472,
+                        "height": 172,
+                        "shrink": 0,
+                        "gap": 12,
+                        "align": "center",
+                        "style": "surface.default",
+                        "children": [
+                          {
+                            "id": "tape-immersive-local-stereo-meters",
+                            "type": "row",
+                            "width": 364,
+                            "height": 140,
+                            "shrink": 0,
+                            "children": [
+                              {
+                                "id": "tape-immersive-local-stereo-meters-display",
+                                "type": "stack",
+                                "width": 320,
+                                "height": 140,
+                                "shrink": 0,
+                                "children": [
+                                  {
+                                    "id": "tape-immersive-local-meter-face",
+                                    "type": "row",
+                                    "anchors": {
+                                      "top": 0,
+                                      "right": 0,
+                                      "bottom": 0,
+                                      "left": 0
+                                    },
+                                    "gap": 12,
+                                    "justify": "center",
+                                    "align": "center",
+                                    "children": [
+                                      {
+                                        "id": "tape-immersive-local-meter-face-left",
+                                        "type": "visual",
+                                        "style": "surface.tapeVuFace",
+                                        "width": 148,
+                                        "height": 87,
+                                        "shrink": 0
+                                      },
+                                      {
+                                        "id": "tape-immersive-local-meter-face-right",
+                                        "type": "visual",
+                                        "style": "surface.tapeVuFace",
+                                        "width": 148,
+                                        "height": 87,
+                                        "shrink": 0
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "id": "tape-immersive-local-meter-needles",
+                                    "type": "component",
+                                    "component": "output.stage",
+                                    "style": "outputStage.tapeVu",
+                                    "anchors": {
+                                      "top": 0,
+                                      "right": 0,
+                                      "bottom": 0,
+                                      "left": 0
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "id": "tape-immersive-local-vu-reference",
+                                "type": "component",
+                                "component": "output.vuReference",
+                                "style": "linearSlider.tapeVuReference",
+                                "width": 36,
+                                "height": 140,
+                                "focusOrder": 17,
+                                "presentation": "linearVertical",
+                                "shrink": 0
+                              }
+                            ],
+                            "gap": 8,
+                            "align": "center"
+                          },
+                          {
+                            "id": "tape-immersive-local-volume-module",
+                            "type": "column",
+                            "width": 96,
+                            "height": 156,
+                            "shrink": 0,
+                            "justify": "center",
+                            "align": "center",
+                            "gap": 3,
+                            "children": [
+                              {
+                                "id": "tape-immersive-local-transport-volumeLabel",
+                                "type": "component",
+                                "component": "transport.volumeLabel",
+                                "style": "label.default",
+                                "shrink": 0,
+                                "height": 16,
+                                "width": 96
+                              },
+                              {
+                                "id": "tape-immersive-local-transport-volume",
+                                "type": "component",
+                                "component": "transport.volume",
+                                "style": "rotarySlider.default",
+                                "shrink": 0,
+                                "presentation": "rotary",
+                                "focusOrder": 18,
+                                "width": 84,
+                                "height": 84
+                              },
+                              {
+                                "id": "tape-immersive-local-transport-volumeValue",
+                                "type": "component",
+                                "component": "transport.volumeValue",
+                                "style": "label.data",
+                                "shrink": 0,
+                                "width": 96,
+                                "height": 20
+                              }
+                            ]
+                          }
+                        ]
                       }
                     ],
                     "align": "center",
@@ -1602,47 +1603,46 @@
                     "type": "row",
                     "children": [
                       {
-                        "id": "tape-immersive-system-album-label",
-                        "type": "column",
-                        "children": [
-                          {
-                            "id": "tape-immersive-system-sleeve",
-                            "type": "component",
-                            "component": "transport.artwork",
-                            "style": "artwork.default",
-                            "shrink": 0,
-                            "width": 104,
-                            "height": 104,
-                            "alignSelf": "center"
-                          },
-                          {
-                            "id": "tape-immersive-system-nowPlaying-title",
-                            "type": "component",
-                            "component": "nowPlaying.title",
-                            "style": "label.default",
-                            "shrink": 0,
-                            "height": 24
-                          },
-                          {
-                            "id": "tape-immersive-system-nowPlaying-artist",
-                            "type": "component",
-                            "component": "nowPlaying.artist",
-                            "style": "label.default",
-                            "shrink": 0,
-                            "height": 18
-                          }
-                        ],
-                        "width": 128,
-                        "height": 172,
-                        "shrink": 0,
-                        "gap": 5,
-                        "padding": 8,
-                        "style": "surface.default"
-                      },
-                      {
-                        "id": "tape-immersive-system-control-panel",
+                        "id": "tape-immersive-system-main-module",
                         "type": "row",
                         "children": [
+                          {
+                            "id": "tape-immersive-system-album-label",
+                            "type": "column",
+                            "children": [
+                              {
+                                "id": "tape-immersive-system-sleeve",
+                                "type": "component",
+                                "component": "transport.artwork",
+                                "style": "artwork.default",
+                                "shrink": 0,
+                                "width": 104,
+                                "height": 104,
+                                "alignSelf": "center"
+                              },
+                              {
+                                "id": "tape-immersive-system-nowPlaying-title",
+                                "type": "component",
+                                "component": "nowPlaying.title",
+                                "style": "label.default",
+                                "shrink": 0,
+                                "height": 24
+                              },
+                              {
+                                "id": "tape-immersive-system-nowPlaying-artist",
+                                "type": "component",
+                                "component": "nowPlaying.artist",
+                                "style": "label.default",
+                                "shrink": 0,
+                                "height": 18
+                              }
+                            ],
+                            "width": 128,
+                            "height": 172,
+                            "shrink": 0,
+                            "gap": 5,
+                            "padding": 8
+                          },
                           {
                             "id": "tape-immersive-system-transport-module",
                             "type": "column",
@@ -1794,142 +1794,144 @@
                             "minWidth": 328,
                             "maxWidth": 400,
                             "justify": "center",
-                            "gap": 8,
-                            "style": "surface.default"
-                          },
-                          {
-                            "id": "tape-immersive-system-output-module",
-                            "type": "row",
-                            "width": 472,
-                            "height": 172,
-                            "shrink": 0,
-                            "gap": 12,
-                            "align": "center",
-                            "style": "surface.default",
-                            "children": [
-                              {
-                                "id": "tape-immersive-system-stereo-meters",
-                                "type": "row",
-                                "width": 364,
-                                "height": 140,
-                                "shrink": 0,
-                                "children": [
-                                  {
-                                    "id": "tape-immersive-system-stereo-meters-display",
-                                    "type": "stack",
-                                    "width": 320,
-                                    "height": 140,
-                                    "shrink": 0,
-                                    "children": [
-                                      {
-                                        "id": "tape-immersive-system-meter-face",
-                                        "type": "row",
-                                        "anchors": {
-                                          "top": 0,
-                                          "right": 0,
-                                          "bottom": 0,
-                                          "left": 0
-                                        },
-                                        "gap": 12,
-                                        "justify": "center",
-                                        "align": "center",
-                                        "children": [
-                                          {
-                                            "id": "tape-immersive-system-meter-face-left",
-                                            "type": "visual",
-                                            "style": "surface.tapeVuFace",
-                                            "width": 148,
-                                            "height": 87,
-                                            "shrink": 0
-                                          },
-                                          {
-                                            "id": "tape-immersive-system-meter-face-right",
-                                            "type": "visual",
-                                            "style": "surface.tapeVuFace",
-                                            "width": 148,
-                                            "height": 87,
-                                            "shrink": 0
-                                          }
-                                        ]
-                                      },
-                                      {
-                                        "id": "tape-immersive-system-meter-needles",
-                                        "type": "component",
-                                        "component": "output.stage",
-                                        "style": "outputStage.tapeVu",
-                                        "anchors": {
-                                          "top": 0,
-                                          "right": 0,
-                                          "bottom": 0,
-                                          "left": 0
-                                        }
-                                      }
-                                    ]
-                                  },
-                                  {
-                                    "id": "tape-immersive-system-vu-reference",
-                                    "type": "component",
-                                    "component": "output.vuReference",
-                                    "style": "linearSlider.tapeVuReference",
-                                    "width": 36,
-                                    "height": 140,
-                                    "focusOrder": 17,
-                                    "presentation": "linearVertical",
-                                    "shrink": 0
-                                  }
-                                ],
-                                "gap": 8,
-                                "align": "center"
-                              },
-                              {
-                                "id": "tape-immersive-system-volume-module",
-                                "type": "column",
-                                "width": 96,
-                                "height": 156,
-                                "shrink": 0,
-                                "justify": "center",
-                                "align": "center",
-                                "gap": 3,
-                                "children": [
-                                  {
-                                    "id": "tape-immersive-system-transport-volumeLabel",
-                                    "type": "component",
-                                    "component": "transport.volumeLabel",
-                                    "style": "label.default",
-                                    "shrink": 0,
-                                    "height": 16,
-                                    "width": 96
-                                  },
-                                  {
-                                    "id": "tape-immersive-system-transport-volume",
-                                    "type": "component",
-                                    "component": "transport.volume",
-                                    "style": "rotarySlider.default",
-                                    "shrink": 0,
-                                    "presentation": "rotary",
-                                    "focusOrder": 18,
-                                    "width": 84,
-                                    "height": 84
-                                  },
-                                  {
-                                    "id": "tape-immersive-system-transport-volumeValue",
-                                    "type": "component",
-                                    "component": "transport.volumeValue",
-                                    "style": "label.data",
-                                    "shrink": 0,
-                                    "width": 96,
-                                    "height": 20
-                                  }
-                                ]
-                              }
-                            ]
+                            "gap": 8
                           }
                         ],
                         "gap": 12,
                         "align": "center",
                         "height": 172,
                         "grow": 1,
-                        "maxWidth": 888
+                        "minWidth": 468,
+                        "maxWidth": 540,
+                        "style": "surface.default",
+                        "width": 468
+                      },
+                      {
+                        "id": "tape-immersive-system-output-module",
+                        "type": "row",
+                        "width": 472,
+                        "height": 172,
+                        "shrink": 0,
+                        "gap": 12,
+                        "align": "center",
+                        "style": "surface.default",
+                        "children": [
+                          {
+                            "id": "tape-immersive-system-stereo-meters",
+                            "type": "row",
+                            "width": 364,
+                            "height": 140,
+                            "shrink": 0,
+                            "children": [
+                              {
+                                "id": "tape-immersive-system-stereo-meters-display",
+                                "type": "stack",
+                                "width": 320,
+                                "height": 140,
+                                "shrink": 0,
+                                "children": [
+                                  {
+                                    "id": "tape-immersive-system-meter-face",
+                                    "type": "row",
+                                    "anchors": {
+                                      "top": 0,
+                                      "right": 0,
+                                      "bottom": 0,
+                                      "left": 0
+                                    },
+                                    "gap": 12,
+                                    "justify": "center",
+                                    "align": "center",
+                                    "children": [
+                                      {
+                                        "id": "tape-immersive-system-meter-face-left",
+                                        "type": "visual",
+                                        "style": "surface.tapeVuFace",
+                                        "width": 148,
+                                        "height": 87,
+                                        "shrink": 0
+                                      },
+                                      {
+                                        "id": "tape-immersive-system-meter-face-right",
+                                        "type": "visual",
+                                        "style": "surface.tapeVuFace",
+                                        "width": 148,
+                                        "height": 87,
+                                        "shrink": 0
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "id": "tape-immersive-system-meter-needles",
+                                    "type": "component",
+                                    "component": "output.stage",
+                                    "style": "outputStage.tapeVu",
+                                    "anchors": {
+                                      "top": 0,
+                                      "right": 0,
+                                      "bottom": 0,
+                                      "left": 0
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "id": "tape-immersive-system-vu-reference",
+                                "type": "component",
+                                "component": "output.vuReference",
+                                "style": "linearSlider.tapeVuReference",
+                                "width": 36,
+                                "height": 140,
+                                "focusOrder": 17,
+                                "presentation": "linearVertical",
+                                "shrink": 0
+                              }
+                            ],
+                            "gap": 8,
+                            "align": "center"
+                          },
+                          {
+                            "id": "tape-immersive-system-volume-module",
+                            "type": "column",
+                            "width": 96,
+                            "height": 156,
+                            "shrink": 0,
+                            "justify": "center",
+                            "align": "center",
+                            "gap": 3,
+                            "children": [
+                              {
+                                "id": "tape-immersive-system-transport-volumeLabel",
+                                "type": "component",
+                                "component": "transport.volumeLabel",
+                                "style": "label.default",
+                                "shrink": 0,
+                                "height": 16,
+                                "width": 96
+                              },
+                              {
+                                "id": "tape-immersive-system-transport-volume",
+                                "type": "component",
+                                "component": "transport.volume",
+                                "style": "rotarySlider.default",
+                                "shrink": 0,
+                                "presentation": "rotary",
+                                "focusOrder": 18,
+                                "width": 84,
+                                "height": 84
+                              },
+                              {
+                                "id": "tape-immersive-system-transport-volumeValue",
+                                "type": "component",
+                                "component": "transport.volumeValue",
+                                "style": "label.data",
+                                "shrink": 0,
+                                "width": 96,
+                                "height": 20
+                              }
+                            ]
+                          }
+                        ]
                       }
                     ],
                     "align": "center",
@@ -2248,47 +2250,46 @@
                     "type": "row",
                     "children": [
                       {
-                        "id": "tape-immersive-input-album-label",
-                        "type": "column",
-                        "children": [
-                          {
-                            "id": "tape-immersive-input-sleeve",
-                            "type": "component",
-                            "component": "transport.artwork",
-                            "style": "artwork.default",
-                            "shrink": 0,
-                            "width": 104,
-                            "height": 104,
-                            "alignSelf": "center"
-                          },
-                          {
-                            "id": "tape-immersive-input-nowPlaying-title",
-                            "type": "component",
-                            "component": "nowPlaying.title",
-                            "style": "label.default",
-                            "shrink": 0,
-                            "height": 24
-                          },
-                          {
-                            "id": "tape-immersive-input-nowPlaying-artist",
-                            "type": "component",
-                            "component": "nowPlaying.artist",
-                            "style": "label.default",
-                            "shrink": 0,
-                            "height": 18
-                          }
-                        ],
-                        "width": 128,
-                        "height": 172,
-                        "shrink": 0,
-                        "gap": 5,
-                        "padding": 8,
-                        "style": "surface.default"
-                      },
-                      {
-                        "id": "tape-immersive-input-control-panel",
+                        "id": "tape-immersive-input-main-module",
                         "type": "row",
                         "children": [
+                          {
+                            "id": "tape-immersive-input-album-label",
+                            "type": "column",
+                            "children": [
+                              {
+                                "id": "tape-immersive-input-sleeve",
+                                "type": "component",
+                                "component": "transport.artwork",
+                                "style": "artwork.default",
+                                "shrink": 0,
+                                "width": 104,
+                                "height": 104,
+                                "alignSelf": "center"
+                              },
+                              {
+                                "id": "tape-immersive-input-nowPlaying-title",
+                                "type": "component",
+                                "component": "nowPlaying.title",
+                                "style": "label.default",
+                                "shrink": 0,
+                                "height": 24
+                              },
+                              {
+                                "id": "tape-immersive-input-nowPlaying-artist",
+                                "type": "component",
+                                "component": "nowPlaying.artist",
+                                "style": "label.default",
+                                "shrink": 0,
+                                "height": 18
+                              }
+                            ],
+                            "width": 128,
+                            "height": 172,
+                            "shrink": 0,
+                            "gap": 5,
+                            "padding": 8
+                          },
                           {
                             "id": "tape-immersive-input-transport-module",
                             "type": "column",
@@ -2371,142 +2372,144 @@
                             "minWidth": 328,
                             "maxWidth": 400,
                             "justify": "center",
-                            "gap": 12,
-                            "style": "surface.default"
-                          },
-                          {
-                            "id": "tape-immersive-input-output-module",
-                            "type": "row",
-                            "width": 472,
-                            "height": 172,
-                            "shrink": 0,
-                            "gap": 12,
-                            "align": "center",
-                            "style": "surface.default",
-                            "children": [
-                              {
-                                "id": "tape-immersive-input-stereo-meters",
-                                "type": "row",
-                                "width": 364,
-                                "height": 140,
-                                "shrink": 0,
-                                "children": [
-                                  {
-                                    "id": "tape-immersive-input-stereo-meters-display",
-                                    "type": "stack",
-                                    "width": 320,
-                                    "height": 140,
-                                    "shrink": 0,
-                                    "children": [
-                                      {
-                                        "id": "tape-immersive-input-meter-face",
-                                        "type": "row",
-                                        "anchors": {
-                                          "top": 0,
-                                          "right": 0,
-                                          "bottom": 0,
-                                          "left": 0
-                                        },
-                                        "gap": 12,
-                                        "justify": "center",
-                                        "align": "center",
-                                        "children": [
-                                          {
-                                            "id": "tape-immersive-input-meter-face-left",
-                                            "type": "visual",
-                                            "style": "surface.tapeVuFace",
-                                            "width": 148,
-                                            "height": 87,
-                                            "shrink": 0
-                                          },
-                                          {
-                                            "id": "tape-immersive-input-meter-face-right",
-                                            "type": "visual",
-                                            "style": "surface.tapeVuFace",
-                                            "width": 148,
-                                            "height": 87,
-                                            "shrink": 0
-                                          }
-                                        ]
-                                      },
-                                      {
-                                        "id": "tape-immersive-input-meter-needles",
-                                        "type": "component",
-                                        "component": "output.stage",
-                                        "style": "outputStage.tapeVu",
-                                        "anchors": {
-                                          "top": 0,
-                                          "right": 0,
-                                          "bottom": 0,
-                                          "left": 0
-                                        }
-                                      }
-                                    ]
-                                  },
-                                  {
-                                    "id": "tape-immersive-input-vu-reference",
-                                    "type": "component",
-                                    "component": "output.vuReference",
-                                    "style": "linearSlider.tapeVuReference",
-                                    "width": 36,
-                                    "height": 140,
-                                    "focusOrder": 11,
-                                    "presentation": "linearVertical",
-                                    "shrink": 0
-                                  }
-                                ],
-                                "gap": 8,
-                                "align": "center"
-                              },
-                              {
-                                "id": "tape-immersive-input-volume-module",
-                                "type": "column",
-                                "width": 96,
-                                "height": 156,
-                                "shrink": 0,
-                                "justify": "center",
-                                "align": "center",
-                                "gap": 3,
-                                "children": [
-                                  {
-                                    "id": "tape-immersive-input-transport-volumeLabel",
-                                    "type": "component",
-                                    "component": "transport.volumeLabel",
-                                    "style": "label.default",
-                                    "shrink": 0,
-                                    "height": 16,
-                                    "width": 96
-                                  },
-                                  {
-                                    "id": "tape-immersive-input-transport-volume",
-                                    "type": "component",
-                                    "component": "transport.volume",
-                                    "style": "rotarySlider.default",
-                                    "shrink": 0,
-                                    "presentation": "rotary",
-                                    "focusOrder": 12,
-                                    "width": 84,
-                                    "height": 84
-                                  },
-                                  {
-                                    "id": "tape-immersive-input-transport-volumeValue",
-                                    "type": "component",
-                                    "component": "transport.volumeValue",
-                                    "style": "label.data",
-                                    "shrink": 0,
-                                    "width": 96,
-                                    "height": 20
-                                  }
-                                ]
-                              }
-                            ]
+                            "gap": 12
                           }
                         ],
                         "gap": 12,
                         "align": "center",
                         "height": 172,
                         "grow": 1,
-                        "maxWidth": 888
+                        "minWidth": 468,
+                        "maxWidth": 540,
+                        "style": "surface.default",
+                        "width": 468
+                      },
+                      {
+                        "id": "tape-immersive-input-output-module",
+                        "type": "row",
+                        "width": 472,
+                        "height": 172,
+                        "shrink": 0,
+                        "gap": 12,
+                        "align": "center",
+                        "style": "surface.default",
+                        "children": [
+                          {
+                            "id": "tape-immersive-input-stereo-meters",
+                            "type": "row",
+                            "width": 364,
+                            "height": 140,
+                            "shrink": 0,
+                            "children": [
+                              {
+                                "id": "tape-immersive-input-stereo-meters-display",
+                                "type": "stack",
+                                "width": 320,
+                                "height": 140,
+                                "shrink": 0,
+                                "children": [
+                                  {
+                                    "id": "tape-immersive-input-meter-face",
+                                    "type": "row",
+                                    "anchors": {
+                                      "top": 0,
+                                      "right": 0,
+                                      "bottom": 0,
+                                      "left": 0
+                                    },
+                                    "gap": 12,
+                                    "justify": "center",
+                                    "align": "center",
+                                    "children": [
+                                      {
+                                        "id": "tape-immersive-input-meter-face-left",
+                                        "type": "visual",
+                                        "style": "surface.tapeVuFace",
+                                        "width": 148,
+                                        "height": 87,
+                                        "shrink": 0
+                                      },
+                                      {
+                                        "id": "tape-immersive-input-meter-face-right",
+                                        "type": "visual",
+                                        "style": "surface.tapeVuFace",
+                                        "width": 148,
+                                        "height": 87,
+                                        "shrink": 0
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "id": "tape-immersive-input-meter-needles",
+                                    "type": "component",
+                                    "component": "output.stage",
+                                    "style": "outputStage.tapeVu",
+                                    "anchors": {
+                                      "top": 0,
+                                      "right": 0,
+                                      "bottom": 0,
+                                      "left": 0
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "id": "tape-immersive-input-vu-reference",
+                                "type": "component",
+                                "component": "output.vuReference",
+                                "style": "linearSlider.tapeVuReference",
+                                "width": 36,
+                                "height": 140,
+                                "focusOrder": 11,
+                                "presentation": "linearVertical",
+                                "shrink": 0
+                              }
+                            ],
+                            "gap": 8,
+                            "align": "center"
+                          },
+                          {
+                            "id": "tape-immersive-input-volume-module",
+                            "type": "column",
+                            "width": 96,
+                            "height": 156,
+                            "shrink": 0,
+                            "justify": "center",
+                            "align": "center",
+                            "gap": 3,
+                            "children": [
+                              {
+                                "id": "tape-immersive-input-transport-volumeLabel",
+                                "type": "component",
+                                "component": "transport.volumeLabel",
+                                "style": "label.default",
+                                "shrink": 0,
+                                "height": 16,
+                                "width": 96
+                              },
+                              {
+                                "id": "tape-immersive-input-transport-volume",
+                                "type": "component",
+                                "component": "transport.volume",
+                                "style": "rotarySlider.default",
+                                "shrink": 0,
+                                "presentation": "rotary",
+                                "focusOrder": 12,
+                                "width": 84,
+                                "height": 84
+                              },
+                              {
+                                "id": "tape-immersive-input-transport-volumeValue",
+                                "type": "component",
+                                "component": "transport.volumeValue",
+                                "style": "label.data",
+                                "shrink": 0,
+                                "width": 96,
+                                "height": 20
+                              }
+                            ]
+                          }
+                        ]
                       }
                     ],
                     "align": "center",

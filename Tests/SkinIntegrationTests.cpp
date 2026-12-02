@@ -2543,15 +2543,28 @@ public:
                         const auto* transportModule = findModule (findModule, page->root, "-transport-module");
                         const auto* volumeModule = findModule (findModule, page->root, "-volume-module");
                         const auto* albumModule = findModule (findModule, page->root, "-album-label");
+                        const auto* mainModule = findModule (findModule, page->root, "-main-module");
                         const auto* outputModule = findModule (findModule, page->root, "-output-module");
-                        expect (albumModule && transportModule && outputModule);
-                        if (albumModule && transportModule && outputModule)
+                        expect (albumModule && transportModule && mainModule && outputModule);
+                        if (albumModule && transportModule && mainModule && outputModule)
+                        {
+                            expect (mainModule->bounds.contains (albumModule->bounds)
+                                    && mainModule->bounds.contains (transportModule->bounds),
+                                    "Album information and transport occupy one continuous enclosure");
+                            expect (albumModule->style.isEmpty() && transportModule->style.isEmpty()
+                                    && mainModule->style.isNotEmpty(),
+                                    "The shared enclosure owns the bezel around album information and transport");
+                            expectWithinAbsoluteError (mainModule->bounds.getX(), albumModule->bounds.getX(), 0.1f);
+                            expectWithinAbsoluteError (mainModule->bounds.getRight(), transportModule->bounds.getRight(), 0.1f);
+                            expectWithinAbsoluteError (transportModule->bounds.getX(), albumModule->bounds.getRight() + 12.0f, 0.1f);
+                            expectWithinAbsoluteError (outputModule->bounds.getX(), mainModule->bounds.getRight() + 12.0f, 0.1f);
                             for (const auto* module : { transportModule, outputModule })
                             {
                                 expectWithinAbsoluteError (module->bounds.getY(), albumModule->bounds.getY(), 0.1f);
                                 expectWithinAbsoluteError (module->bounds.getBottom(), albumModule->bounds.getBottom(), 0.1f,
                                                            "Inset console modules share their top and bottom edges");
                             }
+                        }
                         expect (transportModule && volumeModule && meters && reference);
                         if (transportModule && volumeModule && meters && reference)
                         {
@@ -2919,7 +2932,8 @@ public:
         const auto skin = package && base ? SkinCompiler::compile (*package, base, report) : nullptr;
         expect (skin != nullptr, report.toText());
         if (! skin) return;
-        for (const auto* name : { "linearSlider.listeningSeek", "linearSlider.studioSeek", "linearSlider.seek" })
+        for (const auto* name : { "linearSlider.listeningSeek", "linearSlider.studioSeek", "linearSlider.seek",
+                                  "linearSlider.tapeSeek" })
         {
             beginTest (juce::String (name) + " fades on interaction, holds during drag, and honours reduced motion");
             const auto* style = skin->resolveStyle (SkinRenderTarget::linearSlider, name);
@@ -2946,8 +2960,14 @@ public:
                 int sum = 0;
                 for (int y = 0; y < image.getHeight(); ++y)
                     for (int x = 0; x < image.getWidth(); ++x)
-                        sum += std::abs (static_cast<int> (image.getPixelAt (x, y).getAlpha())
-                                         - static_cast<int> (idle.getPixelAt (x, y).getAlpha()));
+                    {
+                        const auto actual = image.getPixelAt (x, y);
+                        const auto resting = idle.getPixelAt (x, y);
+                        sum += std::abs (static_cast<int> (actual.getAlpha()) - resting.getAlpha())
+                             + std::abs (static_cast<int> (actual.getRed()) - resting.getRed())
+                             + std::abs (static_cast<int> (actual.getGreen()) - resting.getGreen())
+                             + std::abs (static_cast<int> (actual.getBlue()) - resting.getBlue());
+                    }
                 return sum;
             };
             context.state.hover = true; now = 1;

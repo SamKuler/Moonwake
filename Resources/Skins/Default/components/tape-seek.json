@@ -3,20 +3,72 @@
   "target": "linearSlider",
   "layers": [
     {
+      "id": "bezel",
+      "type": "image",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "source": "assets/tape/unified/tape_control_bezel.png",
+      "nineSlice": {
+        "sourceInsets": {
+          "left": 15,
+          "top": 19,
+          "right": 15,
+          "bottom": 19
+        },
+        "destinationInsets": {
+          "left": 3,
+          "top": 3,
+          "right": 3,
+          "bottom": 3
+        }
+      }
+    },
+    {
       "id": "track",
       "type": "roundedRect",
       "frame": {
         "x": 7,
-        "y": {
-          "$expr": "bounds.height*0.5-1"
-        },
+        "y": 14,
         "width": {
           "$expr": "max(0,bounds.width-14)"
         },
-        "height": 2
+        "height": 8
       },
-      "radius": 0.6,
-      "fill": "#505B58"
+      "radius": 0.5,
+      "fill": "#030606"
+    },
+    {
+      "id": "slot-rail",
+      "type": "line",
+      "start": {
+        "x": 7,
+        "y": 19
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width-7"
+        },
+        "y": 19
+      },
+      "color": "#222A27",
+      "width": 0.6
+    },
+    {
+      "id": "slot-lip",
+      "type": "line",
+      "start": {
+        "x": 7,
+        "y": 22
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width-7"
+        },
+        "y": 22
+      },
+      "color": "#535B59",
+      "width": 0.8
     },
     {
       "id": "tick-0",
@@ -25,21 +77,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.0"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-5"
-        }
+        "y": 5
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.0"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.8,
+      "cap": "butt"
     },
     {
       "id": "tick-1",
@@ -48,21 +98,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.05"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.05"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-2",
@@ -71,21 +119,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.1"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.1"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-3",
@@ -94,21 +140,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.15"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.15"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-4",
@@ -117,21 +161,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.2"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.2"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-5",
@@ -140,21 +182,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.25"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-5"
-        }
+        "y": 5
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.25"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.8,
+      "cap": "butt"
     },
     {
       "id": "tick-6",
@@ -163,21 +203,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.3"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.3"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-7",
@@ -186,21 +224,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.35"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.35"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-8",
@@ -209,21 +245,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.4"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.4"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-9",
@@ -232,21 +266,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.45"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.45"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-10",
@@ -255,21 +287,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.5"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-5"
-        }
+        "y": 5
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.5"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.8,
+      "cap": "butt"
     },
     {
       "id": "tick-11",
@@ -278,21 +308,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.55"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.55"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-12",
@@ -301,21 +329,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.6"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.6"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-13",
@@ -324,21 +350,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.65"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.65"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-14",
@@ -347,21 +371,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.7"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.7"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-15",
@@ -370,21 +392,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.75"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-5"
-        }
+        "y": 5
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.75"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.8,
+      "cap": "butt"
     },
     {
       "id": "tick-16",
@@ -393,21 +413,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.8"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.8"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-17",
@@ -416,21 +434,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.85"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.85"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-18",
@@ -439,21 +455,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.9"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.9"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-19",
@@ -462,21 +476,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*0.95"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-3"
-        }
+        "y": 8
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*0.95"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.6,
+      "cap": "butt"
     },
     {
       "id": "tick-20",
@@ -485,21 +497,41 @@
         "x": {
           "$expr": "7+(bounds.width-14)*1.0"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-5"
-        }
+        "y": 5
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*1.0"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-2"
-        }
+        "y": 12
       },
-      "color": "#89958B",
-      "width": 0.7,
-      "cap": "round"
+      "color": {
+        "$ref": "colors.tape.mark"
+      },
+      "width": 0.8,
+      "cap": "butt"
+    },
+    {
+      "id": "thumb",
+      "type": "roundedRect",
+      "frame": {
+        "x": {
+          "$expr": "3+(bounds.width-14)*value.normalized"
+        },
+        "y": 3,
+        "width": 8,
+        "height": 22
+      },
+      "radius": 0.6,
+      "fill": {
+        "$ref": "gradients.knob.metal"
+      },
+      "stroke": {
+        "color": "#343D3B",
+        "width": 0.6,
+        "placement": "inside"
+      },
+      "opacity": 0
     },
     {
       "id": "value",
@@ -508,45 +540,19 @@
         "x": {
           "$expr": "7+(bounds.width-14)*value.normalized"
         },
-        "y": {
-          "$expr": "bounds.height*0.5-5"
-        }
+        "y": 5
       },
       "end": {
         "x": {
           "$expr": "7+(bounds.width-14)*value.normalized"
         },
-        "y": {
-          "$expr": "bounds.height*0.5+4"
-        }
+        "y": 22
       },
-      "color": "#E1C68D",
-      "width": 1.4,
-      "cap": "round",
-      "opacity": 0
-    },
-    {
-      "id": "thumb",
-      "type": "roundedRect",
-      "frame": {
-        "x": {
-          "$expr": "(bounds.width-14)*value.normalized"
-        },
-        "y": {
-          "$expr": "bounds.height*0.5-5"
-        },
-        "width": 14,
-        "height": 10
+      "color": {
+        "$ref": "colors.tape.active"
       },
-      "radius": 1,
-      "fill": {
-        "$ref": "gradients.knob.metal"
-      },
-      "stroke": {
-        "color": "#343E40",
-        "width": 1,
-        "placement": "inside"
-      },
+      "width": 1.2,
+      "cap": "butt",
       "opacity": 0
     }
   ],
@@ -554,7 +560,28 @@
     "disabled": {
       "track.opacity": 0.4,
       "value.opacity": 0,
-      "thumb.opacity": 0
+      "thumb.opacity": 0,
+      "tick-0.opacity": 0.4,
+      "tick-1.opacity": 0.4,
+      "tick-2.opacity": 0.4,
+      "tick-3.opacity": 0.4,
+      "tick-4.opacity": 0.4,
+      "tick-5.opacity": 0.4,
+      "tick-6.opacity": 0.4,
+      "tick-7.opacity": 0.4,
+      "tick-8.opacity": 0.4,
+      "tick-9.opacity": 0.4,
+      "tick-10.opacity": 0.4,
+      "tick-11.opacity": 0.4,
+      "tick-12.opacity": 0.4,
+      "tick-13.opacity": 0.4,
+      "tick-14.opacity": 0.4,
+      "tick-15.opacity": 0.4,
+      "tick-16.opacity": 0.4,
+      "tick-17.opacity": 0.4,
+      "tick-18.opacity": 0.4,
+      "tick-19.opacity": 0.4,
+      "tick-20.opacity": 0.4
     },
     "focused": {
       "thumb.opacity": 1,
@@ -575,14 +602,12 @@
   },
   "controlStyle": {
     "trackBounds": {
-      "x": 4,
-      "y": {
-        "$expr": "bounds.height * 0.5 - 2"
-      },
+      "x": 7,
+      "y": 14,
       "width": {
-        "$expr": "max(0,bounds.width - 8)"
+        "$expr": "max(0,bounds.width-14)"
       },
-      "height": 4
+      "height": 8
     },
     "thumbRadius": 4
   },
