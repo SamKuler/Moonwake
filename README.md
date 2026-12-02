@@ -208,7 +208,12 @@ ThirdParty/JUCE/   固定版本的 JUCE submodule（源码本体不进入 Moonwa
 
 Copyright © 2026 Sam Kuler。
 
-Moonwake 的程序源码、测试和内置皮肤以 [GNU Affero General Public License v3.0 only](LICENSE) 发布。第三方分发包含 JUCE 的构建产物时，还必须遵守 [JUCE 8 自身的 AGPLv3 或商业许可条款](https://github.com/juce-framework/JUCE/blob/8.0.12/LICENSE.md)；Moonwake 的许可证不会替代或修改 JUCE 的许可证。
+Moonwake 采用双轨分发与许可机制：
+
+- **GitHub 开源源码与构建分发**：Moonwake 的程序源码、测试和内置皮肤以 [GNU Affero General Public License v3.0 only](LICENSE)（`AGPL-3.0-only`）发布。第三方分发包含 JUCE 的构建产物时，还必须遵守 [JUCE 8 自身的 AGPLv3 或商业许可条款](https://github.com/juce-framework/JUCE/blob/8.0.12/LICENSE.md)；Moonwake 的许可证不会替代或修改 JUCE 的许可证。
+- **官方商业 / Mac App Store 分发**：维护者 Sam Kuler 依据自有版权及已取得的贡献和第三方授权，按商业条款分发官方版本。JUCE 的使用遵守适用的 [JUCE EULA](https://juce.com/legal/juce-8-licence/)（包括符合资格的 Starter 档位）；商店最终用户条款按实际分发安排适用。商业构建应随包提供与实际依赖一致的第三方许可声明。
+- **外部贡献与 CLA**：代码、测试、构建脚本、内置皮肤、资源及文档贡献，均按 [CONTRIBUTING.md](CONTRIBUTING.md) 的流程，在合入前明确同意具体版本的 [CLA.md](CLA.md)。贡献者保留原有版权，授权覆盖项目开源与官方商业分发；第三方材料沿用其原许可。
+- **商标与品牌标识**：本项目的开源许可证不授予对 `Moonwake` 名称、应用图标（[Resources/AppIcon.svg](Resources/AppIcon.svg)）或 `com.samkuler.moonwake` 品牌标识的商标使用权；未经授权不得将第三方构建以官方名义或原品牌标识上架商店分发。
 
 Skin API 资料采用目录级例外：
 
