@@ -593,6 +593,22 @@ public:
     VisualiserFrequencyTickTests() : UnitTest ("Visualiser axis ticks", "ui") {}
     void runTest() override
     {
+        beginTest ("History axes retain a sparse major scale as the panel grows");
+        const juce::Font timeFont { juce::FontOptions (12.f) };
+        const auto timeText = [] (double value) { return visualiserNumberText (value) + " s"; };
+        const auto textWidth = [&] (const juce::String& text) { return juce::GlyphArrangement::getStringWidth (timeFont, text) + 2; };
+        for (const double duration : { 15.0, 30.0, 60.0, 120.0 })
+        for (const float length : { 160.f, 320.f, 640.f, 1280.f })
+        {
+            const auto ticks = visualiserLinearTicks (-duration, 0, length, 5.f, false, timeText, textWidth);
+            expect (ticks.size() <= 5, "Wider history plots keep a small set of major labels");
+            expectWithinAbsoluteError (ticks.front().value, -duration, 0.000001);
+            expectWithinAbsoluteError (ticks.back().value, 0.0, 0.000001);
+        }
+        const auto thirtySeconds = visualiserLinearTicks (-30, 0, 640.f, 5.f, false, timeText, textWidth);
+        expectEquals (static_cast<int> (thirtySeconds.size()), 4);
+        for (size_t i = 0; i < thirtySeconds.size(); ++i)
+            expectWithinAbsoluteError (thirtySeconds[i].value, -30.0 + 10.0 * static_cast<double> (i), 0.000001);
         beginTest ("Linear time and level ticks preserve units, bounds and zero across display ranges");
         for (const auto range : { std::pair { -0.03125, 0.03125 }, std::pair { -1.0, 1.0 }, std::pair { -90.0, 0.0 }, std::pair { -120.0, 0.0 } })
         {
@@ -642,7 +658,7 @@ public:
             }
             if (length == 960.f)
             {
-                expect (ticks.size() > 3, "Large plots should include more than the previous three frequency labels");
+                expect (ticks.size() >= 3, "Frequency axes retain a readable interior reference");
                 if (maximum >= 48000 && scale == VisualiserScale::linear)
                     expect (std::any_of (ticks.begin(), ticks.end(), [=] (const auto& tick) { return tick.value > 20000 && tick.value < maximum; }),
                             "High-rate axes need intermediate labels above 20 kHz");

@@ -125,7 +125,12 @@ public:
             for (const int count : { 1, 2, 3, 5 })
             {
                 std::vector<VisualiserPanelState> panels;
-                for (int i = 0; i < count; ++i) panels.push_back (makeVisualiserPanel (visualiserPlots[static_cast<size_t> (i) % visualiserPlots.size()]));
+                for (int i = 0; i < count; ++i)
+                {
+                    auto panel = makeVisualiserPanel (visualiserPlots[static_cast<size_t> (i) % visualiserPlots.size()]);
+                    panel.options.historySeconds = panel.options.overviewSeconds = 30;
+                    panels.push_back (std::move (panel));
+                }
                 dashboard.setPanels (panels);
                 dashboard.refreshVisibility();
                 const auto plots = dashboardPlots (dashboard);

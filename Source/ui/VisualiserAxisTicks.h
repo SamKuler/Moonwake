@@ -47,7 +47,7 @@ inline std::vector<double> visualiserLinearTickValues (double minimum, double ma
     const double rawStep = (maximum - minimum) / std::max (1.0, count);
     const double decade = std::pow (10.0, std::floor (std::log10 (rawStep)));
     const double fraction = rawStep / decade;
-    const double step = decade * (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10);
+    const double step = decade * (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 3 ? 3 : fraction <= 5 ? 5 : 10);
     for (double value = std::ceil (minimum / step) * step; value < maximum; value += step)
         if (value > minimum) values.push_back (value);
     return values;
@@ -58,7 +58,10 @@ std::vector<VisualiserAxisTick> visualiserLinearTicks (double minimum, double ma
                                                       bool vertical, Format format, Measure measure)
 {
     const float labelSize = std::max ({ measure (format (minimum)), measure (format (maximum)), measure (format ((minimum + maximum) * 0.5)) });
-    const auto values = visualiserLinearTickValues (minimum, maximum, std::floor (length / (labelSize + gap)));
+    // Major labels are landmarks, not a packing problem. Keep a small, stable
+    // budget as plots grow, and leave breathing room between adjacent labels.
+    const auto intervals = std::min (4.0, std::floor (static_cast<double> (length / (2 * labelSize + gap))));
+    const auto values = visualiserLinearTickValues (minimum, maximum, intervals);
     return visualiserPlaceTicks (values, length, gap, vertical,
         [=] (double value) { return (value - minimum) / (maximum - minimum); }, format, measure);
 }
@@ -71,8 +74,8 @@ std::vector<VisualiserAxisTick> visualiserFrequencyTicks (double maximum, Visual
         return visualiserLinearTicks (0, maximum, length, gap, vertical, visualiserFrequencyText, measure);
     const double minimum = visualiserFrequency (0, maximum, scale);
     std::vector<double> values { minimum, maximum };
-    // Decades and 2/5 steps take precedence; fill remaining space with finer ticks.
-    for (const double multiple : { 1.0, 2.0, 5.0, 3.0, 4.0, 6.0, 7.0, 8.0, 9.0 })
+    // Use conventional major frequencies; retain whitespace between landmarks.
+    for (const double multiple : { 1.0, 2.0, 5.0 })
         for (double decade = 10; decade < maximum; decade *= 10)
         {
             const double hz = multiple * decade;
