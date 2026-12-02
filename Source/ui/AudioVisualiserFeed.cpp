@@ -28,12 +28,23 @@ void AudioVisualiserFeed::releaseInput (AudioVisualiser::InputToken token)
 void AudioVisualiserFeed::removeConsumer (Consumer& consumer)
 {
     consumers.remove (&consumer);
+    setBackgroundRecording (consumer, false);
     setVisible (consumer, false);
     const auto it = inputs.find (&consumer);
     if (it == inputs.end()) return;
     const auto token = it->second;
     inputs.erase (it);
     releaseInput (token);
+}
+void AudioVisualiserFeed::updateActivity()
+{
+    analyser.setActive (! visible.empty() || ! backgroundRecording.empty());
+}
+void AudioVisualiserFeed::setBackgroundRecording (Consumer& consumer, bool enabled)
+{
+    const bool changed = enabled ? backgroundRecording.insert (&consumer).second : backgroundRecording.erase (&consumer) != 0;
+    if (! changed) return;
+    updateActivity();
 }
 void AudioVisualiserFeed::setVisible (Consumer& consumer, bool showing)
 {
@@ -42,7 +53,7 @@ void AudioVisualiserFeed::setVisible (Consumer& consumer, bool showing)
         if (! visible.insert (&consumer).second) return;
         if (visible.size() == 1)
         {
-            analyser.setActive (true);
+            updateActivity();
             poll();
             startTimerHz (AudioVisualiserSnapshot::framesPerSecond);
         }
@@ -50,7 +61,7 @@ void AudioVisualiserFeed::setVisible (Consumer& consumer, bool showing)
     else if (visible.erase (&consumer) && visible.empty())
     {
         stopTimer();
-        analyser.setActive (false);
+        updateActivity();
         poll();
     }
 }

@@ -859,7 +859,9 @@ public:
         host.layout = nullptr;
         panel.setVisible (false);
         panel.refreshVisibility();
-        expect (analyser.beginBlock() == 0 && ! analyser.snapshot().history.empty());
+        expect (analyser.beginBlock() != 0 && ! analyser.snapshot().history.empty());
+        panel.setPanels ({});
+        expect (analyser.beginBlock() == 0, "Removing the final dashboard panel releases recording");
         host.removeFromDesktop();
         host.setLookAndFeel (nullptr);
 

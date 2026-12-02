@@ -240,6 +240,7 @@ void AudioVisualiserDashboard::setPanels (const std::vector<VisualiserPanelState
     previous.clear();
     if (! tileWithId (expandedId)) expandedId.clear();
     resized();
+    triggerAsyncUpdate();
 }
 
 void AudioVisualiserDashboard::notify()
@@ -503,12 +504,21 @@ void AudioVisualiserDashboard::clearAll()
 
 void AudioVisualiserDashboard::refreshVisibility()
 {
+    auto* peer = getPeer();
+    const bool recording = peer && peer->isShowing() && ! peer->isMinimised();
+    for (const auto& tile : tiles)
+        tile->display.setBackgroundRecording (recording);
+    refreshPlotVisibility();
+}
+
+void AudioVisualiserDashboard::refreshPlotVisibility()
+{
     for (const auto& tile : tiles) tile->view.refreshVisibility();
 }
 
 void AudioVisualiserDashboard::componentMovedOrResized (juce::Component&, bool moved, bool)
 {
-    if (moved && ! layingOut) refreshVisibility();
+    if (moved && ! layingOut) refreshPlotVisibility();
 }
 
 void AudioVisualiserDashboard::resized()
@@ -552,7 +562,7 @@ void AudioVisualiserDashboard::resized()
     {
         hideUnusedDividers (0);
         content.setSize (width, area.getHeight());
-        refreshVisibility();
+        refreshPlotVisibility();
         return;
     }
     if (splitLayout && expandedId.isEmpty())
@@ -566,7 +576,7 @@ void AudioVisualiserDashboard::resized()
         size_t dividerIndex = 0;
         layoutSplit (*splitLayout, content.getLocalBounds(), gap, {}, dividerIndex);
         hideUnusedDividers (dividerIndex);
-        refreshVisibility();
+        refreshPlotVisibility();
         return;
     }
     int columns = 1;
@@ -636,7 +646,7 @@ void AudioVisualiserDashboard::resized()
         hideUnusedDividers (dividerIndex);
     }
     else hideUnusedDividers (0);
-    refreshVisibility();
+    refreshPlotVisibility();
 }
 
 VisualiserLayoutNode AudioVisualiserDashboard::captureGrid() const

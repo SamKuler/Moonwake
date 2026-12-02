@@ -45,6 +45,7 @@ private:
     Tile* tileWithId (const juce::String&) const;
     void expandPanel (const juce::String&);
     void notify();
+    void refreshPlotVisibility();
     void toggleFreezeAll();
     void clearAll();
     bool allFrozen() const;

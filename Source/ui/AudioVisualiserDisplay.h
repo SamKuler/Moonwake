@@ -22,6 +22,7 @@ public:
     void removeObserver (Consumer& c) { observers.remove (&c); }
     // Actions consume the latest feed capture; batches poll once before iterating.
     void setFrozen (bool);
+    void setBackgroundRecording (bool enabled) { feed.setBackgroundRecording (*this, enabled); }
     void copyPresentationFrom (const AudioVisualiserDisplay&);
     void clear();
     void selectPair (VisualiserChannelPair pair) { auto next = preferences; next.input.pair = pair; setOptions (next); }

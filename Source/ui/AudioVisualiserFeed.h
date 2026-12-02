@@ -19,6 +19,7 @@ public:
     void addConsumer (Consumer&, VisualiserInput = {});
     void removeConsumer (Consumer&);
     void setVisible (Consumer&, bool);
+    void setBackgroundRecording (Consumer&, bool);
     void setTrack (const juce::String& title, const juce::String& artist);
     void selectInput (Consumer&, VisualiserInput);
     void poll();
@@ -38,12 +39,14 @@ public:
 private:
     void timerCallback() override { poll(); }
     void notify();
+    void updateActivity();
     void releaseInput (AudioVisualiser::InputToken);
     AudioVisualiser& analyser;
     std::shared_ptr<const AudioVisualiserSnapshot> frame;
     std::map<const Consumer*, AudioVisualiser::InputToken> inputs;
     std::map<AudioVisualiser::InputToken, std::shared_ptr<const AudioVisualiserSnapshot>> frames;
     std::set<Consumer*> visible;
+    std::set<Consumer*> backgroundRecording;
     juce::ListenerList<Consumer> consumers;
     juce::String track;
 };

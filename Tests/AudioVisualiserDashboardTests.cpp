@@ -1,6 +1,8 @@
 #include "ui/AudioVisualiserDashboard.h"
 #include "ui/AudioVisualiserWindow.h"
 #include "ui/SkinInputScope.h"
+#include "ui/SkinLayoutHost.h"
+#include "fixtures/SkinTestControl.h"
 #include "fixtures/TestComponentPeer.h"
 #include "skin/SkinManager.h"
 #include "state/VisualiserPreferences.h"
@@ -1112,5 +1114,143 @@ public:
     }
 } visualiserSplitControlsTests;
 
+class VisualiserAppearanceContinuityTests final : public juce::UnitTest
+{
+public:
+    VisualiserAppearanceContinuityTests() : UnitTest ("Visualiser appearance continuity", "ui") {}
+    void runTest() override
+    {
+        beginTest ("Prepare a real skin host with visible analysis panels");
+        juce::TemporaryFile temporary;
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (temporary.getFile(), report), report.toText());
+        auto session = manager.activeSession();
+        if (! session) return;
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        AudioVisualiser analyser;
+        analyser.prepare (48000, juce::AudioChannelSet::stereo());
+        AudioVisualiserFeed feed (analyser);
+        DashboardTestRoot host;
+        host.setLookAndFeel (&adapter);
+        AudioVisualiserToolbar toolbar (feed, adapter);
+        AudioVisualiserDashboard dashboard (feed, adapter, &toolbar);
+        dashboard.setPanels (defaultVisualiserPanels());
+        double progress = 0;
+        std::vector<std::unique_ptr<juce::Component>> controls;
+        SkinComponentBindings bindings;
+        for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+        {
+            juce::Component* component = nullptr;
+            if (descriptor.id == "visualizer.view") component = &dashboard;
+            else if (descriptor.id == "visualizer.toolbar") component = &toolbar;
+            else
+            {
+                controls.push_back (makeSkinTestControl (descriptor.kind, progress));
+                component = controls.back().get();
+            }
+            host.addAndMakeVisible (component);
+            expect (bindings.bind (descriptor.id, *component, report), report.toText());
+        }
+        SkinLayoutHost layout (manager, bindings);
+        host.setSize (1240, 800);
+        host.addToDesktop (0);
+        host.setVisible (true);
+        SkinLayoutState state;
+        state.listeningView = ListeningView::visualizer;
+        const auto apply = [&]
+        {
+            expect (layout.apply (SkinLayoutEntry::listening, host.getLocalBounds(), 1, report,
+                                  WorkspaceMode::listening, state), report.toText());
+            dashboard.sendLookAndFeelChange();
+        };
+        apply();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
+        dashboard.refreshVisibility();
+        feedSignal (analyser, feed, 1000);
+        expect (feed.visibleConsumers() > 0 && ! feed.snapshot().history.empty());
+        const auto identity = dashboardPlots (dashboard);
+
+        beginTest ("Theme changes preserve the capture ticket and accumulated samples with animations on or off");
+        for (const bool reducedMotion : { false, true })
+        {
+            session->animations().setReduceMotionEnabled (reducedMotion);
+            for (int change = 0; change < 4; ++change)
+            {
+                const auto ticket = analyser.beginBlock();
+                const auto previous = feed.snapshotPtr();
+                state.darkAppearance = ! state.darkAppearance;
+                apply();
+                expectEquals (analyser.beginBlock(), ticket, "A presentation change must not suspend the analyser");
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
+                expectEquals (analyser.beginBlock(), ticket);
+                expect (dashboardPlots (dashboard) == identity, "Theme changes retain the display instances");
+                expect (feed.snapshot().history.size() >= previous->history.size());
+                feedSignal (analyser, feed, 1000);
+                expect (feed.snapshot().nextInputSample > previous->nextInputSample);
+                expectEquals (feed.snapshot().droppedFrames, previous->droppedFrames);
+            }
+        }
+        beginTest ("Lyrics and other pages keep recording while hidden charts stop UI updates");
+        for (const auto page : { ListeningView::lyrics, ListeningView::deck })
+        {
+            auto* freeze = dashboardButton (toolbar, "Freeze all panels on this page");
+            const bool frozen = page == ListeningView::deck;
+            if (frozen && freeze) freeze->onClick();
+            const auto heldImage = imageFingerprint (identity.front()->createComponentSnapshot (identity.front()->getLocalBounds()));
+            const auto ticket = analyser.beginBlock();
+            const auto before = feed.snapshotPtr();
+            state.listeningView = page;
+            apply();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
+            expectEquals (feed.visibleConsumers(), size_t { 0 });
+            expectEquals (analyser.beginBlock(), ticket, "Page navigation preserves the recording session");
+            const auto hiddenFrame = feed.snapshotPtr();
+            juce::AudioBuffer<float> hiddenTone (2, 16384);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int n = 0; n < hiddenTone.getNumSamples(); ++n)
+                    hiddenTone.setSample (ch, n, static_cast<float> (0.5 * std::sin (juce::MathConstants<double>::twoPi * 5000.0 * n / 48000.0)));
+            analyser.push (hiddenTone, 0, hiddenTone.getNumSamples(), analyser.beginBlock());
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+            expect (feed.snapshotPtr() == hiddenFrame, "Hidden plots do not keep polling immutable UI snapshots");
+            state.listeningView = ListeningView::visualizer;
+            apply();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
+            expectEquals (analyser.beginBlock(), ticket);
+            const auto& after = feed.snapshot();
+            expectEquals (after.nextInputSample, before->nextInputSample + static_cast<uint64_t> (hiddenTone.getNumSamples()));
+            expect (after.history.size() > before->history.size(), "History contains the interval spent on the other page");
+            expectEquals (after.droppedFrames, before->droppedFrames);
+            const auto peak = std::max_element (after.spectrumPower.begin(), after.spectrumPower.end());
+            const auto frequency = static_cast<double> (peak - after.spectrumPower.begin()) * after.sampleRate / AudioVisualiserSnapshot::fftSize;
+            expectWithinAbsoluteError (frequency, 5000.0, after.sampleRate / AudioVisualiserSnapshot::fftSize);
+            if (frozen)
+            {
+                expect (freeze && freeze->getToggleState());
+                expect (imageFingerprint (identity.front()->createComponentSnapshot (identity.front()->getLocalBounds())) == heldImage,
+                        "Returning from another page retains the frozen display while shared recording advances");
+                if (freeze) freeze->onClick();
+            }
+        }
+        beginTest ("Hiding the player window suspends background capture until it is restored");
+        host.getPeer()->setVisible (false);
+        dashboard.refreshVisibility();
+        expectEquals (analyser.beginBlock(), uint64_t { 0 });
+        host.getPeer()->setVisible (true);
+        dashboard.refreshVisibility();
+        expect (analyser.beginBlock() != 0);
+        beginTest ("Removing every recording panel releases the background analyser");
+        dashboard.setPanels ({});
+        expectEquals (analyser.beginBlock(), uint64_t { 0 });
+        layout.clear();
+        host.removeFromDesktop();
+        host.setLookAndFeel (nullptr);
+    }
+} visualiserAppearanceContinuityTests;
 
 }
