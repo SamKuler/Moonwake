@@ -25,6 +25,7 @@
 #include "lyrics/LyricsService.h"
 #include "SkinFallbackDiagnostic.h"
 #include "SkinLayoutHost.h"
+#include "UiValueAnimation.h"
 #include "SkinEffectChainViewport.h"
 #include "SkinTableListBox.h"
 #include "SkinInputScope.h"
@@ -35,6 +36,7 @@
 #include "SmartPlaylistEditor.h"
 #include "ui/settings/MusicDirectoriesPanel.h"
 #include "ui/JuceSkinAdapter.h"
+#include "ui/PlaybackMetadataLabel.h"
 #include "ui/settings/AudioSettingsPanel.h"
 #include "ui/settings/PluginSettingsPanel.h"
 #include "ui/settings/SkinLibraryPanel.h"
@@ -45,9 +47,9 @@
 
 class MainComponent final : public juce::Component,
                             public juce::DragAndDropContainer,
+                            public juce::FileDragAndDropTarget,
                             private juce::TableListBoxModel,
                             private juce::MultiTimer,
-                            private juce::FileDragAndDropTarget,
                             private SkinManager::Listener,
                             private juce::DarkModeSettingListener
 {
@@ -143,8 +145,10 @@ private:
     void chooseTrackRelocation (juce::String);
     void choosePlaylistArtwork (juce::String);
     void setQueueOpen (bool, bool updateLayout = true);
+    bool isQueueTarget (const juce::Component*) const;
     void repaintPlaybackIndicators();
-    void startLibraryImport (juce::Array<juce::File>);
+    void startLibraryImport (juce::Array<juce::File>,
+                             LibraryImportService::InputPurpose = LibraryImportService::InputPurpose::library);
     void setLibraryImportRunning (bool);
     void choosePluginDirectory();
     void chooseSkinArchive();
@@ -220,8 +224,8 @@ private:
     LoudnessControls loudnessControls { controller };
     PluginSettingsPanel pluginSettingsPanel;
     MusicDirectoriesPanel musicDirectoriesPanel;
-    LyricsAppearancePanel lyricsAppearancePanel { skinAdapter };
     SkinLibraryPanel skinLibraryPanel;
+    LyricsAppearancePanel lyricsAppearancePanel { skinAdapter };
     MusicLibraryPanel musicLibraryPanel;
     OnlineMusicPanel onlineMusicPanel { controller, skinAdapter };
     MusicSourcesPanel musicSourcesPanel { controller.musicSources(), skinAdapter, musicDirectoriesPanel };
@@ -239,11 +243,12 @@ private:
         juce::File playlistFile;
         juce::String collectionId;
         juce::String relocateTrackId;
+        LibraryImportService::InputPurpose purpose = LibraryImportService::InputPurpose::library;
     };
     std::vector<PendingLibraryImport> pendingLibraryImports;
     juce::StringArray selectedQueueKeys;
     juce::String selectedQueueAnchorKey;
-    bool autoSaveFailureVisible = false;
+    juce::String autoSaveErrorMessage;
     double statusVisibleUntil = 0.0;
 
     juce::TextButton addFilesButton { "Add Files" };
@@ -299,7 +304,7 @@ private:
     juce::Label queueTitleLabel;
     juce::Label queueCountLabel;
     juce::Label emptyQueueLabel;
-    juce::Label nowPlayingLabel;
+    PlaybackMetadataLabel nowPlayingLabel;
     juce::Label trackMetaLabel;
     juce::Label artworkMetaLabel;
     juce::Label effectsSummaryLabel;
@@ -318,7 +323,7 @@ private:
     float liveSignalLevel = 0.0f;
     OutputStageComponent liveLevelMeter;
     SkinTableListBox playlistTable;
-    juce::Label effectRackTitleLabel, outputTitleLabel, appearanceHeading, appearanceModeLabel;
+    juce::Label effectRackTitleLabel, outputTitleLabel, appearanceHeading, themeHeading, appearanceModeLabel;
     juce::ComboBox appearanceModeBox, themeAccentBox;
     juce::Label themeAccentLabel;
     juce::TextButton themeAccentCustomButton { "Custom..." };
@@ -326,6 +331,8 @@ private:
     void setThemeAccentColour (juce::Colour);
     void showThemeColourPicker();
     juce::Label statusLabel;
+    UiValueAnimation statusFade;
+    float statusOpacity = 0.0f;
     juce::Slider volumeSlider;
     juce::Slider seekSlider;
     bool seekGestureInProgress = false;
@@ -335,7 +342,7 @@ private:
     AlbumArtworkComponent albumArtwork, transportArtwork;
     AlbumArtworkComponent lyricsAmbience { AlbumArtworkComponent::Display::ambience };
     CurrentArtwork currentArtwork;
-    juce::Label transportTitleLabel, transportArtistLabel;
+    PlaybackMetadataLabel transportTitleLabel, transportArtistLabel;
     OutputStageComponent outputStage;
     OutputMixerComponent outputMixer;
     OutputCalibrationComponent outputCalibration;
@@ -347,7 +354,8 @@ private:
     juce::TextButton lyricsToggleButton, lyricsActionsButton, lyricsFollowButton;
     juce::TextButton artworkActionsButton { "Artwork options" };
     juce::TextButton fullscreenButton, miniButton, restorePlayerButton, pinPlayerButton, appearanceButton;
-    juce::Label nowPlayingArtistLabel, nowPlayingAlbumLabel, nowPlayingFormatLabel, nowPlayingPositionLabel;
+    PlaybackMetadataLabel nowPlayingArtistLabel;
+    juce::Label nowPlayingAlbumLabel, nowPlayingFormatLabel, nowPlayingPositionLabel;
     juce::ToggleButton nowPlayingFavourite { "Favourite" };
     std::array<juce::TextButton, listeningViewNames.size()> listeningViewButtons;
     std::array<juce::TextButton, settingsSectionNames.size()> settingsSectionButtons;

@@ -1,0 +1,171 @@
+{
+  "apiVersion": 1,
+  "target": "label",
+  "layers": [
+    {
+      "id": "label",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds",
+        "inset": {
+          "left": 34,
+          "right": 24
+        }
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.body"
+      },
+      "fontSize": 13,
+      "color": {
+        "$ref": "colors.text"
+      },
+      "align": {
+        "$context": "text.align"
+      },
+      "maxLines": 2,
+      "overflow": "ellipsis"
+    },
+    {
+      "id": "playing-bar-1",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "row.available and row.playing"
+      },
+      "frame": {
+        "x": {
+          "$expr": "bounds.x + 12"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * 0.5 + 7 - (lerp(8, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.3 + 0.07 - round(row.playbackSeconds * 1.3 + 0.07)))), value.normalized))"
+        },
+        "width": 2,
+        "height": {
+          "$expr": "lerp(8, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.3 + 0.07 - round(row.playbackSeconds * 1.3 + 0.07)))), value.normalized)"
+        }
+      },
+      "radius": 0.75,
+      "fill": {
+        "$ref": "colors.controlActive"
+      }
+    },
+    {
+      "id": "playing-bar-2",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "row.available and row.playing"
+      },
+      "frame": {
+        "x": {
+          "$expr": "bounds.x + 16"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * 0.5 + 7 - (lerp(14, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.7 + 0.31 - round(row.playbackSeconds * 1.7 + 0.31)))), value.normalized))"
+        },
+        "width": 2,
+        "height": {
+          "$expr": "lerp(14, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.7 + 0.31 - round(row.playbackSeconds * 1.7 + 0.31)))), value.normalized)"
+        }
+      },
+      "radius": 0.75,
+      "fill": {
+        "$ref": "colors.controlActive"
+      }
+    },
+    {
+      "id": "playing-bar-3",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "row.available and row.playing"
+      },
+      "frame": {
+        "x": {
+          "$expr": "bounds.x + 20"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * 0.5 + 7 - (lerp(11, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.1 + 0.55 - round(row.playbackSeconds * 1.1 + 0.55)))), value.normalized))"
+        },
+        "width": 2,
+        "height": {
+          "$expr": "lerp(11, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.1 + 0.55 - round(row.playbackSeconds * 1.1 + 0.55)))), value.normalized)"
+        }
+      },
+      "radius": 0.75,
+      "fill": {
+        "$ref": "colors.controlActive"
+      }
+    },
+    {
+      "id": "playing-bar-4",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "row.available and row.playing"
+      },
+      "frame": {
+        "x": {
+          "$expr": "bounds.x + 24"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * 0.5 + 7 - (lerp(6, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.9 + 0.81 - round(row.playbackSeconds * 1.9 + 0.81)))), value.normalized))"
+        },
+        "width": 2,
+        "height": {
+          "$expr": "lerp(6, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.9 + 0.81 - round(row.playbackSeconds * 1.9 + 0.81)))), value.normalized)"
+        }
+      },
+      "radius": 0.75,
+      "fill": {
+        "$ref": "colors.controlActive"
+      }
+    },
+    {
+      "id": "favourite",
+      "type": "path",
+      "data": "M4 0 L5.2 2.8 L8 3 L5.9 5 L6.5 8 L4 6.5 L1.5 8 L2.1 5 L0 3 L2.8 2.8 Z",
+      "visible": {
+        "$context": "row.favourite"
+      },
+      "fill": {
+        "$ref": "colors.controlActive"
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "translateX": {
+          "$expr": "bounds.x + bounds.width - 16"
+        },
+        "translateY": {
+          "$expr": "bounds.y + (bounds.height - 8) * 0.5"
+        }
+      }
+    },
+    {
+      "id": "missing",
+      "type": "path",
+      "data": "M8 1 L15 14 L1 14 Z M8 5 L8 9 M8 11.5 L8 12",
+      "visible": {
+        "$expr": "not row.available"
+      },
+      "stroke": {
+        "color": {
+          "$ref": "colors.textMuted"
+        },
+        "width": 1.5,
+        "cap": "round"
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "translateX": {
+          "$expr": "bounds.x + 11"
+        },
+        "translateY": {
+          "$expr": "bounds.y + (bounds.height - 16) * 0.5"
+        }
+      },
+      "fill": "#00000000"
+    }
+  ]
+}

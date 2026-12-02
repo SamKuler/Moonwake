@@ -1548,6 +1548,8 @@ public:
             host.clear();
 
             beginTest ("sectioned Settings binds the selected panel and keeps navigation at both window sizes");
+            root.addToDesktop (0);
+            root.setVisible (true);
             expect (manager.activate ({ "builtin.default", "1.1.0" }, false, report), report.toText());
             const std::array<juce::StringArray, settingsSectionNames.size()> panelControls {{
                 { "settings.audio.deviceLabel", "settings.audio.sampleRateLabel", "settings.audio.bufferSizeLabel",
@@ -1580,7 +1582,9 @@ public:
                                             sectionReport, workspace, state), sectionReport.toText());
                         for (auto* navigation : { &libraryOpen, &playerOpen, &favouritesOpen, &fullscreen, &mini })
                             expect (navigation->isVisible() && ! navigation->getBounds().isEmpty());
-                        expect (! close.isVisible(), "Section pages use the sidebar to navigate");
+                        expect (close.isVisible() && close.getExplicitFocusOrder() > 0
+                                && root.getLocalBounds().contains (root.getLocalArea (&close, close.getLocalBounds())),
+                                "Settings retains a reachable return action beside the page title");
                         for (size_t i = 0; i < sectionButtons.size(); ++i)
                             if (static_cast<SettingsSection> (i) == SettingsSection::music)
                                 expect (! sectionButtons[i].isVisible());
@@ -1593,6 +1597,20 @@ public:
                         expect (audio.deviceControl().isVisible() == (section == static_cast<size_t> (SettingsSection::audio)));
                         expect (plugins.knownListControl().isVisible() == (section == static_cast<size_t> (SettingsSection::plugins)));
                         expect (skins.libraryControl().isVisible() == (section == static_cast<size_t> (SettingsSection::appearance)));
+                        if (state.settingsSection == SettingsSection::plugins)
+                        {
+                            host.finishAnimations();
+                            auto& inventory = plugins.knownListControl();
+                            host.revealComponent (inventory);
+                            auto* viewport = outerViewport (inventory);
+                            expect (viewport != nullptr, "Plug-in settings retain their page scroller");
+                            if (viewport != nullptr)
+                                expect (juce::Rectangle<int> (viewport->getMaximumVisibleWidth(), viewport->getMaximumVisibleHeight())
+                                            .contains (viewport->getLocalArea (&inventory, inventory.getLocalBounds())),
+                                        "The complete plug-in inventory can be revealed inside the page viewport");
+                            expect (root.getLocalBounds().contains (root.getLocalArea (&inventory, inventory.getLocalBounds())),
+                                    "Revealing the plug-in inventory keeps it inside the window");
+                        }
                         const std::map<SettingsSection, std::pair<const char*, const char*>> phases {
                             { SettingsSection::music, { "settings.music.scan", "settings.music.cancel" } },
                             { SettingsSection::plugins, { "settings.plugins.scanAll", "settings.plugins.cancel" } },
@@ -1612,7 +1630,8 @@ public:
                                 expect (skins.applyControl().isVisible());
                         }
                     }
-            beginTest ("built-in Settings keeps form controls aligned and separates collection and selection actions");
+            root.removeFromDesktop();
+            beginTest ("built-in Settings aligns form controls and keeps skin actions above their list");
             const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_SETTINGS_FLOW_CAPTURES", {});
             if (captures.isNotEmpty())
             {
@@ -1676,10 +1695,23 @@ public:
                     if (section == SettingsSection::appearance)
                     {
                         expect (skins.removeControl().isVisible());
-                        expect (bounds ("settings.skins.import").getBottom() <= bounds ("settings.skins.library").getY());
-                        expect (bounds ("settings.skins.remove").getY() >= bounds ("settings.skins.library").getBottom());
-                        expect (skins.importControl().getExplicitFocusOrder() < skins.libraryControl().getExplicitFocusOrder());
-                        expect (skins.libraryControl().getExplicitFocusOrder() < skins.removeControl().getExplicitFocusOrder());
+                        const auto heading = bounds ("settings.skins.heading");
+                        auto right = heading.getRight();
+                        int focusOrder = 0;
+                        for (const auto* actionId : { "settings.skins.import", "settings.skins.remove", "settings.skins.preview",
+                                                     "settings.skins.cancelPreview", "settings.skins.apply", "settings.skins.actions" })
+                        {
+                            auto* action = bindings.find (actionId);
+                            if (! action->isVisible()) continue;
+                            const auto rect = bounds (actionId);
+                            expect (rect.getY() == heading.getY() && rect.getX() >= right && rect.getRight() <= root.getWidth(), actionId);
+                            expect (action->getExplicitFocusOrder() > focusOrder, actionId);
+                            right = rect.getRight();
+                            focusOrder = action->getExplicitFocusOrder();
+                        }
+                        expect (right == bounds ("settings.skins.library").getRight());
+                        expect (heading.getBottom() < bounds ("settings.skins.library").getY());
+                        expect (skins.libraryControl().getExplicitFocusOrder() > focusOrder);
                         expect (skins.previewControl().isVisible() != active);
                         expect (skins.cancelPreviewControl().isVisible() == active && skins.applyControl().isVisible() == active);
                     }

@@ -3,6 +3,8 @@
 #include "skin/SkinLayoutEngine.h"
 #include "skin/SkinRenderer.h"
 #include "ui/JuceSkinAdapter.h"
+#include "ui/AppTooltipWindow.h"
+#include "fixtures/TestComponentPeer.h"
 #include "skin/SkinSession.h"
 #include "skin/SkinManager.h"
 #include "ui/AlbumArtworkComponent.h"
@@ -806,6 +808,9 @@ public:
                     index["textButton"].getDynamicObject()->removeProperty ("online");
                     index.getDynamicObject()->removeProperty ("onlineCatalog");
                     index.getDynamicObject()->removeProperty ("musicSources");
+                    index["label"].getDynamicObject()->removeProperty ("playbackTitle");
+                    for (const auto* tableStyle : { "default", "list" })
+                        index["table"][tableStyle]["slots"].getDynamicObject()->setProperty ("cell.title", "label.default");
                     files.push_back ({ path, bytes (juce::JSON::toString (index)) });
                 }
                 else if (path == "components/popup-menu.json")
@@ -823,15 +828,24 @@ public:
                     const auto prune = [&] (auto&& self, juce::var node) -> void
                     {
                         if (node.hasProperty ("child")) self (self, node["child"]);
-                        if (node["visibleWhen"].toString().contains ("view.settingsSection"))
+                        const auto condition = node["visibleWhen"].toString();
+                        if (condition.isNotEmpty() && ! condition.contains ("view.queueOpen")
+                            && ! condition.contains ("view.lyricsOpen"))
                             node.getDynamicObject()->removeProperty ("visibleWhen");
+                        if (node["presentation"].toString() == "fitRows")
+                            node.getDynamicObject()->removeProperty ("presentation");
                         if (auto* children = node.getProperty ("children", {}).getArray())
                             for (int i = children->size(); --i >= 0;)
                             {
                                 const auto child = children->getReference (i);
                                 const auto component = child.getProperty ("component", {}).toString();
+                                const auto* descriptor = PlayerComponentCatalog::find (component);
+                                const auto introduced = juce::StringArray::fromTokens (
+                                    descriptor ? descriptor->minimumAppVersion : juce::String {}, ".", {});
+                                const auto newerComponent = introduced[0].getIntValue() > 0 || introduced[1].getIntValue() > 9;
                                 if (child.getProperty ("id", {}).toString() == "lyrics-column"
                                     || child["id"].toString() == "settings-navigation" || child["id"].toString() == "settings-content-device-row-input"
+                                    || newerComponent
                                     || component == "settings.sources.panel" || component.startsWith ("lyrics.") || component.startsWith ("settings.audio.input")
                                     || component == "player.fullscreen"
                                     || component == "player.mini") children->remove (i);
@@ -1138,6 +1152,19 @@ public:
             expect (report.hasCode ("COMPAT005") == (juce::String (version) == "0.12.0"), report.toText());
         }
 
+        beginTest ("VU reference renderer context requires the 0.13 display contract");
+        for (const auto* version : { "0.12.0", "0.13.0" })
+        {
+            SkinValidationReport report;
+            const auto package = embedded ("vu-reference", {
+                { "manifest.json", bytes (manifestFor ("test.vu-reference", R"("components":"components/index.json")", 1, version, R"("renderers")")) },
+                { "components/index.json", bytes (R"({"outputStage":{"reference":"components/reference.json"}})") },
+                { "components/reference.json", bytes (R"({"apiVersion":1,"target":"outputStage","layers":[{"id":"value","type":"rect","frame":{"x":0,"y":0,"width":10,"height":{"$expr":"-meter.vuReferenceDb"}},"fill":"#FFFFFFFF"}]})") }
+            }, report);
+            expect ((package && SkinCompiler::compile (*package, foundation, report)) == (juce::String (version) == "0.13.0"), report.toText());
+            expect (report.hasCode ("COMPAT005") == (juce::String (version) == "0.12.0"), report.toText());
+        }
+
         beginTest ("source section expressions declare app 0.13");
         for (const auto* version : { "0.12.0", "0.13.0" })
         {
@@ -1280,9 +1307,9 @@ public:
             const auto* foundationBody = foundation->tokens.find<SkinFontValue> ("fonts.body");
             const auto* foundationTitle = foundation->tokens.find<SkinFontValue> ("fonts.title");
             expect (foundationBody != nullptr && foundationBody->weight == 400
-                    && foundationBody->families == juce::StringArray ({ "Helvetica Neue", "Arial", "sans-serif" }));
+                    && foundationBody->families[0] == "system-ui" && foundationBody->families.contains ("sans-serif"));
             expect (foundationTitle != nullptr && foundationTitle->weight == 600
-                    && foundationTitle->families == juce::StringArray ({ "Avenir Next", "Helvetica Neue", "sans-serif" }));
+                    && foundationTitle->families[0] == "system-ui" && foundationTitle->families.contains ("sans-serif"));
             const auto* body = defaultSkin->tokens.find<SkinFontValue> ("fonts.workspaceBody");
             const auto* medium = defaultSkin->tokens.find<SkinFontValue> ("fonts.workspaceMedium");
             const auto* title = defaultSkin->tokens.find<SkinFontValue> ("fonts.workspaceTitle");
@@ -1301,7 +1328,7 @@ public:
                 const auto* semibold = defaultSkin->tokens.find<SkinFontValue> ("fonts.workspaceSemibold");
                 expect (semibold && semibold->weight == 600);
                 expect (foundationBody->sizeUnit == SkinFontValue::SizeUnit::height);
-                expect (data->families.contains ("monospace"));
+                expect (data->lineHeight && body->lineHeight && *data->lineHeight <= *body->lineHeight);
             }
             for (const auto& theme : { juce::String ("studio"), juce::String ("listening") })
             {
@@ -1405,17 +1432,47 @@ public:
                             {
                                 const auto* control = layout->component (id);
                                 expect (control && control->visible && ! control->bounds.isEmpty(), id);
-                                if (control) expect (bounds.contains (control->bounds), juce::String (id) + " outside window");
+                                if (control)
+                                {
+                                    auto revealed = control->bounds;
+                                    const auto reveal = [&] (auto&& self, const SkinResolvedNode& node) -> bool
+                                    {
+                                        if (&node == control) return true;
+                                        for (const auto& child : node.children)
+                                            if (self (self, child))
+                                            {
+                                                if (node.type == SkinLayoutNodeType::scroll)
+                                                {
+                                                    const auto view = node.scrollViewportBounds;
+                                                    const auto content = node.scrollContentBounds;
+                                                    expect (content.contains (revealed), juce::String (id) + " outside scroll content");
+                                                    if (node.scrollVertical)
+                                                        revealed.translate (0, -juce::jlimit (0.0f, juce::jmax (0.0f, content.getHeight() - view.getHeight()),
+                                                            revealed.getBottom() - view.getBottom()));
+                                                    else
+                                                        revealed.translate (-juce::jlimit (0.0f, juce::jmax (0.0f, content.getWidth() - view.getWidth()),
+                                                            revealed.getRight() - view.getRight()), 0);
+                                                    expect (view.contains (revealed), juce::String (id) + " cannot be fully revealed by scrolling");
+                                                }
+                                                return true;
+                                            }
+                                        return false;
+                                    };
+                                    expect (reveal (reveal, layout->root));
+                                    expect (bounds.contains (revealed), juce::String (id) + " outside window after scrolling");
+                                }
                             };
                             require ("app.status");
+                            const bool tapeRack = workspace == WorkspaceMode::listening
+                                && (entry == SkinLayoutEntry::listening || entry == SkinLayoutEntry::immersive)
+                                && state.listeningView == ListeningView::artwork && state.artworkStyle == ArtworkStyle::tapeMachine;
                             if (state.liveInput)
                             {
-                                // Only focused Listening presentations hide the transport on inactivity.
-                                const bool transportVisible = state.controlsVisible || workspace == WorkspaceMode::studio;
+                                const bool transportVisible = state.controlsVisible || workspace == WorkspaceMode::studio || tapeRack;
                                 if (transportVisible && ! state.systemMediaAvailable)
                                 {
                                     require ("transport.liveLevel");
-                                    if (entry != SkinLayoutEntry::mini)
+                                    if (entry != SkinLayoutEntry::mini && ! tapeRack)
                                     {
                                         const auto* processing = layout->component ("transport.playPause");
                                         const auto* meter = layout->component ("transport.liveLevel");
@@ -1458,7 +1515,8 @@ public:
                             {
                                 require (state.listeningView == ListeningView::visualizer ? "visualizer.view"
                                     : state.listeningView == ListeningView::lyrics ? "lyrics.view" : "artwork.cover");
-                                if (state.controlsVisible) { require ("player.view.deck"); require ("transport.playPause"); }
+                                if (state.controlsVisible) require ("player.view.deck");
+                                if (state.controlsVisible || tapeRack) require ("transport.playPause");
                                 else expect (layout->component ("transport.playPause") == nullptr);
                             }
                             else if (entry != SkinLayoutEntry::mini)
@@ -1482,7 +1540,7 @@ public:
                                     const auto* close = layout->component ("effects.close");
                                     expect (close && close->focusOrder > 0 && bounds.contains (close->bounds));
                                 }
-                                if (entry == SkinLayoutEntry::settings) expect (layout->component ("settings.close") == nullptr);
+                                if (entry == SkinLayoutEntry::settings) require ("settings.close");
                                 if (entry != SkinLayoutEntry::immersive) require ("app.brand.title");
                                 if (entry != SkinLayoutEntry::immersive) require ("app.brand.eyebrow");
                             }
@@ -1494,12 +1552,19 @@ public:
                                     "settings.music.directories", "settings.plugins.knownList", "settings.skins.library", "settings.sources.panel" };
                                 require (controls[static_cast<size_t> (state.settingsSection)]);
                                 if (state.settingsSection == SettingsSection::audio)
-                                    for (const auto* id : { "settings.audio.inputLabel", "settings.audio.input",
-                                                           "settings.audio.inputToggle", "settings.audio.inputStatus" })
-                                        require (id);
+                                {
+                                    require ("settings.audio.inputLabel");
+                                    require ("settings.audio.input");
+                                    for (const auto* id : { "settings.audio.inputToggle", "settings.audio.inputStatus" })
+                                        if (state.liveInput) require (id);
+                                        else expect (layout->component (id) == nullptr, juce::String (id) + " belongs to Live input");
+                                    for (const auto* id : { "settings.audio.systemPlayback", "settings.audio.systemPlaybackDescription" })
+                                        if (! state.liveInput) require (id);
+                                        else expect (layout->component (id) == nullptr, juce::String (id) + " belongs to music playback");
+                                }
                                 for (size_t i = 0; i < controls.size(); ++i)
                                     if (i != static_cast<size_t> (state.settingsSection)) expect (layout->component (controls[i]) == nullptr);
-                                expect (layout->component ("settings.close") == nullptr);
+                                require ("settings.close");
                             }
                             if (entry == SkinLayoutEntry::studio || entry == SkinLayoutEntry::effects)
                             {
@@ -1879,11 +1944,10 @@ public:
                     "settings.audio.deviceConfiguration", "output.calibration", "listeningPreset.select", "output.reset",
                     "settings.plugins.knownList", "settings.plugins.scanAll", "settings.plugins.scanFolder", "settings.plugins.cancel",
                     "settings.plugins.progress", "settings.skins.library", "settings.skins.import", "settings.skins.remove",
-                    "settings.skins.preview", "settings.skins.apply", "settings.skins.cancelPreview", "settings.skins.reload",
-                    "settings.music.directories", "settings.music.add", "settings.music.scan", "settings.music.cancel", "settings.music.remove",
-                    "settings.music.automatic", "settings.loudness.mode", "settings.loudness.target", "settings.loudness.analyze" })
+                    "settings.skins.preview", "settings.skins.apply", "settings.skins.cancelPreview", "settings.skins.actions",
+                    "settings.sources.panel", "settings.section.sources", "settings.loudness.mode", "settings.loudness.target", "settings.loudness.analyze" })
                 expect (settings.contains (id), id);
-            expect (! settings.contains ("settings.close"));
+            expect (settings.contains ("settings.close"));
             for (const auto* id : { "player.open", "library.open", "settings.open" })
                 expect (settings.contains (id), "Page navigation remains reachable: " + juce::String (id));
         }
@@ -2450,7 +2514,8 @@ public:
                 int width = 0, height = 0;
                 adapter.getIdealPopupMenuItemSize (text, false, 0, width, height);
                 const auto textWidth = juce::GlyphArrangement::getStringWidth (adapter.getPopupMenuFont(), text);
-                expect (width >= static_cast<int> (std::ceil (textWidth + 62.0f)), juce::String (text) + " includes both insets");
+                expect (width >= static_cast<int> (std::ceil (textWidth + 62.0f)) + 2 * adapter.getPopupMenuBorderSize(),
+                        juce::String (text) + " includes the skin insets and menu border");
                 juce::Image image (juce::Image::ARGB, width, height, true);
                 juce::PopupMenu::Item item;
                 item.itemID = 1;
@@ -2468,6 +2533,392 @@ public:
         }
     }
 } skinPopupSizingTests;
+
+class SkinPlaybackIndicatorTests final : public juce::UnitTest
+{
+public:
+    SkinPlaybackIndicatorTests() : UnitTest ("SkinPlaybackIndicators", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("Playback bars animate independently and stay legible when stationary");
+        const auto source = juce::File (MOONWAKE_SOURCE_DIR);
+        const auto temporary = juce::File::getSpecialLocation (juce::File::tempDirectory)
+            .getChildFile ("moonwake-playback-indicator-" + juce::Uuid().toString());
+        juce::ScopeGuard cleanup ([&] { temporary.deleteRecursively(); });
+        SkinValidationReport report;
+        const auto foundationPackage = SkinPackage::captureSnapshot (
+            source.getChildFile ("Resources/Skins/Foundation"), temporary.getChildFile ("foundation"), report);
+        const auto foundation = foundationPackage ? SkinCompiler::compile (*foundationPackage, {}, report) : nullptr;
+        expect (foundation != nullptr, report.toText());
+        if (! foundation) return;
+
+        for (const auto* path : { "Resources/Skins/Default", "docs/skin-api/examples/CompleteThirdParty" })
+        {
+            const auto package = SkinPackage::captureSnapshot (source.getChildFile (path),
+                temporary.getChildFile (juce::Uuid().toString()), report);
+            const auto skin = package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+            expect (skin != nullptr, report.toText());
+            if (! skin) continue;
+            const juce::StringArray styles = juce::String (path).contains ("CompleteThirdParty")
+                ? juce::StringArray { "table.collection" }
+                : juce::StringArray { "table.listeningCollection", "table.studioCollection",
+                                      "table.listeningQueue", "table.studioQueue" };
+            for (const auto& style : styles)
+            {
+                beginTest (juce::String (path) + " / " + style);
+                SkinSession session (skin, false);
+                SkinRenderer renderer;
+                JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& requested)
+                    { return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, requested),
+                        &session.animations(), &session, true, &session }; }, renderer);
+                juce::ListBox list;
+                list.getProperties().set (JuceSkinAdapter::styleProperty, style);
+                const JuceSkinAdapter::ListBoxRowGeometry geometry {
+                    { 40, 12, 260, 40 }, {}, {} };
+                const juce::Rectangle<int> marker { 52, 24, 16, 16 };
+                const auto render = [&] (bool current, bool active, bool reduced, double seconds)
+                {
+                    session.animations().setReduceMotionEnabled (reduced);
+                    juce::Image image (juce::Image::ARGB, 380, 64, true, juce::SoftwareImageType());
+                    juce::Graphics graphics (image);
+                    adapter.drawListBoxRow (graphics, list, 0, 380, 64, false, "Track title", {}, {}, geometry,
+                        false, false, true, "Artist", {}, current, true, 0, active, seconds);
+                    return image;
+                };
+                const auto differentPixels = [] (const juce::Image& a, const juce::Image& b, juce::Rectangle<int> region)
+                {
+                    int count = 0;
+                    for (int y = region.getY(); y < region.getBottom(); ++y)
+                        for (int x = region.getX(); x < region.getRight(); ++x)
+                            if (a.getPixelAt (x, y) != b.getPixelAt (x, y)) ++count;
+                    return count;
+                };
+                const auto idle = render (false, true, false, 0);
+                const auto paused = render (true, false, false, 0);
+                expectEquals (differentPixels (paused, render (true, false, false, 17), paused.getBounds()), 0,
+                              "Paused bars keep their static shape when playback position changes.");
+                expectEquals (differentPixels (paused, render (true, true, true, 17), paused.getBounds()), 0,
+                              "Reduce Motion displays the same static shape.");
+                expectEquals (differentPixels (idle, render (false, true, false, 17), idle.getBounds()), 0,
+                              "Other tracks remain unmarked.");
+                std::array<std::vector<int>, 4> heights;
+                for (int frame = 0; frame < 24; ++frame)
+                {
+                    const auto image = render (true, true, false, frame * 0.05);
+                    const auto changed = differentPixels (idle, image, marker);
+                    expectEquals (differentPixels (idle, image, image.getBounds()), changed,
+                                  "Playback leaves the title, artist and favourite in place.");
+                    for (int bar = 0; bar < 4; ++bar)
+                    {
+                        const auto x = marker.getX() + bar * 4;
+                        const auto height = differentPixels (idle, image, { x + 1, marker.getY(), 1, marker.getHeight() });
+                        heights[static_cast<size_t> (bar)].push_back (height);
+                        expect (height >= 5 && height <= 15, "Each animated bar retains visible height.");
+                        expectEquals (differentPixels (idle, image, { x + 2, marker.getY(), 2, marker.getHeight() }), 0,
+                                      "Spacing keeps the four bars visually separate.");
+                    }
+                }
+                for (size_t bar = 0; bar < heights.size(); ++bar)
+                {
+                    const auto& values = heights[bar];
+                    const auto [minimum, maximum] = std::minmax_element (values.begin(), values.end());
+                    expect (*maximum - *minimum >= 5, "Each bar changes height across playback frames.");
+                    for (size_t other = bar + 1; other < heights.size(); ++other)
+                        expect (values != heights[other], "Bars use independent rhythms.");
+                    const auto x = marker.getX() + static_cast<int> (bar) * 4;
+                    expect (differentPixels (idle, paused, { x + 1, marker.getY(), 1, marker.getHeight() }) >= 6,
+                            "Stationary bars remain vertical strokes.");
+                }
+                expect (! session.runtimeReport().hasErrors(), session.runtimeReport().toText());
+            }
+        }
+    }
+} skinPlaybackIndicatorTests;
+
+class SkinPopupDisabledTests final : public juce::UnitTest
+{
+public:
+    SkinPopupDisabledTests() : UnitTest ("SkinPopupDisabled", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("Disabled menu labels, ticks and submenu arrows share their visual state");
+        const auto source = juce::File (MOONWAKE_SOURCE_DIR);
+        const auto temporary = juce::File::getSpecialLocation (juce::File::tempDirectory)
+            .getChildFile ("moonwake-popup-disabled-" + juce::Uuid().toString());
+        juce::ScopeGuard cleanup ([&] { temporary.deleteRecursively(); });
+        SkinValidationReport report;
+        const auto foundationPackage = SkinPackage::captureSnapshot (
+            source.getChildFile ("Resources/Skins/Foundation"), temporary.getChildFile ("foundation"), report);
+        const auto foundation = foundationPackage ? SkinCompiler::compile (*foundationPackage, {}, report) : nullptr;
+        expect (foundation != nullptr, report.toText());
+        if (! foundation) return;
+
+        for (const auto& path : { "Resources/Skins/Foundation", "Resources/Skins/Default",
+                                 "docs/skin-api/examples/CompleteThirdParty" })
+        {
+            const auto package = SkinPackage::captureSnapshot (source.getChildFile (path),
+                temporary.getChildFile (juce::Uuid().toString()), report);
+            const auto skin = package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+            expect (skin != nullptr, report.toText());
+            if (! skin) continue;
+            for (const auto& [styleName, style] : skin->renderers)
+            {
+                if (style.renderer.target != SkinRenderTarget::popupMenu) continue;
+                SkinRenderer renderer;
+                JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget, const juce::String&)
+                    { return JuceSkinAdapter::RuntimeBinding { &style, nullptr, nullptr, false }; }, renderer);
+                const auto render = [&] (bool enabled, bool checked)
+                {
+                    juce::Image image (juce::Image::ARGB, 480, 68, true, juce::SoftwareImageType());
+                    juce::Graphics graphics (image);
+                    graphics.addTransform (juce::AffineTransform::scale (2.0f));
+                    juce::PopupMenu::Item item;
+                    item.text = "Add to playlist";
+                    item.itemID = 1;
+                    item.isEnabled = enabled;
+                    item.isTicked = checked;
+                    if (! checked)
+                    {
+                        item.subMenu = std::make_unique<juce::PopupMenu>();
+                        item.subMenu->addItem (2, "Evening");
+                    }
+                    adapter.drawPopupMenuItemWithOptions (graphics, { 0, 0, 240, 34 }, ! enabled, item, {});
+                    return image;
+                };
+                const auto maximumAlpha = [] (const juce::Image& image, juce::Rectangle<int> region)
+                {
+                    int alpha = 0;
+                    for (int y = region.getY(); y < region.getBottom(); ++y)
+                        for (int x = region.getX(); x < region.getRight(); ++x)
+                            alpha = juce::jmax (alpha, static_cast<int> (image.getPixelAt (x, y).getAlpha()));
+                    return alpha;
+                };
+                for (const bool checked : { false, true })
+                {
+                    const auto enabled = render (true, checked);
+                    const auto disabled = render (false, checked);
+                    for (const auto& region : { juce::Rectangle<int> { 90, 14, 250, 40 },
+                            checked ? juce::Rectangle<int> { 24, 10, 46, 48 }
+                                    : juce::Rectangle<int> { 410, 10, 60, 48 } })
+                    {
+                        const int enabledAlpha = maximumAlpha (enabled, region);
+                        expect (enabledAlpha > 0, juce::String (path) + " / " + styleName);
+                        expectWithinAbsoluteError (maximumAlpha (disabled, region), juce::roundToInt (enabledAlpha * 0.45f), 2,
+                            juce::String (path) + " / " + styleName + (checked ? " checked" : " submenu"));
+                    }
+                    expectEquals (maximumAlpha (disabled, { 90, 5, 250, 4 }), 0,
+                                  "Disabled rows have no hover or selection highlight");
+                }
+            }
+        }
+    }
+} skinPopupDisabledTests;
+
+class SeekThumbVisibilityTests final : public juce::UnitTest
+{
+public:
+    SeekThumbVisibilityTests() : UnitTest ("Seek thumb visibility", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Built-in seek styles compile with their animation contracts");
+        SkinValidationReport report;
+        const auto basePackage = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
+        const auto base = basePackage ? SkinCompiler::compile (*basePackage, {}, report) : nullptr;
+        const auto package = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::defaultSkin, report);
+        const auto skin = package && base ? SkinCompiler::compile (*package, base, report) : nullptr;
+        expect (skin != nullptr, report.toText());
+        if (! skin) return;
+        for (const auto* name : { "linearSlider.listeningSeek", "linearSlider.studioSeek", "linearSlider.seek" })
+        {
+            beginTest (juce::String (name) + " fades on interaction, holds during drag, and honours reduced motion");
+            const auto* style = skin->resolveStyle (SkinRenderTarget::linearSlider, name);
+            expect (style != nullptr);
+            if (! style) continue;
+            double now = 0;
+            SkinAnimationEngine animation ([&] { return now; });
+            SkinRenderer renderer;
+            renderer.setAssetCache (style->assets);
+            SilentFaultSink sink;
+            SkinRenderContext context;
+            context.bounds = context.contentBounds = { 0, 0, 200, 32 };
+            context.normalisedValue = 0.5;
+            const auto draw = [&]
+            {
+                juce::Image image (juce::Image::ARGB, 200, 32, true);
+                juce::Graphics graphics (image);
+                expect (renderer.draw (graphics, style->renderer, context, false, sink, &animation, "seek") == SkinRenderStatus::ok);
+                return image;
+            };
+            const auto idle = draw();
+            const auto difference = [&] (const juce::Image& image)
+            {
+                int sum = 0;
+                for (int y = 0; y < image.getHeight(); ++y)
+                    for (int x = 0; x < image.getWidth(); ++x)
+                        sum += std::abs (static_cast<int> (image.getPixelAt (x, y).getAlpha())
+                                         - static_cast<int> (idle.getPixelAt (x, y).getAlpha()));
+                return sum;
+            };
+            context.state.hover = true; now = 1;
+            expectEquals (difference (draw()), 0);
+            now = 41; const auto entering = difference (draw());
+            now = 501; const auto shown = difference (draw());
+            expect (entering > 0 && entering < shown);
+            context.state.hover = false; context.state.pressed = context.state.dragging = true; now = 502;
+            expectEquals (difference (draw()), shown);
+            context.state.pressed = context.state.dragging = false; now = 503;
+            expectEquals (difference (draw()), shown);
+            now = 543; const auto leaving = difference (draw());
+            expect (leaving > 0 && leaving < shown);
+            now = 1000; expectEquals (difference (draw()), 0);
+            animation.setReduceMotionEnabled (true);
+            context.state.focused = true;
+            expect (difference (draw()) > 0);
+            context.state.focused = false;
+            expectEquals (difference (draw()), 0);
+            expect (! animation.isTimerNeeded());
+        }
+    }
+} seekThumbVisibilityTests;
+
+class AppTooltipPlacementTests final : public juce::UnitTest
+{
+public:
+    AppTooltipPlacementTests() : UnitTest ("AppTooltipPlacement", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("Tooltip placement clears its target and stays within the available screen");
+        SkinValidationReport report;
+        const auto foundationPackage = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
+        const auto foundation = foundationPackage ? SkinCompiler::compile (*foundationPackage, {}, report) : nullptr;
+        expect (foundation != nullptr, report.toText());
+        if (! foundation) return;
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String&)
+            { return JuceSkinAdapter::RuntimeBinding { foundation->resolveStyle (target, "default"), nullptr, nullptr, false }; }, renderer);
+        TestUiRoot host;
+        host.setBounds (0, 0, 800, 600);
+        host.addToDesktop (0);
+        host.setVisible (true);
+        auto button = std::make_unique<juce::TextButton> ("Player");
+        host.addAndMakeVisible (*button);
+        const juce::String text ("Return to the player");
+        const auto available = host.getScreenBounds();
+        for (const auto& bounds : { juce::Rectangle<int> { 28, 16, 84, 32 },
+                                   juce::Rectangle<int> { 28, 558, 84, 32 },
+                                   juce::Rectangle<int> { 680, 16, 84, 32 },
+                                   juce::Rectangle<int> { 280, 380, 84, 32 },
+                                   juce::Rectangle<int> { 280, 12, 84, 576 } })
+        {
+            button->setBounds (bounds);
+            adapter.setTooltipTarget (button.get());
+            const auto target = button->getScreenBounds();
+            const auto tip = adapter.getTooltipBounds (text, target.getCentre(), available);
+            expect (available.contains (tip));
+            expect (tip.getWidth() > 84 && tip.getHeight() >= 26, "Tooltip includes its complete label and padding");
+            expect (! tip.intersects (target.expanded (5)), "Tooltip retains the theme's clearance from the target");
+            const auto fromLeft = adapter.getTooltipBounds (text, { target.getX() + 1, target.getCentreY() }, available);
+            const auto fromRight = adapter.getTooltipBounds (text, { target.getRight() - 1, target.getCentreY() }, available);
+            expect (fromLeft == fromRight, "Moving within one control keeps its tooltip anchored");
+            if (target.getCentreY() > available.getCentreY())
+                expect (tip.getBottom() <= target.getY() - 5,
+                        "Controls in the lower half place their tooltip above when space permits");
+        }
+        button->setBounds (28, 16, 84, 32);
+        const auto pointer = button->getScreenBounds().getCentre();
+        adapter.setTooltipTarget (nullptr);
+        const auto unanchored = adapter.getTooltipBounds (text, pointer, available);
+        adapter.setTooltipTarget (button.get());
+        button.reset();
+        expect (adapter.getTooltipBounds (text, pointer, available) == unanchored,
+                "Destroying the target releases its tooltip anchor");
+
+        beginTest ("Another application window cannot leave a stale tooltip target");
+        juce::TextButton first ("Player"), second ("Other window");
+        host.addAndMakeVisible (first);
+        first.setBounds (28, 16, 84, 32);
+        TestUiRoot otherHost;
+        otherHost.setBounds (900, 100, 300, 200);
+        otherHost.addToDesktop (0);
+        otherHost.setVisible (true);
+        otherHost.addAndMakeVisible (second);
+        second.setBounds (20, 20, 84, 32);
+        second.setTooltip (text);
+        AppTooltipWindow tooltip (host);
+        expect (! tooltip.isOpaque(), "Rounded tooltip corners stay transparent in every window");
+        tooltip.setLookAndFeel (&adapter);
+        adapter.setTooltipTarget (&first);
+        expect (tooltip.getTipFor (second).isEmpty());
+        expect (adapter.getTooltipBounds (text, pointer, available) == unanchored);
+        tooltip.setLookAndFeel (nullptr);
+
+        beginTest ("Tooltip and target share owner coordinates through scaling, window movement and reparenting");
+        host.setBounds (170, 110, 800, 600);
+        juce::Component content, controls;
+        host.addAndMakeVisible (content);
+        content.setBounds (12, 24, 760, 540);
+        content.addAndMakeVisible (controls);
+        controls.setBounds (40, 30, 300, 220);
+        juce::TextButton transportButton;
+        controls.addAndMakeVisible (transportButton);
+        transportButton.setBounds (120, 130, 60, 46);
+        AppTooltipWindow ownedTooltip (content);
+        ownedTooltip.setLookAndFeel (&adapter);
+        expect (ownedTooltip.getParentComponent() == &content);
+        bool acceptsClicks = true, allowsChildClicks = true;
+        ownedTooltip.getInterceptsMouseClicks (acceptsClicks, allowsChildClicks);
+        expect (! acceptsClicks && ! allowsChildClicks);
+        for (const auto scale : { 1.0f, 1.5f, 2.0f })
+        {
+            controls.setTransform (juce::AffineTransform::scale (scale));
+            adapter.setTooltipTarget (&transportButton, &content);
+            const auto target = transportButton.getScreenBounds();
+            ownedTooltip.displayTip (target.getCentre(), text);
+            const auto tip = ownedTooltip.getScreenBounds();
+            expect (content.getLocalBounds().contains (ownedTooltip.getBounds()));
+            expect (! tip.intersects (target.expanded (5)), "The tooltip stays clear of the scaled control");
+            expectWithinAbsoluteError (static_cast<float> (tip.getCentreX()),
+                                       static_cast<float> (target.getCentreX()), 1.0f);
+            const auto previousPosition = host.getPosition();
+            host.setTopLeftPosition (previousPosition + juce::Point<int> (35, 22));
+            expect (ownedTooltip.getScreenBounds() == tip.translated (35, 22),
+                    "A visible tooltip moves with its native window");
+            ownedTooltip.hideTip();
+        }
+        adapter.setTooltipTarget (&transportButton, &content);
+        ownedTooltip.displayTip (transportButton.getScreenBounds().getCentre(), text);
+        const auto relativePosition = ownedTooltip.getScreenPosition() - transportButton.getScreenPosition();
+        otherHost.addAndMakeVisible (content);
+        expect (ownedTooltip.getScreenPosition() - transportButton.getScreenPosition() == relativePosition,
+                "Reparenting the content keeps the tooltip attached to the same control");
+        ownedTooltip.hideTip();
+        controls.setTransform ({});
+        controls.setBounds (0, 0, 300, 220);
+        content.setSize (300, 220);
+        transportButton.setBounds (240, 174, 60, 46);
+        ownedTooltip.displayTip (transportButton.getScreenBounds().getCentre(), text);
+        expect (content.getLocalBounds().contains (ownedTooltip.getBounds()));
+        expect (ownedTooltip.getBottom() <= transportButton.getY() - 5,
+                "Bottom-edge controls place their tooltip above the control inside the window");
+        ownedTooltip.hideTip();
+        beginTest ("Leaving a target for another native peer dismisses its visible tooltip");
+        otherHost.setSize (800, 600);
+        const auto mouseTime = juce::Time::currentTimeMillis();
+        otherHost.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse,
+            otherHost.getLocalPoint (&transportButton, transportButton.getLocalBounds().getCentre()).toFloat(),
+            {}, 0, 0, mouseTime);
+        ownedTooltip.displayTip (transportButton.getScreenBounds().getCentre(), text);
+        expect (ownedTooltip.isVisible());
+        host.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse,
+                                         { 50.0f, 32.0f }, {}, 0, 0, mouseTime + 1);
+        expect (juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse() == &first);
+        expect (! ownedTooltip.isVisible(), "Cross-window hover cannot leave a tooltip on the previous window");
+        ownedTooltip.setLookAndFeel (nullptr);
+    }
+} appTooltipPlacementTests;
 
 class WorkspaceHeaderTests final : public juce::UnitTest
 {
@@ -2505,6 +2956,33 @@ public:
                         node->componentId + " must show its complete label: " + text);
         };
 
+        const auto expectTimeline = [&] (const SkinResolvedLayout& layout)
+        {
+            const auto* time = layout.component ("transport.time");
+            const auto* seek = layout.component ("transport.seek");
+            expect (time && seek);
+            if (! time || ! seek) return;
+            expectWithinAbsoluteError (time->bounds.getCentreY(), seek->bounds.getCentreY(), 1.0f);
+            const auto* style = skin->resolveStyle (SkinRenderTarget::label, time->style);
+            expect (style != nullptr);
+            if (! style) return;
+            const auto bounds = time->bounds.toNearestInt();
+            juce::Image image (juce::Image::ARGB, bounds.getWidth(), bounds.getHeight(), true);
+            juce::Graphics graphics (image);
+            SkinRenderContext context;
+            context.bounds = context.contentBounds = image.getBounds().toFloat();
+            context.primaryText = "12:34";
+            context.secondaryText = "59:59";
+            SilentFaultSink sink;
+            SkinRenderer renderer (style->assets);
+            expect (renderer.draw (graphics, style->renderer, context, true, sink) == SkinRenderStatus::ok);
+            juce::RectangleList<int> textPixels;
+            image.createSolidAreaMask (textPixels, 0.1f);
+            const auto slider = seek->bounds.toNearestInt() - bounds.getPosition();
+            expect (textPixels.intersectsRectangle (image.getBounds().withRight (slider.getX())), "Elapsed time is visible");
+            expect (textPixels.intersectsRectangle (image.getBounds().withLeft (slider.getRight())), "Duration is visible");
+            expect (! textPixels.intersectsRectangle (slider), "Time text stays outside the seek control");
+        };
 
         beginTest ("Listening preserves reference artwork size and both queue entry points");
         for (const auto size : { juce::Point<float> (1040, 700), juce::Point<float> (1240, 800) })
@@ -2570,7 +3048,7 @@ public:
                         }
                     }
             }
-        beginTest ("room views keep layered rack headings, compact focus transport and reachable Mini artwork controls");
+        beginTest ("room views keep aligned rack headings, compact focus transport and reachable Mini artwork controls");
         for (const auto dark : { false, true })
         {
             SkinLayoutState state;
@@ -2587,7 +3065,7 @@ public:
                     const auto* preset = studio->component ("effects.preset.select");
                     const auto* summary = studio->component ("effects.summary");
                     expect (title && preset && summary);
-                    if (title && preset) expect (title->bounds.getBottom() <= preset->bounds.getY());
+                    if (title && preset) expect (! title->bounds.intersects (preset->bounds));
                     if (summary && preset) expect (! summary->bounds.intersects (preset->bounds));
                 }
                 for (const auto view : { ListeningView::artwork, ListeningView::lyrics })
@@ -2600,14 +3078,7 @@ public:
                     {
                         expectTextFits (focus->component ("player.view.artwork"), SkinRenderTarget::textButton, "Artwork");
                         expectTextFits (focus->component ("player.view.lyrics"), SkinRenderTarget::textButton, "Lyrics");
-                        const auto* seek = focus->component ("transport.seek");
-                        const auto* time = focus->component ("transport.time");
-                        expect (seek && time);
-                        if (seek && time)
-                        {
-                            expectWithinAbsoluteError (seek->bounds.getCentreY(), time->bounds.getCentreY(), 1.0f);
-                            expect (! seek->bounds.intersects (time->bounds));
-                        }
+                        expectTimeline (*focus);
                     }
                 }
                 state.listeningView = ListeningView::deck;
@@ -2621,7 +3092,7 @@ public:
                     { 0, 0, size.x, size.y }, 1, layoutReport, WorkspaceMode::listening, skin.get(), state);
                 expect (mini.has_value(), layoutReport.toText());
                 if (! mini) continue;
-                expectTextFits (mini->component ("transport.time"), SkinRenderTarget::label, "59:59 / 59:59");
+                expectTimeline (*mini);
                 const auto* cover = mini->component ("artwork.cover");
                 const auto* expand = mini->component ("player.mini.expand");
                 expect (cover && expand);
@@ -2712,6 +3183,52 @@ public:
                         }
                     }
 
+        beginTest ("Effects titles follow the page gutter and expanded Effects preserves the window controls");
+        for (const auto bounds : { juce::Rectangle<float> (0, 0, 1040, 700), juce::Rectangle<float> (0, 0, 1240, 800) })
+            for (const auto dark : { false, true })
+                for (const auto fullscreen : { false, true })
+                    for (const auto hasHistory : { false, true })
+                    {
+                        SkinLayoutState state;
+                        state.darkAppearance = dark;
+                        state.fullscreen = fullscreen;
+                        state.navigationCanGoBack = hasHistory;
+                        SkinValidationReport layoutReport;
+                        const auto resolve = [&] (SkinLayoutEntry entry)
+                        {
+                            return SkinLayoutEngine::resolve (skin->layouts.at (entry), bounds, 1,
+                                layoutReport, WorkspaceMode::studio, skin.get(), state);
+                        };
+                        const auto player = resolve (fullscreen ? SkinLayoutEntry::immersive : SkinLayoutEntry::studio);
+                        const auto expanded = resolve (SkinLayoutEntry::effects);
+                        expect (player && expanded, layoutReport.toText());
+                        if (! player || ! expanded) continue;
+                        const auto* pageTitle = player->component ("nowPlaying.eyebrow");
+                        const auto* rackTitle = player->component ("effects.title");
+                        const auto* effectsTitle = expanded->component ("effects.title");
+                        expect (pageTitle && rackTitle && effectsTitle);
+                        if (! pageTitle || ! rackTitle || ! effectsTitle) continue;
+                        const auto* back = player->component ("library.back");
+                        const auto* effectsBack = expanded->component ("effects.close");
+                        expect (effectsBack != nullptr);
+                        expect (expanded->component ("library.back") == nullptr);
+                        expectEquals (rackTitle->bounds.getX(), (back ? back : pageTitle)->bounds.getX());
+                        expectEquals (effectsTitle->bounds.getCentreY(), pageTitle->bounds.getCentreY());
+                        if (effectsBack)
+                        {
+                            expectEquals (effectsTitle->bounds.getX(), effectsBack->bounds.getRight() + 8.0f);
+                            expect (effectsBack->focusOrder < effectsTitle->focusOrder || effectsTitle->focusOrder == 0);
+                            if (! fullscreen)
+                                expectEquals (effectsBack->bounds.getX(), (back ? back : pageTitle)->bounds.getX());
+                        }
+                        for (const auto* id : { fullscreen ? "player.restore" : "player.fullscreen", "player.mini", "player.appearance" })
+                        {
+                            const auto* before = player->component (id);
+                            const auto* after = expanded->component (id);
+                            expect (before && after && before->bounds == after->bounds, id);
+                        }
+                    }
+
         beginTest ("dedicated Effects uses the full work area without embedded loudness matching");
         for (const auto size : { juce::Point<float> (1040, 700), juce::Point<float> (1240, 800) })
             for (const auto dark : { false, true })
@@ -2733,8 +3250,15 @@ public:
                 expect (status == nullptr);
                 expect (layout->component ("effects.compare.match") == nullptr);
                 expect (layout->component ("effects.compare.reset") == nullptr);
-                if (! chain || ! bypass || ! channels) continue;
-                expectWithinAbsoluteError (chain->bounds.getRight(), size.x - 24, 0.1f);
+                const auto* title = layout->component ("effects.title");
+                const auto* appearance = layout->component ("player.appearance");
+                const auto* back = layout->component ("effects.close");
+                expect (title && appearance && back);
+                if (! chain || ! bypass || ! channels || ! title || ! appearance || ! back) continue;
+                expectEquals (chain->bounds.getRight() - appearance->bounds.getRight(),
+                              back->bounds.getX() - chain->bounds.getX());
+                expect (title->bounds.getX() > back->bounds.getRight()
+                        && title->bounds.getX() - back->bounds.getRight() <= 12.0f);
                 expect (chain->bounds.getWidth() >= size.x - 220);
                 expect (channels->bounds.getBottom() <= chain->bounds.getY());
                 expect (layout->component ("output.stage") == nullptr);

@@ -113,6 +113,8 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     label (candidate, "Package to install");
     status.setTitle ("Source task status"); progress.setTitle ("Source task progress");
     feedback.addAndMakeVisible (status); feedback.addAndMakeVisible (progress); feedback.addAndMakeVisible (cancel);
+    cancel.setTitle ("Cancel source task");
+    cancel.setTooltip ("Cancel the active source task");
     cancel.setExplicitFocusOrder (++order);
     for (const auto& [l, box, name] : { std::tuple { &extensionLabel, &installed, "Installed extensions" },
         { &providerLabel, &provider, "Provider" }, { &catalogueLabel, &catalogue, "Catalogue source" },
@@ -134,7 +136,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     items.row = [this] (int i)
     {
         const auto& e = displayedEntries[static_cast<size_t> (i)];
-        return SourceItemTable::Row { e.displayName, e.path, e.directory ? "Folder" : "File", {}, {} };
+        return SourceItemTable::Row { e.displayName, e.path, e.directory ? "Folder" : "File", {}, e.displayName + "\n" + e.path };
     };
     items.selectionChanged = [this]
     {
@@ -178,7 +180,8 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     };
     extensionActions.onClick = [this] { showExtensionActions(); };
     for (const auto& [button, name] : { std::pair { &extensionActions, "Extension actions" },
-         { &connectionActions, "Connection actions" }, { &up, "Parent folder" }, { &measure, "Refresh cache usage" } })
+         { &connectionActions, "Connection actions" }, { &up, "Parent folder" }, { &measure, "Refresh cache usage" },
+         { &edit, "Edit connection" }, { &open, "Open folder" }, { &homepage, "Homepage" }, { &updateLink, "Update link" } })
     {
         button->setTitle (name);
         button->setTooltip (name);
@@ -192,6 +195,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         }
         refresh();
     };
+    enabled.setTitle ("Enable extension");
     enabled.onClick = [this] { sources.setEnabled (extensionId, enabled.getToggleState()); refresh(); };
     updateNotice.setTitle ("Source update");
     updateNotice.setReadOnly (true);
@@ -498,6 +502,8 @@ void MusicSourcesPanel::refreshContent()
     installed.setTextWhenNothingSelected ("No imported extensions");
     auto* source = extension();
     enabled.setToggleState (source && source->enabled, juce::dontSendNotification);
+    enabled.setButtonText (enabled.getToggleState() ? "Enabled" : "Enable");
+    enabled.setTooltip (enabled.getToggleState() ? "Disable this extension" : "Enable this extension");
     enabled.setEnabled (source && ! v.busy);
     extensionActions.setEnabled (source && ! v.busy);
     inspect.setEnabled (! v.busy);
@@ -551,6 +557,8 @@ void MusicSourcesPanel::applyStyles()
             : dynamic_cast<juce::TextEditor*> (c) ? "field.editor" : dynamic_cast<juce::ComboBox*> (c) ? "selector"
             : c == &enabled ? "enabled" : c == &items ? "items" : "action";
         const char* glyph = c == &up ? "parentFolder" : c == &measure ? "reload"
+            : c == &edit ? "edit" : c == &open ? "folderOpen" : c == &inspect ? "import"
+            : c == &homepage ? "globe" : c == &updateLink ? "externalLink"
             : c == &extensionActions || c == &connectionActions ? "more" : nullptr;
         if (c == &cacheMode) adapter.applySlotStyle (*c, *this, target, "cache.mode", "selector");
         else if (c == &preloadCount) adapter.applySlotStyle (*c, *this, target, "cache.preload", "selector");
@@ -560,9 +568,9 @@ void MusicSourcesPanel::applyStyles()
         else if (c == &extensionLabel || c == &assignments || c == &candidate || (c == &connectionLabel && connectionIds.size() == 1))
             adapter.applySlotStyle (*c, *this, target, "section", slot);
         else if (c == &updateNotice) adapter.applySlotStyle (*c, *this, target, "notice", slot);
-        else if (c == &save || c == &accept || c == &add || (c == &inspect && ! extension() && ! sources.view().inspected))
+        else if (c == &save || c == &accept || c == &add)
             adapter.applySlotStyle (*c, *this, target, "action.primary", slot);
-        else if (c == &test || c == &list || c == &open || c == &inspect || c == &dismiss || c == &clear)
+        else if (c == &test || c == &list || c == &dismiss || c == &clear)
             adapter.applySlotStyle (*c, *this, target, "action.secondary", slot);
         else if (std::any_of (navigation.begin(), navigation.end(), [c] (const auto& tab) { return c == &tab; }))
             adapter.applySlotStyle (*c, *this, target, "navigation", slot);
@@ -571,7 +579,8 @@ void MusicSourcesPanel::applyStyles()
     }
     adapter.applySlotStyle (status, *this, target, "status");
     adapter.applySlotStyle (progress, *this, target, "progress");
-    adapter.applySlotStyle (cancel, *this, target, "action.secondary", "action");
+    adapter.applyActionIcon (cancel, *this, target, "action.icon",
+        adapter.hasSlotStyle (*this, target, "action.secondary") ? "action.secondary" : "action", "stop");
     SkinRenderContext textContext;
     textContext.bounds = textContext.contentBounds = { 0, 0, 200, 32 };
     if (const auto text = adapter.textStyleFor (status, SkinRenderTarget::label, textContext))
@@ -589,7 +598,6 @@ void MusicSourcesPanel::resized()
     const int groupGap = juce::jmax (12, 2 * gap);
     const int fieldHeight = 16 + gap + 32;
     const int available = juce::jmax (1, getWidth() - scroll.getScrollBarThickness() - 2 * pad);
-    const int formWidth = juce::jmin (620, available);
     const bool directoryVisible = area.getSelectedId() == webDav && browsing;
     const bool busy = sources.view().busy;
     const bool isFolders = area.getSelectedId() == folders;
@@ -607,7 +615,7 @@ void MusicSourcesPanel::resized()
     const bool compactPath = directoryVisible && headerBudget < selectorHeaderHeight;
     const bool tabs = available >= 430 && adapter.hasSlotStyle (*this, SkinRenderTarget::musicSources, "navigation")
         && (directoryVisible ? headerBudget >= selectorHeaderHeight + rowPitch : viewHeight >= 292);
-    int left = pad, width = formWidth, y = pad;
+    int left = pad, width = available, y = pad;
     std::set<juce::Component*> shown;
     const auto place = [&] (juce::Component& c, juce::Rectangle<int> bounds)
     {
@@ -736,7 +744,10 @@ void MusicSourcesPanel::resized()
             if (extension())
             {
                 auto selector = line (controlHeight);
-                actions (selector, { &enabled, &extensionActions }, true);
+                actions (selector, { &extensionActions }, true);
+                selector.removeFromRight (gap);
+                const auto stateWidth = sourceActionWidth (adapter, enabled, controlHeight, "Enabled");
+                place (enabled, selector.removeFromRight (stateWidth));
                 selector.removeFromRight (gap);
                 place (installed, selector);
             }
@@ -809,9 +820,10 @@ void MusicSourcesPanel::resized()
     if (hasFeedback)
     {
         feedback.setBounds (pad, juce::jmin (viewHeight, contentBottom) + gap - (directoryVisible ? pad : 0),
-                            directoryVisible ? available : formWidth, feedbackHeight);
+                            available, feedbackHeight);
         auto bounds = feedback.getLocalBounds();
-        cancel.setBounds (bounds.removeFromRight (juce::jmin (96, bounds.getWidth() / 3)));
+        const int cancelWidth = juce::jmin (sourceActionWidth (adapter, cancel, 32), bounds.getWidth() / 3);
+        cancel.setBounds (bounds.removeFromRight (cancelWidth).withSizeKeepingCentre (cancelWidth, 32));
         bounds.removeFromRight (gap);
         if (! isCache)
         {

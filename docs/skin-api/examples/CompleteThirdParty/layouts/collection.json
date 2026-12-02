@@ -360,7 +360,7 @@
                         "component": "library.empty",
                         "style": "label.default",
                         "anchors": {
-                          "top": 0,
+                          "top": 28,
                           "right": 0,
                           "bottom": 0,
                           "left": 0
@@ -532,7 +532,7 @@
                                     "id": "room-collection-34-system-media-seek",
                                     "type": "component",
                                     "component": "transport.systemSeek",
-                                    "style": "linearSlider.default",
+                                    "style": "linearSlider.seek",
                                     "presentation": "linearHorizontal",
                                     "focusOrder": 298,
                                     "anchors": {
@@ -593,7 +593,7 @@
                             "id": "room-collection-38",
                             "type": "component",
                             "component": "transport.seek",
-                            "style": "linearSlider.default",
+                            "style": "linearSlider.seek",
                             "grow": 1,
                             "presentation": "linearHorizontal",
                             "focusOrder": 253,
@@ -1169,7 +1169,7 @@
                             "component": "library.empty",
                             "style": "label.default",
                             "anchors": {
-                              "top": 0,
+                              "top": 28,
                               "right": 0,
                               "bottom": 0,
                               "left": 0
@@ -1287,7 +1287,7 @@
                                 "id": "live-branch-00--room-collection-115-live-toggle-system-media-seek",
                                 "type": "component",
                                 "component": "transport.systemSeek",
-                                "style": "linearSlider.default",
+                                "style": "linearSlider.seek",
                                 "presentation": "linearHorizontal",
                                 "focusOrder": 1020,
                                 "anchors": {
@@ -1873,7 +1873,7 @@
                             "component": "library.empty",
                             "style": "label.default",
                             "anchors": {
-                              "top": 0,
+                              "top": 28,
                               "right": 0,
                               "bottom": 0,
                               "left": 0
@@ -2045,7 +2045,7 @@
                                         "id": "room-collection-102-system-media-seek",
                                         "type": "component",
                                         "component": "transport.systemSeek",
-                                        "style": "linearSlider.default",
+                                        "style": "linearSlider.seek",
                                         "presentation": "linearHorizontal",
                                         "focusOrder": 298,
                                         "anchors": {
@@ -2106,7 +2106,7 @@
                                 "id": "room-collection-106",
                                 "type": "component",
                                 "component": "transport.seek",
-                                "style": "linearSlider.default",
+                                "style": "linearSlider.seek",
                                 "grow": 1,
                                 "presentation": "linearHorizontal",
                                 "focusOrder": 253,
@@ -2687,7 +2687,7 @@
                             "component": "library.empty",
                             "style": "label.default",
                             "anchors": {
-                              "top": 0,
+                              "top": 28,
                               "right": 0,
                               "bottom": 0,
                               "left": 0
@@ -2805,7 +2805,7 @@
                                 "id": "live-branch-02--room-collection-47-live-toggle-system-media-seek",
                                 "type": "component",
                                 "component": "transport.systemSeek",
-                                "style": "linearSlider.default",
+                                "style": "linearSlider.seek",
                                 "presentation": "linearHorizontal",
                                 "focusOrder": 1023,
                                 "anchors": {

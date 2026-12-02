@@ -359,7 +359,7 @@ SkinLibraryPanel::SkinLibraryPanel (SkinManager& managerToUse,
 {
     headingLabel.setText ("Skins", juce::dontSendNotification);
     headingLabel.setName ("Skin settings");
-    headingLabel.setTitle ("Appearance and skin settings");
+    headingLabel.setTitle ("Skins");
     headingLabel.setJustificationType (juce::Justification::centredLeft);
 
     importButton.setButtonText ("Import skin");
@@ -470,12 +470,16 @@ void SkinLibraryPanel::setVisible (bool shouldBeVisible)
 
 void SkinLibraryPanel::refresh()
 {
+    const auto previousCount = library->count();
     library->setSelections (manager.selectableSkinDescriptions(),
                             manager.activeSelection(), manager.isPreviewing());
     reloadButton.setButtonText (
         manager.developerDirectory() == juce::File()
             ? "Developer folder" : "Reload folder");
     updateActions();
+    if (previousCount != library->count() && onContentHeightChanged && library->isVisible()
+        && library->getProperties()[JuceSkinAdapter::presentationProperty].toString() == "fitRows")
+        onContentHeightChanged();
 }
 
 void SkinLibraryPanel::importFile (const juce::File& file)

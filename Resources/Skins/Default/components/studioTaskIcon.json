@@ -87,10 +87,13 @@
   "variants": {
     "selected": {
       "body.fill": {
-        "$expr": "alpha(appearance.accentDark,0.10)"
+        "$context": "appearance.accentDark"
       },
       "glyph.stroke.color": {
-        "$context": "appearance.accentDark"
+        "$context": "appearance.onAccentDark"
+      },
+      "focus.stroke.color": {
+        "$context": "appearance.onAccentDark"
       },
       "body.opacity": 1
     },
@@ -108,6 +111,9 @@
     },
     "disabled": {
       "body.opacity": 0,
+      "glyph.stroke.color": {
+        "$ref": "colors.studio.text"
+      },
       "glyph.opacity": 0.35,
       "focus.opacity": 0,
       "interaction.opacity": 0

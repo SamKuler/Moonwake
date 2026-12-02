@@ -20,7 +20,7 @@ juce::Image makeAmbience (const juce::Image& cover)
         for (int y = 0; y < pixels.height; ++y)
             for (int x = 0; x < pixels.width; ++x)
                 pixels.setPixelColour (x, y, original.getPixelColour (std::clamp (x - radius, 0, original.width - 1),
-                    std::clamp (y - radius, 0, original.height - 1)).withMultipliedSaturation (0.65f));
+                    std::clamp (y - radius, 0, original.height - 1)));
     }
     juce::Image blurred (juce::Image::ARGB, padded.getWidth(), padded.getHeight(), true, juce::SoftwareImageType());
     juce::ImageConvolutionKernel kernel (2 * radius + 1);

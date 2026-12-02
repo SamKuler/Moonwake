@@ -3,40 +3,6 @@
   "target": "textButton",
   "layers": [
     {
-      "id": "body",
-      "type": "roundedRect",
-      "frame": {
-        "anchor": "bounds",
-        "inset": 0.5
-      },
-      "radius": {
-        "$ref": "metrics.controlRadius"
-      },
-      "fill": {
-        "$ref": "colors.listening.control"
-      },
-      "stroke": {
-        "color": "#00000000",
-        "width": 0
-      },
-      "opacity": 0
-    },
-    {
-      "id": "interaction",
-      "type": "roundedRect",
-      "frame": {
-        "anchor": "bounds",
-        "inset": 0.5
-      },
-      "fill": {
-        "$ref": "colors.listening.text"
-      },
-      "opacity": 0,
-      "radius": {
-        "$ref": "metrics.controlRadius"
-      }
-    },
-    {
       "id": "focus",
       "type": "roundedRect",
       "frame": {
@@ -63,7 +29,7 @@
       "fill": "#00000000",
       "stroke": {
         "color": {
-          "$ref": "colors.listening.text"
+          "$ref": "colors.listening.muted"
         },
         "width": 1.8,
         "cap": "round"
@@ -84,31 +50,23 @@
   ],
   "variants": {
     "selected": {
-      "body.fill": {
-        "$expr": "alpha(appearance.accentLight,0.10)"
-      },
       "glyph.stroke.color": {
         "$context": "appearance.accentLight"
-      },
-      "body.opacity": 1
+      }
     },
     "hover": {
-      "body.opacity": 1,
-      "interaction.opacity": {
-        "$ref": "metrics.controlHoverOpacity"
+      "glyph.stroke.color": {
+        "$ref": "colors.listening.text"
       }
     },
     "pressed": {
-      "body.opacity": 1,
-      "interaction.opacity": {
-        "$ref": "metrics.controlPressedOpacity"
+      "glyph.stroke.color": {
+        "$context": "appearance.accentLight"
       }
     },
     "disabled": {
-      "body.opacity": 0,
       "glyph.opacity": 0.35,
-      "focus.opacity": 0,
-      "interaction.opacity": 0
+      "focus.opacity": 0
     },
     "focused": {
       "focus.opacity": 1
@@ -121,8 +79,7 @@
       },
       "easing": "easeOut",
       "properties": [
-        "body.opacity",
-        "interaction.opacity"
+        "glyph.stroke.color"
       ]
     },
     "selected": {
@@ -131,8 +88,6 @@
       },
       "easing": "easeOut",
       "properties": [
-        "body.fill",
-        "body.opacity",
         "glyph.stroke.color"
       ]
     },
@@ -142,8 +97,7 @@
       },
       "easing": "easeOut",
       "properties": [
-        "body.opacity",
-        "interaction.opacity"
+        "glyph.stroke.color"
       ]
     },
     "disabled": {
@@ -152,10 +106,8 @@
       },
       "easing": "easeOut",
       "properties": [
-        "body.opacity",
         "focus.opacity",
-        "glyph.opacity",
-        "interaction.opacity"
+        "glyph.opacity"
       ]
     },
     "focused": {

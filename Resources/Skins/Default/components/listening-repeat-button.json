@@ -61,7 +61,11 @@
     "selected": {
       "focus.stroke.color": {
         "$context": "appearance.accentLight"
-      }
+      },
+      "body.fill": {
+        "$expr": "mix(token.colors.listening.surface, appearance.accentLight, 0.20)"
+      },
+      "body.opacity": 1
     },
     "hover": {
       "body.opacity": 1,
@@ -101,7 +105,9 @@
       },
       "easing": "easeOut",
       "properties": [
-        "focus.stroke.color"
+        "focus.stroke.color",
+        "body.fill",
+        "body.opacity"
       ]
     },
     "pressed": {

@@ -54,7 +54,7 @@ private:
     juce::TextButton test { "Test" }, save { "Save" }, list { "Browse" }, connectionActions { "Actions" },
         edit { "Edit connection" }, up { "Up" }, open { "Open folder" }, add { "Import selection" }, cancel { "Cancel" },
         inspect { "Import extension" }, accept { "Install" }, dismiss { "Cancel" }, extensionActions { "Actions" }, homepage { "Homepage" }, updateLink { "Update link" }, clear { "Clear unused audio" }, measure { "Refresh usage" };
-    juce::ToggleButton enabled { "Enabled" };
+    juce::ToggleButton enabled { "Enable" };
     SourceItemTable items;
     double progressValue = -1;
     juce::ProgressBar progress { progressValue };

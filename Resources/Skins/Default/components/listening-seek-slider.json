@@ -1,0 +1,144 @@
+{
+  "apiVersion": 1,
+  "target": "linearSlider",
+  "layers": [
+    {
+      "id": "track",
+      "type": "roundedRect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.x + 5"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * 0.5 - 2"
+        },
+        "width": {
+          "$expr": "bounds.width - 10"
+        },
+        "height": 4
+      },
+      "radius": 2,
+      "fill": {
+        "$expr": "mix(token.colors.listening.track, token.colors.listening.muted, 0.1)"
+      }
+    },
+    {
+      "id": "value",
+      "type": "roundedRect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.x + 5"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * 0.5 - 2"
+        },
+        "width": {
+          "$expr": "(bounds.width - 10) * value.normalized"
+        },
+        "height": 4
+      },
+      "radius": 2,
+      "fill": {
+        "$context": "appearance.accentLight"
+      }
+    },
+    {
+      "id": "thumb",
+      "type": "ellipse",
+      "frame": {
+        "x": {
+          "$expr": "bounds.x + (bounds.width - 10) * value.normalized"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * 0.5 - 5"
+        },
+        "width": 10,
+        "height": 10
+      },
+      "fill": {
+        "$context": "appearance.accentLight"
+      },
+      "stroke": {
+        "color": "#00000000",
+        "width": 0,
+        "placement": "inside"
+      },
+      "opacity": 0
+    }
+  ],
+  "variants": {
+    "disabled": {
+      "value.fill": {
+        "$ref": "colors.listening.muted"
+      },
+      "thumb.opacity": 0
+    },
+    "focused": {
+      "thumb.stroke.color": {
+        "$ref": "colors.listening.text"
+      },
+      "thumb.stroke.width": 1.5,
+      "thumb.opacity": 1
+    },
+    "hover": {
+      "thumb.opacity": 1
+    },
+    "pressed": {
+      "thumb.opacity": 1
+    },
+    "dragging": {
+      "thumb.opacity": 1
+    }
+  },
+  "controlStyle": {
+    "trackBounds": {
+      "x": 5,
+      "y": {
+        "$expr": "bounds.height * 0.5 - 2"
+      },
+      "width": {
+        "$expr": "max(0,bounds.width - 10)"
+      },
+      "height": 4
+    },
+    "thumbRadius": 5
+  },
+  "transitions": {
+    "hover": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "thumb.opacity"
+      ]
+    },
+    "pressed": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "thumb.opacity"
+      ]
+    },
+    "focused": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "thumb.opacity"
+      ]
+    },
+    "disabled": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "thumb.opacity"
+      ]
+    }
+  }
+}

@@ -121,6 +121,11 @@ MusicDirectoriesPanel::MusicDirectoriesPanel (JuceSkinAdapter& skin)
     heading.setText ("Music folders", juce::dontSendNotification);
     heading.setName ("Music library settings");
     status.setName ("Music folder scan status");
+    for (auto* button : { &add, &scan, &cancel, &remove })
+    {
+        button->setTitle (button->getButtonText());
+        button->setTooltip (button->getButtonText());
+    }
     remove.setTooltip ("Stop watching the selected folder; keep its tracks and playlists");
     automatic.setTooltip ("Scan the selected folder on startup and for later changes");
     for (auto* component : controls()) component->setLookAndFeel (&adapter);
@@ -147,10 +152,12 @@ void MusicDirectoriesPanel::layoutInSources (juce::Component& parent, const juce
     addTo (parent);
     heading.setVisible (false);
     const auto target = SkinRenderTarget::musicSources;
-    adapter.applySlotStyle (add, styleOwner, target, "action.primary", "action");
-    adapter.applySlotStyle (scan, styleOwner, target, "action.secondary", "action");
-    adapter.applySlotStyle (cancel, styleOwner, target, "action.secondary", "action");
-    adapter.applySlotStyle (remove, styleOwner, target, "action.secondary", "action");
+    const auto* primary = adapter.hasSlotStyle (styleOwner, target, "action.primary") ? "action.primary" : "action";
+    const auto* secondary = adapter.hasSlotStyle (styleOwner, target, "action.secondary") ? "action.secondary" : "action";
+    adapter.applyActionIcon (add, styleOwner, target, "action.icon", primary, "folderAdd");
+    adapter.applyActionIcon (scan, styleOwner, target, "action.icon", secondary, "scan");
+    adapter.applyActionIcon (cancel, styleOwner, target, "action.icon", secondary, "stop");
+    adapter.applyActionIcon (remove, styleOwner, target, "action.icon", secondary, "folderRemove");
     adapter.applySlotStyle (automatic, styleOwner, target, "enabled");
     adapter.applySlotStyle (status, styleOwner, target, "status");
     adapter.applySlotStyle (*directories, styleOwner, target, "folders");

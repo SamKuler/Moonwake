@@ -105,7 +105,7 @@
         "$ref": "colors.studio.border"
       },
       "label.color": {
-        "$ref": "colors.studio.muted"
+        "$ref": "colors.studio.text"
       },
       "label.opacity": {
         "$ref": "metrics.disabledTextOpacity"

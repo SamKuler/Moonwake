@@ -31,6 +31,7 @@ public:
                         for (int input : { 0, 1, 2 })
                         {
                             SkinLayoutState state;
+                            state.navigationCanGoBack = true;
                             state.darkAppearance = dark;
                             state.liveInput = input > 0;
                             state.systemAudio = state.systemMediaAvailable = input == 2;
@@ -84,6 +85,37 @@ public:
                             const auto* headerAction = layout->component ("player.fullscreen");
                             expect (headerAction != nullptr);
                             if (! headerAction) continue;
+                            const auto* notice = layout->component ("app.status");
+                            expect (notice != nullptr);
+                            if (notice != nullptr)
+                            {
+                                expect (notice->bounds.getY() >= headerAction->bounds.getBottom()
+                                     && notice->bounds.getY() < bounds.getHeight() / 4,
+                                        "Notifications appear below the top controls");
+                                expect (bounds.contains (notice->bounds) && notice->bounds.getWidth() < bounds.getWidth() / 2,
+                                        "Notifications occupy a compact area within the window");
+                            }
+                            const auto* mini = layout->component ("player.mini");
+                            const auto* appearance = layout->component ("player.appearance");
+                            expect (mini != nullptr && appearance != nullptr);
+                            if (mini && appearance)
+                            {
+                                for (const auto* action : { headerAction, mini, appearance })
+                                {
+                                    expectWithinAbsoluteError (action->bounds.getWidth(), 32.0f, 0.01f);
+                                    expectWithinAbsoluteError (action->bounds.getHeight(), 32.0f, 0.01f);
+                                }
+                                expectWithinAbsoluteError (mini->bounds.getX() - headerAction->bounds.getRight(), 8.0f, 0.01f);
+                                expectWithinAbsoluteError (appearance->bounds.getX() - mini->bounds.getRight(), 8.0f, 0.01f);
+                            }
+                            if (const auto* add = layout->component ("library.add");
+                                add && juce::approximatelyEqual (add->bounds.getCentreY(), headerAction->bounds.getCentreY()))
+                                expectWithinAbsoluteError (headerAction->bounds.getCentreX() - add->bounds.getCentreX(), 40.0f, 0.01f);
+                            if (const auto* create = layout->component ("library.newPlaylist"))
+                            {
+                                expectWithinAbsoluteError (create->bounds.getWidth(), 32.0f, 0.01f);
+                                expectWithinAbsoluteError (create->bounds.getHeight(), 32.0f, 0.01f);
+                            }
                             for (const auto* id : { "player.fullscreen", "player.mini", "player.appearance", "library.back", "effects.close" })
                                 if (const auto* action = layout->component (id))
                                 {

@@ -2,6 +2,7 @@
 #include "fixtures/SkinTestControl.h"
 #include "ui/SkinLayoutHost.h"
 #include "ui/JuceSkinAdapter.h"
+#include "ui/PlaybackMetadataLabel.h"
 #include "ui/UiMotionImage.h"
 
 namespace
@@ -69,7 +70,8 @@ public:
             std::vector<std::unique_ptr<juce::Component>> controls;
             for (const auto& descriptor : PlayerComponentCatalog::descriptors())
             {
-                auto control = makeSkinTestControl (descriptor.kind, progress);
+                std::unique_ptr<juce::Component> control = descriptor.id == "nowPlaying.title"
+                    ? std::make_unique<PlaybackMetadataLabel>() : makeSkinTestControl (descriptor.kind, progress);
                 root.addAndMakeVisible (*control);
                 expect (bindings.bind (descriptor.id, *control, report));
                 controls.push_back (std::move (control));
@@ -97,6 +99,22 @@ public:
                 return root.createComponentSnapshot (bounds, true, UiMotionImage::snapshotScale (root, bounds));
             };
             apply (ListeningView::deck); host.finishAnimations();
+            if (entry == SkinLayoutEntry::listening && size.x == 1040 && ! dark)
+            {
+                auto& title = *dynamic_cast<PlaybackMetadataLabel*> (bindings.find ("nowPlaying.title"));
+                title.setText ("Piano Concerto No. 2 in B-flat major, Op. 83 - Allegro non troppo", juce::dontSendNotification);
+                const auto capture = [&] { return title.createComponentSnapshot (title.getLocalBounds()); };
+                const auto reduced = session->animations().isReduceMotionEnabled();
+                session->animations().setReduceMotionEnabled (false);
+                const auto first = capture();
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (1750);
+                expect (transportImageDistance (first, capture()) > 100, "An overflowing title advances across its clipped frame");
+                session->animations().setReduceMotionEnabled (true);
+                const auto still = capture();
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
+                expect (transportImageDistance (still, capture()) < 1, "Reduced motion keeps the title stationary");
+                session->animations().setReduceMotionEnabled (reduced);
+            }
             const auto baselinePlay = boundsFor ("transport.playPause");
             const auto baselineCover = boundsFor ("transport.artwork");
             const auto resolvedDeck = SkinLayoutEngine::resolve (session->compiledSkin()->layouts.at (entry),
@@ -114,8 +132,9 @@ public:
                 if (resolved && dock) expect (transportBounds (resolved->root) == dock, "Dock bounds are stable across views");
                 expect (boundsFor ("transport.playPause") == baselinePlay, "Play action bounds are stable across views");
                 auto* cover = bindings.find ("transport.artwork");
-                expect (cover->isShowing() && boundsFor ("transport.artwork") == baselineCover,
-                        "Each focused view retains the same transport artwork");
+                const auto showsThumbnail = view == ListeningView::deck || view == ListeningView::visualizer;
+                expect (cover->isShowing() == showsThumbnail);
+                if (showsThumbnail) expect (boundsFor ("transport.artwork") == baselineCover);
                 const auto initial = glyph();
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (35);
                 const auto middle = glyph();

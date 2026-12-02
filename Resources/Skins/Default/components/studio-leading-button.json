@@ -13,11 +13,11 @@
         "$ref": "metrics.controlRadius"
       },
       "fill": {
-        "$ref": "colors.studio.control"
+        "$ref": "colors.studio.action"
       },
       "stroke": {
         "color": {
-          "$ref": "colors.studio.border"
+          "$ref": "colors.studio.actionBorder"
         },
         "width": 1
       }

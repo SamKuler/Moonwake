@@ -66,18 +66,17 @@ public:
         const auto captureRoot = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_ACTION_CAPTURE_DIR", {});
         for (const auto& theme : { juce::String ("listening"), juce::String ("studio") })
         {
-            beginTest ("Empty catalogue primary and secondary actions have normal-state surfaces: " + theme);
+            beginTest ("Empty catalogue actions render distinct icons: " + theme);
             active = normal;
             online.getProperties().set (JuceSkinAdapter::styleProperty, "onlineCatalog." + theme);
             online.resized();
             expect (import->isShowing() && manage->isShowing());
             const auto primary = import->createComponentSnapshot (import->getLocalBounds());
             const auto secondary = manage->createComponentSnapshot (manage->getLocalBounds());
-            const auto primaryFill = primary.getPixelAt (4, primary.getHeight() / 2);
-            const auto secondaryFill = secondary.getPixelAt (4, secondary.getHeight() / 2);
-            expect (primaryFill.getAlpha() > 200 && secondaryFill.getAlpha() > 200,
-                    "Both actions remain recognisable before hover or keyboard focus");
-            expect (primaryFill != secondaryFill, "Import and source management have distinct hierarchy");
+            expectEquals (import->getWidth(), import->getHeight());
+            expectEquals (manage->getWidth(), manage->getHeight());
+            expect (! sameActionPixels (primary, secondary));
+            expect (import->getTooltip().isNotEmpty() && manage->getTooltip().isNotEmpty());
             if (captureRoot.isNotEmpty())
             {
                 juce::Image image (juce::Image::ARGB, host.getWidth(), host.getHeight(), true);
@@ -108,6 +107,7 @@ public:
             beginTest ("Older online skins without role slots render both actions through their existing action style: " + theme);
             auto legacySkin = std::make_shared<CompiledSkin> (*normal->compiledSkin());
             auto& slots = legacySkin->renderers.at ("onlineCatalog." + theme).slotStyles;
+            slots.erase ("action.icon");
             slots.erase ("action.primary");
             slots.erase ("action.secondary");
             const auto fallback = slots.at ("action");
@@ -208,13 +208,12 @@ public:
             expect (api.setEnabled ("catalogue", true).wasOk());
             panel.refresh();
             auto* provider = childWithTitle.operator()<juce::ComboBox> (panel, "Catalogue provider and extension");
-            auto* query = childWithTitle.operator()<juce::TextEditor> (panel, "Search terms or playlist link");
+            auto* query = childWithTitle.operator()<juce::TextEditor> (panel, "Search terms");
             auto* guidance = childWithTitle.operator()<juce::Label> (panel, "Online catalogue guidance");
             expect (provider && provider->isVisible() && provider->getNumItems() == 1 && provider->getSelectedId() == 1);
             expect (query && query->isVisible() && guidance && ! guidance->isVisible());
             if (query) { query->setText ("Fixture search", false); query->onTextChange(); }
             expect (actionButton (panel, "Search")->isEnabled());
-            expect (actionButton (panel, "Preview playlist")->isEnabled());
             expect (api.setEnabled ("catalogue", false).wasOk());
             panel.refresh();
             emptyState (panel, "Enable a catalogue extension");
@@ -222,11 +221,12 @@ public:
 
         beginTest ("Multiple enabled catalogues remain selectable and refresh preserves the chosen source");
         MusicSourceConfiguration multiple;
-        multiple.importedSources = { source ("first", { "search" }, true), source ("second", { "playlist" }, true) };
+        multiple.importedSources = { source ("first", { "search" }, true), source ("second", { "playlist", "collections" }, true),
+                                     source ("links", { "playlist" }, true) };
         inspect (multiple, [&] (auto& panel, auto& api)
         {
             auto* provider = childWithTitle.operator()<juce::ComboBox> (panel, "Catalogue provider and extension");
-            auto* query = childWithTitle.operator()<juce::TextEditor> (panel, "Search terms or playlist link");
+            auto* query = childWithTitle.operator()<juce::TextEditor> (panel, "Search terms");
             expect (provider && query);
             if (! provider || ! query) return;
             expect (provider->isVisible() && provider->getNumItems() == 2 && provider->getSelectedId() == 0);
@@ -239,7 +239,6 @@ public:
             query->setText ("Fixture playlist", false);
             query->onTextChange();
             expect (! actionButton (panel, "Search")->isEnabled());
-            expect (actionButton (panel, "Preview playlist")->isEnabled());
         });
         host.setLookAndFeel (nullptr);
     }
@@ -264,7 +263,7 @@ moonwake.register({name:'Session archive',version:'1',providers:[
   if(action==='collections') return {nextCursor:null,items:[
    {id:'evening',name:'Evening sessions',kind:'playlist'},
    {id:'weekly',name:'Weekly selections',kind:'chart'}]};
-  return {id:'evening',name:'Evening sessions',total:3,nextCursor:null,items:[
+  return {id:'evening',name:'Evening sessions',total:6,nextCursor:params.cursor?null:'page-2',items:[
    {id:'1',title:'A room by the water',artists:['Northbound'],album:'Evening sessions',durationSeconds:217},
    {id:'2',title:'Last light',artists:['Northbound'],album:'Evening sessions',durationSeconds:184},
    {id:'3',title:'The walk home',artists:['Northbound'],album:'Evening sessions',durationSeconds:246}]};
@@ -319,26 +318,40 @@ moonwake.register({name:'Session archive',version:'1',providers:[
         auto* collections = titled.operator()<juce::ListBox> ("Charts and playlists");
         auto* heading = titled.operator()<juce::Label> ("Catalogue page title");
         auto* status = titled.operator()<juce::Label> ("Online catalogue status");
-        auto* query = titled.operator()<juce::TextEditor> ("Search terms or playlist link");
+        auto* query = titled.operator()<juce::TextEditor> ("Search terms");
         auto* more = titled.operator()<juce::TextButton> ("Catalogue actions");
-        expect (table && collections && heading && status && query && more);
-        if (! table || ! collections || ! heading || ! status || ! query || ! more) return;
+        auto* back = titled.operator()<juce::Button> ("Previous view");
+        auto* forward = titled.operator()<juce::Button> ("Next view");
+        auto* provider = titled.operator()<juce::ComboBox> ("Catalogue provider and extension");
+        expect (table && collections && heading && status && query && more && back && forward && provider);
+        if (! table || ! collections || ! heading || ! status || ! query || ! more || ! back || ! forward || ! provider) return;
+        const auto checkNavigation = [&]
+        {
+            expect (back->isShowing() && forward->isShowing());
+            expect (back->getWidth() == forward->getWidth() && back->getHeight() == forward->getHeight());
+            expect (back->getWidth() >= 32 && back->getHeight() == 32);
+            expectEquals (back->getBounds().getCentreY(), provider->getBounds().getCentreY());
+            expectEquals (forward->getX() - back->getRight(), provider->getX() - forward->getRight());
+        };
         const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_ONLINE_LAYOUT_CAPTURES", {});
         for (const bool foundation : { false, true })
         {
             if (foundation) manager.restoreFoundation();
             session = manager.activeSession(); session->animations().setReduceMotionEnabled (true);
             for (const bool dark : { false, true })
-                for (const auto size : { juce::Point<int> (850, 480), juce::Point<int> (1050, 580), juce::Point<int> (440, 248) })
+                for (const auto size : { juce::Point<int> (850, 480), juce::Point<int> (1050, 580), juce::Point<int> (440, 248),
+                                        juce::Point<int> (1040, 700), juce::Point<int> (1240, 800), juce::Point<int> (1600, 900) })
             {
                 beginTest ((foundation ? "Foundation " : "Default ") + juce::String (size.x) + (dark ? " dark" : " light"));
                 host.setSize (size.x, size.y);
                 panel.getProperties().set (JuceSkinAdapter::styleProperty, foundation ? "onlineCatalog.default"
                     : dark ? "onlineCatalog.studio" : "onlineCatalog.listening");
                 panel.setBounds (host.getLocalBounds()); panel.refresh();
+                checkNavigation();
                 expect (heading->isShowing() && heading->getText() == service.view().page->name);
-                expect (heading->getBounds().getBottom() <= status->getY());
-                expectEquals (collections->getY(), table->getY());
+                if (status->isShowing()) expect (heading->getBounds().getBottom() <= status->getY());
+                expect (! collections->getBounds().intersects (table->getBounds())
+                    && table->getY() >= heading->getBottom(), "Collection navigation and results occupy separate regions");
                 expect (table->getHeight() >= table->getHeaderHeight() + table->getRowHeight());
                 for (auto* child : panel.getChildren())
                     if (child->isVisible()) expect (panel.getLocalBounds().contains (child->getBounds()), child->getTitle());
@@ -364,6 +377,53 @@ moonwake.register({name:'Session archive',version:'1',providers:[
                 }
                 table->deselectAllRows();
             }
+        }
+        beginTest ("A compact Online page fits paging and a complete row at maximum skin spacing");
+        const auto spacingSkin = root.getChildFile ("spacing-skin");
+        expect (spacingSkin.getChildFile ("components").createDirectory().wasOk());
+        expect (spacingSkin.getChildFile ("manifest.json").replaceWithText (R"({
+            "skinApi":1,"id":"com.example.online-spacing","name":"Online spacing","version":"1.0.0",
+            "author":{"name":"Tests"},"minAppVersion":"0.13.0","extends":"builtin.foundation",
+            "capabilities":["renderers"],"entrypoints":{"components":"components/index.json"}})"));
+        expect (spacingSkin.getChildFile ("components/index.json").replaceWithText (
+            R"({"onlineCatalog":{"default":"components/online.json"}})"));
+        expect (spacingSkin.getChildFile ("components/online.json").replaceWithText (
+            R"({"apiVersion":1,"target":"onlineCatalog","layers":[],"controlStyle":{"padding":24,"itemGap":12}})"));
+        const auto imported = manager.importSkin (spacingSkin);
+        expect (! imported.hasErrors(), imported.toText());
+        expect (manager.activate ({ "com.example.online-spacing", "1.0.0" }, false, report), report.toText());
+        session = manager.activeSession();
+        session->animations().setReduceMotionEnabled (true);
+        service.search (id, "archive", "evening");
+        complete();
+        host.setSize (440, 248);
+        panel.getProperties().set (JuceSkinAdapter::styleProperty, "onlineCatalog.default");
+        panel.setBounds (host.getLocalBounds());
+        panel.refresh();
+        checkNavigation();
+        const auto padded = panel.getLocalBounds().reduced (24);
+        for (auto* child : panel.getChildren())
+            if (child->isVisible())
+                expect (padded.contains (child->getBounds()) && ! child->getBounds().isEmpty(), child->getTitle());
+        expect (table->getViewport()->getMaximumVisibleHeight() >= table->getRowHeight());
+        expect (heading->getWidth() >= 64, "The compact page retains a readable title");
+        auto* pageNumber = titled.operator()<juce::Label> ("Results page");
+        expect (pageNumber && pageNumber->isShowing() && pageNumber->getWidth() >= 40,
+                "The current results page remains visible");
+        if (captures.isNotEmpty())
+        {
+            auto out = juce::File (captures).getChildFile ("compact-maximum-spacing.png").createOutputStream();
+            expect (out && juce::PNGImageFormat().writeImageToStream (host.createComponentSnapshot (host.getLocalBounds()), *out));
+        }
+        auto* nextPage = titled.operator()<juce::Button> ("Next results page");
+        auto* previousPage = titled.operator()<juce::Button> ("Previous results page");
+        expect (nextPage && previousPage && nextPage->isShowing() && nextPage->isEnabled());
+        if (nextPage && previousPage)
+        {
+            nextPage->onClick(); complete(); panel.refresh();
+            expect (previousPage->isShowing() && previousPage->isEnabled());
+            previousPage->onClick(); complete(); panel.refresh();
+            expectEquals (service.view().pageNumber, 1);
         }
         host.removeFromDesktop(); host.setLookAndFeel (nullptr);
     }
@@ -431,12 +491,56 @@ public:
         auto* imported = extensionFlowControl<juce::ComboBox> (panel, "Installed extensions");
         auto* provider = extensionFlowControl<juce::ComboBox> (panel, "Provider");
         auto* import = extensionFlowControl<juce::TextButton> (panel, "Import extension");
-        auto* enabled = extensionFlowControl<juce::ToggleButton> (panel, "Enabled");
+        auto* enabled = extensionFlowControl<juce::ToggleButton> (panel, "Enable extension");
         auto* more = extensionFlowControl<juce::TextButton> (panel, "Extension actions");
         auto* cancel = extensionFlowControl<juce::TextButton> (panel, "Cancel extension review");
         auto* install = extensionFlowControl<juce::TextButton> (panel, "Install");
         expect (area && imported && provider && import && enabled && more && cancel && install);
         if (! (area && imported && provider && import && enabled && more && cancel && install)) return;
+
+        const auto normalSession = session;
+        for (const auto& theme : { juce::String ("listening"), juce::String ("studio") })
+            for (const int retainedSlots : { 2, 1, 0, 2 })
+            {
+                beginTest ("Sources actions preserve icon, role and base-style precedence: " + theme
+                           + " with " + juce::String (retainedSlots) + " optional levels");
+                auto skin = std::make_shared<CompiledSkin> (*normalSession->compiledSkin());
+                auto& slots = skin->renderers.at ("musicSources." + theme).slotStyles;
+                const auto iconStyle = slots.at ("action.icon");
+                const auto primaryStyle = slots.at ("action.primary");
+                const auto secondaryStyle = slots.at ("action.secondary");
+                const auto actionStyle = slots.at ("action");
+                if (retainedSlots < 2) slots.erase ("action.icon");
+                if (retainedSlots == 0)
+                {
+                    slots.erase ("action.primary");
+                    slots.erase ("action.secondary");
+                }
+                session = std::make_shared<SkinSession> (skin, false);
+                session->animations().setReduceMotionEnabled (true);
+                panel.getProperties().set (JuceSkinAdapter::styleProperty, "musicSources." + theme);
+                panel.resized();
+                for (const auto* title : { "Add folder", "Scan now", "Cancel scan", "Stop managing", "Cancel source task" })
+                {
+                    auto* button = extensionFlowControl<juce::TextButton> (panel, title);
+                    expect (button != nullptr, title);
+                    if (! button) continue;
+                    const auto expectedStyle = retainedSlots == 2 ? iconStyle : retainedSlots == 0 ? actionStyle
+                        : juce::String (title) == "Add folder" ? primaryStyle : secondaryStyle;
+                    const auto actualStyle = button->getProperties()[JuceSkinAdapter::styleProperty].toString();
+                    expect (skin->resolveStyle (SkinRenderTarget::textButton, actualStyle)
+                            == skin->resolveStyle (SkinRenderTarget::textButton, expectedStyle), title);
+                    expectEquals (button->getProperties()[SkinComponentBindings::iconPresentationProperty].toString(),
+                                  juce::String (retainedSlots == 2 ? "only" : "text"), title);
+                    if (retainedSlots == 0)
+                        expect (skin->resolveStyle (SkinRenderTarget::textButton, actualStyle)
+                                != skin->resolveStyle (SkinRenderTarget::textButton, "default"), title);
+                }
+            }
+        session = normalSession;
+        panel.getProperties().set (JuceSkinAdapter::styleProperty, "musicSources.listening");
+        panel.resized();
+        beginTest ("Global import and selected extension actions have distinct rows and stable assignments");
         area->setSelectedId (2, juce::sendNotificationSync);
         const auto capture = [&] (const juce::String& name)
         {

@@ -598,7 +598,7 @@
                                     "id": "room-studio-50-system-media-seek",
                                     "type": "component",
                                     "component": "transport.systemSeek",
-                                    "style": "linearSlider.default",
+                                    "style": "linearSlider.seek",
                                     "presentation": "linearHorizontal",
                                     "focusOrder": 448,
                                     "anchors": {
@@ -659,7 +659,7 @@
                             "id": "room-studio-54",
                             "type": "component",
                             "component": "transport.seek",
-                            "style": "linearSlider.default",
+                            "style": "linearSlider.seek",
                             "grow": 1,
                             "presentation": "linearHorizontal",
                             "focusOrder": 323,
@@ -1520,7 +1520,7 @@
                                 "id": "live-branch-00--room-studio-63-live-toggle-system-media-seek",
                                 "type": "component",
                                 "component": "transport.systemSeek",
-                                "style": "linearSlider.default",
+                                "style": "linearSlider.seek",
                                 "presentation": "linearHorizontal",
                                 "focusOrder": 1020,
                                 "anchors": {

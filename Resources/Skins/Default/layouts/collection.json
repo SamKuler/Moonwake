@@ -214,8 +214,8 @@
                         "type": "component",
                         "component": "player.appearance",
                         "style": "textButton.listeningAppearance",
-                        "width": 28,
-                        "height": 28,
+                        "width": 32,
+                        "height": 32,
                         "shrink": 0,
                         "focusOrder": 110
                       }
@@ -395,13 +395,13 @@
                             "id": "room-collection-19",
                             "type": "component",
                             "component": "library.empty",
-                            "style": "label.listeningRoomCaption",
+                            "style": "label.listeningLibraryEmpty",
                             "anchors": {
-                              "left": 12,
-                              "right": 12,
-                              "top": 48
-                            },
-                            "height": 64
+                              "left": 0,
+                              "right": 0,
+                              "top": 28,
+                              "bottom": 0
+                            }
                           }
                         ]
                       }
@@ -435,11 +435,11 @@
             "component": "app.status",
             "style": "label.listeningNotice",
             "anchors": {
-              "left": 180,
               "right": 24,
-              "bottom": 12
+              "top": 72
             },
             "zIndex": 50,
+            "width": 360,
             "height": 48,
             "shrink": 0
           },
@@ -680,7 +680,7 @@
                         "id": "room-collection-38",
                         "type": "component",
                         "component": "transport.seek",
-                        "style": "linearSlider.listening",
+                        "style": "linearSlider.listeningSeek",
                         "presentation": "linearHorizontal",
                         "focusOrder": 230,
                         "anchors": {
@@ -994,8 +994,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.listeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 110
                           }
@@ -1175,13 +1175,13 @@
                                 "id": "system-live-branch-00--room-collection-87",
                                 "type": "component",
                                 "component": "library.empty",
-                                "style": "label.listeningRoomCaption",
+                                "style": "label.listeningLibraryEmpty",
                                 "anchors": {
-                                  "left": 12,
-                                  "right": 12,
-                                  "top": 48
-                                },
-                                "height": 64
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 28,
+                                  "bottom": 0
+                                }
                               }
                             ]
                           }
@@ -1215,11 +1215,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -1466,7 +1466,7 @@
                             "id": "system-room-collection-106",
                             "type": "component",
                             "component": "transport.systemSeek",
-                            "style": "linearSlider.listening",
+                            "style": "linearSlider.listeningSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 1019,
                             "anchors": {
@@ -1790,8 +1790,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.listeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 110
                           }
@@ -1971,13 +1971,13 @@
                                 "id": "live-branch-00--room-collection-87",
                                 "type": "component",
                                 "component": "library.empty",
-                                "style": "label.listeningRoomCaption",
+                                "style": "label.listeningLibraryEmpty",
                                 "anchors": {
-                                  "left": 12,
-                                  "right": 12,
-                                  "top": 48
-                                },
-                                "height": 64
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 28,
+                                  "bottom": 0
+                                }
                               }
                             ]
                           }
@@ -2011,11 +2011,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -2454,8 +2454,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.listeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 110
                           }
@@ -2635,13 +2635,13 @@
                                 "id": "room-collection-87",
                                 "type": "component",
                                 "component": "library.empty",
-                                "style": "label.listeningRoomCaption",
+                                "style": "label.listeningLibraryEmpty",
                                 "anchors": {
-                                  "left": 12,
-                                  "right": 12,
-                                  "top": 48
-                                },
-                                "height": 64
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 28,
+                                  "bottom": 0
+                                }
                               }
                             ]
                           }
@@ -2675,11 +2675,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -2920,7 +2920,7 @@
                             "id": "room-collection-106",
                             "type": "component",
                             "component": "transport.seek",
-                            "style": "linearSlider.listening",
+                            "style": "linearSlider.listeningSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 230,
                             "anchors": {
@@ -3241,8 +3241,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 110
                           }
@@ -3422,13 +3422,13 @@
                                 "id": "system-live-branch-02--room-collection-87-dark",
                                 "type": "component",
                                 "component": "library.empty",
-                                "style": "label.studioRoomCaption",
+                                "style": "label.studioLibraryEmpty",
                                 "anchors": {
-                                  "left": 12,
-                                  "right": 12,
-                                  "top": 48
-                                },
-                                "height": 64
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 28,
+                                  "bottom": 0
+                                }
                               }
                             ]
                           }
@@ -3462,11 +3462,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -3713,7 +3713,7 @@
                             "id": "system-room-collection-106-dark",
                             "type": "component",
                             "component": "transport.systemSeek",
-                            "style": "linearSlider.studio",
+                            "style": "linearSlider.studioSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 1022,
                             "anchors": {
@@ -4037,8 +4037,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 110
                           }
@@ -4218,13 +4218,13 @@
                                 "id": "live-branch-02--room-collection-87-dark",
                                 "type": "component",
                                 "component": "library.empty",
-                                "style": "label.studioRoomCaption",
+                                "style": "label.studioLibraryEmpty",
                                 "anchors": {
-                                  "left": 12,
-                                  "right": 12,
-                                  "top": 48
-                                },
-                                "height": 64
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 28,
+                                  "bottom": 0
+                                }
                               }
                             ]
                           }
@@ -4258,11 +4258,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -4701,8 +4701,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 110
                           }
@@ -4882,13 +4882,13 @@
                                 "id": "room-collection-87-dark",
                                 "type": "component",
                                 "component": "library.empty",
-                                "style": "label.studioRoomCaption",
+                                "style": "label.studioLibraryEmpty",
                                 "anchors": {
-                                  "left": 12,
-                                  "right": 12,
-                                  "top": 48
-                                },
-                                "height": 64
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 28,
+                                  "bottom": 0
+                                }
                               }
                             ]
                           }
@@ -4922,11 +4922,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -5167,7 +5167,7 @@
                             "id": "room-collection-106-dark",
                             "type": "component",
                             "component": "transport.seek",
-                            "style": "linearSlider.studio",
+                            "style": "linearSlider.studioSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 230,
                             "anchors": {
@@ -5487,8 +5487,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 110
                           }
@@ -5668,13 +5668,13 @@
                                 "id": "system-live-branch-04--room-collection-19-dark",
                                 "type": "component",
                                 "component": "library.empty",
-                                "style": "label.studioRoomCaption",
+                                "style": "label.studioLibraryEmpty",
                                 "anchors": {
-                                  "left": 12,
-                                  "right": 12,
-                                  "top": 48
-                                },
-                                "height": 64
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 28,
+                                  "bottom": 0
+                                }
                               }
                             ]
                           }
@@ -5708,11 +5708,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -5959,7 +5959,7 @@
                             "id": "system-room-collection-38-dark",
                             "type": "component",
                             "component": "transport.systemSeek",
-                            "style": "linearSlider.studio",
+                            "style": "linearSlider.studioSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 1025,
                             "anchors": {
@@ -6282,8 +6282,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 110
                           }
@@ -6463,13 +6463,13 @@
                                 "id": "live-branch-04--room-collection-19-dark",
                                 "type": "component",
                                 "component": "library.empty",
-                                "style": "label.studioRoomCaption",
+                                "style": "label.studioLibraryEmpty",
                                 "anchors": {
-                                  "left": 12,
-                                  "right": 12,
-                                  "top": 48
-                                },
-                                "height": 64
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 28,
+                                  "bottom": 0
+                                }
                               }
                             ]
                           }
@@ -6503,11 +6503,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -6945,8 +6945,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 110
                           }
@@ -7126,13 +7126,13 @@
                                 "id": "room-collection-19-dark",
                                 "type": "component",
                                 "component": "library.empty",
-                                "style": "label.studioRoomCaption",
+                                "style": "label.studioLibraryEmpty",
                                 "anchors": {
-                                  "left": 12,
-                                  "right": 12,
-                                  "top": 48
-                                },
-                                "height": 64
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 28,
+                                  "bottom": 0
+                                }
                               }
                             ]
                           }
@@ -7166,11 +7166,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -7411,7 +7411,7 @@
                             "id": "room-collection-38-dark",
                             "type": "component",
                             "component": "transport.seek",
-                            "style": "linearSlider.studio",
+                            "style": "linearSlider.studioSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 230,
                             "anchors": {
@@ -7731,8 +7731,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.listeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 110
                           }
@@ -7912,13 +7912,13 @@
                                 "id": "system-live-branch-06--room-collection-19",
                                 "type": "component",
                                 "component": "library.empty",
-                                "style": "label.listeningRoomCaption",
+                                "style": "label.listeningLibraryEmpty",
                                 "anchors": {
-                                  "left": 12,
-                                  "right": 12,
-                                  "top": 48
-                                },
-                                "height": 64
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 28,
+                                  "bottom": 0
+                                }
                               }
                             ]
                           }
@@ -7952,11 +7952,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -8203,7 +8203,7 @@
                             "id": "system-room-collection-38",
                             "type": "component",
                             "component": "transport.systemSeek",
-                            "style": "linearSlider.listening",
+                            "style": "linearSlider.listeningSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 1028,
                             "anchors": {
@@ -8519,8 +8519,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.listeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 110
                           }
@@ -8700,13 +8700,13 @@
                                 "id": "live-branch-06--room-collection-19",
                                 "type": "component",
                                 "component": "library.empty",
-                                "style": "label.listeningRoomCaption",
+                                "style": "label.listeningLibraryEmpty",
                                 "anchors": {
-                                  "left": 12,
-                                  "right": 12,
-                                  "top": 48
-                                },
-                                "height": 64
+                                  "left": 0,
+                                  "right": 0,
+                                  "top": 28,
+                                  "bottom": 0
+                                }
                               }
                             ]
                           }
@@ -8740,11 +8740,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },

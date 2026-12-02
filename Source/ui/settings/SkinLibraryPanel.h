@@ -18,6 +18,7 @@ public:
     SkinLibraryPanel (SkinManager&, JuceSkinAdapter* = nullptr);
     ~SkinLibraryPanel();
 
+    ActionCallback onContentHeightChanged;
     void refresh();
     void importFile (const juce::File&);
     void setDeveloperDirectory (const juce::File&);

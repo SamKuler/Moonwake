@@ -625,7 +625,7 @@
                     "id": "studio-transport-seek",
                     "type": "component",
                     "component": "transport.seek",
-                    "style": "linearSlider.default",
+                    "style": "linearSlider.seek",
                     "presentation": "linearHorizontal",
                     "grow": 1,
                     "focusOrder": 32
@@ -786,13 +786,13 @@
         "id": "studio-app-status",
         "type": "component",
         "component": "app.status",
-        "style": "label.default",
+        "style": "label.playerNotice",
         "width": 360,
-        "height": 56,
+        "height": 48,
         "zIndex": 100,
         "anchors": {
-          "top": 60,
-          "right": 24
+          "right": 24,
+          "top": 64
         }
       }
     ]
@@ -1490,13 +1490,13 @@
             "id": "live-branch-00--studio-app-status",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "width": 360,
-            "height": 56,
+            "height": 48,
             "zIndex": 100,
             "anchors": {
-              "top": 60,
-              "right": 24
+              "right": 24,
+              "top": 64
             }
           }
         ]

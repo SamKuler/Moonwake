@@ -209,10 +209,11 @@
                         "id": "room-library-4",
                         "type": "component",
                         "component": "library.newPlaylist",
-                        "style": "textButton.default",
-                        "width": 116,
+                        "style": "textButton.iconNeutral",
+                        "width": 36,
                         "height": 36,
-                        "focusOrder": 120
+                        "focusOrder": 120,
+                        "shrink": 0
                       },
                       {
                         "id": "room-library-5",
@@ -483,7 +484,7 @@
                                     "id": "room-library-31-system-media-seek",
                                     "type": "component",
                                     "component": "transport.systemSeek",
-                                    "style": "linearSlider.default",
+                                    "style": "linearSlider.seek",
                                     "presentation": "linearHorizontal",
                                     "focusOrder": 308,
                                     "anchors": {
@@ -544,7 +545,7 @@
                             "id": "room-library-35",
                             "type": "component",
                             "component": "transport.seek",
-                            "style": "linearSlider.default",
+                            "style": "linearSlider.seek",
                             "grow": 1,
                             "presentation": "linearHorizontal",
                             "focusOrder": 263,
@@ -969,10 +970,11 @@
                             "id": "live-branch-00--room-library-69",
                             "type": "component",
                             "component": "library.newPlaylist",
-                            "style": "textButton.default",
-                            "width": 116,
+                            "style": "textButton.iconNeutral",
+                            "width": 36,
                             "height": 36,
-                            "focusOrder": 120
+                            "focusOrder": 120,
+                            "shrink": 0
                           },
                           {
                             "id": "live-branch-00--room-library-70",
@@ -1189,7 +1191,7 @@
                                 "id": "live-branch-00--room-library-109-live-toggle-system-media-seek",
                                 "type": "component",
                                 "component": "transport.systemSeek",
-                                "style": "linearSlider.default",
+                                "style": "linearSlider.seek",
                                 "presentation": "linearHorizontal",
                                 "focusOrder": 1020,
                                 "anchors": {
@@ -1624,10 +1626,11 @@
                             "id": "room-library-69",
                             "type": "component",
                             "component": "library.newPlaylist",
-                            "style": "textButton.default",
-                            "width": 116,
+                            "style": "textButton.iconNeutral",
+                            "width": 36,
                             "height": 36,
-                            "focusOrder": 120
+                            "focusOrder": 120,
+                            "shrink": 0
                           },
                           {
                             "id": "room-library-70",
@@ -1898,7 +1901,7 @@
                                         "id": "room-library-96-system-media-seek",
                                         "type": "component",
                                         "component": "transport.systemSeek",
-                                        "style": "linearSlider.default",
+                                        "style": "linearSlider.seek",
                                         "presentation": "linearHorizontal",
                                         "focusOrder": 308,
                                         "anchors": {
@@ -1959,7 +1962,7 @@
                                 "id": "room-library-100",
                                 "type": "component",
                                 "component": "transport.seek",
-                                "style": "linearSlider.default",
+                                "style": "linearSlider.seek",
                                 "grow": 1,
                                 "presentation": "linearHorizontal",
                                 "focusOrder": 263,
@@ -2389,10 +2392,11 @@
                             "id": "live-branch-02--room-library-4",
                             "type": "component",
                             "component": "library.newPlaylist",
-                            "style": "textButton.default",
-                            "width": 116,
+                            "style": "textButton.iconNeutral",
+                            "width": 36,
                             "height": 36,
-                            "focusOrder": 120
+                            "focusOrder": 120,
+                            "shrink": 0
                           },
                           {
                             "id": "live-branch-02--room-library-5",
@@ -2609,7 +2613,7 @@
                                 "id": "live-branch-02--room-library-44-live-toggle-system-media-seek",
                                 "type": "component",
                                 "component": "transport.systemSeek",
-                                "style": "linearSlider.default",
+                                "style": "linearSlider.seek",
                                 "presentation": "linearHorizontal",
                                 "focusOrder": 1023,
                                 "anchors": {

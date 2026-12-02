@@ -192,7 +192,7 @@
                         "id": "room-mini-10-system-media-seek",
                         "type": "component",
                         "component": "transport.systemSeek",
-                        "style": "linearSlider.default",
+                        "style": "linearSlider.seek",
                         "presentation": "linearHorizontal",
                         "focusOrder": 98,
                         "anchors": {
@@ -232,7 +232,7 @@
                 "id": "room-mini-12",
                 "type": "component",
                 "component": "transport.seek",
-                "style": "linearSlider.default",
+                "style": "linearSlider.seek",
                 "grow": 1,
                 "presentation": "linearHorizontal",
                 "focusOrder": 73,
@@ -433,7 +433,7 @@
                             "id": "live-branch-00--room-mini-36-live-toggle-system-media-seek",
                             "type": "component",
                             "component": "transport.systemSeek",
-                            "style": "linearSlider.default",
+                            "style": "linearSlider.seek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 1022,
                             "anchors": {
@@ -760,7 +760,7 @@
                             "id": "room-mini-28-system-media-seek",
                             "type": "component",
                             "component": "transport.systemSeek",
-                            "style": "linearSlider.default",
+                            "style": "linearSlider.seek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 98,
                             "anchors": {
@@ -800,7 +800,7 @@
                     "id": "room-mini-30",
                     "type": "component",
                     "component": "transport.seek",
-                    "style": "linearSlider.default",
+                    "style": "linearSlider.seek",
                     "grow": 1,
                     "presentation": "linearHorizontal",
                     "focusOrder": 73,
@@ -993,7 +993,7 @@
                             "id": "live-branch-02--room-mini-18-live-toggle-system-media-seek",
                             "type": "component",
                             "component": "transport.systemSeek",
-                            "style": "linearSlider.default",
+                            "style": "linearSlider.seek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 1027,
                             "anchors": {

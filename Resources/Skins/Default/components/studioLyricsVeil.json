@@ -3,13 +3,43 @@
   "target": "surface",
   "layers": [
     {
-      "id": "surface",
+      "id": "navigation-readability",
       "type": "rect",
       "frame": {
-        "anchor": "bounds"
+        "x": {
+          "$expr": "bounds.x"
+        },
+        "y": {
+          "$expr": "bounds.y"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": 160
       },
       "fill": {
-        "$ref": "gradients.studio.lyricsVeil"
+        "$ref": "gradients.studio.ambientChromeTop"
+      }
+    },
+    {
+      "id": "transport-readability",
+      "type": "rect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.x"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * 0.4"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": {
+          "$expr": "bounds.height * 0.6"
+        }
+      },
+      "fill": {
+        "$ref": "gradients.studio.ambientChromeBottom"
       }
     }
   ]

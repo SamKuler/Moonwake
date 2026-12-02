@@ -94,7 +94,11 @@
       },
       "label.font": {
         "$ref": "fonts.workspaceMedium"
-      }
+      },
+      "body.fill": {
+        "$ref": "colors.studio.selection"
+      },
+      "body.opacity": 1
     },
     "hover": {
       "body.opacity": 1,
@@ -137,7 +141,9 @@
       },
       "easing": "easeOut",
       "properties": [
-        "label.color"
+        "label.color",
+        "body.opacity",
+        "body.fill"
       ]
     },
     "pressed": {

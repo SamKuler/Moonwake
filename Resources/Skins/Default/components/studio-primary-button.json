@@ -112,7 +112,7 @@
         "$ref": "colors.studio.border"
       },
       "label.color": {
-        "$ref": "colors.studio.muted"
+        "$ref": "colors.studio.text"
       },
       "interaction.opacity": 0
     },

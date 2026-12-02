@@ -595,7 +595,7 @@
                                     "id": "room-effects-53-system-media-seek",
                                     "type": "component",
                                     "component": "transport.systemSeek",
-                                    "style": "linearSlider.default",
+                                    "style": "linearSlider.seek",
                                     "presentation": "linearHorizontal",
                                     "focusOrder": 488,
                                     "anchors": {
@@ -656,7 +656,7 @@
                             "id": "room-effects-57",
                             "type": "component",
                             "component": "transport.seek",
-                            "style": "linearSlider.default",
+                            "style": "linearSlider.seek",
                             "grow": 1,
                             "presentation": "linearHorizontal",
                             "focusOrder": 363,
@@ -1509,7 +1509,7 @@
                                 "id": "live-branch-00--room-effects-154-live-toggle-system-media-seek",
                                 "type": "component",
                                 "component": "transport.systemSeek",
-                                "style": "linearSlider.default",
+                                "style": "linearSlider.seek",
                                 "presentation": "linearHorizontal",
                                 "focusOrder": 1020,
                                 "anchors": {
@@ -2419,7 +2419,7 @@
                                         "id": "room-effects-141-system-media-seek",
                                         "type": "component",
                                         "component": "transport.systemSeek",
-                                        "style": "linearSlider.default",
+                                        "style": "linearSlider.seek",
                                         "presentation": "linearHorizontal",
                                         "focusOrder": 458,
                                         "anchors": {
@@ -2480,7 +2480,7 @@
                                 "id": "room-effects-145",
                                 "type": "component",
                                 "component": "transport.seek",
-                                "style": "linearSlider.default",
+                                "style": "linearSlider.seek",
                                 "grow": 1,
                                 "presentation": "linearHorizontal",
                                 "focusOrder": 333,
@@ -3368,7 +3368,7 @@
                                 "id": "live-branch-02--room-effects-66-live-toggle-system-media-seek",
                                 "type": "component",
                                 "component": "transport.systemSeek",
-                                "style": "linearSlider.default",
+                                "style": "linearSlider.seek",
                                 "presentation": "linearHorizontal",
                                 "focusOrder": 1023,
                                 "anchors": {

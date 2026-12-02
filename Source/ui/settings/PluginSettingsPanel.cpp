@@ -11,8 +11,10 @@ PluginSettingsPanel::PluginSettingsPanel (PlayerController& controllerToUse,
       knownList (std::make_unique<PluginCatalogList> (adapter))
 {
     formatsLabel.setName ("Plug-in formats");
-    formatsLabel.setTitle ("Supported plug-in formats");
+    formatsLabel.setTitle ("Plug-in settings");
     formatsLabel.setJustificationType (juce::Justification::centredLeft);
+    scanHeading.setText ("Scanning", juce::dontSendNotification);
+    inventoryHeading.setText ("Installed plug-ins", juce::dontSendNotification);
     reconfigurationTransitionLabel.setText ("Plug-in reconfiguration", juce::dontSendNotification);
     reconfigurationTransitionLabel.setJustificationType (juce::Justification::centredLeft);
     reconfigurationTransition.setTitle ("Audio during plug-in reconfiguration");
@@ -111,8 +113,8 @@ void PluginSettingsPanel::setScanFolderCallback (ActionCallback callback)
 
 void PluginSettingsPanel::addTo (juce::Component& parent)
 {
-    for (auto* component : std::array<juce::Component*, 15> {
-             &formatsLabel, &scanStatus, knownList.get(), &scanAllButton, &scanFolderButton,
+    for (auto* component : std::array<juce::Component*, 17> {
+             &formatsLabel, &scanHeading, &inventoryHeading, &scanStatus, knownList.get(), &scanAllButton, &scanFolderButton,
              &cancelButton, &progressBar, &vst3Enabled, &auEnabled,
              &scanScope, &defaultLocations, &customDirectories, &removeDirectory,
              &reconfigurationTransitionLabel, &reconfigurationTransition })
@@ -124,6 +126,8 @@ void PluginSettingsPanel::bind (SkinComponentBindings& bindings,
                                 SkinValidationReport& report)
 {
     static_cast<void> (bindings.bind ("settings.plugins.formats", formatsLabel, report));
+    static_cast<void> (bindings.bind ("settings.plugins.scanHeading", scanHeading, report));
+    static_cast<void> (bindings.bind ("settings.plugins.inventoryHeading", inventoryHeading, report));
     static_cast<void> (bindings.bind ("settings.plugins.reconfigurationTransitionLabel", reconfigurationTransitionLabel, report));
     static_cast<void> (bindings.bind ("settings.plugins.reconfigurationTransition", reconfigurationTransition, report));
     static_cast<void> (bindings.bind ("settings.plugins.knownList", *knownList, report));
@@ -144,6 +148,8 @@ void PluginSettingsPanel::bind (SkinComponentBindings& bindings,
 void PluginSettingsPanel::setVisible (bool shouldBeVisible)
 {
     formatsLabel.setVisible (shouldBeVisible);
+    scanHeading.setVisible (shouldBeVisible);
+    inventoryHeading.setVisible (shouldBeVisible);
     knownList->setVisible (shouldBeVisible);
     scanAllButton.setVisible (shouldBeVisible);
     scanFolderButton.setVisible (shouldBeVisible);
@@ -267,8 +273,8 @@ void PluginSettingsPanel::refreshScanState()
         {
             refreshInventory();
             if (onCatalogChanged) onCatalogChanged();
-            if (statusCallback && state.message.isNotEmpty())
-                statusCallback (state.message, state.failed > 0);
+            if (statusCallback && state.failed > 0 && state.message.isNotEmpty())
+                statusCallback (state.message, true);
         }
     }
 }

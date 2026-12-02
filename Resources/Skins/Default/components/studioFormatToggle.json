@@ -3,36 +3,64 @@
   "target": "toggleButton",
   "layers": [
     {
-      "id": "body",
+      "id": "track",
       "type": "roundedRect",
       "frame": {
-        "anchor": "bounds",
-        "inset": 0.5
+        "x": {
+          "$expr": "bounds.width - 31"
+        },
+        "y": {
+          "$expr": "(bounds.height - 14) * 0.5"
+        },
+        "width": 24,
+        "height": 14
       },
-      "radius": {
-        "$ref": "metrics.controlRadius"
+      "radius": 7,
+      "fill": {
+        "$ref": "colors.studio.surface"
       },
-      "fill": "#00000000",
       "stroke": {
         "color": {
-          "$ref": "colors.studio.border"
+          "$ref": "colors.studio.actionBorder"
         },
-        "width": 0.7
+        "width": 1,
+        "placement": "inside"
       }
     },
     {
       "id": "interaction",
       "type": "roundedRect",
       "frame": {
-        "anchor": "bounds",
-        "inset": 0.5
+        "x": {
+          "$expr": "bounds.width - 31"
+        },
+        "y": {
+          "$expr": "(bounds.height - 14) * 0.5"
+        },
+        "width": 24,
+        "height": 14
       },
       "fill": {
         "$ref": "colors.studio.text"
       },
       "opacity": 0,
-      "radius": {
-        "$ref": "metrics.controlRadius"
+      "radius": 7
+    },
+    {
+      "id": "thumb",
+      "type": "ellipse",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width - 28"
+        },
+        "y": {
+          "$expr": "(bounds.height - 8) * 0.5"
+        },
+        "width": 8,
+        "height": 8
+      },
+      "fill": {
+        "$ref": "colors.studio.text"
       }
     },
     {
@@ -41,8 +69,8 @@
       "frame": {
         "anchor": "contentBounds",
         "inset": {
-          "left": 27,
-          "right": 8
+          "left": 0,
+          "right": 37
         }
       },
       "text": {
@@ -52,7 +80,7 @@
         "$ref": "fonts.workspaceControl"
       },
       "fontSize": {
-        "$ref": "metrics.textCompact"
+        "$ref": "metrics.textControl"
       },
       "color": {
         "$ref": "colors.studio.text"
@@ -62,59 +90,66 @@
       "overflow": "ellipsis"
     },
     {
-      "id": "check",
-      "type": "path",
-      "data": "M1 6 L5 10 L12 2",
+      "id": "focus",
+      "type": "roundedRect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.width - 34"
+        },
+        "y": {
+          "$expr": "(bounds.height - 20) * 0.5"
+        },
+        "width": 30,
+        "height": 20
+      },
+      "radius": 10,
+      "fill": "#00000000",
+      "opacity": 0,
       "stroke": {
         "color": {
-          "$ref": "colors.studio.text"
+          "$context": "appearance.accentDark"
         },
-        "width": 1.4,
-        "cap": "round"
-      },
-      "transform": {
-        "translateX": 8,
-        "translateY": {
-          "$expr": "(bounds.height-12)*0.5"
-        }
-      },
-      "opacity": 0
+        "width": 2,
+        "placement": "inside"
+      }
     }
   ],
   "variants": {
     "selected": {
-      "body.fill": {
-        "$expr": "alpha(token.colors.studio.text,0.05)"
+      "track.fill": {
+        "$context": "appearance.accentDark"
       },
-      "check.opacity": 1
-    },
-    "focused": {
-      "body.fill": {
-        "$expr": "alpha(appearance.accentDark, token.metrics.focusOverlayOpacity)"
+      "track.stroke.color": {
+        "$context": "appearance.accentDark"
+      },
+      "thumb.frame.x": {
+        "$expr": "bounds.width - 18"
+      },
+      "thumb.fill": {
+        "$context": "appearance.onAccentDark"
       }
     },
     "hover": {
-      "body.fill": {
-        "$expr": "alpha(token.colors.studio.text,0.035)"
-      },
       "interaction.opacity": {
         "$ref": "metrics.controlHoverOpacity"
       }
-    },
-    "disabled": {
-      "body.opacity": 0.4,
-      "label.opacity": {
-        "$ref": "metrics.disabledTextOpacity"
-      },
-      "check.stroke.color": {
-        "$expr": "alpha(token.colors.studio.text, token.metrics.disabledTextOpacity)"
-      },
-      "interaction.opacity": 0
     },
     "pressed": {
       "interaction.opacity": {
         "$ref": "metrics.controlPressedOpacity"
       }
+    },
+    "disabled": {
+      "label.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      },
+      "focus.opacity": 0,
+      "interaction.opacity": 0,
+      "thumb.opacity": 0.55,
+      "track.opacity": 0.55
+    },
+    "focused": {
+      "focus.opacity": 1
     }
   },
   "transitions": {
@@ -124,17 +159,10 @@
       },
       "easing": "easeOut",
       "properties": [
-        "body.fill",
-        "check.opacity"
-      ]
-    },
-    "focused": {
-      "durationMs": {
-        "$ref": "durations.workspaceFast"
-      },
-      "easing": "easeOut",
-      "properties": [
-        "body.fill"
+        "track.fill",
+        "track.stroke.color",
+        "thumb.frame.x",
+        "thumb.fill"
       ]
     },
     "hover": {
@@ -143,20 +171,7 @@
       },
       "easing": "easeOut",
       "properties": [
-        "body.fill",
         "interaction.opacity"
-      ]
-    },
-    "disabled": {
-      "durationMs": {
-        "$ref": "durations.workspaceFast"
-      },
-      "easing": "easeOut",
-      "properties": [
-        "body.opacity",
-        "check.stroke.color",
-        "interaction.opacity",
-        "label.opacity"
       ]
     },
     "pressed": {
@@ -166,6 +181,28 @@
       "easing": "easeOut",
       "properties": [
         "interaction.opacity"
+      ]
+    },
+    "disabled": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "focus.opacity",
+        "interaction.opacity",
+        "label.opacity",
+        "thumb.opacity",
+        "track.opacity"
+      ]
+    },
+    "focused": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "focus.opacity"
       ]
     }
   }

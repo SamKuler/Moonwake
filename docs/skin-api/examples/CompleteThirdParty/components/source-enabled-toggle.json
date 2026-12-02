@@ -13,11 +13,11 @@
         "$ref": "metrics.radius"
       },
       "fill": {
-        "$ref": "colors.control"
+        "$ref": "colors.example.control"
       },
       "stroke": {
         "color": {
-          "$ref": "colors.border"
+          "$ref": "colors.example.track"
         },
         "width": 1
       }
@@ -54,7 +54,7 @@
       },
       "fontSize": 13,
       "color": {
-        "$ref": "colors.text"
+        "$ref": "colors.example.text"
       },
       "align": "center",
       "maxLines": 1
@@ -63,13 +63,13 @@
   "variants": {
     "selected": {
       "body.fill": {
-        "$ref": "colors.controlActive"
+        "$ref": "colors.example.focus"
       },
       "focus.fill": {
         "$expr": "alpha(token.colors.background, token.metrics.focusOverlayOpacity)"
       },
       "label.color": {
-        "$ref": "colors.background"
+        "$ref": "colors.example.surface"
       }
     },
     "hover": {

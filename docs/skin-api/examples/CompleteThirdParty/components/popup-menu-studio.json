@@ -216,7 +216,10 @@
       "highlight.fill": "#D6976224"
     },
     "disabled": {
-      "label.opacity": 0.45
+      "label.opacity": 0.45,
+      "check.opacity": 0.45,
+      "submenu.opacity": 0.45,
+      "highlight.opacity": 0
     }
   },
   "controlStyle": {

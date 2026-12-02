@@ -139,7 +139,11 @@
     "lyricsAppearanceListeningAnnotation": "components/lyricsAppearanceListeningAnnotation.json",
     "lyricsFontsStudioLabel": "components/lyricsFontsStudioLabel.json",
     "lyricsAppearanceStudioText": "components/lyricsAppearanceStudioText.json",
-    "lyricsAppearanceStudioAnnotation": "components/lyricsAppearanceStudioAnnotation.json"
+    "lyricsAppearanceStudioAnnotation": "components/lyricsAppearanceStudioAnnotation.json",
+    "listeningSettingsTitle": "components/listening-settings-title.json",
+    "studioSettingsTitle": "components/studio-settings-title.json",
+    "listeningLibraryEmpty": "components/listeningLibraryEmpty.json",
+    "studioLibraryEmpty": "components/studioLibraryEmpty.json"
   },
   "textButton": {
     "studio": "components/studio-button.json",
@@ -173,7 +177,10 @@
         "icon.restore": "surface.studioIcon",
         "icon.pin": "surface.studioIcon",
         "icon.more": "surface.studioIcon",
-        "icon.stop": "surface.studioIcon"
+        "icon.stop": "surface.studioIcon",
+        "icon.playlistAdd": "surface.studioIcon",
+        "icon.folderAdd": "surface.studioIcon",
+        "icon.folderRemove": "surface.studioIcon"
       }
     },
     "studioIconPrimary": {
@@ -204,7 +211,10 @@
         "icon.restore": "surface.studioOnPrimaryIcon",
         "icon.pin": "surface.studioOnPrimaryIcon",
         "icon.more": "surface.studioOnPrimaryIcon",
-        "icon.stop": "surface.studioOnPrimaryIcon"
+        "icon.stop": "surface.studioOnPrimaryIcon",
+        "icon.playlistAdd": "surface.studioOnPrimaryIcon",
+        "icon.folderAdd": "surface.studioOnPrimaryIcon",
+        "icon.folderRemove": "surface.studioOnPrimaryIcon"
       }
     },
     "listening": "components/listening-button.json",
@@ -238,7 +248,10 @@
         "icon.restore": "surface.listeningIcon",
         "icon.pin": "surface.listeningIcon",
         "icon.more": "surface.listeningIcon",
-        "icon.stop": "surface.listeningIcon"
+        "icon.stop": "surface.listeningIcon",
+        "icon.playlistAdd": "surface.listeningIcon",
+        "icon.folderAdd": "surface.listeningIcon",
+        "icon.folderRemove": "surface.listeningIcon"
       }
     },
     "listeningIconPrimary": {
@@ -269,7 +282,10 @@
         "icon.restore": "surface.listeningOnPrimaryIcon",
         "icon.pin": "surface.listeningOnPrimaryIcon",
         "icon.more": "surface.listeningOnPrimaryIcon",
-        "icon.stop": "surface.listeningOnPrimaryIcon"
+        "icon.stop": "surface.listeningOnPrimaryIcon",
+        "icon.playlistAdd": "surface.listeningOnPrimaryIcon",
+        "icon.folderAdd": "surface.listeningOnPrimaryIcon",
+        "icon.folderRemove": "surface.listeningOnPrimaryIcon"
       }
     },
     "listeningLeadingNeutral": {
@@ -300,7 +316,10 @@
         "icon.restore": "surface.listeningIcon",
         "icon.pin": "surface.listeningIcon",
         "icon.more": "surface.listeningIcon",
-        "icon.stop": "surface.listeningIcon"
+        "icon.stop": "surface.listeningIcon",
+        "icon.playlistAdd": "surface.listeningIcon",
+        "icon.folderAdd": "surface.listeningIcon",
+        "icon.folderRemove": "surface.listeningIcon"
       }
     },
     "listeningLeadingPrimary": {
@@ -331,7 +350,10 @@
         "icon.restore": "surface.listeningOnPrimaryIcon",
         "icon.pin": "surface.listeningOnPrimaryIcon",
         "icon.more": "surface.listeningOnPrimaryIcon",
-        "icon.stop": "surface.listeningOnPrimaryIcon"
+        "icon.stop": "surface.listeningOnPrimaryIcon",
+        "icon.playlistAdd": "surface.listeningOnPrimaryIcon",
+        "icon.folderAdd": "surface.listeningOnPrimaryIcon",
+        "icon.folderRemove": "surface.listeningOnPrimaryIcon"
       }
     },
     "studioMode": "components/studio-mode-button.json",
@@ -364,7 +386,10 @@
         "icon.restore": "surface.studioIcon",
         "icon.pin": "surface.studioIcon",
         "icon.more": "surface.studioIcon",
-        "icon.stop": "surface.studioIcon"
+        "icon.stop": "surface.studioIcon",
+        "icon.playlistAdd": "surface.studioIcon",
+        "icon.folderAdd": "surface.studioIcon",
+        "icon.folderRemove": "surface.studioIcon"
       }
     },
     "studioLeadingPrimary": {
@@ -395,7 +420,10 @@
         "icon.restore": "surface.studioOnPrimaryIcon",
         "icon.pin": "surface.studioOnPrimaryIcon",
         "icon.more": "surface.studioOnPrimaryIcon",
-        "icon.stop": "surface.studioOnPrimaryIcon"
+        "icon.stop": "surface.studioOnPrimaryIcon",
+        "icon.playlistAdd": "surface.studioOnPrimaryIcon",
+        "icon.folderAdd": "surface.studioOnPrimaryIcon",
+        "icon.folderRemove": "surface.studioOnPrimaryIcon"
       }
     },
     "studioCompact": "components/studio-compact-button.json",
@@ -450,7 +478,10 @@
         "icon.restore": "surface.listeningIcon",
         "icon.pin": "surface.listeningIcon",
         "icon.more": "surface.listeningIcon",
-        "icon.stop": "surface.listeningLiveIcon"
+        "icon.stop": "surface.listeningLiveIcon",
+        "icon.playlistAdd": "surface.listeningIcon",
+        "icon.folderAdd": "surface.listeningIcon",
+        "icon.folderRemove": "surface.listeningIcon"
       }
     },
     "studioNavPlayer": "components/studioNavPlayer.json",
@@ -486,7 +517,10 @@
         "icon.restore": "surface.studioIcon",
         "icon.pin": "surface.studioIcon",
         "icon.more": "surface.studioIcon",
-        "icon.stop": "surface.studioLiveIcon"
+        "icon.stop": "surface.studioLiveIcon",
+        "icon.playlistAdd": "surface.studioIcon",
+        "icon.folderAdd": "surface.studioIcon",
+        "icon.folderRemove": "surface.studioIcon"
       }
     },
     "listeningActionMore": "components/listeningActionMore.json",
@@ -616,7 +650,9 @@
     "studio": "components/studio-linear-slider.json",
     "listening": "components/listening-linear-slider.json",
     "studioGain": "components/studio-gain-slider.json",
-    "listeningGain": "components/listening-gain-slider.json"
+    "listeningGain": "components/listening-gain-slider.json",
+    "listeningSeek": "components/listening-seek-slider.json",
+    "studioSeek": "components/studio-seek-slider.json"
   },
   "rotarySlider": {
     "listening": "components/listeningCompactKnob.json",
@@ -834,7 +870,9 @@
     "lyricsFontsListeningRow": "components/lyricsFontsListeningRow.json",
     "lyricsFontsStudioRow": "components/lyricsFontsStudioRow.json",
     "listeningPanelInsertion": "components/listeningPanelInsertion.json",
-    "studioPanelInsertion": "components/studioPanelInsertion.json"
+    "studioPanelInsertion": "components/studioPanelInsertion.json",
+    "listeningLyricsReaderVeil": "components/listeningLyricsReaderVeil.json",
+    "studioLyricsReaderVeil": "components/studioLyricsReaderVeil.json"
   },
   "artwork": {
     "listening": {
@@ -905,6 +943,20 @@
       "slots": {
         "frame.background": "surface.artworkOverlay",
         "frame.overlay": "surface.artworkOverlay"
+      }
+    },
+    "listeningLyricsReaderAmbience": {
+      "renderer": "components/listeningLyricsAmbience.json",
+      "slots": {
+        "frame.background": "surface.listeningLyricsBase",
+        "frame.overlay": "surface.listeningLyricsReaderVeil"
+      }
+    },
+    "studioLyricsReaderAmbience": {
+      "renderer": "components/studioLyricsAmbience.json",
+      "slots": {
+        "frame.background": "surface.studioLyricsBase",
+        "frame.overlay": "surface.studioLyricsReaderVeil"
       }
     }
   },
@@ -1388,9 +1440,9 @@
         "plot.options": "textButton.listeningTaskIcon",
         "toolbar.window": "textButton.listening",
         "toolbar.actionIcon": "textButton.listeningTaskIcon",
+        "toolbar.freezeIcon": "textButton.listeningTaskIcon",
         "toolbar.track": "label.listeningRoomTitle",
-        "panel.insertion": "surface.listeningPanelInsertion",
-        "toolbar.freezeIcon": "textButton.listeningTaskIcon"
+        "panel.insertion": "surface.listeningPanelInsertion"
       }
     },
     "studio": {
@@ -1408,9 +1460,9 @@
         "plot.options": "textButton.studioTaskIcon",
         "toolbar.window": "textButton.studio",
         "toolbar.actionIcon": "textButton.studioTaskIcon",
+        "toolbar.freezeIcon": "textButton.studioTaskIcon",
         "toolbar.track": "label.studioRoomTitle",
-        "panel.insertion": "surface.studioPanelInsertion",
-        "toolbar.freezeIcon": "textButton.studioTaskIcon"
+        "panel.insertion": "surface.studioPanelInsertion"
       }
     }
   },
@@ -1458,7 +1510,7 @@
         "status": "label.listeningMuted",
         "action.icon": "textButton.listeningTaskIcon",
         "navigation": "textButton.listeningPage",
-        "heading": "label.listeningSection",
+        "heading": "label.listeningSettingsTitle",
         "section": "label.listeningSection",
         "action.primary": "textButton.listeningPrimary",
         "action.secondary": "textButton.listeningFieldAction",
@@ -1482,7 +1534,7 @@
         "status": "label.studioMuted",
         "action.icon": "textButton.studioTaskIcon",
         "navigation": "textButton.studioPage",
-        "heading": "label.studioSection",
+        "heading": "label.studioSettingsTitle",
         "section": "label.studioSection",
         "action.primary": "textButton.studioPrimary",
         "action.secondary": "textButton.studioFieldAction",

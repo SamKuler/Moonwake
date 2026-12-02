@@ -8,7 +8,8 @@
     "studio": "components/surface-studio.json",
     "collectionCard": "components/collection-card.json",
     "workspaceSelection": "components/workspace-selection.json",
-    "panelInsertion": "components/panelInsertion.json"
+    "panelInsertion": "components/panelInsertion.json",
+    "bitmapPanel": "components/bitmap-panel.json"
   },
   "linearSlider": {
     "seek": "components/seek-slider.json"
@@ -222,9 +223,9 @@
         "plot.options": "textButton.iconNeutral",
         "toolbar.window": "textButton.default",
         "toolbar.actionIcon": "textButton.iconNeutral",
+        "toolbar.freezeIcon": "textButton.iconNeutral",
         "toolbar.track": "label.title",
-        "panel.insertion": "surface.panelInsertion",
-        "toolbar.freezeIcon": "textButton.iconNeutral"
+        "panel.insertion": "surface.panelInsertion"
       }
     }
   },
@@ -235,6 +236,7 @@
         "provider": "comboBox.default",
         "query": "textEditor.default",
         "action": "textButton.default",
+        "action.icon": "textButton.catalogueIcon",
         "results": "table.default",
         "status": "label.default",
         "action.primary": "textButton.primary",
@@ -255,17 +257,21 @@
         "items": "table.default",
         "progress": "progressBar.default",
         "status": "label.default",
-        "heading": "label.section",
-        "section": "label.section",
+        "heading": "label.title",
+        "section": "label.settingsGroup",
         "action.primary": "textButton.primary",
         "action.secondary": "textButton.default",
         "notice": "textEditor.sourceNotice",
         "navigation": "textButton.default",
         "folders": "directoryList.default",
+        "action.icon": "textButton.catalogueIcon",
         "cache.mode": "comboBox.default",
         "cache.preload": "comboBox.default",
         "cache.status": "label.default"
       }
     }
+  },
+  "toggleButton": {
+    "sourceEnabled": "components/source-enabled-toggle.json"
   }
 }

@@ -144,7 +144,7 @@
                     "id": "room-complete-169",
                     "type": "component",
                     "component": "transport.seek",
-                    "style": "linearSlider.listening",
+                    "style": "linearSlider.listeningSeek",
                     "presentation": "linearHorizontal",
                     "focusOrder": 40,
                     "anchors": {
@@ -429,7 +429,7 @@
                         "id": "system-live-branch-00--room-complete-203-live-content-system-seek",
                         "type": "component",
                         "component": "transport.systemSeek",
-                        "style": "linearSlider.listening",
+                        "style": "linearSlider.listeningSeek",
                         "presentation": "linearHorizontal",
                         "anchors": {
                           "left": 48,
@@ -793,7 +793,7 @@
                         "id": "room-complete-191",
                         "type": "component",
                         "component": "transport.seek",
-                        "style": "linearSlider.listening",
+                        "style": "linearSlider.listeningSeek",
                         "presentation": "linearHorizontal",
                         "focusOrder": 40,
                         "anchors": {
@@ -1072,7 +1072,7 @@
                         "id": "system-live-branch-02--room-complete-225-live-content-system-seek",
                         "type": "component",
                         "component": "transport.systemSeek",
-                        "style": "linearSlider.studio",
+                        "style": "linearSlider.studioSeek",
                         "presentation": "linearHorizontal",
                         "anchors": {
                           "left": 48,
@@ -1450,7 +1450,7 @@
                         "id": "room-complete-213",
                         "type": "component",
                         "component": "transport.seek",
-                        "style": "linearSlider.studio",
+                        "style": "linearSlider.studioSeek",
                         "presentation": "linearHorizontal",
                         "focusOrder": 40,
                         "anchors": {
@@ -1736,7 +1736,7 @@
                         "id": "system-live-branch-04--room-complete-247-live-content-system-seek",
                         "type": "component",
                         "component": "transport.systemSeek",
-                        "style": "linearSlider.studio",
+                        "style": "linearSlider.studioSeek",
                         "presentation": "linearHorizontal",
                         "anchors": {
                           "left": 48,
@@ -2110,7 +2110,7 @@
                         "id": "room-complete-235",
                         "type": "component",
                         "component": "transport.seek",
-                        "style": "linearSlider.studio",
+                        "style": "linearSlider.studioSeek",
                         "presentation": "linearHorizontal",
                         "focusOrder": 40,
                         "anchors": {
@@ -2394,7 +2394,7 @@
                         "id": "system-live-branch-06--room-complete-181-live-content-system-seek",
                         "type": "component",
                         "component": "transport.systemSeek",
-                        "style": "linearSlider.listening",
+                        "style": "linearSlider.listeningSeek",
                         "presentation": "linearHorizontal",
                         "anchors": {
                           "left": 48,

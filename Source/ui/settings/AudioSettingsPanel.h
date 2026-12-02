@@ -52,7 +52,7 @@ private:
 
     PlayerController& controller;
     StatusCallback statusCallback;
-    juce::Label headingLabel;
+    juce::Label headingLabel, playbackHeading, outputHeading;
     juce::Label inputLabel, inputStatusLabel;
     juce::ComboBox inputBox;
     juce::TextButton inputToggleButton { "Start input" };

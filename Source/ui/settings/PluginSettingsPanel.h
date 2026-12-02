@@ -53,7 +53,7 @@ private:
     PlayerController& controller;
     StatusCallback statusCallback;
     ActionCallback scanFolderCallback;
-    juce::Label formatsLabel, scanStatus;
+    juce::Label formatsLabel, scanStatus, scanHeading, inventoryHeading;
     juce::Label reconfigurationTransitionLabel;
     juce::ComboBox reconfigurationTransition;
     std::unique_ptr<PluginCatalogList> knownList;

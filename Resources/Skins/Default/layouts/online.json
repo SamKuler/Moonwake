@@ -204,8 +204,8 @@
                         "type": "component",
                         "component": "player.appearance",
                         "style": "textButton.listeningAppearance",
-                        "width": 28,
-                        "height": 28,
+                        "width": 32,
+                        "height": 32,
                         "shrink": 0,
                         "focusOrder": 120
                       }
@@ -267,11 +267,11 @@
             "component": "app.status",
             "style": "label.listeningNotice",
             "anchors": {
-              "left": 180,
               "right": 24,
-              "bottom": 12
+              "top": 72
             },
             "zIndex": 50,
+            "width": 360,
             "height": 48,
             "shrink": 0
           },
@@ -512,7 +512,7 @@
                         "id": "room-library-35",
                         "type": "component",
                         "component": "transport.seek",
-                        "style": "linearSlider.listening",
+                        "style": "linearSlider.listeningSeek",
                         "presentation": "linearHorizontal",
                         "focusOrder": 240,
                         "anchors": {
@@ -816,8 +816,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.listeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -879,11 +879,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -1130,7 +1130,7 @@
                             "id": "system-room-library-100",
                             "type": "component",
                             "component": "transport.systemSeek",
-                            "style": "linearSlider.listening",
+                            "style": "linearSlider.listeningSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 1019,
                             "anchors": {
@@ -1444,8 +1444,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.listeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -1507,11 +1507,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -1940,8 +1940,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.listeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -2003,11 +2003,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -2248,7 +2248,7 @@
                             "id": "room-library-100",
                             "type": "component",
                             "component": "transport.seek",
-                            "style": "linearSlider.listening",
+                            "style": "linearSlider.listeningSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 240,
                             "anchors": {
@@ -2559,8 +2559,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -2622,11 +2622,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -2873,7 +2873,7 @@
                             "id": "system-room-library-100-dark",
                             "type": "component",
                             "component": "transport.systemSeek",
-                            "style": "linearSlider.studio",
+                            "style": "linearSlider.studioSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 1022,
                             "anchors": {
@@ -3187,8 +3187,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -3250,11 +3250,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -3683,8 +3683,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -3746,11 +3746,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -3991,7 +3991,7 @@
                             "id": "room-library-100-dark",
                             "type": "component",
                             "component": "transport.seek",
-                            "style": "linearSlider.studio",
+                            "style": "linearSlider.studioSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 240,
                             "anchors": {
@@ -4301,8 +4301,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -4364,11 +4364,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -4615,7 +4615,7 @@
                             "id": "system-room-library-35-dark",
                             "type": "component",
                             "component": "transport.systemSeek",
-                            "style": "linearSlider.studio",
+                            "style": "linearSlider.studioSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 1025,
                             "anchors": {
@@ -4928,8 +4928,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -4991,11 +4991,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -5423,8 +5423,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -5486,11 +5486,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -5731,7 +5731,7 @@
                             "id": "room-library-35-dark",
                             "type": "component",
                             "component": "transport.seek",
-                            "style": "linearSlider.studio",
+                            "style": "linearSlider.studioSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 240,
                             "anchors": {
@@ -6041,8 +6041,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.listeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -6104,11 +6104,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -6355,7 +6355,7 @@
                             "id": "system-room-library-35",
                             "type": "component",
                             "component": "transport.systemSeek",
-                            "style": "linearSlider.listening",
+                            "style": "linearSlider.listeningSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 1028,
                             "anchors": {
@@ -6661,8 +6661,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.listeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -6724,11 +6724,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },

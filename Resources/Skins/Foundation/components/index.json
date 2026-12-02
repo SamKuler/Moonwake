@@ -27,12 +27,14 @@
     "lyricsFontsLabel": "components/lyricsFontsLabel.json",
     "lyricsAppearanceText": "components/lyricsAppearanceText.json",
     "lyricsAppearanceAnnotation": "components/lyricsAppearanceAnnotation.json",
-    "settingsGroup": "components/settings-group.json"
+    "settingsGroup": "components/settings-group.json",
+    "playbackTitle": "components/playback-title.json"
   },
   "textButton": {
     "defaultCompact": "components/default-compact-button.json",
     "default": "components/text-button.json",
     "primary": "components/primary-button.json",
+    "catalogueIcon": "components/catalogue-icon.json",
     "iconNeutral": {
       "renderer": "components/icon-button.json",
       "slots": {
@@ -60,7 +62,10 @@
         "icon.restore": "surface.icon",
         "icon.pin": "surface.icon",
         "icon.more": "surface.icon",
-        "icon.stop": "surface.icon"
+        "icon.stop": "surface.icon",
+        "icon.playlistAdd": "surface.icon",
+        "icon.folderAdd": "surface.icon",
+        "icon.folderRemove": "surface.icon"
       }
     },
     "iconPrimary": {
@@ -90,7 +95,10 @@
         "icon.restore": "surface.onPrimaryIcon",
         "icon.pin": "surface.onPrimaryIcon",
         "icon.more": "surface.onPrimaryIcon",
-        "icon.stop": "surface.onPrimaryIcon"
+        "icon.stop": "surface.onPrimaryIcon",
+        "icon.playlistAdd": "surface.onPrimaryIcon",
+        "icon.folderAdd": "surface.onPrimaryIcon",
+        "icon.folderRemove": "surface.onPrimaryIcon"
       }
     },
     "leadingNeutral": {
@@ -120,7 +128,10 @@
         "icon.restore": "surface.icon",
         "icon.pin": "surface.icon",
         "icon.more": "surface.icon",
-        "icon.stop": "surface.icon"
+        "icon.stop": "surface.icon",
+        "icon.playlistAdd": "surface.icon",
+        "icon.folderAdd": "surface.icon",
+        "icon.folderRemove": "surface.icon"
       }
     },
     "leadingPrimary": {
@@ -150,7 +161,10 @@
         "icon.restore": "surface.onPrimaryIcon",
         "icon.pin": "surface.onPrimaryIcon",
         "icon.more": "surface.onPrimaryIcon",
-        "icon.stop": "surface.onPrimaryIcon"
+        "icon.stop": "surface.onPrimaryIcon",
+        "icon.playlistAdd": "surface.onPrimaryIcon",
+        "icon.folderAdd": "surface.onPrimaryIcon",
+        "icon.folderRemove": "surface.onPrimaryIcon"
       }
     },
     "mode": "components/mode-button.json",
@@ -181,7 +195,8 @@
     "sourceNotice": "components/source-notice.json"
   },
   "linearSlider": {
-    "default": "components/linear-slider.json"
+    "default": "components/linear-slider.json",
+    "seek": "components/seek-slider.json"
   },
   "rotarySlider": {
     "default": "components/rotary-slider.json"
@@ -205,7 +220,7 @@
         "header.surface": "surface.listRow",
         "header.text": "label.default",
         "row.surface": "surface.listRow",
-        "cell.title": "label.default",
+        "cell.title": "label.playbackTitle",
         "cell.location": "label.default",
         "cell.duration": "label.default"
       }
@@ -216,7 +231,7 @@
         "header.surface": "surface.listRow",
         "header.text": "label.default",
         "row.surface": "surface.listRow",
-        "cell.title": "label.default",
+        "cell.title": "label.playbackTitle",
         "cell.location": "label.default",
         "cell.duration": "label.default"
       }
@@ -482,9 +497,9 @@
         "plot.options": "textButton.iconNeutral",
         "toolbar.window": "textButton.default",
         "toolbar.actionIcon": "textButton.iconNeutral",
+        "toolbar.freezeIcon": "textButton.iconNeutral",
         "toolbar.track": "label.title",
-        "panel.insertion": "surface.panelInsertion",
-        "toolbar.freezeIcon": "textButton.iconNeutral"
+        "panel.insertion": "surface.panelInsertion"
       }
     }
   },
@@ -495,6 +510,7 @@
         "provider": "comboBox.default",
         "query": "textEditor.default",
         "action": "textButton.default",
+        "action.icon": "textButton.catalogueIcon",
         "results": "table.default",
         "status": "label.default",
         "action.primary": "textButton.primary",
@@ -515,13 +531,14 @@
         "items": "table.default",
         "progress": "progressBar.default",
         "status": "label.default",
-        "heading": "label.section",
-        "section": "label.section",
+        "heading": "label.title",
+        "section": "label.settingsGroup",
         "action.primary": "textButton.primary",
         "action.secondary": "textButton.default",
         "notice": "textEditor.sourceNotice",
         "folders": "directoryList.default",
         "navigation": "textButton.default",
+        "action.icon": "textButton.catalogueIcon",
         "cache.mode": "comboBox.default",
         "cache.preload": "comboBox.default",
         "cache.status": "label.default"

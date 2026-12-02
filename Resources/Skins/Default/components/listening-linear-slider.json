@@ -7,19 +7,19 @@
       "type": "roundedRect",
       "frame": {
         "x": {
-          "$expr": "bounds.x + 7"
+          "$expr": "bounds.x + 5"
         },
         "y": {
-          "$expr": "bounds.y + bounds.height * 0.5 - 3"
+          "$expr": "bounds.y + bounds.height * 0.5 - 2"
         },
         "width": {
-          "$expr": "bounds.width - 14"
+          "$expr": "bounds.width - 10"
         },
-        "height": 6
+        "height": 4
       },
-      "radius": 3,
+      "radius": 2,
       "fill": {
-        "$ref": "colors.listening.track"
+        "$expr": "mix(token.colors.listening.track, token.colors.listening.muted, 0.1)"
       }
     },
     {
@@ -27,17 +27,17 @@
       "type": "roundedRect",
       "frame": {
         "x": {
-          "$expr": "bounds.x + 7"
+          "$expr": "bounds.x + 5"
         },
         "y": {
-          "$expr": "bounds.y + bounds.height * 0.5 - 3"
+          "$expr": "bounds.y + bounds.height * 0.5 - 2"
         },
         "width": {
-          "$expr": "(bounds.width - 14) * value.normalized"
+          "$expr": "(bounds.width - 10) * value.normalized"
         },
-        "height": 6
+        "height": 4
       },
-      "radius": 3,
+      "radius": 2,
       "fill": {
         "$context": "appearance.accentLight"
       }
@@ -47,47 +47,49 @@
       "type": "ellipse",
       "frame": {
         "x": {
-          "$expr": "bounds.x + (bounds.width - 14) * value.normalized"
+          "$expr": "bounds.x + (bounds.width - 10) * value.normalized"
         },
         "y": {
-          "$expr": "bounds.y + bounds.height * 0.5 - 7"
+          "$expr": "bounds.y + bounds.height * 0.5 - 5"
         },
-        "width": 14,
-        "height": 14
+        "width": 10,
+        "height": 10
       },
       "fill": {
         "$context": "appearance.accentLight"
+      },
+      "stroke": {
+        "color": "#00000000",
+        "width": 0,
+        "placement": "inside"
       }
     }
   ],
   "variants": {
     "disabled": {
-      "track.opacity": 0.4,
-      "value.opacity": 0.4,
-      "thumb.opacity": 0.4
+      "value.fill": {
+        "$ref": "colors.listening.muted"
+      },
+      "thumb.opacity": 0
     },
     "focused": {
-      "thumb.frame.width": 8,
-      "thumb.frame.height": 8,
-      "thumb.frame.x": {
-        "$expr": "bounds.x + (bounds.width - 8) * value.normalized"
+      "thumb.stroke.color": {
+        "$ref": "colors.listening.text"
       },
-      "thumb.frame.y": {
-        "$expr": "bounds.y + bounds.height * 0.5 - 4"
-      }
+      "thumb.stroke.width": 1.5
     }
   },
   "controlStyle": {
     "trackBounds": {
-      "x": 4,
+      "x": 5,
       "y": {
         "$expr": "bounds.height * 0.5 - 2"
       },
       "width": {
-        "$expr": "max(0,bounds.width - 8)"
+        "$expr": "max(0,bounds.width - 10)"
       },
       "height": 4
     },
-    "thumbRadius": 4
+    "thumbRadius": 5
   }
 }

@@ -67,7 +67,8 @@ void LoudnessControls::refresh (bool ready)
     target.setSelectedId (targetId, juce::dontSendNotification);
     preventClipping.setToggleState (prefs.preventClipping, juce::dontSendNotification);
     const auto& scan = controller.getLoudnessScanStatus();
-    taskButtons.update (scan.running, analyse, ready && ! scan.running && ! controller.getLibrary().getTracks().empty(),
+    const auto savedTracks = controller.getLibrary().getSavedTrackCount();
+    taskButtons.update (scan.running, analyse, ready && ! scan.running && savedTracks > 0,
                         cancel, ready && scan.running);
     const auto systemPlayback = controller.isSystemPlaybackActive();
     const auto processingReady = ready && ! systemPlayback;
@@ -80,7 +81,7 @@ void LoudnessControls::refresh (bool ready)
     else
     {
         text = juce::String (controller.getMeasuredTrackCount()) + " / "
-            + juce::String (controller.getLibrary().getTracks().size()) + " tracks ready";
+            + juce::String (savedTracks) + " tracks ready";
         if (scan.cancelled) text += juce::String::fromUTF8 (" · Canceled; completed results kept");
         if (scan.failed > 0) text += juce::String::fromUTF8 (" · ") + juce::String (scan.failed) + " could not be measured";
     }

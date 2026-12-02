@@ -205,8 +205,8 @@
                         "type": "component",
                         "component": "library.add",
                         "style": "textButton.listeningIconNeutral",
-                        "width": 28,
-                        "height": 28,
+                        "width": 32,
+                        "height": 32,
                         "shrink": 0,
                         "focusOrder": 80
                       },
@@ -247,8 +247,8 @@
                         "type": "component",
                         "component": "player.appearance",
                         "style": "textButton.listeningAppearance",
-                        "width": 28,
-                        "height": 28,
+                        "width": 32,
+                        "height": 32,
                         "shrink": 0,
                         "focusOrder": 120
                       }
@@ -362,7 +362,10 @@
                                 "shrink": 0,
                                 "focusOrder": 135
                               }
-                            ]
+                            ],
+                            "padding": {
+                              "left": 20
+                            }
                           },
                           {
                             "id": "room-studio-29-rack-gap",
@@ -577,11 +580,11 @@
             "component": "app.status",
             "style": "label.listeningNotice",
             "anchors": {
-              "left": 180,
               "right": 24,
-              "bottom": 12
+              "top": 72
             },
             "zIndex": 50,
+            "width": 360,
             "height": 48,
             "shrink": 0
           },
@@ -969,7 +972,7 @@
                         "id": "room-studio-54",
                         "type": "component",
                         "component": "transport.seek",
-                        "style": "linearSlider.listening",
+                        "style": "linearSlider.listeningSeek",
                         "presentation": "linearHorizontal",
                         "focusOrder": 380,
                         "anchors": {
@@ -1280,8 +1283,8 @@
                             "type": "component",
                             "component": "library.add",
                             "style": "textButton.studioIconNeutral",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 80
                           },
@@ -1322,8 +1325,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -1437,7 +1440,10 @@
                                     "shrink": 0,
                                     "focusOrder": 135
                                   }
-                                ]
+                                ],
+                                "padding": {
+                                  "left": 20
+                                }
                               },
                               {
                                 "id": "system-live-branch-00--room-studio-29-dark-rack-gap",
@@ -1652,11 +1658,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -2050,7 +2056,7 @@
                             "id": "system-room-studio-54-dark",
                             "type": "component",
                             "component": "transport.systemSeek",
-                            "style": "linearSlider.studio",
+                            "style": "linearSlider.studioSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 1019,
                             "anchors": {
@@ -2364,8 +2370,8 @@
                             "type": "component",
                             "component": "library.add",
                             "style": "textButton.studioIconNeutral",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 80
                           },
@@ -2406,8 +2412,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -2521,7 +2527,10 @@
                                     "shrink": 0,
                                     "focusOrder": 135
                                   }
-                                ]
+                                ],
+                                "padding": {
+                                  "left": 20
+                                }
                               },
                               {
                                 "id": "live-branch-00--room-studio-29-dark-rack-gap",
@@ -2736,11 +2745,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -3316,8 +3325,8 @@
                             "type": "component",
                             "component": "library.add",
                             "style": "textButton.studioIconNeutral",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 80
                           },
@@ -3358,8 +3367,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.darkListeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -3473,7 +3482,10 @@
                                     "shrink": 0,
                                     "focusOrder": 135
                                   }
-                                ]
+                                ],
+                                "padding": {
+                                  "left": 20
+                                }
                               },
                               {
                                 "id": "room-studio-29-dark-rack-gap",
@@ -3688,11 +3700,11 @@
                 "component": "app.status",
                 "style": "label.studioNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -4080,7 +4092,7 @@
                             "id": "room-studio-54-dark",
                             "type": "component",
                             "component": "transport.seek",
-                            "style": "linearSlider.studio",
+                            "style": "linearSlider.studioSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 380,
                             "anchors": {
@@ -4391,8 +4403,8 @@
                             "type": "component",
                             "component": "library.add",
                             "style": "textButton.listeningIconNeutral",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 80
                           },
@@ -4433,8 +4445,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.listeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -4548,7 +4560,10 @@
                                     "shrink": 0,
                                     "focusOrder": 135
                                   }
-                                ]
+                                ],
+                                "padding": {
+                                  "left": 20
+                                }
                               },
                               {
                                 "id": "system-live-branch-02--room-studio-29-rack-gap",
@@ -4763,11 +4778,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },
@@ -5161,7 +5176,7 @@
                             "id": "system-room-studio-54",
                             "type": "component",
                             "component": "transport.systemSeek",
-                            "style": "linearSlider.listening",
+                            "style": "linearSlider.listeningSeek",
                             "presentation": "linearHorizontal",
                             "focusOrder": 1022,
                             "anchors": {
@@ -5468,8 +5483,8 @@
                             "type": "component",
                             "component": "library.add",
                             "style": "textButton.listeningIconNeutral",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 80
                           },
@@ -5510,8 +5525,8 @@
                             "type": "component",
                             "component": "player.appearance",
                             "style": "textButton.listeningAppearance",
-                            "width": 28,
-                            "height": 28,
+                            "width": 32,
+                            "height": 32,
                             "shrink": 0,
                             "focusOrder": 120
                           }
@@ -5625,7 +5640,10 @@
                                     "shrink": 0,
                                     "focusOrder": 135
                                   }
-                                ]
+                                ],
+                                "padding": {
+                                  "left": 20
+                                }
                               },
                               {
                                 "id": "live-branch-02--room-studio-29-rack-gap",
@@ -5840,11 +5858,11 @@
                 "component": "app.status",
                 "style": "label.listeningNotice",
                 "anchors": {
-                  "left": 180,
                   "right": 24,
-                  "bottom": 12
+                  "top": 72
                 },
                 "zIndex": 50,
+                "width": 360,
                 "height": 48,
                 "shrink": 0
               },

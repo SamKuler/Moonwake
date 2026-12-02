@@ -123,7 +123,8 @@ void MainComponent::initialiseListeningControls()
     controller.setSystemDarkAppearance (juce::Desktop::getInstance().isDarkModeActive());
     outputTitleLabel.setText ("Output", juce::dontSendNotification);
     appearanceHeading.setText ("Appearance", juce::dontSendNotification);
-    appearanceModeLabel.setText ("Panel appearance", juce::dontSendNotification);
+    themeHeading.setText ("Theme", juce::dontSendNotification);
+    appearanceModeLabel.setText ("Color scheme", juce::dontSendNotification);
     appearanceModeBox.setTitle ("Panel appearance");
     appearanceModeBox.addItem ("Silver", 1);
     appearanceModeBox.addItem ("Graphite", 2);
@@ -134,7 +135,7 @@ void MainComponent::initialiseListeningControls()
         updateTransportState();
         resized();
     };
-    themeAccentLabel.setText ("Theme color", juce::dontSendNotification);
+    themeAccentLabel.setText ("Accent color", juce::dontSendNotification);
     themeAccentBox.setTitle ("Theme color");
     for (size_t index = 0; index < accentPresets.size(); ++index)
         themeAccentBox.addItem (accentPresets[index].name, static_cast<int> (index) + 1);
@@ -171,7 +172,7 @@ void MainComponent::initialiseListeningControls()
         return result;
     };
     for (auto* component : std::initializer_list<juce::Component*> {
-             &outputTitleLabel, &appearanceHeading, &appearanceModeLabel, &appearanceModeBox, &themeAccentLabel, &themeAccentBox, &themeAccentCustomButton, &visualizerView, &visualizerTools, &lyricsView, &lyricsToggleButton, &lyricsActionsButton, &lyricsFollowButton, &artworkActionsButton,
+             &outputTitleLabel, &appearanceHeading, &themeHeading, &appearanceModeLabel, &appearanceModeBox, &themeAccentLabel, &themeAccentBox, &themeAccentCustomButton, &visualizerView, &visualizerTools, &lyricsView, &lyricsToggleButton, &lyricsActionsButton, &lyricsFollowButton, &artworkActionsButton,
              &fullscreenButton, &miniButton, &restorePlayerButton, &pinPlayerButton, &appearanceButton, &nowPlayingArtistLabel, &nowPlayingAlbumLabel, &nowPlayingFormatLabel,
              &nowPlayingPositionLabel, &nowPlayingFavourite, &miniExpandButton, &miniOptionsButton,
              &effectsBrowserOpenButton, &effectsBrowserCloseButton, &transportArtwork, &transportTitleLabel, &transportArtistLabel })
@@ -208,7 +209,7 @@ void MainComponent::initialiseListeningControls()
     nowPlayingArtistLabel.setInterceptsMouseClicks (false, false);
     lyricsToggleButton.onClick = [this] { setLyricsOpen (! lyricsOpen); };
     lyricsActionsButton.onClick = [this] { showLyricsActions(); };
-    artworkActionsButton.setTooltip ("Choose cover or vinyl artwork");
+    artworkActionsButton.setTooltip ("Choose artwork presentation");
     artworkActionsButton.onClick = [this] { showArtworkActions(); };
     lyricsFollowButton.onClick = [this] { lyricsView.setFollowing (true); };
     fullscreenButton.onClick = [this] { requestPresentation (PlayerPresentation::immersive); };

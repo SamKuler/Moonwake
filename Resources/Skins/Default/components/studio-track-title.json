@@ -31,117 +31,95 @@
       "overflow": "ellipsis"
     },
     {
-      "id": "playing",
-      "type": "path",
-      "data": "M0 9 L2 9 L2 12 L0 12 Z M4 9 L6 9 L6 12 L4 12 Z M8 9 L10 9 L10 12 L8 12 Z",
-      "visible": {
-        "$context": "row.playing"
-      },
-      "fill": {
-        "$context": "appearance.accentDark"
-      },
-      "transform": {
-        "pivotX": 0,
-        "pivotY": 0,
-        "translateX": {
-          "$expr": "bounds.x + 12"
-        },
-        "translateY": {
-          "$expr": "bounds.y + (bounds.height - 12) * 0.5"
-        }
-      }
-    },
-    {
       "id": "playing-bar-1",
       "type": "roundedRect",
       "visible": {
-        "$context": "row.playing"
+        "$expr": "row.available and row.playing"
       },
       "frame": {
         "x": {
           "$expr": "bounds.x + 12"
         },
         "y": {
-          "$expr": "bounds.y + (bounds.height + 12) * 0.5 - 2 - (1 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.5 + 0 - round(row.playbackSeconds * 1.5 + 0)))))"
+          "$expr": "bounds.y + bounds.height * 0.5 + 7 - (lerp(8, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.3 + 0.07 - round(row.playbackSeconds * 1.3 + 0.07)))), value.normalized))"
         },
         "width": 2,
         "height": {
-          "$expr": "1 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.5 + 0 - round(row.playbackSeconds * 1.5 + 0))))"
+          "$expr": "lerp(8, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.3 + 0.07 - round(row.playbackSeconds * 1.3 + 0.07)))), value.normalized)"
         }
       },
-      "radius": 1,
+      "radius": 0.75,
       "fill": {
         "$context": "appearance.accentDark"
-      },
-      "transform": {
-        "pivotY": {
-          "$expr": "bounds.y + (bounds.height + 12) * 0.5 - 2"
-        },
-        "scaleY": {
-          "$context": "value.normalized"
-        }
       }
     },
     {
       "id": "playing-bar-2",
       "type": "roundedRect",
       "visible": {
-        "$context": "row.playing"
+        "$expr": "row.available and row.playing"
       },
       "frame": {
         "x": {
           "$expr": "bounds.x + 16"
         },
         "y": {
-          "$expr": "bounds.y + (bounds.height + 12) * 0.5 - 2 - (1 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.1 + 0.3 - round(row.playbackSeconds * 1.1 + 0.3)))))"
+          "$expr": "bounds.y + bounds.height * 0.5 + 7 - (lerp(14, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.7 + 0.31 - round(row.playbackSeconds * 1.7 + 0.31)))), value.normalized))"
         },
         "width": 2,
         "height": {
-          "$expr": "1 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.1 + 0.3 - round(row.playbackSeconds * 1.1 + 0.3))))"
+          "$expr": "lerp(14, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.7 + 0.31 - round(row.playbackSeconds * 1.7 + 0.31)))), value.normalized)"
         }
       },
-      "radius": 1,
+      "radius": 0.75,
       "fill": {
         "$context": "appearance.accentDark"
-      },
-      "transform": {
-        "pivotY": {
-          "$expr": "bounds.y + (bounds.height + 12) * 0.5 - 2"
-        },
-        "scaleY": {
-          "$context": "value.normalized"
-        }
       }
     },
     {
       "id": "playing-bar-3",
       "type": "roundedRect",
       "visible": {
-        "$context": "row.playing"
+        "$expr": "row.available and row.playing"
       },
       "frame": {
         "x": {
           "$expr": "bounds.x + 20"
         },
         "y": {
-          "$expr": "bounds.y + (bounds.height + 12) * 0.5 - 2 - (1 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.3 + 0.6 - round(row.playbackSeconds * 1.3 + 0.6)))))"
+          "$expr": "bounds.y + bounds.height * 0.5 + 7 - (lerp(11, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.1 + 0.55 - round(row.playbackSeconds * 1.1 + 0.55)))), value.normalized))"
         },
         "width": 2,
         "height": {
-          "$expr": "1 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.3 + 0.6 - round(row.playbackSeconds * 1.3 + 0.6))))"
+          "$expr": "lerp(11, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.1 + 0.55 - round(row.playbackSeconds * 1.1 + 0.55)))), value.normalized)"
         }
       },
-      "radius": 1,
+      "radius": 0.75,
       "fill": {
         "$context": "appearance.accentDark"
+      }
+    },
+    {
+      "id": "playing-bar-4",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "row.available and row.playing"
       },
-      "transform": {
-        "pivotY": {
-          "$expr": "bounds.y + (bounds.height + 12) * 0.5 - 2"
+      "frame": {
+        "x": {
+          "$expr": "bounds.x + 24"
         },
-        "scaleY": {
-          "$context": "value.normalized"
+        "y": {
+          "$expr": "bounds.y + bounds.height * 0.5 + 7 - (lerp(6, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.9 + 0.81 - round(row.playbackSeconds * 1.9 + 0.81)))), value.normalized))"
+        },
+        "width": 2,
+        "height": {
+          "$expr": "lerp(6, 5 + 9 * (1 - abs(2 * (row.playbackSeconds * 1.9 + 0.81 - round(row.playbackSeconds * 1.9 + 0.81)))), value.normalized)"
         }
+      },
+      "radius": 0.75,
+      "fill": {
+        "$context": "appearance.accentDark"
       }
     },
     {
@@ -164,18 +142,32 @@
           "$expr": "bounds.y + (bounds.height - 8) * 0.5"
         }
       }
+    },
+    {
+      "id": "missing",
+      "type": "path",
+      "data": "M8 1 L15 14 L1 14 Z M8 5 L8 9 M8 11.5 L8 12",
+      "visible": {
+        "$expr": "not row.available"
+      },
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.muted"
+        },
+        "width": 1.5,
+        "cap": "round"
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "translateX": {
+          "$expr": "bounds.x + 11"
+        },
+        "translateY": {
+          "$expr": "bounds.y + (bounds.height - 16) * 0.5"
+        }
+      },
+      "fill": "#00000000"
     }
-  ],
-  "transitions": {
-    "value": {
-      "durationMs": 180,
-      "easing": "easeOut",
-      "respectReduceMotion": true,
-      "properties": [
-        "playing-bar-1.transform.scaleY",
-        "playing-bar-2.transform.scaleY",
-        "playing-bar-3.transform.scaleY"
-      ]
-    }
-  }
+  ]
 }

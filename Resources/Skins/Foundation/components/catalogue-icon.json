@@ -1,0 +1,96 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "body",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": {
+        "$ref": "metrics.radius"
+      },
+      "fill": {
+        "$ref": "colors.control"
+      },
+      "stroke": {
+        "color": {
+          "$ref": "colors.border"
+        },
+        "width": 1,
+        "placement": "inside"
+      }
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "visible": {
+        "$context": "state.focused"
+      },
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": {
+        "$ref": "metrics.radius"
+      },
+      "fill": {
+        "$expr": "alpha(token.colors.focus, token.metrics.focusOverlayOpacity)"
+      }
+    },
+    {
+      "id": "icon",
+      "type": "path",
+      "data": {
+        "$context": "icon.path"
+      },
+      "fill": {
+        "$ref": "colors.transparent"
+      },
+      "stroke": {
+        "color": {
+          "$ref": "colors.text"
+        },
+        "width": 2.4,
+        "cap": "round"
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "scaleX": 0.75,
+        "scaleY": 0.75,
+        "translateX": {
+          "$expr": "(bounds.width - 18) * 0.5"
+        },
+        "translateY": {
+          "$expr": "(bounds.height - 18) * 0.5"
+        }
+      }
+    }
+  ],
+  "variants": {
+    "hover": {
+      "body.opacity": 0.9
+    },
+    "pressed": {
+      "body.opacity": 0.76
+    },
+    "disabled": {
+      "body.opacity": 0.4,
+      "icon.opacity": 0.55
+    },
+    "selected": {
+      "body.fill": {
+        "$ref": "colors.controlActive"
+      },
+      "focus.fill": {
+        "$expr": "alpha(token.colors.background, token.metrics.focusOverlayOpacity)"
+      },
+      "icon.stroke.color": {
+        "$ref": "colors.background"
+      }
+    }
+  }
+}

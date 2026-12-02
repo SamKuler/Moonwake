@@ -85,10 +85,9 @@
       }
     },
     "disabled": {
-      "body.opacity": 0.6,
       "focus.opacity": 0,
       "body.fill": {
-        "$ref": "colors.listening.control"
+        "$ref": "colors.listening.selection"
       },
       "interaction.opacity": 0
     },
@@ -122,7 +121,6 @@
       "easing": "easeOut",
       "properties": [
         "body.fill",
-        "body.opacity",
         "focus.opacity",
         "interaction.opacity"
       ]

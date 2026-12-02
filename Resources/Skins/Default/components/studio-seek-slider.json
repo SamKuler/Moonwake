@@ -1,0 +1,134 @@
+{
+  "apiVersion": 1,
+  "target": "linearSlider",
+  "layers": [
+    {
+      "id": "track",
+      "type": "roundedRect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.x + 7"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * 0.5 - 3"
+        },
+        "width": {
+          "$expr": "bounds.width - 14"
+        },
+        "height": 6
+      },
+      "radius": 3,
+      "fill": {
+        "$ref": "colors.studio.track"
+      }
+    },
+    {
+      "id": "value",
+      "type": "roundedRect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.x + 7"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * 0.5 - 3"
+        },
+        "width": {
+          "$expr": "(bounds.width - 14) * value.normalized"
+        },
+        "height": 6
+      },
+      "radius": 3,
+      "fill": {
+        "$context": "appearance.accentDark"
+      }
+    },
+    {
+      "id": "thumb",
+      "type": "ellipse",
+      "frame": {
+        "x": {
+          "$expr": "bounds.x + (bounds.width - 14) * value.normalized"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * 0.5 - 7"
+        },
+        "width": 14,
+        "height": 14
+      },
+      "fill": {
+        "$context": "appearance.accentDark"
+      },
+      "opacity": 0
+    }
+  ],
+  "variants": {
+    "disabled": {
+      "track.opacity": 0.4,
+      "value.opacity": 0.4,
+      "thumb.opacity": 0
+    },
+    "focused": {
+      "thumb.opacity": 1
+    },
+    "hover": {
+      "thumb.opacity": 1
+    },
+    "pressed": {
+      "thumb.opacity": 1
+    },
+    "dragging": {
+      "thumb.opacity": 1
+    }
+  },
+  "controlStyle": {
+    "trackBounds": {
+      "x": 4,
+      "y": {
+        "$expr": "bounds.height * 0.5 - 2"
+      },
+      "width": {
+        "$expr": "max(0,bounds.width - 8)"
+      },
+      "height": 4
+    },
+    "thumbRadius": 4
+  },
+  "transitions": {
+    "hover": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "thumb.opacity"
+      ]
+    },
+    "pressed": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "thumb.opacity"
+      ]
+    },
+    "focused": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "thumb.opacity"
+      ]
+    },
+    "disabled": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "thumb.opacity"
+      ]
+    }
+  }
+}

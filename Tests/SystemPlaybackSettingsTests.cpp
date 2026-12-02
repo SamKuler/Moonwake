@@ -256,7 +256,15 @@ public:
                                 expect (visible (live, id), id);
                             const auto* liveStatus = live->component ("settings.audio.inputStatus");
                             const auto* liveDevice = live->component ("settings.audio.device");
-                            expect (liveDevice->bounds.getY() - liveStatus->bounds.getBottom() <= 42.0f);
+                            const auto* outputHeading = live->component ("settings.audio.outputHeading");
+                            expect (outputHeading != nullptr, "Output has its own group heading");
+                            if (outputHeading != nullptr)
+                            {
+                                expect (outputHeading->bounds.getY() >= liveStatus->bounds.getBottom()
+                                        && outputHeading->bounds.getY() - liveStatus->bounds.getBottom() <= 24.0f);
+                                expect (liveDevice->bounds.getY() >= outputHeading->bounds.getBottom()
+                                        && liveDevice->bounds.getY() - outputHeading->bounds.getBottom() <= 42.0f);
+                            }
                             for (const auto* id : { "settings.audio.input", "settings.audio.inputToggle", "settings.audio.device",
                                                    "settings.audio.deviceConfiguration", "settings.audio.sampleRate",
                                                    "settings.audio.bufferSize", "settings.audio.channelLayout" })

@@ -359,6 +359,8 @@ AudioSettingsPanel::AudioSettingsPanel (PlayerController& controllerToUse,
     headingLabel.setName ("Audio settings");
     headingLabel.setTitle ("Audio and CoreAudio settings");
     headingLabel.setJustificationType (juce::Justification::centredLeft);
+    playbackHeading.setText ("Playback", juce::dontSendNotification);
+    outputHeading.setText ("Output", juce::dontSendNotification);
 
     inputLabel.setText ("Audio source", juce::dontSendNotification);
     inputStatusLabel.setName ("Live input status");
@@ -442,8 +444,8 @@ void AudioSettingsPanel::setStatusCallback (StatusCallback callback)
 
 void AudioSettingsPanel::addTo (juce::Component& parent)
 {
-    for (auto* component : std::array<juce::Component*, 18> {
-             &inputLabel, &inputBox, &inputToggleButton, &inputStatusLabel, &headingLabel,
+    for (auto* component : std::array<juce::Component*, 20> {
+             &inputLabel, &inputBox, &inputToggleButton, &inputStatusLabel, &headingLabel, &playbackHeading, &outputHeading,
              &systemPlaybackToggle, &systemPlaybackDescription, &deviceLabel, &sampleRateFieldLabel, &bufferSizeLabel,
              &channelLayoutLabel, &deviceBox, &deviceConfigurationButton, &sampleRateBox, &bufferSizeBox, &channelLayoutBox,
              channelMap.get(), routing.get() })
@@ -454,6 +456,8 @@ void AudioSettingsPanel::bind (SkinComponentBindings& bindings,
                                SkinValidationReport& report)
 {
     static_cast<void> (bindings.bind ("settings.audio.heading", headingLabel, report));
+    static_cast<void> (bindings.bind ("settings.audio.playbackHeading", playbackHeading, report));
+    static_cast<void> (bindings.bind ("settings.audio.outputHeading", outputHeading, report));
     static_cast<void> (bindings.bind ("settings.audio.inputLabel", inputLabel, report));
     static_cast<void> (bindings.bind ("settings.audio.input", inputBox, report));
     static_cast<void> (bindings.bind ("settings.audio.inputToggle", inputToggleButton, report));
@@ -476,6 +480,8 @@ void AudioSettingsPanel::bind (SkinComponentBindings& bindings,
 void AudioSettingsPanel::setVisible (bool shouldBeVisible)
 {
     headingLabel.setVisible (shouldBeVisible);
+    playbackHeading.setVisible (shouldBeVisible);
+    outputHeading.setVisible (shouldBeVisible);
     inputLabel.setVisible (shouldBeVisible);
     inputBox.setVisible (shouldBeVisible);
     inputToggleButton.setVisible (shouldBeVisible);
