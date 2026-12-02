@@ -46,6 +46,7 @@ public:
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseEnter (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
@@ -77,6 +78,7 @@ private:
     bool seekToLine (int index);
     void updateFollowPosition (bool animate);
     void scrollTo (float);
+    void updateHoveredLine();
     void timerCallback() override;
     [[nodiscard]] juce::Font textFont (const SkinFontValue&, float) const;
 
@@ -88,6 +90,7 @@ private:
     mutable std::vector<SkinResolvedFontFace> fontFaces;
     double playbackPosition = 0;
     int activeLine = -1, keyboardLine = -1, hoveredLine = -1;
+    std::optional<juce::Point<float>> mousePosition;
     float scrollPosition = 0, targetScroll = 0, documentHeight = 0;
     float padding = 0, lineGap = 0, followAnchor = 0, followDurationMs = 0;
     float inactiveBlurRadius = 0, focusActivation = 0;

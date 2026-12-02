@@ -88,8 +88,7 @@ void LyricsComponent::setSeekEnabled (bool enabled)
 {
     if (seekEnabled == enabled) return;
     seekEnabled = enabled;
-    hoveredLine = -1;
-    setMouseCursor (juce::MouseCursor::NormalCursor);
+    updateHoveredLine();
     repaint();
 }
 
@@ -302,6 +301,7 @@ void LyricsComponent::rebuildRows()
         ? static_cast<float> (getHeight()) * (1.0f - followAnchor) : padding);
     scrollPosition = juce::jlimit (0.0f, maximumScroll(), scrollPosition);
     updateFollowPosition (false);
+    updateHoveredLine();
 }
 
 void LyricsComponent::rebuildEdgeMasks (float requestedHeight)
@@ -342,6 +342,7 @@ void LyricsComponent::updateFollowPosition (bool animate)
     {
         stopTimer();
         scrollPosition = targetScroll;
+        updateHoveredLine();
         focusActivation = activeLine >= 0 ? 1.0f : 0.0f;
         return;
     }
@@ -370,9 +371,11 @@ void LyricsComponent::timerCallback()
     if (std::abs (targetScroll - scrollPosition) < 0.25f && std::abs (targetFocus - focusActivation) < 0.002f)
     {
         scrollPosition = targetScroll;
+        updateHoveredLine();
         focusActivation = targetFocus;
         stopTimer();
     }
+    updateHoveredLine();
     repaint();
 }
 
@@ -390,6 +393,7 @@ void LyricsComponent::focusGained (FocusChangeType) { repaint(); }
 void LyricsComponent::focusLost (FocusChangeType) { repaint(); }
 void LyricsComponent::enablementChanged()
 {
+    updateHoveredLine();
     for (auto& row : rows)
         for (auto& part : row.parts) part.blurredText = {};
     repaint();
@@ -551,6 +555,7 @@ bool LyricsComponent::seekToLine (int index)
 
 int LyricsComponent::rowAt (juce::Point<float> position) const
 {
+    if (! getLocalBounds().toFloat().contains (position)) return -1;
     if (compact()) return activeLine;
     if (position.x < padding || position.x >= static_cast<float> (getWidth()) - padding) return -1;
     for (size_t i = 0; i < rows.size(); ++i)
@@ -563,6 +568,7 @@ void LyricsComponent::scrollTo (float position)
 {
     setFollowing (false);
     scrollPosition = targetScroll = juce::jlimit (0.0f, maximumScroll(), position);
+    updateHoveredLine();
     if (document && document->isSynced())
     {
         constexpr int browseIdleMs = 5000;
@@ -587,8 +593,16 @@ void LyricsComponent::mouseDown (const juce::MouseEvent& event)
 
 void LyricsComponent::mouseMove (const juce::MouseEvent& event)
 {
-    const auto candidate = rowAt (event.position);
-    const auto next = seekEnabled && onSeek && document && document->isSynced()
+    mousePosition = event.position;
+    updateHoveredLine();
+}
+
+void LyricsComponent::mouseEnter (const juce::MouseEvent& event) { mouseMove (event); }
+
+void LyricsComponent::updateHoveredLine()
+{
+    const auto candidate = mousePosition ? rowAt (*mousePosition) : -1;
+    const auto next = isEnabled() && seekEnabled && onSeek && document && document->isSynced()
         && juce::isPositiveAndBelow (candidate, static_cast<int> (document->lines.size())) ? candidate : -1;
     if (next == hoveredLine) return;
     hoveredLine = next;
@@ -598,8 +612,8 @@ void LyricsComponent::mouseMove (const juce::MouseEvent& event)
 
 void LyricsComponent::mouseExit (const juce::MouseEvent&)
 {
-    hoveredLine = -1;
-    repaint();
+    mousePosition.reset();
+    updateHoveredLine();
 }
 
 bool LyricsComponent::keyPressed (const juce::KeyPress& key)

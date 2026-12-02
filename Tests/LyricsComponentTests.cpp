@@ -178,6 +178,34 @@ public:
         expectWithinAbsoluteError (component.scrollPosition, 0.0f, 0.01f);
         component.setPlaybackPosition (9);
 
+        beginTest ("A stationary pointer follows the row beneath it when lyrics scroll");
+        {
+            component.onSeek = [] (double) { return true; };
+            component.setPlaybackPosition (1);
+            const juce::Point<float> point (30, component.rows[0].y + component.rows[0].height / 2);
+            const auto source = juce::Desktop::getInstance().getMainMouseSource();
+            const juce::MouseEvent event (source, point, {}, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                &component, &component, juce::Time::getCurrentTime(), point, juce::Time::getCurrentTime(), 0, false);
+            component.mouseMove (event);
+            expectEquals (component.hoveredLine, 0);
+            component.setPlaybackPosition (4);
+            expectEquals (component.hoveredLine, component.rowAt (point));
+            expect (component.hoveredLine != 0);
+            animation.setReduceMotionEnabled (false);
+            component.setPlaybackPosition (9);
+            component.lastAnimationTime -= 80;
+            component.timerCallback();
+            expectEquals (component.hoveredLine, component.rowAt (point));
+            component.scrollTo (0);
+            expectEquals (component.hoveredLine, component.rowAt (point));
+            component.mouseExit (event);
+            animation.setReduceMotionEnabled (true);
+            component.setFollowing (true);
+            component.setPlaybackPosition (9);
+            expectEquals (component.hoveredLine, -1);
+            component.onSeek = {};
+        }
+
         beginTest ("Playback focus sharpens in place and then follows lines with stable type metrics");
         {
             component.setPlaybackPosition (0);
