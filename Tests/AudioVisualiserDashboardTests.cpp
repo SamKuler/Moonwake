@@ -582,6 +582,7 @@ public:
                     if (auto* handler = child->getAccessibilityHandler(); handler && handler->getTitle() == title)
                     {
                         if (title == "Open in new window") capture (*menu, "add-destination");
+                        if (title == "Full range (Nyquist)") capture (*menu, "frequency-limit-menu");
                         if (handler->getActions().invoke (juce::AccessibilityActionType::press)) return menu;
                     }
             expect (false, "The add menu exposes " + title);
@@ -604,6 +605,36 @@ public:
         pump();
         expect (windowRequests.size() == 1 && windowRequests[0].plot == VisualiserPlot::stereo);
         expect (dashboard.panels().size() == 1, "A new-window selection leaves the page's existing panels intact");
+
+        beginTest ("Frequency limit menus select and retain full-range spectrum and history projections");
+        const std::vector frequencyPanels { makeVisualiserPanel (VisualiserPlot::spectrogram), makeVisualiserPanel (VisualiserPlot::spectrum) };
+        dashboard.setPanels (frequencyPanels);
+        for (const auto& entry : frequencyPanels)
+        {
+            auto* options = dashboardButton (dashboard, juce::String (visualiserPlotTitles[static_cast<size_t> (entry.plot)]) + " options");
+            expect (options != nullptr);
+            if (! options) continue;
+            options->onClick();
+            auto* limits = choose ("Frequency limit");
+            choose ("Full range (Nyquist)", limits);
+            pump();
+        }
+        expectEquals (dashboard.panels()[0].options.historyFrequency.maximumHz, 0);
+        expectEquals (dashboard.panels()[1].options.spectrumFrequency.maximumHz, 0);
+        VisualiserWorkspaceState fullRangeState { dashboard.panels(), {}, dashboard.layout() };
+        juce::ValueTree fullRangeDocument ("MoonwakeState");
+        fullRangeDocument.appendChild (storeVisualiserWorkspace (fullRangeState), nullptr);
+        expect (readVisualiserWorkspace (fullRangeDocument) == fullRangeState);
+        analyser.prepare (96000, juce::AudioChannelSet::stereo());
+        dashboard.refreshVisibility();
+        juce::AudioBuffer<float> highTone (2, 16384);
+        for (int ch = 0; ch < 2; ++ch)
+            for (int n = 0; n < highTone.getNumSamples(); ++n)
+                highTone.setSample (ch, n, static_cast<float> (0.5 * std::sin (juce::MathConstants<double>::twoPi * 30000.0 * n / 96000.0)));
+        analyser.push (highTone, 0, highTone.getNumSamples(), analyser.beginBlock());
+        pump(); feed.poll();
+        capture (host, "full-range-96khz-30khz-tone");
+        analyser.prepare (48000, juce::AudioChannelSet::stereo()); feed.poll();
 
         beginTest ("Title dragging preserves panel identity, options and saved order");
         const auto pointer = [&] (juce::Point<int> position, bool down)

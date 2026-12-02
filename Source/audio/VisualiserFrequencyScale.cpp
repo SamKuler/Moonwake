@@ -18,6 +18,12 @@ float historyBinPower (const std::shared_ptr<const VisualiserHistoryRow::Spectru
 }
 }
 
+double visualiserMaximumFrequency (double sampleRate, double requestedMaximum)
+{
+    const double nyquist = sampleRate > 0 ? sampleRate / 2 : 20000.0;
+    return juce::exactlyEqual (requestedMaximum, 0.0) ? nyquist : std::min (requestedMaximum, nyquist);
+}
+
 double visualiserFrequency (double position, double maximum, VisualiserScale scale)
 {
     position = std::clamp (position, 0.0, 1.0);
@@ -41,7 +47,7 @@ void VisualiserFilterBank::prepare (double rate, double maximum, VisualiserScale
     weights.clear();
     mel = scale == VisualiserScale::mel;
     if (rate <= 0 || count <= 0) return;
-    maximum = std::min (maximum, rate / 2);
+    maximum = visualiserMaximumFrequency (rate, maximum);
     const auto binAt = [=] (double position) { return visualiserFrequency (position, maximum, scale) * fftSize / rate; };
     const VisualiserBandAxis axis { scale, count };
     const double halfSupport = axis.spacing() * (mel ? 1.0 : 0.5);

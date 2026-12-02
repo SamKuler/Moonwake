@@ -495,4 +495,95 @@ public:
     }
 };
 AudioVisualiserInstanceTests audioVisualiserInstanceTests;
+class VisualiserFullRangeTests final : public juce::UnitTest
+{
+public:
+    VisualiserFullRangeTests() : UnitTest ("Visualiser full frequency range", "audio") {}
+    void runTest() override
+    {
+        for (const auto rate : { 48000.0, 96000.0, 192000.0 })
+        {
+            beginTest ("Full-range curves, bars, history and held peaks retain high-frequency tones at " + juce::String (rate));
+            AudioVisualiser analyser;
+            analyser.prepare (rate, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (analyser);
+            AudioVisualiserDisplay display (feed);
+            PlotConsumer consumer;
+            display.setVisible (consumer, true);
+            uint64_t position = 0;
+            const int samples = 2 * std::max (fftSamples, static_cast<int> (rate / Frame::framesPerSecond));
+            juce::AudioBuffer<float> pcm (2, samples);
+            const auto push = [&] (bool silent)
+            {
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int n = 0; n < samples; ++n)
+                        pcm.setSample (ch, n, silent ? 0.f : static_cast<float> (0.5 * std::sin (
+                            juce::MathConstants<double>::twoPi * 0.46875 * static_cast<double> (position + static_cast<uint64_t> (n)))));
+                analyser.push (pcm, 0, samples, analyser.beginBlock());
+                position += static_cast<uint64_t> (samples);
+                waitForSamples (analyser, position);
+                feed.poll();
+            };
+            for (const auto scale : { VisualiserScale::linear, VisualiserScale::logarithmic, VisualiserScale::mel })
+            for (const auto mode : { SpectrumMode::curve, SpectrumMode::bars })
+            {
+                auto options = display.options();
+                options.spectrumFrequency = { scale, 0, 90 };
+                options.historyFrequency = options.spectrumFrequency;
+                options.spectrum = mode;
+                options.peakHold = true;
+                display.setOptions (options);
+                display.clear();
+                push (false);
+                expect (largest (display.spectrum()) > 0.01f, "The live plot includes tones above 22 kHz");
+                expect (largest (display.peakSpectrum()) > 0.01f, "Peak hold uses the same full-range bands");
+                const auto spectrum = display.spectrum();
+                const auto index = static_cast<int> (std::max_element (spectrum.begin(), spectrum.end()) - spectrum.begin());
+                const VisualiserBandAxis axis { scale, static_cast<int> (spectrum.size()) };
+                expectWithinAbsoluteError (axis.centre (index), visualiserPosition (rate * 0.46875, rate / 2, scale), axis.spacing() * 1.5);
+                VisualiserFilterBank history;
+                history.prepare (rate, 0, scale, 256);
+                std::array<float, 256> levels {};
+                expect (! display.history().empty());
+                if (! display.history().empty()) history.project (display.history().back(), levels);
+                expect (largest (levels) > 0.01f, "Spectrogram history includes the same high-frequency signal");
+                push (true);
+                expect (largest (display.spectrum()) < 1.e-8f && largest (display.peakSpectrum()) > 0.01f);
+            }
+            display.setVisible (consumer, false);
+        }
+        beginTest ("Full-range limits follow sample-rate changes and preserve the rate of a frozen frame");
+        AudioVisualiser analyser;
+        analyser.prepare (48000, juce::AudioChannelSet::stereo());
+        AudioVisualiserFeed feed (analyser);
+        AudioVisualiserDisplay display (feed);
+        PlotConsumer consumer;
+        auto options = display.options();
+        options.spectrumFrequency.maximumHz = options.historyFrequency.maximumHz = 0;
+        options.peakHold = true;
+        display.setOptions (options);
+        display.setVisible (consumer, true);
+        juce::AudioBuffer<float> pcm (2, 8192);
+        for (int ch = 0; ch < 2; ++ch)
+            for (int n = 0; n < pcm.getNumSamples(); ++n)
+                pcm.setSample (ch, n, static_cast<float> (0.5 * std::sin (juce::MathConstants<double>::twoPi * 0.46875 * n)));
+        analyser.push (pcm, 0, pcm.getNumSamples(), analyser.beginBlock());
+        waitForSamples (analyser, 8192); feed.poll();
+        display.setFrozen (true);
+        const auto* held = &display.snapshot();
+        analyser.prepare (96000, juce::AudioChannelSet::stereo()); feed.poll();
+        expect (&display.snapshot() == held);
+        expectWithinAbsoluteError (visualiserMaximumFrequency (display.snapshot().sampleRate, 0), 24000.0, 0.001);
+        display.setFrozen (false);
+        expectWithinAbsoluteError (visualiserMaximumFrequency (display.snapshot().sampleRate, 0), 48000.0, 0.001);
+        expectWithinAbsoluteError (visualiserMaximumFrequency (display.snapshot().sampleRate, 20000), 20000.0, 0.001);
+        expect (display.history().empty() && largest (display.peakSpectrum()) == 0.f);
+        analyser.push (pcm, 0, pcm.getNumSamples(), analyser.beginBlock());
+        waitForSamples (analyser, 16384); feed.poll();
+        expect (largest (display.spectrum()) > 0.01f && largest (display.peakSpectrum()) > 0.01f);
+        display.setVisible (consumer, false);
+    }
+} visualiserFullRangeTests;
+
+
 }

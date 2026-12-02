@@ -249,7 +249,7 @@ juce::Colour AudioVisualiserComponent::energyColour (size_t plot, float level) c
 double AudioVisualiserComponent::maximumHz (const FrequencyOptions& f) const
 {
     const auto& data = shared.snapshot();
-    return std::min (data.sampleRate > 0 ? data.sampleRate / 2 : 20000.0, static_cast<double> (f.maximumHz));
+    return visualiserMaximumFrequency (data.sampleRate, f.maximumHz);
 }
 
 void AudioVisualiserComponent::releaseSpectrogram()

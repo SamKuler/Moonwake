@@ -5,6 +5,8 @@
 
 enum class VisualiserScale { linear, logarithmic, mel };
 
+// A zero limit follows the Nyquist frequency of the analysed frame.
+double visualiserMaximumFrequency (double sampleRate, double requestedMaximum);
 double visualiserFrequency (double position, double maximum, VisualiserScale);
 double visualiserPosition (double frequency, double maximum, VisualiserScale);
 

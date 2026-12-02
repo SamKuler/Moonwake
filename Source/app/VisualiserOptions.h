@@ -26,7 +26,7 @@ struct PlotCamera
 struct FrequencyOptions
 {
     VisualiserScale scale = VisualiserScale::logarithmic;
-    int maximumHz = 20000, levelRange = 90;
+    int maximumHz = 20000, levelRange = 90; // A zero frequency limit selects the full Nyquist range.
     bool operator== (const FrequencyOptions&) const = default;
 };
 

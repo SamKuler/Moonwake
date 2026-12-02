@@ -80,6 +80,14 @@ public:
             expect (readVisualiserWorkspace (repairedState) == repaired);
         }
 
+        beginTest ("Full frequency range survives persistence alongside explicit fixed limits");
+        VisualiserOptions fullRange;
+        fullRange.historyFrequency.maximumHz = 0;
+        fullRange.spectrumFrequency.maximumHz = 0;
+        expect (readVisualiserPreferences (storeVisualiserPreferences (fullRange)) == fullRange);
+        fullRange.spectrumFrequency.maximumHz = 20000;
+        expect (readVisualiserPreferences (storeVisualiserPreferences (fullRange)) == fullRange);
+
         beginTest ("An intentionally empty dashboard survives saving and reopening");
         saved.visualiserWorkspace.panels.clear();
         expect (AppStateStore::fromValueTree (AppStateStore::toValueTree (saved)).visualiserWorkspace.panels.empty());

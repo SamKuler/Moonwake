@@ -129,7 +129,7 @@ VisualiserOptions readVisualiserPreferences (const juce::ValueTree& t)
     {
         const auto child = t.getChildWithName (name);
         f.scale = enumChoice (child, "scale", f.scale, 3);
-        f.maximumHz = choice (child, "maximumHz", f.maximumHz, { 2000, 10000, 20000 });
+        f.maximumHz = choice (child, "maximumHz", f.maximumHz, { 0, 2000, 10000, 20000 });
         f.levelRange = choice (child, "levelRange", f.levelRange, { 60, 90, 120 });
     };
     frequency ("HistoryFrequency", o.historyFrequency);

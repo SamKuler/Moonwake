@@ -115,6 +115,7 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
             auto val = static_cast<VisualiserScale> (i++);
             choice (scales, label, val == f.scale, [=] (auto& next) { (next.*member).scale = val; });
         }
+        choice (limits, "Full range (Nyquist)", f.maximumHz == 0, [=] (auto& next) { (next.*member).maximumHz = 0; });
         for (int hz : { 2000, 10000, 20000 })
             choice (limits, juce::String (hz / 1000) + " kHz", hz == f.maximumHz, [=] (auto& next) { (next.*member).maximumHz = hz; });
         for (int db : { 60, 90, 120 })
