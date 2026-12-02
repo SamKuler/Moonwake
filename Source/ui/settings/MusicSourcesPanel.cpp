@@ -107,7 +107,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     for (auto* c : std::initializer_list<juce::Component*> { &test, &list, &save, &directory, &up, &edit, &open, &add, &items,
         &extensionLabel, &installed, &enabled, &extensionActions, &inspect, &accept, &dismiss,
         &providerLabel, &provider, &catalogueLabel, &catalogue, &playbackLabel, &playback,
-        &qualityLabel, &quality, &updateNotice, &homepage, &updateLink, &budgetLabel, &cacheBudget, &usage, &measure, &clear,
+        &qualityLabel, &quality, &lyricsLabel, &lyrics, &updateNotice, &homepage, &updateLink, &budgetLabel, &cacheBudget, &usage, &measure, &clear,
         &assignments, &candidate, &cacheModeLabel, &cacheMode, &preloadLabel, &preloadCount, &preloadStatus }) addControl (*c);
     label (assignments, "Online sources");
     label (candidate, "Package to install");
@@ -117,7 +117,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     for (const auto& [l, box, name] : { std::tuple { &extensionLabel, &installed, "Installed extensions" },
         { &providerLabel, &provider, "Provider" }, { &catalogueLabel, &catalogue, "Catalogue source" },
         { &playbackLabel, &playback, "Playback source" }, { &qualityLabel, &quality, "Audio quality" },
-        { &budgetLabel, &cacheBudget, "Audio cache budget" },
+        { &lyricsLabel, &lyrics, "Lyrics source" }, { &budgetLabel, &cacheBudget, "Audio cache budget" },
         { &cacheModeLabel, &cacheMode, "Current track caching" }, { &preloadLabel, &preloadCount, "Upcoming tracks" } })
     { label (*l, name); box->setTitle (name); }
     cacheMode.setComponentID ("musicSources.cacheMode");
@@ -126,6 +126,8 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     preloadStatus.setTitle ("Audio preload status");
     cacheMode.setTooltip ("Cache the current recording in the background, or fetch audio as playback needs it.");
     preloadCount.setTooltip ("Preload upcoming recordings in playback order, including shuffle and Play Next.");
+    lyrics.setComponentID ("musicSources.lyricsSource");
+    lyrics.setTooltip ("Use an extension for this provider, or match recordings in LRCLIB.");
     items.setTitle ("WebDAV directory");
     items.getViewport()->setScrollBarsShown (true, false);
     items.rowCount = [this] { return static_cast<int> (displayedEntries.size()); };
@@ -209,6 +211,16 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         }
     };
     playback.onChange = quality.onChange = [this] { if (! updating) preferencesChanged(); };
+    lyrics.onChange = [this]
+    {
+        if (updating) return;
+        const auto& preferences = sources.view().configuration.preferences;
+        const auto entry = preferences.find (providerId);
+        auto choice = entry != preferences.end() ? entry->second : MusicSourcePreference {};
+        choice.lyrics = lyricsIds[lyrics.getSelectedItemIndex()];
+        sources.selectSources (providerId, choice);
+        refresh();
+    };
     for (auto mib : cacheBudgetsMiB)
         cacheBudget.addItem (mib < 1024 ? juce::String (mib) + " MiB" : juce::String (mib / 1024) + " GiB", mib);
     cacheBudget.onChange = [this]
@@ -383,13 +395,15 @@ void MusicSourcesPanel::updatePreferences()
             if (! providerIds.contains (id)) { providerIds.add (id); providerNames.add (p.name); }
     if (! providerIds.contains (providerId)) providerId = providerIds[0];
     populate (provider, providerNames, providerIds.indexOf (providerId));
-    juce::StringArray names, players;
+    juce::StringArray names, players, lyricNames { "Automatic", "LRCLIB" };
+    lyricsIds = { juce::String {}, MusicSourcePreference::lrclib };
     catalogIds.clear(); playbackIds.clear();
     for (const auto& s : config.importedSources)
     {
         if (OnlineMusicCatalog::supports (s, providerId, "search") || OnlineMusicCatalog::supports (s, providerId, "playlist")
             || OnlineMusicCatalog::supports (s, providerId, "details")) { catalogIds.add (s.id); names.add (s.name); }
         if (OnlineMusicCatalog::supports (s, providerId, "resolve")) { playbackIds.add (s.id); players.add (s.name); }
+        if (OnlineMusicCatalog::supports (s, providerId, "lyrics")) { lyricsIds.add (s.id); lyricNames.add (s.name); }
     }
     const auto* cat = OnlineMusicCatalog::selected (config, providerId, false);
     const auto* play = OnlineMusicCatalog::selected (config, providerId, true);
@@ -400,14 +414,19 @@ void MusicSourcesPanel::updatePreferences()
     auto qualities = play ? play->providers.at (providerId).qualities : juce::StringArray {};
     qualities.insert (0, "Source default");
     const auto pref = config.preferences.find (providerId);
+    const auto lyricId = pref != config.preferences.end() ? pref->second.lyrics : juce::String {};
+    populate (lyrics, lyricNames, lyricsIds.indexOf (lyricId));
+    lyrics.setTextWhenNothingSelected ("Source unavailable (using LRCLIB)");
     const auto q = pref != config.preferences.end() ? pref->second.quality : juce::String {};
     populate (quality, qualities, juce::jmax (0, qualities.indexOf (q)));
     catalogue.setEnabled (! names.isEmpty()); playback.setEnabled (! players.isEmpty()); quality.setEnabled (qualities.size() > 1);
 }
 void MusicSourcesPanel::preferencesChanged()
 {
-    MusicSourcePreference p { catalogIds[catalogue.getSelectedItemIndex()], playbackIds[playback.getSelectedItemIndex()], {} };
     const auto& config = sources.view().configuration;
+    const auto pref = config.preferences.find (providerId);
+    MusicSourcePreference p { catalogIds[catalogue.getSelectedItemIndex()], playbackIds[playback.getSelectedItemIndex()], {},
+                              pref != config.preferences.end() ? pref->second.lyrics : juce::String {} };
     for (const auto& s : config.importedSources)
         if (s.id == p.playback && quality.getSelectedItemIndex() > 0 && s.providers.at (providerId).qualities.contains (quality.getText()))
             p.quality = quality.getText();
@@ -750,7 +769,7 @@ void MusicSourcesPanel::resized()
             place (assignments, line (24));
             field (line (fieldHeight).withWidth (juce::jmin (300, width)), providerLabel, provider);
             pair (catalogueLabel, catalogue, playbackLabel, playback);
-            field (line (fieldHeight).withWidth (juce::jmin (200, width)), qualityLabel, quality);
+            pair (qualityLabel, quality, lyricsLabel, lyrics);
         }
     }
     else

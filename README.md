@@ -64,7 +64,7 @@ Moonwake 是一款面向 macOS 的多声道音乐播放器与效果器宿主。�
 - Listening A 提供歌词视图、全屏播放器和可置顶的 mini 播放器。窗口形态共用播放状态，返回主窗口时恢复原有位置和大小。
 - 同步歌词按导入覆盖、同名 LRC、内嵌歌词、下载缓存、在线匹配的顺序加载；支持双语同时间戳、点击歌词跳转、手动浏览后恢复跟随，以及逐曲保存 ±60 秒时间偏移。纯文本歌词保持普通阅读方式。
 - 内嵌歌词支持 ID3v2.3/v2.4 USLT 和 FLAC/Ogg Vorbis 的 `LYRICS`、`UNSYNCEDLYRICS` 标签。当前不解析 SYLT、MP4 或 Opus 内嵌歌词。
-- 在线歌词来自 [LRCLIB](https://lrclib.net/docs)，按歌曲标题、艺人、专辑和时长匹配，支持手动选择其他记录。歌词选项中可关闭自动联网；在线请求只发送匹配用的歌曲元数据，不上传音频文件。导入和缓存不会改写原音频或同目录歌词文件。
+- Settings → Music sources → Extensions 中的 Lyrics source 可为每个在线平台指定歌词扩展或 LRCLIB。扩展未提供歌词时，Moonwake 使用歌曲标题、艺人、专辑和时长查询 LRCLIB。歌词菜单支持手动选词和关闭自动联网。歌词导入与缓存写入 Moonwake 的应用目录。[LRCLIB 接口](https://lrclib.net/docs)
 - 声明式 Skin API 1：皮肤控制页面布局、复合组件内部行与槽位布局，以及图标、滑块、菜单、提示、滚动条和输入框的视觉度量。绘制、点击区域和滚动使用同一份几何；皮肤可作为 `.moonwake-skin` 包导入。
 
 ## 构建要求

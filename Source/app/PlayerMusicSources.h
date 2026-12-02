@@ -75,7 +75,10 @@ public:
     juce::String locationDescription (const TrackItem&) const;
     juce::String contentKey (const TrackItem&, const juce::String& action) const;
     void loadArtwork (TrackItem, std::function<void (juce::Result, juce::String cacheKey)>);
+    [[nodiscard]] double lyricsDuration (const TrackItem&) const;
     void loadLyrics (LyricsService&, TrackItem, LyricsService::LoadCallback, bool refresh = false);
+    juce::String externalLyricsKey() const;
+    void loadExternalLyrics (LyricsService&, TrackItem, LyricsService::LoadCallback, bool refresh = false);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl;

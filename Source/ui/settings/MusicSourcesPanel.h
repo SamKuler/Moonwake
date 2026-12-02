@@ -44,8 +44,8 @@ private:
     SkinScrollViewport scroll { "Music source settings" };
     juce::Component form, feedback, folderContent;
     std::array<juce::TextButton, 4> navigation;
-    juce::ComboBox area, connections, installed, provider, catalogue, playback, quality, cacheBudget, cacheMode, preloadCount;
-    juce::Label areaLabel, connectionLabel, extensionLabel, providerLabel, catalogueLabel, playbackLabel, qualityLabel,
+    juce::ComboBox area, connections, installed, provider, catalogue, playback, quality, lyrics, cacheBudget, cacheMode, preloadCount;
+    juce::Label areaLabel, connectionLabel, extensionLabel, providerLabel, catalogueLabel, playbackLabel, qualityLabel, lyricsLabel,
         status, directory, usage, budgetLabel, assignments, candidate, cacheModeLabel, preloadLabel, preloadStatus;
     juce::TextEditor updateNotice;
     juce::OwnedArray<juce::Label> metadata;
@@ -59,7 +59,7 @@ private:
     double progressValue = -1;
     juce::ProgressBar progress { progressValue };
     juce::String connectionId, extensionId, providerId, replacementId;
-    juce::StringArray connectionIds, extensionIds, providerIds, catalogIds, playbackIds;
+    juce::StringArray connectionIds, extensionIds, providerIds, catalogIds, playbackIds, lyricsIds;
     std::unique_ptr<juce::FileChooser> chooser;
     bool browsing = false, tested = false, updating = false, cacheReadPending = false;
     juce::String completedBeforeCache;

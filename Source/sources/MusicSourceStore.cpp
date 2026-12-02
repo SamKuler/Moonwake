@@ -78,7 +78,7 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
             const auto provider = entry->getStringAttribute ("provider");
             if (! TrackSource::isValidIdentifier (provider) || ! restored.preferences.emplace (provider,
                     MusicSourcePreference { entry->getStringAttribute ("catalog"), entry->getStringAttribute ("playback"),
-                                            entry->getStringAttribute ("quality") }).second)
+                                            entry->getStringAttribute ("quality"), entry->getStringAttribute ("lyrics") }).second)
                 return juce::Result::fail ("Invalid source preference.");
         }
         else if (entry->hasTagName ("WebDav"))
@@ -164,6 +164,7 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
         entry->setAttribute ("catalog", preference.catalog);
         entry->setAttribute ("playback", preference.playback);
         entry->setAttribute ("quality", preference.quality);
+        entry->setAttribute ("lyrics", preference.lyrics);
     }
     for (const auto& connection : configuration.webDavConnections)
     {

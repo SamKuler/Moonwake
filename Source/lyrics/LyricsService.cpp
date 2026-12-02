@@ -1,4 +1,7 @@
 #include "LyricsService.h"
+#include "MetadataLyricsProvider.h"
+#include "LyricsRecordingMatch.h"
+#include "app/ProductIdentity.h"
 #include "library/TrackTagReader.h"
 
 #include <juce_cryptography/juce_cryptography.h>
@@ -60,11 +63,29 @@ juce::Result writeJson (const juce::File& file, const juce::var& value)
     return juce::Result::ok();
 }
 
-juce::String normalised (const juce::String& text)
+using LyricsRecordingMatch::normalised;
+
+bool matchesRecording (const LyricsSearchResult& candidate, const TrackItem& track)
 {
-    auto words = juce::StringArray::fromTokens (text.trim().toLowerCase(), " \t\r\n", "");
-    words.removeEmptyStrings();
-    return words.joinIntoString (" ");
+    return LyricsRecordingMatch::matches (candidate.title, candidate.artist, candidate.album, candidate.durationSeconds,
+                                         track.title, track.artist, track.album, track.durationSeconds);
+}
+
+std::vector<juce::URL> searchUrls (const TrackItem& track)
+{
+    const auto base = juce::URL ("https://lrclib.net/api/search").withParameter ("track_name", track.title);
+    std::vector<juce::URL> urls { base.withParameter ("artist_name", track.artist) };
+    const auto credits = LyricsRecordingMatch::artistCredits (track.artist);
+    if (credits.size() > 1) urls.push_back (base.withParameter ("artist_name", credits[0]));
+    urls.push_back (base);
+    const auto core = LyricsRecordingMatch::coreTitle (track.title);
+    if (core != track.title)
+    {
+        const auto coreSearch = juce::URL ("https://lrclib.net/api/search").withParameter ("track_name", core);
+        if (! credits.isEmpty()) urls.push_back (coreSearch.withParameter ("artist_name", credits[0]));
+        urls.push_back (coreSearch);
+    }
+    return urls;
 }
 
 juce::Result parseRecord (const juce::var& json, LyricsSearchResult& result)
@@ -82,6 +103,11 @@ juce::Result parseRecord (const juce::var& json, LyricsSearchResult& result)
     result.document.instrumental = static_cast<bool> (json["instrumental"]);
     result.document.sourceLabel = "LRCLIB";
     if (result.document.instrumental) return juce::Result::ok();
+    for (const auto* field : { "syncedLyrics", "plainLyrics" })
+        if (! json[field].isVoid() && ! json[field].isString())
+            return juce::Result::fail ("The lyrics provider returned an invalid lyrics field.");
+    if (json["syncedLyrics"].toString().trim().isEmpty() && json["plainLyrics"].toString().trim().isEmpty())
+        return juce::Result::ok();
     result.rawText = json["syncedLyrics"].toString();
     auto parsed = parseLyrics (result.rawText, result.document);
     if (parsed.failed())
@@ -91,6 +117,51 @@ juce::Result parseRecord (const juce::var& json, LyricsSearchResult& result)
     }
     result.document.sourceLabel = "LRCLIB";
     return parsed;
+}
+
+bool hasLyrics (const LyricsSearchResult& candidate)
+{
+    return candidate.document.instrumental || candidate.document.isSynced()
+        || candidate.document.plainText.isNotEmpty();
+}
+
+std::optional<LyricsSearchResult> selectAutomaticResult (const juce::var& response, const TrackItem& track,
+                                                        juce::String& error, bool& hasMatchingRecord)
+{
+    const auto* records = response.getArray();
+    if (! records)
+    {
+        error = "The lyrics provider returned an invalid search response.";
+        return {};
+    }
+    std::optional<LyricsSearchResult> match;
+    int bestRank = 0;
+    bool ambiguous = false, hasValidRecord = false;
+    for (int index = 0; index < records->size(); ++index)
+    {
+        LyricsSearchResult candidate;
+        const auto parsed = parseRecord ((*records)[index], candidate);
+        if (parsed.failed()) { error = parsed.getErrorMessage(); continue; }
+        hasValidRecord = true;
+        if (! hasLyrics (candidate) || ! matchesRecording (candidate, track)) continue;
+        hasMatchingRecord = true;
+        const auto albumMatches = track.album.trim().isNotEmpty()
+            && normalised (candidate.album) == normalised (track.album);
+        const int rank = albumMatches ? 2 : 1;
+        if (rank < bestRank) continue;
+        if (rank > bestRank)
+        {
+            match = std::move (candidate);
+            bestRank = rank;
+            ambiguous = false;
+        }
+        else if (match && (match->document.instrumental != candidate.document.instrumental
+                          || match->rawText != candidate.rawText
+                          || std::abs (match->durationSeconds - candidate.durationSeconds) > 2.0))
+            ambiguous = true;
+    }
+    if (hasValidRecord) error.clear();
+    return ambiguous ? std::nullopt : match;
 }
 
 juce::var storedDocument (const juce::String& text, const LyricsDocument& document)
@@ -340,7 +411,8 @@ struct LyricsService::Impl final : private juce::Timer
         }
         auto stream = std::make_shared<juce::WebInputStream> (url, false);
         stream->withConnectionTimeout (networkTimeoutMs).withNumRedirectsToFollow (0)
-            .withExtraHeaders ("Accept: application/json\r\nUser-Agent: Moonwake/0.10 (desktop music player)\r\n");
+            .withExtraHeaders ("Accept: application/json\r\nUser-Agent: Moonwake/" + juce::String (MoonwakeIdentity::version)
+                               + " (https://github.com/SamKuler/Moonwake)\r\n");
         const auto expires = juce::Time::getMillisecondCounterHiRes() + networkTimeoutMs;
         {
             std::lock_guard lock (networkMutex);
@@ -403,7 +475,7 @@ struct LyricsService::Impl final : private juce::Timer
 
     LyricsLoadResult resolve (const TrackItem& track, bool refresh, const Cancelled& isCancelled, bool allowNetwork = true,
                              const juce::String& sourceIdentity = {}, const SourceLookup& lookup = {},
-                             const std::shared_ptr<std::atomic_bool>& sourceCancelled = {})
+                             const std::shared_ptr<std::atomic_bool>& sourceCancelled = {}, Lookup kind = Lookup::catalogue)
     {
         LyricsLoadResult result;
         result.offsetSeconds = offset (track, &result.error);
@@ -415,71 +487,152 @@ struct LyricsService::Impl final : private juce::Timer
             if (read.failed()) result.error = read.getErrorMessage();
             return result;
         }
-        if (track.source.kind == TrackSource::Kind::catalog)
+        if (track.source.kind == TrackSource::Kind::catalog || kind == Lookup::externalMedia)
         {
-            if (isCancelled() || ! lookup || ! sourceCancelled || *sourceCancelled) return result;
-            const auto cache = file (track, ".cache.json");
-            LyricsDocument cached;
-            int cacheVersion = 0;
-            const bool hasCache = cache.existsAsFile()
-                && readDocument (cache, cached, sourceIdentity, &cacheVersion).wasOk();
-            if (hasCache && ((! refresh && cacheVersion >= 2) || ! online.load() || ! allowNetwork))
+            if (lookup && sourceCancelled)
             {
-                result.document = std::move (cached);
-                result.state = State::ready;
+                const auto identity = kind == Lookup::externalMedia
+                    ? sourceIdentity + "|" + downloadIdentity (track) : sourceIdentity;
+                auto primary = resolveSource (track, refresh, isCancelled, allowNetwork, identity,
+                                              lookup, *sourceCancelled, result, kind);
+                if (primary.state == State::ready || isCancelled()) return primary;
+                auto fallback = kind == Lookup::externalMedia
+                    ? resolveMetadata (track, refresh, isCancelled, allowNetwork, result)
+                    : resolveLrclib (track, refresh, isCancelled, allowNetwork, result);
+                return fallback.state == State::notFound && primary.error.isNotEmpty() ? primary : fallback;
+            }
+        }
+        else
+        {
+            const auto sidecar = track.file == juce::File {} ? juce::File {} : track.file.withFileExtension ("lrc");
+            if (sidecar.existsAsFile())
+            {
+                juce::String text;
+                auto read = readText (sidecar, text, maximumLyricsBytes);
+                if (read.wasOk()) read = parseLyrics (text, result.document);
+                result.document.sourceLabel = "Local LRC";
+                result.state = read.wasOk() ? State::ready : State::invalid;
+                if (read.failed()) result.error = read.getErrorMessage();
                 return result;
             }
-            if (! online.load() || ! allowNetwork) return result;
-            LyricsBundle bundle;
-            auto status = lookup (*sourceCancelled, bundle);
-            if (isCancelled() || *sourceCancelled) return result;
-            if (status.failed())
+            if (isCancelled()) return result;
+            if (const auto text = track.file == juce::File {} ? juce::String {} : readTrackLyricsTag (track.file); text.isNotEmpty())
             {
-                result.state = State::networkError;
-                result.error = status.getErrorMessage();
-            }
-            else if ((status = parseLyricsBundle (bundle, result.document)).failed())
-            {
-                result.state = State::invalid;
-                result.error = status.getErrorMessage();
-            }
-            else
-            {
-                result.document.sourceLabel = "Music source";
-                auto value = storedDocument (bundle, result.document);
-                value.getDynamicObject()->setProperty ("lookupIdentity", sourceIdentity);
-                result.error = writeJson (cache, value).getErrorMessage();
-                result.state = State::ready;
+                const auto read = parseLyrics (text, result.document);
+                result.document.sourceLabel = "Embedded lyrics";
+                result.state = read.wasOk() ? State::ready : State::invalid;
+                if (read.failed()) result.error = read.getErrorMessage();
                 return result;
             }
-            if (hasCache)
-            {
-                result.document = std::move (cached);
-                result.state = State::ready;
-            }
-            return result;
         }
-        const auto sidecar = track.file == juce::File {} ? juce::File {} : track.file.withFileExtension ("lrc");
-        if (sidecar.existsAsFile())
+        return kind == Lookup::externalMedia ? resolveMetadata (track, refresh, isCancelled, allowNetwork, result)
+                                            : resolveLrclib (track, refresh, isCancelled, allowNetwork, result);
+    }
+
+    LyricsLoadResult resolveSource (const TrackItem& track, bool refresh, const Cancelled& isCancelled, bool allowNetwork,
+                                   const juce::String& sourceIdentity, const SourceLookup& lookup,
+                                   const std::atomic_bool& sourceCancelled, LyricsLoadResult result, Lookup kind)
+    {
+        const auto cache = file (track, kind == Lookup::externalMedia ? ".source.cache.json" : ".cache.json");
+        LyricsDocument cached;
+        int cacheVersion = 0;
+        const bool hasCache = cache.existsAsFile()
+            && readDocument (cache, cached, sourceIdentity, &cacheVersion).wasOk();
+        if (hasCache && ((! refresh && cacheVersion >= 2) || ! online.load() || ! allowNetwork))
         {
-            juce::String text;
-            auto read = readText (sidecar, text, maximumLyricsBytes);
-            if (read.wasOk()) read = parseLyrics (text, result.document);
-            result.document.sourceLabel = "Local LRC";
-            result.state = read.wasOk() ? State::ready : State::invalid;
-            if (read.failed()) result.error = read.getErrorMessage();
+            result.document = std::move (cached);
+            result.state = State::ready;
             return result;
         }
+        if (! online.load() || ! allowNetwork || isCancelled()) return result;
+        LyricsBundle bundle;
+        auto status = lookup (sourceCancelled, bundle);
         if (isCancelled()) return result;
-        if (const auto text = track.file == juce::File {} ? juce::String {} : readTrackLyricsTag (track.file); text.isNotEmpty())
+        if (status.failed())
         {
-            const auto read = parseLyrics (text, result.document);
-            result.document.sourceLabel = "Embedded lyrics";
-            result.state = read.wasOk() ? State::ready : State::invalid;
-            if (read.failed()) result.error = read.getErrorMessage();
+            result.state = State::networkError;
+            result.error = status.getErrorMessage();
+        }
+        else if (kind == Lookup::externalMedia && bundle.lyric.trim().isEmpty() && bundle.tlyric.trim().isEmpty()
+                 && bundle.rlyric.trim().isEmpty() && bundle.lxlyric.trim().isEmpty())
+        {
+            result.state = State::notFound;
+        }
+        else if ((status = parseLyricsBundle (bundle, result.document)).failed())
+        {
+            result.state = State::invalid;
+            result.error = status.getErrorMessage();
+        }
+        else
+        {
+            result.document.sourceLabel = "Music source";
+            auto value = storedDocument (bundle, result.document);
+            value.getDynamicObject()->setProperty ("lookupIdentity", sourceIdentity);
+            result.error = writeJson (cache, value).getErrorMessage();
+            result.state = State::ready;
             return result;
         }
-        const auto cache = file (track, ".cache.json");
+        if (hasCache)
+        {
+            result.document = std::move (cached);
+            result.state = State::ready;
+        }
+        return result;
+    }
+
+    LyricsLoadResult resolveMetadata (const TrackItem& track, bool refresh, const Cancelled& isCancelled,
+                                     bool allowNetwork, LyricsLoadResult result)
+    {
+        const auto cache = file (track, ".metadata.cache.json");
+        const auto identity = downloadIdentity (track);
+        LyricsDocument cached;
+        const bool hasCache = cache.existsAsFile() && readDocument (cache, cached, identity).wasOk();
+        if (hasCache && (! refresh || ! online.load() || ! allowNetwork))
+        {
+            result.document = std::move (cached);
+            result.state = State::ready;
+            return result;
+        }
+        juce::String error;
+        if (online.load() && allowNetwork && ! isCancelled())
+        {
+            LyricsBundle bundle;
+            auto status = findMetadataLyrics (track,
+                [this] (const juce::URL& url, const Cancelled& stop) { return request (url, stop); }, isCancelled, bundle);
+            if (isCancelled()) return result;
+            const bool hasText = bundle.lyric.isNotEmpty() || bundle.lxlyric.isNotEmpty()
+                || bundle.tlyric.isNotEmpty() || bundle.rlyric.isNotEmpty();
+            if (status.wasOk() && hasText) status = parseLyricsBundle (bundle, result.document);
+            if (status.wasOk() && hasText)
+            {
+                result.document.sourceLabel = "NetEase Music";
+                result.state = State::ready;
+                auto value = storedDocument (bundle, result.document);
+                value.getDynamicObject()->setProperty ("lookupIdentity", identity);
+                result.error = writeJson (cache, value).getErrorMessage();
+                return result;
+            }
+            if (status.failed()) error = status.getErrorMessage();
+        }
+        if (hasCache)
+        {
+            result.document = std::move (cached);
+            result.state = State::ready;
+            return result;
+        }
+        auto fallback = resolveLrclib (track, refresh, isCancelled, allowNetwork, result);
+        if (fallback.state == State::notFound && error.isNotEmpty())
+        {
+            fallback.state = State::networkError;
+            fallback.error = error;
+        }
+        return fallback;
+    }
+
+    LyricsLoadResult resolveLrclib (const TrackItem& track, bool refresh, const Cancelled& isCancelled,
+                                   bool allowNetwork, LyricsLoadResult result)
+    {
+        const auto cache = file (track, track.source.kind == TrackSource::Kind::catalog ? ".lrclib.json" : ".cache.json");
         LyricsDocument cached;
         const auto cacheRead = cache.existsAsFile() ? readDocument (cache, cached, downloadIdentity (track)) : juce::Result::fail ("");
         const bool hasCache = cacheRead.wasOk();
@@ -490,42 +643,77 @@ struct LyricsService::Impl final : private juce::Timer
             return result;
         }
         if (! online.load() || ! allowNetwork || isCancelled()) return result;
-        if (track.title.trim().isEmpty() || track.artist.trim().isEmpty()
-            || ! std::isfinite (track.durationSeconds) || track.durationSeconds < 1.0 || track.durationSeconds > 3600.0)
+        if (normalised (track.title).isEmpty() || normalised (track.artist).isEmpty()
+            || ! std::isfinite (track.durationSeconds) || track.durationSeconds < 0.0
+            || (track.durationSeconds > 0.0 && track.durationSeconds < 1.0)
+            || (track.durationSeconds < 1.0 && normalised (track.album).isEmpty()))
             return result;
-        auto url = juce::URL ("https://lrclib.net/api/get")
-            .withParameter ("track_name", track.title).withParameter ("artist_name", track.artist)
-            .withParameter ("duration", juce::String (track.durationSeconds, 3));
-        if (track.album.isNotEmpty()) url = url.withParameter ("album_name", track.album);
-        const auto response = request (url, isCancelled);
-        if (isCancelled()) return result;
-        if (response.error.isNotEmpty() || (response.statusCode != 200 && response.statusCode != 404))
+        const auto saveCandidate = [&] (LyricsSearchResult candidate)
         {
-            result.state = State::networkError;
-            result.error = response.error.isNotEmpty() ? response.error
-                : "The lyrics provider returned HTTP " + juce::String (response.statusCode) + ".";
-        }
-        else if (response.statusCode == 200)
+            result.document = std::move (candidate.document);
+            result.state = State::ready;
+            auto cachedValue = storedDocument (candidate.rawText, result.document);
+            cachedValue.getDynamicObject()->setProperty ("lookupIdentity", downloadIdentity (track));
+            const auto saved = writeJson (cache, cachedValue);
+            if (saved.failed()) result.error = saved.getErrorMessage();
+            return result;
+        };
+        const bool canUseSignature = track.durationSeconds >= 1.0 && track.durationSeconds <= 3600.0;
+        bool shouldSearch = ! canUseSignature;
+        juce::String signatureError;
+        if (canUseSignature)
         {
-            LyricsSearchResult candidate;
-            const auto parsed = parseRecord (juce::JSON::parse (response.body), candidate);
-            if (parsed.failed())
+            auto url = juce::URL ("https://lrclib.net/api/get")
+                .withParameter ("track_name", track.title).withParameter ("artist_name", track.artist)
+                .withParameter ("duration", juce::String (track.durationSeconds, 3));
+            if (track.album.isNotEmpty()) url = url.withParameter ("album_name", track.album);
+            const auto response = request (url, isCancelled);
+            if (isCancelled()) return result;
+            shouldSearch = response.error.isEmpty() && (response.statusCode == 200 || response.statusCode == 404);
+            if (! shouldSearch)
             {
-                result.state = State::invalid;
-                result.error = parsed.getErrorMessage();
+                result.state = State::networkError;
+                result.error = response.error.isNotEmpty() ? response.error
+                    : "The lyrics provider returned HTTP " + juce::String (response.statusCode) + ".";
             }
-            else if (normalised (candidate.title) == normalised (track.title)
-                     && normalised (candidate.artist) == normalised (track.artist)
-                     && (track.album.trim().isEmpty() || normalised (candidate.album) == normalised (track.album))
-                     && std::abs (candidate.durationSeconds - track.durationSeconds) <= 2.0)
+            else if (response.statusCode == 200)
             {
-                result.document = std::move (candidate.document);
-                result.state = State::ready;
-                auto cachedValue = storedDocument (candidate.rawText, result.document);
-                cachedValue.getDynamicObject()->setProperty ("lookupIdentity", downloadIdentity (track));
-                const auto saved = writeJson (cache, cachedValue);
-                if (saved.failed()) result.error = saved.getErrorMessage();
-                return result;
+                LyricsSearchResult candidate;
+                const auto parsed = parseRecord (juce::JSON::parse (response.body), candidate);
+                if (parsed.failed()) signatureError = parsed.getErrorMessage();
+                else if (hasLyrics (candidate) && matchesRecording (candidate, track)
+                    && (track.album.trim().isEmpty() || normalised (candidate.album) == normalised (track.album)))
+                    return saveCandidate (std::move (candidate));
+            }
+        }
+        if (shouldSearch && ! isCancelled())
+        {
+            for (const auto& url : searchUrls (track))
+            {
+                const auto response = request (url, isCancelled);
+                if (isCancelled()) return result;
+                if (response.error.isNotEmpty() || response.statusCode != 200)
+                {
+                    result.state = State::networkError;
+                    result.error = response.error.isNotEmpty() ? response.error
+                        : "The lyrics provider returned HTTP " + juce::String (response.statusCode) + ".";
+                }
+                else
+                {
+                    const auto records = juce::JSON::parse (response.body);
+                    juce::String searchError;
+                    bool hasMatchingRecord = false;
+                    if (auto match = selectAutomaticResult (records, track, searchError, hasMatchingRecord))
+                        return saveCandidate (std::move (*match));
+                    if (searchError.isNotEmpty() || signatureError.isNotEmpty())
+                    {
+                        result.state = State::invalid;
+                        result.error = searchError.isNotEmpty() ? searchError : signatureError;
+                    }
+                    // A broader query must never bypass conflicting matching recordings.
+                    if (hasMatchingRecord) break;
+                }
+                if (result.state == State::networkError || result.state == State::invalid) break;
             }
         }
         if (hasCache)
@@ -604,16 +792,16 @@ void LyricsService::load (TrackItem trackToUse, LoadCallback callbackToUse, bool
 }
 
 void LyricsService::loadSource (TrackItem requested, juce::String cacheIdentity, std::shared_ptr<std::atomic_bool> flag,
-                               SourceLookup sourceLookup, LoadCallback completion, bool refresh)
+                               SourceLookup sourceLookup, LoadCallback completion, bool refresh, Lookup kind)
 {
     const auto generation = impl->nextRequest (trackKey (requested));
     impl->sourceFlag = flag;
     impl->enqueue (false, [state = impl.get(), generation, track = std::move (requested), identity = std::move (cacheIdentity),
-                           flag, lookup = std::move (sourceLookup), callback = std::move (completion), refresh] () mutable
+                           flag, lookup = std::move (sourceLookup), callback = std::move (completion), refresh, kind] () mutable
     {
-        const auto cancelled = state->cancelled (generation);
-        if (cancelled() || *flag) return;
-        auto result = state->resolve (track, refresh, cancelled, true, identity, lookup, flag);
+        const auto cancelled = [stale = state->cancelled (generation), flag] { return *flag || stale(); };
+        if (cancelled()) return;
+        auto result = state->resolve (track, refresh, cancelled, true, identity, lookup, flag, kind);
         state->publish (generation, false, LoadCallback ([flag, cb = std::move (callback)] (LyricsLoadResult value) mutable
             { if (! *flag && cb) cb (std::move (value)); }), std::move (result));
     });
@@ -641,23 +829,36 @@ void LyricsService::search (TrackItem trackToUse, juce::String queryToUse, Searc
     {
         const auto cancelled = state->cancelled (generation);
         if (cancelled()) return;
+        const bool metadataQuery = query.trim().isEmpty() || query.trim() == (track.title + " " + track.artist).trim();
         if (query.trim().isEmpty()) query = track.title + " " + track.artist;
-        const auto response = state->request (juce::URL ("https://lrclib.net/api/search").withParameter ("q", query.substring (0, 512)), cancelled);
-        LyricsSearchResponse result;
-        if (response.error.isNotEmpty()) result.error = response.error;
-        else if (response.statusCode != 200) result.error = "Lyrics search failed (HTTP " + juce::String (response.statusCode) + ").";
-        else
+        std::vector<juce::URL> urls { juce::URL ("https://lrclib.net/api/search").withParameter ("q", query.substring (0, 512)) };
+        if (metadataQuery && track.title.trim().isNotEmpty())
         {
-            const auto json = juce::JSON::parse (response.body);
-            if (const auto* records = json.getArray())
+            const auto fallback = searchUrls (track);
+            urls.insert (urls.end(), fallback.begin(), fallback.end());
+        }
+        LyricsSearchResponse result;
+        for (const auto& url : urls)
+        {
+            const auto response = state->request (url, cancelled);
+            if (cancelled()) return;
+            if (response.error.isNotEmpty()) result.error = response.error;
+            else if (response.statusCode != 200) result.error = "Lyrics search failed (HTTP " + juce::String (response.statusCode) + ").";
+            else
             {
-                for (int index = 0; index < juce::jmin (20, records->size()); ++index)
+                const auto json = juce::JSON::parse (response.body);
+                if (const auto* records = json.getArray())
                 {
-                    LyricsSearchResult candidate;
-                    if (parseRecord ((*records)[index], candidate).wasOk()) result.results.push_back (std::move (candidate));
+                    for (int index = 0; index < juce::jmin (20, records->size()); ++index)
+                    {
+                        LyricsSearchResult candidate;
+                        if (parseRecord ((*records)[index], candidate).wasOk() && hasLyrics (candidate))
+                            result.results.push_back (std::move (candidate));
+                    }
                 }
+                else result.error = "The lyrics provider returned an invalid search response.";
             }
-            else result.error = "The lyrics provider returned an invalid search response.";
+            if (result.error.isNotEmpty() || ! result.results.empty()) break;
         }
         state->publish (generation, false, std::move (callback), std::move (result));
     });
@@ -679,18 +880,19 @@ void LyricsService::chooseResult (TrackItem trackToUse, LyricsSearchResult selec
     });
 }
 
-void LyricsService::reset (TrackItem trackToUse, LoadCallback callbackToUse)
+void LyricsService::reset (TrackItem trackToUse, LoadCallback callbackToUse, Lookup kind)
 {
     const auto generation = impl->invalidateTrack (trackToUse);
-    impl->enqueue (true, [state = impl.get(), generation, track = std::move (trackToUse), callback = std::move (callbackToUse)] () mutable
+    impl->enqueue (true, [state = impl.get(), generation, track = std::move (trackToUse), callback = std::move (callbackToUse), kind] () mutable
     {
         juce::String error;
-        for (const auto suffix : { ".override.json", ".cache.json" })
+        for (const auto suffix : { ".override.json", ".cache.json", ".lrclib.json", ".source.cache.json", ".metadata.cache.json" })
         {
             for (const auto& file : { state->file (track, suffix), state->previousQueueFile (track, suffix) })
                 if (file.existsAsFile() && ! file.deleteFile()) error = "Could not remove the saved lyrics file.";
         }
-        auto result = state->resolve (track, false, state->cancelled (generation));
+        auto result = state->resolve (track, false, state->cancelled (generation),
+            kind != Lookup::externalMedia && track.source.kind != TrackSource::Kind::catalog, {}, {}, {}, kind);
         if (error.isNotEmpty()) result.error = error;
         state->publish (generation, true, std::move (callback), std::move (result));
     });

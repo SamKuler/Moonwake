@@ -1,6 +1,7 @@
 #include "PlayerMusicSources.h"
 #include "PlayerController.h"
 #include "library/WebDavLibraryImport.h"
+#include "lyrics/ExternalLyricsLookup.h"
 #include "sources/SourceScriptLimits.h"
 
 #include <juce_cryptography/juce_cryptography.h>
@@ -638,6 +639,7 @@ juce::Result PlayerMusicSources::removeSource (const juce::String& id)
     {
         if (p.catalog == id) p.catalog.clear();
         if (p.playback == id) { p.playback.clear(); p.quality.clear(); }
+        if (p.lyrics == id) p.lyrics.clear();
     }
     auto saved = impl->save (std::move (next), source.enabled);
     if (saved.wasOk())
@@ -661,13 +663,20 @@ juce::Result PlayerMusicSources::selectSources (const juce::String& provider, co
 {
     auto next = impl->state.configuration;
     if (! TrackSource::isValidIdentifier (provider)) return impl->report (Status::fail ("Invalid provider ID."));
+    const auto previous = next.preferences[provider];
     next.preferences[provider] = choice;
     auto* catalog = OnlineMusicCatalog::selected (next, provider, false);
     auto* playback = OnlineMusicCatalog::selected (next, provider, true);
-    if ((choice.catalog.isNotEmpty() && ! catalog) || (choice.playback.isNotEmpty() && ! playback)
-        || (choice.quality.isNotEmpty() && (! playback || ! playback->providers.at (provider).qualities.contains (choice.quality))))
+    const bool playbackChanged = previous.playback != choice.playback || previous.quality != choice.quality;
+    const bool catalogueChanged = previous.catalog != choice.catalog;
+    if ((catalogueChanged && choice.catalog.isNotEmpty() && ! catalog)
+        || (playbackChanged && choice.playback.isNotEmpty() && ! playback)
+        || (playbackChanged && choice.quality.isNotEmpty() && (! playback || ! playback->providers.at (provider).qualities.contains (choice.quality))))
         return impl->report (Status::fail ("Choose an enabled source and a declared quality."));
-    return impl->save (std::move (next));
+    if (choice.lyrics != previous.lyrics && choice.lyrics.isNotEmpty() && choice.lyrics != MusicSourcePreference::lrclib
+        && ! OnlineMusicCatalog::contentSource (next, provider, "lyrics"))
+        return impl->report (Status::fail ("Choose an enabled lyrics source for this provider."));
+    return impl->save (std::move (next), catalogueChanged || playbackChanged);
 }
 
 juce::Result PlayerMusicSources::saveConnection (const WebDavDraft& draft)
@@ -1172,8 +1181,16 @@ juce::String PlayerMusicSources::contentKey (const TrackItem& track, const juce:
     return contentIdentity (impl->state.configuration, track, action);
 }
 
+double PlayerMusicSources::lyricsDuration (const TrackItem& track) const
+{
+    if (track.durationSeconds > 0.0 || ! track.source.isRemote() || track.id != impl->player.getLoadedTrackId())
+        return track.durationSeconds;
+    return impl->player.getLengthInSeconds();
+}
+
 void PlayerMusicSources::loadLyrics (LyricsService& lyrics, TrackItem track, LyricsService::LoadCallback callback, bool refresh)
 {
+    track.durationSeconds = lyricsDuration (track);
     if (impl->lyricFlag) *impl->lyricFlag = true;
     impl->lyricsBinding = {};
     if (track.source.isRemote())
@@ -1184,15 +1201,41 @@ void PlayerMusicSources::loadLyrics (LyricsService& lyrics, TrackItem track, Lyr
     const auto cacheId = contentIdentity (config, track, "lyrics");
     impl->lyricsBinding = [track, cacheId] (const MusicSourceConfiguration& next)
         { return contentIdentity (next, track, "lyrics") == cacheId; };
-    auto lookup = [service = impl->catalog, config, source = track.source, info = impl->publicInfo] (const auto& flag, LyricsBundle& bundle)
+    LyricsService::SourceLookup lookup;
+    if (OnlineMusicCatalog::contentSource (config, track.source.provider, "lyrics"))
     {
-        juce::var value;
-        auto result = service.content (config, source, "lyrics", info->get (config, source), flag, value);
-        if (result.wasOk()) bundle = { value["lyric"].toString(), value["tlyric"].toString(),
-                                       value["rlyric"].toString(), value["lxlyric"].toString() };
-        return result;
-    };
+        lookup = [service = impl->catalog, config = std::move (config), source = track.source, info = impl->publicInfo]
+            (const auto& flag, LyricsBundle& bundle)
+        {
+            juce::var value;
+            auto result = service.content (config, source, "lyrics", info->get (config, source), flag, value);
+            if (result.wasOk()) bundle = { value["lyric"].toString(), value["tlyric"].toString(),
+                                           value["rlyric"].toString(), value["lxlyric"].toString() };
+            return result;
+        };
+    }
     lyrics.loadSource (std::move (track), cacheId, impl->lyricFlag, std::move (lookup), std::move (callback), refresh);
+}
+
+juce::String PlayerMusicSources::externalLyricsKey() const
+{
+    return externalLyricsCacheIdentity (impl->state.configuration);
+}
+
+void PlayerMusicSources::loadExternalLyrics (LyricsService& lyrics, TrackItem track,
+                                            LyricsService::LoadCallback callback, bool refresh)
+{
+    if (impl->lyricFlag) *impl->lyricFlag = true;
+    impl->lyricFlag = std::make_shared<std::atomic_bool> (false);
+    auto configuration = impl->state.configuration;
+    const auto identity = externalLyricsCacheIdentity (configuration);
+    impl->lyricsBinding = [identity] (const MusicSourceConfiguration& next)
+        { return externalLyricsCacheIdentity (next) == identity; };
+    auto lookup = [catalogue = impl->catalog, configuration = std::move (configuration), requested = track]
+        (const std::atomic_bool& cancelled, LyricsBundle& output)
+        { return findExternalSourceLyrics (configuration, catalogue, requested, cancelled, output); };
+    lyrics.loadSource (std::move (track), identity, impl->lyricFlag, std::move (lookup),
+                       std::move (callback), refresh, LyricsService::Lookup::externalMedia);
 }
 
 void PlayerMusicSources::loadArtwork (TrackItem track, std::function<void (juce::Result, juce::String)> callback)

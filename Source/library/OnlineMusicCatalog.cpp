@@ -323,8 +323,29 @@ const ImportedMusicSource* OnlineMusicCatalog::selected (const MusicSourceConfig
 const ImportedMusicSource* OnlineMusicCatalog::contentSource (const MusicSourceConfiguration& config, const juce::String& provider,
                                                               const juce::String& action)
 {
+    if (action == "lyrics")
+    {
+        const auto choice = config.preferences.find (provider);
+        if (choice != config.preferences.end() && choice->second.lyrics.isNotEmpty())
+        {
+            for (const auto& source : config.importedSources)
+                if (source.id == choice->second.lyrics && supports (source, provider, action)) return &source;
+            return nullptr;
+        }
+    }
     for (const auto playback : { false, true })
         if (auto* source = selected (config, provider, playback); source && supports (*source, provider, action)) return source;
+    if (action == "lyrics")
+    {
+        const ImportedMusicSource* candidate = nullptr;
+        for (const auto& source : config.importedSources)
+            if (supports (source, provider, action))
+            {
+                if (candidate) return nullptr;
+                candidate = &source;
+            }
+        return candidate;
+    }
     return nullptr;
 }
 

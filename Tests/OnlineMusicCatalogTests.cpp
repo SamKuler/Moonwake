@@ -6,6 +6,28 @@ public:
     OnlineMusicCatalogTests() : UnitTest ("OnlineMusicCatalog") {}
     void runTest() override
     {
+        beginTest ("Lyrics extensions share the catalogue track namespace independently of playback");
+        {
+            MusicSourceConfiguration config;
+            for (const auto* name : { "Directory", "First lyrics", "Second lyrics" })
+            {
+                ImportedMusicSource source;
+                source.id = source.name = name;
+                source.enabled = true;
+                source.providers["archive"].actions.add (source.name == "Directory" ? "search" : "lyrics");
+                config.importedSources.push_back (source);
+            }
+            const auto resolve = [&] { return OnlineMusicCatalog::contentSource (config, "archive", "lyrics"); };
+            expect (resolve() == nullptr);
+            config.importedSources.back().enabled = false;
+            expect (resolve() == &config.importedSources[1]);
+            config.importedSources.front().providers.at ("archive").actions.add ("lyrics");
+            expect (resolve() == &config.importedSources.front());
+            config.preferences["archive"].lyrics = "First lyrics";
+            expect (resolve() == &config.importedSources[1]);
+            config.preferences["archive"].lyrics = MusicSourcePreference::lrclib;
+            expect (resolve() == nullptr);
+        }
         beginTest ("Pages retain the requested namespace, exact metadata types and repeated items");
         auto item = juce::JSON::parse (R"({"id":"song.a","provider":"other","title":"Song","artists":["A","B"],"album":"LP","durationSeconds":1.5,"publicMusicInfo":{"number":41,"text":"0041","flag":true}})");
         juce::var page (new juce::DynamicObject);
@@ -417,6 +439,55 @@ public:
         expect (player.playLibraryTracks ({later}));
         expect (await ([&] { return ! player.getViewState().loading; }));
         expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
+        beginTest ("A playback-only provider finds LRCLIB lyrics and can switch independently to a lyrics extension");
+        {
+            auto recording = *player.getPlaylist().getSelectedTrack();
+            recording.durationSeconds = 0;
+            recording.album.clear();
+            const auto decodedDuration = player.getLengthInSeconds();
+            expect (decodedDuration > 0);
+            expectWithinAbsoluteError (api.lyricsDuration (recording), decodedDuration, 0.001);
+            auto nextSong = recording;
+            nextSong.id = juce::Uuid().toString();
+            expectWithinAbsoluteError (api.lyricsDuration (nextSong), 0.0, 0.001);
+            std::atomic<int> requests { 0 };
+            LyricsService fallback (root.getChildFile ("recording-lyrics"), [&] (const juce::URL& url, const auto&)
+            {
+                ++requests;
+                if (url.getParameterNames().contains ("album_name") || ! url.getParameterNames().contains ("duration"))
+                    return LyricsService::HttpResponse {400, {}, {}};
+                juce::var record (new juce::DynamicObject);
+                auto* fields = record.getDynamicObject();
+                fields->setProperty ("trackName", recording.title);
+                fields->setProperty ("artistName", recording.artist);
+                fields->setProperty ("albumName", "Takes");
+                fields->setProperty ("duration", decodedDuration);
+                fields->setProperty ("syncedLyrics", "[00:00]Catalogue fallback");
+                return LyricsService::HttpResponse { 200, juce::JSON::toString (record), {} };
+            });
+            const auto checkLyrics = [&] (const juce::String& expected)
+            {
+                std::optional<LyricsLoadResult> result;
+                api.loadLyrics (fallback, recording, [&] (auto value) { result = std::move (value); });
+                expect (await ([&] { return result.has_value(); }));
+                if (result) expectEquals (result->document.plainText, expected);
+                else fallback.cancel();
+            };
+            checkLyrics ("Catalogue fallback");
+            const auto file = root.getChildFile ("recording-lyrics.js");
+            expect (file.replaceWithText (R"JS(
+moonwake.register({name:'Recording texts',providers:[{id:'recordings',name:'Recordings',actions:['lyrics']}]},
+    async ({params}) => ({lyric:'[00:00]Extension ' + params.id}))
+)JS"));
+            const auto lyricId = install (file);
+            expect (lyricId.isNotEmpty());
+            expect (api.selectSources ("recordings", {{}, {}, {}, lyricId}).wasOk());
+            checkLyrics ("Extension " + recording.source.itemId);
+            expect (api.selectSources ("recordings", {{}, {}, {}, MusicSourcePreference::lrclib}).wasOk());
+            checkLyrics ("Catalogue fallback");
+            expectEquals (requests.load(), 1);
+            expect (api.removeSource (lyricId).wasOk());
+        }
         player.clearPlaylist();
         beginTest ("Source lyrics and cover use caches while a manual lyrics import wins on refresh");
         LyricsService lyrics (root.getChildFile ("lyrics"));

@@ -31,7 +31,9 @@ struct ImportedMusicSource
 
 struct MusicSourcePreference
 {
+    static constexpr auto lrclib = "builtin:lrclib";
     juce::String catalog, playback, quality;
+    juce::String lyrics {};
 };
 
 struct MusicSourceConfiguration

@@ -281,6 +281,8 @@ set(MOONWAKE_SOURCES
     Source/audio/OutputLayout.cpp
     Source/lyrics/LyricsDocument.cpp
     Source/lyrics/LyricsService.cpp
+    Source/lyrics/ExternalLyricsLookup.cpp
+    Source/lyrics/MetadataLyricsProvider.cpp
     Source/library/TrackTagReader.cpp
     Source/library/TrackMetadataReader.cpp
     Source/library/LoudnessScanService.cpp
@@ -637,6 +639,8 @@ add_executable(MoonwakeTests
         Source/audio/GaplessAudioSource.cpp
         Source/lyrics/LyricsDocument.cpp
         Source/lyrics/LyricsService.cpp
+        Source/lyrics/ExternalLyricsLookup.cpp
+        Source/lyrics/MetadataLyricsProvider.cpp
         Source/library/TrackTagReader.cpp
         Source/library/TrackMetadataReader.cpp
         Source/library/LoudnessScanService.cpp
@@ -740,6 +744,9 @@ add_executable(MoonwakeTests
         Tests/LyricsDocumentTests.cpp
         Tests/LyricsEmbeddedTests.cpp
         Tests/LyricsServiceTests.cpp
+        Tests/ExternalLyricsLookupTests.cpp
+        Tests/ExternalLyricsServiceTests.cpp
+        Tests/MetadataLyricsProviderTests.cpp
         Tests/LyricsComponentTests.cpp
         Tests/LyricsAppearancePanelTests.cpp
         Tests/ListeningPresetsTests.cpp
@@ -864,7 +871,7 @@ target_compile_definitions(MoonwakeTests
 
 if (APPLE)
     add_dependencies(MoonwakeTests MoonwakeSourceRunner)
-    set_property(SOURCE Tests/SourceActionHierarchyTests.cpp Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp Tests/MusicSourcePageTests.cpp Tests/OnlineCollectionBrowsingTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    set_property(SOURCE Tests/SourceActionHierarchyTests.cpp Tests/MusicSourceRuntimeTests.cpp Tests/OnlineMusicCatalogTests.cpp Tests/MusicSourcePageTests.cpp Tests/OnlineCollectionBrowsingTests.cpp Tests/ExternalLyricsLookupTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         MOONWAKE_RUNNER_PATH="$<TARGET_FILE:MoonwakeSourceRunner>")
 endif()
 

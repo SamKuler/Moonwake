@@ -1,4 +1,5 @@
 #include "lyrics/LyricsService.h"
+#include "lyrics/LyricsRecordingMatch.h"
 #include <juce_events/juce_events.h>
 #include <optional>
 
@@ -33,6 +34,46 @@ public:
     LyricsServiceTests() : UnitTest ("LyricsService", "lyrics") {}
     void runTest() override
     {
+        beginTest ("Featured credits move between title and artist without changing recording identity");
+        {
+            const auto expectedTitle = juce::String ("Here With Me (feat. CHVRCHES)");
+            for (const auto* candidateTitle : { "Here With Me", "Here With Me (feat. CHVRCHES)" })
+                expect (LyricsRecordingMatch::matches (candidateTitle, "Marshmello, CHVRCHES",
+                    "Here With Me (feat. CHVRCHES)", 156.346, expectedTitle, "Marshmello",
+                    "Here With Me (feat. CHVRCHES) - Single", 156.377));
+            for (const auto* marker : { "feat.", "ft.", "featuring", "FEAT." })
+            {
+                const auto title = "Song (" + juce::String (marker) + " Guest)";
+                expect (LyricsRecordingMatch::matches ("Song", "Artist, Guest", "Other album", 120,
+                                                       title, "Artist", "Album", 120));
+                expectEquals (LyricsRecordingMatch::coreTitle (title), juce::String ("Song"));
+            }
+            expect (LyricsRecordingMatch::matches ("Song [ft. Guest]", "Artist", "Other album", 120,
+                                                   "Song", "Artist feat. Guest", "Album", 120));
+            expect (LyricsRecordingMatch::matches ("Song featuring Guest", "Artist", "Other album", 120,
+                                                   "Song", "Artist, Guest", "Album", 120));
+            expect (LyricsRecordingMatch::matches ("Song feat. Guest (Live)", "Artist", "Album", 120,
+                                                   "Song (Live)", "Artist, Guest", "Album", 120));
+            expect (LyricsRecordingMatch::matches ("Song (feat. Guest - Radio Edit)", "Artist", "Album", 120,
+                                                   "Song (Radio Edit)", "Artist, Guest", "Album", 120));
+        }
+        beginTest ("Featured-credit folding retains version qualifiers and guest identity");
+        {
+            for (const auto* qualifier : { "Live", "Remix", "Radio Edit", "Acoustic", "Instrumental" })
+            {
+                const auto version = "Song (feat. Guest) (" + juce::String (qualifier) + ")";
+                expect (! LyricsRecordingMatch::matches (version, "Artist", "Album", 120,
+                                                        "Song", "Artist, Guest", "Album", 120));
+                expect (LyricsRecordingMatch::matches (version, "Artist", "Album", 120,
+                    "Song (" + juce::String (qualifier) + ")", "Artist, Guest", "Album", 120));
+            }
+            expect (! LyricsRecordingMatch::matches ("Song (feat. Other Guest)", "Artist", "Album", 120,
+                                                     "Song", "Artist, Guest", "Album", 120));
+            expect (! LyricsRecordingMatch::matches ("Song (feat. Guest Remix)", "Artist", "Album", 120,
+                                                     "Song", "Artist", "Album", 120));
+            expect (! LyricsRecordingMatch::matches ("Song (feat. Guest)", "Artist", "Album", 124,
+                                                     "Song", "Artist, Guest", "Album", 120));
+        }
         beginTest ("Automatic exact match caches lyrics for an offline restart");
         const auto directory = juce::File::getCurrentWorkingDirectory().getChildFile ("build")
             .getNonexistentChildFile ("lyrics-services", "");
@@ -175,26 +216,287 @@ public:
                     auto body = record (mismatch == 0 ? "Other" : "Song", mismatch == 1 ? "Other" : "Artist", mismatch == 2 ? 123.0 : 120.0);
                     if (mismatch == 3) body = body.replace ("Album", "Other album");
                     if (! url.toString (true).contains ("track_name=Song")) return LyricsService::HttpResponse { 400, {}, "Missing title" };
+                    if (url.getSubPath() == "api/search") return LyricsService::HttpResponse { 200, "[]", {} };
                     return LyricsService::HttpResponse { 200, body, {} };
                 });
             loaded.reset(); service.load (track, receive);
             if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::notFound);
         }
 
+        beginTest ("Automatic signature matching accepts punctuation boundaries without dropping recording qualifiers");
+        {
+            auto formatted = track;
+            formatted.title = juce::String::fromUTF8 ("연애의 조건 (LOVE OPTIONS)");
+            LyricsService service (directory.getChildFile ("formatting"),
+                [&] (const juce::URL& url, const LyricsService::Cancelled&)
+                {
+                    expectEquals (url.getSubPath(), juce::String ("api/get"));
+                    return LyricsService::HttpResponse { 200,
+                        record (juce::String::fromUTF8 ("연애의 조건(LOVE OPTIONS)")), {} };
+                });
+            loaded.reset(); service.load (formatted, receive);
+            if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::ready);
+        }
+        beginTest ("Automatic search recovers an unavailable signature and caches the matching recording");
+        {
+            int lookups = 0;
+            const auto searchCache = directory.getChildFile ("search-fallback");
+            {
+                LyricsService service (searchCache, [&] (const juce::URL& url, const LyricsService::Cancelled&)
+                {
+                    ++lookups;
+                    if (url.getSubPath() == "api/get") return LyricsService::HttpResponse { 404, "{}", {} };
+                    expectEquals (url.getSubPath(), juce::String ("api/search"));
+                    expectEquals (url.getParameterValues()[url.getParameterNames().indexOf ("track_name")], track.title);
+                    expectEquals (url.getParameterValues()[url.getParameterNames().indexOf ("artist_name")], track.artist);
+                    expect (! url.getParameterNames().contains ("q"));
+                    return LyricsService::HttpResponse { 200, "[" + record ("Song (Live)")
+                        + "," + record ("Song", "Other Artist") + "," + record() + "]", {} };
+                });
+                loaded.reset(); service.load (track, receive);
+                if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::ready);
+                loaded.reset(); service.load (track, receive);
+                if (waitLoaded()) expect (loaded->document.isSynced());
+                expectEquals (lookups, 2);
+            }
+            LyricsService reopened (searchCache, [&] (const auto&, const auto&)
+                { ++lookups; return LyricsService::HttpResponse { 0, {}, "Offline" }; });
+            loaded.reset(); reopened.load (track, receive);
+            if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::ready);
+            expectEquals (lookups, 2);
+        }
+        beginTest ("Collaborative credits recover a primary-artist LRCLIB recording and manual choices");
+        {
+            auto collaboration = track;
+            collaboration.title = "Someone Said";
+            collaboration.artist = juce::String::fromUTF8 ("Skrillex, Varg2™, Eurohead, Whitearmor & swedm®");
+            collaboration.album = "Kora - Single";
+            collaboration.durationSeconds = 168.4;
+            const auto hit = record (collaboration.title, "Skrillex", 168).replace ("Album", collaboration.album);
+            LyricsService service (directory.getChildFile ("collaborative-credit"),
+                [&] (const juce::URL& url, const LyricsService::Cancelled&)
+                {
+                    if (url.getSubPath() == "api/get") return LyricsService::HttpResponse { 404, "{}", {} };
+                    const auto artistIndex = url.getParameterNames().indexOf ("artist_name");
+                    const auto artist = artistIndex >= 0 ? url.getParameterValues()[artistIndex] : juce::String {};
+                    return LyricsService::HttpResponse { 200, artist == "Skrillex" ? "[" + hit + "]" : "[]", {} };
+                });
+            loaded.reset(); service.load (collaboration, receive);
+            if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::ready);
+            std::optional<LyricsSearchResponse> choices;
+            service.search (collaboration, collaboration.title + " " + collaboration.artist,
+                            [&] (auto response) { choices = std::move (response); });
+            expect (pumpUntil ([&] { return choices.has_value(); }));
+            if (choices) expectEquals (static_cast<int> (choices->results.size()), 1);
+        }
+        beginTest ("Broader artist queries preserve credit boundaries version duration and ambiguity");
+        {
+            auto collaboration = track;
+            collaboration.artist = "Artist feat. Guest";
+            const std::vector<std::pair<juce::String, bool>> cases {
+                { "[" + record() + "]", true },
+                { "[" + record ("Song", "Art") + "]", false },
+                { "[" + record ("Song", "Artist Two") + "]", false },
+                { "[" + record ("Song (Live)") + "]", false },
+                { "[" + record ("Song", "Artist", 124) + "]", false },
+                { "[" + record().replace ("Album", "Other album") + "]", false },
+                { "[" + record() + "," + record().replace ("Network lyric", "Alternate lyric") + "]", false }
+            };
+            for (size_t index = 0; index < cases.size(); ++index)
+            {
+                LyricsService service (directory.getChildFile ("credit-boundaries-" + juce::String (static_cast<int> (index))),
+                    [&] (const juce::URL& url, const LyricsService::Cancelled&)
+                    {
+                        if (url.getSubPath() == "api/get") return LyricsService::HttpResponse { 404, "{}", {} };
+                        const auto artistIndex = url.getParameterNames().indexOf ("artist_name");
+                        const auto fullCredit = artistIndex >= 0 && url.getParameterValues()[artistIndex] == collaboration.artist;
+                        return LyricsService::HttpResponse { 200, fullCredit ? "[]" : cases[index].first, {} };
+                    });
+                loaded.reset(); service.load (collaboration, receive);
+                if (waitLoaded()) expect (loaded->state == (cases[index].second ? LyricsLoadResult::State::ready
+                                                                             : LyricsLoadResult::State::notFound));
+            }
+        }
+        beginTest ("Title-only fallback recovers exact metadata while conflicts stop broader lookup");
+        for (const bool conflict : { false, true })
+        {
+            int titleQueries = 0;
+            LyricsService service (directory.getChildFile (conflict ? "broader-conflict" : "broader-title"),
+                [&] (const juce::URL& url, const LyricsService::Cancelled&)
+                {
+                    if (url.getSubPath() == "api/get") return LyricsService::HttpResponse { 404, "{}", {} };
+                    if (url.getParameterNames().contains ("artist_name"))
+                        return LyricsService::HttpResponse { 200, conflict
+                            ? "[" + record() + "," + record().replace ("Network lyric", "Conflicting lyric") + "]" : "[]", {} };
+                    ++titleQueries;
+                    return LyricsService::HttpResponse { 200, "[" + record() + "]", {} };
+                });
+            loaded.reset(); service.load (track, receive);
+            if (waitLoaded()) expect (loaded->state == (conflict ? LyricsLoadResult::State::notFound
+                                                               : LyricsLoadResult::State::ready));
+            expectEquals (titleQueries, conflict ? 0 : 1);
+        }
+        beginTest ("Automatic matching checks conflicts beyond the manual display limit");
+        {
+            juce::StringArray candidates;
+            for (int index = 0; index < 20; ++index) candidates.add (record());
+            candidates.add (record().replace ("Network lyric", "Conflicting lyric"));
+            LyricsService service (directory.getChildFile ("late-conflict"),
+                [&] (const juce::URL& url, const LyricsService::Cancelled&)
+                {
+                    return url.getSubPath() == "api/get" ? LyricsService::HttpResponse { 404, "{}", {} }
+                        : LyricsService::HttpResponse { 200, "[" + candidates.joinIntoString (",") + "]", {} };
+                });
+            loaded.reset(); service.load (track, receive);
+            if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::notFound);
+        }
+        beginTest ("Partial credits require known duration and album and preserve artist-name boundaries");
+        for (int missing = 0; missing < 3; ++missing)
+        {
+            auto collaboration = track;
+            collaboration.artist = "Artist & Guest";
+            if (missing == 0) collaboration.durationSeconds = 0;
+            if (missing == 1) collaboration.album.clear();
+            LyricsService service (directory.getChildFile ("credit-evidence-" + juce::String (missing)),
+                [&] (const juce::URL& url, const LyricsService::Cancelled&)
+                {
+                    const auto hit = record ("Song", missing == 2 ? "Artist Guest" : "Artist");
+                    return LyricsService::HttpResponse { 200, url.getSubPath() == "api/get" ? hit : "[" + hit + "]", {} };
+                });
+            loaded.reset(); service.load (collaboration, receive);
+            if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::notFound);
+        }
+        beginTest ("Explicit manual queries retain their search scope after an empty result");
+        {
+            int lookups = 0;
+            LyricsService service (directory.getChildFile ("custom-query"),
+                [&] (const juce::URL&, const LyricsService::Cancelled&)
+                { ++lookups; return LyricsService::HttpResponse { 200, "[]", {} }; });
+            std::optional<LyricsSearchResponse> choices;
+            service.search (track, "Song live", [&] (auto response) { choices = std::move (response); });
+            expect (pumpUntil ([&] { return choices.has_value(); }));
+            if (choices) expect (choices->results.empty() && choices->error.isEmpty());
+            expectEquals (lookups, 1);
+        }
+        beginTest ("Automatic search uses album identity and leaves conflicting recordings for manual selection");
+        {
+            const auto alternate = record().replace ("Network lyric", "Alternate lyric");
+            const std::vector<std::pair<juce::String, bool>> cases {
+                { "[" + alternate.replace ("Album", "Compilation") + "," + record() + "]", true },
+                { "[" + alternate + "," + record() + "]", false },
+                { "[" + record().replace ("Album", "Compilation") + "]", true },
+                { "[" + alternate.replace ("Album", "Compilation") + "," + record().replace ("Album", "Single") + "]", false },
+                { "[" + record() + "," + record() + "]", true },
+                { "[" + record ("Song (Live)") + "," + record ("Song", "Other artist") + "," + record ("Song", "Artist", 130) + "]", false }
+            };
+            for (size_t i = 0; i < cases.size(); ++i)
+            {
+                LyricsService service (directory.getChildFile ("search-candidates-" + juce::String (static_cast<int> (i))),
+                    [&] (const juce::URL& url, const LyricsService::Cancelled&)
+                    { return url.getSubPath() == "api/get" ? LyricsService::HttpResponse { 404, "{}", {} }
+                                                         : LyricsService::HttpResponse { 200, cases[i].first, {} }; });
+                loaded.reset(); service.load (track, receive);
+                if (waitLoaded()) expect (loaded->state == (cases[i].second ? LyricsLoadResult::State::ready : LyricsLoadResult::State::notFound));
+            }
+        }
+        beginTest ("Unknown duration requires a matching album and a unique recording before decoded duration arrives");
+        {
+            auto missingDuration = track;
+            missingDuration.durationSeconds = 0;
+            int lookups = 0;
+            LyricsService service (directory.getChildFile ("duration-late"),
+                [&] (const juce::URL& url, const LyricsService::Cancelled&)
+                {
+                    ++lookups;
+                    if (url.getSubPath() == "api/get") return LyricsService::HttpResponse { 200, record(), {} };
+                    return LyricsService::HttpResponse { 200, "[" + record() + "," + record ("Song", "Artist", 150) + "]", {} };
+                });
+            loaded.reset(); service.load (missingDuration, receive);
+            if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::notFound);
+            missingDuration.durationSeconds = track.durationSeconds;
+            loaded.reset(); service.load (missingDuration, receive);
+            if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::ready);
+            expectEquals (lookups, 2);
+            missingDuration.durationSeconds = 0;
+            LyricsService unique (directory.getChildFile ("duration-unique"),
+                [&] (const juce::URL& url, const LyricsService::Cancelled&)
+                {
+                    expectEquals (url.getSubPath(), juce::String ("api/search"));
+                    return LyricsService::HttpResponse { 200, "[" + record() + "]", {} };
+                });
+            loaded.reset(); unique.load (missingDuration, receive);
+            if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::ready);
+        }
+        beginTest ("Rate limits and server errors do not trigger automatic search retries");
+        {
+            for (int code : { 429, 500, 503 })
+            {
+                int lookups = 0;
+                LyricsService service (directory.getChildFile ("http-failure-" + juce::String (code)),
+                    [&] (const juce::URL&, const LyricsService::Cancelled&)
+                    { ++lookups; return LyricsService::HttpResponse { code, "{}", {} }; });
+                loaded.reset(); service.load (track, receive);
+                if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::networkError);
+                expectEquals (lookups, 1);
+            }
+        }
+        beginTest ("Malformed automatic provider responses stay visible and a valid fallback clears the failure");
+        {
+            for (const auto response : { juce::String ("{}"), juce::String ("[{}]"), juce::String ("[]") })
+            {
+                LyricsService service (directory.getChildFile (juce::Uuid().toString()),
+                    [&] (const juce::URL& url, const LyricsService::Cancelled&)
+                    { return LyricsService::HttpResponse { 200, url.getSubPath() == "api/get" ? "{}" : response, {} }; });
+                loaded.reset(); service.load (track, receive);
+                if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::invalid && loaded->error.isNotEmpty());
+            }
+            LyricsService recovered (directory.getChildFile ("malformed-recovered"),
+                [] (const juce::URL& url, const LyricsService::Cancelled&)
+                { return LyricsService::HttpResponse { 200, url.getSubPath() == "api/get" ? "{}" : "[" + record() + "]", {} }; });
+            loaded.reset(); recovered.load (track, receive);
+            if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::ready && loaded->error.isEmpty());
+        }
+        beginTest ("Valid metadata with no lyric text remains a quiet miss and is absent from manual choices");
+        {
+            auto json = juce::JSON::parse (record());
+            json.getDynamicObject()->setProperty ("plainLyrics", juce::var {});
+            json.getDynamicObject()->setProperty ("syncedLyrics", juce::var {});
+            const auto missing = juce::JSON::toString (json);
+            LyricsService service (directory.getChildFile ("valid-empty"),
+                [&] (const juce::URL& url, const LyricsService::Cancelled&)
+                { return LyricsService::HttpResponse { 200, url.getSubPath() == "api/get" ? missing : "[" + missing + "]", {} }; });
+            loaded.reset(); service.load (track, receive);
+            if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::notFound && loaded->error.isEmpty());
+            std::optional<LyricsSearchResponse> search;
+            service.search (track, {}, [&] (auto response) { search = std::move (response); });
+            expect (pumpUntil ([&] { return search.has_value(); }));
+            if (search) expect (search->results.empty() && search->error.isEmpty());
+        }
+
         beginTest ("Manual selection persists a chosen search result as a local override");
         {
+            auto missingMetadata = track;
+            missingMetadata.source.kind = TrackSource::Kind::catalog;
+            missingMetadata.source.provider = "archive";
+            missingMetadata.source.itemId = "untimed";
+            missingMetadata.album.clear();
+            missingMetadata.durationSeconds = 0;
             LyricsService service (cache, [] (const juce::URL& url, const LyricsService::Cancelled&)
             {
-                return LyricsService::HttpResponse { 200, url.toString (false).contains ("/search") ? "[" + record ("Alternate") + "]" : record(), {} };
+                if (url.getParameterValues()[url.getParameterNames().indexOf ("q")] != "Song Artist")
+                    return LyricsService::HttpResponse { 400, {}, {} };
+                return LyricsService::HttpResponse { 200, "[" + record ("Alternate") + "]", {} };
             });
             std::optional<LyricsSearchResponse> search;
-            service.search (track, "Alternate", [&] (auto result) { search = std::move (result); });
+            service.search (missingMetadata, {}, [&] (auto result) { search = std::move (result); });
             expect (pumpUntil ([&] { return search.has_value(); }));
             if (search && ! search->results.empty())
             {
                 expectEquals (search->results.front().title, juce::String ("Alternate"));
-                loaded.reset(); service.chooseResult (track, search->results.front(), receive);
+                loaded.reset(); service.chooseResult (missingMetadata, search->results.front(), receive);
                 if (waitLoaded()) expectEquals (loaded->document.plainText, juce::String ("Network lyric"));
+                loaded.reset(); service.load (missingMetadata, receive);
+                if (waitLoaded()) expectEquals (loaded->document.sourceLabel, juce::String ("LRCLIB (selected)"));
             }
             else expect (false, "Search returned no selectable lyric");
         }
@@ -429,8 +731,9 @@ public:
                 service.loadSource (remote, "source-revision-2", std::make_shared<std::atomic_bool> (false), unavailable, receive);
                 if (waitLoaded())
                 {
-                    expect (loaded->state == LyricsLoadResult::State::networkError);
-                    expect (loaded->document.lines.empty() && loaded->document.plainText.isEmpty());
+                    expect (loaded->state == LyricsLoadResult::State::ready);
+                    expectEquals (loaded->document.sourceLabel, juce::String ("LRCLIB"));
+                    expectEquals (loaded->document.plainText, juce::String ("Network lyric"));
                 }
                 expectEquals (cacheFile.loadFileAsString(), oldCache);
                 beginTest ("A recovered source replaces its legacy cache with complete streams");
@@ -449,16 +752,54 @@ public:
                 expectEquals (failedRequests.load(), 3);
             }
         }
+        beginTest ("Catalogue tracks fall back to LRCLIB for missing or empty source lyrics and reuse the result offline");
+        {
+            auto remote = track;
+            remote.file = juce::File {};
+            remote.source.kind = TrackSource::Kind::catalog;
+            remote.source.provider = "archive";
+            remote.source.itemId = "fallback";
+            std::atomic<int> metadataCalls { 0 };
+            LyricsService service (directory.getChildFile ("catalog-fallback"),
+                [&] (const juce::URL& url, const LyricsService::Cancelled&)
+                {
+                    ++metadataCalls;
+                    if (url.getParameterValues()[url.getParameterNames().indexOf ("track_name")] != remote.title)
+                        return LyricsService::HttpResponse { 404, {}, {} };
+                    return LyricsService::HttpResponse { 200, record(), {} };
+                });
+            const auto load = [&] (LyricsService::SourceLookup source, bool refresh)
+            {
+                loaded.reset();
+                service.loadSource (remote, "source", std::make_shared<std::atomic_bool> (false),
+                                    std::move (source), receive, refresh);
+                if (waitLoaded())
+                {
+                    expect (loaded->state == LyricsLoadResult::State::ready, loaded->error);
+                    expect (loaded->error.isEmpty());
+                    expectEquals (loaded->document.sourceLabel, juce::String ("LRCLIB"));
+                }
+            };
+            load ({}, false);
+            load ([] (const auto&, LyricsBundle&) { return juce::Result::ok(); }, true);
+            expect (service.setOnlineLookupEnabled (false).wasOk());
+            load ([] (const auto&, LyricsBundle&) { return juce::Result::fail ("Offline"); }, false);
+            expectEquals (metadataCalls.load(), 2);
+            remote.durationSeconds += 20;
+            loaded.reset(); service.load (remote, receive);
+            if (waitLoaded()) expect (loaded->state == LyricsLoadResult::State::notFound);
+        }
         beginTest ("Translation and reading visibility persist without overwriting online lookup");
         {
             const auto settingsCache = directory.getChildFile ("annotation-settings");
             {
                 LyricsService service (settingsCache, http);
                 expect (service.isTranslationVisible() && service.isRomanizationVisible());
+                expect (service.getFontFamily().isEmpty());
+                expect (service.setFontFamily ("Georgia").wasOk());
                 expect (service.setTranslationVisible (false).wasOk());
                 expect (service.setOnlineLookupEnabled (false).wasOk());
                 expect (service.setRomanizationVisible (false).wasOk());
-                expect (service.setFontFamily ("Georgia").wasOk());
             }
             {
                 LyricsService service (settingsCache, http);
@@ -568,9 +909,9 @@ public:
             LyricsService service (directory.getChildFile ("invalid-metadata"),
                 [&] (const juce::URL&, const LyricsService::Cancelled&)
                 { ++invalidRequests; return LyricsService::HttpResponse { 200, record(), {} }; });
-            auto invalid = track; invalid.durationSeconds = 0.0;
+            auto invalid = track; invalid.durationSeconds = 0.0; invalid.album.clear();
             loaded.reset(); service.load (invalid, receive); waitLoaded();
-            invalid.durationSeconds = 3601.0;
+            invalid.durationSeconds = -1.0;
             loaded.reset(); service.load (invalid, receive); waitLoaded();
             invalid.durationSeconds = 120.0; invalid.artist = {};
             loaded.reset(); service.load (invalid, receive); waitLoaded();

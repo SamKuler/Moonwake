@@ -56,13 +56,14 @@ public:
     // even after navigation; writes for an older song leave the current read intact.
     void load (TrackItem, LoadCallback, bool refreshOnline = false);
     using SourceLookup = std::function<juce::Result (const std::atomic_bool&, LyricsBundle&)>;
+    enum class Lookup { catalogue, externalMedia };
     void loadSource (TrackItem, juce::String cacheIdentity, std::shared_ptr<std::atomic_bool>,
-                     SourceLookup, LoadCallback, bool refresh = false);
+                     SourceLookup, LoadCallback, bool refresh = false, Lookup = Lookup::catalogue);
     void importFile (TrackItem, juce::File lyricsFile, LoadCallback);
     void search (TrackItem, juce::String query, SearchCallback);
     void chooseResult (TrackItem, LyricsSearchResult, LoadCallback);
     // Removes the selected/imported override and downloaded cache. Offset remains.
-    void reset (TrackItem, LoadCallback);
+    void reset (TrackItem, LoadCallback, Lookup = Lookup::catalogue);
     void cancel();
 
     // Offset writes are serialized with source work and do not cancel a load.

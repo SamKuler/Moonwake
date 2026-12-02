@@ -673,7 +673,8 @@ void MainComponent::refreshLyricsTrack()
             : "Choose a song to get started.");
     const auto signature = sourceTrack ? LyricsService::trackKey (*sourceTrack) + "|" + sourceTrack->file.getFullPathName()
         + "|" + sourceTrack->title + "|" + sourceTrack->artist + "|" + sourceTrack->album
-        + "|" + lyricsDependency + "|" + juce::String (sourceTrack->durationSeconds, 3) + "|" + juce::String (sourceTrack->fileModifiedAtMs) : juce::String {};
+        + "|" + (hasSystemMedia ? controller.musicSources().externalLyricsKey() : lyricsDependency)
+        + "|" + juce::String (controller.musicSources().lyricsDuration (*sourceTrack), 3) + "|" + juce::String (sourceTrack->fileModifiedAtMs) : juce::String {};
     if (signature == lyricsTrackSignature)
     {
         // A cached song can move into a new queue entry while retaining the same lyric identity.
@@ -704,11 +705,14 @@ void MainComponent::reloadLyrics (bool refreshOnline)
 {
     if (! lyricsTrack) return;
     lyricsLoading = true;
-    lyricsView.setStatus ("Finding lyrics", lyricsTrack->title);
+    lyricsView.setStatus ("Finding lyrics", {});
     const auto key = LyricsService::trackKey (*lyricsTrack);
-    controller.musicSources().loadLyrics (*lyricsService, *lyricsTrack,
-        [safe = juce::Component::SafePointer<MainComponent> (this), key, revision = lyricsOffsetRevision] (LyricsLoadResult result)
-        { if (safe) safe->applyLyricsResult (key, std::move (result), revision); }, refreshOnline);
+    auto completion = [safe = juce::Component::SafePointer<MainComponent> (this), key, revision = lyricsOffsetRevision]
+        (LyricsLoadResult result) { if (safe) safe->applyLyricsResult (key, std::move (result), revision); };
+    if (controller.isLiveInputSelected() && controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID)
+        controller.musicSources().loadExternalLyrics (*lyricsService, *lyricsTrack, std::move (completion), refreshOnline);
+    else
+        controller.musicSources().loadLyrics (*lyricsService, *lyricsTrack, std::move (completion), refreshOnline);
 }
 
 void MainComponent::applyLyricsResult (const juce::String& key, LyricsLoadResult result, uint64_t offsetRevision)
@@ -743,15 +747,14 @@ LyricsService::LoadCallback MainComponent::lyricsActionCallback (const TrackItem
         if (! safe) return;
         const auto current = safe->lyricsTrack && key == LyricsService::trackKey (*safe->lyricsTrack);
         if (current) safe->lyricsLoading = false;
-        if (result.error.isNotEmpty())
+        if (result.error.isNotEmpty() && (result.state != LyricsLoadResult::State::ready || safe->lyricsDocument || ! current))
         {
-            safe->showStatus (result.error, true);
-            if (result.state != LyricsLoadResult::State::ready || safe->lyricsDocument)
-            {
-                if (current && ! safe->lyricsDocument)
-                    safe->lyricsView.setStatus ("Lyrics unavailable", result.error);
-                return;
-            }
+            if (current && ! safe->lyricsDocument)
+                safe->lyricsView.setStatus ("Lyrics unavailable", result.error);
+            if (! current || safe->lyricsDocument || ! safe->lyricsView.isShowing())
+                safe->showStatus (result.error, true);
+            if (current) safe->updateLyricsControls();
+            return;
         }
         safe->applyLyricsResult (key, std::move (result), revision);
     };
@@ -773,21 +776,27 @@ void MainComponent::searchLyrics (TrackItem track)
     const auto key = LyricsService::trackKey (track);
     if (! lyricsTrack || key != LyricsService::trackKey (*lyricsTrack)) return;
     lyricsLoading = false;
-    if (! lyricsDocument) lyricsView.setStatus ("Searching online", track.title);
+    if (! lyricsDocument) lyricsView.setStatus ("Searching online", {});
     lyricsService->search (track, {},
         [safe = juce::Component::SafePointer<MainComponent> (this), track, key] (LyricsSearchResponse response)
         {
             if (! safe || ! safe->lyricsTrack || key != LyricsService::trackKey (*safe->lyricsTrack)) return;
             if (response.error.isNotEmpty())
             {
-                safe->showStatus (response.error, true);
                 if (! safe->lyricsDocument) safe->lyricsView.setStatus ("Search unavailable", response.error);
+                if (safe->lyricsDocument || ! safe->lyricsView.isShowing()) safe->showStatus (response.error, true);
                 return;
             }
             if (response.results.empty())
             {
                 if (! safe->lyricsDocument) safe->lyricsView.setStatus ("No lyrics found", "Import an LRC file from Lyrics options.");
-                safe->showStatus ("No matching lyrics found. You can import an LRC file.");
+                else if (safe->lyricsView.isShowing())
+                {
+                    juce::PopupMenu menu;
+                    menu.setLookAndFeel (&safe->lyricsActionsButton.getLookAndFeel());
+                    menu.addItem (1, "No matching recordings", false);
+                    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&safe->lyricsActionsButton));
+                }
                 return;
             }
             if (! safe->lyricsDocument) safe->lyricsView.setStatus ("Choose a recording", "Select a matching result, or import an LRC file.");
@@ -879,6 +888,8 @@ void MainComponent::showLyricsActions()
     if (! lyricsTrack) return;
     const auto track = *lyricsTrack;
     const auto offset = lyricsOffsetSeconds;
+    const auto lookup = track.fileIdentity.startsWith ("system:")
+        ? LyricsService::Lookup::externalMedia : LyricsService::Lookup::catalogue;
     juce::PopupMenu menu;
     menu.setLookAndFeel (&lyricsActionsButton.getLookAndFeel());
     if (lyricsDocument && lyricsDocument->sourceLabel.isNotEmpty())
@@ -890,7 +901,7 @@ void MainComponent::showLyricsActions()
     menu.addItem (10, "Show pronunciation", true, lyricsService->isRomanizationVisible());
     menu.addItem (11, "Lyrics appearance...");
     menu.addSeparator();
-    menu.addItem (1, "Find lyrics online...");
+    menu.addItem (1, "Search LRCLIB...");
     menu.addItem (2, "Import LRC or text...");
     menu.addItem (3, "Reload lyrics", ! lyricsLoading);
     menu.addItem (4, "Use automatic lyrics");
@@ -902,7 +913,7 @@ void MainComponent::showLyricsActions()
     menu.addSeparator();
     menu.addItem (8, "Find online automatically", true, lyricsService->isOnlineLookupEnabled());
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&lyricsActionsButton),
-        [safe = juce::Component::SafePointer<MainComponent> (this), track, offset] (int action)
+        [safe = juce::Component::SafePointer<MainComponent> (this), track, offset, lookup] (int action)
         {
             if (! safe) return;
             switch (action)
@@ -923,11 +934,12 @@ void MainComponent::showLyricsActions()
                 case 4:
                     safe->lyricsService->reset (track, [safe, track] (LyricsLoadResult result)
                     {
-                        if (! safe || ! safe->lyricsTrack || LyricsService::trackKey (*safe->lyricsTrack) != LyricsService::trackKey (track)) return;
-                        if (result.error.isNotEmpty() || track.source.kind != TrackSource::Kind::catalog)
+                        if (! safe) return;
+                        if (result.error.isNotEmpty())
                             safe->lyricsActionCallback (track) (std::move (result));
-                        else safe->reloadLyrics();
-                    });
+                        else if (safe->lyricsTrack && LyricsService::trackKey (*safe->lyricsTrack) == LyricsService::trackKey (track))
+                            safe->reloadLyrics();
+                    }, lookup);
                     break;
                 case 5: safe->changeLyricsOffset (track, offset + 0.25); break;
                 case 6: safe->changeLyricsOffset (track, offset - 0.25); break;
