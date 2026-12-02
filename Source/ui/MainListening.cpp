@@ -625,19 +625,23 @@ bool MainComponent::seekSystemPlayback (double seconds, const juce::String& expe
     return true;
 }
 
-MainComponent::LyricsPlaybackPosition MainComponent::lyricsPlaybackPosition()
+MainComponent::LyricsPlaybackPosition MainComponent::lyricsPlaybackPosition (double offsetSeconds)
 {
     if (! controller.isLiveInputSelected())
     {
         const auto* selected = controller.getPlaylist().getSelectedTrack();
         if (selected == nullptr) return {};
-        return { selected->id, selected->id == controller.getLoadedTrackId()
-            ? std::optional<double> (controller.getCurrentPositionSeconds()) : std::nullopt };
+        const auto loaded = selected->id == controller.getLoadedTrackId();
+        const auto duration = loaded ? controller.getLengthInSeconds() : selected->durationSeconds;
+        return { selected->id, loaded
+            ? std::optional<double> (controller.getCurrentPositionSeconds() + offsetSeconds) : std::nullopt,
+            duration > 0 ? duration + offsetSeconds : 0.0 };
     }
     const auto media = systemNowPlayingService.snapshot();
     if (controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID
         && media->availabilityResolved && media->hasMedia())
-        return { "system:" + media->identity, systemPlaybackPosition (*media) };
+        return { "system:" + media->identity, systemPlaybackPosition (*media) + offsetSeconds,
+                 media->durationSeconds > 0 ? media->durationSeconds + offsetSeconds : 0.0 };
     return {};
 }
 
@@ -690,8 +694,8 @@ void MainComponent::refreshLyricsTrack()
         {
             if (lyricsTrack && lyricsTrack->id != sourceTrack->id && lyricsDocument)
             {
-                const auto playback = lyricsPlaybackPosition();
-                lyricsView.setDocument (lyricsDocument, sourceTrack->id, playback.seconds.value_or (0.0) + lyricsOffsetSeconds);
+                const auto playback = lyricsPlaybackPosition (lyricsOffsetSeconds);
+                lyricsView.setDocument (lyricsDocument, sourceTrack->id, playback.seconds.value_or (lyricsOffsetSeconds), playback.endSeconds);
             }
             lyricsTrack = *sourceTrack;
         }
@@ -744,7 +748,8 @@ void MainComponent::applyLyricsResult (const juce::String& key, LyricsLoadResult
         lyricsDocument = std::make_shared<const LyricsDocument> (std::move (result.document));
         lyricsView.setStatus (lyricsDocument->instrumental ? "Instrumental" : "Lyrics",
             lyricsDocument->instrumental ? "This recording has no vocals." : juce::String {});
-        lyricsView.setDocument (lyricsDocument, playback.trackId, playback.seconds.value_or (0.0) + lyricsOffsetSeconds);
+        lyricsView.setDocument (lyricsDocument, playback.trackId, playback.seconds.value_or (0.0) + lyricsOffsetSeconds,
+                               playback.endSeconds > 0 ? playback.endSeconds + lyricsOffsetSeconds : 0.0);
     }
     else
     {
@@ -850,8 +855,8 @@ void MainComponent::changeLyricsOffset (TrackItem track, double seconds)
     if (current)
     {
         lyricsOffsetSeconds = seconds;
-        const auto playback = lyricsPlaybackPosition();
-        if (playback.seconds) lyricsView.setPlaybackPosition (*playback.seconds + seconds, playback.trackId);
+        const auto playback = lyricsPlaybackPosition (seconds);
+        if (playback.seconds) lyricsView.setPlaybackPosition (*playback.seconds, playback.trackId, playback.endSeconds);
     }
     lyricsService->setTimingOffset (track, seconds,
         [safe = juce::Component::SafePointer<MainComponent> (this), key, previous, revision] (juce::Result result)

@@ -18,8 +18,8 @@ public:
     ~LyricsComponent() override;
 
     void setDocument (std::shared_ptr<const LyricsDocument>, juce::String trackIdentity = {},
-                      std::optional<double> initialPosition = {});
-    void setPlaybackPosition (double lyricTimeSeconds, const juce::String& trackIdentity = {});
+                      std::optional<double> initialPosition = {}, double endPosition = 0.0);
+    void setPlaybackPosition (double lyricTimeSeconds, const juce::String& trackIdentity = {}, double endPosition = 0.0);
     void setStatus (juce::String title, juce::String detail);
     void setFollowing (bool);
     void setSeekEnabled (bool);
@@ -91,7 +91,7 @@ private:
     juce::String fontFamily;
     float textScale = 1.0f, lineSpacingScale = 1.0f;
     mutable std::vector<SkinResolvedFontFace> fontFaces;
-    double playbackPosition = 0;
+    double playbackPosition = 0, playbackEndPosition = 0;
     int activeLine = -1, keyboardLine = -1, hoveredLine = -1;
     std::optional<juce::Point<float>> mousePosition;
     float scrollPosition = 0, targetScroll = 0, documentHeight = 0;

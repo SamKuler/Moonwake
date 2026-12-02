@@ -2070,7 +2070,8 @@ void MainComponent::timerCallback (int timerID)
             const auto playback = lyricsPlaybackPosition();
             if (playback.trackId != (lyricsTrack ? lyricsTrack->id : juce::String {})) refreshLyricsTrack();
             if (playback.seconds)
-                lyricsView.setPlaybackPosition (*playback.seconds + lyricsOffsetSeconds, playback.trackId);
+                lyricsView.setPlaybackPosition (*playback.seconds + lyricsOffsetSeconds, playback.trackId,
+                                               playback.endSeconds > 0 ? playback.endSeconds + lyricsOffsetSeconds : 0.0);
         }
         const auto showLiveMeter = activeLayoutState.liveInput && liveLevelMeter.isShowing();
         if (outputStage.isShowing() || outputMixer.isShowing() || showLiveMeter)

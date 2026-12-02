@@ -98,8 +98,9 @@ private:
     {
         juce::String trackId;
         std::optional<double> seconds;
+        double endSeconds = 0.0;
     };
-    LyricsPlaybackPosition lyricsPlaybackPosition();
+    LyricsPlaybackPosition lyricsPlaybackPosition (double offsetSeconds = 0.0);
     double systemPlaybackPosition (const SystemNowPlayingSnapshot&);
     bool seekSystemPlayback (double seconds, const juce::String& expectedIdentity);
     void requestPresentation (PlayerPresentation);

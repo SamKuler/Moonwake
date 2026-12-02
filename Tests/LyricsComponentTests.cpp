@@ -230,7 +230,7 @@ public:
         {
             component.onSeek = [] (double) { return true; };
             component.setPlaybackPosition (1);
-            const juce::Point<float> point (30, component.rows[0].y + component.rows[0].height / 2);
+            const juce::Point<float> point (30, component.rows[0].y - component.scrollPosition + component.rows[0].height / 2);
             const auto source = juce::Desktop::getInstance().getMainMouseSource();
             const juce::MouseEvent event (source, point, {}, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                 &component, &component, juce::Time::getCurrentTime(), point, juce::Time::getCurrentTime(), 0, false);
@@ -336,10 +336,15 @@ public:
             component.setPlaybackPosition (9);
         }
 
-        beginTest ("Playback focus sharpens in place and then follows lines with stable type metrics");
+        beginTest ("The first lyric scrolls from below the empty focus row with stable type metrics");
         {
             component.setPlaybackPosition (0);
             const auto initialHeight = component.rows.front().height;
+            const auto anchor = component.getHeight() * component.followAnchor;
+            expectWithinAbsoluteError (component.rows.front().y - anchor,
+                                       initialHeight + component.lineGap, 0.01f);
+            expectEquals (component.rowAt ({ component.padding + 10, anchor + initialHeight / 2 }), -1);
+            saveCapture ("intro-before", component.createComponentSnapshot (component.getLocalBounds()));
             auto ordinary = component.contextFor (0, { 0, 0, 280, 120 });
             ordinary.state.selected = false;
             auto selected = ordinary;
@@ -351,11 +356,14 @@ public:
             animation.setReduceMotionEnabled (false);
             component.setPlaybackPosition (1);
             expect (component.isTimerRunning());
+            expect (component.targetScroll > component.scrollPosition);
             expectWithinAbsoluteError (component.focusActivation, 0.0f, 0.001f);
             component.lastAnimationTime -= 35;
             component.timerCallback();
             expect (component.focusActivation > 0.0f && component.focusActivation < 1.0f);
-            expectWithinAbsoluteError (component.scrollPosition, 0.0f, 0.01f);
+            expect (component.scrollPosition > 0.0f && component.scrollPosition < component.targetScroll);
+            expect (component.rows.front().y - component.scrollPosition > anchor);
+            saveCapture ("intro-entering", component.createComponentSnapshot (component.getLocalBounds()));
             component.createComponentSnapshot (component.getLocalBounds());
             const auto cached = component.rows.front().parts.front().blurredText.getPixelData();
             expect (cached != nullptr, "The first cue blends from its cached soft image");
@@ -392,6 +400,10 @@ public:
                 expect (cjk.isValid() && edgeEnergy (cjk) > 0,
                         "Inactive CJK lyrics retain their native font fallback glyphs");
             }
+            component.lastAnimationTime -= 10000;
+            component.timerCallback();
+            expectWithinAbsoluteError (component.rows.front().y - component.scrollPosition, anchor, 0.01f);
+            saveCapture ("intro-active", component.createComponentSnapshot (component.getLocalBounds()));
             component.setPlaybackPosition (4);
             const auto start = component.scrollPosition;
             component.lastAnimationTime -= 35;
@@ -402,6 +414,97 @@ public:
             component.setPlaybackPosition (9);
             expect (! component.isTimerRunning());
             expectWithinAbsoluteError (component.focusActivation, 1.0f, 0.001f);
+        }
+
+        beginTest ("Intro spacing follows typography across lyric presentations and wrapped groups");
+        {
+            auto wrapped = std::make_shared<LyricsDocument>();
+            wrapped->lines = { { 2, "A long opening lyric that wraps across multiple lines in a narrow viewport",
+                                "Opening pronunciation", "Opening translation" } };
+            for (const auto* style : { "lyrics.document", "lyrics.immersive", "lyrics.darkDocument" })
+                for (const auto scale : { 1.0f, 1.5f })
+                {
+                    component.getProperties().set (JuceSkinAdapter::styleProperty, style);
+                    component.setAppearance ({ {}, scale, scale });
+                    component.setDocument (wrapped, {}, 0.0);
+                    const auto anchor = component.getHeight() * component.followAnchor;
+                    const auto text = adapter.slotTextStyleFor (component, SkinRenderTarget::lyrics, "line.text",
+                        component.contextFor (-1, { 0, 0, 280, 1 }));
+                    expect (text.has_value());
+                    if (text)
+                        expectWithinAbsoluteError (component.rows.front().y - anchor,
+                            std::ceil (text->font.getHeight()) + component.lineGap, 0.01f);
+                    component.setPlaybackPosition (2);
+                    expectWithinAbsoluteError (component.rows.front().y - component.scrollPosition, anchor, 0.01f);
+                    component.setPlaybackPosition (0);
+                    expectWithinAbsoluteError (component.scrollPosition, 0.0f, 0.01f);
+                }
+            component.getProperties().set (JuceSkinAdapter::styleProperty, "lyrics.document");
+            component.setAppearance ({});
+            component.setDocument (document, {}, 9.0);
+        }
+
+        beginTest ("The final lyric scrolls into an empty focus row at its known end and can be replayed");
+        {
+            auto ending = std::make_shared<LyricsDocument>();
+            ending->lines = { { 1, "Final lyric", {}, {}, false, { { { 0, 11 }, 1, 3 } } } };
+            component.setDocument (ending, "ending", 2.9, 20.0);
+            const auto lastScroll = component.scrollPosition;
+            const auto anchor = component.getHeight() * component.followAnchor;
+            animation.setReduceMotionEnabled (false);
+            component.setPlaybackPosition (3, "ending", 20.0);
+            expectEquals (component.activeLine, 1);
+            expect (! component.contextFor (0, component.getLocalBounds().toFloat()).state.selected);
+            expectWithinAbsoluteError (component.targetScroll - lastScroll,
+                                       component.rows.back().height + component.lineGap, 0.01f);
+            component.lastAnimationTime -= 35;
+            component.timerCallback();
+            expect (component.scrollPosition > lastScroll && component.scrollPosition < component.targetScroll);
+            saveCapture ("outro-leaving", component.createComponentSnapshot (component.getLocalBounds()));
+            component.lastAnimationTime -= 10000;
+            component.timerCallback();
+            expect (component.rows.back().y + component.rows.back().height - component.scrollPosition < anchor);
+            expectEquals (component.rowAt ({ component.padding + 10, anchor + 1 }), -1);
+            saveCapture ("outro-complete", component.createComponentSnapshot (component.getLocalBounds()));
+            animation.setReduceMotionEnabled (true);
+            component.setPlaybackPosition (2, "ending", 20.0);
+            expectEquals (component.activeLine, 0);
+            expectWithinAbsoluteError (component.scrollPosition, lastScroll, 0.01f);
+
+            ending = std::make_shared<LyricsDocument>();
+            expect (parseLyrics ("[00:01.00]Final lyric\n[00:03.00]", *ending).wasOk());
+            component.setDocument (ending, {}, 2.0);
+            component.setPlaybackPosition (3);
+            expectEquals (component.activeLine, 1);
+            expect (component.rows[0].y + component.rows[0].height - component.scrollPosition < anchor);
+            const auto blankScroll = component.scrollPosition;
+            component.setPlaybackPosition (10, {}, 10.0);
+            expectWithinAbsoluteError (component.scrollPosition, blankScroll, 0.01f);
+
+            ending = std::make_shared<LyricsDocument>();
+            expect (parseLyrics ("[00:00.00]\n[00:02.00]First lyric", *ending).wasOk());
+            component.setDocument (ending, {}, 0.0);
+            expect (component.rows[1].y - component.scrollPosition > anchor);
+            component.setPlaybackPosition (2);
+            expectWithinAbsoluteError (component.rows[1].y - component.scrollPosition, anchor, 0.01f);
+
+            ending = std::make_shared<LyricsDocument>();
+            ending->lines = { { 1, "Final lyric" } };
+            component.setDocument (ending, "line-timed", 9.9, 10.0);
+            expectEquals (component.activeLine, 0);
+            component.setPlaybackPosition (10, "other-track", 10.0);
+            expectEquals (component.activeLine, 0);
+            component.setPlaybackPosition (10, "line-timed", 10.0);
+            expectEquals (component.activeLine, 1);
+            expect (! component.isTimerRunning());
+            auto auxiliary = std::make_shared<LyricsDocument> (*ending);
+            auxiliary->plainTranslation = "Untimed translation";
+            component.setDocument (auxiliary, {}, 10.0, 10.0);
+            expectEquals (component.rowAt ({ component.padding + 10, anchor + 1 }), -1);
+            expect (! component.contextFor (1, component.getLocalBounds().toFloat()).state.selected);
+            component.setDocument (ending, "unknown-end", 100.0);
+            expectEquals (component.activeLine, 0);
+            component.setDocument (document, {}, 9.0);
         }
 
         beginTest ("A chosen system font controls measurement, painting and fallback, and resets to the skin");

@@ -20,15 +20,17 @@ bool LyricsComponent::compact() const
 }
 
 void LyricsComponent::setDocument (std::shared_ptr<const LyricsDocument> next, juce::String trackIdentity,
-                                   std::optional<double> initialPosition)
+                                   std::optional<double> initialPosition, double endPosition)
 {
-    if (document == next && documentTrackIdentity == trackIdentity && ! initialPosition) return;
+    if (document == next && documentTrackIdentity == trackIdentity && ! initialPosition
+        && playbackEndPosition == endPosition) return;
     stopTimer();
     if (annotationTransition) annotationTransition->finish();
     followResumeTime = 0;
     document = std::move (next);
     documentTrackIdentity = std::move (trackIdentity);
     if (initialPosition) playbackPosition = *initialPosition;
+    playbackEndPosition = endPosition;
     activeLine = visibleLineAt (playbackPosition);
     keyboardLine = hoveredLine = -1;
     setMouseCursor (juce::MouseCursor::NormalCursor);
@@ -42,6 +44,18 @@ void LyricsComponent::setDocument (std::shared_ptr<const LyricsDocument> next, j
 int LyricsComponent::visibleLineAt (double seconds) const
 {
     auto index = document ? document->activeLineAt (seconds) : -1;
+    if (index >= 0 && index == static_cast<int> (document->lines.size()) - 1)
+    {
+        const auto& last = document->lines.back();
+        auto end = playbackEndPosition;
+        if (! last.words.empty() && last.words.back().endSeconds > last.words.back().startSeconds)
+            end = last.words.back().endSeconds;
+        const auto hasVisibleText = last.text.isNotEmpty()
+            || (showTranslation && last.translation.isNotEmpty())
+            || (showRomanization && last.romanization.isNotEmpty());
+        if (hasVisibleText && end > last.timeSeconds && seconds >= end)
+            return static_cast<int> (document->lines.size());
+    }
     while (index >= 0)
     {
         const auto& line = document->lines[static_cast<size_t> (index)];
@@ -54,10 +68,12 @@ int LyricsComponent::visibleLineAt (double seconds) const
     return index;
 }
 
-void LyricsComponent::setPlaybackPosition (double seconds, const juce::String& trackIdentity)
+void LyricsComponent::setPlaybackPosition (double seconds, const juce::String& trackIdentity, double endPosition)
 {
-    if (documentTrackIdentity != trackIdentity || playbackPosition == seconds) return;
+    if (documentTrackIdentity != trackIdentity
+        || (playbackPosition == seconds && playbackEndPosition == endPosition)) return;
     playbackPosition = seconds;
+    playbackEndPosition = endPosition;
     const auto next = visibleLineAt (seconds);
     if (activeLine == next)
     {
@@ -195,7 +211,8 @@ SkinRenderContext LyricsComponent::contextFor (int index, juce::Rectangle<float>
 {
     SkinRenderContext context;
     context.bounds = context.contentBounds = bounds;
-    context.state.selected = index >= 0 && index == activeLine;
+    context.state.selected = index >= 0 && index == activeLine && document
+        && index < static_cast<int> (document->lines.size());
     context.state.hover = index >= 0 && index == hoveredLine;
     const auto focusedLine = keyboardLine >= 0 ? keyboardLine : juce::jmax (0, activeLine);
     context.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus (*this) && part <= 0
@@ -226,7 +243,8 @@ SkinRenderContext LyricsComponent::contextFor (int index, juce::Rectangle<float>
         if (path == "line.role") return juce::String (roleName (role));
         if (path == "line.synced") return document && document->isSynced() && juce::isPositiveAndBelow (index, static_cast<int> (document->lines.size()));
         if (path == "line.index") return static_cast<double> (index);
-        if (path == "line.active") return index >= 0 && index == activeLine;
+        if (path == "line.active") return index >= 0 && index == activeLine && document
+            && index < static_cast<int> (document->lines.size());
         if (path == "line.past") return index >= 0 && index < activeLine;
         if (path == "line.timeSeconds") return document && document->isSynced() && index >= 0
             && index < static_cast<int> (document->lines.size()) ? document->lines[static_cast<size_t> (index)].timeSeconds : 0.0;
@@ -269,9 +287,17 @@ void LyricsComponent::rebuildRows()
     if (showTranslation && document->plainTranslation.isNotEmpty()) makeRow ({}, {}, document->plainTranslation);
 
     const auto width = juce::jmax (1.0f, static_cast<float> (getWidth()) - padding * 2);
+    float blankHeight = 0;
     auto y = document->isSynced() && ! compact() ? static_cast<float> (getHeight()) * followAnchor : padding;
+    if (document->isSynced() && ! compact())
+        if (const auto style = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, "line.text",
+                                                        contextFor (-1, { padding, 0, width, 1 })))
+            blankHeight = std::ceil (style->font.getHeight());
+    if (document->isSynced() && ! compact()) y += blankHeight + lineGap;
     for (size_t i = 0; i < rows.size(); ++i)
     {
+        if (document->isSynced() && ! compact() && i == document->lines.size())
+            y += blankHeight + lineGap;
         auto& row = rows[i];
         row.y = y;
         for (size_t part = 0; part < row.parts.size(); ++part)
@@ -300,7 +326,13 @@ void LyricsComponent::rebuildRows()
             row.height += segment.height;
             if (part + 1 < row.parts.size()) row.height += lineGap * 0.25f;
         }
-        // Empty timed cues keep their identity without introducing a blank primary line.
+        // Source breaks occupy a row; hidden annotation-only cues remain collapsed.
+        if (row.parts.empty() && document->isSynced() && i < document->lines.size())
+        {
+            const auto& line = document->lines[i];
+            if (line.originalBreak || (line.text.isEmpty() && line.translation.isEmpty() && line.romanization.isEmpty()))
+                row.height = blankHeight;
+        }
         if (row.parts.empty() && ! document->isSynced())
             if (const auto style = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, "line.text", contextFor (static_cast<int> (i), { padding, 0, width, 1 })))
                 row.height = style->font.getHeight();
@@ -346,6 +378,12 @@ void LyricsComponent::updateFollowPosition (bool animate)
         ? juce::jlimit (0.0f, maximumScroll(), rows[static_cast<size_t> (activeLine)].y
             - static_cast<float> (getHeight()) * followAnchor)
         : 0.0f;
+    if (activeLine == static_cast<int> (document->lines.size()))
+    {
+        const auto& last = rows[document->lines.size() - 1];
+        targetScroll = juce::jlimit (0.0f, maximumScroll(), last.y + last.height
+            + (last.height > 0 ? lineGap : 0) - static_cast<float> (getHeight()) * followAnchor);
+    }
     const auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
     if (! animate || followDurationMs <= 0 || (adapter && adapter->reduceMotionFor (*this, SkinRenderTarget::lyrics)))
     {
@@ -549,6 +587,7 @@ void LyricsComponent::paint (juce::Graphics& graphics)
     if (compact())
     {
         const auto index = document->isSynced() ? activeLine : 0;
+        if (document->isSynced() && index >= static_cast<int> (document->lines.size())) return;
         if (juce::isPositiveAndBelow (index, static_cast<int> (rows.size())) && ! rows[static_cast<size_t> (index)].parts.empty())
             drawPart (graphics, index, 0, getLocalBounds().toFloat().reduced (padding));
         return;
@@ -596,7 +635,7 @@ bool LyricsComponent::seekToLine (int index)
         || rows[static_cast<size_t> (index)].parts.empty()) return false;
     const auto time = document->lines[static_cast<size_t> (index)].timeSeconds;
     if (! onSeek (time)) return false;
-    setPlaybackPosition (time, documentTrackIdentity);
+    setPlaybackPosition (time, documentTrackIdentity, playbackEndPosition);
     setFollowing (true);
     return true;
 }
