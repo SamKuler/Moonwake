@@ -155,6 +155,16 @@ public:
         component.getProperties().set (JuceSkinAdapter::styleProperty, "lyrics.document");
         component.setLookAndFeel (&adapter);
         component.setSize (320, 400);
+        const auto saveCapture = [&] (const juce::String& name, const juce::Image& image)
+        {
+            const auto destination = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_LYRICS_CAPTURE_DIR", {});
+            if (destination.isEmpty()) return;
+            const juce::File directory (destination);
+            expect (directory.createDirectory().wasOk());
+            juce::FileOutputStream stream (directory.getChildFile (name + ".png"));
+            stream.setPosition (0); stream.truncate();
+            expect (stream.openedOk() && juce::PNGImageFormat().writeImageToStream (image, stream));
+        };
         auto document = std::make_shared<LyricsDocument>();
         document->lines = { { 1, "First line" }, { 4, juce::String::fromUTF8 ("风经过漫长的街道，我们仍然听见远方的声音。风经过漫长的街道，我们仍然听见远方的声音。") },
                             { 9, "A line after the long Unicode paragraph" }, { 14, "Last line" } };
@@ -204,6 +214,36 @@ public:
             component.setPlaybackPosition (9);
             expectEquals (component.hoveredLine, -1);
             component.onSeek = {};
+        }
+
+        beginTest ("Empty lyric messages share the chosen text size");
+        {
+            component.setDocument ({});
+            component.setStatus ("Searching online", "Choose a recording");
+            const auto bounds = component.getLocalBounds().toFloat();
+            const auto before = adapter.slotTextStyleFor (component, SkinRenderTarget::lyrics,
+                "empty.title", component.contextFor (-1, bounds));
+            component.setAppearance ({ {}, 1.6f, 2.0f });
+            const auto after = adapter.slotTextStyleFor (component, SkinRenderTarget::lyrics,
+                "empty.title", component.contextFor (-1, bounds));
+            expect (before && after);
+            if (before && after) expectWithinAbsoluteError (after->font.getHeight(), before->font.getHeight() * 1.6f, 0.01f);
+            saveCapture ("status-large", component.createComponentSnapshot (component.getLocalBounds()));
+            const auto families = juce::Font::findAllTypefaceNames();
+            if (families.contains ("Georgia"))
+            {
+                component.setFontFamily ("Georgia");
+                const auto context = component.contextFor (-1, bounds);
+                for (const auto* slot : { "empty.title", "empty.detail" })
+                {
+                    const auto style = adapter.slotTextStyleFor (component, SkinRenderTarget::lyrics, slot, context);
+                    expect (style && style->font.getTypefaceName() == "Georgia");
+                }
+                saveCapture ("status-custom-font", component.createComponentSnapshot (component.getLocalBounds()));
+            }
+            component.setAppearance ({});
+            component.setDocument (document);
+            component.setPlaybackPosition (9);
         }
 
         beginTest ("Playback focus sharpens in place and then follows lines with stable type metrics");

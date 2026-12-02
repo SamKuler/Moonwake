@@ -192,8 +192,8 @@ SkinRenderContext LyricsComponent::contextFor (int index, juce::Rectangle<float>
     context.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus (*this) && part <= 0
         && ((index >= 0 && index == focusedLine) || (index < 0 && rows.empty()));
     context.state.enabled = isEnabled();
-    if (index >= 0) context.textScale = textScale;
-    if (fontFamily.isNotEmpty() && index >= 0)
+    context.textScale = textScale;
+    if (fontFamily.isNotEmpty())
         context.textFont = [this] (const SkinFontValue& font, float size) { return textFont (font, size); };
     auto role = Role::original;
     if (juce::isPositiveAndBelow (index, static_cast<int> (rows.size())))
@@ -490,12 +490,22 @@ void LyricsComponent::paint (juce::Graphics& graphics)
     adapter->drawCustomComponent (graphics, *this, SkinRenderTarget::lyrics, contextFor (-1, getLocalBounds().toFloat()));
     if (rows.empty())
     {
-        auto context = contextFor (-1, getLocalBounds().toFloat().reduced (padding));
+        juce::Graphics::ScopedSaveState saved (graphics);
+        graphics.addTransform (juce::AffineTransform::scale (textScale));
+        auto context = contextFor (-1, getLocalBounds().toFloat().reduced (padding) / textScale);
+        context.textScale = 1.0f;
         context.primaryText = statusTitle;
         context.secondaryText = statusDetail;
         adapter->drawCustomSlot (graphics, *this, SkinRenderTarget::lyrics, "empty.title", SkinRenderTarget::label, context);
         if (! compact())
+        {
+            const auto title = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, "empty.title", context);
+            const auto detail = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, "empty.detail", context);
+            if (title && detail)
+                graphics.addTransform (juce::AffineTransform::translation (0,
+                    juce::jmax (0.0f, detail->bounds.getY() - title->bounds.getBottom()) * (lineSpacingScale - 1.0f)));
             adapter->drawCustomSlot (graphics, *this, SkinRenderTarget::lyrics, "empty.detail", SkinRenderTarget::label, context);
+        }
         return;
     }
     if (compact())
