@@ -40,6 +40,8 @@ struct MusicSourceConfiguration
     std::vector<ImportedMusicSource> importedSources;
     std::map<juce::String, MusicSourcePreference> preferences;
     juce::int64 audioCacheBudget = RemoteAudioCache::defaultBudget;
+    bool cacheCurrentTrack = true;
+    int preloadTracks = 2;
 };
 
 class MusicSourceStore

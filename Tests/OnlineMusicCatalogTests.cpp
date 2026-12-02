@@ -582,12 +582,12 @@ public:
         expect (lxFile.replaceWithText (juce::String (R"JS(/** @name Paired recording */
 lx.on(lx.EVENT_NAMES.request, async ({source, action, info}) => {
     if (source !== 'performances' || action !== 'musicUrl' || info.musicInfo.songmid !== '01'
-        || info.musicInfo.songid !== 11 || info.type !== '320k') throw Error('Wrong metadata')
+        || info.musicInfo.songid !== 11 || !['160k','320k'].includes(info.type)) throw Error('Wrong metadata')
     lx.send(lx.EVENT_NAMES.updateAlert, {log:'Playback revision available', updateUrl:'https://example.test/releases'})
-    return 'AUDIO_URL'
+    return info.type === '160k' ? 'LOW_URL' : 'AUDIO_URL'
 })
-lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Recording',actions:['musicUrl'],qualitys:['320k']}}})
-)JS").replace ("AUDIO_URL", alternateUrl)));
+lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Recording',actions:['musicUrl'],qualitys:['160k','320k']}}})
+)JS").replace ("AUDIO_URL", alternateUrl).replace ("LOW_URL", audio.resource().url.toString (true))));
         auto lx = install (lxFile);
         if (lx.isEmpty()) { expect (false, "Could not install LX fixture"); return; }
         expect (OnlineMusicCatalog::selected (api.view().configuration, "performances", true) == nullptr);
@@ -605,6 +605,21 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         const auto replaced = player.getViewState();
         expect (replaced.isPlaying && replaced.remotePlaybackError.isEmpty(), replaced.remotePlaybackError);
         expectWithinAbsoluteError (replaced.selectedTrackSampleRate, 32000.0, 0.001);
+        beginTest ("Quality changes retain paused position and the final choice during rapid switching");
+        expect (player.setPlaying (false));
+        expect (player.seekToSeconds (3));
+        expect (await ([&] { return ! player.getViewState().loading; }));
+        expect (api.selectSources ("performances", {native, lx, "160k"}).wasOk());
+        expect (api.selectSources ("performances", {native, lx, "320k"}).wasOk());
+        expect (api.selectSources ("performances", {native, lx, "160k"}).wasOk());
+        expect (await ([&] { return ! player.getViewState().loading; }));
+        expect (! player.isPlaying());
+        expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 3.0, 0.001);
+        expectWithinAbsoluteError (player.getViewState().selectedTrackSampleRate, 48000.0, 0.001);
+        expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
+        expect (api.selectSources ("performances", {native, lx, "320k"}).wasOk());
+        expect (await ([&] { return ! player.getViewState().loading; }));
+        expect (player.setPlaying (true));
         expect (await ([&] { return api.view().configuration.importedSources.back().updateLog == "Playback revision available"; }));
         const auto revisionWithNotice = api.view().revision;
         play (track.id);

@@ -489,7 +489,10 @@
         "action.secondary": "textButton.default",
         "notice": "textEditor.sourceNotice",
         "folders": "directoryList.default",
-        "navigation": "textButton.default"
+        "navigation": "textButton.default",
+        "cache.mode": "comboBox.default",
+        "cache.preload": "comboBox.default",
+        "cache.status": "label.default"
       }
     }
   }

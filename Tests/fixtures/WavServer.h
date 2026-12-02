@@ -79,6 +79,12 @@ struct WavServer
                     peer->write (denial.toRawUTF8(), static_cast<int> (denial.getNumBytesAsUTF8()));
                     continue;
                 }
+                if (start > 0 && failFar > 0)
+                {
+                    const auto failure = "HTTP/1.1 " + juce::String (failFar.load()) + " Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+                    peer->write (failure.toRawUTF8(), static_cast<int> (failure.getNumBytesAsUTF8()));
+                    continue;
+                }
                 const int end = partial ? juce::jmin (size - 1, range.fromFirstOccurrenceOf ("-",false,false).getIntValue()) : size - 1;
                 const int count = end - start + 1;
                 auto head = juce::String ("HTTP/1.1 ") + (partial ? "206 Partial Content" : "200 OK")
@@ -94,6 +100,18 @@ struct WavServer
                 ++requests;
                 arrived.signal();
                 while (hold && ! stopping) juce::Thread::sleep (2);
+                if (start > 0 && holdFar)
+                {
+                    farBlocked.signal();
+                    while (holdFar && ! stopping)
+                    {
+                        if (peer->waitUntilReady (true, 10) == 1)
+                        {
+                            char discarded;
+                            if (peer->read (&discarded, 1, false) <= 0) break;
+                        }
+                    }
+                }
                 if (! stopping && start >= 0 && end < size && count > 0)
                 {
                     const auto limit = truncated ? count / 2 : count;
@@ -106,6 +124,11 @@ struct WavServer
                         if (sent <= 0) break;
                         bytes += sent;
                         offset += sent;
+                        if (gateAfterBytes > 0 && offset >= gateAfterBytes)
+                        {
+                            bodyGated.signal();
+                            while (gateBody && ! stopping) juce::Thread::sleep (2);
+                        }
                     }
                 }
             }
@@ -130,6 +153,12 @@ struct WavServer
     juce::WaitableEvent davBlocked;
     std::atomic_bool canonical {}, alternateAudio {}, mime { true }, genericMime {};
     std::atomic_int bytes {}, farRequests {}, redirectPort {}, requests {};
+    std::atomic_int failFar {};
+    std::atomic_bool holdFar {};
+    juce::WaitableEvent farBlocked;
+    std::atomic_int gateAfterBytes {};
+    std::atomic_bool gateBody {};
+    juce::WaitableEvent bodyGated;
     std::thread worker;
 };
 

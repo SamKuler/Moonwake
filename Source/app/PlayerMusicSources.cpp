@@ -1106,19 +1106,43 @@ juce::Result PlayerMusicSources::setAudioCacheBudget (juce::int64 bytes)
     auto result = impl->save (std::move (next), false);
     if (result.wasOk())
     {
+        impl->player.remotePlayback.clearPreloads();
         impl->player.remotePlayback.cacheForMaintenance().setBudget (bytes);
-        inspectAudioCache();
+        inspectAudioCache (false, true);
     }
     return result;
 }
 
-void PlayerMusicSources::inspectAudioCache (bool clearUnused)
+juce::Result PlayerMusicSources::setAudioCachePolicy (bool cacheCurrentTrack, int preloadTracks)
 {
-    impl->begin ([this, cache = impl->player.remotePlayback.cacheForMaintenance(), clearUnused] (const Flag& flag)
+    auto next = impl->state.configuration;
+    next.cacheCurrentTrack = cacheCurrentTrack;
+    next.preloadTracks = preloadTracks;
+    auto result = impl->save (std::move (next), false);
+    if (result.wasOk()) impl->player.refreshRemotePreloads();
+    return result;
+}
+juce::String PlayerMusicSources::audioPreloadStatus() const
+{
+    const auto state = impl->player.remotePlayback.preloadStatus();
+    if (state.error.isNotEmpty()) return "Preload: " + state.error;
+    return state.total == 0 ? "No audio queued for preloading."
+        : juce::String (state.completed) + " of " + juce::String (state.total) + " recordings cached.";
+}
+void PlayerMusicSources::inspectAudioCache (bool clearUnused, bool restartPreloads)
+{
+    if (clearUnused) impl->player.remotePlayback.clearPreloads();
+    impl->begin ([this, cache = impl->player.remotePlayback.cacheForMaintenance(),
+                  cleanup = impl->player.remotePlayback.preloadCleanup(), clearUnused, restartPreloads] (const Flag& flag)
     {
+        if (clearUnused || restartPreloads) cleanup (*flag);
         RemoteAudioCache::Usage usage;
         auto status = cache.inspectUsage (clearUnused, *flag, usage);
-        post (flag, [this, usage, status] { impl->state.cacheUsage = usage; impl->finish (status); });
+        post (flag, [this, usage, status, restartPreloads]
+        {
+            impl->state.cacheUsage = usage; impl->finish (status);
+            if (restartPreloads) { impl->player.preloadPlanKey.clear(); impl->player.refreshRemotePreloads(); }
+        });
     });
 }
 

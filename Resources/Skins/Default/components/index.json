@@ -1401,7 +1401,10 @@
         "action.primary": "textButton.listeningPrimary",
         "action.secondary": "textButton.listeningFieldAction",
         "notice": "textEditor.listeningReadOnlyNotice",
-        "folders": "directoryList.listening"
+        "folders": "directoryList.listening",
+        "cache.mode": "comboBox.listening",
+        "cache.preload": "comboBox.listening",
+        "cache.status": "label.listeningMuted"
       }
     },
     "studio": {
@@ -1422,7 +1425,10 @@
         "action.primary": "textButton.studioPrimary",
         "action.secondary": "textButton.studioFieldAction",
         "notice": "textEditor.studioReadOnlyNotice",
-        "folders": "directoryList.studio"
+        "folders": "directoryList.studio",
+        "cache.mode": "comboBox.studio",
+        "cache.preload": "comboBox.studio",
+        "cache.status": "label.studioMuted"
       }
     }
   }

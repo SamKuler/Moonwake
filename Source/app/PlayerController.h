@@ -348,7 +348,7 @@ private:
     uint64_t remoteRequest = 0;
     juce::String remoteError;
     double heldRemotePosition = 0;
-    void cancelRemotePlayback();
+    void cancelRemotePlayback (const TrackSource* preserveAddress = nullptr);
     void refreshRemoteSources (const std::function<bool (const TrackSource&)>& affected, bool representationChanged);
     void prepareRemote (TrackItem, double, bool, const PlaylistPlaybackPlan* = nullptr,
                         std::optional<PreparedAudioFormat> initial = {});
@@ -428,6 +428,8 @@ private:
     };
     [[nodiscard]] PublishedQueue publishedQueueFrom (uint64_t sequence) const;
     bool refreshUpcomingPlayback (const PlaylistPlaybackPlan* publishedTail = nullptr);
+    void refreshRemotePreloads();
+    juce::String preloadPlanKey;
     bool synchronizePlayback (const AudioPlaybackProgress&, bool finishQueue, bool* preparationFailed);
     [[nodiscard]] juce::String getSelectedTrackId() const;
     void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override;

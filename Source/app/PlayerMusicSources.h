@@ -40,7 +40,9 @@ public:
     const MusicSourceView& view() const noexcept;
     void cancel();
     juce::Result setAudioCacheBudget (juce::int64 bytes);
-    void inspectAudioCache (bool clearUnused = false);
+    void inspectAudioCache (bool clearUnused = false, bool restartPreloads = false);
+    juce::Result setAudioCachePolicy (bool cacheCurrentTrack, int preloadTracks);
+    juce::String audioPreloadStatus() const;
     void inspect (juce::File script);
     void discardInspected();
     juce::Result acceptInspected (juce::String replaceId = {});

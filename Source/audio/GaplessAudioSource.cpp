@@ -532,6 +532,7 @@ bool GaplessAudioSource::resetAt (uint64_t sequence, double startSeconds, Playba
     loaded.store (true);
     if (remoteDependency)
     {
+        rendering->queue->waitingForRemote.store (true);
         if (rendering->plan.items[static_cast<size_t> (index)].usesPreparedReader())
             while (rendering->queue->audioFifo.getNumReady() < chunkFrames * 2 && produceChunk (true)) {}
         readAheadThread.addTimeSliceClient (this);

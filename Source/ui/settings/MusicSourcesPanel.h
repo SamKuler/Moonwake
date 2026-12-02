@@ -6,7 +6,7 @@
 #include "ui/SkinScrollViewport.h"
 #include "ui/UiContentTransition.h"
 
-class MusicSourcesPanel final : public juce::Component
+class MusicSourcesPanel final : public juce::Component, private juce::Timer
 {
 public:
     using OpenLink = std::function<void (const juce::URL&)>;
@@ -19,6 +19,7 @@ public:
 private:
     enum Area { webDav = 1, extensions, cache, folders };
     void refreshContent();
+    void timerCallback() override;
     void switchArea();
     void selectConnection();
     WebDavDraft draft() const;
@@ -43,9 +44,9 @@ private:
     SkinScrollViewport scroll { "Music source settings" };
     juce::Component form, feedback, folderContent;
     std::array<juce::TextButton, 4> navigation;
-    juce::ComboBox area, connections, installed, provider, catalogue, playback, quality, cacheBudget;
+    juce::ComboBox area, connections, installed, provider, catalogue, playback, quality, cacheBudget, cacheMode, preloadCount;
     juce::Label areaLabel, connectionLabel, extensionLabel, providerLabel, catalogueLabel, playbackLabel, qualityLabel,
-        status, directory, usage, budgetLabel, assignments, candidate;
+        status, directory, usage, budgetLabel, assignments, candidate, cacheModeLabel, preloadLabel, preloadStatus;
     juce::TextEditor updateNotice;
     juce::OwnedArray<juce::Label> metadata;
     std::array<juce::Label, 5> fieldLabels;

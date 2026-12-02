@@ -108,7 +108,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         &extensionLabel, &installed, &enabled, &extensionActions, &inspect, &accept, &dismiss,
         &providerLabel, &provider, &catalogueLabel, &catalogue, &playbackLabel, &playback,
         &qualityLabel, &quality, &updateNotice, &homepage, &updateLink, &budgetLabel, &cacheBudget, &usage, &measure, &clear,
-        &assignments, &candidate }) addControl (*c);
+        &assignments, &candidate, &cacheModeLabel, &cacheMode, &preloadLabel, &preloadCount, &preloadStatus }) addControl (*c);
     label (assignments, "Online sources");
     label (candidate, "Package to install");
     status.setTitle ("Source task status"); progress.setTitle ("Source task progress");
@@ -117,8 +117,15 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     for (const auto& [l, box, name] : { std::tuple { &extensionLabel, &installed, "Installed extensions" },
         { &providerLabel, &provider, "Provider" }, { &catalogueLabel, &catalogue, "Catalogue source" },
         { &playbackLabel, &playback, "Playback source" }, { &qualityLabel, &quality, "Audio quality" },
-        { &budgetLabel, &cacheBudget, "Audio cache budget" } })
+        { &budgetLabel, &cacheBudget, "Audio cache budget" },
+        { &cacheModeLabel, &cacheMode, "Current track caching" }, { &preloadLabel, &preloadCount, "Upcoming tracks" } })
     { label (*l, name); box->setTitle (name); }
+    cacheMode.setComponentID ("musicSources.cacheMode");
+    preloadCount.setComponentID ("musicSources.preloadCount");
+    preloadStatus.setComponentID ("musicSources.preloadStatus");
+    preloadStatus.setTitle ("Audio preload status");
+    cacheMode.setTooltip ("Cache the current recording in the background, or fetch audio as playback needs it.");
+    preloadCount.setTooltip ("Preload upcoming recordings in playback order, including shuffle and Play Next.");
     items.setTitle ("WebDAV directory");
     items.getViewport()->setScrollBarsShown (true, false);
     items.rowCount = [this] { return static_cast<int> (displayedEntries.size()); };
@@ -210,12 +217,31 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
             sources.setAudioCacheBudget (static_cast<juce::int64> (cacheBudget.getSelectedId()) * 1024 * 1024);
         refresh();
     };
+    cacheMode.addItem ("Buffer as needed", 1);
+    cacheMode.addItem ("Cache entire track", 2);
+    for (const int count : { 0, 1, 2, 3, 5 })
+        preloadCount.addItem (count == 0 ? "Off" : juce::String (count) + (count == 1 ? " track" : " tracks"), count + 1);
+    cacheMode.onChange = preloadCount.onChange = [this]
+    {
+        if (! updating) sources.setAudioCachePolicy (cacheMode.getSelectedId() == 2, preloadCount.getSelectedId() - 1);
+    };
     measure.onClick = [this] { sources.inspectAudioCache(); };
     clear.onClick = [this] { sources.inspectAudioCache (true); };
     scroll.watchNestedViewports();
     progress.setPercentageDisplay (false);
     progress.setStyle (juce::ProgressBar::Style::circular);
     refresh();
+    startTimer (500);
+}
+void MusicSourcesPanel::timerCallback()
+{
+    if (! isShowing() || area.getSelectedId() != cache) return;
+    const auto text = sources.audioPreloadStatus();
+    if (preloadStatus.getText() != text)
+    {
+        label (preloadStatus, text);
+        preloadStatus.setTooltip (text);
+    }
 }
 MusicSourcesPanel::~MusicSourcesPanel() { scroll.setViewedComponent (nullptr); }
 
@@ -430,6 +456,12 @@ void MusicSourcesPanel::refreshContent()
     }
     clear.setEnabled (! v.busy); measure.setEnabled (! v.busy);
     const auto& config = v.configuration;
+    cacheMode.setEnabled (! v.busy);
+    preloadCount.setEnabled (! v.busy);
+    cacheMode.setSelectedId (config.cacheCurrentTrack ? 2 : 1, juce::dontSendNotification);
+    preloadCount.setSelectedId (config.preloadTracks + 1, juce::dontSendNotification);
+    label (preloadStatus, sources.audioPreloadStatus());
+    preloadStatus.setTooltip (preloadStatus.getText());
     cacheBudget.setEnabled (! v.busy);
     cacheBudget.setSelectedId (static_cast<int> (config.audioCacheBudget / (1024 * 1024)), juce::dontSendNotification);
     cacheBudget.setTextWhenNothingSelected (juce::File::descriptionOfSizeInBytes (config.audioCacheBudget));
@@ -501,7 +533,10 @@ void MusicSourcesPanel::applyStyles()
             : c == &enabled ? "enabled" : c == &items ? "items" : "action";
         const char* glyph = c == &up ? "parentFolder" : c == &measure ? "reload"
             : c == &extensionActions || c == &connectionActions ? "more" : nullptr;
-        if (glyph) adapter.applyActionIcon (*static_cast<juce::TextButton*> (c), *this, target, "action.icon", "action", glyph);
+        if (c == &cacheMode) adapter.applySlotStyle (*c, *this, target, "cache.mode", "selector");
+        else if (c == &preloadCount) adapter.applySlotStyle (*c, *this, target, "cache.preload", "selector");
+        else if (c == &preloadStatus) adapter.applySlotStyle (*c, *this, target, "cache.status", "status");
+        else if (glyph) adapter.applyActionIcon (*static_cast<juce::TextButton*> (c), *this, target, "action.icon", "action", glyph);
         else if (c == &areaLabel) adapter.applySlotStyle (*c, *this, target, "heading", slot);
         else if (c == &extensionLabel || c == &assignments || c == &candidate || (c == &connectionLabel && connectionIds.size() == 1))
             adapter.applySlotStyle (*c, *this, target, "section", slot);
@@ -720,7 +755,12 @@ void MusicSourcesPanel::resized()
     }
     else
     {
+        int cacheFocus = 20;
+        for (auto* control : std::initializer_list<juce::Component*> { &cacheMode, &preloadCount, &cacheBudget, &measure, &clear })
+            control->setExplicitFocusOrder (++cacheFocus);
+        pair (cacheModeLabel, cacheMode, preloadLabel, preloadCount);
         field (line (fieldHeight).withWidth (juce::jmin (200, width)), budgetLabel, cacheBudget);
+        place (preloadStatus, line (32));
         auto usageLine = line (32);
         actions (usageLine, { &measure });
         usageLine.removeFromLeft (gap);

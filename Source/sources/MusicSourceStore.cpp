@@ -16,6 +16,8 @@ constexpr int maxConfigBytes = 2 * 1024 * 1024;
 juce::Result validate (const MusicSourceConfiguration& configuration)
 {
     if (configuration.audioCacheBudget <= 0) return juce::Result::fail ("Choose a positive audio cache budget.");
+    if (configuration.preloadTracks < 0 || configuration.preloadTracks > 5 || configuration.preloadTracks == 4)
+        return juce::Result::fail ("Choose 0, 1, 2, 3 or 5 tracks to preload.");
     std::unordered_set<std::string> ids;
     for (const auto& connection : configuration.webDavConnections)
     {
@@ -67,6 +69,8 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
 
     MusicSourceConfiguration restored;
     if (root->hasAttribute ("audioCacheBytes")) restored.audioCacheBudget = root->getStringAttribute ("audioCacheBytes").getLargeIntValue();
+    restored.cacheCurrentTrack = root->getBoolAttribute ("cacheCurrentTrack", true);
+    restored.preloadTracks = root->getIntAttribute ("preloadTracks", 2);
     for (const auto* entry : root->getChildIterator())
     {
         if (entry->hasTagName ("Preference"))
@@ -151,6 +155,8 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
     juce::XmlElement root ("MusicSources");
     root.setAttribute ("version", schemaVersion);
     root.setAttribute ("audioCacheBytes", juce::String (configuration.audioCacheBudget));
+    root.setAttribute ("cacheCurrentTrack", configuration.cacheCurrentTrack);
+    root.setAttribute ("preloadTracks", configuration.preloadTracks);
     for (const auto& [provider, preference] : configuration.preferences)
     {
         auto* entry = root.createNewChildElement ("Preference");

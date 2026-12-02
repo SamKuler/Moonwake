@@ -1,6 +1,11 @@
 #pragma once
 #include "sources/RemoteAudioCache.h"
 #include <map>
+#include <condition_variable>
+#include <thread>
+#include <deque>
+
+class RemoteAudioDownload;
 
 struct RemoteAudioCache::Storage
 {
@@ -15,6 +20,9 @@ struct RemoteAudioCache::Storage
     bool publish (const juce::File& temporary, const juce::File& target, juce::int64 bytes);
     juce::File lookup (const juce::String& key, juce::int64 page);
 
+    PressureHandler pressureHandler;
+    std::mutex sessionsMutex;
+    std::map<juce::String, std::weak_ptr<RemoteAudioDownload>> sessions;
     juce::File root;
     std::atomic<juce::int64> limit;
 private:
@@ -28,35 +36,70 @@ private:
     bool initialised = false;
 };
 
+class RemoteAudioDownload
+{
+public:
+    using Storage = RemoteAudioCache::Storage;
+    static constexpr int blockSize = 256 * 1024;
+    RemoteAudioDownload (std::shared_ptr<Storage>, ResolvedMusicResource, bool background);
+    ~RemoteAudioDownload();
+    bool initialise (const std::atomic_bool*, const RemoteAudioCache::Progress&);
+    int readAt (juce::int64, void*, int, const std::atomic_bool*, const std::atomic_bool*, bool background = false, std::shared_ptr<std::atomic_bool> demandOwner = {});
+    juce::String preloadError() const;
+    void restartPreload();
+    bool matchesRequest (const ResolvedMusicResource&) const;
+    RemoteAudioCache::Representation representation() const;
+    juce::String mimeType() const;
+    const std::shared_ptr<RemoteStreamStatus> status = std::make_shared<RemoteStreamStatus>();
+private:
+    bool fetch (juce::int64 page, bool fullRequest = false);
+    bool reserve (juce::int64);
+    void run();
+    bool stopped (const std::atomic_bool*, const std::atomic_bool*) const;
+    std::shared_ptr<Storage> storage;
+    const juce::int64 leaseBudget;
+    ResolvedMusicResource resource;
+    const juce::String requestIdentity;
+    std::atomic_bool cancelled {};
+    mutable std::mutex mutex;
+    std::condition_variable changed;
+    std::thread worker;
+    struct Demand { juce::int64 page; bool background; std::shared_ptr<std::atomic_bool> owner; };
+    std::shared_ptr<std::atomic_bool> activeOwner;
+    std::deque<Demand> demanded;
+    std::atomic_bool interrupted {};
+    bool activeBackground = false, receivingWhole = false, retryable = false;
+    juce::int64 activePage = 0;
+    juce::String optionalError;
+    juce::String key, etag, endpoint;
+    juce::int64 length = -1, receivedBytes = 0;
+    bool initialised = false, complete = false;
+    juce::File growingFile;
+};
+
 class RemoteAudioInputStream final : public juce::InputStream
 {
 public:
     using Storage = RemoteAudioCache::Storage;
     RemoteAudioInputStream (std::shared_ptr<Storage>, ResolvedMusicResource,
-                            std::shared_ptr<std::atomic_bool>, RemoteAudioCache::Progress);
+                            std::shared_ptr<std::atomic_bool>, RemoteAudioCache::Progress, bool background);
     ~RemoteAudioInputStream() override;
-    RemoteAudioCache::Representation representation() const { return { endpoint, etag, resource.version, length }; }
-    juce::String mimeType() const { return resource.mimeType; }
+    RemoteAudioCache::Representation representation() const { return download->representation(); }
+    juce::String mimeType() const { return download->mimeType(); }
     bool initialise();
-    bool isExhausted() override { return position >= length || status->getError().isNotEmpty(); }
-    juce::int64 getTotalLength() override { return length; }
+    bool isExhausted() override { return (cancelled && cancelled->load()) || position >= getTotalLength() || status->getError().isNotEmpty(); }
+    juce::int64 getTotalLength() override { return download->representation().length; }
     juce::int64 getPosition() override { return position; }
     bool setPosition (juce::int64) override;
     int read (void*, int) override;
+    int readForPreload (void*, int);
+    juce::String preloadError() const { return download->preloadError(); }
     int readAt (juce::int64 offset, void*, int, const std::atomic_bool* readCancelled);
-    const std::shared_ptr<RemoteStreamStatus> status = std::make_shared<RemoteStreamStatus>();
+    std::shared_ptr<RemoteStreamStatus> status;
+    std::shared_ptr<RemoteAudioDownload> session() const { return download; }
 private:
-    static constexpr int blockSize = 256 * 1024;
-    bool fetch (juce::int64 page, bool fullRequest = false);
-    bool openPage (juce::int64 page);
-    std::shared_ptr<Storage> storage;
-    const juce::int64 leaseBudget;
-    ResolvedMusicResource resource;
+    std::shared_ptr<RemoteAudioDownload> download;
     std::shared_ptr<std::atomic_bool> cancelled;
     RemoteAudioCache::Progress progress;
-    juce::String key, etag, endpoint;
-    juce::int64 length = -1, position = 0, currentPage = -2;
-    bool complete = false;
-    const std::atomic_bool* readCancellation = nullptr;
-    std::unique_ptr<juce::FileInputStream> file;
+    juce::int64 position = 0;
 };

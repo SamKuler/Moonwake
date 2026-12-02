@@ -90,6 +90,7 @@ struct Operation
     AddressRenewals renewals;
     std::unique_ptr<juce::TimeSliceThread> objectDecoding;
     std::unique_ptr<juce::BufferingAudioReader> pcm;
+    std::shared_ptr<RemoteAudioDownload> bytes;
     bool systemMedia = false;
     juce::String systemMime, systemExtension;
     std::unique_ptr<juce::InputStream> systemInput;
@@ -286,8 +287,9 @@ struct RemotePlaybackService::Worker
             const std::lock_guard lock (mutex);
             stopping = true;
             for (auto& job : jobs) *job->cancelled = true;
+            for (auto& job : preloads) *job->cancelled = true;
         }
-        wake.notify_one();
+        wake.notify_all();
     }
     std::shared_ptr<Operation> enqueue (const TrackSource& source, std::shared_ptr<Metadata> metadata,
                                                   juce::AudioChannelSet layout, Callback callback = {}, double target = 0, bool ratio = false, bool system = false)
@@ -358,17 +360,20 @@ struct RemotePlaybackService::Worker
             }
             if (*job->cancelled)
             {
+                std::shared_ptr<RemoteAudioDownload> retiredBytes;
                 std::unique_ptr<juce::BufferingAudioReader> retired;
-                { const std::lock_guard lock (job->mutex); retired = std::move (job->pcm); }
+                { const std::lock_guard lock (job->mutex); retired = std::move (job->pcm); retiredBytes = std::move (job->bytes); }
                 continue;
             }
             if (job->needsRenewal())
             {
+                std::shared_ptr<RemoteAudioDownload> retiredBytes;
                 std::unique_ptr<juce::BufferingAudioReader> retired;
                 {
                     const std::lock_guard lock (job->mutex);
                     ++job->renewals.attempts;
                     retired = std::move (job->pcm);
+                    retiredBytes = std::move (job->bytes);
                     job->status = std::make_shared<RemoteStreamStatus>();
                     job->systemInput.reset();
                 }
@@ -379,6 +384,13 @@ struct RemotePlaybackService::Worker
     }
     void open (const std::shared_ptr<Operation>& job, juce::AudioFormatManager& formats, juce::TimeSliceThread& decoding)
     {
+        const auto handoff = [&] { const std::lock_guard lock (mutex); return handoffGeneration; }();
+        juce::ScopeGuard releaseHandoff { [&]
+        {
+            std::shared_ptr<RemoteAudioDownload> retired;
+            const std::lock_guard lock (mutex);
+            if (handoffGeneration == handoff) { retired = std::move (handoffBytes); handoffKey.clear(); }
+        } };
         auto failure = [&] (juce::String error)
         {
             { const std::lock_guard lock (job->mutex); job->status->fail (error); }
@@ -400,21 +412,25 @@ struct RemotePlaybackService::Worker
         else
         {
             ResolvedMusicResource resource;
-            auto result = job->source.kind == TrackSource::Kind::webdav
-                ? resolveWebDav (sources, job->source, resource)
-                : (job->resolver ? job->resolver (job->source, *job->cancelled, resource)
-                                 : juce::Result::fail ("This music source is unavailable."));
+            auto result = resolve (job->source, job->resolver, job->resolverInstance, *job->cancelled,
+                                   resource, job->representation.has_value());
             if (result.failed()) { failure (result.getErrorMessage()); return; }
             if (*job->cancelled) return;
-            resource.identity = job->source.identity();
-            if (resource.identity.isNotEmpty() && job->source.kind == TrackSource::Kind::catalog)
-                resource.identity += "\n" + job->resolverInstance;
             if (job->systemMedia)
             {
                 const std::lock_guard lock (job->mutex);
                 job->systemExtension = resource.url.getFileName().fromLastOccurrenceOf (".", false, false);
             }
             resolvedLocationHint = resource.url.toString (false);
+            {
+                std::shared_ptr<RemoteAudioDownload> held;
+                { const std::lock_guard lock (mutex); if (handoffGeneration == handoff) held = handoffBytes; }
+                if (held && ! held->matchesRequest (resource))
+                {
+                    const std::lock_guard lock (mutex);
+                    if (handoffGeneration == handoff) { handoffBytes.reset(); handoffKey.clear(); }
+                }
+            }
             // The compressed stream may outlive preparation and continues on the PCM thread.
             input = cache.open (std::move (resource), job->cancelled,
                 [weak = std::weak_ptr (job), last = -1] (juce::int64 bytes, juce::int64 total) mutable
@@ -425,6 +441,13 @@ struct RemotePlaybackService::Worker
                         if (step != last) { last = step; op->post ({ false, step / 20.0, 0, {} }); }
                     }
                 });
+            if (! input.stream && input.status && input.status->authorizationExpired()
+                && ! job->representation && job->source.kind == TrackSource::Kind::catalog && ! *job->cancelled)
+            {
+                if (auto renewed = resolve (job->source, job->resolver, job->resolverInstance, *job->cancelled, resource, true); renewed.wasOk())
+                    input = cache.open (std::move (resource), job->cancelled);
+                else input.error = renewed.getErrorMessage();
+            }
         }
         if (job->source.isRemote() && ! input.stream) { failure (input.error); return; }
         if (job->representation && ! job->representation->matches (input.representation))
@@ -433,6 +456,7 @@ struct RemotePlaybackService::Worker
             const std::lock_guard lock (job->mutex);
             job->representation = input.representation;
             job->status = input.status;
+            if (input.stream) job->bytes = static_cast<RemoteAudioInputStream&> (*input.stream).session();
         }
         if (job->systemMedia)
         {
@@ -516,6 +540,211 @@ struct RemotePlaybackService::Worker
             juce::Thread::sleep (2);
         }
     }
+    struct Preload
+    {
+        TrackSource source;
+        Resolver resolver;
+        juce::String generation;
+        std::shared_ptr<std::atomic_bool> cancelled = std::make_shared<std::atomic_bool> (false);
+        std::unique_ptr<juce::InputStream> input;
+        bool finished = false;
+        std::atomic_bool holdingAudio {};
+        juce::String error;
+    };
+    static juce::String resourceKey (const TrackSource& source, const juce::String& generation)
+    {
+        return (source.kind == TrackSource::Kind::catalog ? generation : juce::String {}) + "\n" + source.identity() + "\n" + source.etag + "\n" + juce::String (source.sizeBytes);
+    }
+    void yieldBackground (const juce::String& identity, const std::atomic_bool& cancelled)
+    {
+        std::vector<std::shared_ptr<Preload>> retired;
+        {
+            const std::lock_guard lock (mutex);
+            std::erase_if (preloads, [&] (const auto& item)
+            {
+                if (identity == item->source.identity() || identity.startsWith (item->source.identity() + "\n")) return false;
+                *item->cancelled = true;
+                retired.push_back (item);
+                return true;
+            });
+        }
+        for (const auto& item : retired)
+        {
+            bool finished;
+            { const std::lock_guard lock (mutex); finished = item->finished; }
+            if (finished) { item->input.reset(); item->holdingAudio = false; }
+        }
+        wake.notify_all();
+        std::unique_lock lock (mutex);
+        while (! cancelled && std::any_of (retired.begin(), retired.end(), [] (const auto& item) { return item->holdingAudio.load(); }))
+            wake.wait_for (lock, std::chrono::milliseconds (20));
+    }
+    struct Resolution
+    {
+        bool ready = false, cancelled = false;
+        ResolvedMusicResource resource;
+        juce::Result result = juce::Result::ok();
+    };
+    juce::Result resolve (const TrackSource& source, const Resolver& selected, const juce::String& generation,
+                          const std::atomic_bool& cancel, ResolvedMusicResource& resource, bool renew = false)
+    {
+        if (source.kind == TrackSource::Kind::webdav) return resolveWebDav (sources, source, resource);
+        const auto id = resourceKey (source, generation);
+        std::shared_ptr<Resolution> entry;
+        {
+            std::unique_lock lock (mutex);
+            if (renew) resolved.erase (id);
+            if (const auto found = resolved.find (id); found != resolved.end())
+            {
+                entry = found->second;
+                while (! entry->ready && ! cancel && ! stopping) wake.wait_for (lock, std::chrono::milliseconds (20));
+                if (cancel || stopping) return juce::Result::fail ("Remote playback cancelled.");
+                if (! entry->cancelled) { resource = entry->resource; return entry->result; }
+            }
+            entry = std::make_shared<Resolution>();
+            resolved[id] = entry;
+        }
+        auto result = selected ? selected (source, cancel, resource) : juce::Result::fail ("This music source is unavailable.");
+        resource.identity = source.identity() + "\n" + (resource.cacheScope.isNotEmpty() ? resource.cacheScope : generation);
+        {
+            const std::lock_guard lock (mutex);
+            entry->ready = true;
+            entry->cancelled = cancel.load();
+            entry->result = result;
+            entry->resource = resource;
+            if (result.failed() || cancel)
+                if (const auto found = resolved.find (id); found != resolved.end() && found->second == entry) resolved.erase (found);
+        }
+        wake.notify_all();
+        return result;
+    }
+    void preload (std::vector<TrackSource> targets)
+    {
+        const std::lock_guard lock (mutex);
+        std::vector<std::shared_ptr<Preload>> next;
+        for (const auto& source : targets)
+        {
+            if (! source.isRemote()) continue;
+            const auto id = resourceKey (source, resolverInstance);
+            if (std::any_of (next.begin(), next.end(), [&] (const auto& job)
+                { return resourceKey (job->source, job->generation) == id; })) continue;
+            const auto existing = std::find_if (preloads.begin(), preloads.end(), [&] (const auto& job)
+                { return resourceKey (job->source, job->generation) == id && ! *job->cancelled; });
+            if (existing != preloads.end()) next.push_back (*existing);
+            else
+            {
+                auto job = std::make_shared<Preload>();
+                job->source = source; job->resolver = resolver; job->generation = resolverInstance;
+                next.push_back (std::move (job));
+            }
+        }
+        for (auto& job : preloads)
+            if (std::find (next.begin(), next.end(), job) == next.end())
+            { *job->cancelled = true; retiredPreloads.push_back (job); }
+        if (activePreload && ! activePreload->finished)
+        {
+            const auto first = std::find_if (next.begin(), next.end(), [] (const auto& item) { return ! item->finished; });
+            if (first != next.end() && *first != activePreload)
+            {
+                const auto moved = std::find (next.begin(), next.end(), activePreload);
+                if (moved != next.end())
+                {
+                    *activePreload->cancelled = true;
+                    retiredPreloads.push_back (activePreload);
+                    auto replacement = std::make_shared<Preload>();
+                    replacement->source = activePreload->source;
+                    replacement->resolver = resolver; replacement->generation = resolverInstance;
+                    *moved = std::move (replacement);
+                }
+            }
+        }
+        preloads = std::move (next);
+        std::erase_if (resolved, [&] (const auto& entry)
+        {
+            return std::none_of (preloads.begin(), preloads.end(), [&] (const auto& job)
+                       { return resourceKey (job->source, job->generation) == entry.first; })
+                && std::none_of (jobs.begin(), jobs.end(), [&] (const auto& job)
+                       { return ! *job->cancelled && resourceKey (job->source, job->resolverInstance) == entry.first; });
+        });
+        if (! preloadThread.joinable() && ! preloads.empty()) preloadThread = std::thread ([this] { runPreloads(); });
+        wake.notify_all();
+    }
+    void runPreloads()
+    {
+        for (;;)
+        {
+            std::shared_ptr<Preload> job;
+            std::vector<std::shared_ptr<Preload>> retired;
+            {
+                std::unique_lock lock (mutex);
+                retired.swap (retiredPreloads);
+                if (stopping) { retired.insert (retired.end(), preloads.begin(), preloads.end()); preloads.clear(); }
+                else
+                    for (const auto& candidate : preloads)
+                        if (! candidate->finished && ! *candidate->cancelled) { job = candidate; break; }
+                activePreload = job;
+                preloadBusy = job != nullptr || ! retired.empty();
+                if (! job && retired.empty())
+                {
+                    if (stopping) break;
+                    wake.wait_for (lock, std::chrono::milliseconds (50));
+                    continue;
+                }
+            }
+            retired.clear();
+            if (! job)
+            {
+                const std::lock_guard lock (mutex);
+                activePreload.reset();
+                preloadBusy = false;
+                wake.notify_all();
+                continue;
+            }
+            ResolvedMusicResource resource;
+            auto result = resolve (job->source, job->resolver, job->generation, *job->cancelled, resource);
+            job->holdingAudio = result.wasOk() && ! *job->cancelled;
+            auto opened = job->holdingAudio ? cache.open (std::move (resource), job->cancelled, {}, true)
+                : RemoteAudioCache::OpenResult {};
+            if (result.wasOk() && ! opened.stream) result = juce::Result::fail (opened.error.isNotEmpty() ? opened.error : "Preloading cancelled.");
+            job->input = std::move (opened.stream);
+            if (job->input)
+            {
+                std::array<char, 256 * 1024> bytes;
+                auto& input = static_cast<RemoteAudioInputStream&> (*job->input);
+                while (! *job->cancelled && ! input.isExhausted())
+                    if (input.readForPreload (bytes.data(), static_cast<int> (bytes.size())) <= 0) break;
+                if (const auto error = opened.status->getError(); error.isNotEmpty()) result = juce::Result::fail (error);
+                else if (const auto optional = input.preloadError(); optional.isNotEmpty()) result = juce::Result::fail (optional);
+            }
+            {
+                std::unique_lock lock (mutex);
+                if (*job->cancelled)
+                {
+                    lock.unlock();
+                    job->input.reset(); job->holdingAudio = false;
+                    lock.lock();
+                }
+                job->finished = true;
+                job->error = result.getErrorMessage();
+                if (opened.status && opened.status->authorizationExpired()) resolved.erase (resourceKey (job->source, job->generation));
+            }
+            job.reset();
+            {
+                const std::lock_guard lock (mutex);
+                activePreload.reset();
+                preloadBusy = false;
+                wake.notify_all();
+            }
+        }
+    }
+    std::shared_ptr<RemoteAudioDownload> handoffBytes;
+    juce::String handoffKey;
+    uint64_t handoffGeneration = 0;
+    std::shared_ptr<Preload> activePreload;
+    bool preloadBusy = false;
+    std::vector<std::shared_ptr<Preload>> preloads, retiredPreloads;
+    std::map<juce::String, std::shared_ptr<Resolution>> resolved;
+    std::thread preloadThread;
     std::mutex mutex;
     std::condition_variable wake;
     std::vector<std::shared_ptr<Operation>> jobs;
@@ -528,12 +757,21 @@ struct RemotePlaybackService::Worker
 };
 
 RemotePlaybackService::RemotePlaybackService (juce::File root, MusicSourceStore sources)
-    : worker (std::make_shared<Worker> (root == juce::File {} ? ProductPaths::musicSourcesRoot().getChildFile ("Audio Cache") : root, std::move (sources))) {}
+    : worker (std::make_shared<Worker> (root == juce::File {} ? ProductPaths::musicSourcesRoot().getChildFile ("Audio Cache") : root, std::move (sources)))
+{
+    worker->cache.setPressureHandler ([weak = std::weak_ptr (worker)] (const auto& identity, const auto& cancelled)
+    {
+        if (auto owner = weak.lock()) owner->yieldBackground (identity, cancelled);
+    });
+}
 RemotePlaybackService::~RemotePlaybackService()
 {
     worker->stop();
-    if (worker->thread.joinable())
-        ReaderCleanup::instance().retire ([owner = std::move (worker)] { owner->thread.join(); });
+    ReaderCleanup::instance().retire ([owner = std::move (worker)]
+    {
+        if (owner->thread.joinable()) owner->thread.join();
+        if (owner->preloadThread.joinable()) owner->preloadThread.join();
+    });
 }
 void RemotePlaybackService::retireBackgroundWork (std::function<void()> join)
 {
@@ -548,12 +786,37 @@ void RemotePlaybackService::setResolver (Resolver resolver)
     const std::lock_guard lock (worker->mutex);
     worker->resolver = std::move (resolver);
     worker->resolverInstance = juce::Uuid().toString();
+    worker->resolved.clear();
 }
-void RemotePlaybackService::cancelAll()
+void RemotePlaybackService::cancelAll (const TrackSource* preserveAddress)
 {
-    const std::lock_guard lock (worker->mutex);
-    for (const auto& job : worker->jobs) *job->cancelled = true;
-    worker->wake.notify_one();
+    std::shared_ptr<RemoteAudioDownload> retired;
+    {
+        const std::lock_guard lock (worker->mutex);
+        ++worker->handoffGeneration;
+        const auto key = preserveAddress ? Worker::resourceKey (*preserveAddress, worker->resolverInstance) : juce::String {};
+        std::shared_ptr<RemoteAudioDownload> keep;
+        for (const auto& job : worker->jobs)
+        {
+            if (preserveAddress && Worker::resourceKey (job->source, job->resolverInstance) == key)
+            {
+                const std::lock_guard operationLock (job->mutex);
+                if (job->bytes && ! *job->cancelled) keep = job->bytes;
+            }
+            *job->cancelled = true;
+        }
+        if (! keep && preserveAddress && worker->handoffKey == key) keep = worker->handoffBytes;
+        retired = std::exchange (worker->handoffBytes, std::move (keep));
+        worker->handoffKey = key;
+        std::erase_if (worker->resolved, [&] (const auto& entry)
+        {
+            if (preserveAddress && entry.first == key) return false;
+            return std::none_of (worker->preloads.begin(), worker->preloads.end(), [&] (const auto& job)
+                { return ! *job->cancelled && Worker::resourceKey (job->source, job->generation) == entry.first; });
+        });
+        worker->wake.notify_all();
+    }
+    if (retired) ReaderCleanup::instance().retire ([bytes = std::move (retired)] () mutable { bytes.reset(); });
 }
 PreparedAudioFactory RemotePlaybackService::reference (const TrackSource& source, PreparedAudioFormat known, std::function<std::optional<PreparedAudioFormat>()>* observed)
 {
@@ -593,5 +856,42 @@ SystemMediaFactory RemotePlaybackService::systemReference (const TrackSource& so
     {
         if (const auto service = weak.lock()) return service->scheduleSystem (source);
         return {};
+    };
+}
+
+void RemotePlaybackService::setPreloadTargets (std::vector<TrackSource> targets) { worker->preload (std::move (targets)); }
+void RemotePlaybackService::clearPreloads (const std::function<bool(const TrackSource&)>& affected)
+{
+    const std::lock_guard lock (worker->mutex);
+    std::erase_if (worker->preloads, [&] (const auto& job)
+    {
+        if (affected && ! affected (job->source)) return false;
+        *job->cancelled = true;
+        worker->resolved.erase (Worker::resourceKey (job->source, job->generation));
+        worker->retiredPreloads.push_back (job);
+        return true;
+    });
+    worker->wake.notify_all();
+}
+RemotePlaybackService::PreloadStatus RemotePlaybackService::preloadStatus() const
+{
+    const std::lock_guard lock (worker->mutex);
+    PreloadStatus result;
+    result.total = static_cast<int> (worker->preloads.size());
+    for (const auto& job : worker->preloads)
+    {
+        if (job->finished && job->error.isEmpty()) ++result.completed;
+        if (job->error.isNotEmpty()) result.error = job->error;
+    }
+    return result;
+}
+
+std::function<void(const std::atomic_bool&)> RemotePlaybackService::preloadCleanup() const
+{
+    return [owner = worker] (const std::atomic_bool& cancelled)
+    {
+        std::unique_lock lock (owner->mutex);
+        while (! cancelled && (owner->preloadBusy || ! owner->retiredPreloads.empty()))
+            owner->wake.wait_for (lock, std::chrono::milliseconds (20));
     };
 }

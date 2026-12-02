@@ -2541,6 +2541,8 @@ Audio 的输出设备选择适用于全部来源和播放路径。设备配置�
 | `settings.section.sources` | textButton | 104 × 28 | 声明 sources 后在每个 Settings 分类可达 |
 | `settings.sources.panel` | musicSources | 380 × 240 | sources 分类必需，包含 WebDAV、Extensions 与 Cache |
 
+`musicSources` 的 Cache 页提供可选 renderer slot：`cache.mode`、`cache.preload`（comboBox，回退到 `selector`）和 `cache.status`（label，回退到 `status`）。内部组件 ID 分别为 `musicSources.cacheMode`、`musicSources.preloadCount`、`musicSources.preloadStatus`，由面板布局管理。下拉框最小交互高度 32，宽度沿用字段网格；焦点顺序为缓存策略、预加载数量、缓存容量、刷新、清理。可绑定状态与 comboBox/label 公共状态一致，业务选项和状态文本由应用提供。
+
 0.13 的 Sources 复合组件支持可选的 `heading`、`section`（label）、`navigation`、`action.primary`、`action.secondary`（textButton）及 `notice`（textEditor）。正常尺寸以 navigation 绘制 WebDAV、Extensions 与 Cache 三个互斥按钮，应用提供选中状态。紧凑尺寸或未提供 navigation 的皮肤使用 selector。heading、section 回退到 field.label，操作回退到 action，允许选取和复制更新说明的只读 notice 回退到 field.editor。
 
 `onlineCatalog` 的可选 `heading`（label）用于空目录页标题和目录返回的歌单名称，省略时回退到 `status`。歌单标题与加载、数量及错误信息分别排版。`action.primary` 与 `action.secondary`（textButton）用于操作层级。空目录页的 Import extension 使用主操作，Music sources 使用次操作；预览、入队、保存与加载更多等文字动作使用次操作。省略这两个 slot 时分别回退到既有 `action`。主次操作应在 normal 状态提供可识别的底色或边界，`status` 保持只读说明；`action.icon` 与导航可使用紧凑透明样式。

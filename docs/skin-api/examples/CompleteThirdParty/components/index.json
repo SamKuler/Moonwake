@@ -258,7 +258,10 @@
         "action.secondary": "textButton.default",
         "notice": "textEditor.sourceNotice",
         "navigation": "textButton.default",
-        "folders": "directoryList.default"
+        "folders": "directoryList.default",
+        "cache.mode": "comboBox.default",
+        "cache.preload": "comboBox.default",
+        "cache.status": "label.default"
       }
     }
   }

@@ -960,6 +960,79 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         layout.clear(); host.removeFromDesktop(); host.setLookAndFeel (nullptr);
     }
 };
+class MusicSourceCacheSettingsTests final : public juce::UnitTest
+{
+public:
+    MusicSourceCacheSettingsTests() : UnitTest ("Music source cache settings", "ui") {}
+    void runTest() override
+    {
+        beginTest ("Cache controls persist policy and budget independently of catalogue navigation");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        juce::ScopeGuard cleanup { [&] { root.deleteRecursively(); } };
+        MusicSourceStore store (root.getChildFile ("sources.xml"));
+        PagePlayer player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("art"), root.getChildFile ("audio"), store);
+        auto& service = player.musicSources();
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root.getChildFile ("skins"), report), report.toText());
+        auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        juce::Component host;
+        host.setLookAndFeel (&adapter);
+        MusicDirectoriesPanel folders (adapter);
+        MusicSourcesPanel panel (service, adapter, folders);
+        host.addAndMakeVisible (panel);
+        host.setSize (1040, 700); panel.setBounds (0, 0, 660, 440);
+        juce::ScopeGuard detach { [&] { host.setLookAndFeel (nullptr); } };
+        const auto settle = [&]
+        {
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 4000.0;
+            while (service.view().busy && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            panel.refresh();
+            expect (! service.view().busy && service.view().error.isEmpty(), service.view().error);
+        };
+        auto* area = named<juce::ComboBox> (panel, "Music sources");
+        auto* mode = named<juce::ComboBox> (panel, "Current track caching");
+        auto* count = named<juce::ComboBox> (panel, "Upcoming tracks");
+        auto* budget = named<juce::ComboBox> (panel, "Audio cache budget");
+        auto* clear = named<juce::TextButton> (panel, "Clear unused audio");
+        expect (area && mode && count && budget && clear);
+        if (! area || ! mode || ! count || ! budget || ! clear) return;
+        area->setSelectedId (3, juce::sendNotificationSync); settle();
+        expectEquals (mode->getSelectedId(), 2);
+        expectEquals (count->getSelectedId(), 3);
+        for (const auto size : { juce::Point<int> { 660, 440 }, juce::Point<int> { 860, 540 } })
+        {
+            panel.setSize (size.x, size.y);
+            expect (mode->isVisible() && count->isVisible() && budget->isVisible());
+            expect (! mode->getBounds().isEmpty() && ! count->getBounds().isEmpty());
+            expect (! mode->getBounds().intersects (count->getBounds()));
+            expect (mode->getExplicitFocusOrder() < count->getExplicitFocusOrder()
+                && count->getExplicitFocusOrder() < budget->getExplicitFocusOrder());
+        }
+        mode->setSelectedId (1, juce::sendNotificationSync);
+        count->setSelectedId (6, juce::sendNotificationSync);
+        budget->setSelectedId (512, juce::sendNotificationSync); settle();
+        MusicSourceConfiguration saved;
+        expect (store.load (saved).wasOk());
+        expect (! saved.cacheCurrentTrack && saved.preloadTracks == 5);
+        expectEquals (saved.audioCacheBudget, juce::int64 (512) * 1024 * 1024);
+        clear->triggerClick(); juce::MessageManager::getInstance()->runDispatchLoopUntil (30); settle();
+        expect (service.view().cacheUsage && service.view().cacheUsage->used == 0);
+        count->setSelectedId (1, juce::sendNotificationSync); settle();
+        expect (store.load (saved).wasOk());
+        expectEquals (saved.preloadTracks, 0);
+    }
+};
+static MusicSourceCacheSettingsTests musicSourceCacheSettingsTests;
 static MusicSourcePageTests musicSourcePageTests;
 }
 #endif

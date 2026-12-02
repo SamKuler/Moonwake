@@ -35,7 +35,12 @@ public:
     // Remote original media only; local files go directly to the platform player.
     SystemMediaFactory systemReference (const TrackSource&);
     RemoteAudioCache cacheForMaintenance() const;
-    void cancelAll();
+    void cancelAll (const TrackSource* preserveAddress = nullptr);
+    struct PreloadStatus { int completed = 0, total = 0; juce::String error; };
+    void setPreloadTargets (std::vector<TrackSource>);
+    void clearPreloads (const std::function<bool(const TrackSource&)>& affected = {});
+    std::function<void(const std::atomic_bool&)> preloadCleanup() const;
+    PreloadStatus preloadStatus() const;
 private:
     struct Worker;
     std::shared_ptr<Worker> worker;

@@ -4,17 +4,17 @@
 juce::String RemoteStreamStatus::getError() const
 {
     const std::lock_guard lock (mutex);
-    return error;
+    return error.isNotEmpty() || ! upstream ? error : upstream->getError();
 }
 bool RemoteStreamStatus::authorizationExpired() const
 {
     const std::lock_guard lock (mutex);
-    return statusCode == 401 || statusCode == 403;
+    return error.isNotEmpty() || ! upstream ? statusCode == 401 || statusCode == 403 : upstream->authorizationExpired();
 }
 void RemoteStreamStatus::fail (juce::String reason, int httpStatus)
 {
     const std::lock_guard lock (mutex);
-    if (error.isEmpty())
+    if (error.isEmpty() && (! upstream || upstream->getError().isEmpty()))
     {
         error = std::move (reason);
         statusCode = httpStatus;
@@ -138,17 +138,32 @@ RemoteAudioCache::RemoteAudioCache (juce::File directory, juce::int64 limit)
     : storage (std::make_shared<Storage> (std::move (directory), limit)) {}
 
 RemoteAudioCache::OpenResult RemoteAudioCache::open (ResolvedMusicResource resource,
-    std::shared_ptr<std::atomic_bool> cancel, Progress progress)
+    std::shared_ptr<std::atomic_bool> cancel, Progress progress, bool background)
 {
     if (resource.identity.isEmpty() || ! SourceHttp::isHttpUrl (resource.url))
         return { {}, {}, "Invalid remote audio resource.", {}, {} };
     if (auto r = storage->initialise(); r.failed()) return { {}, {}, r.getErrorMessage(), {}, {} };
-    auto input = std::make_unique<RemoteAudioInputStream> (storage, std::move (resource), std::move (cancel), std::move (progress));
-    auto status = input->status;
-    if (! input->initialise()) return { {}, status, status->getError(), {}, {} };
-    auto representation = input->representation();
-    auto mime = input->mimeType();
-    return { std::move (input), status, {}, std::move (representation), std::move (mime) };
+    for (int attempt = 0; attempt < 2; ++attempt)
+    {
+        auto input = std::make_unique<RemoteAudioInputStream> (storage, resource, cancel, progress, background);
+        auto status = input->status;
+        if (input->initialise())
+        {
+            auto representation = input->representation();
+            auto mime = input->mimeType();
+            return { std::move (input), status, {}, std::move (representation), std::move (mime) };
+        }
+        auto error = status->getError();
+        if (error.isEmpty()) error = "Remote playback cancelled.";
+        if (background || attempt != 0 || error != "Remote audio cache capacity exceeded." || (cancel && *cancel))
+            return { {}, status, error, {}, {} };
+        input.reset();
+        PressureHandler handler;
+        { const std::lock_guard lock (storage->sessionsMutex); handler = storage->pressureHandler; }
+        const std::atomic_bool neverCancelled {};
+        if (handler) handler (resource.identity, cancel ? *cancel : neverCancelled);
+    }
+    return { {}, {}, "Remote audio cache capacity exceeded.", {}, {} };
 }
 
 juce::Result RemoteAudioCache::inspectUsage (bool clearUnused, const std::atomic_bool& cancelled, Usage& usage) const
@@ -175,4 +190,10 @@ juce::Result RemoteAudioCache::Storage::inspectUsage (bool clearUnused, const st
         }
     usage.used = used;
     return status;
+}
+
+void RemoteAudioCache::setPressureHandler (PressureHandler handler)
+{
+    const std::lock_guard lock (storage->sessionsMutex);
+    storage->pressureHandler = std::move (handler);
 }

@@ -9,15 +9,19 @@ struct ResolvedMusicResource
     juce::StringPairArray headers;
     juce::String identity, version, mimeType;
     juce::int64 sizeBytes = -1;
+    // Effective playback configuration; supplied by the host, never by source scripts.
+    juce::String cacheScope;
 };
 
 class RemoteStreamStatus
 {
 public:
+    explicit RemoteStreamStatus (std::shared_ptr<RemoteStreamStatus> transport = {}) : upstream (std::move (transport)) {}
     [[nodiscard]] juce::String getError() const;
     void fail (juce::String, int httpStatus = 0);
     bool authorizationExpired() const;
 private:
+    const std::shared_ptr<RemoteStreamStatus> upstream;
     mutable std::mutex mutex;
     juce::String error;
     int statusCode = 0;
@@ -46,9 +50,12 @@ public:
     };
     using Progress = std::function<void(juce::int64, juce::int64)>;
     explicit RemoteAudioCache (juce::File directory, juce::int64 limit = defaultBudget);
-    OpenResult open (ResolvedMusicResource, std::shared_ptr<std::atomic_bool> cancelled, Progress = {});
+    OpenResult open (ResolvedMusicResource, std::shared_ptr<std::atomic_bool> cancelled, Progress = {}, bool background = false);
+    using PressureHandler = std::function<void(const juce::String&, const std::atomic_bool&)>;
+    void setPressureHandler (PressureHandler);
 private:
     friend class RemoteAudioInputStream;
+    friend class RemoteAudioDownload;
     struct Storage;
     std::shared_ptr<Storage> storage;
 };

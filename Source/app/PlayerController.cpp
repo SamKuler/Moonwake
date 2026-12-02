@@ -581,6 +581,8 @@ bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publ
     playbackGeneration = progress.generation;
     playbackSequence = 0;
     failedPlaybackItems.clear();
+    preloadPlanKey.clear();
+    refreshRemotePreloads();
     if (playbackCoordinator.getIntent() == TransportIntent::playing)
         audioEngine.play();
     return true;
@@ -639,6 +641,7 @@ bool PlayerController::synchronizePlayback (bool finishQueue, bool* preparationF
     audioEngine.pollLiveInput();
     if (isLiveInputSelected())
     {
+        refreshRemotePreloads();
         if (preparationFailed != nullptr) *preparationFailed = false;
         const auto status = getLiveInputStatus();
         if (status.error != reportedLiveInputError)
@@ -655,6 +658,7 @@ bool PlayerController::synchronizePlayback (bool finishQueue, bool* preparationF
         return outputChanged;
     }
     const auto changed = synchronizePlayback (audioEngine.getPlaybackProgress(), finishQueue, preparationFailed);
+    if (changed || preloadPlanKey.isEmpty()) refreshRemotePreloads();
     if (upcomingPlaybackDirty) return refreshUpcomingPlayback() || changed || outputChanged;
     return changed || outputChanged;
 }
@@ -800,7 +804,8 @@ bool PlayerController::seekToSeconds (double seconds, const juce::String& expect
         return false;
     }
     if (const auto* track = playlist.getTrack (playlist.indexOfId (playbackCoordinator.getLoadedTrackId()));
-        track != nullptr && usesPreparedPlayback (*track) && std::isfinite (seconds))
+        track != nullptr && usesPreparedPlayback (*track) && std::isfinite (seconds)
+        && (pendingRemote || ! track->source.isRemote() || observedPresentation (*track, audioEngine.getPlaybackProgress()).targetSpecific))
     {
         const auto target = *track;
         edit.reset();
@@ -831,6 +836,15 @@ bool PlayerController::seekToSeconds (double seconds, const juce::String& expect
         handlePlaybackReadError();
         return false;
     }
+    if (audioEngine.getPlaybackProgress().buffering)
+        if (const auto* track = playlist.getTrack (playlist.indexOfId (playbackCoordinator.getLoadedTrackId()));
+            track && track->source.isRemote())
+        {
+            const auto target = *track;
+            edit.reset();
+            prepareRemote (target, position, false);
+            return true;
+        }
     playbackCheckpoint.reset (playbackCoordinator.getLoadedTrackId(), position);
     ++stateRevision;
     return true;
@@ -2476,13 +2490,13 @@ AudioPlaybackItem PlayerController::playbackItem (const TrackItem& track, uint64
     return item;
 }
 
-void PlayerController::cancelRemotePlayback()
+void PlayerController::cancelRemotePlayback (const TrackSource* preserveAddress)
 {
     ++remoteRequest;
     if (preparingDefaultTarget && ! pendingDefaultTarget) pendingDefaultTarget = preparingDefaultTarget;
     preparingDefaultTarget.reset();
     retireOutputPreparation ("Playback changed during output preparation.");
-    remotePlayback.cancelAll();
+    remotePlayback.cancelAll (preserveAddress);
     pendingRemote.reset();
     remoteError.clear();
 }
@@ -2496,6 +2510,8 @@ void PlayerController::setRemotePlaybackResolver (RemotePlaybackService::Resolve
 
 void PlayerController::refreshRemoteSources (const std::function<bool (const TrackSource&)>& affected, bool representationChanged)
 {
+    preloadPlanKey.clear();
+    remotePlayback.clearPreloads (affected);
     if (representationChanged)
     {
         // A provider/quality selection changes the requested representation even for dormant rows.
@@ -2589,7 +2605,8 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
     next.lease.reset();
     if (tail) next.tail = *tail;
     audioEngine.pause();
-    cancelRemotePlayback();
+    preloadPlanKey.clear();
+    cancelRemotePlayback (&track.source);
     audioEngine.unload();
     playbackPlan = {};
     playbackTracks.clear();
@@ -2695,4 +2712,27 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
         }
         ++stateRevision;
     }, toAudioChannelSet (audioEngine.getOutputLayout()), pendingRemote->expected);
+}
+
+void PlayerController::refreshRemotePreloads()
+{
+    if (! sourceActions || pendingRemote) return;
+    const auto& config = sourceActions->view().configuration;
+    std::vector<TrackSource> targets;
+    if (! isLiveInputSelected() && playbackCoordinator.getLoadedTrackId().isNotEmpty())
+    {
+        const auto queue = publishedQueueFrom (playbackSequence);
+        const auto count = juce::jmin (queue.navigation.trackIds.size(), static_cast<size_t> (config.preloadTracks + 1));
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (i == 0 && ! config.cacheCurrentTrack) continue;
+            if (const auto* track = playlist.getTrack (playlist.indexOfId (queue.navigation.trackIds[i])); track && track->source.isRemote())
+                targets.push_back (playbackSourceFor (*track));
+        }
+    }
+    juce::String key = juce::String (config.cacheCurrentTrack ? 1 : 0) + ":" + juce::String (config.preloadTracks);
+    for (const auto& source : targets) key += "\n" + source.identity() + "\n" + source.etag + "\n" + juce::String (source.sizeBytes);
+    if (key == preloadPlanKey) return;
+    preloadPlanKey = key;
+    remotePlayback.setPreloadTargets (std::move (targets));
 }

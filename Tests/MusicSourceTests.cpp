@@ -61,6 +61,27 @@ public:
 
     void runTest() override
     {
+        beginTest ("Cache policy defaults and saved preload choices survive reopening");
+        {
+            const auto directory = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+            juce::ScopeGuard cleanup { [&] { directory.deleteRecursively(); } };
+            MusicSourceStore store (directory.getChildFile ("sources.xml"));
+            MusicSourceConfiguration config;
+            expect (store.load (config).wasOk());
+            expect (config.cacheCurrentTrack);
+            expectEquals (config.preloadTracks, 2);
+            config.cacheCurrentTrack = false; config.preloadTracks = 5;
+            expect (store.save (config).wasOk());
+            MusicSourceConfiguration restored;
+            expect (store.load (restored).wasOk());
+            expect (! restored.cacheCurrentTrack);
+            expectEquals (restored.preloadTracks, 5);
+            config.preloadTracks = 4;
+            expect (store.save (config).failed());
+            expect (store.load (restored).wasOk());
+            expectEquals (restored.preloadTracks, 5);
+        }
+
         beginTest ("Remote library records use provider identities and retain their IDs on refresh");
         {
             MusicLibrary library;

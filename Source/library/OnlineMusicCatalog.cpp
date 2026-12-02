@@ -413,7 +413,11 @@ juce::Result OnlineMusicCatalog::resolve (const MusicSourceConfiguration& config
     auto result = runtime.resolve (*source, track, quality, info, cancelled);
     if (notice && ! cancelled && (result.updateLog.isNotEmpty() || result.updateUrl.isNotEmpty()))
         notice (*source, result.updateLog, result.updateUrl);
-    if (result.status.wasOk()) resource = std::move (result.value);
+    if (result.status.wasOk())
+    {
+        resource = std::move (result.value);
+        resource.cacheScope = source->id + "\n" + source->digest + "\n" + quality;
+    }
     return result.status;
 }
 
