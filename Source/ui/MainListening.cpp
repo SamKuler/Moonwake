@@ -623,14 +623,20 @@ bool MainComponent::seekSystemPlayback (double seconds, const juce::String& expe
     return true;
 }
 
-double MainComponent::lyricsPlaybackPosition()
+MainComponent::LyricsPlaybackPosition MainComponent::lyricsPlaybackPosition()
 {
-    if (! controller.isLiveInputSelected()) return controller.getCurrentPositionSeconds();
+    if (! controller.isLiveInputSelected())
+    {
+        const auto* selected = controller.getPlaylist().getSelectedTrack();
+        if (selected == nullptr) return {};
+        return { selected->id, selected->id == controller.getLoadedTrackId()
+            ? std::optional<double> (controller.getCurrentPositionSeconds()) : std::nullopt };
+    }
     const auto media = systemNowPlayingService.snapshot();
-    return lyricsTrack && controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID
-        && media->availabilityResolved && media->hasMedia()
-        && lyricsTrack->fileIdentity == "system:" + media->identity
-        ? systemPlaybackPosition (*media) : 0.0;
+    if (controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID
+        && media->availabilityResolved && media->hasMedia())
+        return { "system:" + media->identity, systemPlaybackPosition (*media) };
+    return {};
 }
 
 void MainComponent::refreshLyricsTrack()
@@ -678,7 +684,15 @@ void MainComponent::refreshLyricsTrack()
     if (signature == lyricsTrackSignature)
     {
         // A cached song can move into a new queue entry while retaining the same lyric identity.
-        if (sourceTrack != nullptr) lyricsTrack = *sourceTrack;
+        if (sourceTrack != nullptr)
+        {
+            if (lyricsTrack && lyricsTrack->id != sourceTrack->id && lyricsDocument)
+            {
+                const auto playback = lyricsPlaybackPosition();
+                lyricsView.setDocument (lyricsDocument, sourceTrack->id, playback.seconds.value_or (0.0) + lyricsOffsetSeconds);
+            }
+            lyricsTrack = *sourceTrack;
+        }
         lyricsView.setSeekEnabled (canSeekLyrics());
         return;
     }
@@ -703,7 +717,7 @@ void MainComponent::refreshLyricsTrack()
 
 void MainComponent::reloadLyrics (bool refreshOnline)
 {
-    if (! lyricsTrack) return;
+    if (! lyricsTrack || lyricsPlaybackPosition().trackId != lyricsTrack->id) return;
     lyricsLoading = true;
     lyricsView.setStatus ("Finding lyrics", {});
     const auto key = LyricsService::trackKey (*lyricsTrack);
@@ -717,7 +731,8 @@ void MainComponent::reloadLyrics (bool refreshOnline)
 
 void MainComponent::applyLyricsResult (const juce::String& key, LyricsLoadResult result, uint64_t offsetRevision)
 {
-    if (! lyricsTrack || key != LyricsService::trackKey (*lyricsTrack)) return;
+    const auto playback = lyricsPlaybackPosition();
+    if (! lyricsTrack || key != LyricsService::trackKey (*lyricsTrack) || playback.trackId != lyricsTrack->id) return;
     lyricsLoading = false;
     if (lyricsOffsetRevision == offsetRevision) lyricsOffsetSeconds = result.offsetSeconds;
     lyricsDocument.reset();
@@ -727,8 +742,7 @@ void MainComponent::applyLyricsResult (const juce::String& key, LyricsLoadResult
         lyricsDocument = std::make_shared<const LyricsDocument> (std::move (result.document));
         lyricsView.setStatus (lyricsDocument->instrumental ? "Instrumental" : "Lyrics",
             lyricsDocument->instrumental ? "This recording has no vocals." : juce::String {});
-        lyricsView.setPlaybackPosition (lyricsPlaybackPosition() + lyricsOffsetSeconds);
-        lyricsView.setDocument (lyricsDocument);
+        lyricsView.setDocument (lyricsDocument, playback.trackId, playback.seconds.value_or (0.0) + lyricsOffsetSeconds);
     }
     else
     {
@@ -745,7 +759,8 @@ LyricsService::LoadCallback MainComponent::lyricsActionCallback (const TrackItem
             revision = lyricsOffsetRevision] (LyricsLoadResult result)
     {
         if (! safe) return;
-        const auto current = safe->lyricsTrack && key == LyricsService::trackKey (*safe->lyricsTrack);
+        const auto current = safe->lyricsTrack && key == LyricsService::trackKey (*safe->lyricsTrack)
+            && safe->lyricsPlaybackPosition().trackId == safe->lyricsTrack->id;
         if (current) safe->lyricsLoading = false;
         if (result.error.isNotEmpty() && (result.state != LyricsLoadResult::State::ready || safe->lyricsDocument || ! current))
         {
@@ -774,13 +789,15 @@ void MainComponent::chooseLyricsFile (TrackItem track)
 void MainComponent::searchLyrics (TrackItem track)
 {
     const auto key = LyricsService::trackKey (track);
-    if (! lyricsTrack || key != LyricsService::trackKey (*lyricsTrack)) return;
+    if (! lyricsTrack || key != LyricsService::trackKey (*lyricsTrack)
+        || lyricsPlaybackPosition().trackId != lyricsTrack->id) return;
     lyricsLoading = false;
     if (! lyricsDocument) lyricsView.setStatus ("Searching online", {});
     lyricsService->search (track, {},
         [safe = juce::Component::SafePointer<MainComponent> (this), track, key] (LyricsSearchResponse response)
         {
-            if (! safe || ! safe->lyricsTrack || key != LyricsService::trackKey (*safe->lyricsTrack)) return;
+            if (! safe || ! safe->lyricsTrack || key != LyricsService::trackKey (*safe->lyricsTrack)
+                || safe->lyricsPlaybackPosition().trackId != safe->lyricsTrack->id) return;
             if (response.error.isNotEmpty())
             {
                 if (! safe->lyricsDocument) safe->lyricsView.setStatus ("Search unavailable", response.error);
@@ -831,7 +848,8 @@ void MainComponent::changeLyricsOffset (TrackItem track, double seconds)
     if (current)
     {
         lyricsOffsetSeconds = seconds;
-        lyricsView.setPlaybackPosition (lyricsPlaybackPosition() + seconds);
+        const auto playback = lyricsPlaybackPosition();
+        if (playback.seconds) lyricsView.setPlaybackPosition (*playback.seconds + seconds, playback.trackId);
     }
     lyricsService->setTimingOffset (track, seconds,
         [safe = juce::Component::SafePointer<MainComponent> (this), key, previous, revision] (juce::Result result)

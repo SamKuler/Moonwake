@@ -92,7 +92,12 @@ private:
     void refreshLyricsTrack();
     void updateLyricsControls();
     [[nodiscard]] bool canSeekLyrics() const;
-    double lyricsPlaybackPosition();
+    struct LyricsPlaybackPosition
+    {
+        juce::String trackId;
+        std::optional<double> seconds;
+    };
+    LyricsPlaybackPosition lyricsPlaybackPosition();
     double systemPlaybackPosition (const SystemNowPlayingSnapshot&);
     bool seekSystemPlayback (double seconds, const juce::String& expectedIdentity);
     void requestPresentation (PlayerPresentation);

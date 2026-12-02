@@ -188,6 +188,44 @@ public:
         expectWithinAbsoluteError (component.scrollPosition, 0.0f, 0.01f);
         component.setPlaybackPosition (9);
 
+        beginTest ("Playback timestamps belong to the displayed lyric document");
+        {
+            component.setDocument (document, "song-a", 9.0);
+            const auto previousScroll = component.scrollPosition;
+            expect (previousScroll > 0.0f);
+            expectEquals (component.activeLine, 2);
+            component.setPlaybackPosition (0.0, "song-b");
+            expectEquals (component.activeLine, 2);
+            expectWithinAbsoluteError (component.playbackPosition, 9.0, 0.001);
+            expectWithinAbsoluteError (component.scrollPosition, previousScroll, 0.01f);
+            expectWithinAbsoluteError (component.targetScroll, previousScroll, 0.01f);
+
+            component.setDocument ({});
+            expect (component.rows.empty());
+            expectEquals (component.activeLine, -1);
+            component.setDocument (document, "song-b", 4.25);
+            expectEquals (component.activeLine, 1);
+            expectWithinAbsoluteError (component.playbackPosition, 4.25, 0.001);
+            component.setPlaybackPosition (14.0, "song-a");
+            expectEquals (component.activeLine, 1);
+            expectWithinAbsoluteError (component.playbackPosition, 4.25, 0.001);
+
+            component.setPlaybackPosition (0.0, "song-b");
+            expectEquals (component.activeLine, -1);
+            expectWithinAbsoluteError (component.scrollPosition, 0.0f, 0.01f);
+            component.setPlaybackPosition (4.25, "song-b");
+            expectEquals (component.activeLine, 1);
+            component.setPlaybackPosition (3.75, "song-b");
+            expectEquals (component.activeLine, 0);
+
+            component.setDocument (document, "song-c", 14.0);
+            component.setPlaybackPosition (0.0, "song-b");
+            expectEquals (component.activeLine, 3);
+            component.setPlaybackPosition (0.0, "song-c");
+            expectEquals (component.activeLine, -1);
+            component.setDocument (document, {}, 9.0);
+        }
+
         beginTest ("A stationary pointer follows the row beneath it when lyrics scroll");
         {
             component.onSeek = [] (double) { return true; };

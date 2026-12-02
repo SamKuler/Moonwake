@@ -7,6 +7,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <memory>
+#include <optional>
 
 class UiContentTransition;
 
@@ -16,8 +17,9 @@ public:
     LyricsComponent();
     ~LyricsComponent() override;
 
-    void setDocument (std::shared_ptr<const LyricsDocument>);
-    void setPlaybackPosition (double lyricTimeSeconds);
+    void setDocument (std::shared_ptr<const LyricsDocument>, juce::String trackIdentity = {},
+                      std::optional<double> initialPosition = {});
+    void setPlaybackPosition (double lyricTimeSeconds, const juce::String& trackIdentity = {});
     void setStatus (juce::String title, juce::String detail);
     void setFollowing (bool);
     void setSeekEnabled (bool);
@@ -85,7 +87,7 @@ private:
 
     std::shared_ptr<const LyricsDocument> document;
     std::vector<Row> rows;
-    juce::String statusTitle, statusDetail;
+    juce::String statusTitle, statusDetail, documentTrackIdentity;
     juce::String fontFamily;
     float textScale = 1.0f, lineSpacingScale = 1.0f;
     mutable std::vector<SkinResolvedFontFace> fontFaces;

@@ -19,13 +19,16 @@ bool LyricsComponent::compact() const
     return getProperties().getWithDefault (JuceSkinAdapter::presentationProperty, "document").toString() == "line";
 }
 
-void LyricsComponent::setDocument (std::shared_ptr<const LyricsDocument> next)
+void LyricsComponent::setDocument (std::shared_ptr<const LyricsDocument> next, juce::String trackIdentity,
+                                   std::optional<double> initialPosition)
 {
-    if (document == next) return;
+    if (document == next && documentTrackIdentity == trackIdentity && ! initialPosition) return;
     stopTimer();
     if (annotationTransition) annotationTransition->finish();
     followResumeTime = 0;
     document = std::move (next);
+    documentTrackIdentity = std::move (trackIdentity);
+    if (initialPosition) playbackPosition = *initialPosition;
     activeLine = visibleLineAt (playbackPosition);
     keyboardLine = hoveredLine = -1;
     setMouseCursor (juce::MouseCursor::NormalCursor);
@@ -51,9 +54,9 @@ int LyricsComponent::visibleLineAt (double seconds) const
     return index;
 }
 
-void LyricsComponent::setPlaybackPosition (double seconds)
+void LyricsComponent::setPlaybackPosition (double seconds, const juce::String& trackIdentity)
 {
-    if (playbackPosition == seconds) return;
+    if (documentTrackIdentity != trackIdentity || playbackPosition == seconds) return;
     playbackPosition = seconds;
     const auto next = visibleLineAt (seconds);
     if (activeLine == next)
@@ -593,7 +596,7 @@ bool LyricsComponent::seekToLine (int index)
         || rows[static_cast<size_t> (index)].parts.empty()) return false;
     const auto time = document->lines[static_cast<size_t> (index)].timeSeconds;
     if (! onSeek (time)) return false;
-    setPlaybackPosition (time);
+    setPlaybackPosition (time, documentTrackIdentity);
     setFollowing (true);
     return true;
 }

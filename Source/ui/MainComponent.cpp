@@ -1983,8 +1983,13 @@ void MainComponent::timerCallback (int timerID)
                 repaintPlaybackIndicators();
             musicLibraryPanel.repaintPlaybackIndicators();
         }
-        if (lyricsView.isShowing() && ! isSystemMediaPending())
-            lyricsView.setPlaybackPosition (lyricsPlaybackPosition() + lyricsOffsetSeconds);
+        if (lyricsView.isShowing())
+        {
+            const auto playback = lyricsPlaybackPosition();
+            if (playback.trackId != (lyricsTrack ? lyricsTrack->id : juce::String {})) refreshLyricsTrack();
+            if (playback.seconds)
+                lyricsView.setPlaybackPosition (*playback.seconds + lyricsOffsetSeconds, playback.trackId);
+        }
         const auto showLiveMeter = activeLayoutState.liveInput && liveLevelMeter.isShowing();
         if (outputStage.isShowing() || outputMixer.isShowing() || showLiveMeter)
         {
