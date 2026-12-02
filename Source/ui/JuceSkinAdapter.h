@@ -85,6 +85,11 @@ public:
                                     int& width, int& height) override;
     juce::Rectangle<int> getTooltipBounds (const juce::String&, juce::Point<int>,
                                           juce::Rectangle<int>) override;
+    void setTooltipTarget (juce::Component* component, juce::Component* coordinateParent = nullptr)
+    {
+        tooltipTarget = component;
+        tooltipCoordinateParent = component != nullptr ? coordinateParent : nullptr;
+    }
     void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
     // Menu elevation is owned by the skin renderer.
     int getMenuWindowFlags() override { return 0; }
@@ -238,6 +243,8 @@ private:
     StyleProvider styleProvider;
     SkinRenderer& renderer;
     juce::Component ancillaryProxy;
+    juce::Component::SafePointer<juce::Component> tooltipTarget;
+    juce::Component::SafePointer<juce::Component> tooltipCoordinateParent;
     std::vector<AnimationWatch> animationWatches;
     std::vector<std::unique_ptr<ScrollBarAutoFade>> scrollBarFades;
     std::map<const juce::PopupMenu::Item*, int> popupItemIndices;

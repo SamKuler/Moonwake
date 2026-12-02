@@ -207,6 +207,7 @@ public:
                 result.breakpoints.push_back (std::move (breakpoint));
             }
         }
+        result.contentSizedLists = std::move (contentSizedLists);
         if (! validateStates (result)) return std::nullopt;
         return result;
     }
@@ -220,6 +221,11 @@ private:
         if (expression->resultType() != SkinExpressionType::boolean)
         {
             fail ("LAYOUT018", pointer, "Layout state conditions must produce a boolean.");
+            return std::nullopt;
+        }
+        if (expression->referencesContext ("view.artworkStyle") && ! supportsSourcesSection)
+        {
+            fail ("COMPAT005", pointer, "Artwork style conditions require minAppVersion 0.13.0 or later.");
             return std::nullopt;
         }
         for (const auto& [path, type] : skinLayoutContextTypes())
@@ -519,6 +525,7 @@ private:
                 || (layout.componentId == "effects.chain" && value.getProperty ("presentation", {}).toString() == "rack"))
                 statePaths.insert ("view.effectsBrowserOpen");
             layout.presentation = value.getProperty ("presentation", {}).toString();
+            if (layout.presentation == "fitRows") contentSizedLists.addIfNotAlreadyThere (layout.componentId);
             layout.focusOrder = static_cast<int> (value.getProperty ("focusOrder", 0));
             if (! validateComponent (node.common, layout, state))
                 return std::nullopt;
@@ -896,6 +903,7 @@ private:
     SkinLayoutState viewState;
     WorkspaceMode currentWorkspace = WorkspaceMode::listening;
     std::set<juce::String> statePaths;
+    juce::StringArray contentSizedLists;
     std::vector<std::pair<SkinExpression, juce::String>> conditions;
     std::vector<ListeningView> declaredViews;
     std::vector<SettingsSection> declaredSections;

@@ -929,6 +929,9 @@ private:
         if (frame.isEmpty() || text.isEmpty()) return;
         const auto animateGlyphs = text == context.primaryText && context.primaryGlyphStyle;
         graphics.reduceClipRegion (frame.expanded (0, animateGlyphs ? context.primaryGlyphOutset : 0.0f).getSmallestIntegerContainer());
+        if (context.primaryTextFrame && maxLines == 1 && text == context.primaryText
+            && (overflow == "ellipsis" || overflow == "clip"))
+            frame = context.primaryTextFrame (frame, graphics.getCurrentFont());
         if (overflow == "clip" && maxLines == 1 && ! animateGlyphs)
         {
             graphics.drawText (text, frame, alignment, false);
@@ -973,6 +976,64 @@ private:
                           animateGlyphs ? context.primaryGlyphStyle : decltype (context.primaryGlyphStyle) {}, colour);
     }
 
+    void drawNineSlice (const SkinRenderLayer& layer, const juce::Image& image,
+                        juce::Rectangle<float> frame, std::optional<RepeatItem> item, bool insideRepeat)
+    {
+        if (frame.isEmpty()) return;
+        const auto inset = [&] (const char* section, const char* side)
+        {
+            return numberValue (property (layer, "nineSlice." + juce::String (section) + "." + side,
+                                          frame, item, insideRepeat), 0.0f);
+        };
+        const auto sourceCuts = [] (int extent, int leading, int trailing)
+        {
+            // Keep one centre pixel so small source images still cover the frame.
+            const auto available = extent - 1;
+            const auto total = leading + trailing;
+            if (total > available)
+            {
+                leading = static_cast<int> (std::floor (static_cast<double> (leading) * available / total));
+                trailing = available - leading;
+            }
+            return std::array<int, 4> { 0, leading, extent - trailing, extent };
+        };
+        const auto sx = sourceCuts (image.getWidth(), juce::roundToInt (inset ("sourceInsets", "left")),
+                                   juce::roundToInt (inset ("sourceInsets", "right")));
+        const auto sy = sourceCuts (image.getHeight(), juce::roundToInt (inset ("sourceInsets", "top")),
+                                   juce::roundToInt (inset ("sourceInsets", "bottom")));
+        const auto pixelScale = graphics.getInternalContext().getPhysicalPixelScaleFactor();
+        const auto destinationCuts = [pixelScale] (float origin, float extent, float leading, float trailing)
+        {
+            const auto total = leading + trailing;
+            if (total > extent)
+            {
+                leading *= extent / total;
+                trailing = extent - leading;
+            }
+            // Neighbouring patches meet on the same device-pixel boundary. This
+            // avoids blending two half-covered pixels at a fractional seam.
+            const auto snap = [=] (float value)
+            {
+                return juce::jlimit (0.0f, extent, std::round ((origin + value) * pixelScale) / pixelScale - origin);
+            };
+            const auto first = snap (leading);
+            return std::array<float, 4> { 0.0f, first, std::max (first, snap (extent - trailing)), extent };
+        };
+        const auto dx = destinationCuts (frame.getX(), frame.getWidth(), sx[1] > 0 ? inset ("destinationInsets", "left") : 0.0f,
+                                         sx[3] > sx[2] ? inset ("destinationInsets", "right") : 0.0f);
+        const auto dy = destinationCuts (frame.getY(), frame.getHeight(), sy[1] > 0 ? inset ("destinationInsets", "top") : 0.0f,
+                                         sy[3] > sy[2] ? inset ("destinationInsets", "bottom") : 0.0f);
+        for (size_t row = 0; row < 3; ++row)
+            for (size_t column = 0; column < 3; ++column)
+            {
+                const juce::Rectangle<int> source (sx[column], sy[row], sx[column + 1] - sx[column], sy[row + 1] - sy[row]);
+                const juce::Rectangle<float> destination (frame.getX() + dx[column], frame.getY() + dy[row],
+                                                          dx[column + 1] - dx[column], dy[row + 1] - dy[row]);
+                if (! source.isEmpty() && ! destination.isEmpty())
+                    graphics.drawImage (image.getClippedImage (source), destination);
+            }
+    }
+
     void drawAsset (const SkinRenderLayer& layer, juce::Rectangle<float> frame,
                     std::optional<RepeatItem> item, bool insideRepeat)
     {
@@ -995,6 +1056,18 @@ private:
             if (image == nullptr)
                 throw RenderFailure (layer.id + ".source", "Bitmap asset is unavailable.");
             const auto tinted = tintedImage (*image, tint);
+            if (layer.properties.contains ("nineSlice.sourceInsets.top"))
+            {
+                drawNineSlice (layer, tinted, frame, item, insideRepeat);
+                return;
+            }
+            if (fit == "tile")
+            {
+                graphics.addTransform (juce::AffineTransform::translation (frame.getPosition()));
+                graphics.setTiledImageFill (tinted, 0, 0, 1.0f);
+                graphics.fillRect (frame.withPosition (0.0f, 0.0f));
+                return;
+            }
             const auto destination = fittedRectangle (
                 frame, static_cast<float> (image->getWidth()),
                 static_cast<float> (image->getHeight()), fit);

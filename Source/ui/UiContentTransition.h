@@ -26,7 +26,8 @@ public:
     {
         if (changing) { change(); return; }
         const juce::ScopedValueSetter<bool> guard (changing, true);
-        area = area.getIntersection (owner.getLocalBounds());
+        const auto originalBounds = owner.getLocalBounds();
+        area = area.getIntersection (originalBounds);
         const auto duration = adapter.pageFadeDurationFor (owner, target);
         if (duration <= 0 || ! owner.isShowing() || area.isEmpty())
         {
@@ -41,6 +42,8 @@ public:
         auto outgoing = root->createComponentSnapshot (rootArea, true, UiMotionImage::snapshotScale (*root, rootArea));
         finish();
         change();
+        // A mode change can resize its own window to fit new controls and readouts.
+        if (owner.getLocalBounds() != originalBounds) return;
         image = std::move (outgoing);
         setBounds (area);
         setAlpha (1.0f);

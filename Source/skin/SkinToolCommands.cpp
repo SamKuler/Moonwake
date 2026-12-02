@@ -327,7 +327,8 @@ std::optional<SkinExpressionValue> representativeValue (
     if (found == types.end()) return std::nullopt;
     switch (found->second)
     {
-        case SkinExpressionType::number: return SkinExpressionValue (0.62);
+        case SkinExpressionType::number:
+            return SkinExpressionValue (key == "meter.vuReferenceDb" ? static_cast<double> (defaultVuReferenceDb) : 0.62);
         case SkinExpressionType::boolean: return SkinExpressionValue (key != "combo.popupOpen" && key != "meter.interrupted");
         case SkinExpressionType::string:
             if (key == "plugin.format" || key == "slot.byline") return SkinExpressionValue (juce::String ("VST3"));
@@ -810,8 +811,8 @@ juce::String helpText()
 Usage:
   MoonwakeSkinTool validate <path> [--warnings-as-errors]
   MoonwakeSkinTool pack <directory> --output <file.moonwake-skin> [--force]
-  MoonwakeSkinTool layout <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden] [--dark-appearance] [--live-input] [--system-audio] [--system-media] [--system-playback]
-  MoonwakeSkinTool snapshot <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> --output <file.png> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden] [--dark-appearance] [--live-input] [--system-audio] [--system-media] [--system-playback] [--state <representative|normal|hover|pressed|selected|focused|disabled>] [--force]
+  MoonwakeSkinTool layout <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--artwork-style <cover|vinyl|tapeMachine>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden] [--dark-appearance] [--live-input] [--system-audio] [--system-media] [--system-playback]
+  MoonwakeSkinTool snapshot <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> --output <file.png> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--artwork-style <cover|vinyl|tapeMachine>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden] [--dark-appearance] [--live-input] [--system-audio] [--system-media] [--system-playback] [--state <representative|normal|hover|pressed|selected|focused|disabled>] [--force]
   MoonwakeSkinTool schema --output-dir <directory> [--force]
   MoonwakeSkinTool verify-docs --guide <file.md> --example <skin-directory>
 
@@ -917,7 +918,7 @@ ParseResult parse (const juce::StringArray& arguments)
             continue;
         }
         if ((options.command == Command::layout || options.command == Command::snapshot)
-            && (argument == "--listening-view" || argument == "--settings-section"))
+            && (argument == "--listening-view" || argument == "--settings-section" || argument == "--artwork-style"))
         {
             if (! takeValue (value)) return missingUsage (argument + " requires a value");
             bool found = false;
@@ -929,6 +930,15 @@ ParseResult parse (const juce::StringArray& arguments)
                 for (size_t n = 0; n < settingsSectionNames.size(); ++n)
                     if (value == settingsSectionNames[n].data())
                     { options.viewState.settingsSection = static_cast<SettingsSection> (n); found = true; }
+            if (argument == "--artwork-style")
+            {
+                const std::array<std::pair<const char*, ArtworkStyle>, 3> styles {{
+                    { "cover", ArtworkStyle::cover }, { "vinyl", ArtworkStyle::vinyl },
+                    { "tapeMachine", ArtworkStyle::tapeMachine }
+                }};
+                for (const auto& [name, style] : styles)
+                    if (value == name) { options.viewState.artworkStyle = style; found = true; }
+            }
             if (! found) return usage ("Invalid value for " + argument + ": " + value);
             continue;
         }

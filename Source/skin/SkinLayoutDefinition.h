@@ -62,9 +62,10 @@ struct SkinLayoutState
     bool systemAudio = false;
     bool systemMediaAvailable = false;
     bool settingsTaskActive = false, customAccent = false;
-    int musicDirectoryCount = 0;
+    std::map<juce::String, int> listRowCounts;
     bool systemPlaybackActive = false;
     bool navigationCanGoBack = false;
+    ArtworkStyle artworkStyle = ArtworkStyle::cover;
     bool operator== (const SkinLayoutState&) const = default;
 
     [[nodiscard]] std::optional<SkinExpressionValue> lookup (std::string_view) const;
@@ -184,6 +185,7 @@ struct SkinLayoutDefinition
             state.settingsSection = SettingsSection::audio;
         return state;
     }
+    juce::StringArray contentSizedLists;
     SkinLayoutNode base;
     std::vector<Breakpoint> breakpoints;
     WorkspaceMode defaultWorkspace = WorkspaceMode::listening;

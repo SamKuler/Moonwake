@@ -10,6 +10,7 @@ class SkinTableListBox : public juce::TableListBox
 {
 public:
     SkinTableListBox();
+    std::function<juce::String (int)> accessibleRowName;
     void setPresentation (const juce::String&);
     void resetPresentation();
     void resized() override;
@@ -18,6 +19,8 @@ public:
     [[nodiscard]] std::optional<SkinResolvedRowLayout> resolvedRowLayout() const;
 
 private:
+    juce::String getNameForRow (int row) override;
+
     struct OriginalState
     {
         juce::String columns;

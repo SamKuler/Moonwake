@@ -115,6 +115,17 @@ public:
         }
 
         result.variants = compileVariants (root.getProperty ("variants", {}));
+        for (const auto& variant : result.variants)
+            for (const auto& [path, binding] : variant.properties)
+                if (path.endsWith (".fit"))
+                    if (const auto* value = std::get_if<SkinCompiledRenderValue> (&binding.value))
+                        if (const auto* fit = std::get_if<juce::String> (value); fit && *fit == "tile")
+                        {
+                            const auto layer = layerIndex.find (path.dropLastCharacters (4));
+                            if (layer != layerIndex.end() && layer->second.availableProperties.contains ("nineSlice.sourceInsets.top"))
+                                fail ("RENDER004", "/variants/" + variant.name + "/" + path,
+                                      "Nine-slice images cannot also use tiled fitting.");
+                        }
         if (report.hasErrors()) return std::nullopt;
         result.transitions = compileTransitions (root.getProperty ("transitions", {}));
         if (report.hasErrors()) return std::nullopt;
@@ -681,6 +692,26 @@ private:
         if (! raw.getDynamicObject()->hasProperty ("fit")) setFallback (layer, "fit");
         if (! compileOptional (raw, layer, "tint", pointer, repeatSource)) return false;
         if (! raw.getDynamicObject()->hasProperty ("tint")) setFallback (layer, "tint");
+        if (raw.hasProperty ("nineSlice"))
+        {
+            if (raw.getProperty ("fit", {}).toString() == "tile")
+            {
+                fail ("RENDER004", pointer + "/nineSlice", "Nine-slice images cannot also use tiled fitting.");
+                return false;
+            }
+            const auto slice = raw.getProperty ("nineSlice", {});
+            validateNestedFields (slice, { "sourceInsets", "destinationInsets" }, pointer + "/nineSlice");
+            for (const auto* section : { "sourceInsets", "destinationInsets" })
+            {
+                const auto insets = slice.getProperty (section, {});
+                if (insets.isObject())
+                    validateNestedFields (insets, { "top", "right", "bottom", "left" }, pointer + "/nineSlice/" + section);
+                for (const auto* side : { "top", "right", "bottom", "left" })
+                    if (! compileBinding (insets.isObject() ? insets.getProperty (side, 0) : insets, layer,
+                            "nineSlice." + juce::String (section) + "." + side,
+                            pointer + "/nineSlice/" + section + "/" + side, repeatSource)) return false;
+            }
+        }
         return ! report.hasErrors();
     }
 
@@ -1255,7 +1286,8 @@ private:
     {
         if (layer.primitive == SkinPrimitive::repeat)
             return 1 + layer.repeatLimit * operationCount (layer.children.front());
-        int result = 1;
+        int result = layer.primitive == SkinPrimitive::image
+            && layer.properties.contains ("nineSlice.sourceInsets.top") ? 9 : 1;
         for (const auto& child : layer.children) result += operationCount (child);
         return result;
     }

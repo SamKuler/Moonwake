@@ -1,8 +1,11 @@
 #include "skin/CompiledSkin.h"
 #include "skin/SkinLayoutEngine.h"
+#include "skin/SkinLayoutCompiler.h"
 #include "skin/SkinManager.h"
 
 #include <juce_core/juce_core.h>
+#include <tuple>
+#include <algorithm>
 
 namespace
 {
@@ -70,6 +73,126 @@ public:
 
     void runTest() override
     {
+        beginTest ("Artwork state selects whole-page branches while projection retains the chosen style");
+        {
+            auto layout = definitionWith (visual ("cover-page"));
+            layout.supportsSourcesSection = false;
+            SkinValidationReport report;
+            for (const auto& [name, condition] : std::array {
+                     std::pair { "tape-page", "view.listeningView == 'artwork' and view.artworkStyle == 'tapeMachine'" },
+                     std::pair { "vinyl-page", "view.listeningView == 'artwork' and view.artworkStyle == 'vinyl'" } })
+            {
+                SkinLayoutDefinition::Breakpoint branch;
+                branch.root = visual (name);
+                branch.stateCondition = SkinExpression::compile (condition, skinLayoutContextTypes(), SkinTokenStore {}, report, "layout.json", "/when/state");
+                expect (branch.stateCondition.has_value(), report.toText());
+                layout.breakpoints.push_back (std::move (branch));
+            }
+            for (const auto& [style, expected] : std::array {
+                     std::pair { ArtworkStyle::cover, "cover-page" },
+                     std::pair { ArtworkStyle::vinyl, "vinyl-page" },
+                     std::pair { ArtworkStyle::tapeMachine, "tape-page" } })
+            {
+                SkinLayoutState state;
+                state.listeningView = ListeningView::artwork;
+                state.settingsSection = SettingsSection::sources;
+                state.artworkStyle = style;
+                const auto projected = layout.projectState (state);
+                expect (projected.settingsSection == SettingsSection::audio && projected.artworkStyle == style);
+                for (const auto size : { juce::Point<float> { 1040, 700 }, juce::Point<float> { 1240, 800 } })
+                {
+                    const auto page = SkinLayoutEngine::resolve (layout, { 0, 0, size.x, size.y }, 1, report, {}, nullptr, state);
+                    expect (page.has_value(), report.toText());
+                    if (page) expectEquals (page->root.nodeId, juce::String (expected));
+                }
+                state.listeningView = ListeningView::deck;
+                expectEquals (layout.select ({ 0, 0, 1240, 800 }, 1, WorkspaceMode::listening, state).root.common.id,
+                              juce::String ("cover-page"));
+                expect (layout.projectState (state).artworkStyle == style);
+            }
+        }
+
+        beginTest ("Artwork sampling expands referenced styles without discarding valid view and input combinations");
+        {
+            const auto legacy = skinLayoutStateSamples ({});
+            expect (std::all_of (legacy.begin(), legacy.end(), [] (const auto& state) { return state.artworkStyle == ArtworkStyle::cover; }));
+            const auto styles = skinLayoutStateSamples ({ "view.artworkStyle" });
+            expectEquals (styles.size(), legacy.size() * 3);
+            const auto combined = skinLayoutStateSamples ({ "view.artworkStyle", "view.listeningView", "view.liveInput" });
+            std::set<std::tuple<ArtworkStyle, ListeningView, bool>> combinations;
+            for (const auto& state : combined)
+            {
+                combinations.emplace (state.artworkStyle, state.listeningView, state.liveInput);
+                expect (! state.liveInput || ! state.queueOpen);
+            }
+            for (auto style : { ArtworkStyle::cover, ArtworkStyle::vinyl, ArtworkStyle::tapeMachine })
+                for (auto view : { ListeningView::deck, ListeningView::artwork, ListeningView::lyrics, ListeningView::visualizer })
+                    for (bool live : { false, true }) expect (combinations.contains ({ style, view, live }));
+        }
+
+        beginTest ("Artwork conditions require 0.13 in both visibility predicates and reachable breakpoint roots");
+        {
+            const auto root = [] (const juce::String& id)
+            {
+                auto node = juce::var (new juce::DynamicObject());
+                node.getDynamicObject()->setProperty ("id", id);
+                node.getDynamicObject()->setProperty ("type", "column");
+                juce::Array<juce::var> children;
+                int focus = 0;
+                for (const auto* componentId : { "library.add", "queue.table", "transport.previous", "transport.playPause",
+                         "transport.next", "transport.seek", "transport.time", "transport.volume", "settings.open",
+                         "workspace.studio", "workspace.listening", "app.status" })
+                {
+                    const auto* descriptor = PlayerComponentCatalog::find (componentId);
+                    auto childNode = juce::var (new juce::DynamicObject());
+                    childNode.getDynamicObject()->setProperty ("id", id + "-" + juce::String (componentId).replaceCharacter ('.', '-'));
+                    childNode.getDynamicObject()->setProperty ("type", "component");
+                    childNode.getDynamicObject()->setProperty ("component", componentId);
+                    childNode.getDynamicObject()->setProperty ("style", descriptor->defaultRendererTarget + ".default");
+                    if (descriptor->interactive) childNode.getDynamicObject()->setProperty ("focusOrder", ++focus);
+                    children.add (childNode);
+                }
+                node.getDynamicObject()->setProperty ("children", children);
+                return node;
+            };
+            for (const bool breakpoint : { false, true })
+            {
+                auto document = juce::var (new juce::DynamicObject());
+                document.getDynamicObject()->setProperty ("apiVersion", 1);
+                document.getDynamicObject()->setProperty ("root", root ("cover-root"));
+                if (breakpoint)
+                {
+                    auto branch = juce::JSON::parse (R"({"when":{"state":"view.artworkStyle == 'tapeMachine'"}})");
+                    branch.getDynamicObject()->setProperty ("root", root ("tape-root"));
+                    document.getDynamicObject()->setProperty ("breakpoints", juce::Array<juce::var> { branch });
+                }
+                else
+                    document["root"]["children"].getArray()->add (juce::JSON::parse (
+                        R"({"id":"tape-decoration","type":"visual","style":"surface.default","pointerEvents":"none","visibleWhen":"view.artworkStyle == 'tapeMachine'"})"));
+                for (const bool supports013 : { false, true })
+                {
+                    SkinValidationReport report;
+                    const auto validated = SkinSchemaValidator::validate (SkinSchemaDocument::layout, document, "layout.json", report);
+                    expect (validated.has_value(), report.toText());
+                    if (! validated) continue;
+                    const auto compiled = SkinLayoutCompiler::compile (*validated, SkinLayoutEntry::listening, report, supports013);
+                    expect (compiled.has_value() == supports013, report.toText());
+                    expect (report.hasCode ("COMPAT005") == ! supports013, report.toText());
+                    if (compiled)
+                    {
+                        std::set<ArtworkStyle> sampled;
+                        for (const auto& state : compiled->validationStates) sampled.insert (state.artworkStyle);
+                        expectEquals (sampled.size(), size_t (3));
+                        SkinLayoutState tape;
+                        tape.artworkStyle = ArtworkStyle::tapeMachine;
+                        if (breakpoint)
+                            expectEquals (compiled->select ({ 0, 0, 1240, 800 }, 1, WorkspaceMode::listening, tape).root.common.id,
+                                          juce::String ("tape-root"));
+                    }
+                }
+            }
+        }
+
         beginTest ("Visualizer navigation and transport fit both player sizes for queue, media and monitor input");
         {
             juce::TemporaryFile temp;
@@ -163,9 +286,11 @@ public:
                 auto root = flex (SkinLayoutNodeType::column, "root", { std::move (section), std::move (add) });
                 std::get<SkinFlexLayout> (root.payload).gap = 12;
                 SkinLayoutState state;
-                state.musicDirectoryCount = 3;
+                state.listRowCounts["settings.music.directories"] = 3;
                 SkinValidationReport report;
-                const auto result = SkinLayoutEngine::resolve (definitionWith (std::move (root)),
+                auto definition = definitionWith (std::move (root));
+                definition.contentSizedLists.add ("settings.music.directories");
+                const auto result = SkinLayoutEngine::resolve (definition,
                     { 0, 0, 500, 400 }, 1.0f, report, {}, &skin, state);
                 expect (result.has_value(), report.toText());
                 if (result)
@@ -178,6 +303,45 @@ public:
                         expectEquals (directories->bounds.getHeight(), test.height);
                         expectEquals (addFolder->bounds.getY(), test.height + 12.0f);
                     }
+                }
+            }
+        }
+
+        beginTest ("Content-sized lists use their own row counts, styles and height limits");
+        {
+            CompiledSkin skin;
+            auto directories = component ("directories", "settings.music.directories");
+            auto skins = component ("skins", "settings.skins.library");
+            for (const auto& [node, target, rowHeight, rowGap] : {
+                std::tuple { &directories, SkinRenderTarget::directoryList, 32.0, 8.0 },
+                std::tuple { &skins, SkinRenderTarget::skinList, 50.0, 6.0 } })
+            {
+                std::get<SkinComponentLayout> (node->payload).presentation = "fitRows";
+                auto& renderer = skin.renderers[skinRenderTargetName (target) + ".default"].renderer;
+                renderer.target = target;
+                auto& row = renderer.rowLayout.emplace().base;
+                row.rowHeight.emplace().value = SkinCompiledRenderValue (rowHeight);
+                row.rowGap.emplace().value = SkinCompiledRenderValue (rowGap);
+            }
+            skins.common.maxHeight = 224;
+            skins.common.style = "skinList.custom";
+            skin.renderers[skins.common.style].renderer.target = SkinRenderTarget::skinList;
+            auto definition = definitionWith (flex (SkinLayoutNodeType::column, "settings", { directories, skins }));
+            definition.contentSizedLists = { "settings.music.directories", "settings.skins.library" };
+            SkinLayoutState state;
+            state.listRowCounts["settings.music.directories"] = 3;
+            for (const auto& [count, expected] : { std::pair { 0, 56.0f }, { 1, 56.0f }, { 2, 112.0f }, { 8, 224.0f } })
+            {
+                state.listRowCounts["settings.skins.library"] = count;
+                SkinValidationReport report;
+                const auto result = SkinLayoutEngine::resolve (definition, { 0, 0, 640, 480 }, 1.0f, report, {}, &skin, state);
+                expect (result.has_value(), report.toText());
+                if (result)
+                {
+                    expectEquals (result->component ("settings.music.directories")->bounds.getHeight(), 120.0f);
+                    const auto bounds = result->component ("settings.skins.library")->bounds;
+                    expectEquals (bounds.getY(), 120.0f);
+                    expectEquals (bounds.getHeight(), expected);
                 }
             }
         }

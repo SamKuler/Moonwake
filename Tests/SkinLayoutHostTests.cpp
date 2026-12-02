@@ -1128,6 +1128,85 @@ public:
 
 SkinLayoutHostTests skinLayoutHostTests;
 
+class SliderDefaultPresentationTests final : public juce::UnitTest
+{
+public:
+    SliderDefaultPresentationTests() : UnitTest ("Slider default presentation", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("omitted slider presentations use catalog defaults across layout changes");
+        const auto storage = freshHostDirectory();
+        const auto source = writeScrollableHostSkin (storage);
+        const auto manifestFile = source.getChildFile ("manifest.json");
+        auto manifest = juce::JSON::parse (manifestFile);
+        manifest.getDynamicObject()->setProperty ("minAppVersion", "0.13.0");
+        expect (manifestFile.replaceWithText (juce::JSON::toString (manifest, true)));
+        const auto layoutFile = source.getChildFile ("layouts/listening.json");
+        auto document = juce::JSON::parse (layoutFile);
+        auto layoutRoot = document.getProperty ("root", {});
+        auto content = (*layoutRoot.getProperty ("children", {}).getArray())[1];
+        content.getProperty ("children", {}).getArray()->add (juce::JSON::parse (R"json({
+          "id":"host-vu-reference", "type":"component", "component":"output.vuReference",
+          "width":36, "height":140, "focusOrder":110
+        })json"));
+        auto rotaryRoot = layoutRoot.clone();
+        suffixLayoutIds (rotaryRoot);
+        const auto useRotary = [] (const auto& self, juce::var node) -> void
+        {
+            if (node.getProperty ("component", {}).toString() == "transport.volume")
+                node.getDynamicObject()->setProperty ("presentation", "rotary");
+            if (const auto* children = node.getProperty ("children", {}).getArray())
+                for (const auto& child : *children) self (self, child);
+        };
+        useRotary (useRotary, rotaryRoot);
+        auto breakpoint = juce::JSON::parse (R"json({"when":{"workspace":"studio"}})json");
+        breakpoint.getDynamicObject()->setProperty ("root", rotaryRoot);
+        document.getDynamicObject()->setProperty ("breakpoints", juce::Array<juce::var> { breakpoint });
+        expect (layoutFile.replaceWithText (juce::JSON::toString (document, true)));
+
+        SkinValidationReport report;
+        SkinManager manager;
+        expect (manager.initialise (storage.getChildFile ("installs"), report), report.toText());
+        const auto imported = manager.importSkin (source);
+        expect (! imported.hasErrors(), imported.toText());
+        expect (manager.preview ({ "com.example.scroll-host", "1.0.0" }, report), report.toText());
+        juce::Component root;
+        root.setBounds (0, 0, 1240, 800);
+        SkinComponentBindings bindings;
+        std::vector<std::unique_ptr<juce::Component>> components;
+        for (const auto& descriptor : PlayerComponentCatalog::descriptors())
+            if (descriptor.requiredIn.contains (SkinLayoutEntry::listening)
+                || descriptor.id == "output.vuReference")
+            {
+                auto component = componentFor (descriptor.id);
+                root.addAndMakeVisible (*component);
+                expect (bindings.bind (descriptor.id, *component, report), report.toText());
+                components.push_back (std::move (component));
+            }
+        auto& volume = dynamic_cast<juce::Slider&> (*bindings.find ("transport.volume"));
+        auto& reference = dynamic_cast<juce::Slider&> (*bindings.find ("output.vuReference"));
+        volume.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        reference.setSliderStyle (juce::Slider::LinearBarVertical);
+        SkinLayoutHost host (manager, bindings);
+        for (const auto workspace : { WorkspaceMode::listening, WorkspaceMode::studio,
+                                      WorkspaceMode::listening })
+        {
+            expect (host.apply (SkinLayoutEntry::listening, root.getLocalBounds(), 1.0f,
+                                report, workspace), report.toText());
+            expect (reference.getSliderStyle() == juce::Slider::LinearVertical);
+            expect (volume.getSliderStyle() == (workspace == WorkspaceMode::studio
+                ? juce::Slider::RotaryHorizontalVerticalDrag : juce::Slider::LinearHorizontal));
+        }
+        host.clear();
+        expect (reference.getSliderStyle() == juce::Slider::LinearBarVertical);
+        expect (volume.getSliderStyle() == juce::Slider::RotaryHorizontalVerticalDrag);
+        static_cast<void> (storage.deleteRecursively());
+    }
+};
+
+SliderDefaultPresentationTests sliderDefaultPresentationTests;
+
 class SkinPageTransitionTests final : public juce::UnitTest
 {
     class ColourProbe final : public juce::Component
@@ -1136,6 +1215,7 @@ class SkinPageTransitionTests final : public juce::UnitTest
         explicit ColourProbe (juce::Colour value) : colour (value) {}
         void paint (juce::Graphics& g) override { ++paints; g.fillAll (colour); }
         int paints = 0;
+        void setColour (juce::Colour next) { colour = next; repaint(); }
     private:
         juce::Colour colour;
     };
@@ -1377,6 +1457,70 @@ public:
                     expectPixelNear (pixelAt (render(), rackPoint.x, rackPoint.y),
                         pixelAt (before, rackPoint.x, rackPoint.y), "Returning restores the complete page");
                     expect (root.getBounds() == bounds, "Page switching preserves window bounds");
+                }
+
+                beginTest ("Shared transport blends its background across focused and analysis pages at " + bounds.toString() + (dark ? " dark" : " light"));
+                for (const bool ambience : { true, false })
+                for (const bool precaptured : { false, true })
+                for (auto focused : { ListeningView::lyrics, ListeningView::artwork })
+                {
+                    dynamic_cast<ColourProbe&> (*controls.at ("artwork.ambience")).setColour (
+                        ambience ? juce::Colours::green : juce::Colours::transparentBlack);
+                    apply (focused);
+                    host.finishAnimations();
+                    const auto focusedFrame = render();
+                    std::vector<juce::Point<int>> samples { backgroundPoint };
+                    for (const auto& id : { "transport.previous", "transport.next", "transport.volumeLabel", "transport.volumeValue" })
+                    {
+                        const auto area = rootBoundsFor (root, *controls.at (id));
+                        if (controls.at (id)->isShowing() && ! area.isEmpty()) samples.push_back (area.getTopLeft().translated (1, 1));
+                    }
+                    apply (ListeningView::visualizer);
+                    host.finishAnimations();
+                    const auto visualizerFrame = render();
+                    apply (focused);
+                    const auto firstFocused = render();
+                    for (const auto point : samples)
+                        expectPixelNear (pixelAt (firstFocused, point.x, point.y), pixelAt (visualizerFrame, point.x, point.y),
+                            "Transparent control regions return on the outgoing background");
+                    host.finishAnimations();
+                    if (precaptured) host.animateNextContentChange();
+                    apply (ListeningView::visualizer);
+                    const auto firstVisualizer = render();
+                    for (const auto point : samples)
+                        expectPixelNear (pixelAt (firstVisualizer, point.x, point.y), pixelAt (focusedFrame, point.x, point.y),
+                            "Transparent control regions begin on their outgoing background");
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+                    const auto blended = render();
+                    std::optional<float> referenceWeight;
+                    for (const auto point : samples)
+                    {
+                        const auto from = pixelAt (focusedFrame, point.x, point.y), to = pixelAt (visualizerFrame, point.x, point.y);
+                        const auto pixel = pixelAt (blended, point.x, point.y);
+                        const std::array delta { static_cast<int> (to.getRed()) - from.getRed(),
+                            static_cast<int> (to.getGreen()) - from.getGreen(), static_cast<int> (to.getBlue()) - from.getBlue() };
+                        const std::array value { static_cast<int> (pixel.getRed()) - from.getRed(),
+                            static_cast<int> (pixel.getGreen()) - from.getGreen(), static_cast<int> (pixel.getBlue()) - from.getBlue() };
+                        int squaredLength = 0, projection = 0;
+                        for (size_t channel = 0; channel < delta.size(); ++channel)
+                        { squaredLength += delta[channel] * delta[channel]; projection += delta[channel] * value[channel]; }
+                        if (squaredLength < 100) continue;
+                        const auto weight = static_cast<float> (projection) / static_cast<float> (squaredLength);
+                        expect (weight > 0.0f && weight < 1.0f, "Control backgrounds show an intermediate blend");
+                        if (referenceWeight) expectWithinAbsoluteError (weight, *referenceWeight, 0.03f,
+                            "Control backgrounds share the surrounding page timeline");
+                        else referenceWeight = weight;
+                    }
+                    apply (focused);
+                    const auto reversed = render();
+                    for (const auto point : samples)
+                        expectPixelNear (pixelAt (reversed, point.x, point.y), pixelAt (blended, point.x, point.y),
+                            "A rapid reversal keeps the current background under controls");
+                    host.finishAnimations();
+                    const auto completed = render();
+                    for (const auto point : samples)
+                        expectPixelNear (pixelAt (completed, point.x, point.y), pixelAt (focusedFrame, point.x, point.y),
+                            "The completed page restores its full background");
                 }
 
                 beginTest ("Sources uses the settings page fade at " + bounds.toString() + (dark ? " dark" : " light"));

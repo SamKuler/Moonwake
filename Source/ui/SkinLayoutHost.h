@@ -21,6 +21,7 @@ public:
                 std::shared_ptr<SkinSession> session = {});
     void clear();
     void revealComponent (juce::Component&);
+    [[nodiscard]] const juce::Component* queueDrawer() const;
     [[nodiscard]] PluginEditorOcclusion* occludingOverlay() const;
     void animateNextContentChange();
     void finishAnimations();

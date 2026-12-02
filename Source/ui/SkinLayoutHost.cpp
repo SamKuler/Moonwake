@@ -727,7 +727,16 @@ struct SkinLayoutHost::MotionState
             g.drawImage (image, getLocalBounds().toFloat());
         }
         juce::Component::SafePointer<juce::Component> nativeRack;
+        struct ControlImage
+        {
+            juce::String id, identity, style, presentation;
+            juce::Rectangle<int> bounds;
+            float alpha = 1.0f;
+            juce::Image image;
+        };
         juce::Image image;
+        std::vector<ControlImage> controls;
+        std::vector<juce::Rectangle<int>> exclusions;
     };
     struct Drawer
     {
@@ -778,6 +787,8 @@ struct SkinLayoutHost::MotionState
     {
         pageAnimation.cancel();
         finishControlFade();
+        restoreControls (pageControls);
+        pageControlIds.clear();
         pageGhost.reset();
         releasePageBuffers();
         for (auto& [key, drawer] : drawers)
@@ -800,6 +811,8 @@ struct SkinLayoutHost::MotionState
     void finish (const Runtime* current)
     {
         finishControlFade();
+        restoreControls (pageControls);
+        pageControlIds.clear();
         pageAnimation.cancel();
         for (const auto& flight : flights)
             if (flight.component != nullptr)
@@ -832,14 +845,20 @@ struct SkinLayoutHost::MotionState
     void finishControlFade()
     {
         controlFadeAnimation.cancel();
+        restoreControls (controlFades);
+        fadeStarts.clear();
+        fadeExits.clear();
+    }
+    void restoreControls (std::vector<ControlFade>& controls)
+    {
         const juce::Component::SafePointer<juce::Component> focused (juce::Component::getCurrentlyFocusedComponent());
-        std::stable_sort (controlFades.begin(), controlFades.end(), [] (const auto& a, const auto& b)
+        std::stable_sort (controls.begin(), controls.end(), [] (const auto& a, const auto& b)
         {
             if (a.parent.getComponent() != b.parent.getComponent())
                 return std::less<juce::Component*> {} (a.parent.getComponent(), b.parent.getComponent());
             return a.siblingIndex < b.siblingIndex;
         });
-        for (auto& flight : controlFades)
+        for (auto& flight : controls)
             if (flight.wrapper != nullptr)
             {
                 flight.wrapper->setAlpha (1.0f);
@@ -850,9 +869,7 @@ struct SkinLayoutHost::MotionState
             }
         if (focused != nullptr && focused->isShowing() && focused->isEnabled()
             && scene.isParentOf (focused.getComponent())) focused->grabKeyboardFocus();
-        controlFades.clear();
-        fadeStarts.clear();
-        fadeExits.clear();
+        controls.clear();
     }
     void stageControlFade (Runtime& previous, const Runtime& next, bool changed)
     {
@@ -1036,6 +1053,17 @@ struct SkinLayoutHost::MotionState
         area = area.getIntersection (scene.getLocalBounds());
         return area;
     }
+    bool canLiftControl (const Runtime& tree, const Runtime::Placement& placement) const
+    {
+        if (placement.wrapper->getAlpha() < 1.0f) return false;
+        const auto area = tree.root->getLocalArea (placement.wrapper, placement.wrapper->getLocalBounds());
+        for (const auto& [key, bounds] : tree.overlayBounds)
+            if (! key.startsWith ("controls:") && bounds.intersects (area)) return false;
+        for (auto* parent = placement.wrapper->getParentComponent(); parent != nullptr; parent = parent->getParentComponent())
+            if (parent->getAlpha() < 1.0f || ! parent->getLocalBounds().contains (
+                parent->getLocalArea (placement.wrapper, placement.wrapper->getLocalBounds()))) return false;
+        return true;
+    }
     std::unique_ptr<Snapshot> captureContent (const Runtime& current,
                                              const std::set<juce::String>* selectedGroups = nullptr,
                                              const Runtime* incoming = nullptr)
@@ -1053,8 +1081,10 @@ struct SkinLayoutHost::MotionState
         const auto toImage = juce::AffineTransform::translation (-static_cast<float> (area.getX()), -static_cast<float> (area.getY()))
             .scaled (static_cast<float> (image.getWidth()) / static_cast<float> (area.getWidth()),
                      static_cast<float> (image.getHeight()) / static_cast<float> (area.getHeight()));
+        std::vector<juce::Rectangle<int>> exclusions;
         const auto excludeSceneBounds = [&] (juce::Rectangle<int> bounds)
         {
+            exclusions.push_back (bounds);
             graphics.excludeClipRegion (bounds.toFloat().transformedBy (toImage).getSmallestIntegerContainer());
         };
         const auto excludeIndependentLayers = [&] (const Runtime& tree)
@@ -1079,14 +1109,37 @@ struct SkinLayoutHost::MotionState
         for (const auto& [key, drawer] : drawers)
             if (! key.startsWith ("controls:") && drawer->exit != nullptr)
                 excludeSceneBounds (drawer->exit->getBounds());
-        // Capture the complete old pixels, including blank space and ambience.
-        // Native editors and independent drawers remain outside this paint pass.
-        // Navigation and transport controls share the page snapshot and timeline.
+        // Keep transport paint separate until the destination is known. Its
+        // transparent pixels belong to the page background, even in a pre-capture.
+        // During an interrupted fade, controls already under its old snapshot
+        // retain that compositing order; only the existing live layer is separated.
+        std::vector<Snapshot::ControlImage> controls;
+        std::vector<std::pair<juce::Component*, float>> hidden;
+        for (const auto& placement : current.placements)
+            if (placement.id.startsWith ("transport.") && placement.visible && placement.alpha > 0.0f
+                && canLiftControl (current, placement)
+                && (pageGhost == nullptr || pageControlIds.contains (placement.id)
+                    || ! pageGhost->getBounds().intersects (scene.getLocalArea (placement.wrapper, placement.wrapper->getLocalBounds()))))
+            {
+                auto* wrapper = placement.wrapper;
+                controls.push_back ({ placement.id, placement.motionIdentity, placement.style, placement.presentation,
+                    scene.getLocalArea (wrapper, wrapper->getLocalBounds()), placement.alpha,
+                    wrapper->createComponentSnapshot (wrapper->getLocalBounds(), true,
+                        UiMotionImage::snapshotScale (*wrapper, wrapper->getLocalBounds())) });
+                hidden.emplace_back (wrapper, wrapper->getAlpha());
+                wrapper->setAlpha (0.0f);
+            }
+        const juce::ScopeGuard restore ([&]
+        {
+            for (const auto& [component, alpha] : hidden) component->setAlpha (alpha);
+        });
         graphics.fillAll (current.backdrop);
         graphics.addTransform (toImage);
         scene.paintEntireComponent (graphics, true);
         auto snapshot = std::make_unique<Snapshot> (std::move (image));
         snapshot->setBounds (area);
+        snapshot->controls = std::move (controls);
+        snapshot->exclusions = std::move (exclusions);
         return snapshot;
     }
     void replaceContent (juce::Component& outgoing, const std::function<void()>& replace)
@@ -1098,6 +1151,8 @@ struct SkinLayoutHost::MotionState
         if (reduced() || ! outgoing.isShowing() || area.isEmpty() || duration ("durations.pageChange", 180) <= 0)
         { replace(); return; }
         auto image = scene.createComponentSnapshot (area, true, UiMotionImage::snapshotScale (scene, area));
+        restoreControls (pageControls);
+        pageControlIds.clear();
         pageAnimation.cancel();
         releasePageBuffers();
         for (const auto& flight : flights)
@@ -1121,6 +1176,7 @@ struct SkinLayoutHost::MotionState
     }
     void stage (Runtime* previous, Runtime& next, bool requested)
     {
+        restoreControls (pageControls);
         session = next.session;
         const auto miniChange = previous != nullptr
             && ((previous->entry != next.entry && (previous->entry == SkinLayoutEntry::mini || next.entry == SkinLayoutEntry::mini))
@@ -1135,6 +1191,7 @@ struct SkinLayoutHost::MotionState
         contentChanged = requested || previous->entry != next.entry || previous->workspace != next.workspace
             || previous->state.lyricsOpen != next.state.lyricsOpen
             || previous->state.listeningView != next.state.listeningView
+            || previous->state.artworkStyle != next.state.artworkStyle
             || previous->state.settingsSection != next.state.settingsSection
             || previous->state.darkAppearance != next.state.darkAppearance
             || previous->state.miniExpanded != next.state.miniExpanded;
@@ -1151,6 +1208,7 @@ struct SkinLayoutHost::MotionState
         if (contentChanged)
         {
             const auto entireContent = requested || previous->entry != next.entry || previous->workspace != next.workspace
+                || previous->state.artworkStyle != next.state.artworkStyle
                 || previous->state.darkAppearance != next.state.darkAppearance;
             selectChangedContent (*previous, next, entireContent);
             auto captured = std::move (pendingPage);
@@ -1182,25 +1240,34 @@ struct SkinLayoutHost::MotionState
                 }
             }
             else captured.reset();
+            pageControlIds.clear();
             if (captured != nullptr)
             {
                 const auto area = captured->getBounds();
                 const auto toImage = juce::AffineTransform::translation (-static_cast<float> (area.getX()), -static_cast<float> (area.getY()))
                     .scaled (static_cast<float> (captured->image.getWidth()) / static_cast<float> (area.getWidth()),
                              static_cast<float> (captured->image.getHeight()) / static_cast<float> (area.getHeight()));
-                // Shared transport controls stay live as playback advances during a page fade.
-                for (const auto& old : previous->placements)
+                juce::Graphics graphics (captured->image);
+                const auto exclude = [&] (juce::Rectangle<int> bounds)
+                { graphics.excludeClipRegion (bounds.toFloat().transformedBy (toImage).getSmallestIntegerContainer()); };
+                for (const auto& bounds : captured->exclusions) exclude (bounds);
+                for (const auto& [key, bounds] : next.overlayBounds)
+                    if (! key.startsWith ("controls:")) exclude (bounds);
+                graphics.addTransform (toImage);
+                for (const auto& old : captured->controls)
                 {
-                    if (! old.id.startsWith ("transport.") || ! old.visible || old.alpha <= 0.0f) continue;
                     const auto found = std::find_if (next.placements.begin(), next.placements.end(),
                         [&old] (const auto& item) { return item.id == old.id; });
-                    if (found == next.placements.end() || ! found->visible || found->style != old.style
-                        || found->presentation != old.presentation || ! juce::approximatelyEqual (found->alpha, old.alpha)) continue;
-                    const auto before = scene.getLocalArea (old.wrapper, old.wrapper->getLocalBounds());
-                    const auto after = next.root->getLocalArea (found->wrapper, found->wrapper->getLocalBounds());
-                    if (before == after)
-                        captured->image.clear (before.toFloat().transformedBy (toImage).getSmallestIntegerContainer());
+                    if (found != next.placements.end() && found->visible && found->motionIdentity == old.identity
+                        && found->style == old.style && found->presentation == old.presentation
+                        && juce::approximatelyEqual (found->alpha, old.alpha) && canLiftControl (next, *found)
+                        && next.root->getLocalArea (found->wrapper, found->wrapper->getLocalBounds()) == old.bounds)
+                        pageControlIds.insert (old.id);
+                    else
+                        graphics.drawImage (old.image, old.bounds.toFloat());
                 }
+                captured->controls.clear();
+                captured->exclusions.clear();
             }
             pageAnimation.cancel();
             pageGhost = std::move (captured);
@@ -1270,8 +1337,37 @@ struct SkinLayoutHost::MotionState
                         flight.component->setAlpha (flight.fade ? flight.fromAlpha + (1.0f - flight.fromAlpha) * p : 1.0f);
                     }
                 if (pageGhost != nullptr) pageGhost->setAlpha (ghostAlpha * (1.0f - p));
-                if (p >= 1.0f) { pageGhost.reset(); releasePageBuffers(); if (reduced()) pageAnimation.cancel(); }
-            }, [this] { pageGhost.reset(); releasePageBuffers(); flights.clear(); });
+                if (p >= 1.0f)
+                {
+                    pageGhost.reset();
+                    releasePageBuffers();
+                    restoreControls (pageControls);
+                    pageControlIds.clear();
+                    if (reduced()) pageAnimation.cancel();
+                }
+            }, [this]
+            {
+                pageGhost.reset();
+                releasePageBuffers();
+                flights.clear();
+                restoreControls (pageControls);
+                pageControlIds.clear();
+            });
+        }
+        if (pageGhost != nullptr)
+            for (const auto& placement : next.placements)
+                if (pageControlIds.contains (placement.id))
+                {
+                    auto* wrapper = placement.wrapper;
+                    auto* parent = wrapper->getParentComponent();
+                    const auto destination = scene.getLocalArea (wrapper, wrapper->getLocalBounds());
+                    pageControls.push_back ({ wrapper, parent, placement.component, wrapper->getBounds(),
+                                              destination, 1.0f, parent->getIndexOfChildComponent (wrapper) });
+                }
+        for (auto& control : pageControls)
+        {
+            scene.addAndMakeVisible (*control.wrapper);
+            control.wrapper->setBounds (control.destination);
         }
         commitControlFade (next);
         for (const auto& [key, group] : next.overlayGroups)
@@ -1370,7 +1466,8 @@ struct SkinLayoutHost::MotionState
     std::vector<Flight> flights;
     std::map<juce::String, FadeStart> fadeStarts;
     std::map<juce::String, FadeExit> fadeExits;
-    std::vector<ControlFade> controlFades;
+    std::vector<ControlFade> controlFades, pageControls;
+    std::set<juce::String> pageControlIds;
     UiValueAnimation pageAnimation, controlFadeAnimation;
     int controlFadeDuration = 240;
     int pageDuration = 180;
@@ -1554,9 +1651,15 @@ bool SkinLayoutHost::attachRuntime (Runtime& value,
             placement.component->setBounds (placement.wrapper->getLocalBounds());
             if (auto* slider = dynamic_cast<juce::Slider*> (placement.component))
             {
-                if (placement.presentation == "rotary")
+                auto sliderPresentation = placement.presentation;
+                if (sliderPresentation.isEmpty())
+                    if (const auto* descriptor = PlayerComponentCatalog::find (placement.id))
+                        sliderPresentation = descriptor->presentations[0];
+                if (sliderPresentation == "rotary")
                     slider->setSliderStyle (
                         juce::Slider::RotaryHorizontalVerticalDrag);
+                else if (sliderPresentation == "linearVertical")
+                    slider->setSliderStyle (juce::Slider::LinearVertical);
                 else
                     slider->setSliderStyle (juce::Slider::LinearHorizontal);
             }
@@ -1615,16 +1718,17 @@ bool SkinLayoutHost::apply (SkinLayoutEntry entry,
         return false;
     }
 
-    if (auto* directories = dynamic_cast<juce::ListBox*> (bindings.find ("settings.music.directories"));
-        directories && directories->getListBoxModel())
-        state.musicDirectoryCount = directories->getListBoxModel()->getNumRows();
+    const auto& definition = skin->layouts.at (entry);
+    for (const auto& id : definition.contentSizedLists)
+        if (auto* list = dynamic_cast<juce::ListBox*> (bindings.find (id)); list && list->getListBoxModel())
+            state.listRowCounts[id] = list->getListBoxModel()->getNumRows();
     if (runtime != nullptr && ! contentMotionRequested && runtime->session == session
         && runtime->entry == entry && runtime->bounds == bounds && juce::approximatelyEqual (runtime->scaleFactor, scaleFactor)
         && runtime->workspace == workspace && runtime->state == state)
         return true;
 
     auto resolved = SkinLayoutEngine::resolve (
-        skin->layouts.at (entry), bounds.toFloat(), scaleFactor, report, workspace, skin.get(), state);
+        definition, bounds.toFloat(), scaleFactor, report, workspace, skin.get(), state);
     if (! resolved) return false;
     captureOriginalStates();
 
@@ -1730,6 +1834,14 @@ void SkinLayoutHost::animateNextContentChange()
         && runtime->state.settingsSection == SettingsSection::sources)) return;
     contentMotionRequested = true;
     if (runtime != nullptr) motion->pendingPage = motion->captureContent (*runtime);
+}
+
+const juce::Component* SkinLayoutHost::queueDrawer() const
+{
+    if (runtime != nullptr)
+        if (const auto drawer = runtime->overlayGroups.find ("queue"); drawer != runtime->overlayGroups.end())
+            return drawer->second;
+    return nullptr;
 }
 
 PluginEditorOcclusion* SkinLayoutHost::occludingOverlay() const

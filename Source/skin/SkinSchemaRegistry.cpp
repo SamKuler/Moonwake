@@ -799,7 +799,20 @@ juce::var renderSchema()
     assetProperties.getDynamicObject()->setProperty (
         "fit", propertyEnum (SkinPrimitive::image, "fit"));
     assetProperties.getDynamicObject()->setProperty ("tint", reference ("#/$defs/dynamicValue"));
-    auto image = makeLayer ("image", assetProperties, { "frame", "source" });
+    auto imageProperties = assetProperties.clone();
+    auto sliceProperties = object();
+    for (const auto* section : { "sourceInsets", "destinationInsets" })
+    {
+        auto insetProperties = object();
+        const auto length = boundedNumber (juce::String (section) == "sourceInsets" ? "integer" : "number", 0, 100000);
+        for (const auto* side : { "top", "right", "bottom", "left" })
+            insetProperties.getDynamicObject()->setProperty (side, length.clone());
+        sliceProperties.getDynamicObject()->setProperty (section, oneOf ({ length, closedObject (insetProperties) }));
+    }
+    imageProperties.getDynamicObject()->setProperty ("nineSlice",
+        closedObject (sliceProperties, { "sourceInsets", "destinationInsets" }));
+    auto image = makeLayer ("image", imageProperties, { "frame", "source" });
+    assetProperties.getDynamicObject()->setProperty ("fit", propertyEnum (SkinPrimitive::svg, "fit"));
     auto svg = makeLayer ("svg", assetProperties, { "frame", "source" });
 
     auto groupProperties = object();

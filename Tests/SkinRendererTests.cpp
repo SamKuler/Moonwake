@@ -4,6 +4,8 @@
 #include "skin/SkinCompiler.h"
 #include "skin/SkinComponentBindings.h"
 #include "skin/SkinRenderer.h"
+#include "skin/SkinRenderCompiler.h"
+#include "skin/SkinSchemaValidator.h"
 #include "ui/AlbumArtworkComponent.h"
 #include "ui/CurrentArtwork.h"
 #include "ui/JuceSkinAdapter.h"
@@ -3216,6 +3218,16 @@ public:
                         expectEquals (pixels (12, 10), 0, "Artist column keeps its text space.");
                         expect (pixels (juce::roundToInt (geometry.title.getX()) + 12, 10) > 0,
                                 "Playback marker stays with the title.");
+                        juce::Rectangle<int> markerPixels;
+                        const auto markerLeft = juce::roundToInt (geometry.title.getX()) + 12;
+                        for (int y = 0; y < image.getHeight(); ++y)
+                            for (int x = markerLeft; x < markerLeft + 16; ++x)
+                                if (image.getPixelAt (x, y) == accent)
+                                    markerPixels = markerPixels.getUnion ({ x, y, 1, 1 });
+                        expect (markerPixels.getHeight() >= 12,
+                                "The stationary current-track marker remains recognisable.");
+                        expectWithinAbsoluteError (markerPixels.toFloat().getCentreY(), geometry.title.getCentreY(), 1.0f,
+                                                   "The current-track marker is centred beside the title.");
                         expect (pixels (juce::roundToInt (geometry.title.getRight()) - 16, 8) > 0,
                                 "Favourite marker stays with the title.");
                     }
@@ -3554,6 +3566,182 @@ public:
         }
     }
 };
+
+
+class SkinBitmapSizingTests final : public juce::UnitTest
+{
+public:
+    SkinBitmapSizingTests() : UnitTest ("SkinBitmapSizing", "skin") {}
+    void runTest() override
+    {
+        const std::array colours { juce::Colours::red, juce::Colours::green, juce::Colours::blue,
+            juce::Colours::cyan, juce::Colours::magenta, juce::Colours::yellow,
+            juce::Colours::orange, juce::Colours::grey, juce::Colours::white };
+        juce::Image source (juce::Image::ARGB, 9, 9, true, juce::SoftwareImageType());
+        for (int y = 0; y < 9; ++y)
+            for (int x = 0; x < 9; ++x) source.setPixelAt (x, y, colours[static_cast<size_t> ((y / 3) * 3 + x / 3)]);
+        const auto assetCache = [&] (const juce::Image& pixels)
+        {
+            juce::MemoryOutputStream png;
+            juce::PNGImageFormat().writeImageToStream (pixels, png);
+            SkinValidationReport report;
+            auto package = packageFrom ("bitmap-sizing", { { "assets/frame.png", png.getMemoryBlock() } }, report);
+            expect (package.has_value(), report.toText());
+            if (! package) return std::shared_ptr<SkinAssetCache> {};
+            auto cache = SkinAssetCache::create (*package, "bitmap-sizing", "1.0.0", { "assets/frame.png" }, {}, report);
+            expect (cache.has_value(), report.toText());
+            return cache ? *cache : std::shared_ptr<SkinAssetCache> {};
+        };
+        const auto compile = [&] (const juce::String& extra, SkinValidationReport& report, const char* primitive = "image")
+        {
+            auto document = juce::JSON::parse ("{\"apiVersion\":1,\"target\":\"surface\",\"layers\":[{\"id\":\"panel\",\"type\":\""
+                + juce::String (primitive) + "\",\"frame\":{\"anchor\":\"bounds\"},\"source\":\"assets/frame.png\"" + extra + "}]}");
+            auto validated = SkinSchemaValidator::validate (SkinSchemaDocument::render, document, "bitmap.json", report);
+            return validated ? SkinRenderCompiler::compileProgram (*validated, SkinTokenStore {}, report) : std::nullopt;
+        };
+        const auto draw = [&] (const SkinRenderProgram& program, const std::shared_ptr<SkinAssetCache>& assets,
+                               int width, int height, juce::Rectangle<float> frame = {})
+        {
+            juce::Image result (juce::Image::ARGB, width, height, true, juce::SoftwareImageType());
+            juce::Graphics graphics (result);
+            SkinRenderContext context;
+            context.bounds = context.contentBounds = frame.isEmpty() ? result.getBounds().toFloat() : frame;
+            FaultRecorder sink;
+            SkinRenderer renderer (assets);
+            expect (renderer.draw (graphics, program, context, true, sink) == SkinRenderStatus::ok);
+            return result;
+        };
+
+        beginTest ("Nine-slice corners keep their logical thickness while edges and centre stretch");
+        SkinValidationReport report;
+        const auto nine = compile (R"(,"nineSlice":{"sourceInsets":3,"destinationInsets":2})", report);
+        expect (nine.has_value(), report.toText());
+        if (! nine) return;
+        expectEquals (nine->worstCaseOperations, 9);
+        const auto cache = assetCache (source);
+        for (const auto size : { juce::Point<int> (20, 14), juce::Point<int> (40, 30), juce::Point<int> (4, 4), juce::Point<int> (3, 3) })
+        {
+            auto pixels = draw (*nine, cache, size.x, size.y);
+            expect (pixels.getPixelAt (0, 0) == colours[0]);
+            expect (pixels.getPixelAt (size.x - 1, 0) == colours[2]);
+            expect (pixels.getPixelAt (0, size.y - 1) == colours[6]);
+            expect (pixels.getPixelAt (size.x - 1, size.y - 1) == colours[8]);
+            if (size.x > 4)
+            {
+                expect (pixels.getPixelAt (1, size.y / 2) == colours[3]);
+                expect (pixels.getPixelAt (2, size.y / 2) == colours[4]);
+                expect (pixels.getPixelAt (size.x / 2, 1) == colours[1]);
+                expect (pixels.getPixelAt (size.x / 2, 2) == colours[4]);
+            }
+            for (int y = 0; y < size.y; ++y)
+                for (int x = 0; x < size.x; ++x) expect (pixels.getPixelAt (x, y).isOpaque(), "Nine-slice leaves no seams");
+        }
+        juce::Image retina (juce::Image::ARGB, 6, 6, true, juce::SoftwareImageType());
+        {
+            juce::Graphics graphics (retina);
+            graphics.addTransform (juce::AffineTransform::scale (2.0f));
+            SkinRenderContext context;
+            context.bounds = context.contentBounds = { 0, 0, 3, 3 };
+            context.scaleFactor = 2.0f;
+            FaultRecorder sink;
+            SkinRenderer renderer (cache);
+            expect (renderer.draw (graphics, *nine, context, true, sink) == SkinRenderStatus::ok);
+        }
+        expect (retina.getPixelAt (2, 2) == colours[0] && retina.getPixelAt (3, 2) == colours[2]
+            && retina.getPixelAt (2, 3) == colours[6] && retina.getPixelAt (3, 3) == colours[8],
+            "Retina preserves half-logical-pixel edges without seams");
+        beginTest ("Small destination and undersized source keep complete coverage");
+        auto tiny = draw (*nine, cache, 2, 2);
+        expect (tiny.getPixelAt (0, 0) == colours[0] && tiny.getPixelAt (1, 0) == colours[2]
+            && tiny.getPixelAt (0, 1) == colours[6] && tiny.getPixelAt (1, 1) == colours[8]);
+        juce::Image one (juce::Image::ARGB, 1, 1, true, juce::SoftwareImageType());
+        one.setPixelAt (0, 0, juce::Colours::orange);
+        auto solid = draw (*nine, assetCache (one), 17, 11);
+        for (int y = 0; y < solid.getHeight(); ++y)
+            for (int x = 0; x < solid.getWidth(); ++x) expect (solid.getPixelAt (x, y) == juce::Colours::orange);
+        juce::Image shortSource (juce::Image::ARGB, 3, 2, true, juce::SoftwareImageType());
+        shortSource.clear (shortSource.getBounds(), juce::Colours::cyan);
+        auto shortPixels = draw (*nine, assetCache (shortSource), 19, 13);
+        expect (shortPixels.getPixelAt (0, 0) == juce::Colours::cyan && shortPixels.getPixelAt (18, 12) == juce::Colours::cyan
+            && shortPixels.getPixelAt (9, 6) == juce::Colours::cyan);
+
+        beginTest ("Tiling anchors to the frame, clips partial tiles and retains tint and opacity");
+        juce::Image tile (juce::Image::ARGB, 2, 2, true, juce::SoftwareImageType());
+        tile.setPixelAt (0, 0, juce::Colours::red); tile.setPixelAt (1, 0, juce::Colours::green);
+        tile.setPixelAt (0, 1, juce::Colours::blue); tile.setPixelAt (1, 1, juce::Colours::white);
+        SkinValidationReport tileReport;
+        const auto tiled = compile (R"(,"fit":"tile")", tileReport);
+        expect (tiled.has_value(), tileReport.toText());
+        if (! tiled) return;
+        const auto tiledPixels = draw (*tiled, assetCache (tile), 20, 18, { 3, 4, 9, 7 });
+        for (int y = 0; y < 18; ++y)
+            for (int x = 0; x < 20; ++x)
+                if (juce::Rectangle<int> (3, 4, 9, 7).contains (x, y))
+                    expect (tiledPixels.getPixelAt (x, y) == tile.getPixelAt ((x - 3) % 2, (y - 4) % 2));
+                else expect (tiledPixels.getPixelAt (x, y).isTransparent());
+        SkinValidationReport tintReport;
+        const auto tinted = compile (R"(,"fit":"tile","tint":"#FFFFFF80","opacity":0.5)", tintReport);
+        expect (tinted.has_value(), tintReport.toText());
+        if (tinted) expectWithinAbsoluteError (static_cast<int> (draw (*tinted, assetCache (tile), 10, 10).getPixelAt (0, 0).getAlpha()), 64, 1);
+
+        beginTest ("Bitmap-only sizing rejects ambiguous and invalid declarations");
+        for (const auto& invalid : {
+            R"(,"nineSlice":{"sourceInsets":-1,"destinationInsets":2})",
+            R"(,"nineSlice":{"sourceInsets":0.5,"destinationInsets":2})",
+            R"(,"nineSlice":{"sourceInsets":2})",
+            R"(,"nineSlice":{"sourceInsets":2,"destinationInsets":-1})",
+            R"(,"fit":"tile","nineSlice":{"sourceInsets":2,"destinationInsets":2})" })
+        {
+            SkinValidationReport invalidReport;
+            expect (! compile (invalid, invalidReport));
+            expect (invalidReport.hasErrors());
+        }
+        for (const auto* invalid : { R"(,"fit":"tile")", R"(,"nineSlice":{"sourceInsets":2,"destinationInsets":2})" })
+        {
+            SkinValidationReport invalidReport;
+            expect (! compile (invalid, invalidReport, "svg"));
+        }
+        SkinValidationReport variantReport;
+        auto variantDocument = juce::JSON::parse (R"({"apiVersion":1,"target":"surface","layers":[{"id":"panel","type":"image","frame":{"anchor":"bounds"},"source":"assets/frame.png","nineSlice":{"sourceInsets":3,"destinationInsets":2}}],"variants":{"hover":{"panel.fit":"tile"}}})");
+        const auto variantValidated = SkinSchemaValidator::validate (SkinSchemaDocument::render, variantDocument, "variant.json", variantReport);
+        expect (variantValidated.has_value(), variantReport.toText());
+        if (variantValidated) expect (! SkinRenderCompiler::compileProgram (*variantValidated, SkinTokenStore {}, variantReport));
+        expect (variantReport.hasCode ("RENDER004"), variantReport.toText());
+        for (const auto* fit : { "contain", "cover", "fill", "center" })
+            for (const auto* type : { "image", "svg" })
+            {
+                SkinValidationReport compatible;
+                expect (compile (",\"fit\":\"" + juce::String (fit) + "\"", compatible, type).has_value(), compatible.toText());
+            }
+
+        beginTest ("Package compatibility requires app 0.13 for bitmap sizing declarations");
+        SkinValidationReport foundationReport;
+        auto foundationPackage = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, foundationReport);
+        const auto foundation = foundationPackage ? SkinCompiler::compile (*foundationPackage, {}, foundationReport) : nullptr;
+        expect (foundation != nullptr, foundationReport.toText());
+        if (! foundation) return;
+        const auto data = [] (const juce::String& text) { return juce::MemoryBlock (text.toRawUTF8(), text.getNumBytesAsUTF8()); };
+        juce::MemoryOutputStream png;
+        juce::PNGImageFormat().writeImageToStream (source, png);
+        for (const auto* version : { "0.12.0", "0.13.0" })
+            for (const auto* sizing : { R"(,"fit":"tile")", R"(,"nineSlice":{"sourceInsets":3,"destinationInsets":2})" })
+            {
+                SkinValidationReport compatibility;
+                const auto manifest = "{\"skinApi\":1,\"id\":\"test.bitmap-size\",\"name\":\"Bitmap sizing\",\"version\":\"1.0.0\","
+                    "\"author\":{\"name\":\"Tests\"},\"minAppVersion\":\"" + juce::String (version)
+                    + "\",\"extends\":\"builtin.foundation\",\"capabilities\":[\"renderers\"],\"entrypoints\":{\"components\":\"components/index.json\"}}";
+                const auto renderer = juce::String (R"({"apiVersion":1,"target":"surface","layers":[{"id":"panel","type":"image","frame":{"anchor":"bounds"},"source":"assets/frame.png")")
+                    + sizing + "}]}";
+                const auto package = packageFrom ("bitmap-compatibility", {
+                    { "manifest.json", data (manifest) }, { "components/index.json", data (R"({"surface":{"bitmapSizing":"components/panel.json"}})") },
+                    { "components/panel.json", data (renderer) }, { "assets/frame.png", png.getMemoryBlock() } }, compatibility);
+                const auto compiled = package ? SkinCompiler::compile (*package, foundation, compatibility) : nullptr;
+                expect ((compiled != nullptr) == (juce::String (version) == "0.13.0"), compatibility.toText());
+                expect (compatibility.hasCode ("COMPAT005") == (juce::String (version) == "0.12.0"), compatibility.toText());
+            }
+    }
+};
+SkinBitmapSizingTests skinBitmapSizingTests;
 
 SkinRendererTests skinRendererTests;
 } // namespace

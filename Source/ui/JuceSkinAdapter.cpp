@@ -1,5 +1,6 @@
 #include "skin/SkinSession.h"
 #include "JuceSkinAdapter.h"
+#include "PlaybackMetadataLabel.h"
 #include "SkinTableListBox.h"
 #include "UiMotionImage.h"
 #include "UiValueAnimation.h"
@@ -1160,7 +1161,7 @@ void JuceSkinAdapter::getIdealPopupMenuItemSize (const juce::String& text, bool 
     if (const auto style = textStyleFor (ancillaryProxy, SkinRenderTarget::popupMenu, context))
     {
         width = juce::jmax (width, static_cast<int> (std::ceil (juce::GlyphArrangement::getStringWidth (style->font, text)
-            + style->horizontalInset)));
+            + style->horizontalInset)) + 2 * getPopupMenuBorderSize());
         height = juce::jmax (height, static_cast<int> (std::ceil (style->font.getHeight()
             + style->verticalInset)));
     }
@@ -1169,6 +1170,24 @@ void JuceSkinAdapter::getIdealPopupMenuItemSize (const juce::String& text, bool 
 juce::Rectangle<int> JuceSkinAdapter::getTooltipBounds (
     const juce::String& text, juce::Point<int> screenPosition, juce::Rectangle<int> parentArea)
 {
+    const auto outsideTarget = [&] (juce::Rectangle<int> bounds, int gap)
+    {
+        if (tooltipTarget == nullptr || ! tooltipTarget->isShowing()) return bounds;
+        const auto target = (tooltipCoordinateParent != nullptr
+            ? tooltipCoordinateParent->getLocalArea (tooltipTarget, tooltipTarget->getLocalBounds())
+            : tooltipTarget->getScreenBounds()).getIntersection (parentArea);
+        if (target.isEmpty()) return bounds;
+        bounds = bounds.withCentre (target.getCentre());
+        const auto below = bounds.withY (target.getBottom() + gap).constrainedWithin (parentArea);
+        const auto above = bounds.withY (target.getY() - gap - bounds.getHeight()).constrainedWithin (parentArea);
+        if (target.getCentreY() > parentArea.getCentreY() && above.getBottom() <= target.getY() - gap) return above;
+        if (below.getY() >= target.getBottom() + gap) return below;
+        if (above.getBottom() <= target.getY() - gap) return above;
+        const auto right = bounds.withX (target.getRight() + gap).constrainedWithin (parentArea);
+        if (right.getX() >= target.getRight() + gap) return right;
+        const auto left = bounds.withX (target.getX() - gap - bounds.getWidth()).constrainedWithin (parentArea);
+        return left.getRight() <= target.getX() - gap ? left : bounds;
+    };
     const auto fallback = juce::LookAndFeel_V4::getTooltipBounds (text, screenPosition, parentArea);
     SkinRenderContext context;
     context.bounds = parentArea.withPosition (0, 0).toFloat();
@@ -1176,11 +1195,11 @@ juce::Rectangle<int> JuceSkinAdapter::getTooltipBounds (
     context.primaryText = text;
     const auto controls = controlStyleFor (ancillaryProxy, SkinRenderTarget::tooltip, context);
     if (! controls || ! controls->maxWidth || ! controls->offsetX || ! controls->offsetY)
-        return fallback;
+        return outsideTarget (fallback, 8);
     context.bounds.setWidth (juce::jmin (context.bounds.getWidth(), *controls->maxWidth));
     context.contentBounds = context.bounds;
     const auto style = textStyleFor (ancillaryProxy, SkinRenderTarget::tooltip, context);
-    if (! style) return fallback;
+    if (! style) return outsideTarget (fallback, juce::roundToInt (*controls->offsetY));
     const auto horizontalInset = style->horizontalInset;
     const auto verticalInset = style->verticalInset;
     const auto textWidth = juce::jmax (1.0f, context.bounds.getWidth() - horizontalInset);
@@ -1194,10 +1213,10 @@ juce::Rectangle<int> JuceSkinAdapter::getTooltipBounds (
                     style->font.getHeight() * static_cast<float> (style->maxLines)) + verticalInset));
     const auto offsetX = juce::roundToInt (*controls->offsetX);
     const auto offsetY = juce::roundToInt (*controls->offsetY);
-    return juce::Rectangle<int> (
+    return outsideTarget (juce::Rectangle<int> (
         screenPosition.x > parentArea.getCentreX() ? screenPosition.x - width - offsetX : screenPosition.x + offsetX,
         screenPosition.y > parentArea.getCentreY() ? screenPosition.y - height - offsetY : screenPosition.y + offsetY,
-        width, height).constrainedWithin (parentArea);
+        width, height).constrainedWithin (parentArea), offsetY);
 }
 
 void JuceSkinAdapter::drawPopupMenuBackground (
@@ -1380,6 +1399,10 @@ void JuceSkinAdapter::drawLabel (juce::Graphics& graphics, juce::Label& label)
         SkinComponentBindings::componentIdProperty, {}).toString();
     if (const auto* descriptor = PlayerComponentCatalog::find (componentId))
         context.textAlignment = descriptor->textAlignment;
+    if (auto* metadata = dynamic_cast<PlaybackMetadataLabel*> (&label);
+        metadata != nullptr && metadata->isShowing() && ! reduceMotionFor (label, SkinRenderTarget::label))
+        context.primaryTextFrame = [metadata] (juce::Rectangle<float> frame, const juce::Font& font)
+            { return metadata->scrollingFrame (frame, font); };
     if ((componentId == "transport.time" || componentId == "transport.systemTime")
         && label.getProperties()[presentationProperty].toString() == "split")
     {

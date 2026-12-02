@@ -196,10 +196,25 @@ std::vector<SkinRenderPropertyDescriptor> descriptorsFor (SkinPrimitive primitiv
             appendFrame (result);
             append (result, {
                 constrainedStringDescriptor ("source", SkinRenderPropertySemantic::assetPath, 512),
-                enumDescriptor ("fit", "contain", { "contain", "cover", "fill", "center" }),
+                primitive == SkinPrimitive::image
+                    ? enumDescriptor ("fit", "contain", { "contain", "cover", "fill", "center", "tile" })
+                    : enumDescriptor ("fit", "contain", { "contain", "cover", "fill", "center" }),
                 descriptor ("tint", SkinRenderValueType::colour,
                             juce::Colour::fromRGBA (255, 255, 255, 255))
             });
+            if (primitive == SkinPrimitive::image)
+                for (const auto* section : { "sourceInsets", "destinationInsets" })
+                    for (const auto* side : { "top", "right", "bottom", "left" })
+                    {
+                        auto inset = descriptor ("nineSlice." + juce::String (section) + "." + side,
+                                                 SkinRenderValueType::number, 0.0, false,
+                                                 juce::String (section) == "destinationInsets");
+                        inset.minimum = 0.0;
+                        inset.maximum = 100000.0;
+                        inset.integerOnly = juce::String (section) == "sourceInsets";
+                        inset.optional = true;
+                        result.push_back (std::move (inset));
+                    }
             break;
         case SkinPrimitive::group:
         case SkinPrimitive::repeat:
@@ -414,6 +429,7 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForTarget (
             addContext (result, { { "meter.channelCount", Type::number },
                                   { "output.layout", Type::string },
                                   { "meter.mode", Type::string },
+                                  { "meter.vuReferenceDb", Type::number },
                                   { "meter.status", Type::string },
                                   { "meter.available", Type::boolean },
                                   { "meter.interrupted", Type::boolean },

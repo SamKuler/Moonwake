@@ -820,6 +820,29 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
         for (auto& [name, renderer] : localRenderers)
         {
             // Version requirements belong to declarations in this package; Foundation supplies its own defaults.
+            const auto tiled = [] (const SkinRenderPropertyBinding& binding)
+            {
+                const auto* value = std::get_if<SkinCompiledRenderValue> (&binding.value);
+                const auto* fit = value != nullptr ? std::get_if<juce::String> (value) : nullptr;
+                return fit != nullptr && *fit == "tile";
+            };
+            const auto extendedImages = [&] (auto&& self, const SkinRenderLayer& layer) -> bool
+            {
+                if (layer.primitive == SkinPrimitive::image
+                    && (layer.properties.contains ("nineSlice.sourceInsets.top")
+                        || (layer.properties.contains ("fit") && tiled (layer.properties.at ("fit"))))) return true;
+                return std::any_of (layer.children.begin(), layer.children.end(),
+                    [&] (const auto& child) { return self (self, child); });
+            };
+            bool imageExtension = std::any_of (renderer.renderer.baseLayers.begin(), renderer.renderer.baseLayers.end(),
+                [&] (const auto& layer) { return extendedImages (extendedImages, layer); });
+            for (const auto& variant : renderer.renderer.variants)
+                for (const auto& [path, binding] : variant.properties)
+                    imageExtension |= path.endsWith (".fit") && tiled (binding);
+            if (imageExtension) requireFeatureVersion ("Tiled and nine-slice images", "0.13.0");
+            for (const auto& path : renderer.renderer.contextPaths)
+                if (path == "meter.vuReferenceDb")
+                    requireFeatureVersion ("VU reference level", "0.13.0");
             for (const auto& path : renderer.renderer.contextPaths)
                 if (path.startsWith ("appearance.") || path == "slot.byline")
                     requireFeatureVersion ("Renderer context " + path);
@@ -884,8 +907,8 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                     {
                         if (descriptor->minimumAppVersion.isNotEmpty())
                             requireFeatureVersion (descriptor->id, descriptor->minimumAppVersion);
-                        if (descriptor->id == "settings.music.directories" && component->presentation == "fitRows")
-                            requireFeatureVersion ("Content-sized music directories", "0.13.0");
+                        if (component->presentation == "fitRows")
+                            requireFeatureVersion ("Content-sized settings lists", "0.13.0");
                         requiresViews |= (descriptor->id == "effects.chain" && component->presentation == "rack")
                             || (descriptor->id == "transport.time" && component->presentation == "split");
                     }

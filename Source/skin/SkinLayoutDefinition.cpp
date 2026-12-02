@@ -12,6 +12,7 @@ const std::map<juce::String, SkinExpressionType>& skinLayoutContextTypes()
         { "view.queueOpen", SkinExpressionType::boolean },
         { "view.lyricsOpen", SkinExpressionType::boolean },
         { "view.listeningView", SkinExpressionType::string },
+        { "view.artworkStyle", SkinExpressionType::string },
         { "view.navigationCanGoBack", SkinExpressionType::boolean },
         { "view.customAccent", SkinExpressionType::boolean },
         { "view.settingsTaskActive", SkinExpressionType::boolean },
@@ -47,6 +48,15 @@ std::optional<SkinExpressionValue> SkinLayoutState::lookup (std::string_view pat
     if (path == "view.queueOpen") return queueOpen;
     if (path == "view.lyricsOpen") return lyricsOpen;
     if (path == "view.listeningView") return juce::String (listeningViewName (listeningView).data());
+    if (path == "view.artworkStyle")
+    {
+        switch (artworkStyle)
+        {
+            case ArtworkStyle::cover: return juce::String ("cover");
+            case ArtworkStyle::vinyl: return juce::String ("vinyl");
+            case ArtworkStyle::tapeMachine: return juce::String ("tapeMachine");
+        }
+    }
     if (path == "view.navigationCanGoBack") return navigationCanGoBack;
     if (path == "view.customAccent") return customAccent;
     if (path == "view.settingsTaskActive") return settingsTaskActive;
@@ -100,6 +110,8 @@ std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String
     if (paths.contains ("view.listeningView"))
         expand (&SkinLayoutState::listeningView,
                 std::array { ListeningView::deck, ListeningView::artwork, ListeningView::lyrics, ListeningView::visualizer });
+    if (paths.contains ("view.artworkStyle"))
+        expand (&SkinLayoutState::artworkStyle, std::array { ArtworkStyle::cover, ArtworkStyle::vinyl, ArtworkStyle::tapeMachine });
     if (paths.contains ("view.settingsSection"))
         expand (&SkinLayoutState::settingsSection, std::array { SettingsSection::audio,
             SettingsSection::calibration, SettingsSection::loudness, SettingsSection::music,

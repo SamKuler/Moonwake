@@ -1,6 +1,7 @@
 #include "fixtures/FileAlias.h"
 #include "skin/SkinSchemaRegistry.h"
 #include "skin/PlayerComponentCatalog.h"
+#include "skin/SkinLayoutCompiler.h"
 #include "skin/SkinToolCommands.h"
 
 #include <juce_core/juce_core.h>
@@ -128,57 +129,73 @@ public:
 
     void runTest() override
     {
-        beginTest ("shipped Settings roots keep every control in unique visual focus order");
+        beginTest ("shipped Settings roots keep visible controls in unique visual focus order");
         for (const auto* path : { "Resources/Skins/Default/layouts/settings.json",
                                   "Resources/Skins/Foundation/layouts/settings.json",
                                   "docs/skin-api/examples/CompleteThirdParty/layouts/settings.json" })
         {
             const auto document = juce::JSON::parse (juce::File (MOONWAKE_SOURCE_DIR).getChildFile (path));
-            expect (document.isObject(), path);
-            juce::Array<juce::var> roots;
-            roots.add (document.getProperty ("root", {}));
-            if (const auto* breakpoints = document.getProperty ("breakpoints", {}).getArray())
-                for (const auto& breakpoint : *breakpoints)
-                    if (breakpoint.hasProperty ("root")) roots.add (breakpoint.getProperty ("root", {}));
-            for (const auto& root : roots)
+            SkinValidationReport report;
+            const auto validated = SkinSchemaValidator::validate (SkinSchemaDocument::layout, document, path, report);
+            const auto definition = validated ? SkinLayoutCompiler::compile (*validated, SkinLayoutEntry::settings, report) : std::nullopt;
+            expect (definition.has_value(), report.toText());
+            if (! definition) continue;
+            std::vector<const SkinLayoutNode*> roots { &definition->base };
+            for (const auto& breakpoint : definition->breakpoints) roots.push_back (&breakpoint.root);
+            for (const auto* root : roots)
             {
-                int previous = 0;
-                juce::StringArray musicOrder;
-                const auto inspect = [&] (auto&& self, const juce::var& node) -> void
+                std::set<std::vector<std::pair<juce::String, int>>> inspected;
+                for (const auto& state : definition->validationStates)
                 {
-                    if (! node.isObject()) return;
-                    const auto id = node.getProperty ("component", {}).toString();
-                    if (const auto* descriptor = PlayerComponentCatalog::find (id);
-                        descriptor != nullptr && descriptor->interactive)
+                    std::vector<std::pair<juce::String, int>> controls;
+                    const auto inspect = [&] (auto&& self, const SkinLayoutNode& node) -> void
                     {
-                        const auto order = static_cast<int> (node.getProperty ("focusOrder", 0));
-                        expect (order > previous, juce::String (path) + ":" + id);
+                        if (! node.common.visible || ! state.matches (node.common.visibleWhen)) return;
+                        std::visit ([&] (const auto& content)
+                        {
+                            using T = std::decay_t<decltype (content)>;
+                            if constexpr (std::is_same_v<T, SkinComponentLayout>)
+                            {
+                                if (const auto* descriptor = PlayerComponentCatalog::find (content.componentId);
+                                    descriptor != nullptr && descriptor->interactive)
+                                    controls.emplace_back (content.componentId, content.focusOrder);
+                            }
+                            else if constexpr (std::is_same_v<T, SkinScrollLayout>)
+                            {
+                                if (content.child) self (self, *content.child);
+                            }
+                            else if constexpr (requires { content.children; })
+                                for (const auto& child : content.children) self (self, child);
+                        }, node.payload);
+                    };
+                    inspect (inspect, *root);
+                    if (! inspected.insert (controls).second) continue;
+                    int previous = 0;
+                    for (const auto& [id, order] : controls)
+                    {
+                        expect (order > previous, juce::String (path) + ":" + id
+                                + " in " + juce::String (settingsSectionName (state.settingsSection).data()));
                         previous = order;
-                        if (id.startsWith ("settings.music.")) musicOrder.add (id);
                     }
-                    if (const auto* children = node.getProperty ("children", {}).getArray())
-                        for (const auto& child : *children) self (self, child);
-                    self (self, node.getProperty ("child", {}));
-                };
-                inspect (inspect, root);
-                expect (musicOrder == juce::StringArray { "settings.music.directories", "settings.music.add",
-                    "settings.music.scan", "settings.music.cancel", "settings.music.remove", "settings.music.automatic" });
+                }
             }
         }
 
         beginTest ("preview arguments expose typed player views and reject unknown values");
         {
             const auto parsed = SkinTool::parse ({ "layout", "skin", "--workspace", "listening", "--size", "1240x800",
-                "--listening-view", "lyrics", "--settings-section", "appearance", "--fullscreen", "--controls-hidden", "--mini-expanded", "--live-input" });
+                "--listening-view", "lyrics", "--artwork-style", "tapeMachine", "--settings-section", "appearance", "--fullscreen", "--controls-hidden", "--mini-expanded", "--live-input" });
             expect (parsed.options.has_value(), parsed.error);
             if (parsed.options)
             {
                 expect (parsed.options->viewState.listeningView == ListeningView::lyrics);
+                expect (parsed.options->viewState.artworkStyle == ArtworkStyle::tapeMachine);
                 expect (parsed.options->viewState.settingsSection == SettingsSection::appearance);
                 expect (parsed.options->viewState.liveInput);
                 expect (parsed.options->viewState.fullscreen && ! parsed.options->viewState.controlsVisible && parsed.options->viewState.miniExpanded);
             }
             expect (! SkinTool::parse ({ "layout", "skin", "--workspace", "listening", "--size", "1240x800", "--listening-view", "invalid" }).options);
+            expect (! SkinTool::parse ({ "layout", "skin", "--workspace", "listening", "--size", "1240x800", "--artwork-style", "invalid" }).options);
         }
 
         beginTest ("system audio preview implies Live input");

@@ -4,7 +4,17 @@
 #include <string_view>
 
 enum class AppearanceMode { light, dark, system };
-enum class ArtworkStyle { cover, vinyl };
+enum class ArtworkStyle { cover, vinyl, tapeMachine };
+
+inline constexpr std::array<int, 3> vuReferenceLevelsDb { -18, -12, -6 };
+inline constexpr int defaultVuReferenceDb = -18;
+
+[[nodiscard]] inline constexpr int normaliseVuReferenceDb (int value)
+{
+    for (const auto level : vuReferenceLevelsDb)
+        if (value == level) return value;
+    return defaultVuReferenceDb;
+}
 
 enum class ListeningView { deck, artwork, lyrics, visualizer };
 enum class SettingsSection { audio, calibration, loudness, music, plugins, appearance, sources };

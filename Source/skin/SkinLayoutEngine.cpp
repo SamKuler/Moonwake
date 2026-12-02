@@ -83,8 +83,9 @@ juce::String componentTarget (const SkinLayoutNode& node)
 class Resolver
 {
 public:
-    Resolver (float scaleFactorIn, SkinValidationReport& reportIn, const CompiledSkin* skinIn, SkinLayoutState stateIn, float listHeight = 0.0f)
-        : scaleFactor (scaleFactorIn), report (reportIn), skin (skinIn), state (stateIn), directoryHeight (listHeight)
+    Resolver (float scaleFactorIn, SkinValidationReport& reportIn, const CompiledSkin* skinIn, const SkinLayoutState& stateIn,
+              const std::map<juce::String, float>& heights = {})
+        : scaleFactor (scaleFactorIn), report (reportIn), skin (skinIn), state (stateIn), listHeights (heights)
     {
     }
 
@@ -168,9 +169,12 @@ private:
             result = { dimensions.minimumWidth, dimensions.minimumHeight,
                        dimensions.preferredWidth, dimensions.preferredHeight };
             if (component.presentation == "fitRows")
-                result.minimumHeight = result.preferredHeight = juce::jmax (node.common.minHeight,
-                    juce::jmin (node.common.maxHeight, directoryHeight > 0 ? directoryHeight
-                        : node.common.minHeight > 0 ? node.common.minHeight : dimensions.preferredHeight));
+            {
+                const auto height = listHeights.find (component.componentId);
+                const auto natural = height != listHeights.end() ? height->second
+                    : node.common.minHeight > 0 ? node.common.minHeight : dimensions.preferredHeight;
+                result.minimumHeight = result.preferredHeight = std::clamp (natural, node.common.minHeight, node.common.maxHeight);
+            }
         }
         else if (node.type() == SkinLayoutNodeType::row
                  || node.type() == SkinLayoutNodeType::column)
@@ -785,8 +789,8 @@ private:
     float scaleFactor;
     SkinValidationReport& report;
     const CompiledSkin* skin;
-    SkinLayoutState state;
-    float directoryHeight;
+    const SkinLayoutState& state;
+    const std::map<juce::String, float>& listHeights;
     float scrollBarWidth = static_cast<float> (SkinLayoutEngine::scrollBarThickness);
     bool failed = false;
 };
@@ -818,19 +822,30 @@ std::optional<SkinResolvedLayout> SkinLayoutEngine::resolve (
     const auto mode = workspace.value_or (definition.defaultWorkspace);
     auto result = Resolver (scaleFactor, report, skin, state).run (definition, bounds, mode);
     if (! result || ! skin) return result;
-    const auto* list = findComponent (result->root, "settings.music.directories",
-                                      ComponentSearch::staticallyVisible);
-    if (! list || list->presentation != "fitRows") return result;
-    const auto* style = skin->resolveStyle (SkinRenderTarget::directoryList, list->style);
-    if (! style) return result;
-    SkinRenderContext context;
-    context.bounds = context.contentBounds = list->bounds.withPosition (0, 0);
-    context.scaleFactor = scaleFactor;
-    context.tableRowCount = state.musicDirectoryCount;
-    const auto row = resolveSkinRowLayout (style->renderer, context, report);
-    if (! row) return std::nullopt;
-    const float height = static_cast<float> (juce::jmax (1, state.musicDirectoryCount))
-        * static_cast<float> (juce::jmax (1, juce::roundToInt (row->rowHeight + row->rowGap)));
-    if (juce::approximatelyEqual (list->bounds.getHeight(), height)) return result;
-    return Resolver (scaleFactor, report, skin, state, height).run (definition, bounds, mode);
+    std::map<juce::String, float> heights;
+    for (const auto& id : definition.contentSizedLists)
+    {
+        const auto* list = findComponent (result->root, id, ComponentSearch::staticallyVisible);
+        if (! list || list->presentation != "fitRows") continue;
+        const auto* descriptor = PlayerComponentCatalog::find (id);
+        const auto target = skinRenderTargetFromName (descriptor->defaultRendererTarget);
+        const auto* style = skin->resolveStyle (*target, list->style);
+        if (style && ! style->renderer.rowLayout)
+            style = skin->resolveStyle (*target, "default");
+        if (! style || ! style->renderer.rowLayout) continue;
+        SkinRenderContext context;
+        context.bounds = context.contentBounds = list->bounds.withPosition (0, 0);
+        context.scaleFactor = scaleFactor;
+        const auto count = state.listRowCounts.find (id);
+        context.tableRowCount = count == state.listRowCounts.end() ? 0 : count->second;
+        context.tableColumnCount = *target == SkinRenderTarget::skinList ? 4 : 0;
+        const auto row = resolveSkinRowLayout (style->renderer, context, report);
+        if (! row) return std::nullopt;
+        const auto pitch = juce::jmax (1, juce::roundToInt (row->rowHeight + row->rowGap));
+        const float height = static_cast<float> (juce::jmax (1, context.tableRowCount)) * static_cast<float> (pitch);
+        if (! juce::approximatelyEqual (list->bounds.getHeight(), height))
+            heights.emplace (id, height);
+    }
+    if (heights.empty()) return result;
+    return Resolver (scaleFactor, report, skin, state, heights).run (definition, bounds, mode);
 }

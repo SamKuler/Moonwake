@@ -23,10 +23,11 @@ juce::StringArray exactIds()
         "library.title", "library.count", "library.empty", "library.tracks",
         "queue.toggle", "queue.open", "queue.actions", "library.changeArtwork", "queue.title", "queue.count", "queue.table", "queue.empty",
         "queue.remove", "queue.clear", "queue.moveUp", "queue.moveDown",
-        "artwork.cover", "artwork.ambience", "artwork.metadata", "nowPlaying.eyebrow", "nowPlaying.title",
+        "artwork.cover", "artwork.ambience", "artwork.actions", "artwork.metadata", "nowPlaying.eyebrow", "nowPlaying.title",
         "nowPlaying.metadata", "nowPlaying.artist", "transport.title", "transport.artist", "transport.artwork",
         "nowPlaying.album", "nowPlaying.format", "nowPlaying.position", "nowPlaying.favourite", "library.breadcrumb", "lyrics.view", "lyrics.toggle", "lyrics.actions", "lyrics.follow",
         "player.fullscreen", "player.mini", "player.restore", "player.pin", "player.view.deck", "player.view.artwork", "player.view.lyrics", "player.view.visualizer", "visualizer.view",
+        "visualizer.toolbar", "visualizer.unavailable",
         "player.appearance", "player.mini.expand", "player.mini.options", "transport.previous", "transport.playPause",
         "transport.next", "transport.systemPrevious", "transport.systemPlayPause", "transport.systemNext", "transport.systemSeek", "transport.systemTime", "transport.systemShuffle", "transport.systemRepeat",
         "transport.seek", "transport.liveLevel", "transport.time", "transport.liveStatus", "transport.liveOutput", "transport.liveSignal", "transport.shuffle",
@@ -36,10 +37,17 @@ juce::StringArray exactIds()
         "effects.preset.select", "effects.preset.actions", "effects.filterLabel", "effects.filter",
         "effects.typeFilter", "effects.manufacturerFilter", "effects.formatFilter", "effects.catalog", "effects.scope", "effects.scopeLabel",
         "effects.add", "effects.clearTails", "effects.bypassAll", "effects.compare.original", "effects.compare.processed",
-        "effects.compare.match", "effects.compare.reset", "effects.compare.status", "effects.chain", "effects.empty", "effects.outputLayout",
-        "output.stage", "output.mixer", "output.calibration", "output.title", "output.mode", "output.reset", "settings.appearance.heading", "settings.appearance.modeLabel", "settings.appearance.mode", "settings.appearance.accentLabel", "settings.appearance.accent", "settings.appearance.accentCustom", "settings.appearance.lyrics.heading", "settings.appearance.lyrics.fontLabel", "settings.appearance.lyrics.font", "settings.appearance.lyrics.textSizeLabel", "settings.appearance.lyrics.textSizeValue", "settings.appearance.lyrics.lineSpacingLabel", "settings.appearance.lyrics.lineSpacingValue", "settings.appearance.lyrics.textSize", "settings.appearance.lyrics.lineSpacing", "settings.appearance.lyrics.reset", "settings.appearance.lyrics.preview", "settings.title", "settings.section.audio", "settings.section.calibration",
-        "settings.section.loudness", "settings.section.music", "settings.section.sources", "settings.sources.panel", "settings.section.plugins", "settings.section.appearance", "settings.close", "settings.audio.heading",
+        "effects.compare.match", "effects.compare.reset", "effects.compare.status", "effects.chain", "effects.empty", "effects.systemPlaybackNotice", "effects.outputLayout",
+        "output.stage", "output.unavailable", "output.mixer", "output.calibration", "output.title", "output.mode", "output.vuReference", "output.reset", "settings.appearance.heading", "settings.appearance.themeHeading", "settings.appearance.modeLabel", "settings.appearance.mode", "settings.appearance.accentLabel", "settings.appearance.accent", "settings.appearance.accentCustom",
+        "settings.appearance.lyrics.heading", "settings.appearance.lyrics.fontLabel", "settings.appearance.lyrics.font",
+        "settings.appearance.lyrics.textSizeLabel", "settings.appearance.lyrics.textSizeValue",
+        "settings.appearance.lyrics.lineSpacingLabel", "settings.appearance.lyrics.lineSpacingValue",
+        "settings.appearance.lyrics.textSize", "settings.appearance.lyrics.lineSpacing",
+        "settings.appearance.lyrics.reset", "settings.appearance.lyrics.preview",
+        "settings.title", "settings.section.audio", "settings.section.calibration",
+        "settings.section.loudness", "settings.section.music", "settings.section.sources", "settings.sources.panel", "settings.section.plugins", "settings.section.appearance", "settings.close", "settings.audio.heading", "settings.audio.playbackHeading", "settings.audio.outputHeading",
         "settings.audio.inputLabel", "settings.audio.input", "settings.audio.inputToggle", "settings.audio.inputStatus",
+        "settings.audio.systemPlayback", "settings.audio.systemPlaybackDescription",
         "settings.audio.deviceLabel", "settings.audio.sampleRateLabel", "settings.audio.bufferSizeLabel", "settings.audio.channelLayoutLabel",
         "settings.loudness.heading", "settings.loudness.modeLabel",
         "settings.loudness.targetLabel", "settings.loudness.mode", "settings.loudness.target",
@@ -48,7 +56,7 @@ juce::StringArray exactIds()
         "settings.audio.device", "settings.audio.deviceConfiguration",
         "settings.audio.sampleRate", "settings.audio.bufferSize",
         "settings.audio.channelLayout", "settings.audio.channelMap", "settings.audio.routing",
-        "settings.plugins.formats",
+        "settings.plugins.formats", "settings.plugins.scanHeading", "settings.plugins.inventoryHeading", "settings.plugins.reconfigurationTransitionLabel", "settings.plugins.reconfigurationTransition",
         "settings.plugins.enableVst3", "settings.plugins.enableAu", "settings.plugins.filter",
         "settings.plugins.typeFilter", "settings.plugins.manufacturerFilter", "settings.plugins.formatFilter", "effects.browser.list", "settings.plugins.knownList",
         "settings.plugins.scanAll", "settings.plugins.scanFolder",
@@ -183,6 +191,21 @@ public:
         expect (slotsOf ("transport.systemPlayPause").contains ("icon.play"));
         expect (slotsOf ("transport.systemPlayPause").contains ("icon.pause"));
 
+        beginTest ("VU reference is an optional discrete vertical slider");
+        {
+            const auto* control = PlayerComponentCatalog::find ("output.vuReference");
+            expect (control && control->kind == SkinComponentKind::linearSlider && control->interactive
+                && control->requiredIn.empty() && control->dimensions.has_value());
+            if (control && control->dimensions)
+            {
+                expect (control->dimensions->minimumWidth == 36.0f && control->dimensions->minimumHeight == 100.0f);
+                expect (control->minimumAppVersion == "0.13.0");
+                expect (control->presentations.contains ("linearVertical")
+                    && control->rendererTargetByPresentation.at ("linearVertical") == "linearSlider");
+            }
+            expect (slotsOf ("output.vuReference").empty());
+        }
+
         beginTest ("system transport extensions preserve native control contracts");
         {
             const auto* seek = PlayerComponentCatalog::find ("transport.systemSeek");
@@ -314,7 +337,8 @@ public:
                 { "queue.empty", "center" },
                 { "library.empty", "center" },
                 { "artwork.metadata", "center" },
-                { "effects.empty", "center" }
+                { "effects.empty", "center" }, { "effects.systemPlaybackNotice", "center" },
+                { "visualizer.unavailable", "center" }, { "output.unavailable", "center" }
             };
             for (const auto& descriptor : PlayerComponentCatalog::descriptors())
             {
@@ -331,7 +355,8 @@ public:
         {
             const std::map<juce::String, juce::String> expectedIcons {
                 { "settings.open", "settings" }, { "library.add", "add" }, { "library.online", "globe" },
-                { "lyrics.toggle", "lyrics" }, { "lyrics.actions", "more" },
+                { "library.newPlaylist", "playlistAdd" },
+                { "lyrics.toggle", "lyrics" }, { "lyrics.actions", "more" }, { "artwork.actions", "more" },
                 { "player.fullscreen", "fullscreen" }, { "player.mini", "mini" },
                 { "player.restore", "restore" }, { "player.pin", "pin" },
                 { "player.mini.expand", "mini" }, { "player.mini.options", "more" }, { "effects.browser.open", "add" }, { "effects.browser.close", "close" },
@@ -343,16 +368,19 @@ public:
                 { "transport.playPause", "play" }, { "transport.next", "next" },
                 { "effects.open", "effects" }, { "effects.close", "close" },
                 { "effects.add", "add" }, { "settings.close", "close" },
+                { "settings.audio.deviceConfiguration", "settings" },
+                { "settings.music.add", "folderAdd" }, { "settings.music.scan", "scan" },
+                { "settings.music.cancel", "stop" }, { "settings.music.remove", "folderRemove" },
                 { "settings.plugins.scanAll", "scan" },
-                { "settings.plugins.scanFolder", "folderSearch" },
-                { "settings.plugins.removeDirectory", "remove" },
+                { "settings.plugins.scanFolder", "folderAdd" },
+                { "settings.plugins.cancel", "stop" },
+                { "settings.plugins.removeDirectory", "folderRemove" },
                 { "settings.skins.import", "import" },
                 { "settings.skins.remove", "remove" },
                 { "settings.skins.preview", "preview" },
                 { "settings.skins.actions", "more" }, { "settings.skins.reload", "reload" }
             };
-            const juce::StringArray leadingIcons { "library.online", "settings.plugins.scanAll", "settings.plugins.scanFolder",
-                "settings.skins.import", "settings.skins.remove", "settings.skins.preview", "settings.skins.reload" };
+            const juce::StringArray leadingIcons { "library.online", "settings.skins.reload" };
             for (const auto& descriptor : PlayerComponentCatalog::descriptors())
             {
                 const auto expected = expectedIcons.find (descriptor.id);
@@ -382,7 +410,7 @@ public:
             { "header.surface", "surface" }, { "header.text", "label" },
             { "row.surface", "surface" }, { "cell.title", "label" },
             { "cell.location", "label" }, { "cell.duration", "label" },
-            { "cell.artist", "label" }, { "cell.album", "label" }
+            { "cell.artist", "label" }, { "cell.album", "label" }, { "cell.index", "label" }
         }));
         expect (slotsOf ("lyrics.view") == std::map<juce::String, juce::String> ({
             { "line.text", "label" }, { "line.romanization", "label" }, { "line.translation", "label" },

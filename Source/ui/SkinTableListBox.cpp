@@ -7,6 +7,11 @@ SkinTableListBox::SkinTableListBox()
     getHeader().setStretchToFitActive (true);
 }
 
+juce::String SkinTableListBox::getNameForRow (int row)
+{
+    return accessibleRowName ? accessibleRowName (row) : "Row " + juce::String (row + 1);
+}
+
 void SkinTableListBox::setPresentation (const juce::String& nextPresentation)
 {
     if (nextPresentation != "table" && nextPresentation != "list")

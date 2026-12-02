@@ -44,6 +44,7 @@ struct SkinRenderContext
     juce::String secondaryText;
     juce::String textAlignment { "left" };
     juce::String displayValue;
+    std::function<juce::Rectangle<float> (juce::Rectangle<float>, const juce::Font&)> primaryTextFrame;
     std::function<juce::Font (const SkinFontValue&, float)> textFont;
     // Host-owned timing decorates shaped primary glyphs without changing skin layout.
     std::function<GlyphStyle (int)> primaryGlyphStyle;
