@@ -32,14 +32,14 @@ file(WRITE "{root / 'result.json'}" "{{\\"source\\":\\"${{PRIVATE}}\\",\\"binary
     stamp = (source / 'CMakeLists.txt').stat().st_mtime_ns
     provenance = Path(first['provenance'])
     receipt = json.loads((provenance / 'receipt.json').read_text())
-    assert receipt['upstream']['commit'] == '29396c22c93392d6738e021b83196283d6e4d850'
+    assert receipt['upstream']['commit'] == '654bdbc7a9db0dae90849b44abe91f339e9f0768'
     assert receipt['cacheKey'] == first['key']
     for entry in [receipt['preparer'], receipt['license'], *receipt['patches']]:
         assert digest(provenance / entry['path']) == entry['sha256']
     assert prepare() == first
     assert (source / 'CMakeLists.txt').stat().st_mtime_ns == stamp
     # A valid patch byte change must isolate both exported source and nested juceaide build.
-    changed = source_patches / '29396c22-graph-render-status.patch'
+    changed = source_patches / '654bdbc7-graph-render-status.patch'
     changed.write_bytes(changed.read_bytes() + b'\n')
     second = prepare()
     assert second['source'] != first['source'] and second['binary'] != first['binary']

@@ -10,7 +10,7 @@ struct PreparedAudioFormat
     double sampleRate = 0;
     juce::int64 frames = 0;
     bool targetSpecific = false;
-    juce::String programme, sourceFormatName;
+    juce::String programme {}, sourceFormatName {};
     int sourceChannels = 0;
 };
 enum class PreparedRead { ready, pending, failed };

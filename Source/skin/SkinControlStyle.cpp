@@ -53,12 +53,12 @@ skinControlStylePropertyDescriptors (SkinRenderTarget target)
         number (SkinRenderTarget::lyrics, "inactiveBlurRadius", 0.0);
         result[SkinRenderTarget::lyrics].back().maximum = 8.0;
         result[SkinRenderTarget::lyrics].back().optional = true;
-        for (auto target : { SkinRenderTarget::onlineCatalog, SkinRenderTarget::musicSources })
+        for (auto owner : { SkinRenderTarget::onlineCatalog, SkinRenderTarget::musicSources })
         {
-            number (target, "padding", 0);
-            result[target].back().maximum = 24;
-            number (target, "itemGap", 0);
-            result[target].back().maximum = 12;
+            number (owner, "padding", 0);
+            result[owner].back().maximum = 24;
+            number (owner, "itemGap", 0);
+            result[owner].back().maximum = 12;
         }
         number (SkinRenderTarget::visualizer, "padding", 0);
         result[SkinRenderTarget::visualizer].back().maximum = 24;

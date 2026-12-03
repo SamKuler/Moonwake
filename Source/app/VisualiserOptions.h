@@ -20,7 +20,11 @@ inline bool isPolarStereoMode (StereoMode mode)
 struct PlotCamera
 {
     float yaw = -0.5f, pitch = 0.42f, zoom = 1;
-    bool operator== (const PlotCamera&) const = default;
+    bool operator== (const PlotCamera& other) const
+    {
+        return juce::exactlyEqual (yaw, other.yaw) && juce::exactlyEqual (pitch, other.pitch)
+            && juce::exactlyEqual (zoom, other.zoom);
+    }
 };
 
 struct FrequencyOptions
@@ -44,5 +48,16 @@ struct VisualiserOptions
     float amplitude = 1.0f; // zero selects automatic scaling.
     bool peakHold = false, overlay = false;
     bool separateSpectrogramChannels = false, separateSpectrumChannels = false;
-    bool operator== (const VisualiserOptions&) const = default;
+    bool operator== (const VisualiserOptions& other) const
+    {
+        return input == other.input && spectrogram == other.spectrogram && spectrum == other.spectrum
+            && waveform == other.waveform && stereo == other.stereo
+            && historyFrequency == other.historyFrequency && spectrumFrequency == other.spectrumFrequency
+            && palettes == other.palettes && waterfallCamera == other.waterfallCamera && stereoCamera == other.stereoCamera
+            && historySeconds == other.historySeconds && bands == other.bands && overviewSeconds == other.overviewSeconds
+            && scopeMs == other.scopeMs && trailMs == other.trailMs && juce::exactlyEqual (amplitude, other.amplitude)
+            && peakHold == other.peakHold && overlay == other.overlay
+            && separateSpectrogramChannels == other.separateSpectrogramChannels
+            && separateSpectrumChannels == other.separateSpectrumChannels;
+    }
 };

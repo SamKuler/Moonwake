@@ -117,7 +117,7 @@ public:
             juce::AudioBuffer<float> pcm (2, n);
             for (int sample = 0; sample < n; ++sample)
             {
-                const auto angle = juce::MathConstants<float>::twoPi * 100 * sample / n;
+                const auto angle = juce::MathConstants<float>::twoPi * 100 * static_cast<float> (sample) / n;
                 pcm.setSample (0, sample, 0.5f * std::sin (angle));
                 pcm.setSample (1, sample, 0.5f * std::sin (angle + phase));
             }
@@ -216,7 +216,7 @@ public:
             const auto height = source.addInput ({ {8,9}, VisualiserChannelMode::leftRight });
             source.setActive (true);
             juce::AudioBuffer<float> pcm (10, n);
-            for (int ch = 0; ch < 10; ++ch) std::fill_n (pcm.getWritePointer (ch), n, 0.02f * (ch + 1));
+            for (int ch = 0; ch < 10; ++ch) std::fill_n (pcm.getWritePointer (ch), n, 0.02f * static_cast<float> (ch + 1));
             source.push (pcm, 0, n, source.beginBlock());
             waitFor (source, n / 48000.0);
             const auto before = source.snapshot (front);
@@ -243,7 +243,7 @@ public:
                 inputs[static_cast<size_t> (i)] = source.addInput ({ {i / 9, (i / 9 + i % 9 + 1) % 10}, VisualiserChannelMode::midSide });
             source.setActive (true);
             juce::AudioBuffer<float> pcm (10, n);
-            for (int ch = 0; ch < 10; ++ch) std::fill_n (pcm.getWritePointer (ch), n, 0.025f * (ch + 1));
+            for (int ch = 0; ch < 10; ++ch) std::fill_n (pcm.getWritePointer (ch), n, 0.025f * static_cast<float> (ch + 1));
             source.push (pcm, 0, n, source.beginBlock());
             waitFor (source, n / 48000.0);
             std::weak_ptr<const VisualiserHistoryRow::Spectrum> retired;
@@ -315,7 +315,7 @@ public:
             expectWithinAbsoluteError (history.levels()[VisualiserPolarHistory::bands / 2], frozenPeak, 1.e-6f);
             expectWithinAbsoluteError (history.sampleIntensities()[index], 0.5f, 1.e-6f);
             history.update (frame, 104);
-            expect (*std::max_element (history.sampleIntensities().begin(), history.sampleIntensities().end()) == 0);
+            expect (juce::exactlyEqual (*std::max_element (history.sampleIntensities().begin(), history.sampleIntensities().end()), 0.f));
             expect (*std::max_element (history.levels().begin(), history.levels().end()) < 0.00001f);
         }
 
@@ -333,8 +333,8 @@ public:
             if (boundary == 1) ++frame.droppedFrames;
             if (boundary == 2) frame.sampleRate = 96000;
             history.update (frame, 0.1);
-            expect (*std::max_element (history.levels().begin(), history.levels().end()) == 0);
-            expect (*std::max_element (history.sampleIntensities().begin(), history.sampleIntensities().end()) == 0);
+            expect (juce::exactlyEqual (*std::max_element (history.levels().begin(), history.levels().end()), 0.f));
+            expect (juce::exactlyEqual (*std::max_element (history.sampleIntensities().begin(), history.sampleIntensities().end()), 0.f));
         }
 
         beginTest ("Polar consumes early transients from production snapshots at high sample rates");
@@ -395,8 +395,8 @@ public:
             display.setOptions (options);
             expectEquals (display.polarHistory().revision(), revision);
             display.clear();
-            expect (*std::max_element (display.polarHistory().levels().begin(), display.polarHistory().levels().end()) == 0);
-            expect (*std::max_element (display.polarHistory().sampleIntensities().begin(), display.polarHistory().sampleIntensities().end()) == 0);
+            expect (juce::exactlyEqual (*std::max_element (display.polarHistory().levels().begin(), display.polarHistory().levels().end()), 0.f));
+            expect (juce::exactlyEqual (*std::max_element (display.polarHistory().sampleIntensities().begin(), display.polarHistory().sampleIntensities().end()), 0.f));
             display.setVisible (consumer, false);
             expect (source.beginBlock() == 0);
         }
@@ -431,7 +431,7 @@ public:
                     auto last = signal.begin() + static_cast<ptrdiff_t> (std::min (signal.size(), i + step));
                     for (auto wanted : { *std::min_element (first, last), *std::max_element (first, last) })
                         expect (std::any_of (emitted.begin(), emitted.end(), [&] (size_t sample)
-                            { return sample >= i && sample < std::min (signal.size(), i + step) && signal[sample] == wanted; }));
+                            { return sample >= i && sample < std::min (signal.size(), i + step) && juce::exactlyEqual (signal[sample], wanted); }));
                 }
             }
         }
@@ -575,7 +575,7 @@ public:
                     expect (liveDb > -120 && replay[254] > 0);
                     expectWithinAbsoluteError (10.f * std::log10 (replay[254]), liveDb, 0.316f);
                 }
-                else expect (replay[254] == 0 && liveDb < -120);
+                else expect (juce::exactlyEqual (replay[254], 0.f) && liveDb < -120);
             }
         }
 
@@ -608,7 +608,7 @@ public:
                 for (size_t b = 0; b < expected.size(); ++b) expected[b] = std::max (projected[b], expected[b]);
             }
             const size_t b = static_cast<size_t> (std::max_element (expected.begin(), expected.end()) - expected.begin());
-            expect (expected[b] > 0.05f && frame.spectrumPower[864] == 0);
+            expect (expected[b] > 0.05f && juce::exactlyEqual (frame.spectrumPower[864], 0.f));
             expectWithinAbsoluteError (10.f * std::log10 (peakBands (frame, peakToken)[b] / expected[b]), 0.f, 0.316f);
 
             // An oversized callback fills the bounded FIFO before the worker can finish its FFTs.
@@ -620,7 +620,7 @@ public:
             {
                 juce::Thread::sleep (10);
                 const auto end = source.snapshot().rawEndSeconds;
-                if (end == prev) break;
+                if (juce::exactlyEqual (end, prev)) break;
                 prev = end;
             }
             pcm.clear();
@@ -638,14 +638,14 @@ public:
                 expect (after.history.front().spectrum == frame.history.front().spectrum);
             }
             expect (peakBands (after, peakToken)[b] >= peakBands (frame, peakToken)[b]);
-            expect (after.correlation == 0 && *std::max_element (after.spectrumPower.begin(), after.spectrumPower.end()) == 0);
-            expect (std::all_of (after.xy.begin(), after.xy.end(), [] (const auto& x) { return x[0] == 0 && x[1] == 0; }));
+            expect (juce::exactlyEqual (after.correlation, 0.f) && juce::exactlyEqual (*std::max_element (after.spectrumPower.begin(), after.spectrumPower.end()), 0.f));
+            expect (std::all_of (after.xy.begin(), after.xy.end(), [] (const auto& x) { return juce::exactlyEqual (x[0], 0.f) && juce::exactlyEqual (x[1], 0.f); }));
             (void) source.capture();
             (void) source.clearPeakHold (peakToken);
             (void) source.clearPeakHold (otherPeak);
             after = source.snapshot();
-            expect (*std::max_element (peakBands (after, peakToken).begin(), peakBands (after, peakToken).end()) == 0);
-            expect (*std::max_element (peakBands (after, otherPeak).begin(), peakBands (after, otherPeak).end()) == 0);
+            expect (juce::exactlyEqual (*std::max_element (peakBands (after, peakToken).begin(), peakBands (after, peakToken).end()), 0.f));
+            expect (juce::exactlyEqual (*std::max_element (peakBands (after, otherPeak).begin(), peakBands (after, otherPeak).end()), 0.f));
         }
 
         beginTest ("Waveform limits round-trip at the quietest automatic scales");
@@ -694,7 +694,7 @@ public:
                 input.clear();
                 for (int i = 0; i < n; ++i)
                 {
-                    const float value = polarity == 0 ? 0 : static_cast<float> (0.5 * std::sin (
+                    const float value = juce::exactlyEqual (polarity, 0.f) ? 0 : static_cast<float> (0.5 * std::sin (
                         juce::MathConstants<double>::twoPi * 1000 * i / rate));
                     input.setSample (pair.left, i + 16, value);
                     input.setSample (pair.right, i + 16, value * polarity);
@@ -704,8 +704,8 @@ public:
                 expect (s.channelLabels.size() == layout.size() && s.pair == pair && s.history.size() == 1);
                 if (s.history.empty()) continue;
                 expectWithinAbsoluteError (s.correlation, polarity, 0.001f);
-                expectWithinAbsoluteError (s.spectrumPower[100], polarity == 0 ? 0.0f : 0.25f, 0.001f);
-                if (polarity != 0)
+                expectWithinAbsoluteError (s.spectrumPower[100], juce::exactlyEqual (polarity, 0.f) ? 0.0f : 0.25f, 0.001f);
+                if (! juce::exactlyEqual (polarity, 0.f))
                 {
                     expect (std::max_element (s.spectrumPower.begin(), s.spectrumPower.end()) - s.spectrumPower.begin() == 100);
                     expectEquals (static_cast<int> (s.raw.size()), n);
@@ -735,7 +735,7 @@ public:
             stale.clear();
             analyser.push (stale, 0, n, old);
             auto s = analyser.snapshot();
-            expect (s.sampleRate == 48000 && s.history.empty() && s.pair == pair && ! s.inputAvailable);
+            expect (juce::exactlyEqual (s.sampleRate, 48000.0) && s.history.empty() && s.pair == pair && ! s.inputAvailable);
             analyser.setActive (false);
             expect (analyser.beginBlock() == 0);
             analyser.release();

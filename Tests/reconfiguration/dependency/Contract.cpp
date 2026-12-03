@@ -25,7 +25,7 @@ struct Native {
  }
  ~Native(){dlclose(handle);}
 };
-void* component(juce::AudioPluginInstance& p){struct V:juce::ExtensionsVisitor {void* value=nullptr;void visitVST3Client(const VST3Client& c)override{value=c.getIComponentPtr();}} v;p.getExtensions(v);return v.value;}
+void* component(juce::AudioPluginInstance& p){const auto* client=p.getVST3Client();return client?client->getIComponentPtr():nullptr;}
 struct Handler:Format::RestartHandler {
  bool defer=false;int before=0,after=0,leases=0;std::function<void()> destroyed;
  ~Handler()override{check(leases==0,"handler destruction follows lease closure");if(destroyed)destroyed();}bool pendingBefore=false,pendingAfter=false;int lastFlags=0;Format::RestartResult result;

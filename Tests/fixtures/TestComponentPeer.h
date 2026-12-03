@@ -6,8 +6,8 @@
 class TestComponentPeer final : public juce::ComponentPeer
 {
 public:
-    TestComponentPeer (juce::Component& owner, int flags)
-        : juce::ComponentPeer (owner, flags), bounds (owner.getBounds()) {}
+    TestComponentPeer (juce::Component& owner, const juce::DesktopWindowOptions& options)
+        : juce::ComponentPeer (owner, options.getStyleFlags(), options.getAssociatedComponent()), bounds (owner.getBounds()) {}
     void* getNativeHandle() const override { return nullptr; }
     void setVisible (bool value) override { visible = value; }
     void setTitle (const juce::String&) override {}
@@ -42,8 +42,8 @@ private:
 
 class TestUiRoot final : public juce::Component
 {
-    juce::ComponentPeer* createNewPeer (int flags, void*) override
+    juce::ComponentPeer* createNewPeer (const juce::DesktopWindowOptions& options) override
     {
-        return new TestComponentPeer (*this, flags);
+        return new TestComponentPeer (*this, options);
     }
 };

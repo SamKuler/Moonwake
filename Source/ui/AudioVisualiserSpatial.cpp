@@ -86,7 +86,7 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
     g.setColour (style.gridColour.value_or (juce::Colours::grey));
     for (int i = 0; i <= 4; ++i)
     {
-        const float t = i * 0.5f - 1;
+        const float t = static_cast<float> (i) * 0.5f - 1;
         g.drawLine ({ project (-1, -0.8f, t), project (1, -0.8f, t) });
         g.drawLine ({ project (t, -0.8f, -1), project (t, -0.8f, 1) });
     }
@@ -94,7 +94,7 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
     {
         const int age = (slices - 1 - s) * (columns - 1) / std::max (1, slices - 1);
         const int column = (nextColumn - 1 - age + width) % width;
-        const float z = 1 - 2.f * age / std::max (1, width - 1);
+        const float z = 1 - 2.f * static_cast<float> (age) / static_cast<float> (std::max (1, width - 1));
         juce::Path line;
         float strongest = 0;
         bool aboveFloor = false;
@@ -165,17 +165,17 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         for (int j = 0; j < slices; ++j)
         {
             const size_t end = (static_cast<size_t> (j) + 1) * (count - 1) / static_cast<size_t> (slices);
-            const auto points = std::min<size_t> (64, std::max (2, sliceCount / 3));
+            const auto points = static_cast<size_t> (std::min (64, std::max (2, sliceCount / 3)));
             const auto first = end >= points ? end - points + 1 : 0;
             juce::Path path;
             for (auto i = first; i <= end; ++i)
             {
-                auto xy = trail[trail.size() - count + i];
-                const float z = static_cast<float> (1.0 - 2 * ((count - 1 - i) / span + (data.rawEndSeconds - data.trailEndSeconds) * 1000 / opts.trailMs));
-                const auto pt = project (std::clamp (xy[0], -1.f, 1.f), std::clamp (xy[1], -1.f, 1.f), z);
+                const auto sample = trail[trail.size() - count + i];
+                const float z = static_cast<float> (1.0 - 2 * (static_cast<double> (count - 1 - i) / span + (data.rawEndSeconds - data.trailEndSeconds) * 1000 / opts.trailMs));
+                const auto pt = project (std::clamp (sample[0], -1.f, 1.f), std::clamp (sample[1], -1.f, 1.f), z);
                 if (i == first) path.startNewSubPath (pt); else path.lineTo (pt);
             }
-            const float age = static_cast<float> (j + 1) / slices;
+            const float age = static_cast<float> (j + 1) / static_cast<float> (slices);
             g.setColour (ink.withMultipliedAlpha (0.07f + 0.72f * age * age));
             g.strokePath (path, juce::PathStrokeType (style.traceWidth.value_or (1.05f) * 0.85f, juce::PathStrokeType::curved));
         }
@@ -232,10 +232,10 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         g.drawLine (x, centre.y + h - 3, x, centre.y + h, 0.65f);
         label (text, { centre.x - h + tick.labelStart + tick.labelSize * 0.5f, centre.y + h + axisLineHeight() * 0.5f });
     }
-    const auto position = [&] (const AudioVisualiserSnapshot::StereoSample& xy)
+    const auto position = [&] (const AudioVisualiserSnapshot::StereoSample& sample)
     {
-        const float x = ms ? (xy[1] - xy[0]) * 0.5f : xy[0];
-        const float y = ms ? (xy[0] + xy[1]) * 0.5f : xy[1];
+        const float x = ms ? (sample[1] - sample[0]) * 0.5f : sample[0];
+        const float y = ms ? (sample[0] + sample[1]) * 0.5f : sample[1];
         return centre + juce::Point<float> (h * std::clamp (x, -1.f, 1.f), -h * std::clamp (y, -1.f, 1.f));
     };
     if (xy.size() < 2) return;
@@ -395,8 +395,8 @@ void AudioVisualiserComponent::mouseDrag (const juce::MouseEvent& e)
     if (! isEnabled() || dragPanel < 0) return;
     auto next = opts;
     auto& camera = dragPanel == 0 ? next.waterfallCamera : next.stereoCamera;
-    camera.yaw = std::remainder (dragOrigin.yaw + e.getDistanceFromDragStartX() * 0.008f, juce::MathConstants<float>::twoPi);
-    camera.pitch = std::clamp (dragOrigin.pitch - e.getDistanceFromDragStartY() * 0.008f, -1.5f, 1.5f);
+    camera.yaw = std::remainder (dragOrigin.yaw + static_cast<float> (e.getDistanceFromDragStartX()) * 0.008f, juce::MathConstants<float>::twoPi);
+    camera.pitch = std::clamp (dragOrigin.pitch - static_cast<float> (e.getDistanceFromDragStartY()) * 0.008f, -1.5f, 1.5f);
     shared.setOptions (next);
 }
 void AudioVisualiserComponent::mouseUp (const juce::MouseEvent& e)

@@ -11,8 +11,7 @@
 #include "fixtures/NativeTestWindow.h"
 
 #if JUCE_MAC
-bool checkVisualiserWindowChrome (juce::DocumentWindow&, bool dark, const juce::File& capture);
-bool changeVisualiserFixtureFullscreen (juce::DocumentWindow&, bool enter);
+#include "fixtures/VisualiserWindowMac.h"
 #endif
 
 namespace
@@ -58,7 +57,7 @@ bool writePng (const juce::File& file, const juce::Image& image)
 struct VisualizerPage final : juce::Component
 {
     SkinLayoutHost* layout = nullptr;
-    juce::ComponentPeer* createNewPeer (int flags, void*) override { return new TestComponentPeer (*this, flags); }
+    juce::ComponentPeer* createNewPeer (const juce::DesktopWindowOptions& options) override { return new TestComponentPeer (*this, options); }
     std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() override
     { return layout ? layout->createKeyboardFocusTraverser() : juce::Component::createKeyboardFocusTraverser(); }
 };
@@ -1080,7 +1079,7 @@ public:
         {
             juce::Thread::sleep (10);
             const auto next = analyser.snapshot().rawEndSeconds;
-            if (previous == next) break;
+            if (juce::exactlyEqual (previous, next)) break;
             previous = next;
         }
         analyser.push (pcm, 0, 64, analyser.beginBlock());
@@ -1187,7 +1186,7 @@ public:
                                  MusicSourceStore (root.getChildFile ("sources.xml")));
         AudioVisualiserFeed feed (player.getVisualiser());
         beginTest ("Queued new windows preserve restored records and create distinct same-type instances");
-        const auto available = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea;
+        const auto available = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds.toNearestInt();
         const auto bounds = juce::Rectangle<int> (462, 316).withCentre (available.getCentre());
         const auto plot = VisualiserPlot::stereo;
         PlayerAppState saved;

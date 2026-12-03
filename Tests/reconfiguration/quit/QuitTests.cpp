@@ -1,3 +1,4 @@
+#include "app/DesktopIntegration.h"
 #include "QuitTests.h"
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "app/ProductIdentity.h"
@@ -63,6 +64,15 @@ public:
     void showVisualizer() {}
     void showOnlineCatalogue() {}
     void showMusicSources() {}
+    void toggleDesktopLyrics() {}
+    void unlockDesktopLyrics() {}
+    void showDesktopSettings() {}
+    void showSettings (SettingsSection = SettingsSection::audio) {}
+    void performPlaybackAction (DesktopAction) {}
+    bool isPlaybackActionEnabled (DesktopAction) const { return false; }
+    void checkForUpdates() {}
+    void showVideoOptions() {}
+    void showTransitionOptions() {}
 
 private:
     PlayerController controller;
@@ -83,7 +93,7 @@ struct HeadlessQuitEndpoint
 class HeadlessMenuBarModel : public MenuBarModel
 {
 public:
-    static void setMacMainMenu (MenuBarModel*) {}
+    static void setMacMainMenu (MenuBarModel*, const juce::PopupMenu* = nullptr) {}
 };
 }
 
@@ -150,17 +160,13 @@ void captureWithNativeFixture (MoonwakeApplication& application, const juce::Fil
 {
     auto& controller = *probe->controller;
     juce::DynamicLibrary library (insertNativeFixture (controller, descriptions).getFullPathName());
-    struct Visitor : juce::ExtensionsVisitor
-    {
-        void visitVST3Client (const VST3Client& client) override { component = client.getIComponentPtr(); }
-        void* component = nullptr;
-    } visitor;
     auto* instance = controller.getEffectPluginForEditor (0);
     require (instance != nullptr, "controller owns fixture");
-    instance->getExtensions (visitor);
+    const auto* client = instance->getVST3Client();
+    auto* component = client != nullptr ? client->getIComponentPtr() : nullptr;
     const auto install = reinterpret_cast<decltype (&fixtureSetCallback)> (library.getFunction ("fixtureSetCallback"));
-    require (visitor.component && install, "native fixture exports state callback");
-    install (visitor.component, moonwakeFixture::stateOperation, [] (void*)
+    require (component && install, "native fixture exports state callback");
+    install (component, moonwakeFixture::stateOperation, [] (void*)
     {
         ++probe->nativeCalls;
         dispatchInsideControlCall();
@@ -187,15 +193,11 @@ void captureDuringEdit (MoonwakeApplication& application, const juce::File& desc
 {
     auto& controller = *probe->controller;
     juce::DynamicLibrary library (insertNativeFixture (controller, descriptions).getFullPathName());
-    struct Visitor : juce::ExtensionsVisitor
-    {
-        void visitVST3Client (const VST3Client& client) override { component = client.getIComponentPtr(); }
-        void* component = nullptr;
-    } visitor;
-    controller.getEffectPluginForEditor (0)->getExtensions (visitor);
+    const auto* client = controller.getEffectPluginForEditor (0)->getVST3Client();
+    auto* component = client != nullptr ? client->getIComponentPtr() : nullptr;
     const auto install = reinterpret_cast<decltype (&fixtureSetCallback)> (library.getFunction ("fixtureSetCallback"));
-    require (visitor.component && install, "fixture supplies a single native state callback");
-    install (visitor.component, moonwakeFixture::stateOperation, [] (void*)
+    require (component && install, "fixture supplies a single native state callback");
+    install (component, moonwakeFixture::stateOperation, [] (void*)
     {
         ++probe->nativeCalls;
         require (probe->controller->setEffectBypassedAtIndex (0, true), "edit bypass during capture");
@@ -228,7 +230,7 @@ void captureDuringEdit (MoonwakeApplication& application, const juce::File& desc
 
     const auto captureAcross = [&] (std::function<void()> edit)
     {
-        install (visitor.component, moonwakeFixture::stateOperation, [] (void* raw)
+        install (component, moonwakeFixture::stateOperation, [] (void* raw)
         {
             ++probe->nativeCalls;
             auto& operation = *static_cast<std::function<void()>*> (raw);
@@ -279,8 +281,8 @@ void quitDuringEditor (MoonwakeApplication& application, bool closing)
     };
     struct Editor final : juce::AudioProcessorEditor
     {
-        Editor (juce::AudioProcessor& processor, std::function<void()> close)
-            : AudioProcessorEditor (processor), onClose (std::move (close)) { setSize (40, 40); }
+        Editor (juce::AudioProcessor& owner, std::function<void()> close)
+            : AudioProcessorEditor (owner), onClose (std::move (close)) { setSize (40, 40); }
         ~Editor() override { if (onClose) onClose(); }
         std::function<void()> onClose;
     };

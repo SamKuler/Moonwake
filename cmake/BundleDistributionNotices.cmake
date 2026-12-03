@@ -1,21 +1,30 @@
 # Paths are relative to the pinned JUCE export used by the build.
 # Headers retain notices that upstream supplies inside the source file.
 set(MOONWAKE_JUCE_DEPENDENCY_NOTICES
+    JUCE.spdx.json
     modules/juce_audio_processors_headless/format_types/VST3_SDK/LICENSE.txt
     modules/juce_audio_processors_headless/format_types/VST3_SDK/base/LICENSE.txt
     modules/juce_audio_processors_headless/format_types/VST3_SDK/pluginterfaces/LICENSE.txt
     modules/juce_audio_processors_headless/format_types/VST3_SDK/public.sdk/LICENSE.txt
     "modules/juce_audio_formats/codecs/flac/Flac Licence.txt"
-    "modules/juce_audio_formats/codecs/oggvorbis/Ogg Vorbis Licence.txt"
-    modules/juce_audio_formats/codecs/oggvorbis/libvorbis-1.3.7/COPYING
+    modules/juce_audio_formats/codecs/ogg/COPYING
+    modules/juce_audio_formats/codecs/vorbis/COPYING
+    modules/juce_audio_formats/codecs/opus/opus/COPYING
+    modules/juce_audio_formats/codecs/opus/opus/LICENSE_PLEASE_READ.txt
+    modules/juce_audio_formats/codecs/opus/opusfile/COPYING
+    modules/juce_audio_formats/codecs/opus/libopusenc/COPYING
+    modules/juce_graphics/drawables/lunasvg/LICENSE
+    modules/juce_graphics/drawables/lunasvg/plutovg/LICENSE
+    modules/juce_graphics/image_formats/libwebp/COPYING
+    modules/juce_graphics/image_formats/libwebp/PATENTS
     modules/juce_graphics/image_formats/jpglib/README
     modules/juce_graphics/image_formats/pnglib/LICENSE
     modules/juce_core/zip/zlib/LICENSE
-    modules/juce_core/zip/zlib/JUCE_CHANGES.txt
+    modules/juce_core/zip/zlib/JUCE_UPSTREAM.txt
     modules/juce_graphics/fonts/harfbuzz/COPYING
     modules/juce_graphics/unicode/sheenbidi/LICENSE
     modules/juce_graphics/unicode/sheenbidi/Headers/SheenBidi/SheenBidi.h
-    modules/juce_graphics/unicode/sheenbidi/JUCE_CHANGES.txt
+    modules/juce_graphics/unicode/sheenbidi/JUCE_UPSTREAM.txt
     modules/juce_audio_processors_headless/format_types/pslextensions/ipslviewembedding.h)
 
 function(moonwake_bundle_distribution_notices juce_source provenance appstore_notice destination channel)

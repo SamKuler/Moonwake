@@ -53,7 +53,9 @@ public:
         const auto file = root.getChildFile ("original.wav");
         {
             juce::WavAudioFormat wav;
-            std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (file.createOutputStream().release(), 48000, 2, 16, {}, 0));
+            std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+            auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions {}
+                .withSampleRate (48000).withNumChannels (2).withBitsPerSample (16));
             expect (writer != nullptr);
             if (! writer) return;
             juce::AudioBuffer<float> audio (2, 480000); audio.clear();

@@ -1,4 +1,4 @@
-#include <juce_gui_basics/juce_gui_basics.h>
+#include "VisualiserWindowMac.h"
 #import <AppKit/AppKit.h>
 
 bool checkVisualiserWindowChrome (juce::DocumentWindow& host, bool dark, const juce::File& capture)

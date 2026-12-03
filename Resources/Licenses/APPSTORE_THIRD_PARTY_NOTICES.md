@@ -8,23 +8,27 @@ Open-source builds and corresponding source code for Moonwake are published sepa
 
 ---
 
-## 1. The JUCE Framework (8.0.12)
+## 1. The JUCE Framework (9.0.6)
 
-This distribution uses the **JUCE Framework** under the commercial **[JUCE 8 End User Licence Agreement](https://juce.com/legal/juce-8-licence/)** (not under AGPLv3).
+This distribution uses the **JUCE Framework** under the commercial **[JUCE 9 End User Licence Agreement](https://juce.com/legal/juce-9-licence/)** (not under AGPLv3).
 
-Original dependency notices from the pinned JUCE 8.0.12 source are included in
+Original dependency notices from the pinned JUCE 9.0.6 source are included in
 `juce-dependencies/`, retaining their upstream directory names and contents:
 
 - **VST3 SDK** — MIT License
 - **FLAC** — BSD-style License
 - **Ogg Vorbis** — BSD-style License
+- **Opus 1.6.1, opusfile and libopusenc** — BSD License
 - **jpeglib** — Independent JPEG Group License
-- **pnglib** — zlib License
+- **pnglib** — libpng License
+- **LunaSVG 3.5.0 and PlutoVG 1.3.2** — MIT License
+- **libwebp 1.6.0** — BSD License and upstream patent grant
 - **zlib** — zlib License
 - **HarfBuzz** — Old MIT License
 - **SheenBidi** — Apache License 2.0
 - **pslextensions** — Public Domain
 
+The upstream `JUCE.spdx.json` inventory accompanies these notices.
 The copied files include each listed component's license or notice, the VST3
 subcomponent licenses, and upstream copyright-bearing headers for SheenBidi and
 pslextensions. The complete file list is maintained in

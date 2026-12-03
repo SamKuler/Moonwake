@@ -85,7 +85,7 @@ void AudioVisualiserComponent::refreshStyles()
 {
     if (getParentComponent() == nullptr) return;
     auto nextAxis = adapter.slotTextStyleFor (*this, target, "plot.axis", contextFor ({ 0, 0, 256, 32 }));
-    if (! nextAxis || ! axisStyle || axisStyle->font != nextAxis->font || axisStyle->horizontalInset != nextAxis->horizontalInset)
+    if (! nextAxis || ! axisStyle || axisStyle->font != nextAxis->font || ! juce::exactlyEqual (axisStyle->horizontalInset, nextAxis->horizontalInset))
         widestMeterLabel.reset();
     axisStyle = std::move (nextAxis);
     if (const auto resolved = adapter.controlStyleFor (*this, target))
@@ -134,7 +134,7 @@ void AudioVisualiserComponent::displayChanged()
     {
         opts = next;
         refreshStyles();
-        if (cachedRate != data.sampleRate || epoch != data.epoch || dropped != data.droppedFrames
+        if (! juce::exactlyEqual (cachedRate, data.sampleRate) || epoch != data.epoch || dropped != data.droppedFrames
             || cachedOptions.historyFrequency != opts.historyFrequency || cachedOptions.palettes[0] != opts.palettes[0]
             || cachedOptions.historySeconds != opts.historySeconds || cachedOptions.input != opts.input
             || cachedOptions.separateSpectrogramChannels != opts.separateSpectrogramChannels)
@@ -145,7 +145,7 @@ void AudioVisualiserComponent::displayChanged()
                              o.overviewSeconds, o.scopeMs, o.amplitude, o.stereo, o.input, o.overlay,
                              o.separateSpectrogramChannels, o.separateSpectrumChannels);
         };
-        const bool newLayout = onReadoutLayoutChanged && (epoch != data.epoch || cachedRate != data.sampleRate
+        const bool newLayout = onReadoutLayoutChanged && (epoch != data.epoch || ! juce::exactlyEqual (cachedRate, data.sampleRate)
                                                            || geometry (cachedOptions) != geometry (opts));
         cachedRate = data.sampleRate;
         cachedOptions = opts;
@@ -278,10 +278,10 @@ void AudioVisualiserComponent::updateSpectrogram()
         columns = nextColumn = 0;
         lastSeconds = -1;
     }
-    const auto first = history.end() - std::min<size_t> (history.size(), static_cast<size_t> (width));
-    auto it = std::upper_bound (first, history.end(), lastSeconds,
+    const auto visibleHistory = history.last (std::min (history.size(), static_cast<size_t> (width)));
+    auto it = std::upper_bound (visibleHistory.begin(), visibleHistory.end(), lastSeconds,
         [] (double t, const VisualiserHistoryRow& row) { return t < row.seconds; });
-    if (it == history.end()) return;
+    if (it == visibleHistory.end()) return;
     std::array<juce::Colour, 256> palette;
     for (size_t i = 0; i < palette.size(); ++i)
     {
@@ -295,7 +295,7 @@ void AudioVisualiserComponent::updateSpectrogram()
         pixels.setPixelColour (nextColumn + width, y, colour);
     };
     std::array<float, textureBands> power;
-    for (; it != history.end(); ++it)
+    for (; it != visibleHistory.end(); ++it)
     {
         const auto missing = lastSeconds < 0 ? 0 : std::clamp (juce::roundToInt ((it->seconds - lastSeconds)
             * AudioVisualiserSnapshot::framesPerSecond) - 1, 0, width);
@@ -356,8 +356,8 @@ float AudioVisualiserComponent::waveformRange() const
     if (opts.waveform == WaveformMode::scope)
     {
         const auto count = std::min (raw.size(), static_cast<size_t> (std::ceil (scopeDuration() * data.sampleRate / 1000)));
-        for (auto it = raw.end() - count; it != raw.end(); ++it)
-            max = std::max ({ max, std::abs ((*it)[0]), std::abs ((*it)[1]) });
+        for (const auto& sample : raw.last (count))
+            max = std::max ({ max, std::abs (sample[0]), std::abs (sample[1]) });
     }
     else max = std::max (max, VisualiserEnvelope::visible (shared.history(), data.sampleRate, opts.overviewSeconds).peak());
     return std::exp2 (std::ceil (std::log2 (max)));
@@ -471,7 +471,7 @@ float AudioVisualiserComponent::minimumFooterWidth (size_t plot)
         right = *widestMeterLabel;
     }
     if (text.middle.isEmpty()) return left + gap + right;
-    if (plot == 2 && opts.amplitude == 0)
+    if (plot == 2 && juce::exactlyEqual (opts.amplitude, 0.0f))
     {
         if (! widestMeterLabel)
         {
@@ -706,7 +706,7 @@ juce::Rectangle<float> AudioVisualiserComponent::signalBounds (juce::Rectangle<f
     if (plottedSignalCount() == 1) return area;
     const auto gap = axisLineHeight() + axisSpacing();
     const auto height = std::max (0.f, (area.getHeight() - gap) * 0.5f);
-    return { area.getX(), area.getY() + channel * (height + gap), area.getWidth(), height };
+    return { area.getX(), area.getY() + static_cast<float> (channel) * (height + gap), area.getWidth(), height };
 }
 
 int AudioVisualiserComponent::plottedSignalCount() const
@@ -768,14 +768,14 @@ void AudioVisualiserComponent::drawSpectrum (juce::Graphics& g, juce::Rectangle<
         const auto point = [&] (size_t i)
         {
             return juce::Point<float> (r.getX() + r.getWidth() * static_cast<float> (axis.centre (static_cast<int> (i))),
-                r.getY() + r.getHeight() * std::clamp (-peakDb (levels[i]) / opts.spectrumFrequency.levelRange, 0.f, 1.f));
+                r.getY() + r.getHeight() * std::clamp (-peakDb (levels[i]) / static_cast<float> (opts.spectrumFrequency.levelRange), 0.f, 1.f));
         };
         if (bars)
         {
             for (size_t i = 0; i < levels.size(); ++i)
             {
                 const auto p = point (i);
-                const auto channelWidth = width / plottedSignalCount();
+                const auto channelWidth = width / static_cast<float> (plottedSignalCount());
                 const float bar = std::max (0.75f, channelWidth - std::min (2.0f, channelWidth * 0.27f));
                 const auto x = p.x + (plottedSignalCount() == 2 ? (channel == 0 ? -0.25f : 0.25f) * width : 0.f);
                 if (! peak)
@@ -874,7 +874,7 @@ void AudioVisualiserComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<
             const auto first = raw.size() - count;
             const auto point = [&] (size_t i)
             {
-                return juce::Point<float> (r.getRight() - r.getWidth() * static_cast<float> (count - i - 1) / samples,
+                return juce::Point<float> (r.getRight() - r.getWidth() * static_cast<float> (count - i - 1) / static_cast<float> (samples),
                                            amplitudeY (raw[first + i][c]));
             };
             if (count == 0) continue;

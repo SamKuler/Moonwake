@@ -17,7 +17,7 @@ set(audio_sources
     AudioEngine EffectGraph PluginReconfigurationTransition LiveAudioInput LiveAudioCapture LiveAudioRoute_windows
     SystemPlaybackTransport SystemPlayback_stub
     OutputMeter AudioVisualiser VisualiserFrequencyScale LoudnessNormalization LoudnessComparison
-    OutputCalibrationProcessor GaplessAudioSource ChannelRouter ChannelMappedAudioSource OutputLayout ObjectAudioReader)
+    OutputCalibrationProcessor GaplessAudioSource SongTransition ChannelRouter ChannelMappedAudioSource OutputLayout ObjectAudioReader)
 foreach(source IN LISTS audio_sources)
     target_sources(MoonwakeReconfigurationLifecycleTests PRIVATE "${MOONWAKE_SOURCE_DIR}/Source/audio/${source}.cpp")
 endforeach()
@@ -30,6 +30,8 @@ if (APPLE)
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(MoonwakeReconfigurationLifecycleTests PRIVATE "-framework CoreAudioKit" "-framework AVFoundation")
 endif()
+target_include_directories(MoonwakeReconfigurationLifecycleTests SYSTEM PRIVATE
+    "${MOONWAKE_SOURCE_DIR}/ThirdParty/signalsmith-stretch")
 target_include_directories(MoonwakeReconfigurationLifecycleTests PRIVATE
     "${MOONWAKE_SOURCE_DIR}/Source" "${MOONWAKE_SOURCE_DIR}/ThirdParty/libebur128")
 target_compile_definitions(MoonwakeReconfigurationLifecycleTests PRIVATE
@@ -37,7 +39,7 @@ target_compile_definitions(MoonwakeReconfigurationLifecycleTests PRIVATE
     JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 MOONWAKE_OBJECT_AUDIO=0 MOONWAKE_AUDIO_TEST_HOOKS=1)
 target_link_libraries(MoonwakeReconfigurationLifecycleTests PRIVATE
     juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats
-    juce::juce_dsp juce::juce_data_structures juce::juce_events)
+    juce::juce_dsp juce::juce_cryptography juce::juce_data_structures juce::juce_events)
 if (APPLE)
     set(fixture_sdk "${MOONWAKE_JUCE_DIR}/modules/juce_audio_processors_headless/format_types/VST3_SDK")
     add_library(MoonwakeLifecycleRestartFixture MODULE

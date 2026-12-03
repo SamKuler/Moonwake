@@ -11,9 +11,9 @@ struct WebDavConnection
     juce::String id;
     juce::String name;
     juce::String baseUrl;
-    juce::String rootPath;
-    juce::String username;
-    juce::String credentialId;
+    juce::String rootPath {};
+    juce::String username {};
+    juce::String credentialId {};
 };
 
 struct WebDavEntry
@@ -22,7 +22,7 @@ struct WebDavEntry
     juce::String displayName;
     bool directory = false;
     juce::int64 sizeBytes = 0;
-    juce::String etag;
+    juce::String etag {};
     juce::int64 modifiedAtMs = 0;
 };
 

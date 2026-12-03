@@ -2373,10 +2373,16 @@ public:
                 };
             }, renderer);
             juce::Component owner;
-            owner.setSize (200, 100);
             owner.getProperties().set (JuceSkinAdapter::styleProperty, "table.custom");
             SkinRenderContext context;
             context.tableRowCount = 2;
+            expect (! adapter.rowLayoutFor (owner, SkinRenderTarget::table, context));
+            expect (sink.diagnostics.empty(), "Unplaced components defer row geometry without a render fault");
+            context.bounds = { 0, 0, 200, 100 };
+            expect (adapter.rowLayoutFor (owner, SkinRenderTarget::table, context).has_value(),
+                    "Explicit measurement bounds work before component placement");
+            context.bounds = {};
+            owner.setSize (200, 100);
             const auto inherited = adapter.rowLayoutFor (owner, SkinRenderTarget::table, context);
             expect (inherited.has_value());
             if (inherited)

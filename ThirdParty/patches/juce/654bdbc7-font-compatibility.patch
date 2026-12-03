@@ -1,0 +1,38 @@
+diff --git a/modules/juce_graphics/fonts/juce_Typeface.cpp b/modules/juce_graphics/fonts/juce_Typeface.cpp
+--- a/modules/juce_graphics/fonts/juce_Typeface.cpp
++++ b/modules/juce_graphics/fonts/juce_Typeface.cpp
+@@ -490,7 +490,8 @@
+           configuredVariables (std::move (options.variables)),
+           dwriteFace (options.windowsDirectWriteTypeface)
+     {
+-        configureHarfbuzzFontVariables (getFont(), configuredVariables);
++        if (! configuredVariables.empty())
++            configureHarfbuzzFontVariables (getFont(), configuredVariables);
+     }
+ 
+     // Returns the backing HarfBuzz font with a size of 1 pt (i.e. 1 pt per em).
+@@ -1175,7 +1176,10 @@
+         std::shared_ptr<CachedTypefaces> cache;
+     };
+ 
+-    return new CachingWrapper { createFromDataImpl (data) };
++    if (auto typeface = createFromDataImpl (data))
++        return new CachingWrapper { std::move (typeface) };
++
++    return nullptr;
+ }
+ 
+ //==============================================================================
+diff --git a/modules/juce_graphics/native/juce_Fonts_mac.mm b/modules/juce_graphics/native/juce_Fonts_mac.mm
+--- a/modules/juce_graphics/native/juce_Fonts_mac.mm
++++ b/modules/juce_graphics/native/juce_Fonts_mac.mm
+@@ -291,7 +291,8 @@
+     CoreTextTypeface (CFUniquePtr<CTFontRef> nativeFont,
+                       std::unique_ptr<Native> nativeIn,
+                       std::shared_ptr<MemoryBlock> data)
+-        : Typeface (nativeIn->getTypefaceName(), nativeIn->getTypefaceStyle()),
++        : Typeface (String::fromCFString (CFUniquePtr<CFStringRef> (CTFontCopyFamilyName (nativeFont.get())).get()),
++                    String::fromCFString (CFUniquePtr<CFStringRef> (CTFontCopyName (nativeFont.get(), kCTFontStyleNameKey)).get())),
+           ctFont (std::move (nativeFont)),
+           storage (std::move (data)),
+           native (std::move (nativeIn))

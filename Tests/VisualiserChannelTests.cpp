@@ -274,7 +274,7 @@ public:
         {
             juce::Thread::sleep (10);
             const auto next = analyser.snapshot().rawEndSeconds;
-            if (next == previous) break;
+            if (juce::exactlyEqual (next, previous)) break;
             previous = next;
         }
         firstOptions.palettes[0] = SignalPalette::violet;
@@ -382,7 +382,7 @@ public:
     void runTest() override
     {
         beginTest ("Channel selectors swap occupied positions and capture each selected physical signal");
-        for (const auto layout : { juce::AudioChannelSet::stereo(), juce::AudioChannelSet::quadraphonic(),
+        for (const auto& layout : { juce::AudioChannelSet::stereo(), juce::AudioChannelSet::quadraphonic(),
                 toAudioChannelSet (OutputLayout::fiveOne), toAudioChannelSet (OutputLayout::fiveOneTwo),
                 toAudioChannelSet (OutputLayout::sevenOneTwo) })
         {
@@ -499,7 +499,7 @@ public:
             pcm.clear();
             capture ({ 2, 3 });
             const auto silence = display.fanRadii();
-            expect (std::all_of (silence.begin(), silence.end(), [] (auto radius) { return radius == 0; }));
+            expect (std::all_of (silence.begin(), silence.end(), [] (auto radius) { return juce::exactlyEqual (radius, 0.0); }));
 
             // Equal durations of mono, antiphase, first-only and quieter second-only PCM.
             constexpr std::array<std::array<float, 2>, 4> gains {{
@@ -582,7 +582,7 @@ public:
                         if (signal.getPixelAt (x, y) != silence.getPixelAt (x, y))
                         {
                             const juce::Rectangle<int> pixel { x, y, 1, 1 };
-                            changed = count == 0 ? pixel : changed.getUnion (pixel);
+                            changed = juce::exactlyEqual (count, 0.0) ? pixel : changed.getUnion (pixel);
                             ++count; sumX += x; sumY += y; sumXY += x * y;
                         }
                 expect (count > 50);
@@ -672,7 +672,7 @@ public:
                     for (size_t band = 0; band < lrPower.size(); ++band)
                         expectWithinAbsoluteError (lrPower[band], msPower[band], 1.e-6f);
                     if (scale == VisualiserScale::linear)
-                        expectWithinAbsoluteError (lrPower[peak], rightGain == 0 ? 0.125f : 0.25f, 0.0001f);
+                        expectWithinAbsoluteError (lrPower[peak], juce::exactlyEqual (rightGain, 0.0f) ? 0.125f : 0.25f, 0.0001f);
                     // Independently quantized histories differ by at most one 160/254 dB step.
                     expect (std::abs (10.f * std::log10 (lrHistory[peak] / msHistory[peak])) <= 160.f / 254.f + 0.001f);
                 }

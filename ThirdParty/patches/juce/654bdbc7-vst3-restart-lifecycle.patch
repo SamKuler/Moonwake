@@ -1,11 +1,10 @@
 diff --git a/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatHeadless.h b/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatHeadless.h
-index e55f0f1..f86b16b 100644
 --- a/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatHeadless.h
 +++ b/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatHeadless.h
-@@ -48,6 +48,43 @@ public:
+@@ -48,6 +48,43 @@
      /** Constructor */
      VST3PluginFormatHeadless() = default;
-
+ 
 +    /** Result of one host-coordinated VST3 restart. The operation name has static lifetime. */
 +    struct RestartResult
 +    {
@@ -20,7 +19,7 @@ index e55f0f1..f86b16b 100644
 +        const char* operation = nullptr;
 +        // Retirement may cancel an unstarted operation or occur while native work completes.
 +        bool cancelled = false;
-+        std::optional<BusLayoutMismatch> layoutMismatch;
++        std::optional<BusLayoutMismatch> layoutMismatch = std::nullopt;
 +    };
 +
 +    class RestartHandler
@@ -44,16 +43,16 @@ index e55f0f1..f86b16b 100644
 +    static bool hasPendingRestart (const AudioPluginInstance&) noexcept;
 +
      //==============================================================================
-     /** @cond */
-     /** Attempts to reload a VST3 plugin's state from some preset file data.
+     static String getFormatName()                   { return "VST3"; }
+     String getName() const override                 { return getFormatName(); }
 diff --git a/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatHeadless.cpp b/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatHeadless.cpp
-index d845f53..f284c3e 100644
 --- a/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatHeadless.cpp
 +++ b/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatHeadless.cpp
-@@ -43,6 +43,26 @@ namespace juce
+@@ -42,6 +42,26 @@
+ // UB Sanitizer doesn't necessarily have instrumentation for loaded plugins, so
  // it won't recognize the dynamic types of pointers to the plugin's interfaces.
  JUCE_BEGIN_NO_SANITIZE ("vptr")
-
++
 +bool VST3PluginFormatHeadless::setRestartHandler (AudioPluginInstance& p, RestartHandler* h) noexcept
 +{
 +    if (auto* instance = dynamic_cast<VST3PluginInstanceHeadless*> (&p)) return instance->setRestartHandler (h);
@@ -73,32 +72,29 @@ index d845f53..f284c3e 100644
 +    if (auto* instance = dynamic_cast<const VST3PluginInstanceHeadless*> (&p)) return instance->hasPendingRestart();
 +    return false;
 +}
-+
- bool VST3PluginFormatHeadless::setStateFromVSTPresetFile (AudioPluginInstance* api, const MemoryBlock& rawData)
+ 
+ void VST3PluginFormatHeadless::findAllTypesForFile (OwnedArray<PluginDescription>& results, const String& fileOrIdentifier)
  {
-     if (auto vst3 = dynamic_cast<VST3PluginInstanceHeadless*> (api))
-@@ -82,7 +102,7 @@ void VST3PluginFormatHeadless::findAllTypesForFile (OwnedArray<PluginDescription
-         if (pluginFactory == nullptr)
-             continue;
-
--        VSTComSmartPtr host { new VST3HostContextHeadless(), IncrementRef::yes };
-+        VSTComSmartPtr host { new VST3HostContextHeadless(), IncrementRef::no };
-
-         for (const auto& d : DescriptionLister::findDescriptionsSlow (*host, *pluginFactory, File (file)))
-             results.add (new PluginDescription (d));
 diff --git a/modules/juce_audio_processors_headless/format_types/juce_VST3Common.h b/modules/juce_audio_processors_headless/format_types/juce_VST3Common.h
-index be6812c..cc45998 100644
 --- a/modules/juce_audio_processors_headless/format_types/juce_VST3Common.h
 +++ b/modules/juce_audio_processors_headless/format_types/juce_VST3Common.h
-@@ -1638,27 +1638,53 @@ public:
+@@ -1639,27 +1639,53 @@
          cancelPendingUpdate();
      }
-
+ 
 -    void restart (int32 newFlags)
-+    bool restart (int32 newFlags)
-     {
+-    {
 -        if (newFlags == 0)
 -            return;
+-
+-        flags.fetch_or (newFlags);
+-
+-        if (MessageManager::getInstance()->isThisTheMessageThread())
+-            handleAsyncUpdate();
+-        else
+-            triggerAsyncUpdate();
++    bool restart (int32 newFlags)
++    {
 +        if (! append (newFlags)) return false;
 +        if (newFlags == 0) return true;
 +        if (MessageManager::getInstance()->isThisTheMessageThread()) handleAsyncUpdate();
@@ -112,14 +108,9 @@ index be6812c..cc45998 100644
 +        if (hasPending()) triggerAsyncUpdate();
 +        return true;
 +    }
-
--        flags.fetch_or (newFlags);
++
 +    bool hold (int32 pendingFlags) noexcept { return append (pendingFlags); }
-
--        if (MessageManager::getInstance()->isThisTheMessageThread())
--            handleAsyncUpdate();
--        else
--            triggerAsyncUpdate();
++
 +    bool hasPending() const noexcept { return (flags.load() & pendingMask) != 0; }
 +    bool isAccepting() const noexcept { return (flags.load() & acceptingMask) != 0; }
 +
@@ -128,7 +119,7 @@ index be6812c..cc45998 100644
 +        flags.store (0);
 +        cancelPendingUpdate();
      }
-
+ 
  private:
 +    bool append (int32 incoming) noexcept
 +    {
@@ -145,23 +136,22 @@ index be6812c..cc45998 100644
 +        if ((snapshot & acceptingMask) != 0 && (snapshot & pendingMask) != 0)
 +            listener.restartComponentOnMessageThread (static_cast<int32> (snapshot & pendingMask));
      }
-
+ 
      Listener& listener;
 -    std::atomic<int32> flags { 0 };
 +    static constexpr uint64 acceptingMask = uint64 { 1 } << 32;
 +    static constexpr uint64 pendingMask = acceptingMask - 1;
 +    std::atomic<uint64> flags { acceptingMask };
  };
-
+ 
  JUCE_END_NO_SANITIZE
 diff --git a/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatImpl.h b/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatImpl.h
-index 3f6d29d..3d40b2d 100644
 --- a/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatImpl.h
 +++ b/modules/juce_audio_processors_headless/format_types/juce_VST3PluginFormatImpl.h
-@@ -606,6 +606,52 @@ struct VST3HostContextHeadless : public Vst::IComponentHandler,
+@@ -621,6 +621,52 @@
          return kResultFalse;
      }
-
+ 
 +    using RestartHandler = VST3PluginFormatHeadless::RestartHandler;
 +    using RestartResult = VST3PluginFormatHeadless::RestartResult;
 +
@@ -211,22 +201,22 @@ index 3f6d29d..3d40b2d 100644
      void setPlugin (VST3PluginInstanceHeadless* instance)
      {
          jassert (plugin == nullptr);
-@@ -696,6 +742,11 @@ private:
+@@ -711,6 +757,11 @@
      String appName;
-
+ 
      ComponentRestarter componentRestarter { *this };
 +    RestartHandler* restartHandler = nullptr;
 +    int32 deferredRestartFlags = 0;
 +    bool executingRestart = false;
 +    std::atomic<unsigned> nativeControlCalls { 0 }, nativeRestartBlocks { 0 };
 +    inline void executeRestart (int32 flags);
-
+ 
      inline void restartComponentOnMessageThread (int32 flags) override;
-
-@@ -2147,10 +2198,16 @@ public:
+ 
+@@ -2174,10 +2225,16 @@
          MessageManager::callSync ([this] { cleanup(); });
      }
-
+ 
 +    bool setRestartHandler (VST3PluginFormatHeadless::RestartHandler* h) noexcept { return holder->host->setRestartHandler (h); }
 +    bool retireRestartHandler() noexcept { return holder->host->retireRestartHandler(); }
 +    void resumePendingRestart() { holder->host->resumePendingRestart(); }
@@ -235,31 +225,29 @@ index 3f6d29d..3d40b2d 100644
      void cleanup()
      {
          jassert (getActiveEditor() == nullptr); // You must delete any editors before deleting the plugin instance!
-
+ 
 +        holder->host->shutdownRestart();
          releaseResources();
-
+ 
          if (editControllerConnection != nullptr && componentConnection != nullptr)
-@@ -2262,6 +2319,7 @@ public:
-
+@@ -2272,6 +2329,7 @@
+ 
      void updateMidiMappings()
      {
 +        const VST3HostContextHeadless::NativeControlScope native (*holder->host);
          // MIDI mappings will always be updated on the main thread, but we need to ensure
          // that we're not simultaneously reading them on the audio thread.
          const SpinLock::ScopedLockType processLock (processMutex);
-@@ -2276,35 +2334,68 @@ public:
+@@ -2286,33 +2344,66 @@
          return holder->module.getName();
      }
-
+ 
 -    std::vector<Vst::SpeakerArrangement> getActualArrangements (bool isInput) const
 +    struct BusArrangementRequest
-     {
--        std::vector<Vst::SpeakerArrangement> result;
++    {
 +        std::optional<Vst::SpeakerArrangement> arrangement;
 +        bool enabled = false;
-
--        const auto numBuses = getBusCount (isInput);
++
 +        bool matches (Vst::SpeakerArrangement actual) const
 +        {
 +            return ! enabled || (arrangement.has_value() && *arrangement == actual);
@@ -267,9 +255,7 @@ index 3f6d29d..3d40b2d 100644
 +    };
 +
 +    using BusArrangementRequests = std::vector<BusArrangementRequest>;
-
--        for (auto i = 0; i < numBuses; ++i)
--            result.push_back (getArrangementForBus (processor.get(), isInput, i));
++
 +    BusArrangementRequests busLayoutsToArrangements (const BusesLayout& layouts, bool isInput) const
 +    {
 +        BusArrangementRequests result;
@@ -280,41 +266,52 @@ index 3f6d29d..3d40b2d 100644
 +            result.push_back ({ getVst3SpeakerArrangement (layout.isDisabled() ? getBus (isInput, i)->getLastEnabledLayout() : layout),
 +                                ! layout.isDisabled() });
 +        }
-
-         return result;
-     }
-
--    std::optional<std::vector<Vst::SpeakerArrangement>> busLayoutsToArrangements (bool isInput) const
++
++        return result;
++    }
++
 +    static bool canRepresentActiveBuses (const BusArrangementRequests& requests)
-     {
--        std::vector<Vst::SpeakerArrangement> result;
++    {
 +        return std::all_of (requests.begin(), requests.end(), [] (const auto& request)
 +        {
 +            return ! request.enabled || request.arrangement.has_value();
 +        });
 +    }
-
--        const auto numBuses = getBusCount (isInput);
++
 +    std::vector<Vst::SpeakerArrangement> getNativeArrangements (const BusArrangementRequests& requests, bool isInput) const
-+    {
-+        std::vector<Vst::SpeakerArrangement> result;
-
+     {
+         std::vector<Vst::SpeakerArrangement> result;
+ 
+-        const auto numBuses = getBusCount (isInput);
+-
 -        for (auto i = 0; i < numBuses; ++i)
+-            result.push_back (getArrangementForBus (processor.get(), isInput, i));
 +        for (size_t i = 0; i < requests.size(); ++i)
-         {
--            if (const auto arr = getVst3SpeakerArrangement (getBus (isInput, i)->getLastEnabledLayout()))
--                result.push_back (*arr);
--            else
--                return {};
++        {
 +            const auto& arrangement = requests[i].arrangement;
 +            // An inactive bus may only have a discrete fallback. Keep its native arrangement.
 +            // An unrepresentable active request remains absent and fails the readback check.
 +            result.push_back (arrangement.has_value() ? *arrangement : getArrangementForBus (processor.get(), isInput, (int) i));
-         }
-
++        }
+ 
          return result;
      }
-
+ 
+-    std::optional<std::vector<Vst::SpeakerArrangement>> busLayoutsToArrangements (bool isInput) const
+-    {
+-        std::vector<Vst::SpeakerArrangement> result;
+-
+-        const auto numBuses = getBusCount (isInput);
+-
+-        for (auto i = 0; i < numBuses; ++i)
+-        {
+-            if (const auto arr = getVst3SpeakerArrangement (getBus (isInput, i)->getLastEnabledLayout()))
+-                result.push_back (*arr);
+-            else
+-                return {};
+-        }
+-
+-        return result;
 +    std::optional<std::pair<size_t, Vst::SpeakerArrangement>> getLayoutMismatch (const BusArrangementRequests& requests, bool isInput) const
 +    {
 +        for (size_t i = 0; i < requests.size(); ++i)
@@ -325,28 +322,26 @@ index 3f6d29d..3d40b2d 100644
 +        }
 +
 +        return {};
-+    }
-+
+     }
+ 
      void prepareToPlay (double newSampleRate, int estimatedSamplesPerBlock) override
-     {
-         // The VST3 spec requires that IComponent::setupProcessing() is called on the message
-@@ -2312,6 +2403,7 @@ public:
+@@ -2322,6 +2413,7 @@
          JUCE_ASSERT_MESSAGE_THREAD
          MessageManagerLock lock;
-
+ 
 +        const VST3HostContextHeadless::NativeControlScope native (*holder->host);
          const SpinLock::ScopedLockType processLock (processMutex);
-
+ 
          // Avoid redundantly calling things like setActive, which can be a heavy-duty call for some plugins:
-@@ -2333,25 +2425,28 @@ public:
+@@ -2343,25 +2435,28 @@
          setup.sampleRate            = newSampleRate;
          setup.processMode           = isNonRealtime() ? kOffline : kRealtime;
-
+ 
 -        warnOnFailure (processor->setupProcessing (setup));
 +        checkRestartResult (warnOnFailure (processor->setupProcessing (setup)), "setupProcessing");
-
+ 
          holder->initialise();
-
+ 
 -        auto inArrangements  = busLayoutsToArrangements (true) .value_or (std::vector<SpeakerArrangement>{});
 -        auto outArrangements = busLayoutsToArrangements (false).value_or (std::vector<SpeakerArrangement>{});
 +        const auto layouts = getBusesLayout();
@@ -354,114 +349,126 @@ index 3f6d29d..3d40b2d 100644
 +        const auto outRequests = busLayoutsToArrangements (layouts, false);
 +        auto inArrangements  = getNativeArrangements (inRequests, true);
 +        auto outArrangements = getNativeArrangements (outRequests, false);
-
+ 
          // Some plug-ins will crash if you pass a nullptr to setBusArrangements!
          SpeakerArrangement nullArrangement = {};
          auto* inData  = inArrangements .empty() ? &nullArrangement : inArrangements .data();
          auto* outData = outArrangements.empty() ? &nullArrangement : outArrangements.data();
-
+ 
 -        warnOnFailure (processor->setBusArrangements (inData,  static_cast<int32> (inArrangements .size()),
 -                                                      outData, static_cast<int32> (outArrangements.size())));
 -
 -        const auto inArrActual  = getActualArrangements (true);
 -        const auto outArrActual = getActualArrangements (false);
+-
+-        jassert (inArrActual == inArrangements && outArrActual == outArrangements);
 +        const auto arrangementResult = warnOnFailure (processor->setBusArrangements (inData,  static_cast<int32> (inArrangements .size()),
 +                                                                                       outData, static_cast<int32> (outArrangements.size())));
-
--        jassert (inArrActual == inArrangements && outArrActual == outArrangements);
++
 +        const auto inMatches  = checkRestartLayouts (arrangementResult, true, inRequests);
 +        const auto outMatches = checkRestartLayouts (arrangementResult, false, outRequests);
 +        jassert (protectedRestart != nullptr || (inMatches && outMatches));
 +        ignoreUnused (inMatches, outMatches);
-
+ 
          // Needed for having the same sample rate in processBlock(); some plugins need this!
          setRateAndBufferSizeDetails (newSampleRate, estimatedSamplesPerBlock);
-@@ -2360,10 +2455,10 @@ public:
+@@ -2370,10 +2465,10 @@
          auto numOutputBuses = getBusCount (false);
-
+ 
          for (int i = 0; i < numInputBuses; ++i)
 -            warnOnFailure (holder->component->activateBus (Vst::kAudio, Vst::kInput,  i, getBus (true,  i)->isEnabled() ? 1 : 0));
 +            checkRestartResult (warnOnFailure (holder->component->activateBus (Vst::kAudio, Vst::kInput, i, getBus (true, i)->isEnabled() ? 1 : 0)), "activateBus");
-
+ 
          for (int i = 0; i < numOutputBuses; ++i)
 -            warnOnFailure (holder->component->activateBus (Vst::kAudio, Vst::kOutput, i, getBus (false, i)->isEnabled() ? 1 : 0));
 +            checkRestartResult (warnOnFailure (holder->component->activateBus (Vst::kAudio, Vst::kOutput, i, getBus (false, i)->isEnabled() ? 1 : 0)), "activateBus");
-
+ 
          setLatencySamples (jmax (0, (int) processor->getLatencySamples()));
-
-@@ -2372,14 +2467,15 @@ public:
-
+ 
+@@ -2382,14 +2477,15 @@
+ 
          setStateForAllMidiBuses (true);
-
+ 
 -        warnOnFailure (holder->component->setActive (true));
 -        warnOnFailureIfImplemented (processor->setProcessing (true));
 +        checkRestartResult (warnOnFailure (holder->component->setActive (true)), "setActive");
 +        checkRestartResult (warnOnFailureIfImplemented (processor->setProcessing (true)), "setProcessing", true);
-
+ 
          isActive = true;
      }
-
+ 
      void releaseResources() override
      {
 +        const VST3HostContextHeadless::NativeControlScope native (*holder->host);
          const SpinLock::ScopedLockType lock (processMutex);
          deactivate();
      }
-@@ -2519,6 +2615,7 @@ public:
-
+@@ -2529,6 +2625,7 @@
+ 
      bool isBusesLayoutSupported (const BusesLayout& layouts) const override
      {
 +        const VST3HostContextHeadless::NativeControlScope native (*holder->host);
          const SpinLock::ScopedLockType processLock (processMutex);
-
+ 
          // if the processor is not active, we ask the underlying plug-in if the
-@@ -2526,65 +2623,33 @@ public:
+@@ -2536,64 +2633,32 @@
          if (! isActive)
              return canApplyBusesLayout (layouts);
-
+ 
 -        // not much we can do to check the layout while the audio processor is running
 -        // Let's at least check if it is a VST3 compatible layout
--        for (const auto isInput : { true, false })
--        {
++        // Active preflight only checks the candidate's VST3 representability.
++        return canRepresentActiveBuses (busLayoutsToArrangements (layouts, true))
++            && canRepresentActiveBuses (busLayoutsToArrangements (layouts, false));
++    }
++
++    bool syncBusLayouts (const BusesLayout& layouts) const
++    {
++        const VST3HostContextHeadless::NativeControlScope native (*holder->host);
++        const auto inRequests  = busLayoutsToArrangements (layouts, true);
++        const auto outRequests = busLayoutsToArrangements (layouts, false);
++
++        if (! canRepresentActiveBuses (inRequests) || ! canRepresentActiveBuses (outRequests))
++            return false;
++
++        auto inputArrangements  = getNativeArrangements (inRequests, true);
++        auto outputArrangements = getNativeArrangements (outRequests, false);
++
+         for (const auto isInput : { true, false })
+         {
 -            auto n = getBusCount (isInput);
 -
 -            for (int i = 0; i < n; ++i)
 -                if (getChannelLayoutOfBus (isInput, i).isDiscreteLayout())
--                    return false;
--        }
++            const auto& requests = isInput ? inRequests : outRequests;
++            const Vst::BusDirection vstDir = (isInput ? Vst::kInput : Vst::kOutput);
++
++            for (size_t busIdx = 0; busIdx < requests.size(); ++busIdx)
++                if (holder->component->activateBus (Vst::kAudio, vstDir, (int32) busIdx, requests[busIdx].enabled ? 1 : 0) != kResultOk)
+                     return false;
+         }
 -
 -        return true;
-+        // Active preflight only checks the candidate's VST3 representability.
-+        return canRepresentActiveBuses (busLayoutsToArrangements (layouts, true))
-+            && canRepresentActiveBuses (busLayoutsToArrangements (layouts, false));
-     }
-
-     bool syncBusLayouts (const BusesLayout& layouts) const
-     {
+-    }
+-
+-    bool syncBusLayouts (const BusesLayout& layouts) const
+-    {
 -        for (const auto isInput : { true, false })
 -        {
 -            auto n = getBusCount (isInput);
 -            const Vst::BusDirection vstDir = (isInput ? Vst::kInput : Vst::kOutput);
-+        const VST3HostContextHeadless::NativeControlScope native (*holder->host);
-+        const auto inRequests  = busLayoutsToArrangements (layouts, true);
-+        const auto outRequests = busLayoutsToArrangements (layouts, false);
-
+-
 -            for (int busIdx = 0; busIdx < n; ++busIdx)
 -            {
 -                const bool isEnabled = (! layouts.getChannelSet (isInput, busIdx).isDisabled());
-+        if (! canRepresentActiveBuses (inRequests) || ! canRepresentActiveBuses (outRequests))
-+            return false;
-
+-
 -                if (holder->component->activateBus (Vst::kAudio, vstDir, busIdx, (isEnabled ? 1 : 0)) != kResultOk)
 -                    return false;
 -            }
 -        }
-+        auto inputArrangements  = getNativeArrangements (inRequests, true);
-+        auto outputArrangements = getNativeArrangements (outRequests, false);
-
+-
 -        const auto getPotentialArrangements = [&] (bool isInput) -> std::optional<std::vector<Vst::SpeakerArrangement>>
-+        for (const auto isInput : { true, false })
-         {
+-        {
 -            std::vector<Vst::SpeakerArrangement> result;
 -
 -            for (int i = 0; i < layouts.getBuses (isInput).size(); ++i)
@@ -479,28 +486,22 @@ index 3f6d29d..3d40b2d 100644
 -
 -        auto inArrangements  = getPotentialArrangements (true);
 -        auto outArrangements = getPotentialArrangements (false);
-+            const auto& requests = isInput ? inRequests : outRequests;
-+            const Vst::BusDirection vstDir = (isInput ? Vst::kInput : Vst::kOutput);
-
+-
 -        if (! inArrangements.has_value() || ! outArrangements.has_value())
 -        {
 -            // This bus layout can't be represented as a VST3 speaker arrangement
 -            return false;
-+            for (size_t busIdx = 0; busIdx < requests.size(); ++busIdx)
-+                if (holder->component->activateBus (Vst::kAudio, vstDir, (int32) busIdx, requests[busIdx].enabled ? 1 : 0) != kResultOk)
-+                    return false;
-         }
-
+-        }
+-
 -        auto& inputArrangements  = *inArrangements;
 -        auto& outputArrangements = *outArrangements;
--
+ 
          // Some plug-ins will crash if you pass a nullptr to setBusArrangements!
          Vst::SpeakerArrangement nullArrangement = {};
-         auto* inputArrangementData  = inputArrangements .empty() ? &nullArrangement : inputArrangements .data();
-@@ -2594,15 +2659,13 @@ public:
+@@ -2604,15 +2669,13 @@
                                             outputArrangementData, static_cast<int32> (outputArrangements.size())) != kResultTrue)
              return false;
-
+ 
 -        // check if the layout matches the request
 -        const auto inArrActual  = getActualArrangements (true);
 -        const auto outArrActual = getActualArrangements (false);
@@ -509,34 +510,35 @@ index 3f6d29d..3d40b2d 100644
 +        return ! getLayoutMismatch (inRequests, true).has_value()
 +            && ! getLayoutMismatch (outRequests, false).has_value();
      }
-
+ 
      bool canApplyBusesLayout (const BusesLayout& layouts) const override
      {
 +        const VST3HostContextHeadless::NativeControlScope native (*holder->host);
          // someone tried to change the layout while the AudioProcessor is running
          // call releaseResources first!
          jassert (! isActive);
-@@ -2799,21 +2862,23 @@ public:
+@@ -2808,21 +2871,23 @@
      //==============================================================================
      void reset() override
      {
 +        const VST3HostContextHeadless::NativeControlScope native (*holder->host);
          const SpinLock::ScopedLockType lock (processMutex);
-
+ 
          if (holder->component != nullptr && processor != nullptr)
          {
 -            processor->setProcessing (false);
 -            holder->component->setActive (false);
-+            checkRestartResult (processor->setProcessing (false), "setProcessing", true);
-+            checkRestartResult (holder->component->setActive (false), "setActive");
-
+-
 -            holder->component->setActive (true);
 -            processor->setProcessing (true);
++            checkRestartResult (processor->setProcessing (false), "setProcessing", true);
++            checkRestartResult (holder->component->setActive (false), "setActive");
++
 +            checkRestartResult (holder->component->setActive (true), "setActive");
 +            checkRestartResult (processor->setProcessing (true), "setProcessing", true);
          }
      }
-
+ 
      //==============================================================================
      void getStateInformation (MemoryBlock& destData) override
      {
@@ -544,17 +546,17 @@ index 3f6d29d..3d40b2d 100644
          // The VST3 plugin format requires that get/set state calls are made
          // from the message thread.
          // We'll lock the message manager here as a safety precaution, but some
-@@ -2834,6 +2899,7 @@ public:
-
+@@ -2843,6 +2908,7 @@
+ 
      void setStateInformation (const void* data, int sizeInBytes) override
      {
 +        const VST3HostContextHeadless::NativeControlScope native (*holder->host);
          // The VST3 plugin format requires that get/set state calls are made
          // from the message thread.
          // We'll lock the message manager here as a safety precaution, but some
-@@ -2957,6 +3023,42 @@ public:
+@@ -2966,6 +3032,42 @@
      }
-
+ 
  private:
 +    struct RestartFailure {};
 +    VST3PluginFormatHeadless::RestartResult* protectedRestart = nullptr;
@@ -595,54 +597,54 @@ index 3f6d29d..3d40b2d 100644
      void deactivate()
      {
          if (! isActive)
-@@ -2965,10 +3067,10 @@ private:
+@@ -2974,10 +3076,10 @@
          isActive = false;
-
+ 
          if (processor != nullptr)
 -            warnOnFailureIfImplemented (processor->setProcessing (false));
 +            checkRestartResult (warnOnFailureIfImplemented (processor->setProcessing (false)), "setProcessing", true);
-
+ 
          if (holder->component != nullptr)
 -            warnOnFailure (holder->component->setActive (false));
 +            checkRestartResult (warnOnFailure (holder->component->setActive (false)), "setActive");
-
+ 
          setStateForAllMidiBuses (false);
      }
-@@ -3224,6 +3326,7 @@ private:
-
+@@ -3227,6 +3329,7 @@
+ 
      void setupIO()
      {
 +        const VST3HostContextHeadless::NativeControlScope native (*holder->host);
          setStateForAllMidiBuses (true);
-
+ 
          Vst::ProcessSetup setup;
-@@ -3232,7 +3335,7 @@ private:
+@@ -3235,7 +3338,7 @@
          setup.sampleRate           = 44100.0;
          setup.processMode          = Vst::kRealtime;
-
+ 
 -        warnOnFailure (processor->setupProcessing (setup));
 +        checkRestartResult (warnOnFailure (processor->setupProcessing (setup)), "setupProcessing");
-
+ 
          inputBusMap .prepare (createChannelMappings (true));
          outputBusMap.prepare (createChannelMappings (false));
-@@ -3510,13 +3613,12 @@ tresult VST3HostContextHeadless::restartComponent (Steinberg::int32 flags)
+@@ -3513,13 +3616,12 @@
      // report against the plugin.
      JUCE_ASSERT_MESSAGE_THREAD
-
+ 
 -    componentRestarter.restart (flags);
 -    return kResultTrue;
 +    return componentRestarter.restart (flags) ? kResultTrue : kResultFalse;
  }
-
+ 
  tresult PLUGIN_API VST3HostContextHeadless::setDirty (TBool needsSave)
  {
 -    if (needsSave)
 +    if (needsSave && plugin != nullptr)
          plugin->updateHostDisplay (AudioPluginInstance::ChangeDetails{}.withNonParameterStateChanged (true));
-
+ 
      return kResultOk;
-@@ -3524,6 +3626,60 @@ tresult PLUGIN_API VST3HostContextHeadless::setDirty (TBool needsSave)
-
+@@ -3527,6 +3629,60 @@
+ 
  void VST3HostContextHeadless::restartComponentOnMessageThread (int32 flags)
  {
 +    if (! componentRestarter.isAccepting() || plugin == nullptr) return;

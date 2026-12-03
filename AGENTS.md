@@ -54,7 +54,7 @@ codesign --verify --deep --strict --verbose=2 \
 
 ## C++ 与实时音频规则
 
-- 使用项目设定的 C++20 和 JUCE 8.0.12；依赖版本必须固定。
+- 使用项目设定的 C++20 和 JUCE 9.0.6；依赖版本必须固定。
 - JUCE 由 `ThirdParty/JUCE` submodule 提供；不要恢复配置期 `FetchContent` 下载，也不要修改或提交 submodule 内部文件。
 - 音频回调中禁止文件系统访问、动态分配、阻塞锁、进程启动、插件扫描和 UI 调用。
 - 对声道数、总线布局和插件 layout support 做显式验证；修改音频链时至少覆盖 2、6、8、10 声道。

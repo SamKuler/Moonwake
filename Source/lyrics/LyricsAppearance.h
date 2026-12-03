@@ -16,5 +16,9 @@ struct LyricsAppearance
                  std::isfinite (lineSpacingScale) ? juce::jlimit (0.5f, 2.0f, lineSpacingScale) : 1.0f };
     }
 
-    bool operator== (const LyricsAppearance&) const = default;
+    bool operator== (const LyricsAppearance& other) const
+    {
+        return fontFamily == other.fontFamily && juce::exactlyEqual (textScale, other.textScale)
+            && juce::exactlyEqual (lineSpacingScale, other.lineSpacingScale);
+    }
 };

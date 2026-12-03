@@ -8,7 +8,7 @@ SDK 需提供原生 7.1.4 布局 `OOA_7_1_4` 及对应实现。当前验证基�
 
 ## 宿主的 JUCE 来源
 
-Moonwake 和辅助程序从 JUCE 8.0.12 的固定 Git 提交构建，并应用 VST3 重启生命周期与 AudioProcessorGraph 渲染状态两份补丁。应用内 `Contents/Resources/licenses/juce` 保存本次构建的上游提交、补丁次序、准备脚本和上游许可材料。对象音频套件将这份材料拷入 `third_party/juce/`，并核对准备脚本、补丁和许可文件的 SHA-256。`manifest.json` 的 `host.JUCE` 记录相同的上游提交、有序补丁摘要和收据位置；补丁路径以收据所在目录为基准。
+Moonwake 和辅助程序从 JUCE 9.0.6 的固定 Git 提交构建，并应用 VST3 重启生命周期、AudioProcessorGraph 渲染状态、manifest helper jobserver 和字体兼容性四份补丁。应用内 `Contents/Resources/licenses/juce` 保存本次构建的上游提交、补丁次序、准备脚本和上游许可材料。对象音频套件将这份材料拷入 `third_party/juce/`，并核对准备脚本、补丁和许可文件的 SHA-256。`manifest.json` 的 `host.JUCE` 记录相同的上游提交、有序补丁摘要和收据位置；补丁路径以收据所在目录为基准。
 
 重链接时使用交付版本已编译的宿主对象和资源静态库，可以替换 FFmpeg 并重新链接 Moonwake 主程序与 OpenObjectAudio。由源码重新编译 Moonwake、扫描器、SourceRunner 或 juceaide 还需该版本的完整 Moonwake 源码、JUCE gitlink 对应的本地 Git 对象及匹配工具链。准备脚本从这些对象导出源码并依次应用补丁。独立源码压缩包本身不含 Git 对象库。
 

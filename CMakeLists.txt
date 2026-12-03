@@ -153,19 +153,6 @@ if (MSVC)
     target_compile_definitions(MoonwakeEbur128 PRIVATE _USE_MATH_DEFINES)
 endif()
 
-if (APPLE)
-    # Keep JUCE's recommended warnings enabled for Moonwake sources while
-    # silencing warnings that originate inside the vendored JUCE modules.
-    set_property(SOURCE
-        "${MOONWAKE_JUCE_DIR}/modules/juce_audio_processors_headless/juce_audio_processors_headless.mm"
-        APPEND PROPERTY COMPILE_OPTIONS -Wno-deprecated-declarations)
-    set_property(SOURCE
-        "${MOONWAKE_JUCE_DIR}/modules/juce_audio_plugin_client/VST3/juce_VST3ManifestHelper.mm"
-        APPEND PROPERTY COMPILE_OPTIONS -Wno-deprecated-declarations)
-    set_property(SOURCE
-        "${MOONWAKE_JUCE_DIR}/modules/juce_events/juce_events.mm"
-        APPEND PROPERTY COMPILE_OPTIONS -Wno-implicit-int-float-conversion)
-endif()
 
 file(GLOB_RECURSE MOONWAKE_SKIN_RESOURCE_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Skins/*"

@@ -1512,9 +1512,9 @@ public:
                         else referenceWeight = weight;
                     }
                     apply (focused);
-                    const auto reversed = render();
+                    const auto reversedFrame = render();
                     for (const auto point : samples)
-                        expectPixelNear (pixelAt (reversed, point.x, point.y), pixelAt (blended, point.x, point.y),
+                        expectPixelNear (pixelAt (reversedFrame, point.x, point.y), pixelAt (blended, point.x, point.y),
                             "A rapid reversal keeps the current background under controls");
                     host.finishAnimations();
                     const auto completed = render();

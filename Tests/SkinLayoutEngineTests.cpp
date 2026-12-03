@@ -211,7 +211,7 @@ public:
                         state.darkAppearance = dark;
                         state.liveInput = state.systemAudio = input != 0;
                         state.systemMediaAvailable = input == 1;
-                        const auto page = SkinLayoutEngine::resolve (skin->layouts.at (entry), { 0, 0, width, width == 1040 ? 700.f : 800.f },
+                        const auto page = SkinLayoutEngine::resolve (skin->layouts.at (entry), { 0, 0, width, juce::exactlyEqual (width, 1040.0f) ? 700.f : 800.f },
                                                                     1, report, WorkspaceMode::listening, skin.get(), state);
                         expect (page.has_value(), report.toText());
                         if (! page) continue;
@@ -220,7 +220,7 @@ public:
                         const auto* back = page->component ("player.view.deck");
                         const auto* tab = page->component ("player.view.artwork");
                         expect (plot && tools && back && tab && plot->presentation == "plotsOnly"
-                                && tools->bounds.getWidth() >= 350 && tools->bounds.getHeight() == 32
+                                && tools->bounds.getWidth() >= 350 && juce::exactlyEqual (tools->bounds.getHeight(), 32.0f)
                                 && back->bounds.getRight() <= tools->bounds.getX() && tools->bounds.getRight() <= tab->bounds.getX()
                                 && tools->bounds.getBottom() <= plot->bounds.getY());
                         const auto* title = page->component ("transport.title");

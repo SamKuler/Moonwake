@@ -442,7 +442,7 @@ public:
         }
         beginTest ("Malformed automatic provider responses stay visible and a valid fallback clears the failure");
         {
-            for (const auto response : { juce::String ("{}"), juce::String ("[{}]"), juce::String ("[]") })
+            for (const auto& response : { juce::String ("{}"), juce::String ("[{}]"), juce::String ("[]") })
             {
                 LyricsService service (directory.getChildFile (juce::Uuid().toString()),
                     [&] (const juce::URL& url, const LyricsService::Cancelled&)
@@ -835,19 +835,19 @@ public:
 
         beginTest ("Appearance preferences save atomically, survive visibility updates and reset together");
         {
-            const auto cache = directory.getChildFile ("appearance-settings");
+            const auto appearanceCache = directory.getChildFile ("appearance-settings");
             const LyricsAppearance selected { "Georgia", 1.35f, 1.7f };
             {
-                LyricsService service (cache, http);
+                LyricsService service (appearanceCache, http);
                 expect (service.setAppearance (selected).wasOk());
                 expect (service.setTranslationVisible (false).wasOk());
                 expect (service.setRomanizationVisible (false).wasOk());
                 expect (service.getAppearance() == selected);
             }
             {
-                LyricsService service (cache, http);
+                LyricsService service (appearanceCache, http);
                 expect (service.getAppearance() == selected);
-                const auto savedFile = cache.getChildFile ("settings.json");
+                const auto savedFile = appearanceCache.getChildFile ("settings.json");
                 expect (savedFile.deleteFile());
                 expect (savedFile.createDirectory().wasOk());
                 expect (savedFile.getChildFile ("occupied").replaceWithText ("retain"));
@@ -856,7 +856,7 @@ public:
                 expect (savedFile.deleteRecursively());
                 expect (service.setAppearance ({}).wasOk());
             }
-            LyricsService reopened (cache, http);
+            LyricsService reopened (appearanceCache, http);
             expect (reopened.getAppearance() == LyricsAppearance {});
             expect (! reopened.isTranslationVisible() && ! reopened.isRomanizationVisible());
         }

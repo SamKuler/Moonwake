@@ -228,7 +228,7 @@ ExecutionResult packCommand (const Options& options)
         const auto bytes = loaded->package->readBinary (path, loaded->report);
         if (loaded->report.hasErrors())
             return validationFailure (loaded->report);
-        builder.addEntry (new juce::MemoryInputStream (bytes, true), 9,
+        builder.addEntry (std::make_unique<juce::MemoryInputStream> (bytes, true), 9,
                           path, normalisedTimestamp);
     }
 

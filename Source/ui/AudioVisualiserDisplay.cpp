@@ -51,7 +51,7 @@ void AudioVisualiserDisplay::sample()
 
 void AudioVisualiserDisplay::updateSpectrum (bool rebuild)
 {
-    if (rebuild || bankSampleRate != frame->sampleRate)
+    if (rebuild || ! juce::exactlyEqual (bankSampleRate, frame->sampleRate))
     {
         bankSampleRate = frame->sampleRate;
         // Mel sums a fixed-width triangular band; retain its analysis bandwidth.

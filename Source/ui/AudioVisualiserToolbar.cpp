@@ -56,7 +56,7 @@ void AudioVisualiserToolbar::setWindowAction (const juce::String& name, const ju
     window.setButtonText (name);
     window.setTitle (name);
     window.setTooltip (tip);
-    window.onClick = [this, action = std::move (action)] { if (window.isEnabled() && action) action(); };
+    window.onClick = [this, callback = std::move (action)] { if (window.isEnabled() && callback) callback(); };
     resized();
 }
 

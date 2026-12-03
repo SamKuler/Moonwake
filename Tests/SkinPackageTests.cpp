@@ -44,8 +44,8 @@ juce::File buildZip (const juce::File& target,
     juce::ZipFile::Builder builder;
     const auto normalisedTimestamp = juce::Time (1980, 0, 1, 0, 0, 0, 0, true);
     for (const auto& [path, contents] : entries)
-        builder.addEntry (new juce::MemoryInputStream (contents.toRawUTF8(),
-                                                       contents.getNumBytesAsUTF8(), false),
+        builder.addEntry (std::make_unique<juce::MemoryInputStream> (contents.toRawUTF8(),
+                                                                    contents.getNumBytesAsUTF8(), false),
                           9, path, normalisedTimestamp);
 
     juce::FileOutputStream output (target);

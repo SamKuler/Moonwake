@@ -511,7 +511,7 @@ float JuceSkinAdapter::renderingScaleFactorFor (const juce::Component& component
     if (component.getPeer() == nullptr)
     {
         if (const auto* display = juce::Desktop::getInstance().getDisplays()
-                                      .getDisplayForPoint (juce::Desktop::getMousePosition()))
+                                      .getDisplayForPoint (juce::Desktop::getMousePosition().toFloat()))
             platformScale = display->scale;
     }
     const auto result = static_cast<double> (componentScale) * platformScale;
@@ -1448,6 +1448,7 @@ std::optional<SkinResolvedRowLayout> JuceSkinAdapter::rowLayoutFor (
         return std::nullopt;
 
     if (context.bounds.isEmpty()) context.bounds = component.getLocalBounds().toFloat();
+    if (context.bounds.isEmpty()) return std::nullopt;
     if (context.contentBounds.isEmpty()) context.contentBounds = context.bounds;
     context.scaleFactor = juce::jmax (0.01f, renderingScaleFactorFor (component));
     if (binding.session != nullptr) binding.session->applyAppearance (context);

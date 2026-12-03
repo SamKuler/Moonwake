@@ -7,7 +7,16 @@ public:
 
     void runTest() override
     {
+        beginTest ("malformed font data preserves the empty typeface failure result");
+        {
+            const juce::String invalidFont ("not-a-font");
+            expect (juce::Typeface::createSystemTypefaceFor (
+                invalidFont.toRawUTF8(), invalidFont.getNumBytesAsUTF8()) == nullptr);
+        }
+
         beginTest ("generic CSS families map to JUCE platform families");
+        expectEquals (SkinFontResolver::resolveGenericFamily ("system-ui"),
+                      juce::Font::getSystemUIFontName());
         expectEquals (SkinFontResolver::resolveGenericFamily ("sans-serif"),
                       juce::Font::getDefaultSansSerifFontName());
         expectEquals (SkinFontResolver::resolveGenericFamily ("serif"),
@@ -18,7 +27,7 @@ public:
                       juce::String ("Avenir Next"));
 
         beginTest ("generic-only font stacks retain their requested platform family category");
-        for (const auto* generic : { "sans-serif", "serif", "monospace" })
+        for (const auto* generic : { "system-ui", "sans-serif", "serif", "monospace" })
         {
             SkinFontValue value;
             value.families = { generic };
@@ -104,20 +113,72 @@ public:
             }
         }
 
-        beginTest ("system UI family resolves before ordinary fallback families");
+       #if JUCE_MAC
+        beginTest ("system UI fonts retain native glyphs and requested weight and italic geometry");
         {
-            SkinFontValue value;
-            value.families = { "system-ui", "Helvetica Neue", "sans-serif" };
-            value.weight = 500;
-            const auto face = SkinFontResolver::resolve (value, {}, value.families);
-            expectEquals (face.family, SkinFontResolver::resolveGenericFamily ("system-ui"));
-            const auto font = SkinFontResolver::makeFont (face, 13.0f);
-            logMessage ("System UI face: " + font.getTypefacePtr()->getName() + " / " + font.getTypefacePtr()->getStyle());
-           #if JUCE_MAC
-            expect (font.getTypefacePtr()->getName().contains ("SystemUIFont"));
-            expectEquals (face.style, juce::String ("Medium"));
-           #endif
+            const auto native = juce::Typeface::findSystemTypeface();
+            expect (native != nullptr);
+            if (native == nullptr) return;
+            const auto glyphPath = [] (const juce::Font& font)
+            {
+                juce::GlyphArrangement glyphs;
+                glyphs.addLineOfText (font, "Night Tide", 0.0f, 0.0f);
+                juce::Path path;
+                glyphs.createPath (path);
+                return path;
+            };
+            if (const auto range = native->getRangeForVariable ("wght"))
+            {
+                const juce::FontVariableSetting settings[] { { "wght", range->clipValue (700.0f) } };
+                const auto weighted = native->cloneWithVariableSettings (settings);
+                const auto defaults = native->cloneWithVariableSettings ({});
+                expect (weighted != nullptr && defaults != nullptr);
+                if (weighted != nullptr && defaults != nullptr)
+                {
+                    const auto reset = weighted->cloneWithVariableSettings ({});
+                    expect (reset != nullptr);
+                    if (reset != nullptr)
+                        expect (glyphPath (juce::Font (juce::FontOptions (reset).withHeight (13.0f)))
+                                    == glyphPath (juce::Font (juce::FontOptions (defaults).withHeight (13.0f))),
+                                "Empty variable settings must restore the default glyph outlines.");
+                }
+            }
+            juce::Path previousUpright;
+            for (const auto weight : { 400, 500, 700 })
+            {
+                juce::Path upright;
+                for (const auto italic : { false, true })
+                {
+                    SkinFontValue value;
+                    value.families = { "system-ui", "Helvetica Neue", "sans-serif" };
+                    value.weight = weight;
+                    value.italic = italic;
+                    const auto face = SkinFontResolver::resolve (value, {}, value.families);
+                    expectEquals (face.family, juce::Font::getSystemUIFontName());
+                    const auto font = SkinFontResolver::makeFont (face, 13.0f);
+                    const auto typeface = font.getTypefacePtr();
+                    expect (typeface != nullptr);
+                    if (typeface == nullptr) continue;
+                    expectEquals (typeface->getName(), native->getName());
+                    expectWithinAbsoluteError (font.getHeight(), 13.0f, 0.001f);
+                    const auto path = glyphPath (font);
+                    expect (! path.isEmpty());
+                    if (italic)
+                        expect (path != upright, "Italic must change the glyph outlines at the same weight.");
+                    else
+                    {
+                        upright = path;
+                        if (weight == 400)
+                            expect (path == glyphPath (juce::Font (juce::FontOptions (native).withHeight (13.0f))));
+                        if (! previousUpright.isEmpty())
+                            expect (path != previousUpright, "Weight must change the glyph outlines.");
+                        previousUpright = path;
+                    }
+                }
+            }
         }
+
+       #endif
 
         beginTest ("numeric weights select the closest real style");
         const juce::StringArray styles {

@@ -129,8 +129,8 @@ struct Operation
 class OriginalMediaStream final : public SystemMediaStream
 {
 public:
-    OriginalMediaStream (std::shared_ptr<Operation> value, juce::int64 size, juce::String mime, juce::String extension)
-        : operation (std::move (value)), totalLength (size), contentType (std::move (mime)), extension (std::move (extension)) {}
+    OriginalMediaStream (std::shared_ptr<Operation> value, juce::int64 size, juce::String mime, juce::String extensionValue)
+        : operation (std::move (value)), totalLength (size), contentType (std::move (mime)), extension (std::move (extensionValue)) {}
     juce::int64 length() const override { return totalLength; }
     juce::String mimeType() const override { return contentType; }
     juce::String fileExtension() const override { return extension; }

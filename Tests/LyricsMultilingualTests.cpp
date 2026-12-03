@@ -14,7 +14,7 @@ public:
     juce::Colour background { 0xfff4f4f4 };
     void paint (juce::Graphics& graphics) override { graphics.fillAll (background); }
 private:
-    juce::ComponentPeer* createNewPeer (int flags, void*) override { return new TestComponentPeer (*this, flags); }
+    juce::ComponentPeer* createNewPeer (const juce::DesktopWindowOptions& options) override { return new TestComponentPeer (*this, options); }
 };
 
 double lyricImageDifference (const juce::Image& first, const juce::Image& second)

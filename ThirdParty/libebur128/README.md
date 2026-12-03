@@ -1,7 +1,9 @@
 # libebur128 1.2.6
 
-Unmodified `ebur128.c`, `ebur128.h` and `COPYING` from the upstream
+`ebur128.c`, `ebur128.h` and `COPYING` from the upstream
 [`v1.2.6` tag](https://github.com/jiixyj/libebur128/tree/v1.2.6).
+The local C source limits the SSE2 recommendation to x86 targets. Other architectures
+retain the upstream manual denormal flushing algorithm.
 The MIT license is retained in `COPYING`. CMake builds the vendored C source
 as a static library; configuring Moonwake does not download this dependency.
 

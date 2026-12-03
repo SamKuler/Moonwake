@@ -118,7 +118,7 @@ VisualiserOptions readVisualiserPreferences (const juce::ValueTree& t)
     const auto parsed = juce::CharacterFunctions::readDoubleValue (cursor);
     if (cursor.isEmpty() && amplitude.isNotEmpty())
         for (float value : { 0.f, 0.25f, 0.5f, 1.f })
-            if (parsed == value) o.amplitude = value;
+            if (juce::exactlyEqual (parsed, static_cast<double> (value))) o.amplitude = value;
     o.overlay = choice (t, "overlay", 0, { 0, 1 }) == 1;
     o.peakHold = choice (t, "peakHold", 0, { 0, 1 }) == 1;
     o.separateSpectrogramChannels = choice (t, "separateSpectrogramChannels", 0, { 0, 1 }) == 1;

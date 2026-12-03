@@ -579,20 +579,29 @@ public:
             juce::String error;
             expect (graph.addProcessor (1, std::move (plugin), error,
                                         { layout.getTypeOfChannel (0) }), error);
+            expectEquals (graph.getLatencySamples(), 7);
+            const auto previousEpoch = graph.getConfigurationEpoch();
             std::thread change ([&] { effect->changeLatency (11); });
             change.join();
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 2000.0;
+            while (graph.getLatencySamples() != 11
+                   && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (2);
+            expectEquals (graph.getLatencySamples(), 11, "latency notification publishes the rebuilt graph");
+            expect (graph.getConfigurationEpoch() > previousEpoch, "latency change advances the configuration epoch");
 
             juce::AudioBuffer<float> buffer (layout.size(), 64);
             buffer.clear();
             for (int channel = 0; channel < layout.size(); ++channel)
                 buffer.setSample (channel, 0, 1.0f);
             juce::MidiBuffer midi;
-            graph.processBlock (buffer, midi);
+            expect (graph.processBlock (buffer, midi).processed, "audio callback adopts the published graph");
             for (int channel = 0; channel < layout.size(); ++channel)
                 for (int sample = 0; sample < 64; ++sample)
                     expectWithinAbsoluteError (buffer.getSample (channel, sample),
-                        sample == 11 ? 1.0f : 0.0f, 0.0001f);
+                        sample == 11 ? 1.0f : 0.0f, 0.0001f,
+                        juce::String (layout.size()) + " outputs, channel " + juce::String (channel)
+                            + " sample " + juce::String (sample));
             expect (graph.removeProcessor (1));
             juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
         }

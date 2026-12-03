@@ -39,10 +39,10 @@ AudioVisualiserWindow::AudioVisualiserWindow (VisualiserWindowState record, Audi
     panel.onTitleDrag = [this] { if (! isFullScreen()) dragNativeWindow (*this); };
    #endif
     const auto size = defaultSizes[static_cast<size_t> (saved.panel.plot)];
-    const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForPoint (juce::Desktop::getMousePosition());
+    const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForPoint (juce::Desktop::getMousePosition().toFloat());
     if (screen)
     {
-        const auto area = screen->userArea;
+        const auto area = screen->userBounds.toNearestInt();
         const auto index = static_cast<int> (saved.panel.plot);
         const auto centre = area.getPosition() + juce::Point<int> { area.getWidth() * (1 + 2 * (index % 2)) / 4,
                                                                     area.getHeight() * (1 + 2 * (index / 2)) / 4 };
@@ -277,8 +277,8 @@ bool AudioVisualiserWindows::openDetached (const VisualiserPanelState& panel, co
     }
     window.copyPresentationFrom (source);
     auto bounds = window.getBounds().withPosition (point - juce::Point<int> (80, 16));
-    if (const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForPoint (point))
-        bounds = bounds.constrainedWithin (screen->userArea);
+    if (const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForPoint (point.toFloat()))
+        bounds = bounds.constrainedWithin (screen->userBounds.toNearestInt());
     window.setBounds (bounds);
     return true;
 }

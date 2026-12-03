@@ -268,13 +268,8 @@ struct NativeFixture
     ~NativeFixture() { dlclose (library); }
     static void* component (juce::AudioPluginInstance& plugin)
     {
-        struct Visitor : juce::ExtensionsVisitor
-        {
-            void* value = nullptr;
-            void visitVST3Client (const VST3Client& client) override { value = client.getIComponentPtr(); }
-        } visitor;
-        plugin.getExtensions (visitor);
-        return visitor.value;
+        const auto* client = plugin.getVST3Client();
+        return client != nullptr ? client->getIComponentPtr() : nullptr;
     }
 };
 class ConstantReader final : public PreparedAudioReader

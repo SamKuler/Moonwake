@@ -4,10 +4,6 @@
 #include <cmath>
 #include <limits>
 
-#if JUCE_MAC
-#include <CoreText/CoreText.h>
-#endif
-
 namespace
 {
 struct StyleTraits
@@ -117,22 +113,7 @@ juce::String resolveGenericFamily (juce::StringRef familyRef)
 {
     const auto family = juce::String (familyRef).trim();
     if (family.equalsIgnoreCase ("system-ui"))
-    {
-       #if JUCE_MAC
-        static const auto systemFamily = []
-        {
-            const auto nativeFont = CTFontCreateUIFontForLanguage (kCTFontUIFontSystem, 12.0, nullptr);
-            const auto name = CTFontCopyFamilyName (nativeFont);
-            const auto result = juce::String::fromCFString (name);
-            CFRelease (name);
-            CFRelease (nativeFont);
-            return result;
-        }();
-        return systemFamily;
-       #else
-        return juce::Font::getDefaultSansSerifFontName();
-       #endif
-    }
+        return juce::Font::getSystemUIFontName();
     if (family.equalsIgnoreCase ("sans-serif"))
         return juce::Font::getDefaultSansSerifFontName();
     if (family.equalsIgnoreCase ("serif"))
@@ -187,7 +168,9 @@ SkinResolvedFontFace resolve (const SkinFontValue& value,
     for (int index = 0; index < safeFamilies.size(); ++index)
     {
         const auto family = resolveGenericFamily (safeFamilies[index]);
-        auto available = juce::Font::findAllTypefaceStyles (family);
+        auto available = family == juce::Font::getSystemUIFontName()
+            ? juce::Font (juce::FontOptions().withName (family)).getAvailableStyles()
+            : juce::Font::findAllTypefaceStyles (family);
         const auto generic = safeFamilies[index].equalsIgnoreCase ("system-ui")
                           || family == juce::Font::getDefaultSansSerifFontName()
                           || family == juce::Font::getDefaultSerifFontName()

@@ -15,7 +15,7 @@ public:
     juce::Colour background;
     void paint (juce::Graphics& graphics) override { graphics.fillAll (background); }
 private:
-    juce::ComponentPeer* createNewPeer (int flags, void*) override { return new TestComponentPeer (*this, flags); }
+    juce::ComponentPeer* createNewPeer (const juce::DesktopWindowOptions& options) override { return new TestComponentPeer (*this, options); }
 };
 
 std::vector<AudioVisualiserComponent*> dashboardPlots (juce::Component& root)
@@ -393,10 +393,10 @@ public:
             expand->triggerClick();
             juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
             expect (! dashboardPlots (restoringPage)[1]->isVisible());
-            const auto mouse = [plot] (juce::Point<float> point, juce::ModifierKeys mods = {})
+            const auto mouse = [plot] (juce::Point<float> position, juce::ModifierKeys mods = {})
             {
                 const auto now = juce::Time::getCurrentTime();
-                return juce::MouseEvent { juce::Desktop::getInstance().getMainMouseSource(), point, mods,
+                return juce::MouseEvent { juce::Desktop::getInstance().getMainMouseSource(), position, mods,
                     0, 0, 0, 0, 0, plot, plot, now, { 120, 100 }, now, 1, false };
             };
             const auto down = mouse ({ 120, 100 }, juce::ModifierKeys::leftButtonModifier);
@@ -405,16 +405,16 @@ public:
             std::vector<std::function<void()>> queuedWindowActions;
             for (auto* tools : { local, &navigation })
                 queuedWindowActions.push_back (dashboardButton (*tools, "Open fixture")->onClick);
-            const auto initial = restoringPage.panels();
+            const auto initialPanels = restoringPage.panels();
             restoringPage.setEditingEnabled (false);
-            juce::MouseWheelDetails wheel;
-            wheel.deltaY = 0.5f;
-            plot->mouseWheelMove (mouse ({ 140, 120 }), wheel);
-            expect (restoringPage.panels() == initial, "A disabled plot rejects wheel edits");
+            juce::MouseWheelDetails disabledWheel;
+            disabledWheel.deltaY = 0.5f;
+            plot->mouseWheelMove (mouse ({ 140, 120 }), disabledWheel);
+            expect (restoringPage.panels() == initialPanels, "A disabled plot rejects wheel edits");
             // Stop at a broken editing boundary before exercising a popup entry point.
-            if (restoringPage.panels() != initial) return;
+            if (restoringPage.panels() != initialPanels) return;
             plot->mouseDrag (mouse ({ 180, 140 }, juce::ModifierKeys::leftButtonModifier));
-            expect (restoringPage.panels() == initial, "Disabling cancels a camera drag already in progress");
+            expect (restoringPage.panels() == initialPanels, "Disabling cancels a camera drag already in progress");
             for (auto* tools : { local, &navigation })
             {
                 for (auto* child : tools->getChildren())
@@ -428,7 +428,7 @@ public:
             if (options) options->triggerClick();
             juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
             expect (juce::Component::getCurrentlyModalComponent() == nullptr, "Disabled actions leave popup menus closed");
-            expect (windowRequests == 0 && edits == 0 && restoringPage.panels() == initial);
+            expect (windowRequests == 0 && edits == 0 && restoringPage.panels() == initialPanels);
             expect (! plot->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
             expect (! restoringPage.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
             expect (! dashboardPlots (restoringPage)[1]->isVisible(), "Disabled keyboard input preserves the expanded plot");
@@ -438,16 +438,16 @@ public:
             remove();
             for (const auto& action : queuedWindowActions) action();
             restoringPage.addPanel (VisualiserPlot::waveform);
-            expect (windowRequests == 0 && edits == 0 && restoringPage.panels() == initial,
+            expect (windowRequests == 0 && edits == 0 && restoringPage.panels() == initialPanels,
                     "Commands captured before restore are rejected while editing is disabled");
 
-            auto restored = initial;
+            auto restored = initialPanels;
             restored.front().options.waterfallCamera.zoom = 1.4f;
             restored.push_back (makeVisualiserPanel (VisualiserPlot::waveform));
             restoringPage.setPanels (restored);
             expect (restoringPage.panels() == restored && edits == 0, "State restoration remains available without a user edit notification");
             restoringPage.setEditingEnabled (true);
-            plot->mouseWheelMove (mouse ({ 140, 120 }), wheel);
+            plot->mouseWheelMove (mouse ({ 140, 120 }), disabledWheel);
             expect (edits == 1 && restoringPage.panels().front().options.waterfallCamera.zoom > 1.4f);
             expect (plot->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
             expect (dashboardPlots (restoringPage)[1]->isVisible());
@@ -930,8 +930,8 @@ public:
         AudioVisualiserWindows windows (feed, renderer);
         SkinLayoutState layoutState;
         layoutState.darkAppearance = dark;
-        dashboard.onDetachPanel = [&] (const auto& panel, const auto& source, auto point)
-            { return windows.openDetached (panel, source, point, session, layoutState); };
+        dashboard.onDetachPanel = [&] (const auto& panel, const auto& source, auto position)
+            { return windows.openDetached (panel, source, position, session, layoutState); };
         plots = dashboardPlots (dashboard);
         const auto source = std::find_if (plots.begin(), plots.end(),
             [&] (const auto* plot) { return plot->getComponentID() == first.id; });

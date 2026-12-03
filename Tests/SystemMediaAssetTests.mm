@@ -65,9 +65,13 @@ public:
                 const auto data = CMSampleBufferGetDataBuffer (buffer);
                 std::vector<float> pcm (static_cast<size_t> (samples));
                 expect (samples > 0);
-                expectEquals (CMBlockBufferCopyDataBytes (data, 0, pcm.size() * sizeof (float), pcm.data()), static_cast<OSStatus> (noErr));
-                for (size_t i = 0; i < pcm.size(); ++i)
-                    expectWithinAbsoluteError (pcm[i], WavServer::sample (static_cast<int> (i)) / 32768.0f, 0.00001f);
+                expect (data != nullptr);
+                if (data != nullptr)
+                {
+                    expectEquals (CMBlockBufferCopyDataBytes (static_cast<CMBlockBufferRef _Nonnull> (data), 0, pcm.size() * sizeof (float), pcm.data()), static_cast<OSStatus> (noErr));
+                    for (size_t i = 0; i < pcm.size(); ++i)
+                        expectWithinAbsoluteError (pcm[i], WavServer::sample (static_cast<int> (i)) / 32768.0f, 0.00001f);
+                }
                 logMessage ("Native first PCM after " + juce::String (server.bytes.load()) + " / "
                     + juce::String (static_cast<juce::int64> (server.wav.getDataSize())) + " transferred bytes.");
                 expect (server.bytes < static_cast<int> (server.wav.getDataSize()) / 2);

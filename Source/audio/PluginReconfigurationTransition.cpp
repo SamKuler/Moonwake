@@ -339,7 +339,7 @@ juce::Result PluginReconfigurationTransition::prepare (double sampleRate, int ch
     const auto word = s.requestWord.load();
     const auto serial = word >> 1;
     const auto pending = serial != 0 && ! isFinished (serial);
-    const auto compatible = s.rate == sampleRate && s.channels == channels;
+    const auto compatible = juce::exactlyEqual (s.rate, sampleRate) && s.channels == channels;
     s.collectRetired();
     if (! compatible)
     {

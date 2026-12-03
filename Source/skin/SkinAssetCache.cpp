@@ -712,7 +712,7 @@ std::optional<std::shared_ptr<SkinAssetCache>> SkinAssetCache::create (
 
     for (auto& [path, xml] : pendingSvgs)
     {
-        auto drawable = juce::Drawable::createFromSVG (*xml);
+        auto drawable = juce::Drawable::createFromSVGString (xml->toString());
         if (drawable == nullptr)
         {
             addAssetError (report, "ASSET006", path,

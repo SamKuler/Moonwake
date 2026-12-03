@@ -623,11 +623,11 @@ public:
         device->render (block);
         pause.join();
         expectWithinAbsoluteError (block.getSample (0, 0), 0.125f, 0.0001f);
-        expect (block.getMagnitude (0, 256, 256) == 0);
+        expect (juce::exactlyEqual (block.getMagnitude (0, 256, 256), 0.0f));
         expectWithinAbsoluteError (block.getSample (0, 128), 0.0625f, 0.0001f);
         const auto position = engine.getCurrentPositionSeconds();
         device->render (block);
-        expect (block.getMagnitude (0, 512) == 0);
+        expect (juce::exactlyEqual (block.getMagnitude (0, 512), 0.0f));
         expectWithinAbsoluteError (engine.getCurrentPositionSeconds(), position, 1.0e-9);
         juce::WaitableEvent editStarted, callbackFinished;
         bool completedDuringEdit = false;

@@ -494,7 +494,7 @@ void AudioVisualiser::prepare (double rate, const juce::AudioChannelSet& layout)
         labels.add (juce::AudioChannelSet::getAbbreviatedChannelTypeName (channel));
     }
     rate = labels.isEmpty() ? 0.0 : rate;
-    const bool rateChanged = impl->sampleRate != rate;
+    const bool rateChanged = ! juce::exactlyEqual (impl->sampleRate, rate);
     const auto previousLabels = impl->channelLabels;
     impl->channelLabels = std::move (labels);
     impl->sampleRate = rate;

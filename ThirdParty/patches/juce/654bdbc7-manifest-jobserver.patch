@@ -1,0 +1,25 @@
+diff --git a/extras/Build/CMake/JUCEUtils.cmake b/extras/Build/CMake/JUCEUtils.cmake
+--- a/extras/Build/CMake/JUCEUtils.cmake
++++ b/extras/Build/CMake/JUCEUtils.cmake
+@@ -1087,7 +1087,8 @@
+     endif()
+ 
+     get_target_property(juce_library_code "${shared_code_target}" JUCE_GENERATED_SOURCES_DIRECTORY)
+-    set(build_dir "${CMAKE_BINARY_DIR}/vst3_helpers/${shared_code_target}")
++    string(SHA256 helper_source_key "${JUCE_CMAKE_UTILS_DIR}")
++    set(build_dir "${CMAKE_BINARY_DIR}/vst3_helpers/${shared_code_target}/${helper_source_key}")
+     set(helper_name "vst3_helper")
+ 
+     set(shared_defs_file "${build_dir}/shared_defs_$<CONFIG>.txt")
+@@ -1117,7 +1118,10 @@
+             "-Dshared_incs_file=${shared_incs_file}"
+             ${PASSTHROUGH_ARGS}
+ 
+-        COMMAND "${CMAKE_COMMAND}" --build "${build_dir}"
++        # This single-source helper builds serially. CMake does not preserve the
++        # parent Make jobserver descriptors when launching the nested build.
++        COMMAND "${CMAKE_COMMAND}" -E env --unset=MAKEFLAGS --unset=MFLAGS
++            "${CMAKE_COMMAND}" --build "${build_dir}" --parallel 1
+ 
+         COMMENT "Building VST3 manifest helper for ${shared_code_target}"
+         VERBATIM)

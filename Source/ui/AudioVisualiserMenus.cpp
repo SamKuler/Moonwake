@@ -133,8 +133,8 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
             range ("Time range", &VisualiserOptions::scopeMs, { 5, 10, 20, 50, 100 }, " ms");
         juce::PopupMenu amplitude, channels;
         for (float v : { 0.f, 1.f, 0.5f, 0.25f })
-            choice (amplitude, v == 0 ? juce::String ("Auto") : visualiserAmplitudeLabel (v),
-                    opts.amplitude == v, [=] (auto& next) { next.amplitude = v; });
+            choice (amplitude, juce::exactlyEqual (v, 0.0f) ? juce::String ("Auto") : visualiserAmplitudeLabel (v),
+                    juce::exactlyEqual (opts.amplitude, v), [=] (auto& next) { next.amplitude = v; });
         choice (channels, "Separate channels", ! opts.overlay, [] (auto& n) { n.overlay = false; });
         choice (channels, "Overlay channels", opts.overlay, [] (auto& n) { n.overlay = true; });
         menu.addSubMenu ("Amplitude", amplitude);

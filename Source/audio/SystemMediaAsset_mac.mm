@@ -97,7 +97,7 @@
                 if (self->stopped || *cancelled) return;
                 if (error.isEmpty()) [request finishLoading];
                 else [request finishLoadingWithError:[NSError errorWithDomain:@"MoonwakeSystemMedia" code:1
-                    userInfo:@{ NSLocalizedDescriptionKey: [NSString stringWithUTF8String:error.toRawUTF8()] }]];
+                    userInfo:@{ NSLocalizedDescriptionKey: (__bridge_transfer NSString*) error.toCFString() }]];
             });
         }
     });

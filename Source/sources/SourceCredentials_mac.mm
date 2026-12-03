@@ -9,9 +9,11 @@ namespace
 NSMutableDictionary* queryFor (const juce::String& id)
 {
     const auto service = juce::String (MoonwakeIdentity::appBundleId) + ".source-credentials";
+    NSString* serviceName = [NSString stringWithUTF8String:service.toRawUTF8()];
+    NSString* accountName = [NSString stringWithUTF8String:id.toRawUTF8()];
     return [@{ (__bridge NSString*) kSecClass : (__bridge NSString*) kSecClassGenericPassword,
-               (__bridge NSString*) kSecAttrService : ([NSString stringWithUTF8String:service.toRawUTF8()] ?: @""),
-               (__bridge NSString*) kSecAttrAccount : ([NSString stringWithUTF8String:id.toRawUTF8()] ?: @"") } mutableCopy];
+               (__bridge NSString*) kSecAttrService : (serviceName != nil ? serviceName : @""),
+               (__bridge NSString*) kSecAttrAccount : (accountName != nil ? accountName : @"") } mutableCopy];
 }
 
 juce::Result keychainResult (OSStatus status)

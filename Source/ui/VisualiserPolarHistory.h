@@ -43,7 +43,7 @@ public:
     void update (const AudioVisualiserSnapshot& frame,
                  std::span<const AudioVisualiserSnapshot::StereoSample> rawSamples, double now)
     {
-        if (! initialised || epoch != frame.epoch || dropped != frame.droppedFrames || rate != frame.sampleRate)
+        if (! initialised || epoch != frame.epoch || dropped != frame.droppedFrames || ! juce::exactlyEqual (rate, frame.sampleRate))
         {
             reset();
             epoch = frame.epoch;
@@ -79,7 +79,7 @@ public:
         {
             const auto& raw = rawSamples[static_cast<size_t> (sample - beginning)];
             const auto point = project (raw[0], raw[1]);
-            if (point.radius == 0) continue;
+            if (juce::exactlyEqual (point.radius, 0.0f)) continue;
             const double age = static_cast<double> (end - sample) / rate;
             const auto band = static_cast<size_t> (std::clamp (std::lround ((point.angle / pi + 0.5f) * (bands - 1)), 0l, static_cast<long> (bands - 1)));
             peaks[band] = std::max (peaks[band], point.radius * static_cast<float> (std::pow (10.0, -levelReleaseDbPerSecond * age / 20.0)));

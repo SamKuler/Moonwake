@@ -42,7 +42,7 @@ private:
 
 PluginEditorHost::PluginEditorHost (juce::AudioProcessor& value, const PluginControlScope&) : processor (value)
 {
-    editor.reset (processor.createEditorIfNeeded());
+    editor.reset (processor.createEditorAndMakeActive());
     if (editor == nullptr)
         editor = std::make_unique<juce::GenericAudioProcessorEditor> (processor);
     preferredEditorSize = { editor->getWidth(), editor->getHeight() };

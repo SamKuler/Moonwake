@@ -29,7 +29,7 @@ void fillTone (juce::AudioBuffer<float>& pcm, double frequency, uint64_t first, 
 {
     for (int i = 0; i < pcm.getNumSamples(); ++i)
     {
-        const float value = frequency == 0 ? 0.f : static_cast<float> (0.5 * std::sin (
+        const float value = juce::exactlyEqual (frequency, 0.0) ? 0.f : static_cast<float> (0.5 * std::sin (
             juce::MathConstants<double>::twoPi * frequency * static_cast<double> (first + static_cast<unsigned> (i)) / sampleRate));
         pcm.setSample (0, i, value);
         pcm.setSample (1, i, value * polarity);
@@ -84,7 +84,7 @@ public:
             waitForSamples (source, 2 * fftSamples + 64); feed.poll();
             expectEquals (live.raw().size(), size_t { 64 });
             expectEquals (live.history().size(), before.history.size());
-            expect (std::all_of (live.raw().begin(), live.raw().end(), [] (const auto& s) { return s[0] == 0 && s[1] == 0; }));
+            expect (std::all_of (live.raw().begin(), live.raw().end(), [] (const auto& s) { return juce::exactlyEqual (s[0], 0.f) && juce::exactlyEqual (s[1], 0.f); }));
             source.push (pcm, 0, fftSamples, source.beginBlock());
             waitForSamples (source, 3 * fftSamples + 64); feed.poll();
             expect (live.history().size() > before.history.size());

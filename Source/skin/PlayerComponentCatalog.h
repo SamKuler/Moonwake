@@ -56,7 +56,7 @@ struct SkinComponentDescriptor
     juce::StringArray requiredAlternatives;
     juce::String minimumAppVersion;
     std::optional<SkinComponentDimensions> dimensions;
-    std::optional<SettingsSection> requiredSettingsSection;
+    std::optional<SettingsSection> requiredSettingsSection = std::nullopt;
 };
 
 
