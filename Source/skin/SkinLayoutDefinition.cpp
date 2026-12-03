@@ -16,6 +16,8 @@ const std::map<juce::String, SkinExpressionType>& skinLayoutContextTypes()
         { "view.navigationCanGoBack", SkinExpressionType::boolean },
         { "view.customAccent", SkinExpressionType::boolean },
         { "view.settingsTaskActive", SkinExpressionType::boolean },
+        { "view.skinError", SkinExpressionType::boolean },
+        { "view.releaseNotesAvailable", SkinExpressionType::boolean },
         { "view.settingsSection", SkinExpressionType::string },
         { "view.settingsGroup", SkinExpressionType::string },
         { "view.effectsBrowserOpen", SkinExpressionType::boolean },
@@ -62,6 +64,8 @@ std::optional<SkinExpressionValue> SkinLayoutState::lookup (std::string_view pat
     if (path == "view.navigationCanGoBack") return navigationCanGoBack;
     if (path == "view.customAccent") return customAccent;
     if (path == "view.settingsTaskActive") return settingsTaskActive;
+    if (path == "view.skinError") return skinError;
+    if (path == "view.releaseNotesAvailable") return releaseNotesAvailable;
     if (path == "view.settingsSection") return juce::String (settingsSectionName (settingsSection).data());
     if (path == "view.settingsGroup") return juce::String (settingsSectionName (settingsSectionGroup (settingsSection)).data());
     if (path == "view.effectsBrowserOpen") return effectsBrowserOpen;
@@ -140,6 +144,10 @@ std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String
                 states.push_back (state);
             }
     }
+    if (paths.contains ("view.skinError"))
+        expand (&SkinLayoutState::skinError, std::array { false, true });
+    if (paths.contains ("view.releaseNotesAvailable"))
+        expand (&SkinLayoutState::releaseNotesAvailable, std::array { false, true });
     if (paths.contains ("view.effectsBrowserOpen"))
         expand (&SkinLayoutState::effectsBrowserOpen, std::array { false, true });
     if (paths.contains ("view.miniExpanded"))

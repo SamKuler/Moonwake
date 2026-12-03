@@ -1,15 +1,19 @@
 #include "CurrentArtwork.h"
 
+#include <cmath>
+
 namespace
 {
 juce::Image makeAmbience (const juce::Image& cover)
 {
     if (cover.isNull()) return {};
-    const auto scale = std::min (1.0, 64.0 / std::max (cover.getWidth(), cover.getHeight()));
+    const auto scale = std::min (1.0, 192.0 / std::max (cover.getWidth(), cover.getHeight()));
     const auto source = cover.rescaled (std::max (1, juce::roundToInt (cover.getWidth() * scale)),
                                         std::max (1, juce::roundToInt (cover.getHeight() * scale)),
                                         juce::Graphics::highResamplingQuality).convertedToFormat (juce::Image::ARGB);
-    constexpr int radius = 16;
+    // Keep album silhouettes while smoothing texture at a consistent fraction of the cover.
+    const auto sigma = static_cast<float> (std::max (source.getWidth(), source.getHeight())) / 48.0f;
+    const int radius = static_cast<int> (std::ceil (3.0f * sigma));
     const auto inner = source.getBounds().translated (radius, radius);
     juce::Image padded (juce::Image::ARGB, source.getWidth() + 2 * radius, source.getHeight() + 2 * radius,
                         true, juce::SoftwareImageType());
@@ -24,7 +28,7 @@ juce::Image makeAmbience (const juce::Image& cover)
     }
     juce::Image blurred (juce::Image::ARGB, padded.getWidth(), padded.getHeight(), true, juce::SoftwareImageType());
     juce::ImageConvolutionKernel kernel (2 * radius + 1);
-    kernel.createGaussianBlur (8.0f);
+    kernel.createGaussianBlur (sigma);
     kernel.applyToImage (blurred, padded, inner);
     return blurred.getClippedImage (inner).createCopy();
 }

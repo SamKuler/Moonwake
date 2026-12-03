@@ -478,7 +478,7 @@ void DailyListeningSettingsPanel::refresh()
     const auto& release = desktop.release();
     aboutCheck.setEnabled (release.status != UpdateService::Status::checking);
     aboutStatus.setText (release.description() + (desktop.error().isEmpty() ? "" : "\n" + desktop.error()), juce::dontSendNotification);
-    const auto notes = release.notes.isEmpty() ? juce::String ("Release notes appear after checking for updates.") : release.notes;
+    const auto notes = release.notes.trim();
     if (aboutNotes.getText() != notes) aboutNotes.setText (notes, false);
     aboutDownload.setEnabled (release.assetUrl.isNotEmpty());
 }

@@ -225,6 +225,38 @@ public:
             expect (compileLayout (withoutParent, SkinLayoutEntry::settings, visibleRoot).has_value(), visibleRoot.toText());
         }
 
+        beginTest ("Conditional release notes remain reachable when update content becomes available");
+        {
+            auto document = juce::JSON::parse (juce::File (MOONWAKE_SOURCE_DIR)
+                .getChildFile ("docs/skin-api/examples/CompleteThirdParty/layouts/settings.json"));
+            SkinValidationReport valid;
+            expect (compileLayout (document, SkinLayoutEntry::settings, valid).has_value(), valid.toText());
+            const auto hideAvailableNotes = [] (auto&& self, juce::var node) -> void
+            {
+                if (auto* object = node.getDynamicObject())
+                {
+                    if (node.getProperty ("component", {}).toString() == "settings.about.notes")
+                        object->setProperty ("visibleWhen", "not view.releaseNotesAvailable");
+                    for (const auto& property : object->getProperties()) self (self, property.value);
+                }
+                else if (const auto* values = node.getArray())
+                    for (const auto& value : *values) self (self, value);
+            };
+            hideAvailableNotes (hideAvailableNotes, document);
+            SkinValidationReport unreachable;
+            expect (! compileLayout (document, SkinLayoutEntry::settings, unreachable)
+                && unreachable.hasCode ("LAYOUT011"), unreachable.toText());
+
+            for (const auto* condition : { "view.skinError", "view.releaseNotesAvailable" })
+            {
+                auto root = workspaceRoot ("settings-condition-");
+                root.getDynamicObject()->setProperty ("visibleWhen", condition);
+                SkinValidationReport wrongEntry;
+                expect (! compileLayout (layoutDocument (root), SkinLayoutEntry::listening, wrongEntry)
+                    && wrongEntry.hasCode ("LAYOUT020"), wrongEntry.toText());
+            }
+        }
+
         beginTest ("Settings task breakpoints require the action for each effective phase");
         {
             const auto sectionedExample = juce::JSON::parse (juce::File (MOONWAKE_SOURCE_DIR)

@@ -51,7 +51,9 @@ juce::Image AlbumArtworkComponent::blendedAmbience (juce::Rectangle<float> bound
 {
     if (blend >= 1.0f) return ambience;
     if (blend <= 0.0f) return outgoing;
-    const auto scale = 64.0 / std::max ({ 1.0f, bounds.getWidth(), bounds.getHeight() });
+    const auto resolution = std::max ({ 1, outgoing.getWidth(), outgoing.getHeight(),
+                                       ambience.getWidth(), ambience.getHeight() });
+    const auto scale = static_cast<float> (resolution) / std::max ({ 1.0f, bounds.getWidth(), bounds.getHeight() });
     const int width = std::max (1, juce::roundToInt (bounds.getWidth() * scale));
     const int height = std::max (1, juce::roundToInt (bounds.getHeight() * scale));
     const auto fitted = [width, height] (const juce::Image& image)

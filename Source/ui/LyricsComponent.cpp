@@ -364,7 +364,7 @@ void LyricsComponent::rebuildRows()
 
 void LyricsComponent::rebuildEdgeMasks (float requestedHeight)
 {
-    const auto height = compact() ? 0.0f : juce::jmin (requestedHeight, static_cast<float> (getHeight()) * 0.25f);
+    const auto height = compact() ? 0.0f : juce::jmin (requestedHeight * textScale, static_cast<float> (getHeight()) * 0.25f);
     if (juce::approximatelyEqual (height, edgeFadeHeight)
         && (height <= 0 || topEdgeMask.getHeight() == getHeight())) return;
     edgeFadeHeight = height;
@@ -374,13 +374,16 @@ void LyricsComponent::rebuildEdgeMasks (float requestedHeight)
     // One alpha column per edge is stretched across the viewport and reused while scrolling.
     topEdgeMask = juce::Image (juce::Image::SingleChannel, 1, getHeight(), true);
     bottomEdgeMask = juce::Image (juce::Image::SingleChannel, 1, getHeight(), true);
-    juce::Graphics top (topEdgeMask), bottom (bottomEdgeMask);
-    top.setGradientFill ({ juce::Colours::transparentWhite, 0, 0,
-                          juce::Colours::white, 0, height, false });
-    top.fillAll();
-    bottom.setGradientFill ({ juce::Colours::white, 0, static_cast<float> (getHeight()) - height,
-                             juce::Colours::transparentWhite, 0, static_cast<float> (getHeight()), false });
-    bottom.fillAll();
+    juce::Image::BitmapData top (topEdgeMask, juce::Image::BitmapData::writeOnly);
+    juce::Image::BitmapData bottom (bottomEdgeMask, juce::Image::BitmapData::writeOnly);
+    for (int y = 0; y < getHeight(); ++y)
+    {
+        // Zero slope at both ends keeps large, soft glyphs from revealing the viewport cut.
+        const auto t = juce::jlimit (0.0f, 1.0f, static_cast<float> (y) / height);
+        const auto alpha = static_cast<juce::uint8> (juce::roundToInt (255.0f * t * t * (3.0f - 2.0f * t)));
+        *top.getPixelPointer (0, y) = alpha;
+        *bottom.getPixelPointer (0, getHeight() - 1 - y) = alpha;
+    }
 }
 
 float LyricsComponent::maximumScroll() const
@@ -695,16 +698,18 @@ void LyricsComponent::paint (juce::Graphics& graphics)
     if (scrollPosition < maximumScroll() - 0.5f && bottomEdgeMask.isValid())
         graphics.reduceClipRegion (bottomEdgeMask, maskTransform);
     const auto width = juce::jmax (0.0f, static_cast<float> (getWidth()) - 2 * padding);
+    const auto blurOutset = std::ceil (inactiveBlurRadius * 3.0f);
+    const auto visibleBounds = getLocalBounds().toFloat().expanded (blurOutset);
     for (size_t i = 0; i < rows.size(); ++i)
     {
         auto& row = rows[i];
         const juce::Rectangle<float> bounds (padding, row.y - scrollPosition, width, row.height);
-        if (bounds.getBottom() >= 0 && bounds.getY() < static_cast<float> (getHeight()))
+        if (bounds.intersects (visibleBounds))
             for (size_t part = 0; part < row.parts.size(); ++part)
             {
                 const auto& segment = row.parts[part];
                 const auto partBounds = bounds.withY (bounds.getY() + segment.y).withHeight (segment.height);
-                if (partBounds.intersects (getLocalBounds().toFloat()))
+                if (partBounds.intersects (visibleBounds))
                 {
                     const auto focusedLine = keyboardLine >= 0 ? keyboardLine : juce::jmax (0, activeLine);
                     const bool inspect = static_cast<int> (i) == hoveredLine

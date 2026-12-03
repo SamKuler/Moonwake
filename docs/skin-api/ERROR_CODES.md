@@ -111,7 +111,7 @@
 | LAYOUT017 | runtime error | resolved bounds 非有限、负数或越界 |
 | LAYOUT018 | compile error | visibleWhen 或 when.state 在可达视图状态中无法求值或结果不是 boolean |
 | LAYOUT019 | compile error | preferredSize 或 expandedSize 与根节点尺寸约束冲突；expandedSize 仅用于 mini |
-| LAYOUT020 | compile error | listeningViews 或 settingsSections 的入口归属与必需值冲突，或在线目录、音乐来源表单出现在所属页面或分区之外，或设置任务条件用于不支持的布局或版本 |
+| LAYOUT020 | compile error | listeningViews 或 settingsSections 的入口归属与必需值冲突，或在线目录、音乐来源表单出现在所属页面或分区之外，或设置状态条件用于不支持的布局或版本 |
 | LAYOUT021 | compile error | surface 状态或动画身份绑定无效：缺少 surface style、selectedBy 来源未出现在 root，或同时可见的 animationId 重复 |
 
 ## Rendering

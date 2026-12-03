@@ -1,4 +1,5 @@
 #include "ui/settings/DailyListeningSettingsPanel.h"
+#include "ui/settings/LyricsFontPreview.h"
 #include "fixtures/LibraryAudioBackend.h"
 #include "fixtures/TestComponentPeer.h"
 #include "skin/SkinBuiltInPackages.h"
@@ -170,6 +171,18 @@ public:
             preview.getProperties().set (JuceSkinAdapter::styleProperty, "lyrics.desktop");
             preview.setLookAndFeel (&adapter);
             preview.setSize (400, 184);
+            slider ("settings.desktop.opacity").setValue (100, juce::sendNotificationSync);
+            lyrics.refreshSkin();
+            auto* desktopView = lyrics.getContentComponent();
+            desktopView->setSize (preview.getWidth(), preview.getHeight());
+            lyrics.project (makeDesktopLyricsFontPreview (preferredFontPreviewLanguages()), {}, 0.0, 0.0, {}, {});
+            const auto previewFrame = preview.createComponentSnapshot (preview.getLocalBounds());
+            const auto desktopFrame = desktopView->createComponentSnapshot (desktopView->getLocalBounds());
+            int mismatchedPixels = 0;
+            for (int y = 0; y < previewFrame.getHeight(); ++y)
+                for (int x = 0; x < previewFrame.getWidth(); ++x)
+                    if (previewFrame.getPixelAt (x, y) != desktopFrame.getPixelAt (x, y)) ++mismatchedPixels;
+            expectEquals (mismatchedPixels, 0, "The settings sample and desktop window paint the same text with identical preferences");
             const auto maximumInkAlpha = [&]
             {
                 juce::Image image (juce::Image::ARGB, preview.getWidth(), preview.getHeight(), true);

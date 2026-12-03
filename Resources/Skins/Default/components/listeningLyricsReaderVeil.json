@@ -39,14 +39,12 @@
           "$expr": "bounds.x"
         },
         "y": {
-          "$expr": "bounds.y + bounds.height * 0.4"
+          "$expr": "bounds.y + bounds.height - 160"
         },
         "width": {
           "$expr": "bounds.width"
         },
-        "height": {
-          "$expr": "bounds.height * 0.6"
-        }
+        "height": 160
       },
       "fill": {
         "$ref": "gradients.listening.ambientChromeBottom"

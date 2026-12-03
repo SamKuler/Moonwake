@@ -1,5 +1,7 @@
 {
   "label": {
+    "desktopOriginal": "components/desktopOriginal.json",
+    "desktopDetail": "components/desktopDetail.json",
     "studio": "components/studio-label.json",
     "studioBrand": "components/studio-brand-label.json",
     "studioTitle": "components/studio-title-label.json",
@@ -620,9 +622,9 @@
     "listeningWorkspaceMode": "components/listeningWorkspaceMode.json",
     "studioWorkspaceMode": "components/studioWorkspaceMode.json",
     "listeningAmbientMode": "components/listeningAmbientMode.json",
-    "listeningAmbientBack": "components/listeningAmbientBack.json",
+    "listeningAmbientBack": "components/listeningRoomBack.json",
     "studioAmbientMode": "components/studioAmbientMode.json",
-    "studioAmbientBack": "components/studioAmbientBack.json",
+    "studioAmbientBack": "components/studioRoomBack.json",
     "listeningNavOnline": "components/listeningNavOnline.json",
     "studioNavOnline": "components/studioNavOnline.json",
     "listeningTaskIcon": "components/listeningTaskIcon.json",

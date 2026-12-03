@@ -31,6 +31,26 @@ juce::Image coverImage (juce::Colour first, juce::Colour second)
     return image;
 }
 
+juce::Result writeArtworkCapture (const juce::File& directory, const juce::String& name, const juce::Image& image)
+{
+    const auto target = directory.getChildFile (name);
+    const auto failure = [&] (const juce::String& reason)
+        { return juce::Result::fail ("Artwork capture " + target.getFullPathName() + ": " + reason); };
+    if (const auto created = directory.createDirectory(); created.failed())
+        return failure (created.getErrorMessage());
+    auto stream = target.createOutputStream();
+    if (! stream) return failure ("Could not open output stream");
+    if (stream->getStatus().failed()) return failure (stream->getStatus().getErrorMessage());
+    if (! stream->setPosition (0)) return failure ("Could not seek to the start of the file");
+    if (const auto truncated = stream->truncate(); truncated.failed())
+        return failure (truncated.getErrorMessage());
+    if (! juce::PNGImageFormat().writeImageToStream (image, *stream))
+        return failure ("Could not encode or write PNG image: " + stream->getStatus().getErrorMessage());
+    stream->flush();
+    if (stream->getStatus().failed()) return failure (stream->getStatus().getErrorMessage());
+    return juce::Result::ok();
+}
+
 double contrast (juce::Colour text, juce::Colour background)
 {
     const auto linear = [] (juce::Colour c)
@@ -90,7 +110,7 @@ private:
         expect (display.cover.isNull() && display.ambience.isNull());
         source.setImage ("system", "Now Playing", cover);
         expect (awaitArtwork ([&] { return display.cover == cover && display.ambience.isValid(); }));
-        expect (std::max (display.ambience.getWidth(), display.ambience.getHeight()) <= 64);
+        expect (std::max (display.ambience.getWidth(), display.ambience.getHeight()) <= 192);
         expect (display.cover.getPixelAt (10, 10) == juce::Colours::red);
         source.setImage ({}, {}, {});
         expect (display.ambience.isNull() && display.cover.isNull());
@@ -277,9 +297,8 @@ private:
                 {
                     const auto name = juce::String (input == portrait ? "lyrics-local-portrait-" : "lyrics-") + juce::String (dark ? "dark-" : "light-") + juce::String (size.x)
                                       + (state.fullscreen ? "-immersive.png" : ".png");
-                    auto stream = juce::File (directory).getChildFile (name).createOutputStream();
-                    expect (stream && stream->setPosition (0) && stream->truncate().wasOk()
-                            && juce::PNGImageFormat().writeImageToStream (image, *stream));
+                    const auto written = writeArtworkCapture (juce::File (directory), name, image);
+                    expect (written.wasOk(), written.getErrorMessage());
                 }
             }
         }
@@ -425,4 +444,106 @@ private:
 
 };
 static ArtworkAmbienceTests artworkAmbienceTests;
+
+class ArtworkAmbienceDetailTests final : public juce::UnitTest
+{
+public:
+    ArtworkAmbienceDetailTests() : UnitTest ("ArtworkAmbienceDetail", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("Prepared ambience preserves album-scale shapes and smooths fine texture at every source resolution");
+        PreparedArtwork prepared;
+        CurrentArtwork source ([] (const juce::File&, bool&) { return juce::Image {}; });
+        source.onChange = [&] (const auto&, const auto&, const PreparedArtwork& value) { prepared = value; };
+        for (const int size : { 160, 640 })
+            for (const int cycles : { 4, 32 })
+            {
+                juce::Image input (juce::Image::RGB, size, size, true, juce::SoftwareImageType());
+                for (int x = 0; x < size; ++x)
+                {
+                    const auto value = static_cast<juce::uint8> (juce::roundToInt (128.0 + 90.0
+                        * std::sin (juce::MathConstants<double>::twoPi * cycles * (x + 0.5) / size)));
+                    input.clear ({ x, 0, 1, size }, juce::Colour (value, value, value));
+                }
+                const auto started = juce::Time::getMillisecondCounterHiRes();
+                source.setImage (juce::String (size) + "-" + juce::String (cycles), {}, input);
+                expect (awaitArtwork ([&] { return prepared.cover == input; }));
+                logMessage ("Ambience preparation " + juce::String (size) + "px / " + juce::String (cycles)
+                    + " cycles: " + juce::String (juce::Time::getMillisecondCounterHiRes() - started, 1) + " ms (worker + delivery)");
+                if (prepared.ambience.isNull()) continue;
+                int minimum = 255, maximum = 0;
+                const auto& blurred = prepared.ambience;
+                for (int x = blurred.getWidth() / 4; x < blurred.getWidth() * 3 / 4; ++x)
+                {
+                    const auto pixel = blurred.getPixelAt (x, blurred.getHeight() / 2);
+                    minimum = std::min (minimum, static_cast<int> (pixel.getRed()));
+                    maximum = std::max (maximum, static_cast<int> (pixel.getRed()));
+                    expect (pixel.isOpaque());
+                }
+                if (cycles == 4) expect (maximum - minimum >= 130, "Broad shapes retain at least 72% of their source contrast");
+                else expect (maximum - minimum <= 15, "Fine texture is smoothed before page upscaling");
+                expect (blurred.getPixelAt (0, 0).isOpaque() && blurred.getPixelAt (blurred.getWidth() - 1,
+                    blurred.getHeight() - 1).isOpaque(), "Edge extension keeps the prepared album opaque");
+            }
+
+        beginTest ("Reader and transport veils retain artwork through the lower reading area");
+        juce::TemporaryFile temp;
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (temp.getFile(), report), report.toText());
+        const auto session = manager.activeSession();
+        if (! session) return;
+        const auto skin = session->compiledSkin();
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, style), &session->animations(),
+                                                     session.get(), false, session.get() };
+        }, renderer);
+        AlbumArtworkComponent backdrop (AlbumArtworkComponent::Display::ambience);
+        backdrop.setLookAndFeel (&adapter);
+        backdrop.setSize (1240, 832);
+        const auto capture = [&] (const juce::String& name, const juce::Image& image)
+        {
+            const auto directory = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_CAPTURES", {});
+            if (directory.isEmpty()) return;
+            const auto written = writeArtworkCapture (juce::File (directory), name + ".png", image);
+            expect (written.wasOk(), written.getErrorMessage());
+        };
+        for (const bool dark : { false, true })
+        {
+            backdrop.getProperties().set (JuceSkinAdapter::styleProperty,
+                dark ? "artwork.studioLyricsReaderAmbience" : "artwork.listeningLyricsReaderAmbience");
+            const auto render = [&] (juce::Colour colour)
+            {
+                const auto image = coverImage (colour, colour);
+                backdrop.setImage (colour.toString(), {}, image, image);
+                return backdrop.createComponentSnapshot (backdrop.getLocalBounds());
+            };
+            const auto black = render (juce::Colours::black), white = render (juce::Colours::white);
+            for (const int y : { 280, 520 })
+            {
+                const auto a = black.getPixelAt (930, y), b = white.getPixelAt (930, y);
+                expect (b.getRed() - a.getRed() >= (dark ? 45 : 22), "The reading area keeps a visible artwork signal");
+                const auto ink = (dark ? juce::Colour (0xffe8e8e8) : juce::Colour (0xff292929)).withAlpha (0.68f);
+                expect (contrast (ink, a) >= 4.5 && contrast (ink, b) >= 4.5,
+                    "Inactive lyrics remain readable over the darkest and brightest artwork");
+            }
+            expect (white.getPixelAt (80, 520).getRed() - black.getPixelAt (80, 520).getRed() >= 240,
+                "Transport shading is confined to the bottom chrome, leaving the album side exposed");
+            const auto input = coverImage (juce::Colour (0xff275d95), juce::Colour (0xffeaa178));
+            source.setImage ("capture", {}, input);
+            expect (awaitArtwork ([&] { return prepared.cover == input; }));
+            backdrop.setImage ("capture", {}, prepared.cover, prepared.ambience);
+            capture (dark ? "ambience-detail-dark-retina" : "ambience-detail-light-retina",
+                backdrop.createComponentSnapshot (backdrop.getLocalBounds(), true, 2.0f));
+            capture ("ambience-detail-source", input);
+            capture ("ambience-detail-prepared", prepared.ambience);
+        }
+        backdrop.setLookAndFeel (nullptr);
+    }
+};
+static ArtworkAmbienceDetailTests artworkAmbienceDetailTests;
 }

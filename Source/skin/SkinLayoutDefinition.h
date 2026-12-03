@@ -66,6 +66,8 @@ struct SkinLayoutState
     bool systemPlaybackActive = false;
     bool navigationCanGoBack = false;
     ArtworkStyle artworkStyle = ArtworkStyle::cover;
+    bool skinError = false;
+    bool releaseNotesAvailable = false;
     bool operator== (const SkinLayoutState&) const = default;
 
     [[nodiscard]] std::optional<SkinExpressionValue> lookup (std::string_view) const;

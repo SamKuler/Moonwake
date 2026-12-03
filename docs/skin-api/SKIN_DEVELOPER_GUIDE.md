@@ -1285,6 +1285,8 @@ component 省略 style 时从第 3 步开始。container 或 visual 的 style �
 | view.navigationCanGoBack | boolean，0.13.0。存在可返回的浏览页面；历史覆盖 Now Playing、Library、Online 与集合页面 | false |
 | view.settingsTaskActive | boolean，0.13.0。当前设置分区正在扫描目录、扫描插件、分析响度或预览皮肤 | false |
 | view.customAccent | boolean，0.13.0。外观分区使用自选强调色 | false |
+| view.skinError | boolean，0.13.0。皮肤操作有待处理的错误 | false |
+| view.releaseNotesAvailable | boolean，0.13.0。更新检查结果包含非空白发布说明 | false |
 | view.settingsSection | string：audio、calibration、loudness、music、plugins、appearance，0.13.0 起增加 sources、playback、desktop、shortcuts、about | audio |
 | view.settingsGroup | string：当前分类所属导航组；calibration、loudness 对应 audio，desktop 对应 appearance，music 对应 sources，其余与 settingsSection 相同；0.13.0 起提供 | audio |
 | view.effectsBrowserOpen | boolean，插件选择面板 | false |
@@ -1562,7 +1564,7 @@ artwork renderer 还可声明一个顶层 `roundedRect` layer，ID 为 `image-am
 
 `lyrics` renderer 必须提供 `controlStyle`：`padding` 为正文左右内边距，`lineGap` 为歌词段落之间的逻辑像素间距，`followAnchor` 为当前歌词顶边在视口高度中的比例，`followDurationMs` 为跟随滚动时间；0 表示立即定位。应用的减少动态效果设置会关闭跟随动画。超出单次 renderer 的 maxLines 时，应用分段绘制完整正文并保留原时间戳。当前行变化不重新压缩字体，换行按对应 label slot 的字体、字号与宽度计算；行高预留普通和 selected 样式中的较大值，避免逐行跳动。
 
-应用 0.12.0 起可声明 `edgeFadeHeight`，表示正文视口上下边缘的透明渐隐高度，单位为逻辑像素，范围为 0–256。宿主将实际渐隐高度限制为视口高度的四分之一；只有对应方向仍有正文内容时才渐隐该边缘。渐隐作用于歌词文字，透出其后的皮肤背景；空态与 `line` 呈现保持完整显示。省略或设为 0 时保留直接裁切行为，兼容既有 Skin API 1 包。使用该字段的包需声明 `minAppVersion: "0.12.0"` 或更高，越界沿用 `RENDER004`，类型错误沿用 `RENDER005`／`RENDER006`。
+应用 0.12.0 起可声明 `edgeFadeHeight`，表示正文视口上下边缘的透明渐隐高度，单位为逻辑像素，范围为 0–256。宿主按用户的歌词字号比例缩放渐隐高度，并将实际高度限制为视口高度的四分之一。上下两端使用平滑的透明度曲线，在完全透明和完全不透明处均以零斜率衔接；只有对应方向仍有正文内容时才渐隐该边缘。渐隐作用于歌词文字，透出其后的皮肤背景；空态与 `line` 呈现保持完整显示。省略或设为 0 时保留直接裁切行为，兼容既有 Skin API 1 包。使用该字段的包需声明 `minAppVersion: "0.12.0"` 或更高，越界沿用 `RENDER004`，类型错误沿用 `RENDER005`／`RENDER006`。
 
 应用 0.13.0 起可声明 `inactiveBlurRadius`，指定正文非当前歌词的最大高斯虚化半径，单位为逻辑像素。自动跟随时，虚化程度随歌词距跟随锚点的距离连续变化；当前行清晰，鼠标指向、键盘浏览和手动滚动时提供清晰文字。宿主缓存可见段落的虚化图像，并在段落离开视口后释放。省略或设为 0 时保持清晰正文。
 
@@ -2643,7 +2645,7 @@ Audio 的输出设备选择适用于全部来源和播放路径。设备配置�
 
 `settings.appearance.heading` 和 `settings.plugins.scanStatus` 是可选的 0.13 label。插件扫描分区采用阶段布局时，空闲阶段可以显示状态文字，运行阶段须提供进度及取消操作。`settings.music.directories` 和 `settings.skins.library` 可用 `presentation: "fitRows"` 按实际列表内容分配高度。布局读取各自 renderer 的行高、行距和当前记录数，空列表预留一行。节点的 `minHeight`、`maxHeight` 限定可见区域。内置皮肤列表每行 56 像素，最多显示四行，更多条目在列表内滚动。省略该呈现时继续使用布局声明的高度。
 
-Settings 的分区布局可以使用 `view.settingsTaskActive` 切换初始与运行阶段。Music、Plug-ins、Loudness 在初始阶段分别提供 Scan now、Scan 和 Analyze library，运行期间提供对应的取消操作。Appearance 在普通阶段提供 Preview，预览阶段同时提供 Apply 和 Cancel preview。分区采用阶段切换时，每个生效的布局根都须提供当前阶段可到达的动作。使用断点分别声明闲置与运行布局时，只需在相应根中放置该阶段的动作。0.12 布局继续按原有的必需动作规则验证。开发目录预览期间由应用禁用 Apply。`view.customAccent` 可用于在当前颜色为自定义值时显示编辑入口。这两个条件均适用于 0.13.0 及以上的 Settings 布局。
+Settings 的分区布局可以使用 `view.settingsTaskActive` 切换初始与运行阶段。Music、Plug-ins、Loudness 在初始阶段分别提供 Scan now、Scan 和 Analyze library，运行期间提供对应的取消操作。Appearance 在普通阶段提供 Preview，预览阶段同时提供 Apply 和 Cancel preview。分区采用阶段切换时，每个生效的布局根都须提供当前阶段可到达的动作。使用断点分别声明闲置与运行布局时，只需在相应根中放置该阶段的动作。0.12 布局继续按原有的必需动作规则验证。开发目录预览期间由应用禁用 Apply。`view.customAccent` 可用于在当前颜色为自定义值时显示编辑入口。这些条件均适用于 0.13.0 及以上的 Settings 布局。`settings.skins.error` 可使用 `visibleWhen: "view.skinError"`，错误出现时展开，重试成功或关闭错误后收起。`settings.about.notes` 可使用 `visibleWhen: "view.releaseNotesAvailable"`，发布说明有内容时展示。条件为 false 的节点连同对应布局间距一起收起；状态变化后应用重新计算布局。发布说明有内容时，About 分区须提供可见的 `settings.about.notes`。
 
 `musicSources` 和 `onlineCatalog` 可在 `action.icon` 指定 textButton renderer，`visualizer` 使用 `plot.icon`。按钮提供 `icon.name` 和 `icon.path`，皮肤应将图形居中并绘制单层焦点反馈。动作名称由应用提供。未指定图标样式时，面板使用原有 `action` 或 `plot.focus` 文字按钮和文字宽度。来源面板提供 parentFolder、folderAdd、folderOpen、folderRemove、edit、globe、externalLink、import、scan、stop、more 和 reload。连接表单的 Save、Test connection、Browse，安装确认的 Install、Cancel，以及 Clear unused audio、Enable／Enabled 保留文字。在线目录使用 search、history、back、previousPage、nextPage、song、album、play、queue、playlistAdd、more、import、reload、settings 和 loadMore。
 
@@ -2660,7 +2662,7 @@ online 布局提供 `player.open`、`settings.open`、`app.status` 以及常规�
 
 ## 输出分析视图
 
-应用 0.13.0 起，Listening 和 immersive 可在 `listeningViews` 中声明 `visualizer`。声明 `player.view.visualizer`、`visualizer.view` 或 `visualizer` renderer 的包须设置 `minAppVersion: "0.13.0"`。macOS 的 View → Visualizer 菜单打开分析页。当前皮肤缺少该视图时，应用在本页使用 Foundation，返回 Deck 后恢复当前选择。
+应用 0.13.0 起，Listening 和 immersive 可在 `listeningViews` 中声明 `visualizer`。声明 `player.view.visualizer`、`visualizer.view` 或 `visualizer` renderer 的包须设置 `minAppVersion: "0.13.0"`。macOS 的 View → Visualizer 菜单打开分析页。当前皮肤缺少该视图时，应用在本页使用 Foundation，返回 Deck 后恢复当前选择。 Default 自带 Artwork、Lyrics 与 Visualizer 页面，三个页面共用 Player 返回入口的箭头、文字及交互样式，位置保持在页头左侧，尺寸为 84×32。Tape Machine 在其深色场景中使用同一返回样式的深色版本。第三方皮肤可按自身视觉设计设置该入口，并保持其可见性与键盘可达性。
 
 `visualizer.view` 最小尺寸为 840 × 440，建议尺寸为 940 × 480。主页面默认包含四种图表，可添加同类实例、复制、删除和改变图种。面板按可用尺寸及坐标文字的实际最小尺寸自动排布，剩余空间不足时使用宽度稳定的滚动区域。每个浮窗独立约束客户区。节点使用唯一正数 `focusOrder`；工具栏依次提供添加、冻结、清除与窗口操作，各面板按当前顺序访问设置和展开按钮。输入声道与显示模式位于各面板的 Options 菜单，图内标注当前信号。Escape 返回面板布局。每个交互 slot 使用所属布局解析出的 renderer 绘制焦点。
 

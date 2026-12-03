@@ -1107,6 +1107,7 @@ MainComponent::MainComponent()
     pluginSettingsPanel.setScanFolderCallback ([this] { choosePluginDirectory(); });
     skinLibraryPanel.setStatusCallback ([this] (const juce::String& message, bool isError)
     {
+        if (settingsDrawerOpen && layoutState().skinError != activeLayoutState.skinError) resized();
         updateSkinLibraryFeedback (isError);
         if (! isError && message.isNotEmpty())
         {
@@ -2264,7 +2265,8 @@ void MainComponent::timerCallback (int timerID)
     if (settingsDrawerOpen)
     {
         const auto next = layoutState();
-        if (next.settingsTaskActive != activeLayoutState.settingsTaskActive || next.customAccent != activeLayoutState.customAccent)
+        if (next.settingsTaskActive != activeLayoutState.settingsTaskActive || next.customAccent != activeLayoutState.customAccent
+            || next.skinError != activeLayoutState.skinError || next.releaseNotesAvailable != activeLayoutState.releaseNotesAvailable)
             resized();
     }
 

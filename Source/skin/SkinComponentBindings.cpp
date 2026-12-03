@@ -80,6 +80,10 @@ bool SkinComponentBindings::bind (const juce::String& id, juce::Component& compo
     component.getProperties().set (componentIdProperty, id);
     component.getProperties().set (iconNameProperty, descriptor->iconName);
     component.getProperties().set (iconPresentationProperty, descriptor->iconPresentation);
+    // Scroll gestures navigate the surrounding page; parameters use deliberate
+    // pointer drags, keyboard steps or accessibility value changes.
+    if (auto* slider = dynamic_cast<juce::Slider*> (&component))
+        slider->setScrollWheelEnabled (false);
     return true;
 }
 

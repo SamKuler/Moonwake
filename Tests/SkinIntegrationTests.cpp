@@ -1,5 +1,6 @@
 #include "skin/SkinBuiltInPackages.h"
 #include "skin/SkinCompiler.h"
+#include "skin/SkinComponentBindings.h"
 #include "skin/SkinLayoutEngine.h"
 #include "skin/SkinRenderer.h"
 #include "ui/JuceSkinAdapter.h"
@@ -13,6 +14,7 @@
 #include <juce_core/juce_core.h>
 
 #include <cmath>
+#include <utility>
 
 namespace
 {
@@ -2693,6 +2695,96 @@ public:
     }
 } tapeMachineLayoutTests;
 
+class SkinPopupFirstFrameTests final : public juce::UnitTest
+{
+public:
+    SkinPopupFirstFrameTests() : UnitTest ("SkinPopupFirstFrame", "skin") {}
+    void runTest() override
+    {
+        beginTest ("desktop popup entrance repaints without pointer or wheel input");
+        for (const bool reduced : { false, true })
+        {
+            SkinRenderer renderer;
+            JuceSkinAdapter adapter ([reduced] (const juce::Component&, SkinRenderTarget, const juce::String&)
+                { return JuceSkinAdapter::RuntimeBinding { nullptr, nullptr, nullptr, reduced }; }, renderer);
+            TestUiRoot window;
+            struct Fill final : juce::Component
+            {
+                void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::white); }
+            } fill;
+            window.setBounds (20, 20, 160, 80);
+            window.setLookAndFeel (&adapter);
+            fill.setBounds (window.getLocalBounds());
+            window.addAndMakeVisible (fill);
+            window.addToDesktop (0);
+            auto* peer = dynamic_cast<TestComponentPeer*> (window.getPeer());
+            expect (peer != nullptr);
+            if (peer == nullptr) continue;
+            bool dirty = true;
+            peer->onRepaint = [&] (juce::Rectangle<int>) { dirty = true; };
+            adapter.preparePopupMenuWindow (window);
+            window.setVisible (true);
+            juce::Image frame (juce::Image::ARGB, 160, 80, true);
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1000;
+            do
+            {
+                if (std::exchange (dirty, false))
+                {
+                    frame.clear (frame.getBounds());
+                    juce::Graphics graphics (frame);
+                    window.getCachedComponentImage()->paint (graphics);
+                }
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            }
+            while ((window.getAlpha() < 1.0f || dirty) && juce::Time::getMillisecondCounterHiRes() < deadline);
+            expectWithinAbsoluteError (window.getAlpha(), 1.0f, 0.001f);
+            expect (frame.getPixelAt (80, 40).getAlpha() >= 250,
+                    "The final native surface must contain the menu without an input-triggered repaint");
+            window.setVisible (false);
+            window.setCachedComponentImage (nullptr);
+            peer->onRepaint = {};
+            window.removeFromDesktop();
+            window.setLookAndFeel (nullptr);
+        }
+    }
+} skinPopupFirstFrameTests;
+
+class SkinSliderWheelTests final : public juce::UnitTest
+{
+public:
+    SkinSliderWheelTests() : UnitTest ("SkinSliderWheel", "skin") {}
+    void runTest() override
+    {
+        beginTest ("wheel input scrolls the page without changing application slider values");
+        for (const auto* id : { "settings.appearance.lyrics.textSize", "settings.playback.overlap", "transport.volume", "transport.seek" })
+        {
+            juce::Viewport page;
+            juce::Component content;
+            juce::Slider slider;
+            page.setBounds (0, 0, 400, 160);
+            content.setBounds (0, 0, 380, 800);
+            page.setViewedComponent (&content, false);
+            content.addAndMakeVisible (slider);
+            slider.setBounds (10, 30, 200, 32);
+            slider.setRange (0, 100, 1);
+            slider.setValue (50, juce::dontSendNotification);
+            SkinComponentBindings bindings;
+            SkinValidationReport report;
+            expect (bindings.bind (id, slider, report), report.toText());
+            const juce::MouseEvent event (juce::Desktop::getInstance().getMainMouseSource(),
+                { 50, 15 }, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &slider, &slider,
+                juce::Time::getCurrentTime(), { 50, 15 }, juce::Time::getCurrentTime(), 0, false);
+            for (const bool inertial : { false, true })
+                slider.mouseWheelMove (event, { 0.0f, -0.15f, false, true, inertial });
+            expectWithinAbsoluteError (slider.getValue(), 50.0, 0.001);
+            expect (page.getViewPositionY() > 0, "The parent page consumes scrolling over a slider");
+            expect (slider.keyPressed (juce::KeyPress (juce::KeyPress::rightKey)));
+            expect (slider.getValue() > 50.0, "Explicit keyboard adjustment remains available");
+            page.setViewedComponent (nullptr, false);
+        }
+    }
+} skinSliderWheelTests;
+
 class SkinPopupSizingTests final : public juce::UnitTest
 {
 public:
@@ -3129,6 +3221,195 @@ public:
         ownedTooltip.setLookAndFeel (nullptr);
     }
 } appTooltipPlacementTests;
+
+class FocusPageReturnTests final : public juce::UnitTest
+{
+public:
+    FocusPageReturnTests() : UnitTest ("FocusPageReturn", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("Default keeps focus pages in its own session with one Player return control");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+            .getChildFile ("moonwake-focus-return-" + juce::Uuid().toString());
+        juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (root, report), report.toText());
+        const auto session = manager.activeSession();
+        if (! session) return;
+        const auto skin = session->compiledSkin();
+        expectEquals (skin->manifest.id, juce::String ("builtin.default"));
+        SkinRenderer renderer (skin->assets);
+        SilentFaultSink sink;
+        const auto draw = [&] (const SkinRenderStyleEntry& style, size_t phase)
+        {
+            juce::Image image (juce::Image::ARGB, 84, 32, true);
+            SkinRenderContext context;
+            context.bounds = context.contentBounds = image.getBounds().toFloat();
+            context.primaryText = "Player";
+            context.state.hover = phase == 1;
+            context.state.pressed = phase == 2;
+            context.state.focused = phase == 3;
+            context.state.selected = phase == 4;
+            context.state.enabled = phase != 5;
+            juce::Graphics graphics (image);
+            expect (renderer.draw (graphics, style.renderer, context, true, sink) == SkinRenderStatus::ok);
+            return image;
+        };
+        const auto pixelDifference = [] (const juce::Image& a, const juce::Image& b)
+        {
+            int count = 0;
+            for (int y = 0; y < a.getHeight(); ++y)
+                for (int x = 0; x < a.getWidth(); ++x)
+                    count += a.getPixelAt (x, y) != b.getPixelAt (x, y);
+            return count;
+        };
+        std::array<std::array<juce::Image, 6>, 2> reference;
+        for (size_t dark = 0; dark != reference.size(); ++dark)
+        {
+            const auto style = skin->renderers.find (dark ? "textButton.studioRoomBack" : "textButton.listeningRoomBack");
+            expect (style != skin->renderers.end());
+            if (style == skin->renderers.end()) return;
+            for (size_t phase = 0; phase != 6; ++phase) reference[dark][phase] = draw (style->second, phase);
+            for (const size_t phase : { size_t { 1 }, size_t { 2 }, size_t { 3 }, size_t { 5 } })
+                expect (pixelDifference (reference[dark][0], reference[dark][phase]) > 0,
+                        "Hover, press, keyboard focus and disabled states provide visible feedback");
+        }
+
+        for (const auto entry : { SkinLayoutEntry::listening, SkinLayoutEntry::immersive })
+            for (const auto size : { juce::Point<float> (1040, 700), juce::Point<float> (1240, 800) })
+                for (const auto dark : { false, true })
+                    for (const auto input : { 0, 1, 2, 3 })
+                        for (const auto page : { 0, 1, 2, 3, 4 })
+                        {
+                            SkinLayoutState state;
+                            state.fullscreen = entry == SkinLayoutEntry::immersive;
+                            state.darkAppearance = dark;
+                            state.liveInput = input != 0;
+                            state.systemAudio = input >= 2;
+                            state.systemMediaAvailable = input == 3;
+                            state.listeningView = page < 3 ? ListeningView::artwork
+                                : page == 3 ? ListeningView::lyrics : ListeningView::visualizer;
+                            state.artworkStyle = page == 1 ? ArtworkStyle::vinyl
+                                : page == 2 ? ArtworkStyle::tapeMachine : ArtworkStyle::cover;
+                            expect (manager.sessionForListeningView (entry, state.listeningView) == session,
+                                    "Changing focus pages retains the selected Default skin");
+                            SkinValidationReport layoutReport;
+                            const auto layout = SkinLayoutEngine::resolve (skin->layouts.at (entry),
+                                { 0, 0, size.x, size.y }, 1, layoutReport, WorkspaceMode::listening, skin.get(), state);
+                            expect (layout.has_value(), layoutReport.toText());
+                            if (! layout) continue;
+                            const auto* back = layout->component ("player.view.deck");
+                            expect (back != nullptr);
+                            if (! back) continue;
+                            expect (back->bounds == juce::Rectangle<float> (96, 16, 84, 32), back->bounds.toString());
+                            const auto firstInHeader = [&] (auto&& self, const SkinResolvedNode& node) -> void
+                            {
+                                if (node.componentId != back->componentId && node.focusOrder > 0
+                                    && node.bounds.getY() < 64 && node.bounds.getBottom() <= 64)
+                                    expect (back->focusOrder < node.focusOrder,
+                                            node.componentId + " follows Player in header keyboard order");
+                                for (const auto& child : node.children) self (self, child);
+                            };
+                            firstInHeader (firstInHeader, layout->root);
+                            const auto style = skin->renderers.find (back->style);
+                            expect (style != skin->renderers.end(), back->style);
+                            if (style == skin->renderers.end()) continue;
+                            // Tape retains its dark stage independently of the app appearance.
+                            const size_t palette = dark || state.artworkStyle == ArtworkStyle::tapeMachine ? 1u : 0u;
+                            for (size_t phase = 0; phase != 6; ++phase)
+                                expectEquals (pixelDifference (draw (style->second, phase), reference[palette][phase]), 0,
+                                              "Player uses consistent text, icon and interaction pixels across focus pages");
+                            if (state.listeningView == ListeningView::visualizer)
+                            {
+                                expect (layout->component ("visualizer.toolbar") != nullptr);
+                                expect (layout->component ("visualizer.view") != nullptr);
+                            }
+                            if (state.fullscreen)
+                            {
+                                state.controlsVisible = false;
+                                const auto hidden = SkinLayoutEngine::resolve (skin->layouts.at (entry),
+                                    { 0, 0, size.x, size.y }, 1, layoutReport, WorkspaceMode::listening, skin.get(), state);
+                                expect (hidden.has_value(), layoutReport.toText());
+                                if (hidden) expect (hidden->component ("player.view.deck") == nullptr);
+                            }
+                        }
+    }
+} focusPageReturnTests;
+
+class SkinSettingsConditionalContentTests final : public juce::UnitTest
+{
+public:
+    SkinSettingsConditionalContentTests() : UnitTest ("SkinSettingsConditionalContent", "skin") {}
+
+    void runTest() override
+    {
+        beginTest ("Empty settings content collapses and restores its layout on state changes");
+        const auto source = juce::File (MOONWAKE_SOURCE_DIR);
+        const auto temporary = juce::File::getSpecialLocation (juce::File::tempDirectory)
+            .getChildFile ("moonwake-settings-content-" + juce::Uuid().toString());
+        juce::ScopeGuard cleanup ([&] { temporary.deleteRecursively(); });
+        SkinValidationReport report;
+        const auto foundationPackage = SkinPackage::captureSnapshot (
+            source.getChildFile ("Resources/Skins/Foundation"), temporary.getChildFile ("foundation"), report);
+        const auto foundation = foundationPackage ? SkinCompiler::compile (*foundationPackage, {}, report) : nullptr;
+        expect (foundation != nullptr, report.toText());
+        if (! foundation) return;
+
+        for (const auto* path : { "Resources/Skins/Foundation", "Resources/Skins/Default",
+                                  "docs/skin-api/examples/CompleteThirdParty" })
+        {
+            const auto package = SkinPackage::captureSnapshot (source.getChildFile (path),
+                temporary.getChildFile (juce::Uuid().toString()), report);
+            const auto skin = package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+            expect (skin != nullptr, report.toText());
+            if (! skin) continue;
+            for (const auto size : { juce::Point<float> (1040, 700), juce::Point<float> (1240, 800) })
+                for (const auto dark : { false, true })
+                    for (const auto workspace : { WorkspaceMode::listening, WorkspaceMode::studio })
+                        for (const auto input : { 0, 1, 2 })
+                            for (const auto section : { SettingsSection::appearance, SettingsSection::about })
+                            {
+                                SkinLayoutState state;
+                                state.darkAppearance = dark;
+                                state.liveInput = input != 0;
+                                state.systemAudio = input == 2;
+                                state.settingsSection = section;
+                                state.listRowCounts["settings.skins.library"] = 2;
+                                const auto* optionalId = section == SettingsSection::appearance
+                                    ? "settings.skins.error" : "settings.about.notes";
+                                const auto* followingId = section == SettingsSection::appearance
+                                    ? "settings.skins.library" : "settings.about.release";
+                                juce::Rectangle<float> collapsedBounds;
+                                for (const auto populated : { false, true, false })
+                                {
+                                    state.skinError = section == SettingsSection::appearance && populated;
+                                    state.releaseNotesAvailable = section == SettingsSection::about && populated;
+                                    SkinValidationReport layoutReport;
+                                    const auto layout = SkinLayoutEngine::resolve (skin->layouts.at (SkinLayoutEntry::settings),
+                                        { 0, 0, size.x, size.y }, 1, layoutReport, workspace, skin.get(), state);
+                                    expect (layout.has_value(), juce::String (path) + ": " + layoutReport.toText());
+                                    if (! layout) continue;
+                                    const auto* optional = layout->component (optionalId);
+                                    const auto* following = layout->component (followingId);
+                                    expect (following != nullptr, followingId);
+                                    expect ((optional != nullptr) == populated, optionalId);
+                                    if (! following) continue;
+                                    if (populated && optional)
+                                    {
+                                        expect (following->bounds.getY() >= collapsedBounds.getY() + optional->bounds.getHeight(),
+                                                juce::String (path) + " reserves content height only while populated");
+                                        expect (optional->bounds.getBottom() <= following->bounds.getY(), optionalId);
+                                    }
+                                    else if (collapsedBounds.isEmpty()) collapsedBounds = following->bounds;
+                                    else expect (following->bounds == collapsedBounds,
+                                                 juce::String (path) + " restores compact geometry when content clears");
+                                }
+                            }
+        }
+    }
+} skinSettingsConditionalContentTests;
 
 class WorkspaceHeaderTests final : public juce::UnitTest
 {

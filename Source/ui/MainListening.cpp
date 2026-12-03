@@ -402,6 +402,8 @@ SkinLayoutState MainComponent::layoutState() const
     result.systemPlaybackActive = controller.isSystemPlaybackActive();
     result.navigationCanGoBack = musicLibraryPanel.canGoBack();
     result.artworkStyle = controller.getArtworkStyle();
+    result.skinError = skinLibraryPanel.hasError();
+    result.releaseNotesAvailable = desktopIntegration && desktopIntegration->release().notes.trim().isNotEmpty();
     if (settingsDrawerOpen)
         switch (settingsSection)
         {

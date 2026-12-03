@@ -57,6 +57,38 @@ public:
         const auto skin = package ? SkinCompiler::compile (*package, {}, report) : nullptr;
         expect (skin != nullptr, report.toText());
         if (! skin) return;
+        beginTest ("Default desktop lyrics follow the original and annotation fonts of the lyric document");
+        {
+            const auto defaultPackage = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::defaultSkin, report);
+            const auto defaultSkin = defaultPackage ? SkinCompiler::compile (*defaultPackage, skin, report) : nullptr;
+            expect (defaultSkin != nullptr, report.toText());
+            if (defaultSkin)
+            {
+                SkinRenderer fontRenderer;
+                JuceSkinAdapter fontAdapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+                {
+                    return JuceSkinAdapter::RuntimeBinding { defaultSkin->resolveStyle (target, style), nullptr, nullptr, false };
+                }, fontRenderer);
+                DesktopLyricsWindow desktopWindow (fontAdapter);
+                desktopWindow.refreshSkin();
+                LyricsComponent documentView;
+                documentView.setLookAndFeel (&fontAdapter);
+                documentView.getProperties().set (JuceSkinAdapter::styleProperty, "lyrics.document");
+                SkinRenderContext context;
+                context.bounds = context.contentBounds = { 0, 0, 400, 120 };
+                context.primaryText = "Moonlight by the window";
+                for (const auto* slot : { "line.text", "line.translation", "line.romanization" })
+                {
+                    const auto desktopText = fontAdapter.slotTextStyleFor (*desktopWindow.getContentComponent(), SkinRenderTarget::lyrics, slot, context);
+                    const auto documentText = fontAdapter.slotTextStyleFor (documentView, SkinRenderTarget::lyrics, slot, context);
+                    expect (desktopText && documentText, slot);
+                    if (desktopText && documentText)
+                        expect (desktopText->font.withHeight (24) == documentText->font.withHeight (24),
+                                juce::String (slot) + ": desktop and document use the same skin font face and weight");
+                }
+                documentView.setLookAndFeel (nullptr);
+            }
+        }
         SkinRenderer renderer;
         JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
         {

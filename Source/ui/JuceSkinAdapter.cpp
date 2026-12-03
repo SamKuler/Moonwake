@@ -210,8 +210,11 @@ private:
             {
                 const auto currentOwner = exit.lock();
                 if (currentOwner == nullptr || currentOwner->isReduced())
-                { entrance.cancel(); window.setAlpha (1.0f); return; }
+                { entrance.cancel(); window.setAlpha (1.0f); window.repaint(); return; }
                 window.setAlpha (alpha);
+                // Native peer alpha changes do not invalidate JUCE's effect image.
+                // Refresh the transparent opening frame throughout the entrance.
+                window.repaint();
             });
     }
 

@@ -701,6 +701,75 @@ public:
         expect (component.bottomEdgeMask.getPixelAt (0, 399).getAlpha()
             < component.bottomEdgeMask.getPixelAt (0, 350).getAlpha());
 
+        beginTest ("Sharp and blurred lyric pixels fade at both viewport edges on each graphics backend");
+        {
+            LyricsComponent edgeLyrics;
+            edgeLyrics.getProperties().set (JuceSkinAdapter::styleProperty, "lyrics.document");
+            edgeLyrics.setLookAndFeel (&adapter);
+            edgeLyrics.setSize (480, 400);
+            edgeLyrics.setAppearance ({ "Lato", 1.55f, 2.0f });
+            auto edgeDocument = std::make_shared<LyricsDocument>();
+            for (int i = 0; i < 16; ++i)
+                edgeDocument->lines.push_back ({ static_cast<double> (i), "Moonlight" });
+            edgeLyrics.setDocument (edgeDocument, {}, 8.0);
+            edgeLyrics.focusActivation = 0;
+            const auto topMask = edgeLyrics.topEdgeMask, bottomMask = edgeLyrics.bottomEdgeMask;
+            juce::Image opaqueMask (juce::Image::SingleChannel, 1, edgeLyrics.getHeight(), true);
+            opaqueMask.clear (opaqueMask.getBounds(), juce::Colours::white);
+            const auto render = [&] (bool native, int scale)
+            {
+                const std::unique_ptr<juce::ImageType> type = native
+                    ? std::unique_ptr<juce::ImageType> (std::make_unique<juce::NativeImageType>())
+                    : std::unique_ptr<juce::ImageType> (std::make_unique<juce::SoftwareImageType>());
+                juce::Image frame (juce::Image::ARGB, 480 * scale, 400 * scale, true, *type);
+                juce::Graphics graphics (frame);
+                graphics.addTransform (juce::AffineTransform::scale (static_cast<float> (scale)));
+                edgeLyrics.paint (graphics);
+                return frame;
+            };
+            const auto alphaInBand = [] (const juce::Image& frame, int y, int height)
+            {
+                double alpha = 0;
+                for (int row = y; row < y + height; ++row)
+                    for (int x = 0; x < frame.getWidth(); ++x)
+                        alpha += frame.getPixelAt (x, row).getAlpha();
+                return alpha;
+            };
+            for (const bool native : { false, true })
+                for (const int scale : { 1, 2 })
+                    for (const float blur : { 0.0f, 3.0f })
+                        for (const bool top : { true, false })
+                        {
+                            edgeLyrics.inactiveBlurRadius = blur;
+                            for (auto& row : edgeLyrics.rows)
+                                for (auto& part : row.parts) part.blurredText = {};
+                            const auto& row = edgeLyrics.rows[8];
+                            edgeLyrics.scrollPosition = row.y + row.height * 0.5f - (top ? 0.0f : 400.0f);
+                            edgeLyrics.topEdgeMask = edgeLyrics.bottomEdgeMask = opaqueMask;
+                            const auto reference = render (native, scale);
+                            edgeLyrics.topEdgeMask = topMask;
+                            edgeLyrics.bottomEdgeMask = bottomMask;
+                            const auto faded = render (native, scale);
+                            if (native && scale == 2 && blur > 0)
+                            {
+                                saveCapture (top ? "edge-top-reference" : "edge-bottom-reference", reference);
+                                saveCapture (top ? "edge-top-faded" : "edge-bottom-faded", faded);
+                            }
+                            const auto y = top ? 0 : 388 * scale;
+                            const auto referenceAlpha = alphaInBand (reference, y, 12 * scale);
+                            const auto fadedAlpha = alphaInBand (faded, y, 12 * scale);
+                            const auto description = juce::String (native ? "Native" : "Software")
+                                + " / scale " + juce::String (scale) + " / blur " + juce::String (blur)
+                                + (top ? " / top" : " / bottom");
+                            expect (referenceAlpha > 100, description + ": the probe must contain actual glyph pixels");
+                            expect (fadedAlpha < referenceAlpha * 0.08,
+                                    description + ": partially visible glyphs must fade before crossing the viewport");
+                            expectWithinAbsoluteError (alphaInBand (faded, 100 * scale, 200 * scale),
+                                alphaInBand (reference, 100 * scale, 200 * scale), 1.0, description);
+                        }
+            edgeLyrics.setLookAndFeel (nullptr);
+        }
+
         beginTest ("browsing returns to the current lyric after an idle interval");
         component.mouseWheelMove (pointer ({ 20, 20 }, {}), wheel);
         expect (! component.isFollowing());

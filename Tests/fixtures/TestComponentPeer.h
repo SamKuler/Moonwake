@@ -29,7 +29,8 @@ public:
     void toBehind (juce::ComponentPeer*) override {}
     bool isFocused() const override { return true; }
     void grabFocus() override {}
-    void repaint (const juce::Rectangle<int>&) override {}
+    void repaint (const juce::Rectangle<int>& area) override { if (onRepaint) onRepaint (area); }
+    std::function<void (juce::Rectangle<int>)> onRepaint;
     void performAnyPendingRepaintsNow() override {}
     void setAlpha (float) override {}
     juce::StringArray getAvailableRenderingEngines() override { return {}; }

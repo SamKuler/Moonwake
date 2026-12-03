@@ -1270,12 +1270,14 @@ public:
             }
             inlineSlot.addAndMakeVisible (*inlineError);
             panel.updateErrorVisibility();
+            expect (! panel.hasError());
             expect (! inlineError->isVisible());
             const auto developer = root.getChildFile ("developer-skin");
             SkinValidationReport expected;
             expect (! manager.setDeveloperDirectory (developer, expected));
             panel.setDeveloperDirectory (developer);
             const auto details = panel.errorDetails();
+            expect (panel.hasError());
             expect (expected.hasErrors());
             expect (inlineError->isVisible());
             juce::String copied;
@@ -1312,6 +1314,7 @@ public:
             expect (manager.developerDirectory() == developer);
             expect (manager.isDeveloperPreviewing());
             expect (panel.errorDetails().isEmpty());
+            expect (! panel.hasError());
             expect (! inlineError->isVisible());
 
             const auto tokens = developer.getChildFile ("tokens.json");
@@ -1333,6 +1336,7 @@ public:
             expectEquals (panel.errorDetails(), reloadDetails);
             expect (runMenuAction (reloadMenu, "Dismiss error"));
             expect (panel.errorDetails().isEmpty());
+            expect (! panel.hasError());
             static_cast<void> (root.deleteRecursively());
         }
 

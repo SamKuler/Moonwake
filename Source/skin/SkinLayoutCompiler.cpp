@@ -233,10 +233,11 @@ private:
             juce::ignoreUnused (type);
             if (expression->referencesContext (path)) statePaths.insert (path);
         }
-        if ((expression->referencesContext ("view.settingsTaskActive") || expression->referencesContext ("view.customAccent"))
+        if ((expression->referencesContext ("view.settingsTaskActive") || expression->referencesContext ("view.customAccent")
+             || expression->referencesContext ("view.skinError") || expression->referencesContext ("view.releaseNotesAvailable"))
             && (entry != SkinLayoutEntry::settings || ! supportsSourcesSection))
         {
-            fail ("LAYOUT020", pointer, "Settings task conditions require a 0.13 Settings layout.");
+            fail ("LAYOUT020", pointer, "Settings conditions require a 0.13 Settings layout.");
             return std::nullopt;
         }
         conditions.emplace_back (*expression, pointer);
@@ -842,6 +843,8 @@ private:
                     || descriptor.id == "transport.next" || descriptor.id == "transport.seek"
                     || descriptor.id == "transport.time" || descriptor.id == "queue.table")) continue;
                 if (descriptor.id == "library.back" && ! viewState.navigationCanGoBack) continue;
+                if (descriptor.id == "settings.about.notes" && statePaths.contains ("view.releaseNotesAvailable")
+                    && ! viewState.releaseNotesAvailable) continue;
                 const auto processingFormat = descriptor.id == "settings.audio.sampleRate"
                     || descriptor.id == "settings.audio.bufferSize" || descriptor.id == "settings.audio.channelLayout";
                 if (viewState.systemPlaybackActive && processingFormat) continue;

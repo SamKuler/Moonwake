@@ -20,6 +20,10 @@ macOS 的 **View → Show / Hide Desktop Lyrics** 打开独立歌词窗口。主
 
 每行显示当前快捷键；单击铅笔图标录入新组合，叉号清除单项，标题旁的重置图标恢复默认。所有图标提供 tooltip 与可访问性名称。注册失败显示 Unavailable。应用退出时释放注册。全局快捷键使用 macOS 原生热键接口，媒体键继续由已有系统媒体集成处理。
 
+系统音频监听读取源播放器的曲目信息和播放进度，并据此匹配歌词。自动查找依次尝试已配置的歌词扩展、元数据歌词服务和 LRCLIB。歌词菜单显示当前来源；可用 **Search LRCLIB…** 选择其他匹配结果、导入 LRC，或用 **Use automatic lyrics** 恢复自动查找。源播放器内部展示的歌词由其自身管理。
+
+应用滑动条通过拖动、方向键或辅助功能调整数值。触控板和鼠标滚轮用于滚动页面，悬停在滑动条上也保持这一行为。
+
 ## 版本与发布
 
 **Settings → About & Updates** 或 **Help → Check for Updates…** 在后台读取 `SamKuler/Moonwake` 的公开 GitHub Releases。设置中可以关闭每周自动检查。开发构建显示 `-dev`，正式发布构建通过 CMake 的 `MOONWAKE_RELEASE_BUILD=ON` 标识。稳定版检查稳定发布，预发布和开发版也可显示预发布版本。

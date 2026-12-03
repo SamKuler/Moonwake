@@ -32,6 +32,7 @@ public:
     void updateErrorVisibility();
     [[nodiscard]] juce::PopupMenu createActionsMenu (bool recoveryOnly, CopyDetails);
     [[nodiscard]] juce::String errorDetails() const;
+    [[nodiscard]] bool hasError() const noexcept { return failure.has_value(); }
     [[nodiscard]] juce::Component* inlineErrorControl() noexcept;
 
     [[nodiscard]] juce::Component& libraryControl() noexcept;
