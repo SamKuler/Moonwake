@@ -1,110 +1,86 @@
-# Moonwake
+<p align="center">
+  <img src="Resources/AppIcon.svg" width="96" height="96" alt="Moonwake 应用图标">
+</p>
 
-Moonwake 是一款面向 macOS 的多声道音乐播放器与效果器宿主。它提供两套可切换的工作区：Studio B 用于路由、效果链和输出监看，Listening A 用于日常聆听；应用默认进入 Listening A。
+<h1 align="center">Moonwake</h1>
 
-当前版本为 `0.13.0`，处于开发阶段。
+<p align="center">
+  <strong>音乐播放器 · 多声道音频处理 · VST3 / AU 效果器宿主</strong><br>
+  macOS 优先 · by Sam Kuler
+</p>
+
+<p align="center">
+  <a href="#安装与使用">安装与使用</a> ·
+  <a href="#功能">功能</a> ·
+  <a href="#从源码构建">从源码构建</a> ·
+  <a href="#文档与扩展">文档与扩展</a> ·
+  <a href="https://github.com/SamKuler/Moonwake/issues">反馈问题</a>
+</p>
+
+Moonwake 是 macOS 优先的音乐播放器，支持本地文件、WebDAV、在线来源扩展和 VST3 / Audio Unit 效果器。
+
+**Listening A** 用于播放、封面和歌词；**Studio B** 用于效果链、仪表和声道路由。切换工作区保留播放进度和队列。
+
+当前版本 **0.13.0**，处于开发阶段。macOS 支持 Apple Silicon 和 Intel 构建；Windows 适配仍在验证中。
 
 ## 功能
 
-- 内置 Moonwake Listening Room 皮肤，在 Settings → Appearance 中预览、应用并记住选择；切换保留播放进度、队列、音量和效果链。
-- Listening Room 提供 Listening 与 Studio 工作区，以及 Deck、封面、歌词和输出分析视图；亮暗外观与主题色可独立设置。分析画布跟随页面外观，歌词页以当前封面的柔化色彩铺满导航与播放区。
-- 原生全屏与可展开的 mini 播放器独立于页面状态，切换时延续播放、队列、效果链与曲库浏览位置。
-- 统一侧栏、曲库面包屑与设置分类；Skin API 1 的既有皮肤继续可用。
+### 曲库与来源
 
-- 播放本地音乐，并从音频标签读取作品名、艺术家、专辑、年份、曲序、格式、位深和声道信息。
-- 以文件选择或拖放方式后台导入音频文件和文件夹；文件夹会递归发现支持的音乐。
-- 保留 ID3v2.3／v2.4、FLAC 与 Ogg Vorbis 标签中的多艺术家信息；合作曲目分别出现在每位艺术家的分类中，搜索和智能歌单按成员匹配，已有记录在恢复或目录扫描时补齐。
-- 跨平台读取文件中已有的标题、专辑、专辑艺术家、流派、年份、曲序和碟序，自动生成专辑分类；保留 macOS 原生元数据优先级，不联网补资料或改写音乐文件。
-- 曲库按文件身份保存唯一音乐记录；命名歌单和独立播放队列允许重复曲目，并保留每次出现的条目身份。
-- 曲库首页以封面卡片浏览歌单、专辑和艺术家，展示曲目数、时长及已知的歌单创建日期；封面可由歌曲封面拼合，缺少封面时使用皮肤占位图。
-- 曲库首页、歌曲列表与当前播放分为独立页面；Studio B / Listening A 切换保留当前页面与播放状态。
-- 集合详情按曲名、艺术家、专辑、时长分列；曲库与播放页队列的右键菜单支持收藏、加入歌单和移除条目，曲库曲目可安排下一首或追加到队列。
-- Favourites 作为 Library 内常驻歌单展示；普通歌单可选 PNG/JPEG 自定义封面或恢复自动拼贴。
-- 点击播放条的队列按钮展开或收起队列；Default 皮肤以右侧浮层覆盖当前页面，正文与播放条布局保持不变。Now Playing 复用同一列表，随机播放显示实际后续顺序；布局与展开方式由皮肤声明。
-- 浏览全部歌曲、收藏、专辑和艺术家；歌单支持新建、重命名、复制、删除、排序和批量编辑。删除歌单或移出歌单不会删除音乐文件。
-- 在 Settings → Music library 中登记音乐目录，后台每分钟增量检查；支持手动重扫、取消和暂停自动扫描。停止管理目录保留已有曲库、收藏与歌单。
-- 自动扫描使用持久物理文件标识关联同一文件系统中的移动与重命名；完整枚举后才标记缺失，离线、无权限和取消扫描不会清空曲库。跨文件系统迁移可通过重新定位关联。
-- 智能歌单与普通歌单一起浏览，支持全部／任一条件、标签文字、年份、格式、声道数、采样率、收藏、可用状态及最近添加时间；规则编辑器提供即时匹配数量。结果随曲库更新，已开始播放的队列保持独立。
-- 智能歌单支持重命名、封面、复制、删除和另存为普通歌单；结果由规则决定，手动加入、移除或重排需使用普通歌单。
-- 单击选择，双击或显式播放动作建立播放队列；支持下一首播放、追加到队列末尾和将队列另存为歌单。浏览与编辑其他歌单不切换当前音轨。
-- Cmd/Shift 多选，拖动重排，右键与 Actions 菜单操作当前可见选区；可撤销列表移除和重排，播放位置保持不变。搜索状态下禁用含糊的拖放位置。
-- 后台导入本地 UTF-8 M3U/M3U8，保留重复与缺失条目；支持相对路径与本地 file URI，原子导出 UTF-8 M3U8。网络和流媒体引用报告为不支持。缺失曲目可重新定位。
-- 按作品名、艺术家、专辑、格式或声道数即时搜索；浏览选区与当前播放标记独立。
-- 手动切歌与自然播放结束采用独立的导航语义；随机播放保留实际播放历史，支持后退和前进，并跳过无法读取的曲目。
-- 后台预读后续曲目并转换到设备采样率，在音频块内连续衔接曲目，支持单曲及队列循环。
-- 读取嵌入式或同目录封面并保存为受限尺寸的本地缓存；MP3 ID3v2.3／v2.4 和 FLAC 的 PNG/JPEG 内嵌封面支持跨平台读取，优先使用正面封面。旧曲库缺少的封面会在启动恢复时补齐。曲库、歌单、收藏、队列、所选集合、歌曲搜索条件、播放偏好和工作区变更会自动原子保存。
-- macOS 单实例运行；再次打开 Moonwake 或向其传入音乐文件时会唤回现有窗口。
-- 在 macOS 控制中心发布当前作品、艺术家、专辑、封面、进度与队列位置，并响应键盘和耳机的播放、暂停、切歌及进度跳转命令。
-- 在 Windows 系统媒体面板发布作品、艺术家、专辑、封面与进度，并通过 SMTC 接收播放、暂停、上一首、下一首及进度跳转命令。
-- 保存当前作品的播放位置；重新启动后恢复到该位置并保持暂停。播放期间自动保存使用缓存的插件状态，暂停或正常退出时补存最新插件参数，避免捕获插件状态打断音频。
-- 旧会话自动迁移为曲库、播放队列和 Imported queue 歌单，保留条目身份、顺序、循环／随机偏好和播放位置。
-- 在后台读取保存的曲库与队列、重验证元数据和封面，并持续显示已处理曲目数；恢复期间接收的导入与媒体键命令会在完成后执行。首次补齐封面可能较慢，连续相同封面会复用压缩结果，已有有效缓存不重新生成。
-- 输出路由支持为逻辑扬声器分配实际设备端口或断开，按设备和布局保存；设备设置可打开原生配置应用。
-- 插件清单支持格式筛选、单格式扫描和自定义 VST3 目录管理。取消扫描保留已有记录及已完成的有效结果。
-- Studio B / Listening A 两套完整布局在同一窗口内切换，切换时保持窗口外边界和播放状态，并共享统一的皮肤组件规范。
-- Studio B 的播放页提供待播队列、效果链和可切换的 Sample Peak、True Peak + RMS、LUFS / True Peak 仪表；Listening A 以封面、缓存的封面氛围背景和曲名／艺术家列表为主体。曲库、详情与播放页共用固定位置的导航和播放控制，Studio 内直接管理效果链，Settings 及弹出菜单、提示和滚动条跟随当前工作区主题。随机与循环图标位于播放控制组两侧。
-- 在独立扫描进程中发现 VST3 与 Audio Unit 插件，并将其作为插入效果器加载。
-- 插件目录支持类型、厂商、AU/VST3 格式与文字组合筛选。Settings 可分别启用 AU/VST3 扫描及新增插件，偏好自动保存；已有和已保存的效果链继续可用。
-- 提供 Single speaker（单扬声器）、Stereo、2.1、LCR、Quad、5.0、5.1、6.1、7.0、7.1、5.1.2、5.1.4、7.1.2、7.1.4、7.1.6、9.1.4、9.1.6 共 17 种真实输出布局，最多 16 声道；扬声器布局不代表 Dolby Atmos 对象解码。
-- 可选启用独立的 OpenObjectAudio SDK，在工作线程解码 AC-3/E-AC-3 并对完成对象绑定的 JOC 场景进行多声道呈现。当前原生目标包括 Stereo、5.1、7.1、5.1.2、5.1.4、7.1.2、7.1.4；5.1.2 和 7.1.2 使用顶侧扬声器，7.1.4 提供侧／后环绕与四个顶层声道，共 12 路实际 PCM。输出受设备端口与插件总线能力约束。[对象音频播放范围](docs/object-audio-support.md) · [构建与对应源码材料](docs/object-audio-packaging.md)。
-- 对象呈现显式采用 OOA room-v1，支持范围由输入的对象绑定及空间控制决定。TrueHD、AC-4 的对象解码仍待实现。System audio 处理系统提供的 PCM；压缩对象音频解码用于文件或外部来源提供的原始音频数据。
-- 效果链支持展开插件原生界面并直接调整参数，Pop out 将同一编辑器移入独立窗口，关闭窗口后回到已收起的 Rack；超出可用宽度的界面支持横向滚动，展开状态随槽位排序保留。缺少原生界面的插件使用 JUCE 参数编辑器。
-- Mono (L+R) 使用真实双声道输出，在效果链之后将左右信号按 `(L+R)/2` 合成并送入两侧扬声器；逐声道增益与校准继续独立生效，切换使用 20 ms 平滑。
-- 每个效果器可选择整个输出总线、单个扬声器或任意声道对；其余声道保留直通，延迟补偿保持各声道对齐。不兼容的插件总线或作用范围会被拒绝并显示原因。
-- Studio B 的 Clear tails 清理插件尾音与宿主延迟缓冲，保留插件参数和播放位置；Bypass all 在原声与效果输出之间淡变，保留每个插件的旁路状态。全链旁路为会话内监听状态，插件继续处理，切换工作区不会改变该状态。
-- Output 的 Mixer 模式提供每声道增益、Mute 和可多选的 Solo；Mute 优先，增益变化使用 20 ms 平滑。控制位于效果链之后、主音量之前，按扬声器身份保存，临时不在布局内的 Solo 不影响当前输出。
-- 响度测量位于效果链与输出增益之后，使用固定版本 libebur128 1.2.6；加载、跳转或输出配置改变时开始新测量，工作区与仪表视图切换不重置累计值。
-- True Peak + RMS 以满幅正弦为 0 dBFS 的 RMS 绘制实心柱，并叠加 True Peak 标记；皮肤接口同时保留数学 RMS。插件在每个音频块获取真实播放状态和曲目位置，覆盖暂停、定位、连播与循环。Reset 清零 Moonwake 的统计，插件自身的统计周期由其 Reset / Hold 控制。
-- 音频设备、采样率、缓冲区和输出布局设置，以及可编辑的输出端口路由。
-- Settings → Audio 提供音频来源和实时监听启停；macOS 14.2 起可直接捕获系统音频，虚拟输入设备通过同一效果链输出。切回曲库恢复原歌曲、进度和播放意图。可选 [Moonwake 2ch 虚拟设备](docs/system-audio-macos.md) 独立构建和安装。
-- 保存输出设备、采样率和缓冲区偏好；设备暂时不可用时保留期望配置，使用可用设备并显示恢复诊断。
-- 听音方案保存设备、采样率、缓冲、扬声器布局、输出路由、逐声道混音与校准、效果链；应用方案保留曲库、队列、播放位置和主音量。
-- 效果链预设保存插件顺序、参数状态、处理声道和旁路设置，支持另存、更新、重命名、复制、删除及 `.moonwake-preset` 导入导出。预设库独立于播放会话保存。
-- Settings → Speaker calibration 提供逐声道粉红噪声与正弦测试、增益（−24 至 +12 dB）、延时（0 至 200 ms）和极性调整。测试暂停音乐并绕过效果链与声道 mute/solo，经过校准、主音量和输出路由；停止测试不会自动恢复音乐。离开校准区域或更改输出配置会停止测试，测试状态不会随会话恢复。
-- Listening A 提供歌词视图、全屏播放器和可置顶的 mini 播放器。窗口形态共用播放状态，返回主窗口时恢复原有位置和大小。
-- 同步歌词按导入覆盖、同名 LRC、内嵌歌词、下载缓存、在线匹配的顺序加载；支持双语同时间戳、点击歌词跳转、手动浏览后恢复跟随，以及逐曲保存 ±60 秒时间偏移。纯文本歌词保持普通阅读方式。
-- 内嵌歌词支持 ID3v2.3/v2.4 USLT 和 FLAC/Ogg Vorbis 的 `LYRICS`、`UNSYNCEDLYRICS` 标签。当前不解析 SYLT、MP4 或 Opus 内嵌歌词。
-- Settings → Music sources → Extensions 中的 Lyrics source 可为每个在线平台指定歌词扩展或 LRCLIB。扩展未提供歌词时，Moonwake 使用歌曲标题、艺人、专辑和时长查询 LRCLIB。歌词菜单支持手动选词和关闭自动联网。歌词导入与缓存写入 Moonwake 的应用目录。[LRCLIB 接口](https://lrclib.net/docs)
-- 声明式 Skin API 1：皮肤控制页面布局、复合组件内部行与槽位布局，以及图标、滑块、菜单、提示、滚动条和输入框的视觉度量。绘制、点击区域和滚动使用同一份几何；皮肤可作为 `.moonwake-skin` 包导入。
+- 按歌单、专辑、艺人和文件夹浏览，支持收藏、播放历史和搜索历史。
+- 拖放导入、文件夹增量扫描、排除规则、智能歌单和 M3U/M3U8 导入导出。
+- WebDAV 与在线来源扩展。搜索、榜单、新发行、艺人和专辑浏览取决于扩展提供的接口。
 
-## 构建要求
+本地曲库引用原文件，移出歌单或停止扫描文件夹不会删除音乐。
 
-- macOS
-- Xcode Command Line Tools
-- CMake 3.22 或更高版本
-- 支持 C++20 的 Apple Clang
-- 已初始化固定到 JUCE 9.0.6 的 `ThirdParty/JUCE` submodule
+### 播放与歌词
 
-## 构建、运行与测试
+- 无缝播放、交叉淡化和智能过渡。智能过渡使用节拍、调性及音频特征选择方案，分析条件不足时回退。
+- LRC、Enhanced LRC、内嵌歌词、LRCLIB 和扩展歌词；支持逐字高亮、译文、读音和时间偏移。
+- 桌面歌词、菜单栏歌词、全屏、mini 播放器、全局快捷键和系统媒体控制。
+- 播放位置恢复，以及与音乐同步的本地视频窗口。视频默认静音。
+
+### 音频处理
+
+- VST3 / AU 效果链、原生插件编辑器和预设。插件扫描在独立进程中执行。
+- 17 种输出布局，最多 16 声道，包括 Stereo、5.1、5.1.2 和 7.1.2；可用声道受设备和插件限制。
+- 全总线、单声道或声道对效果处理，配合延迟补偿、逐声道增益、Mute / Solo 和扬声器校准。
+- 响度归一化、LUFS / True Peak 仪表和输出分析。macOS 14.2 及以上支持直接监听系统音频。
+
+对象音频是[可选构建功能](docs/object-audio-support.md)。**Use system playback** 使用平台播放器输出，旁路 Moonwake 的效果链、路由和校准。
+
+### 界面与皮肤
+
+- 明暗外观、主题色、封面背景，以及封面、黑胶和磁带视图。
+- 声明式 Skin API，可定制布局和控件样式，支持第三方皮肤与 Foundation 回退。
+
+## 安装与使用
+
+公开安装包尚未发布。发布后可从 [GitHub Releases](https://github.com/SamKuler/Moonwake/releases) 下载；目前可[从源码构建](#从源码构建)。
+
+1. 将音频文件或文件夹拖入窗口。自动扫描目录在 **Settings → Music Sources → Folders** 中添加。
+2. 在 Library 双击曲目播放，通过队列按钮查看待播歌曲。
+3. 在 **Settings → Audio** 选择输出设备；在 **Settings → Plug-ins** 扫描效果器。
+4. 桌面歌词和菜单栏选项位于 **Settings → Appearance → Desktop & Menu Bar**。
+
+详细操作见[日常聆听](docs/daily-listening.md)和[音乐来源](docs/music-sources.md)。
+
+## 从源码构建
+
+macOS 构建需要 **Xcode Command Line Tools、CMake 3.22+ 和 C++20 编译器**。JUCE **9.0.6** 由固定版本的 Git submodule 提供。
 
 ```sh
-git submodule update --init --recursive
+git clone --recurse-submodules https://github.com/SamKuler/Moonwake.git
+cd Moonwake
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j 8
 open build/Moonwake_artefacts/Debug/Moonwake.app
-ctest --test-dir build --output-on-failure
 ```
 
-macOS 的 UI 回归需要已解锁的桌面。测试会打开原生测试窗口并切换至前台，以验证弹出菜单与键盘焦点。
+已有仓库可运行 `git submodule update --init --recursive` 补齐依赖。构建产物保存在忽略的 `build/`、`build-*` 目录。
 
-默认构建包含：
-
-- `Moonwake`：主应用。
-- `MoonwakePluginScanner`：嵌入应用包的隔离插件扫描器。
-- `MoonwakeTests`：单元与集成测试。
-- `MoonwakeSkinTool`：皮肤验证、布局检查、快照与 Schema 工具。
-- `MoonwakeHostingFixture`：仅供测试使用的多声道 VST3 fixture。
-
-`MoonwakeTests` 使用独立的临时配置目录，目录路径记录在测试日志中。多个 `--filter` 参数可在同一原生窗口会话中运行相关测试；`--background-filter` 省略入口的原生窗口激活，用于已确认使用纯逻辑或合成 peer 的用例。测试内部的原生窗口和焦点操作仍需前台会话。例如：
-
-```sh
-./build/MoonwakeTests.app/Contents/MacOS/MoonwakeTests --background-filter AutoSaveScheduler --background-filter "Search history"
-./build/MoonwakeTests.app/Contents/MacOS/MoonwakeTests --filter DailyListeningSettings --filter LyricsAppearancePanel
-```
-
-macOS 默认配置会对本地构建的应用包及其内嵌扫描器 helper 执行 ad-hoc 签名；关闭 `MOONWAKE_ADHOC_SIGN_LOCAL_BUILDS` 后不执行。正式分发仍需要使用开发者证书完成签名、公证与发布流程。
-
-生成可拖入 Applications 的本地 macOS 安装镜像：
+<details>
+<summary><strong>构建 Release 与 DMG</strong></summary>
 
 ```sh
 cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
@@ -112,9 +88,36 @@ cmake --build build-release --target Moonwake -j 8
 ./scripts/package-macos.sh build-release
 ```
 
-镜像与 SHA256 文件位于 `build-release/packages/`。脚本检查应用签名，完整保留内嵌 helper、framework 和许可证，再校验生成的 DMG。镜像中的应用保留现有签名；ad-hoc 构建用于本机开发验收。应用图标由 `Resources/AppIcon.svg` 通过 JUCE 生成。
+安装镜像与 SHA256 文件位于 `build-release/packages/`。本地构建默认使用 ad-hoc 签名；正式站外分发需使用 Developer ID 签名并完成 Apple 公证。打包脚本验证应用签名、保留内嵌 helper 与许可证，并校验生成的 DMG。
 
-### 分发通道构建选项
+</details>
+
+<details>
+<summary><strong>运行测试与验证皮肤</strong></summary>
+
+```sh
+ctest --test-dir build --output-on-failure
+./build/MoonwakeSkinTool validate docs/skin-api/examples/CompleteThirdParty
+./build/MoonwakeSkinTool verify-docs \
+  --guide docs/skin-api/SKIN_DEVELOPER_GUIDE.md \
+  --example docs/skin-api/examples/CompleteThirdParty
+```
+
+原生 UI 测试需要已解锁的桌面，会打开测试窗口并切换焦点，适合独立交互会话或 CI 桌面。多个 `--filter` 可在同一会话中运行相关用例。已确认使用纯逻辑或合成 peer 的用例可使用 `--background-filter`，省略入口的原生窗口激活：
+
+```sh
+./build/MoonwakeTests.app/Contents/MacOS/MoonwakeTests --background-filter AutoSaveScheduler --background-filter "Search history"
+./build/MoonwakeTests.app/Contents/MacOS/MoonwakeTests --filter DailyListeningSettings --filter LyricsAppearancePanel
+```
+
+测试使用独立的临时配置目录，路径记录在日志中。`--background-filter` 仅影响测试入口，具体用例内的原生窗口与焦点操作仍需交互会话。
+
+修改 Skin API 后，用 `./build/MoonwakeSkinTool schema --output-dir docs/skin-api/schema --force` 同步生成 Schema。完整开发约定见 [AGENTS.md](AGENTS.md)。
+
+</details>
+
+<details>
+<summary><strong>分发通道与依赖许可</strong></summary>
 
 CMake 提供以下构建开关以区分开源分发与官方 Mac App Store 商业构建：
 
@@ -125,7 +128,10 @@ CMake 提供以下构建开关以区分开源分发与官方 Mac App Store 商�
 
 两个通道均在 `licenses/juce-dependencies/` 保留固定 JUCE 源码中的依赖版权与许可原文；开源通道另外保留 `licenses/juce/` provenance。构建复用同一目录切换通道时会更新相应材料。`MoonwakeDistributionBundle` 核对依赖原文的文件集合与 SHA-256，`MoonwakeDistributionNotices` 验证通道往返切换和陈旧文件清理。
 
-### Windows 适配
+</details>
+
+<details>
+<summary><strong>Windows 构建与验证范围</strong></summary>
 
 macOS 是优先验证平台。Windows 已加入平台格式选择、扫描 helper 部署、文件读取及系统媒体控制适配。设备播放和第三方 VST3 插件兼容性仍需在目标机器上验证。
 
@@ -163,47 +169,33 @@ Windows 启动时会在主窗口创建前设置应用身份 `com.samkuler.moonwa
 
 手动验收时播放两首带封面的曲目，在系统媒体面板检查标题、艺术家、专辑与播放状态，并测试媒体键的播放／暂停、上一首／下一首；在系统提供进度拖动控件时验证跳转。再检查无封面曲目、空队列、最小化、Studio / Listening 切换和退出后的会话清理。
 
-## 开发第三方皮肤
+</details>
 
-公开接口从 [Skin API 开发者指南](docs/skin-api/SKIN_DEVELOPER_GUIDE.md) 开始。配套目录还包含：
+## 文档与扩展
 
-- [错误码参考](docs/skin-api/ERROR_CODES.md)
-- [JSON Schema](docs/skin-api/schema/)
-- [可直接验证的第三方参考皮肤](docs/skin-api/examples/CompleteThirdParty/)
+| 内容 | 文档 |
+|---|---|
+| 桌面歌词、快捷键、搜索、歌曲过渡与关联视频 | [日常聆听](docs/daily-listening.md) |
+| WebDAV、在线目录、来源配对与音频缓存 | [音乐来源](docs/music-sources.md) |
+| 编写音乐来源扩展 | [Music Source API](docs/music-source-api.md) |
+| 定制布局、控件样式与皮肤包 | [Skin API 开发者指南](docs/skin-api/SKIN_DEVELOPER_GUIDE.md) |
+| 校验第三方皮肤 | [完整示例](docs/skin-api/examples/CompleteThirdParty/) · [Schema](docs/skin-api/schema/) · [错误码](docs/skin-api/ERROR_CODES.md) |
+| 系统监听与虚拟音频设备 | [macOS 系统音频](docs/system-audio-macos.md) |
+| 可选对象音频能力与分发材料 | [支持范围](docs/object-audio-support.md) · [构建与打包](docs/object-audio-packaging.md) |
 
-构建完成后，可以直接验证公开文档与示例：
+Skin API 1 使用包内 JSON、字体和图像定义布局与样式。播放行为和可访问性名称由应用维护。
 
-```sh
-./build/MoonwakeSkinTool schema --output-dir docs/skin-api/schema --force
-./build/MoonwakeSkinTool validate docs/skin-api/examples/CompleteThirdParty
-./build/MoonwakeSkinTool verify-docs \
-  --guide docs/skin-api/SKIN_DEVELOPER_GUIDE.md \
-  --example docs/skin-api/examples/CompleteThirdParty
-```
+## 数据存储
 
-Skin API 1 是声明式、受限的外观与布局接口。皮肤不能执行代码、访问网络或任意用户文件，也不能改变播放器操作的业务含义；只能引用皮肤包内经过验证的 JSON、字体和图像资源。
+播放状态、歌单、偏好和缓存保存在：
 
-## 运行时数据
+- **macOS**：`~/Library/Application Support/Moonwake/`
+- **Windows**：`%APPDATA%\Moonwake\`
 
-Moonwake 会在当前用户目录写入以下数据：
+在线音频支持缓存设置。在线歌词查找可以关闭，搜索历史可以删除、清空或停止记录。
 
-```text
-~/Library/Application Support/Moonwake/
-├── state.xml       # 队列及原始音乐路径、播放位置、工作区、音量、音频设备与插件格式偏好、输出布局、效果链、皮肤选择与开发皮肤目录
-├── presets.xml     # 听音方案与效果链预设；包含设备、路由、逐声道校准和插件状态
-├── plugins.xml     # 已扫描插件缓存
-├── Artwork/        # 从音乐标签或同目录图片生成的受限尺寸封面缓存
-├── Lyrics/         # 导入与选择的歌词、下载缓存、逐曲偏移和在线查找偏好
-└── Skins/          # 已安装的外部皮肤及内部校验元数据
-```
-
-Windows 使用 `%APPDATA%\Moonwake\`，其文件和子目录结构相同。
-
-应用包本身不会把播放的音乐复制到该目录。需要彻底清理开发运行数据时，先退出 Moonwake，再删除上面的 `Moonwake` 目录；这会同时清空保存状态、预设库、封面缓存、插件缓存与已安装皮肤。
-
-构建产物位于仓库的 `build/` 或 `build-*` 目录，均已被 `.gitignore` 排除。
-
-## 仓库结构
+<details>
+<summary><strong>源码目录</strong></summary>
 
 ```text
 Resources/Skins/   内置皮肤与布局
@@ -221,6 +213,14 @@ Tools/             MoonwakeSkinTool 入口
 docs/skin-api/     第三方 Skin API 公开文档、Schema 与示例
 ThirdParty/JUCE/   固定版本的 JUCE submodule（源码本体不进入 Moonwake 历史）
 ```
+
+</details>
+
+## 反馈与贡献
+
+通过 [Issues](https://github.com/SamKuler/Moonwake/issues) 报告问题，请附上系统版本、设备或插件信息、复现步骤和日志。公开日志前请移除凭据和私人路径。
+
+提交贡献前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [CLA.md](CLA.md)。
 
 ## 许可
 
@@ -241,6 +241,6 @@ Skin API 资料采用目录级例外：
 
 第三方皮肤不因使用 Skin API 而自动采用 Moonwake 的许可证；其作者应在皮肤 manifest 中声明自己有权使用的许可证。
 
-## 作者
+---
 
-Moonwake — by Sam Kuler
+<p align="center">Moonwake — by Sam Kuler</p>
