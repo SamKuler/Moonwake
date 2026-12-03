@@ -2,6 +2,7 @@
 
 #include "app/PlayerMusicSources.h"
 #include "ui/SourceItemTable.h"
+#include "ui/SearchHistoryEditor.h"
 #include "ui/UiContentTransition.h"
 
 #include <map>
@@ -68,7 +69,7 @@ private:
     void changePage (bool forward);
     void applyStyles();
     void updateActions();
-    void searchCatalog (const juce::String& text);
+    void searchCatalog (const juce::String& text, int group = 1);
     void searchTrackCell (int row, int column, juce::Point<int>);
     void openArtist (const juce::String& artistId);
     void openAlbum (const juce::String& albumId);
@@ -102,9 +103,9 @@ private:
     PlayerMusicSources& sources;
     JuceSkinAdapter& adapter;
     juce::ComboBox provider;
-    juce::TextEditor query;
-    juce::TextButton search { "Search" }, import { "Import extension" },
-        manage { "Music sources" }, navigateBackButton { "Back" }, navigateForwardButton { "Forward" }, artistSongs { "Songs" }, artistAlbumsTab { "Albums" },
+    SearchHistoryEditor query;
+    juce::TextButton search { "Search" }, history { "Recent searches" }, reviseSearch { "Change search" }, import { "Import extension" },
+        manage { "Music Sources" }, navigateBackButton { "Back" }, navigateForwardButton { "Forward" }, artistSongs { "Songs" }, artistAlbumsTab { "Albums" },
         moreArtistAlbums { "Load more albums" }, previous { "Previous" }, next { "Next" }, play { "Play" },
         enqueue { "Add to queue" }, addToPlaylist { "Add to playlist" }, link { "Open source link" }, save { "Save as new" }, update { "Update playlist" }, more { "Actions" }, reloadCollections { "Refresh" }, moreCollections { "Load more" };
     juce::Label status, emptyGuidance, resultsHeading, collectionStatus, artistAlbumsStatus, pagePosition;

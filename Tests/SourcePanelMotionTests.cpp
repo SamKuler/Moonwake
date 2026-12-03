@@ -10,7 +10,7 @@ namespace
 struct MotionHost final : juce::Component
 {
     void paint (juce::Graphics& g) override { g.fillAll (juce::Colour (0xfff2f0eb)); }
-    juce::ComponentPeer* createNewPeer (int flags, void*) override { return new TestComponentPeer (*this, flags); }
+    juce::ComponentPeer* createNewPeer (const juce::DesktopWindowOptions& options) override { return new TestComponentPeer (*this, options); }
 };
 template<class T> T* motionControl (juce::Component& root, const juce::String& title)
 {
@@ -72,7 +72,7 @@ public:
         MusicSourcesPanel panel (player.musicSources(), adapter, folders);
         host.addAndMakeVisible (panel);
         panel.setBounds (host.getLocalBounds());
-        auto* area = motionControl<juce::ComboBox> (panel, "Music sources");
+        auto* area = motionControl<juce::ComboBox> (panel, "Music Sources");
         expect (area != nullptr);
         if (! area) return;
         area->setSelectedId (1, juce::sendNotificationSync);

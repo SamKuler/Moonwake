@@ -325,6 +325,16 @@
                         "focusOrder": 170
                       },
                       {
+                        "id": "room-collection-15-history",
+                        "type": "component",
+                        "component": "library.search.history",
+                        "style": "textButton.catalogueIcon",
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 171
+                      },
+                      {
                         "id": "room-collection-16",
                         "type": "component",
                         "component": "library.count",
@@ -338,7 +348,7 @@
                     "id": "room-collection-17",
                     "type": "stack",
                     "grow": 1,
-                    "minHeight": 72,
+                    "minHeight": 84,
                     "children": [
                       {
                         "id": "room-collection-18",
@@ -360,11 +370,24 @@
                         "component": "library.empty",
                         "style": "label.default",
                         "anchors": {
-                          "top": 28,
+                          "left": 0,
                           "right": 0,
-                          "bottom": 0,
-                          "left": 0
-                        }
+                          "centerY": -18
+                        },
+                        "height": 44
+                      },
+                      {
+                        "id": "room-collection-19-action",
+                        "type": "component",
+                        "component": "library.emptyAction",
+                        "style": "textButton.default",
+                        "width": 144,
+                        "height": 32,
+                        "anchors": {
+                          "centerX": 0,
+                          "centerY": 25
+                        },
+                        "focusOrder": 181
                       }
                     ]
                   }
@@ -702,12 +725,26 @@
         "style": "label.default",
         "anchors": {
           "left": 180,
-          "right": 24,
+          "right": 64,
           "bottom": 112
         },
         "zIndex": 50,
         "height": 48,
         "shrink": 0
+      },
+      {
+        "id": "room-collection-67-actions",
+        "type": "component",
+        "component": "app.statusActions",
+        "style": "textButton.iconNeutral",
+        "width": 32,
+        "height": 32,
+        "focusOrder": 299,
+        "anchors": {
+          "right": 24,
+          "bottom": 120
+        },
+        "zIndex": 50
       },
       {
         "id": "room-collection-66",
@@ -778,11 +815,25 @@
                 "component": "queue.empty",
                 "style": "label.default",
                 "anchors": {
-                  "left": 0,
-                  "right": 0,
-                  "top": 0,
-                  "bottom": 0
+                  "left": 8,
+                  "right": 8,
+                  "centerY": -20
                 },
+                "visibleWhen": "not view.liveInput",
+                "height": 54
+              },
+              {
+                "id": "room-collection-64-browse",
+                "type": "component",
+                "component": "queue.browseLibrary",
+                "style": "textButton.default",
+                "width": 144,
+                "height": 30,
+                "anchors": {
+                  "centerX": 0,
+                  "centerY": 26
+                },
+                "focusOrder": 284,
                 "visibleWhen": "not view.liveInput"
               }
             ]
@@ -1134,6 +1185,16 @@
                             "focusOrder": 170
                           },
                           {
+                            "id": "live-branch-00--room-collection-83-history",
+                            "type": "component",
+                            "component": "library.search.history",
+                            "style": "textButton.catalogueIcon",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 171
+                          },
+                          {
                             "id": "live-branch-00--room-collection-84",
                             "type": "component",
                             "component": "library.count",
@@ -1147,7 +1208,7 @@
                         "id": "live-branch-00--room-collection-85",
                         "type": "stack",
                         "grow": 1,
-                        "minHeight": 72,
+                        "minHeight": 84,
                         "children": [
                           {
                             "id": "live-branch-00--room-collection-86",
@@ -1169,11 +1230,24 @@
                             "component": "library.empty",
                             "style": "label.default",
                             "anchors": {
-                              "top": 28,
+                              "left": 0,
                               "right": 0,
-                              "bottom": 0,
-                              "left": 0
-                            }
+                              "centerY": -18
+                            },
+                            "height": 44
+                          },
+                          {
+                            "id": "live-branch-00--room-collection-87-action",
+                            "type": "component",
+                            "component": "library.emptyAction",
+                            "style": "textButton.default",
+                            "width": 144,
+                            "height": 32,
+                            "anchors": {
+                              "centerX": 0,
+                              "centerY": 25
+                            },
+                            "focusOrder": 181
                           }
                         ]
                       }
@@ -1401,12 +1475,26 @@
             "style": "label.default",
             "anchors": {
               "left": 180,
-              "right": 24,
+              "right": 64,
               "bottom": 112
             },
             "zIndex": 50,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "live-branch-00--room-collection-135-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 1021,
+            "anchors": {
+              "right": 24,
+              "bottom": 120
+            },
+            "zIndex": 50
           },
           {
             "id": "live-branch-00--room-collection-134",
@@ -1477,11 +1565,25 @@
                     "component": "queue.empty",
                     "style": "label.default",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "left": 8,
+                      "right": 8,
+                      "centerY": -20
                     },
+                    "visibleWhen": "not view.liveInput",
+                    "height": 54
+                  },
+                  {
+                    "id": "live-branch-00--room-collection-132-browse",
+                    "type": "component",
+                    "component": "queue.browseLibrary",
+                    "style": "textButton.default",
+                    "width": 144,
+                    "height": 30,
+                    "anchors": {
+                      "centerX": 0,
+                      "centerY": 26
+                    },
+                    "focusOrder": 281,
                     "visibleWhen": "not view.liveInput"
                   }
                 ]
@@ -1838,6 +1940,16 @@
                             "focusOrder": 170
                           },
                           {
+                            "id": "room-collection-83-history",
+                            "type": "component",
+                            "component": "library.search.history",
+                            "style": "textButton.catalogueIcon",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 171
+                          },
+                          {
                             "id": "room-collection-84",
                             "type": "component",
                             "component": "library.count",
@@ -1851,7 +1963,7 @@
                         "id": "room-collection-85",
                         "type": "stack",
                         "grow": 1,
-                        "minHeight": 72,
+                        "minHeight": 84,
                         "children": [
                           {
                             "id": "room-collection-86",
@@ -1873,11 +1985,24 @@
                             "component": "library.empty",
                             "style": "label.default",
                             "anchors": {
-                              "top": 28,
+                              "left": 0,
                               "right": 0,
-                              "bottom": 0,
-                              "left": 0
-                            }
+                              "centerY": -18
+                            },
+                            "height": 44
+                          },
+                          {
+                            "id": "room-collection-87-action",
+                            "type": "component",
+                            "component": "library.emptyAction",
+                            "style": "textButton.default",
+                            "width": 144,
+                            "height": 32,
+                            "anchors": {
+                              "centerX": 0,
+                              "centerY": 25
+                            },
+                            "focusOrder": 181
                           }
                         ]
                       }
@@ -2215,12 +2340,26 @@
             "style": "label.default",
             "anchors": {
               "left": 180,
-              "right": 24,
+              "right": 64,
               "bottom": 112
             },
             "zIndex": 50,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "room-collection-135-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 299,
+            "anchors": {
+              "right": 24,
+              "bottom": 120
+            },
+            "zIndex": 50
           },
           {
             "id": "room-collection-134",
@@ -2291,11 +2430,25 @@
                     "component": "queue.empty",
                     "style": "label.default",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "left": 8,
+                      "right": 8,
+                      "centerY": -20
                     },
+                    "visibleWhen": "not view.liveInput",
+                    "height": 54
+                  },
+                  {
+                    "id": "room-collection-132-browse",
+                    "type": "component",
+                    "component": "queue.browseLibrary",
+                    "style": "textButton.default",
+                    "width": 144,
+                    "height": 30,
+                    "anchors": {
+                      "centerX": 0,
+                      "centerY": 26
+                    },
+                    "focusOrder": 284,
                     "visibleWhen": "not view.liveInput"
                   }
                 ]
@@ -2652,6 +2805,16 @@
                             "focusOrder": 170
                           },
                           {
+                            "id": "live-branch-02--room-collection-15-history",
+                            "type": "component",
+                            "component": "library.search.history",
+                            "style": "textButton.catalogueIcon",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 171
+                          },
+                          {
                             "id": "live-branch-02--room-collection-16",
                             "type": "component",
                             "component": "library.count",
@@ -2665,7 +2828,7 @@
                         "id": "live-branch-02--room-collection-17",
                         "type": "stack",
                         "grow": 1,
-                        "minHeight": 72,
+                        "minHeight": 84,
                         "children": [
                           {
                             "id": "live-branch-02--room-collection-18",
@@ -2687,11 +2850,24 @@
                             "component": "library.empty",
                             "style": "label.default",
                             "anchors": {
-                              "top": 28,
+                              "left": 0,
                               "right": 0,
-                              "bottom": 0,
-                              "left": 0
-                            }
+                              "centerY": -18
+                            },
+                            "height": 44
+                          },
+                          {
+                            "id": "live-branch-02--room-collection-19-action",
+                            "type": "component",
+                            "component": "library.emptyAction",
+                            "style": "textButton.default",
+                            "width": 144,
+                            "height": 32,
+                            "anchors": {
+                              "centerX": 0,
+                              "centerY": 25
+                            },
+                            "focusOrder": 181
                           }
                         ]
                       }
@@ -2919,12 +3095,26 @@
             "style": "label.default",
             "anchors": {
               "left": 180,
-              "right": 24,
+              "right": 64,
               "bottom": 112
             },
             "zIndex": 50,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "live-branch-02--room-collection-67-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 1024,
+            "anchors": {
+              "right": 24,
+              "bottom": 120
+            },
+            "zIndex": 50
           },
           {
             "id": "live-branch-02--room-collection-66",
@@ -2995,11 +3185,25 @@
                     "component": "queue.empty",
                     "style": "label.default",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "left": 8,
+                      "right": 8,
+                      "centerY": -20
                     },
+                    "visibleWhen": "not view.liveInput",
+                    "height": 54
+                  },
+                  {
+                    "id": "live-branch-02--room-collection-64-browse",
+                    "type": "component",
+                    "component": "queue.browseLibrary",
+                    "style": "textButton.default",
+                    "width": 144,
+                    "height": 30,
+                    "anchors": {
+                      "centerX": 0,
+                      "centerY": 26
+                    },
+                    "focusOrder": 281,
                     "visibleWhen": "not view.liveInput"
                   }
                 ]

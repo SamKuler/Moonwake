@@ -313,8 +313,10 @@ private:
         if (entry == SkinLayoutEntry::immersive) statePaths.insert ("window.fullscreen");
         if (entry == SkinLayoutEntry::collection || entry == SkinLayoutEntry::online) statePaths.insert ("view.navigationCanGoBack");
         auto samples = skinLayoutStateSamples (statePaths);
-        if (! supportsSourcesSection)
-            std::erase_if (samples, [] (const auto& state) { return state.settingsSection == SettingsSection::sources; });
+        std::erase_if (samples, [&] (const auto& state)
+        {
+            return definition.projectState (state).settingsSection != state.settingsSection;
+        });
         definition.validationStates = samples;
         std::erase_if (definition.validationStates, [&] (const auto& state)
         {
@@ -812,7 +814,13 @@ private:
         if (! declaredSections.empty())
         {
             for (const auto section : declaredSections)
-                if (! require ("settings.section." + juce::String (settingsSectionName (section).data()))) return false;
+            {
+                const auto group = settingsSectionGroup (section);
+                const bool hasGroup = group != section
+                    && std::find (declaredSections.begin(), declaredSections.end(), group) != declaredSections.end();
+                if ((! hasGroup || group == settingsSectionGroup (viewState.settingsSection))
+                    && ! require ("settings.section." + juce::String (settingsSectionName (section).data()))) return false;
+            }
             if (! state.visibleComponents.contains ("settings.close") && ! state.visibleComponents.contains ("settings.open"))
             {
                 fail ("LAYOUT011", "settings.close", "Sectioned Settings must provide a visible close or Settings toggle.");

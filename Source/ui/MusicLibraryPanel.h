@@ -6,6 +6,7 @@
 #include "skin/SkinComponentBindings.h"
 #include "ui/SkinTableListBox.h"
 #include "PlaylistGridComponent.h"
+#include "SearchHistoryEditor.h"
 #include "AlbumArtworkComponent.h"
 
 #include <functional>
@@ -30,6 +31,7 @@ public:
     bool startPlayback();
     void finishEditing();
     void setEnabled (bool);
+    void configureCollectionHistory (SearchHistoryEditor&);
     void setQuery (const juce::String&);
     void selectCollection (const juce::String&);
     void showLibrary();
@@ -38,7 +40,7 @@ public:
     void showPlayer();
     void showQueueActions (juce::Component& anchor);
     void showQueueTrackActions (const TrackItem&, juce::Component& anchor);
-    void showQueueTrackActions (std::vector<TrackItem>, juce::Component& anchor);
+    bool showQueueTrackActions (const std::vector<TrackItem>&, const juce::PopupMenu::Options&);
     [[nodiscard]] Page page() const { return currentPage; }
     [[nodiscard]] bool canGoBack() const { return ! navigationHistory.empty(); }
     void updateNavigation (bool libraryPageSupported, bool showingPage = true);
@@ -80,10 +82,12 @@ private:
     void recordPlaybackOrigins (const juce::String&, const std::vector<juce::String>&,
                                 const std::unordered_set<std::string>& previousQueueIds = {});
     void showActions();
-    void showActionsForTracks (std::vector<TrackItem>, juce::String origin,
-                               juce::Component& anchor, bool includeCollectionActions);
-    void showCollectionActions (const juce::String&);
-    void performAction (int, std::vector<juce::String>, std::vector<juce::String>, juce::String);
+    bool showSelectedTrackActions (const juce::PopupMenu::Options&);
+    bool showTrackActions (const std::vector<TrackItem>&, const juce::String& origin, const juce::PopupMenu::Options&);
+    void showCollectionActions (const juce::String&, const juce::PopupMenu::Options&);
+    void runEmptyAction();
+    void performAction (int, const std::vector<juce::String>&, const std::vector<juce::String>&,
+                        const juce::String&);
     void changed (bool success = true);
     void newPlaylist();
     void beginRename();
@@ -91,6 +95,7 @@ private:
     void removeSelection();
     void restoreSelection();
     void applyViewSort();
+    std::vector<LibraryCollection> availableCollections (const juce::String& candidate) const;
     void refreshRows();
     void refreshOverview();
     void refreshDescription();
@@ -105,12 +110,14 @@ private:
     AlbumArtworkComponent detailCover;
     juce::ThreadPool artworkJobs { 1 };
     juce::TextButton onlineOpen { "Online" };
-    juce::TextButton libraryOpen { "Library" }, playerOpen { "Now playing" }, back { "Back to library" };
-    juce::TextButton browsePlaylists { "Playlists" }, browseAlbums { "Albums" }, browseArtists { "Artists" };
-    juce::TextButton browseSongs { "Songs" }, browseFavourites { "Favourites" }, browseQueue { "Play queue" };
+    juce::TextButton libraryOpen { "Library" }, playerOpen { "Now Playing" }, back { "Back to library" };
+    juce::TextButton browsePlaylists { "Playlists" }, browseAlbums { "Albums" }, browseArtists { "Artists" }, browseFolders { "Folders" };
+    juce::TextButton browseSongs { "Songs" }, browseFavourites { "Favourites" }, browseQueue { "Play Queue" };
     juce::TextButton changeArtwork { "Change cover" };
     juce::TextButton play { "Play" }, shufflePlay { "Shuffle" };
-    juce::TextEditor gridSearch;
+    juce::TextButton emptyAction, overviewHistory;
+    SearchHistoryEditor gridSearch;
+    juce::Component::SafePointer<SearchHistoryEditor> collectionSearch;
     juce::Label description, breadcrumb;
     juce::ComboBox collections;
     juce::TextButton actions { "Actions" }, create { "New playlist" };

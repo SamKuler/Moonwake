@@ -1,6 +1,7 @@
 #include <juce_core/juce_core.h>
 
 #include "app/AutoSaveScheduler.h"
+#include "ui/StatusFeedback.h"
 
 namespace
 {
@@ -52,6 +53,91 @@ public:
             expect (! scheduler.observe (4, 100.0));
             expect (! scheduler.observe (4, 10.0));
             expect (scheduler.observe (4, 11.0));
+        }
+
+        beginTest ("autosave notices persist independently of transient notices and other errors");
+        {
+            using Source = StatusFeedback::ErrorSource;
+            StatusFeedback feedback;
+            feedback.showSuccess ("Export completed", 1.0);
+            expect (! feedback.expireSuccess (7.9));
+            expect (feedback.expireSuccess (8.0));
+            expect (feedback.message().isEmpty());
+
+            expect (feedback.setError (Source::autoSave, "State folder is read-only"));
+            feedback.showSuccess ("Export completed", 9.0);
+            expect (! feedback.expireSuccess (120.0));
+            expectEquals (feedback.message(), juce::String ("State folder is read-only"));
+            expect (feedback.setError (Source::remotePlayback, "Connection lost"));
+            expectEquals (feedback.message(), juce::String ("Connection lost"));
+            expect (feedback.setError (Source::remotePlayback, {}));
+            expectEquals (feedback.message(), juce::String ("State folder is read-only"));
+            expect (feedback.setError (Source::operation, "Import failed"));
+            expect (feedback.setError (Source::autoSave, {}));
+            expectEquals (feedback.message(), juce::String ("Import failed"));
+            expect (feedback.dismissError (feedback.error()->sequence));
+            expect (feedback.message().isEmpty());
+        }
+
+        beginTest ("dismiss acknowledges repeated autosave failures until the error changes or recurs");
+        {
+            using Source = StatusFeedback::ErrorSource;
+            StatusFeedback feedback;
+            expect (feedback.setError (Source::autoSave, "State folder is read-only"));
+            const auto dismissed = feedback.error()->sequence;
+            expect (feedback.dismissError (dismissed));
+            expect (! feedback.setError (Source::autoSave, "State folder is read-only"));
+            expect (feedback.message().isEmpty());
+
+            expect (feedback.setError (Source::autoSave, {}));
+            expect (feedback.setError (Source::autoSave, "State folder is read-only"));
+            expect (! feedback.dismissError (dismissed));
+            expectEquals (feedback.message(), juce::String ("State folder is read-only"));
+        }
+
+        beginTest ("Escape dismisses the visible error when a skin omits notification actions");
+        {
+            using Source = StatusFeedback::ErrorSource;
+            StatusFeedback feedback;
+            expect (feedback.setError (Source::autoSave, "State folder is read-only"));
+            expect (feedback.setError (Source::remotePlayback, "Connection lost"));
+            expect (! feedback.dismissFromEscape (true));
+            expectEquals (feedback.message(), juce::String ("Connection lost"));
+            expect (feedback.dismissFromEscape (false));
+            expectEquals (feedback.message(), juce::String ("State folder is read-only"));
+            expect (! feedback.setError (Source::remotePlayback, "Connection lost"));
+            expect (feedback.setError (Source::autoSave, {}));
+            expect (feedback.message().isEmpty());
+            feedback.showSuccess ("Export completed", 1.0);
+            expect (feedback.dismissFromEscape (false));
+            expect (feedback.message().isEmpty());
+        }
+
+        beginTest ("Preference stores clear their own errors even when the diagnostic text matches");
+        {
+            using Source = StatusFeedback::ErrorSource;
+            StatusFeedback feedback;
+            expect (feedback.setError (Source::operation, "Playlist export failed"));
+            const juce::String detail = "Preferences could not be saved";
+            expect (feedback.setError (Source::desktopPreferences, detail));
+            const auto desktopNotice = feedback.error()->sequence;
+            expect (feedback.setError (Source::lyricsPreferences, detail));
+            expect (feedback.setError (Source::lyricsPreferences, {}));
+            expect (feedback.error() != nullptr && feedback.error()->sequence == desktopNotice);
+            expect (feedback.setError (Source::desktopPreferences, {}));
+            expectEquals (feedback.message(), juce::String ("Playlist export failed"));
+        }
+
+        beginTest ("A recovered skin layout leaves errors from other sources visible");
+        {
+            using Source = StatusFeedback::ErrorSource;
+            StatusFeedback feedback;
+            expect (feedback.setError (Source::searchHistory, "Search history backup could not be refreshed"));
+            expect (feedback.setError (Source::skinLayout, "Skin layout could not be applied"));
+            expect (feedback.setError (Source::skinLayout, {}));
+            expectEquals (feedback.message(), juce::String ("Search history backup could not be refreshed"));
+            expect (feedback.setError (Source::searchHistory, {}));
+            expect (feedback.message().isEmpty());
         }
     }
 };

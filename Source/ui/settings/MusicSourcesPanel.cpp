@@ -4,6 +4,7 @@
 namespace
 {
 constexpr std::array<int, 6> cacheBudgetsMiB { 256, 512, 1024, 2048, 4096, 8192 };
+constexpr auto saveBeforeImport = "Save the connection to import.";
 
 void label (juce::Label& l, const juce::String& text)
 {
@@ -68,7 +69,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         if (! dynamic_cast<juce::Label*> (&c)) c.setExplicitFocusOrder (++order);
     };
     addControl (areaLabel); addControl (area);
-    label (areaLabel, "Music sources"); area.setTitle ("Music sources");
+    label (areaLabel, "Music Sources"); area.setTitle ("Music Sources");
     area.addItem ("Folders", folders);
     area.addItem ("WebDAV", webDav);
     area.addItem ("Extensions", extensions);
@@ -92,24 +93,29 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     const juce::StringArray names { "Name", "Server URL", "Root path", "User", "Password" };
     for (size_t i = 0; i < fields.size(); ++i)
     {
-        label (fieldLabels[i], names[static_cast<int> (i)]);
-        fields[i].setTitle (names[static_cast<int> (i)]);
+        const auto& fieldName = names[static_cast<int> (i)];
+        label (fieldLabels[i], i < 2 ? fieldName + " (required)" : fieldName);
+        fields[i].setTitle (fieldName);
         addControl (fieldLabels[i]); addControl (fields[i]);
         fields[i].onTextChange = [this]
         {
             if (updating) return;
-            browsing = tested = false;
-            items.deselectAllRows(); refresh();
+            resetWebDavListing();
+            refresh();
         };
     }
+    fields[0].setDescription ("Required to save a connection.");
+    fields[1].setDescription ("Required to test, browse or save a connection.");
     fields[4].setPasswordCharacter (0x2022);
     fields[4].setTooltip ("Leave blank to keep the saved password for this server and user.");
+    test.setTooltip ("Check the server and credentials before saving.");
+    list.setTooltip ("Browse folders before or after saving the connection.");
     for (auto* c : std::initializer_list<juce::Component*> { &test, &list, &save, &directory, &up, &edit, &open, &add, &items,
         &extensionLabel, &installed, &enabled, &extensionActions, &inspect, &accept, &dismiss,
         &providerLabel, &provider, &catalogueLabel, &catalogue, &playbackLabel, &playback,
         &qualityLabel, &quality, &lyricsLabel, &lyrics, &updateNotice, &homepage, &updateLink, &budgetLabel, &cacheBudget, &usage, &measure, &clear,
         &assignments, &candidate, &cacheModeLabel, &cacheMode, &preloadLabel, &preloadCount, &preloadStatus }) addControl (*c);
-    label (assignments, "Online sources");
+    label (assignments, "Online Sources");
     label (candidate, "Package to install");
     status.setTitle ("Source task status"); progress.setTitle ("Source task progress");
     feedback.addAndMakeVisible (status); feedback.addAndMakeVisible (progress); feedback.addAndMakeVisible (cancel);
@@ -147,16 +153,9 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     connections.onChange = [this] { if (! updating) selectConnection(); };
     test.onClick = [this] { browse ({}, false); };
     list.onClick = [this] { browse(); };
-    save.onClick = [this]
-    {
-        if (sources.saveConnection (draft()).failed()) { refresh(); return; }
-        if (connectionId.isEmpty()) connectionId = sources.view().configuration.webDavConnections.back().id;
-        fields[4].setText ({}, false);
-        if (sources.view().error.isEmpty()) browse();
-        else { browsing = tested = false; refresh(); }
-    };
+    save.onClick = [this] { saveConnection(); };
     connectionActions.onClick = [this] { confirmRemoval (true); };
-    edit.onClick = [this] { browsing = false; refresh(); fields[0].grabKeyboardFocus(); };
+    edit.onClick = [this] { resetWebDavListing(); refresh(); fields[0].grabKeyboardFocus(); };
     up.onClick = [this]
     {
         const auto& path = sources.view().directory;
@@ -164,7 +163,7 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     };
     open.onClick = [this] { drill(); };
     add.onClick = [this] { importSelection(); };
-    cancel.onClick = [this] { sources.cancel(); browsing = tested = false; refresh(); };
+    cancel.onClick = [this] { sources.cancel(); resetWebDavListing(); refresh(); };
     installed.onChange = [this]
     { if (! updating) { extensionId = extensionIds[installed.getSelectedItemIndex()]; refresh(); } };
     inspect.setTitle ("Import extension");
@@ -269,29 +268,81 @@ WebDavDraft MusicSourcesPanel::draft() const
 }
 void MusicSourcesPanel::selectConnection()
 {
-    contentTransition.replace (contentBounds, [this]
+    const auto nextId = connectionIds[connections.getSelectedItemIndex()];
+    if (nextId == connectionId) return;
+    connectionDrafts.insert_or_assign (connectionId, draft());
+    contentTransition.replace (contentBounds, [this, nextId]
     {
-        connectionId = connectionIds[connections.getSelectedItemIndex()];
-        const auto& all = sources.view().configuration.webDavConnections;
-        const auto found = std::find_if (all.begin(), all.end(), [this] (const auto& c) { return c.id == connectionId; });
-        const auto c = found != all.end() ? *found : WebDavConnection {};
-        juce::StringArray values { c.name, c.baseUrl, c.rootPath, c.username, juce::String {} };
-        for (size_t i = 0; i < fields.size(); ++i) fields[i].setText (values[static_cast<int> (i)], false);
-        browsing = tested = false; items.deselectAllRows(); refresh();
+        showConnection (nextId);
+        refresh();
     });
+}
+void MusicSourcesPanel::showConnection (juce::String id)
+{
+    resetWebDavListing();
+    connectionId = std::move (id);
+    connections.setSelectedItemIndex (connectionIds.indexOf (connectionId), juce::dontSendNotification);
+    WebDavDraft values;
+    if (auto savedDraft = connectionDrafts.extract (connectionId); ! savedDraft.empty())
+        values = std::move (savedDraft.mapped());
+    else
+    {
+        const auto& all = sources.view().configuration.webDavConnections;
+        const auto saved = std::find_if (all.begin(), all.end(), [this] (const auto& c) { return c.id == connectionId; });
+        if (saved != all.end()) values = { saved->id, saved->name, saved->baseUrl, saved->rootPath, saved->username, {} };
+    }
+    fields[0].setText (values.name, false);
+    fields[1].setText (values.baseUrl, false);
+    fields[2].setText (values.rootPath, false);
+    fields[3].setText (values.username, false);
+    // Reset both the bound text value and password undo history on a connection change.
+    fields[4].setText ({}, false);
+    fields[4].clear();
+    fields[4].setText (values.password.value_or (juce::String {}), false);
+}
+void MusicSourcesPanel::saveConnection()
+{
+    if (! save.isEnabled() || sources.view().busy || connectionIds[connections.getSelectedItemIndex()] != connectionId) return;
+    const auto submitted = draft();
+    const auto result = sources.saveConnection (submitted);
+    if (result.failed())
+    {
+        connectionFeedback = result.getErrorMessage();
+        refresh();
+        return;
+    }
+
+    const auto& v = sources.view();
+    showConnection (submitted.id.isEmpty() ? v.configuration.webDavConnections.back().id : submitted.id);
+    if (v.error.isEmpty()) browse();
+    else
+    {
+        connectionFeedback = v.error;
+        refresh();
+    }
+}
+void MusicSourcesPanel::resetWebDavListing()
+{
+    sources.cancelBrowse (pendingWebDavListing);
+    pendingWebDavListing = {};
+    browsing = tested = false;
+    connectionFeedback.clear();
+    const juce::ScopedValueSetter<bool> guard (updating, true);
+    items.deselectAllRows();
 }
 void MusicSourcesPanel::browse (juce::String path, bool showEntries)
 {
-    items.deselectAllRows();
+    if (sources.view().busy) return;
+    resetWebDavListing();
     browsing = showEntries; tested = ! showEntries;
-    sources.browse (draft(), std::move (path)); refresh();
+    pendingWebDavListing = sources.browse (draft(), std::move (path));
+    refresh();
 }
 const WebDavEntry* MusicSourcesPanel::entry() const
 {
-    const auto& entries = sources.view().entries;
     const auto index = items.getSelectedRow();
-    return browsing && juce::isPositiveAndBelow (index, static_cast<int> (entries.size()))
-        ? &entries[static_cast<size_t> (index)] : nullptr;
+    return browsing && juce::isPositiveAndBelow (index, static_cast<int> (displayedEntries.size()))
+        ? &displayedEntries[static_cast<size_t> (index)] : nullptr;
 }
 void MusicSourcesPanel::drill()
 {
@@ -300,16 +351,22 @@ void MusicSourcesPanel::drill()
 void MusicSourcesPanel::importSelection()
 {
     const auto& v = sources.view();
-    if (! browsing || v.browsedConnectionId.isEmpty() || v.browsedConnectionId != connectionId) return;
-    if (const auto* e = entry(); e && ! e->directory) sources.importFile (v.browsedConnectionId, *e);
-    else sources.importDirectory (v.browsedConnectionId, entry() ? entry()->path : v.directory);
+    if (! canImportSelection()) return;
+    const auto* selected = entry();
+    if (selected && ! selected->directory) sources.importFile (connectionId, *selected);
+    else sources.importDirectory (connectionId, selected ? selected->path : v.directory);
+}
+bool MusicSourcesPanel::canImportSelection() const
+{
+    const auto& v = sources.view();
+    return browsing && ! v.busy && connectionId.isNotEmpty() && v.browsedConnectionId == connectionId;
 }
 void MusicSourcesPanel::switchArea()
 {
     scroll.setViewPosition (0, 0);
     for (size_t i = 0; i < navigation.size(); ++i)
         navigation[i].setToggleState (area.getSelectedItemIndex() == static_cast<int> (i), juce::dontSendNotification);
-    tested = false;
+    if (area.getSelectedId() != webDav && (tested || sources.isBrowsePending (pendingWebDavListing))) resetWebDavListing();
     completedBeforeCache.clear();
     cacheReadPending = area.getSelectedId() == cache;
     if (cacheReadPending && ! sources.view().busy)
@@ -324,6 +381,20 @@ void MusicSourcesPanel::importExtension()
     area.setSelectedId (extensions, juce::sendNotificationSync);
     chooseScript ({});
 }
+bool MusicSourcesPanel::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    return ! sources.view().busy && files.size() == 1 && juce::File (files[0]).hasFileExtension ("js");
+}
+
+void MusicSourcesPanel::filesDropped (const juce::StringArray& files, int, int)
+{
+    if (! isInterestedInFileDrag (files)) return;
+    area.setSelectedId (extensions, juce::sendNotificationSync);
+    replacementId.clear();
+    sources.inspect (juce::File (files[0]));
+    refresh();
+}
+
 void MusicSourcesPanel::chooseScript (juce::String replaceId)
 {
     chooser = std::make_unique<juce::FileChooser> ("Inspect a music source extension", juce::File {}, "*.js");
@@ -382,10 +453,13 @@ void MusicSourcesPanel::confirmRemoval (bool connection)
                 || ! (connection ? safe->connectionActions : safe->extensionActions).isShowing()
                 || id != (connection ? safe->connectionId : safe->extensionId)) return;
             if (connection && safe->sources.removeConnection (id).wasOk())
-            {
-                safe->connectionId.clear(); safe->refresh(); safe->selectConnection();
-            }
+                safe->showConnection ({});
             else if (! connection) safe->sources.removeSource (id);
+            if (connection)
+            {
+                const auto& view = safe->sources.view();
+                safe->connectionFeedback = view.error.isNotEmpty() ? view.error : view.message;
+            }
             safe->refresh();
         });
 }
@@ -411,6 +485,13 @@ void MusicSourcesPanel::updatePreferences()
     }
     const auto* cat = OnlineMusicCatalog::selected (config, providerId, false);
     const auto* play = OnlineMusicCatalog::selected (config, providerId, true);
+    juce::String pairing = "Online Sources";
+    if (cat && ! play) pairing += juce::String::fromUTF8 (" · Playback requires a source with Resolve.");
+    else if (play && ! cat) pairing += juce::String::fromUTF8 (" · Browsing requires a catalogue for this provider.");
+    else if (play && cat && play->protocol == MusicSourceProtocol::lxDesktop
+             && ! OnlineMusicCatalog::supports (*cat, providerId, "details"))
+        pairing += juce::String::fromUTF8 (" · LX playback requires catalogue Details.");
+    label (assignments, pairing);
     populate (catalogue, names, cat ? catalogIds.indexOf (cat->id) : -1);
     catalogue.setTextWhenNothingSelected (names.isEmpty() ? "No catalogue extension" : "Choose catalogue");
     populate (playback, players, play ? playbackIds.indexOf (play->id) : -1);
@@ -438,6 +519,13 @@ void MusicSourcesPanel::preferencesChanged()
 }
 void MusicSourcesPanel::refresh()
 {
+    // The selector's change notification can still be queued when a source task updates the view.
+    const int selectedConnection = connections.getSelectedItemIndex();
+    if (selectedConnection >= 0 && connectionIds[selectedConnection] != connectionId)
+    {
+        selectConnection();
+        return;
+    }
     const auto& v = sources.view();
     const auto& imported = v.configuration.importedSources;
     const auto selectedExtension = std::find_if (imported.begin(), imported.end(),
@@ -494,8 +582,10 @@ void MusicSourcesPanel::refreshContent()
     populate (connections, names, connectionIds.indexOf (connectionId));
     label (connectionLabel, config.webDavConnections.empty() ? "New connection" : "Connection");
     const bool hasServer = fields[1].getText().trim().isNotEmpty();
+    const bool canSave = hasServer && fields[0].getText().trim().isNotEmpty();
     test.setEnabled (! v.busy && hasServer); list.setEnabled (! v.busy && hasServer);
-    save.setEnabled (! v.busy && hasServer && fields[0].getText().trim().isNotEmpty());
+    save.setEnabled (! v.busy && canSave);
+    save.setTooltip (canSave ? "Save the connection to browse and import music." : "Enter a Name and Server URL to save.");
     extensionIds.clear(); names.clear();
     for (const auto& s : config.importedSources) { names.add (s.name); extensionIds.add (s.id); }
     populate (installed, names, extensionIds.indexOf (extensionId));
@@ -527,22 +617,44 @@ void MusicSourcesPanel::refreshContent()
     updateDirectoryActions();
     connectionActions.setEnabled (! v.busy && connectionId.isNotEmpty());
     label (directory, fields[0].getText().trim() + "  /" + v.directory);
-    label (status, (area.getSelectedId() == cache && completedBeforeCache.isNotEmpty() ? completedBeforeCache + " " : juce::String {})
-        + (v.message.isEmpty() ? juce::String {} : v.message + " ") + (v.error.isNotEmpty() ? v.error
-        : v.busy ? (v.processed > 0 ? "Processed " + juce::String (v.processed) : juce::String::fromUTF8 (area.getSelectedId() == cache && ! cacheReadPending ? "Updating audio cache…" : "Working…"))
-        : tested ? juce::String ("Connection successful.") : juce::String {}));
+    juce::StringArray statusParts;
+    const bool isWebDav = area.getSelectedId() == webDav;
+    if (area.getSelectedId() == cache && completedBeforeCache.isNotEmpty()) statusParts.add (completedBeforeCache);
+    if (! isWebDav || (connectionFeedback.isEmpty() && (browsing || tested)))
+    {
+        if (v.message.isNotEmpty()) statusParts.add (v.message);
+        if (v.error.isNotEmpty()) statusParts.add (v.error);
+    }
+    if (v.busy && v.error.isEmpty())
+        statusParts.add (v.processed > 0 ? "Processed " + juce::String (v.processed)
+            : juce::String::fromUTF8 (area.getSelectedId() == cache && ! cacheReadPending ? "Updating audio cache…" : "Working…"));
+    else if (isWebDav && ! v.busy)
+    {
+        if (connectionFeedback.isNotEmpty()) statusParts.add (connectionFeedback);
+        else if (v.error.isEmpty())
+        {
+            if (tested) statusParts.add ("Connection successful.");
+            else if (browsing && ! canImportSelection()) statusParts.add (saveBeforeImport);
+        }
+    }
+    label (status, statusParts.joinIntoString (" "));
     if (v.cacheUsage)
         label (usage, juce::File::descriptionOfSizeInBytes (v.cacheUsage->used) + " used of "
-            + juce::File::descriptionOfSizeInBytes (v.cacheUsage->limit) + " · "
+            + juce::File::descriptionOfSizeInBytes (v.cacheUsage->limit) + juce::String::fromUTF8 (" · ")
             + juce::File::descriptionOfSizeInBytes (v.cacheUsage->cleared) + " cleared");
     items.updateContent(); items.repaint(); resized();
 }
 void MusicSourcesPanel::updateDirectoryActions()
 {
     const auto& v = sources.view();
-    open.setEnabled (! v.busy && entry() && entry()->directory);
-    add.setEnabled (! v.busy && connectionId.isNotEmpty() && v.browsedConnectionId == connectionId && browsing);
-    add.setButtonText (entry() ? "Import selection" : "Import current folder");
+    const auto* selected = entry();
+    const bool importable = canImportSelection();
+    const bool needsSave = browsing && ! v.busy && v.error.isEmpty() && ! importable;
+    open.setEnabled (! v.busy && selected && selected->directory);
+    add.setEnabled (importable);
+    add.setButtonText (selected ? "Import selection" : "Import current folder");
+    add.setTooltip (needsSave ? saveBeforeImport : add.getButtonText());
+    edit.setTooltip (needsSave ? "Edit or save this connection." : "Edit connection");
     up.setEnabled (! v.busy && v.directory.isNotEmpty());
 }
 

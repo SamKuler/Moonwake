@@ -20,7 +20,7 @@ if (APPLE)
     set(MOONWAKE_NOW_PLAYING_SOURCE Source/app/MacNowPlayingBridge.mm)
     set(MOONWAKE_SYSTEM_PLAYBACK_SOURCE Source/audio/SystemPlayback_mac.mm Source/audio/SystemMediaAsset_mac.mm)
     set_source_files_properties(${MOONWAKE_SYSTEM_PLAYBACK_SOURCE} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    set(MOONWAKE_DESKTOP_PLATFORM_SOURCES Source/app/DesktopIntegration.mm)
+    set(MOONWAKE_DESKTOP_PLATFORM_SOURCES Source/app/DesktopIntegration.mm Source/ui/AssociatedVideoWindow.mm)
     set_source_files_properties(${MOONWAKE_DESKTOP_PLATFORM_SOURCES} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set(MOONWAKE_MAC_APP_SOURCES Source/ui/PlayerWindowMac.mm)
     set_source_files_properties(Source/app/MacNowPlayingBridge.mm Source/ui/PlayerWindowMac.mm Source/ui/NativeWindowAppearance.mm Source/audio/LiveAudioCapture_mac.mm
@@ -308,6 +308,8 @@ set(MOONWAKE_SOURCES
     Source/app/UpdateService.cpp
     Source/app/VideoAssociations.cpp
     Source/library/SearchHistory.cpp
+    Source/ui/DesktopLyricsWindow.cpp
+    Source/ui/MainDailyListening.cpp
     ${MOONWAKE_MAC_SOURCES}
     ${MOONWAKE_NOW_PLAYING_SOURCE}
     ${MOONWAKE_MUSIC_SOURCE_FILES}
@@ -418,7 +420,9 @@ set(MOONWAKE_SOURCES
     Source/ui/settings/AudioSettingsPanel.cpp
     Source/ui/settings/PluginSettingsPanel.cpp
     Source/ui/settings/SkinLibraryPanel.cpp
+    Source/ui/settings/DailyListeningSettingsPanel.cpp
     Source/ui/settings/LyricsAppearancePanel.cpp
+    Source/ui/settings/LyricsFontPicker.cpp
     Source/ui/settings/LyricsFontPreview.cpp
     Source/ui/AlbumArtworkComponent.cpp
     Source/ui/TapeMachineArtwork.cpp
@@ -723,6 +727,7 @@ add_executable(MoonwakeTests
         Source/app/UpdateService.cpp
         Source/app/VideoAssociations.cpp
         Source/library/SearchHistory.cpp
+        Source/ui/DesktopLyricsWindow.cpp
         ${MOONWAKE_MAC_SOURCES}
         ${MOONWAKE_NOW_PLAYING_SOURCE}
         ${MOONWAKE_MUSIC_SOURCE_FILES}
@@ -834,7 +839,9 @@ add_executable(MoonwakeTests
         Source/ui/settings/AudioSettingsPanel.cpp
         Source/ui/settings/PluginSettingsPanel.cpp
         Source/ui/settings/SkinLibraryPanel.cpp
+        Source/ui/settings/DailyListeningSettingsPanel.cpp
         Source/ui/settings/LyricsAppearancePanel.cpp
+        Source/ui/settings/LyricsFontPicker.cpp
         Source/ui/settings/LyricsFontPreview.cpp
         Source/ui/AlbumArtworkComponent.cpp
         Source/ui/TapeMachineArtwork.cpp
@@ -869,6 +876,8 @@ add_executable(MoonwakeTests
         Tests/PresetControlsTests.cpp
         Tests/OutputCalibrationTests.cpp
         Tests/OutputCalibrationComponentTests.cpp
+        Tests/DailyListeningSettingsTests.cpp
+        Tests/DesktopLyricsTests.cpp
         Tests/DesktopServicesTests.cpp
         Tests/SearchHistoryTests.cpp
         Tests/SongTransitionTests.cpp

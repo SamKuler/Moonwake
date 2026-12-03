@@ -5,8 +5,9 @@
 #include "ui/settings/MusicDirectoriesPanel.h"
 #include "ui/SkinScrollViewport.h"
 #include "ui/UiContentTransition.h"
+#include <map>
 
-class MusicSourcesPanel final : public juce::Component, private juce::Timer
+class MusicSourcesPanel final : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     using OpenLink = std::function<void (const juce::URL&)>;
@@ -14,6 +15,8 @@ public:
     ~MusicSourcesPanel() override;
     void refresh();
     void importExtension();
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray&, int, int) override;
     void resized() override;
     void lookAndFeelChanged() override;
 private:
@@ -22,10 +25,14 @@ private:
     void timerCallback() override;
     void switchArea();
     void selectConnection();
+    void showConnection (juce::String id);
+    void saveConnection();
+    void resetWebDavListing();
     WebDavDraft draft() const;
     void browse (juce::String directory = {}, bool showEntries = true);
     void drill();
     void importSelection();
+    bool canImportSelection() const;
     void chooseScript (juce::String replaceId);
     void showExtensionActions();
     void confirmRemoval (bool connection);
@@ -59,10 +66,12 @@ private:
     double progressValue = -1;
     juce::ProgressBar progress { progressValue };
     juce::String connectionId, extensionId, providerId, replacementId;
+    std::map<juce::String, WebDavDraft> connectionDrafts;
     juce::StringArray connectionIds, extensionIds, providerIds, catalogIds, playbackIds, lyricsIds;
     std::unique_ptr<juce::FileChooser> chooser;
     bool browsing = false, tested = false, updating = false, cacheReadPending = false;
-    juce::String completedBeforeCache;
+    PlayerMusicSources::BrowseRequest pendingWebDavListing;
+    juce::String connectionFeedback, completedBeforeCache;
     std::vector<WebDavEntry> displayedEntries;
     juce::String displayedContent;
     juce::Rectangle<int> contentBounds;

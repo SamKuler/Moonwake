@@ -128,7 +128,7 @@ void MainComponent::initialiseListeningControls()
     appearanceModeBox.setTitle ("Panel appearance");
     appearanceModeBox.addItem ("Silver", 1);
     appearanceModeBox.addItem ("Graphite", 2);
-    appearanceModeBox.addItem ("Follow system", 3);
+    appearanceModeBox.addItem ("Follow System", 3);
     appearanceModeBox.onChange = [this]
     {
         controller.setAppearanceMode (static_cast<AppearanceMode> (appearanceModeBox.getSelectedId() - 1));
@@ -168,7 +168,7 @@ void MainComponent::initialiseListeningControls()
     lyricsAppearancePanel.onAppearanceChanged = [this] (const LyricsAppearance& appearance)
     {
         const auto result = lyricsService->setAppearance (appearance);
-        if (result.failed()) showStatus (result.getErrorMessage(), true);
+        setStatusError (StatusFeedback::ErrorSource::lyricsPreferences, result.getErrorMessage());
         return result;
     };
     for (auto* component : std::initializer_list<juce::Component*> {
@@ -227,7 +227,12 @@ void MainComponent::initialiseListeningControls()
     {
         auto& button = settingsSectionButtons[n];
         addAndMakeVisible (button);
-        button.setButtonText (juce::StringArray { "Audio", "Calibration", "Loudness", "Music folders", "Plug-ins", "Appearance", "Music sources" }[static_cast<int> (n)]);
+        button.setButtonText (juce::StringArray { "Audio", "Calibration", "Loudness", "Music Folders", "Plug-ins", "Appearance", "Music Sources", "Playback", "Desktop & Menu Bar", "Shortcuts", "About & Updates" }[static_cast<int> (n)]);
+        const auto section = static_cast<SettingsSection> (n);
+        const auto group = settingsSectionGroup (section);
+        button.setTooltip (section == SettingsSection::desktop ? "Appearance: desktop lyrics and menu bar"
+            : group == SettingsSection::audio && section != group ? "Audio: " + button.getButtonText()
+            : button.getButtonText());
         button.onClick = [this, n] { setSettingsSection (static_cast<SettingsSection> (n)); };
     }
     miniExpandButton.onClick = [this]
@@ -408,7 +413,8 @@ SkinLayoutState MainComponent::layoutState() const
                 result.customAccent = std::none_of (accentPresets.begin(), accentPresets.end(), [this] (const auto& preset)
                     { return preset.argb == controller.getThemeAccentColour().getARGB(); });
                 break;
-            case SettingsSection::audio: case SettingsSection::calibration: case SettingsSection::sources: break;
+            case SettingsSection::audio: case SettingsSection::calibration: case SettingsSection::sources:
+            case SettingsSection::playback: case SettingsSection::desktop: case SettingsSection::shortcuts: case SettingsSection::about: break;
         }
     if (result.systemAudio && ! systemMedia->availabilityResolved)
     {
@@ -876,10 +882,14 @@ void MainComponent::showArtworkActions()
     menu.addItem (1, "Cover", true, style == ArtworkStyle::cover);
     menu.addItem (2, "Vinyl", true, style == ArtworkStyle::vinyl);
     menu.addItem (3, "Tape Machine", true, style == ArtworkStyle::tapeMachine);
+    menu.addSeparator();
+    menu.addItem (4, juce::String::fromUTF8 ("Video for Current Song…"));
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&artworkActionsButton),
         [safe = juce::Component::SafePointer<MainComponent> (this)] (int action)
         {
-            if (! safe || action < 1 || action > 3) return;
+            if (! safe) return;
+            if (action == 4) { safe->showVideoOptions(); return; }
+            if (action < 1 || action > 3) return;
             safe->controller.setArtworkStyle (action == 3 ? ArtworkStyle::tapeMachine
                 : action == 2 ? ArtworkStyle::vinyl : ArtworkStyle::cover);
             safe->resized();
@@ -895,6 +905,10 @@ void MainComponent::showMiniOptions()
     menu.addItem (3, "Dark appearance", true, controller.isDarkAppearance());
     menu.addSeparator();
     menu.addItem (4, "Open lyrics");
+    menu.addItem (12, "Desktop Lyrics", true, desktopLyrics && desktopLyrics->preferences().open);
+    menu.addItem (13, juce::String::fromUTF8 ("Desktop & Menu Bar…"));
+    menu.addItem (14, juce::String::fromUTF8 ("Song Transitions…"));
+    menu.addItem (15, juce::String::fromUTF8 ("Associated Video…"));
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&miniOptionsButton),
         [safe = juce::Component::SafePointer<MainComponent> (this)] (int action)
         {
@@ -905,6 +919,10 @@ void MainComponent::showMiniOptions()
                 case 2: safe->pinPlayerButton.triggerClick(); break;
                 case 3: safe->appearanceButton.triggerClick(); break;
                 case 4: safe->lyricsView.onOpenDocument(); break;
+                case 12: safe->toggleDesktopLyrics(); break;
+                case 13: if (safe->desktopLyrics) safe->showDesktopSettings(); break;
+                case 14: safe->showTransitionOptions(); break;
+                case 15: safe->showVideoOptions(); break;
                 default: break;
             }
         });
@@ -926,7 +944,10 @@ void MainComponent::showLyricsActions()
     }
     menu.addItem (9, "Show translation", true, lyricsService->isTranslationVisible());
     menu.addItem (10, "Show pronunciation", true, lyricsService->isRomanizationVisible());
-    menu.addItem (11, "Lyrics appearance...");
+    menu.addItem (11, juce::String::fromUTF8 ("Lyrics Appearance…"));
+    menu.addItem (12, "Desktop Lyrics", true, desktopLyrics && desktopLyrics->preferences().open);
+    menu.addItem (13, juce::String::fromUTF8 ("Desktop & Menu Bar…"));
+    menu.addItem (14, "Unlock Desktop Lyrics");
     menu.addSeparator();
     menu.addItem (1, "Search LRCLIB...");
     menu.addItem (2, "Import LRC or text...");
@@ -945,6 +966,9 @@ void MainComponent::showLyricsActions()
             if (! safe) return;
             switch (action)
             {
+                case 12: safe->toggleDesktopLyrics(); break;
+                case 13: if (safe->desktopLyrics) safe->showDesktopSettings(); break;
+                case 14: safe->unlockDesktopLyrics(); break;
                 case 11:
                     if (safe->playerPresentation == PlayerPresentation::mini) safe->restorePresentation();
                     safe->controller.stopCalibrationTestSignal();
@@ -974,8 +998,8 @@ void MainComponent::showLyricsActions()
                 case 8:
                 {
                     const auto result = safe->lyricsService->setOnlineLookupEnabled (! safe->lyricsService->isOnlineLookupEnabled());
-                    if (result.failed()) safe->showStatus (result.getErrorMessage(), true);
-                    else safe->reloadLyrics();
+                    safe->setStatusError (StatusFeedback::ErrorSource::lyricsPreferences, result.getErrorMessage());
+                    if (result.wasOk()) safe->reloadLyrics();
                     break;
                 }
                 case 9:
@@ -984,9 +1008,10 @@ void MainComponent::showLyricsActions()
                     const auto result = action == 9
                         ? safe->lyricsService->setTranslationVisible (! safe->lyricsService->isTranslationVisible())
                         : safe->lyricsService->setRomanizationVisible (! safe->lyricsService->isRomanizationVisible());
-                    if (result.failed()) safe->showStatus (result.getErrorMessage(), true);
-                    else safe->lyricsView.setAnnotationsVisible (safe->lyricsService->isTranslationVisible(),
-                                                                safe->lyricsService->isRomanizationVisible());
+                    safe->setStatusError (StatusFeedback::ErrorSource::lyricsPreferences, result.getErrorMessage());
+                    if (result.wasOk())
+                        safe->lyricsView.setAnnotationsVisible (safe->lyricsService->isTranslationVisible(),
+                                                               safe->lyricsService->isRomanizationVisible());
                     break;
                 }
                 default: break;

@@ -73,6 +73,8 @@ public:
         selectionChanged = std::move (callback);
     }
 
+    std::function<bool()> onRecoveryOptions;
+
     bool select (const SkinSelection& selection)
     {
         const auto index = indexOf (selection);
@@ -142,6 +144,9 @@ public:
 
     bool keyPressed (const juce::KeyPress& key) override
     {
+        if (key.getKeyCode() == juce::KeyPress::F10Key && key.getModifiers().isShiftDown()
+            && onRecoveryOptions && onRecoveryOptions())
+            return true;
         if (selections.empty()) return false;
         const auto selectedIndex = getSelectedRow();
         if (key == juce::KeyPress::upKey)
@@ -361,6 +366,18 @@ SkinLibraryPanel::SkinLibraryPanel (SkinManager& managerToUse,
     headingLabel.setName ("Skin settings");
     headingLabel.setTitle ("Skins");
     headingLabel.setJustificationType (juce::Justification::centredLeft);
+    headingLabel.addMouseListener (this, false);
+    errorLabel.setName ("Skin operation error");
+    errorLabel.setTitle ("Skin operation error");
+    errorLabel.setJustificationType (juce::Justification::centredLeft);
+    errorLabel.addMouseListener (this, false);
+    library->addMouseListener (this, true);
+    library->onRecoveryOptions = [this]
+    {
+        if (! failure) return false;
+        showActions (*library, true);
+        return true;
+    };
 
     importButton.setButtonText ("Import skin");
     applyButton.setButtonText ("Apply");
@@ -381,26 +398,7 @@ SkinLibraryPanel::SkinLibraryPanel (SkinManager& managerToUse,
 
     actionsButton.setTitle ("Skin actions");
     actionsButton.setTooltip ("Developer tools and additional skin actions");
-    actionsButton.onClick = [this]
-    {
-        const auto selected = library->selected();
-        const auto folder = manager.developerDirectory();
-        juce::PopupMenu menu;
-        menu.setLookAndFeel (&actionsButton.getLookAndFeel());
-        menu.addItem (1, juce::String::fromUTF8 (folder == juce::File() ? "Choose developer folder…" : "Reload developer folder"));
-        if (! removeButton.isVisible())
-        {
-            menu.addSeparator();
-            menu.addItem (2, "Remove selected skin version", removeButton.isEnabled());
-        }
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&actionsButton),
-            [this, safe = juce::Component::SafePointer<juce::Button> (&actionsButton), selected, folder] (int id)
-            {
-                if (! safe || ! safe->isShowing()) return;
-                if (id == 1 && manager.developerDirectory() == folder) reloadDeveloperSkin();
-                if (id == 2 && selected == library->selected() && removeButton.isEnabled()) removeSelected();
-            });
-    };
+    actionsButton.onClick = [this] { showActions (actionsButton, false); };
 
     library->setSelectionChanged ([this] { updateActions(); });
     importButton.onClick = [this]
@@ -416,7 +414,12 @@ SkinLibraryPanel::SkinLibraryPanel (SkinManager& managerToUse,
     refresh();
 }
 
-SkinLibraryPanel::~SkinLibraryPanel() = default;
+SkinLibraryPanel::~SkinLibraryPanel()
+{
+    headingLabel.removeMouseListener (this);
+    errorLabel.removeMouseListener (this);
+    library->removeMouseListener (this);
+}
 
 void SkinLibraryPanel::setStatusCallback (StatusCallback callback)
 {
@@ -435,16 +438,19 @@ void SkinLibraryPanel::setChooseDeveloperDirectoryCallback (ActionCallback callb
 
 void SkinLibraryPanel::addTo (juce::Component& parent)
 {
+    layoutParent = &parent;
     for (auto* component : std::array<juce::Component*, 9> {
              &headingLabel, library.get(), &importButton, &removeButton, &previewButton,
              &applyButton, &cancelPreviewButton, &reloadButton, &actionsButton })
         parent.addAndMakeVisible (component);
+    parent.addChildComponent (errorLabel);
 }
 
 void SkinLibraryPanel::bind (SkinComponentBindings& bindings,
                              SkinValidationReport& report)
 {
     static_cast<void> (bindings.bind ("settings.skins.heading", headingLabel, report));
+    static_cast<void> (bindings.bind ("settings.skins.error", errorLabel, report));
     static_cast<void> (bindings.bind ("settings.skins.library", *library, report));
     static_cast<void> (bindings.bind ("settings.skins.import", importButton, report));
     static_cast<void> (bindings.bind ("settings.skins.remove", removeButton, report));
@@ -466,6 +472,7 @@ void SkinLibraryPanel::setVisible (bool shouldBeVisible)
     cancelPreviewButton.setVisible (shouldBeVisible);
     actionsButton.setVisible (shouldBeVisible);
     reloadButton.setVisible (shouldBeVisible);
+    updateErrorVisibility();
 }
 
 void SkinLibraryPanel::refresh()
@@ -484,55 +491,29 @@ void SkinLibraryPanel::refresh()
 
 void SkinLibraryPanel::importFile (const juce::File& file)
 {
-    const auto reportValue = manager.importSkin (file);
-    report (reportValue, "Skin imported. Select it to preview.");
-    refresh();
+    perform ({ Action::importSkin, file, {} });
 }
 
 void SkinLibraryPanel::setDeveloperDirectory (const juce::File& directory)
 {
-    SkinValidationReport reportValue;
-    if (manager.setDeveloperDirectory (directory, reportValue))
-    {
-        if (manager.reloadDeveloperSkin (reportValue))
-            report (reportValue, "Developer skin loaded in preview mode.");
-    }
-    if (reportValue.hasErrors())
-        report (reportValue, {});
-    refresh();
+    perform ({ Action::chooseDeveloperFolder, directory, {} });
 }
 
 void SkinLibraryPanel::previewSelected()
 {
-    const auto selected = library->selected();
-    if (! selected)
-        return;
-    SkinValidationReport reportValue;
-    static_cast<void> (manager.preview (*selected, reportValue));
-    report (reportValue, "Previewing " + selected->id + ".");
-    refresh();
-    if (! reportValue.hasErrors() && applyButton.isShowing() && applyButton.isEnabled())
-        applyButton.grabKeyboardFocus();
+    if (const auto selected = library->selected())
+        perform ({ Action::preview, {}, *selected });
 }
 
 void SkinLibraryPanel::removeSelected()
 {
-    const auto selected = library->selected();
-    if (! selected)
-        return;
-    SkinValidationReport reportValue;
-    static_cast<void> (manager.remove (*selected, reportValue));
-    report (reportValue, "Removed " + selected->id + " " + selected->version + ".");
-    refresh();
+    if (const auto selected = library->selected())
+        perform ({ Action::remove, {}, *selected });
 }
 
 void SkinLibraryPanel::applyPreview()
 {
-    SkinValidationReport reportValue;
-    static_cast<void> (manager.applyPreview (reportValue));
-    report (reportValue, "Skin applied.");
-    refresh();
-    if (library->isShowing()) library->grabKeyboardFocus();
+    perform ({ Action::apply, {}, manager.activeSelection() });
 }
 
 void SkinLibraryPanel::cancelPreview()
@@ -546,16 +527,223 @@ void SkinLibraryPanel::cancelPreview()
 
 void SkinLibraryPanel::reloadDeveloperSkin()
 {
-    if (manager.developerDirectory() == juce::File())
+    const auto folder = manager.developerDirectory();
+    if (folder == juce::File())
     {
         if (chooseDeveloperDirectoryCallback)
             chooseDeveloperDirectoryCallback();
         return;
     }
-    SkinValidationReport reportValue;
-    static_cast<void> (manager.reloadDeveloperSkin (reportValue));
-    report (reportValue, "Developer skin reloaded in preview mode.");
+    perform ({ Action::reloadDeveloperFolder, folder, {} });
+}
+
+void SkinLibraryPanel::perform (const Operation& operation)
+{
+    SkinValidationReport report;
+    juce::String action, subject, success;
+    bool completed = false;
+    switch (operation.action)
+    {
+        case Action::importSkin:
+            action = "import";
+            subject = operation.path.getFileName();
+            report = manager.importSkin (operation.path);
+            completed = ! report.hasErrors();
+            success = "Skin imported. Select it to preview.";
+            break;
+        case Action::preview:
+            action = "preview";
+            subject = operation.selection.id + " " + operation.selection.version;
+            completed = manager.preview (operation.selection, report);
+            success = "Previewing " + operation.selection.id + ".";
+            break;
+        case Action::remove:
+            action = "remove";
+            subject = operation.selection.id + " " + operation.selection.version;
+            completed = manager.remove (operation.selection, report);
+            success = "Removed " + subject + ".";
+            break;
+        case Action::apply:
+            action = "apply";
+            subject = operation.selection.id + " " + operation.selection.version;
+            completed = manager.applyPreview (report);
+            success = "Skin applied.";
+            break;
+        case Action::chooseDeveloperFolder:
+            action = "load developer folder";
+            subject = operation.path.getFileName();
+            completed = manager.setDeveloperDirectory (operation.path, report)
+                     && manager.reloadDeveloperSkin (report);
+            success = "Developer skin loaded in preview mode.";
+            break;
+        case Action::reloadDeveloperFolder:
+            action = "reload developer folder";
+            subject = operation.path.getFileName();
+            completed = manager.reloadDeveloperSkin (report);
+            success = "Developer skin reloaded in preview mode.";
+            break;
+    }
+
+    if (! completed || report.hasErrors())
+    {
+        const auto title = "Could not " + action + " " + subject + ".";
+        const auto& diagnostics = report.getDiagnostics();
+        const auto firstError = std::find_if (diagnostics.begin(), diagnostics.end(), [] (const auto& diagnostic)
+        {
+            return diagnostic.severity == SkinDiagnosticSeverity::error;
+        });
+        const auto summary = firstError == diagnostics.end() ? title : title + " " + firstError->message;
+        failure = Failure { operation, summary, title + "\n" + report.toText(),
+                            "Retry " + action, ++failureSequence };
+        updateErrorVisibility();
+        refresh();
+        if (statusCallback) statusCallback (failure->details, true);
+        return;
+    }
+
+    if (failure)
+    {
+        const auto usesDeveloperFolder = [] (Action candidate)
+        {
+            return candidate == Action::chooseDeveloperFolder || candidate == Action::reloadDeveloperFolder;
+        };
+        const auto& failedOperation = failure->operation;
+        if (failedOperation == operation
+            || (usesDeveloperFolder (operation.action) && usesDeveloperFolder (failedOperation.action)
+                && failedOperation.path == operation.path))
+            failure.reset();
+    }
+    updateErrorVisibility();
     refresh();
+    if (statusCallback) statusCallback (success, false);
+    if (operation.action == Action::preview && applyButton.isShowing() && applyButton.isEnabled())
+        applyButton.grabKeyboardFocus();
+    if (operation.action == Action::apply && library->isShowing())
+        library->grabKeyboardFocus();
+}
+
+bool SkinLibraryPanel::canRetry (const Operation& operation) const
+{
+    if (operation.action == Action::apply)
+        return manager.isPreviewing() && ! manager.isDeveloperPreviewing()
+            && manager.activeSelection() == operation.selection;
+    if (operation.action == Action::reloadDeveloperFolder)
+        return manager.developerDirectory() == operation.path;
+    return true;
+}
+
+void SkinLibraryPanel::retryFailedOperation()
+{
+    if (failure && canRetry (failure->operation))
+    {
+        const auto operation = failure->operation;
+        perform (operation);
+    }
+}
+
+void SkinLibraryPanel::dismissError()
+{
+    if (! failure) return;
+    failure.reset();
+    updateErrorVisibility();
+    if (statusCallback) statusCallback ({}, false);
+}
+
+juce::String SkinLibraryPanel::errorDetails() const
+{
+    return failure ? failure->details : juce::String {};
+}
+
+bool SkinLibraryPanel::isPlaced (const juce::Component& control) const
+{
+    return control.getParentComponent() != nullptr && control.getParentComponent() != layoutParent.getComponent();
+}
+
+juce::Component* SkinLibraryPanel::inlineErrorControl() noexcept
+{
+    if (errorLabel.isVisible()) return &errorLabel;
+    if (isPlaced (headingLabel) && headingLabel.isVisible()) return &headingLabel;
+    return nullptr;
+}
+
+void SkinLibraryPanel::updateErrorVisibility()
+{
+    const auto hasInlineLabel = isPlaced (errorLabel);
+    const auto details = errorDetails();
+    errorLabel.setText (failure ? failure->summary : juce::String {}, juce::dontSendNotification);
+    errorLabel.setTooltip (details);
+    errorLabel.setDescription (details);
+    errorLabel.setVisible (failure.has_value() && hasInlineLabel && library->isVisible());
+    const auto showInHeading = failure.has_value() && ! hasInlineLabel;
+    headingLabel.setText (showInHeading ? juce::String::fromUTF8 ("Skins — ") + failure->summary : juce::String ("Skins"),
+                          juce::dontSendNotification);
+    headingLabel.setTooltip (showInHeading ? details : juce::String {});
+    headingLabel.setDescription (showInHeading ? details : juce::String {});
+    library->setDescription (showInHeading && ! isPlaced (headingLabel) ? details : juce::String {});
+    actionsButton.setTooltip (failure ? "Retry, copy or dismiss the skin error"
+                                      : "Developer tools and additional skin actions");
+}
+
+juce::PopupMenu SkinLibraryPanel::createActionsMenu (bool recoveryOnly, CopyDetails copyDetails)
+{
+    const juce::Component::SafePointer<SkinListView> safe (library.get());
+    juce::PopupMenu menu;
+    if (! recoveryOnly)
+    {
+        const auto folder = manager.developerDirectory();
+        menu.addItem (juce::String::fromUTF8 (folder == juce::File()
+            ? "Choose developer folder…" : "Reload developer folder"), [this, safe, folder]
+        {
+            if (safe && safe->isShowing() && manager.developerDirectory() == folder)
+                reloadDeveloperSkin();
+        });
+        if (! removeButton.isVisible())
+        {
+            const auto selected = library->selected();
+            menu.addItem ("Remove selected skin version", removeButton.isEnabled(), false, [this, safe, selected]
+            {
+                if (safe && safe->isShowing() && selected == library->selected() && removeButton.isEnabled())
+                    removeSelected();
+            });
+        }
+    }
+    if (failure)
+    {
+        if (! recoveryOnly) menu.addSeparator();
+        const auto stillCurrent = [this, safe, sequence = failure->sequence]
+        {
+            return safe && failure && failure->sequence == sequence;
+        };
+        menu.addItem (failure->retryLabel, canRetry (failure->operation), false, [this, stillCurrent]
+        {
+            if (stillCurrent()) retryFailedOperation();
+        });
+        menu.addItem ("Copy error details", [write = std::move (copyDetails), details = failure->details]
+        {
+            write (details);
+        });
+        menu.addItem ("Dismiss error", [this, stillCurrent]
+        {
+            if (stillCurrent()) dismissError();
+        });
+    }
+    return menu;
+}
+
+void SkinLibraryPanel::showActions (juce::Component& anchor, bool recoveryOnly)
+{
+    auto menu = createActionsMenu (recoveryOnly, juce::SystemClipboard::copyTextToClipboard);
+    menu.setLookAndFeel (&anchor.getLookAndFeel());
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&anchor).withDeletionCheck (anchor));
+}
+
+void SkinLibraryPanel::mouseUp (const juce::MouseEvent& event)
+{
+    if (! failure || ! event.mods.isPopupMenu() || ! event.mouseWasClicked()) return;
+    if (event.originalComponent == &errorLabel || event.originalComponent == &headingLabel)
+        showActions (*event.originalComponent, true);
+    else if (! actionsButton.isShowing())
+        showActions (*library, true);
 }
 
 void SkinLibraryPanel::updateActions()
@@ -571,17 +759,6 @@ void SkinLibraryPanel::updateActions()
     applyButton.setEnabled (manager.isPreviewing()
                             && ! manager.isDeveloperPreviewing());
     cancelPreviewButton.setEnabled (manager.isPreviewing());
-}
-
-void SkinLibraryPanel::report (const SkinValidationReport& reportValue,
-                               const juce::String& successMessage)
-{
-    if (! statusCallback)
-        return;
-    if (reportValue.hasErrors())
-        statusCallback (reportValue.toText(), true);
-    else if (successMessage.isNotEmpty())
-        statusCallback (successMessage, false);
 }
 
 juce::Component& SkinLibraryPanel::libraryControl() noexcept { return *library; }

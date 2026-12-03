@@ -28,7 +28,9 @@
     "lyricsAppearanceText": "components/lyricsAppearanceText.json",
     "lyricsAppearanceAnnotation": "components/lyricsAppearanceAnnotation.json",
     "settingsGroup": "components/settings-group.json",
-    "playbackTitle": "components/playback-title.json"
+    "playbackTitle": "components/playback-title.json",
+    "desktopOriginal": "components/desktopOriginal.json",
+    "desktopDetail": "components/desktopDetail.json"
   },
   "textButton": {
     "defaultCompact": "components/default-compact-button.json",
@@ -65,7 +67,9 @@
         "icon.stop": "surface.icon",
         "icon.playlistAdd": "surface.icon",
         "icon.folderAdd": "surface.icon",
-        "icon.folderRemove": "surface.icon"
+        "icon.folderRemove": "surface.icon",
+        "icon.edit": "surface.icon",
+        "icon.externalLink": "surface.icon"
       }
     },
     "iconPrimary": {
@@ -98,7 +102,9 @@
         "icon.stop": "surface.onPrimaryIcon",
         "icon.playlistAdd": "surface.onPrimaryIcon",
         "icon.folderAdd": "surface.onPrimaryIcon",
-        "icon.folderRemove": "surface.onPrimaryIcon"
+        "icon.folderRemove": "surface.onPrimaryIcon",
+        "icon.edit": "surface.onPrimaryIcon",
+        "icon.externalLink": "surface.onPrimaryIcon"
       }
     },
     "leadingNeutral": {
@@ -131,7 +137,9 @@
         "icon.stop": "surface.icon",
         "icon.playlistAdd": "surface.icon",
         "icon.folderAdd": "surface.icon",
-        "icon.folderRemove": "surface.icon"
+        "icon.folderRemove": "surface.icon",
+        "icon.edit": "surface.icon",
+        "icon.externalLink": "surface.icon"
       }
     },
     "leadingPrimary": {
@@ -164,7 +172,9 @@
         "icon.stop": "surface.onPrimaryIcon",
         "icon.playlistAdd": "surface.onPrimaryIcon",
         "icon.folderAdd": "surface.onPrimaryIcon",
-        "icon.folderRemove": "surface.onPrimaryIcon"
+        "icon.folderRemove": "surface.onPrimaryIcon",
+        "icon.edit": "surface.onPrimaryIcon",
+        "icon.externalLink": "surface.onPrimaryIcon"
       }
     },
     "mode": "components/mode-button.json",
@@ -254,7 +264,8 @@
     "artworkOverlay": "components/artwork-overlay.json",
     "dragHandle": "components/drag-handle.json",
     "lyricsFontsRow": "components/lyricsFontsRow.json",
-    "panelInsertion": "components/panelInsertion.json"
+    "panelInsertion": "components/panelInsertion.json",
+    "desktopPreview": "components/desktop-preview-surface.json"
   },
   "artwork": {
     "default": {
@@ -479,6 +490,16 @@
         "line.romanization": "label.lyricsAppearanceAnnotation",
         "empty.title": "label.lyricsEmptyTitle",
         "empty.detail": "label.lyricsEmptyDetail"
+      }
+    },
+    "desktop": {
+      "renderer": "components/lyrics-desktop.json",
+      "slots": {
+        "line.text": "label.desktopOriginal",
+        "empty.title": "label.desktopDetail",
+        "empty.detail": "label.desktopDetail",
+        "line.romanization": "label.desktopDetail",
+        "line.translation": "label.desktopDetail"
       }
     }
   },

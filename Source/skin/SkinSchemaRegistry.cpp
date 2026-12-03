@@ -541,7 +541,7 @@ juce::var layoutSchema()
     auto listeningViews = arraySchema (enumSchema ({ "deck", "artwork", "lyrics", "visualizer" }), 1, 4);
     listeningViews.getDynamicObject()->setProperty ("uniqueItems", true);
     properties.getDynamicObject()->setProperty ("listeningViews", listeningViews);
-    auto settingsSections = arraySchema (enumSchema ({ "audio", "calibration", "loudness", "music", "plugins", "appearance", "sources" }), 3, 7);
+    auto settingsSections = arraySchema (enumSchema ({ "audio", "calibration", "loudness", "music", "plugins", "appearance", "sources", "playback", "desktop", "shortcuts", "about" }), 3, 11);
     settingsSections.getDynamicObject()->setProperty ("uniqueItems", true);
     properties.getDynamicObject()->setProperty ("settingsSections", settingsSections);
     properties.getDynamicObject()->setProperty ("root", reference ("#/$defs/node"));
@@ -803,11 +803,11 @@ juce::var renderSchema()
     auto sliceProperties = object();
     for (const auto* section : { "sourceInsets", "destinationInsets" })
     {
-        auto insetProperties = object();
+        auto sliceInsetProperties = object();
         const auto length = boundedNumber (juce::String (section) == "sourceInsets" ? "integer" : "number", 0, 100000);
         for (const auto* side : { "top", "right", "bottom", "left" })
-            insetProperties.getDynamicObject()->setProperty (side, length.clone());
-        sliceProperties.getDynamicObject()->setProperty (section, oneOf ({ length, closedObject (insetProperties) }));
+            sliceInsetProperties.getDynamicObject()->setProperty (side, length.clone());
+        sliceProperties.getDynamicObject()->setProperty (section, oneOf ({ length, closedObject (sliceInsetProperties) }));
     }
     imageProperties.getDynamicObject()->setProperty ("nineSlice",
         closedObject (sliceProperties, { "sourceInsets", "destinationInsets" }));

@@ -1,0 +1,11 @@
+{
+  "apiVersion": 1,
+  "target": "lyrics",
+  "layers": [],
+  "controlStyle": {
+    "padding": 6,
+    "lineGap": 2,
+    "followAnchor": 0.5,
+    "followDurationMs": 0
+  }
+}

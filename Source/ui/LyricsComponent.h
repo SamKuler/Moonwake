@@ -21,11 +21,15 @@ public:
                       std::optional<double> initialPosition = {}, double endPosition = 0.0);
     void setPlaybackPosition (double lyricTimeSeconds, const juce::String& trackIdentity = {}, double endPosition = 0.0);
     void setStatus (juce::String title, juce::String detail);
+    const juce::String& getStatusTitle() const noexcept { return statusTitle; }
+    const juce::String& getStatusDetail() const noexcept { return statusDetail; }
     void setFollowing (bool);
+    void setDisplayedCueCount (int);
     void setSeekEnabled (bool);
     void setAnnotationsVisible (bool translation, bool romanization);
     void setFontFamily (juce::String);
     void setAppearance (LyricsAppearance);
+    void setContentOpacity (float);
     [[nodiscard]] LyricsAppearance getAppearance() const { return { fontFamily, textScale, lineSpacingScale }; }
     [[nodiscard]] const juce::String& getFontFamily() const noexcept { return fontFamily; }
     [[nodiscard]] bool isTranslationVisible() const noexcept { return showTranslation; }
@@ -62,7 +66,7 @@ private:
         juce::String text;
         Role role = Role::original;
         float y = 0, height = 0;
-        juce::Image blurredText;
+        juce::Image blurredText {};
     };
     struct Row { juce::String text; float y = 0, height = 0; std::vector<Part> parts; };
     [[nodiscard]] static const char* roleName (Role);
@@ -90,6 +94,7 @@ private:
     juce::String statusTitle, statusDetail, documentTrackIdentity;
     juce::String fontFamily;
     float textScale = 1.0f, lineSpacingScale = 1.0f;
+    float contentOpacity = 1.0f;
     mutable std::vector<SkinResolvedFontFace> fontFaces;
     double playbackPosition = 0, playbackEndPosition = 0;
     int activeLine = -1, keyboardLine = -1, hoveredLine = -1;
@@ -99,6 +104,7 @@ private:
     float inactiveBlurRadius = 0, focusActivation = 0;
     juce::Image topEdgeMask, bottomEdgeMask;
     float edgeFadeHeight = 0;
+    int displayedCueCount = 0;
     bool following = true, seekEnabled = true;
     bool showTranslation = true, showRomanization = true;
     std::unique_ptr<UiContentTransition> annotationTransition;

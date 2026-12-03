@@ -226,12 +226,32 @@
                     "shrink": 0
                   },
                   {
-                    "id": "listening-listening-search",
-                    "type": "component",
-                    "component": "library.search",
-                    "style": "textEditor.default",
+                    "id": "listening-listening-search-row",
+                    "type": "row",
                     "height": 40,
-                    "focusOrder": 100,
+                    "align": "center",
+                    "gap": 6,
+                    "children": [
+                      {
+                        "id": "listening-listening-search",
+                        "type": "component",
+                        "component": "library.search",
+                        "style": "textEditor.default",
+                        "height": 40,
+                        "focusOrder": 100,
+                        "grow": 1
+                      },
+                      {
+                        "id": "listening-listening-search-history",
+                        "type": "component",
+                        "component": "library.search.history",
+                        "style": "textButton.catalogueIcon",
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 101
+                      }
+                    ],
                     "shrink": 0
                   },
                   {
@@ -509,13 +529,27 @@
         "type": "component",
         "component": "app.status",
         "style": "label.playerNotice",
-        "width": 360,
+        "width": 320,
         "height": 48,
         "zIndex": 100,
         "anchors": {
-          "right": 24,
+          "right": 64,
           "top": 64
         }
+      },
+      {
+        "id": "listening-app-status-actions",
+        "type": "component",
+        "component": "app.statusActions",
+        "style": "textButton.iconNeutral",
+        "width": 32,
+        "height": 32,
+        "focusOrder": 247,
+        "anchors": {
+          "right": 24,
+          "top": 72
+        },
+        "zIndex": 100
       }
     ]
   },
@@ -680,12 +714,26 @@
             "component": "app.status",
             "style": "label.playerNotice",
             "height": 48,
-            "width": 360,
+            "width": 320,
             "zIndex": 100,
             "anchors": {
-              "right": 24,
+              "right": 64,
               "top": 64
             }
+          },
+          {
+            "id": "vis-app-status-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 91,
+            "anchors": {
+              "right": 24,
+              "top": 72
+            },
+            "zIndex": 100
           }
         ]
       }
@@ -920,12 +968,32 @@
                         "shrink": 0
                       },
                       {
-                        "id": "live-branch-00--listening-listening-search",
-                        "type": "component",
-                        "component": "library.search",
-                        "style": "textEditor.default",
+                        "id": "live-branch-00--listening-listening-search-row",
+                        "type": "row",
                         "height": 40,
-                        "focusOrder": 100,
+                        "align": "center",
+                        "gap": 6,
+                        "children": [
+                          {
+                            "id": "live-branch-00--listening-listening-search",
+                            "type": "component",
+                            "component": "library.search",
+                            "style": "textEditor.default",
+                            "height": 40,
+                            "focusOrder": 100,
+                            "grow": 1
+                          },
+                          {
+                            "id": "live-branch-00--listening-listening-search-history",
+                            "type": "component",
+                            "component": "library.search.history",
+                            "style": "textButton.catalogueIcon",
+                            "width": 32,
+                            "height": 32,
+                            "shrink": 0,
+                            "focusOrder": 101
+                          }
+                        ],
                         "shrink": 0
                       },
                       {
@@ -1099,13 +1167,27 @@
             "type": "component",
             "component": "app.status",
             "style": "label.playerNotice",
-            "width": 360,
+            "width": 320,
             "height": 48,
             "zIndex": 100,
             "anchors": {
-              "right": 24,
+              "right": 64,
               "top": 64
             }
+          },
+          {
+            "id": "live-branch-00--listening-app-status-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 1002,
+            "anchors": {
+              "right": 24,
+              "top": 72
+            },
+            "zIndex": 100
           }
         ]
       }

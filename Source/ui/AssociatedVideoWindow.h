@@ -1,0 +1,28 @@
+#pragma once
+#include "app/VideoAssociations.h"
+#include <juce_gui_basics/juce_gui_basics.h>
+
+class AssociatedVideoWindow final : public juce::DocumentWindow
+{
+public:
+    AssociatedVideoWindow();
+    ~AssociatedVideoWindow() override;
+    void update (const juce::String& trackKey, const std::optional<VideoAssociation>&,
+                 double originalSeconds, bool playing, double songDurationSeconds,
+                 double playbackRate = 1.0);
+    void show();
+    void hide();
+    void toggleFullScreen();
+    std::function<void (juce::String)> onError;
+private:
+    struct Surface;
+    std::unique_ptr<Surface> surface;
+    juce::String key;
+    std::optional<VideoAssociation> linked;
+    double position = 0, duration = 0, rate = 1;
+    bool running = false;
+    void refresh();
+    void closeButtonPressed() override { hide(); }
+    void minimisationStateChanged (bool) override { refresh(); }
+    bool keyPressed (const juce::KeyPress&) override;
+};

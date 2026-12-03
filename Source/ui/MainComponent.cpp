@@ -562,17 +562,17 @@ MainComponent::MainComponent()
     titleLabel.setTitle (MoonwakeIdentity::productName);
     titleLabel.setJustificationType (juce::Justification::centredLeft);
 
-    nowPlayingEyebrowLabel.setText ("Now playing", juce::dontSendNotification);
+    nowPlayingEyebrowLabel.setText ("Now Playing", juce::dontSendNotification);
     nowPlayingEyebrowLabel.setJustificationType (juce::Justification::centredLeft);
 
-    queueTitleLabel.setText ("Up next", juce::dontSendNotification);
+    queueTitleLabel.setText ("Up Next", juce::dontSendNotification);
     queueTitleLabel.setJustificationType (juce::Justification::centredLeft);
     queueCountLabel.setJustificationType (juce::Justification::centredRight);
     emptyQueueLabel.setText ("No matching tracks\nDrop music or folders here, or use + Music",
                              juce::dontSendNotification);
     emptyQueueLabel.setJustificationType (juce::Justification::centred);
 
-    effectRackTitleLabel.setText (effectsDrawerOpen ? "Effects" : "Effect chain", juce::dontSendNotification);
+    effectRackTitleLabel.setText (effectsDrawerOpen ? "Effects" : "Effect Chain", juce::dontSendNotification);
     effectRackTitleLabel.setJustificationType (juce::Justification::centredLeft);
     emptyRackLabel.setText ("No effects yet\nChoose a plug-in above to add it",
                             juce::dontSendNotification);
@@ -590,6 +590,9 @@ MainComponent::MainComponent()
     statusLabel.setName ("Notification");
     statusLabel.addMouseListener (this, false);
     statusLabel.setJustificationType (juce::Justification::centredLeft);
+    statusActions.setTitle ("Notification actions");
+    statusActions.setTooltip ("Copy or dismiss the error");
+    statusActions.onClick = [this] { showStatusActions (statusActions); };
     nowPlayingLabel.setText ("No track loaded", juce::dontSendNotification);
     nowPlayingLabel.setJustificationType (juce::Justification::centredLeft);
     trackMetaLabel.setText ("Select a track to begin", juce::dontSendNotification);
@@ -637,6 +640,7 @@ MainComponent::MainComponent()
         return {};
     };
     playlistTable.setOutlineThickness (0);
+    playlistTable.setDescription ("Press Shift+F10 for selected queue track actions.");
     playlistTable.setMultipleSelectionEnabled (true);
     playlistTable.setRowHeight (32);
     playlistTable.setHeaderHeight (24);
@@ -668,7 +672,25 @@ MainComponent::MainComponent()
         grabKeyboardFocus();
     };
 
-    calibrationTitleLabel.setText ("Speaker calibration", juce::dontSendNotification);
+    musicLibraryPanel.configureCollectionHistory (librarySearchEditor);
+    auto recordCollectionSearch = librarySearchEditor.onReturnKey;
+    librarySearchEditor.onReturnKey = [this, recordCollectionSearch]
+    {
+        if (librarySearchEditor.historyScope == "queue")
+            librarySearchEditor.record ({ "queue", "queue", {}, librarySearchEditor.getText(), {} });
+        else recordCollectionSearch();
+    };
+    auto restoreCollectionSearch = librarySearchEditor.restore;
+    librarySearchEditor.restore = [this, restoreCollectionSearch] (const auto& entry)
+    {
+        if (entry.scope == "queue") librarySearchEditor.setText (entry.query);
+        else restoreCollectionSearch (entry);
+    };
+    librarySearchHistoryButton.setTitle ("Recent searches");
+    librarySearchHistoryButton.setTooltip ("Open recent searches");
+    librarySearchHistoryButton.onClick = [this] { librarySearchEditor.showHistory (&librarySearchHistoryButton); };
+
+    calibrationTitleLabel.setText ("Speaker Calibration", juce::dontSendNotification);
     calibrationTitleLabel.setJustificationType (juce::Justification::centredLeft);
     pluginFilterLabel.setText ("Filter", juce::dontSendNotification);
     pluginFilterLabel.setJustificationType (juce::Justification::centredLeft);
@@ -894,7 +916,7 @@ MainComponent::MainComponent()
                                     &effectsCloseButton,
                                     &settingsCloseButton,
                                     &addFilesButton,
-                                    &librarySearchEditor,
+                                    &librarySearchEditor, &librarySearchHistoryButton,
                                     &removeTrackButton,
                                     &clearPlaylistButton,
                                     &moveTrackUpButton,
@@ -950,7 +972,7 @@ MainComponent::MainComponent()
                                     &effectsSystemPlaybackLabel,
                                     &outputUnavailableLabel,
                                     &visualizerUnavailableLabel,
-                                    &statusLabel,
+                                    &statusLabel, &statusActions,
                                     &albumArtwork, &lyricsAmbience,
                                     &outputStage,
                                     &outputMixer,
@@ -960,6 +982,7 @@ MainComponent::MainComponent()
     for (auto* child : children)
         addAndMakeVisible (child);
     statusLabel.setVisible (false);
+    statusActions.setVisible (false);
     skinFallbackDiagnostic.setVisible (! skinReady);
 
     initialiseListeningControls();
@@ -993,6 +1016,15 @@ MainComponent::MainComponent()
     musicDirectoriesPanel.onAutomaticChanged = [this] (const auto& id, bool enabled)
     {
         if (controller.setMusicDirectoryAutomatic (id, enabled)) musicDirectoriesChanged (enabled);
+    };
+    musicDirectoriesPanel.onExclusionsChanged = [this] (const auto& id, const auto& rules)
+    {
+        if (controller.setMusicDirectoryExclusions (id, rules))
+        {
+            musicDirectoriesChanged (false);
+            requestMusicDirectoryScan (false);
+        }
+        else showStatus (controller.getLastStatusMessage(), true);
     };
     smartPlaylistEditor = std::make_unique<SmartPlaylistEditor> (skinAdapter,
         [this] (bool entering) { return panelTransitionDuration (entering); });
@@ -1047,12 +1079,15 @@ MainComponent::MainComponent()
     queueOpenButton.setTooltip ("Show play queue");
     queueOpenButton.onClick = [this] { setQueueOpen (true); };
     addAndMakeVisible (queueActionsButton);
+    queueActionsButton.setTitle ("Play queue actions");
     queueActionsButton.setTooltip ("Play queue actions");
-    queueActionsButton.onClick = [this]
+    queueActionsButton.onClick = [this] { musicLibraryPanel.showQueueActions (queueActionsButton); };
+    addAndMakeVisible (queueBrowseLibraryButton);
+    queueBrowseLibraryButton.setTitle ("Browse library");
+    queueBrowseLibraryButton.onClick = [this]
     {
-        auto selected = selectedQueueTracks();
-        if (selected.empty()) musicLibraryPanel.showQueueActions (queueActionsButton);
-        else musicLibraryPanel.showQueueTrackActions (std::move (selected), queueActionsButton);
+        setQueueOpen (false, false);
+        musicLibraryPanel.showLibrary();
     };
     queueToggleButton.onClick = [this] { setQueueOpen (! queueOpen); };
 
@@ -1072,7 +1107,12 @@ MainComponent::MainComponent()
     pluginSettingsPanel.setScanFolderCallback ([this] { choosePluginDirectory(); });
     skinLibraryPanel.setStatusCallback ([this] (const juce::String& message, bool isError)
     {
-        if (isError) showStatus (message, true);
+        updateSkinLibraryFeedback (isError);
+        if (! isError && message.isNotEmpty())
+        {
+            updateSkinPersistenceStateFromManager();
+            showStatus (message);
+        }
     });
     skinLibraryPanel.setImportCallback ([this] { chooseSkinArchive(); });
     skinLibraryPanel.setChooseDeveloperDirectoryCallback (
@@ -1292,6 +1332,7 @@ MainComponent::MainComponent()
     skinLibraryPanel.refresh();
     refreshEffects();
     refreshPlaylist();
+    initialiseDailyListening();
     bindSkinComponents();
     applyWorkspaceVisuals();
     updateTransportState();
@@ -1349,6 +1390,12 @@ MainComponent::MainComponent()
 
 MainComponent::~MainComponent()
 {
+    if (dailySettings) dailySettings->setActiveSection (std::nullopt);
+    if (desktopIntegration) desktopIntegration->cancelShortcutRecording();
+    videoChooser.reset();
+   #if JUCE_MAC
+    associatedVideo.reset();
+   #endif
     playlistTable.accessibleRowName = {};
     lyricsAppearancePanel.commitPendingChanges();
     visualizerWindows.closeAll();
@@ -1392,7 +1439,7 @@ void MainComponent::setRestoreControlsEnabled (bool enabled)
     visualizerView.setEditingEnabled (enabled);
     for (auto* component : std::initializer_list<juce::Component*> {
              &studioModeButton, &listeningModeButton, &settingsButton,
-             &effectsButton, &volumeSlider,
+             &effectsButton, &volumeSlider, &librarySearchHistoryButton, &queueBrowseLibraryButton,
              &shuffleButton, &repeatModeBox, &repeatButton, &outputLayoutBox })
         component->setEnabled (enabled);
 }
@@ -1400,6 +1447,7 @@ void MainComponent::setRestoreControlsEnabled (bool enabled)
 void MainComponent::finishStateRestore (StateRestoreResult result)
 {
     const auto restoredState = controller.applyPreparedState (std::move (result));
+    if (restoredState && desktopLyrics) desktopLyrics->restore (controller.getDesktopLyricsPreferences());
     if (controller.getArtworkStyle() == ArtworkStyle::tapeMachine)
         albumArtwork.prepareTapeArtwork();
     if (restoredState)
@@ -1458,6 +1506,7 @@ void MainComponent::finishStateRestore (StateRestoreResult result)
         showStatus (controller.getRestoreDiagnostics().joinIntoString (" ")
                     + (skinReport.hasErrors() ? " " + skinReport.toText() : juce::String{}), true);
     enableVisualizerWindows();
+    if (const auto pending = std::exchange (pendingSettingsPage, {})) showSettings (*pending);
     startLibraryImport ({});
     dispatchQueuedTransportCommands();
 }
@@ -1480,12 +1529,14 @@ void MainComponent::bindSkinComponents()
         { "app.brand.title", &titleLabel },
         { "app.deviceStatus", &deviceStatusLabel },
         { "app.status", &statusLabel },
+        { "app.statusActions", &statusActions },
         { "player.appearance", &appearanceButton },
         { "workspace.studio", &studioModeButton },
         { "workspace.listening", &listeningModeButton },
         { "settings.open", &settingsButton },
         { "library.add", &addFilesButton },
         { "library.search", &librarySearchEditor },
+        { "library.search.history", &librarySearchHistoryButton },
         { "queue.toggle", &queueToggleButton },
         { "queue.open", &queueOpenButton },
         { "queue.actions", &queueActionsButton },
@@ -1493,6 +1544,7 @@ void MainComponent::bindSkinComponents()
         { "queue.count", &queueCountLabel },
         { "queue.table", &playlistTable },
         { "queue.empty", &emptyQueueLabel },
+        { "queue.browseLibrary", &queueBrowseLibraryButton },
         { "queue.remove", &removeTrackButton },
         { "queue.clear", &clearPlaylistButton },
         { "queue.moveUp", &moveTrackUpButton },
@@ -1608,6 +1660,7 @@ void MainComponent::bindSkinComponents()
     musicDirectoriesPanel.bind (skinBindings, report);
     skinLibraryPanel.bind (skinBindings, report);
     lyricsAppearancePanel.bind (skinBindings, report);
+    if (dailySettings) dailySettings->bind (skinBindings, report);
     musicLibraryPanel.bind (skinBindings, report);
     skinBindings.bind ("library.online.panel", onlineMusicPanel, report);
     skinBindings.bind ("settings.sources.panel", musicSourcesPanel, report);
@@ -1634,6 +1687,7 @@ void MainComponent::skinChanged()
     if (settingsDrawerOpen && skinManager.isPreviewing())
         skinLayoutHost.revealComponent (skinLibraryPanel.applyControl());
     if (smartPlaylistEditor && smartPlaylistEditor->isVisible()) smartPlaylistEditor->resized();
+    refreshDesktopSkin();
     repaint();
 }
 
@@ -1682,9 +1736,7 @@ void MainComponent::resized()
                                          : (workspaceMode == WorkspaceMode::studio
                                                 ? SkinLayoutEntry::studio
                                                 : SkinLayoutEntry::listening));
-    const auto& layouts = skinManager.activeSession()->compiledSkin()->layouts;
-    const auto libraryPages = layouts.contains (SkinLayoutEntry::library)
-                           && layouts.contains (SkinLayoutEntry::collection);
+    const auto libraryPages = hasLibraryPages();
     if (! settingsDrawerOpen && ! effectsDrawerOpen && libraryPages)
     {
         if (musicLibraryPanel.page() == MusicLibraryPanel::Page::overview) requestedEntry = SkinLayoutEntry::library;
@@ -1771,6 +1823,7 @@ void MainComponent::resized()
             if (musicSourcesPanel.isVisible()) musicSourcesPanel.resized();
         }
         hasAppliedSkinLayout = true;
+        setStatusError (StatusFeedback::ErrorSource::skinLayout, {});
         if (! libraryPages && (requestedEntry == SkinLayoutEntry::studio || requestedEntry == SkinLayoutEntry::listening)
             && ! librarySearchEditor.isVisible() && librarySearchEditor.getText().isNotEmpty())
             librarySearchEditor.clear();
@@ -1780,7 +1833,7 @@ void MainComponent::resized()
         appliedSkinSession = previousSession;
         if (hasAppliedSkinLayout)
         {
-            showStatus (report.toText(), true);
+            setStatusError (StatusFeedback::ErrorSource::skinLayout, report.toText());
         }
         else
         {
@@ -1796,9 +1849,13 @@ void MainComponent::resized()
     }
     listeningPresetControls.restoreEditingState (listeningEdit);
     effectPresetControls.restoreEditingState (effectEdit);
-    statusLabel.setAlpha (statusOpacity);
-    statusLabel.setVisible (statusVisibleUntil > 0.0 || statusFade.isRunning());
-    if (statusLabel.isVisible()) statusLabel.toFront (false);
+    librarySearchEditor.historyScope = libraryPages ? "local" : "queue";
+    librarySearchHistoryButton.setVisible (librarySearchEditor.isVisible()
+        && librarySearchHistoryButton.getParentComponent() != this
+        && librarySearchHistoryButton.getParentComponent() != nullptr
+        && ! librarySearchHistoryButton.getBounds().isEmpty());
+    updateStatusVisibility();
+    updateSkinLibraryFeedback();
     updateEmptyQueueState();
     updateOutputView();
     const auto systemPlayback = controller.isSystemPlaybackActive();
@@ -1827,8 +1884,14 @@ std::unique_ptr<juce::ComponentTraverser> MainComponent::createKeyboardFocusTrav
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
+    if (key.getModifiers().isCommandDown() && key.getKeyCode() == ',')
+    { showSettings(); return true; }
     revealPlayerControls();
     if (smartPlaylistEditor && smartPlaylistEditor->isVisible()) return false;
+    if (playlistTable.hasKeyboardFocus (true)
+        && key == juce::KeyPress (juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0))
+        return musicLibraryPanel.showQueueTrackActions (selectedQueueTracks(),
+            juce::PopupMenu::Options().withTargetComponent (&playlistTable));
     const auto requestedPresentation = presentationIntent ? presentationIntent() : playerPresentation;
    #if JUCE_MAC
     const auto fullscreenShortcut = key.getModifiers().isCommandDown() && key.getModifiers().isCtrlDown()
@@ -1877,13 +1940,16 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         { setListeningView (ListeningView::deck); return true; }
         if (const auto* back = skinBindings.find ("library.back"); back && back->isShowing() && back->isEnabled())
         { musicLibraryPanel.goBack(); return true; }
-        if (statusLabel.isVisible())
+        if (statusLabel.isShowing())
         {
             for (auto* focused = juce::Component::getCurrentlyFocusedComponent();
                  focused != nullptr; focused = focused->getParentComponent())
                 if (dynamic_cast<juce::TextEditor*> (focused) != nullptr) return false;
-            showStatus ({});
-            return true;
+            if (statusFeedback.dismissFromEscape (statusActions.isShowing()))
+            {
+                updateStatus();
+                return true;
+            }
         }
     }
     if (! key.getModifiers().isCommandDown() && dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent())) return false;
@@ -1974,7 +2040,7 @@ void MainComponent::applyWorkspaceVisuals()
     juce::String effectsReturnPage;
     switch (musicLibraryPanel.page())
     {
-        case MusicLibraryPanel::Page::player: effectsReturnPage = "Now playing"; break;
+        case MusicLibraryPanel::Page::player: effectsReturnPage = "Now Playing"; break;
         case MusicLibraryPanel::Page::overview: effectsReturnPage = "Library"; break;
         case MusicLibraryPanel::Page::online: effectsReturnPage = "Online"; break;
         case MusicLibraryPanel::Page::collection:
@@ -1988,8 +2054,8 @@ void MainComponent::applyWorkspaceVisuals()
     settingsCloseButton.setButtonText ("Back");
     settingsCloseButton.setTitle ("Return to " + effectsReturnPage);
     settingsCloseButton.setTooltip ("Return to " + effectsReturnPage);
-    queueTitleLabel.setText ("Play queue", juce::dontSendNotification);
-    effectRackTitleLabel.setText (effectsDrawerOpen ? "Effects" : "Effect chain", juce::dontSendNotification);
+    queueTitleLabel.setText ("Play Queue", juce::dontSendNotification);
+    effectRackTitleLabel.setText (effectsDrawerOpen ? "Effects" : "Effect Chain", juce::dontSendNotification);
     settingsTitleLabel.setText ("Settings", juce::dontSendNotification);
     pluginFilterLabel.setText ("Find a plug-in", juce::dontSendNotification);
     repaint();
@@ -2001,20 +2067,67 @@ void MainComponent::closeDrawers()
     settingsDrawerOpen = false;
 }
 
+void MainComponent::updateSkinLibraryFeedback (bool revealError)
+{
+    skinLibraryPanel.updateErrorVisibility();
+    auto* inlineError = skinLibraryPanel.inlineErrorControl();
+    const auto needsGlobalStatus = settingsDrawerOpen && skinLibraryPanel.libraryControl().isVisible()
+                                && inlineError == nullptr;
+    setStatusError (StatusFeedback::ErrorSource::skinLibrary,
+                    needsGlobalStatus ? skinLibraryPanel.errorDetails() : juce::String {});
+    if (revealError && inlineError != nullptr && inlineError->isShowing())
+        skinLayoutHost.revealComponent (*inlineError);
+}
+
 void MainComponent::showStatus (const juce::String& message, bool isError)
 {
-    const bool showing = message.isNotEmpty();
-    const bool wasShowing = statusVisibleUntil > 0.0;
+    if (isError)
+    {
+        if (message.isNotEmpty())
+            setStatusError (StatusFeedback::ErrorSource::operation, message);
+        return;
+    }
+    statusFeedback.showSuccess (message, juce::Time::getMillisecondCounterHiRes() / 1000.0);
+    updateStatus();
+}
+
+void MainComponent::setStatusError (StatusFeedback::ErrorSource source, const juce::String& message)
+{
+    if (statusFeedback.setError (source, message))
+        updateStatus();
+}
+
+void MainComponent::updateStatusVisibility()
+{
+    const auto placed = [this] (const juce::Component& control)
+    {
+        return control.getParentComponent() != nullptr && control.getParentComponent() != this;
+    };
+    statusLabel.setAlpha (statusOpacity);
+    statusLabel.setVisible (placed (statusLabel) && (statusShowing || statusFade.isRunning()));
+    statusActions.setVisible (placed (statusActions) && statusLabel.isVisible() && statusFeedback.error() != nullptr);
+    if (const auto* error = statusFeedback.error())
+        statusLabel.setTooltip (error->details + (statusActions.isVisible()
+            ? "\nUse Notification actions or right-click for options."
+            : "\nPress Esc to dismiss or right-click for options."));
+}
+
+void MainComponent::updateStatus()
+{
+    const auto message = statusFeedback.message();
+    const auto showing = message.isNotEmpty();
     if (showing)
     {
-        statusVisibleUntil = juce::Time::getMillisecondCounterHiRes() / 1000.0 + (isError ? 14.0 : 7.0);
         statusLabel.setText (message, juce::dontSendNotification);
-        statusLabel.setTooltip (message + "\nClick to dismiss.");
-        statusLabel.setVisible (true);
-        statusLabel.toFront (false);
+        if (statusFeedback.error() == nullptr)
+            statusLabel.setTooltip (message + "\nClick to dismiss.");
     }
-    else statusVisibleUntil = 0.0;
-    if (wasShowing == showing) return;
+    const auto wasShowing = std::exchange (statusShowing, showing);
+    if (wasShowing == showing)
+    {
+        updateStatusVisibility();
+        return;
+    }
 
     const auto duration = skinAdapter.pageFadeDurationFor (statusLabel, SkinRenderTarget::label);
     statusFade.start (statusOpacity, showing ? 1.0f : 0.0f, duration, [this] (float opacity)
@@ -2024,15 +2137,41 @@ void MainComponent::showStatus (const juce::String& message, bool isError)
     }, [this, showing]
     {
         if (showing) return;
-        statusLabel.setVisible (false);
+        updateStatusVisibility();
         statusLabel.setText ({}, juce::dontSendNotification);
         statusLabel.setTooltip ({});
     });
+    updateStatusVisibility();
+}
+
+void MainComponent::showStatusActions (juce::Component& anchor)
+{
+    const auto* error = statusFeedback.error();
+    if (error == nullptr) return;
+
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&anchor.getLookAndFeel());
+    menu.addItem ("Copy details", [details = error->details] { juce::SystemClipboard::copyTextToClipboard (details); });
+    menu.addItem ("Dismiss", [safe = juce::Component::SafePointer<MainComponent> (this), sequence = error->sequence]
+    {
+        if (safe && safe->statusFeedback.dismissError (sequence))
+            safe->updateStatus();
+    });
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&anchor));
 }
 
 void MainComponent::mouseUp (const juce::MouseEvent& event)
 {
-    if (event.originalComponent == &statusLabel) showStatus ({});
+    if (event.originalComponent == &statusLabel && event.mouseWasClicked())
+    {
+        if (event.mods.isPopupMenu() && statusFeedback.error() != nullptr)
+        {
+            showStatusActions (statusLabel);
+            return;
+        }
+        if (statusFeedback.error() == nullptr && statusFeedback.dismissSuccess())
+            updateStatus();
+    }
     if (queueOpen && event.mouseWasClicked() && skinLayoutHost.queueDrawer() != nullptr
         && ! isQueueTarget (event.originalComponent))
         setQueueOpen (false);
@@ -2075,6 +2214,7 @@ void MainComponent::timerCallback (int timerID)
                 lyricsView.setPlaybackPosition (*playback.seconds + lyricsOffsetSeconds, playback.trackId,
                                                playback.endSeconds > 0 ? playback.endSeconds + lyricsOffsetSeconds : 0.0);
         }
+        updateDailyListening();
         const auto showLiveMeter = activeLayoutState.liveInput && liveLevelMeter.isShowing();
         if (outputStage.isShowing() || outputMixer.isShowing() || showLiveMeter)
         {
@@ -2101,9 +2241,8 @@ void MainComponent::timerCallback (int timerID)
     if (appliedSkinSession && appliedSkinSession->refreshMotionPreference())
         repaint();
 
-    if (statusVisibleUntil > 0.0
-        && juce::Time::getMillisecondCounterHiRes() / 1000.0 >= statusVisibleUntil)
-        showStatus ({});
+    if (statusFeedback.expireSuccess (juce::Time::getMillisecondCounterHiRes() / 1000.0))
+        updateStatus();
 
     if (restoreStatus == RestoreStatus::loading)
         return;
@@ -2197,19 +2336,9 @@ void MainComponent::handleAutoSaveCompletion (
     const auto completedAtSeconds =
         juce::Time::getMillisecondCounterHiRes() / 1000.0;
     autoSaveScheduler.acknowledge (revision, completedAtSeconds, saved);
-    if (! saved)
-    {
-        const auto detail = errorMessage.isNotEmpty()
-                                ? errorMessage
-                                : "Unknown write error.";
-        autoSaveErrorMessage = "Could not autosave Moonwake state: " + detail;
-        showStatus (autoSaveErrorMessage, true);
-    }
-    else if (autoSaveErrorMessage.isNotEmpty())
-    {
-        if (statusLabel.getText() == autoSaveErrorMessage) showStatus ({});
-        autoSaveErrorMessage.clear();
-    }
+    const auto detail = errorMessage.isNotEmpty() ? errorMessage : "Unknown write error.";
+    setStatusError (StatusFeedback::ErrorSource::autoSave,
+                    saved ? juce::String {} : "Could not autosave Moonwake state: " + detail);
 }
 
 int MainComponent::getNumRows()
@@ -2305,7 +2434,8 @@ void MainComponent::cellClicked (int row, int, const juce::MouseEvent& event)
 {
     if (! event.mods.isPopupMenu() || queueEntryAtRow (row) == nullptr) return;
     if (! playlistTable.isRowSelected (row)) playlistTable.selectRow (row);
-    musicLibraryPanel.showQueueTrackActions (selectedQueueTracks(), playlistTable);
+    musicLibraryPanel.showQueueTrackActions (selectedQueueTracks(),
+        juce::PopupMenu::Options().withTargetComponent (&playlistTable).withMousePosition());
 }
 
 void MainComponent::cellDoubleClicked (int row, int, const juce::MouseEvent& event)
@@ -2428,6 +2558,7 @@ void MainComponent::musicDirectoriesChanged (bool scanNow)
     pendingMusicDirectoryScan.reset();
     nextDirectoryScanAt = juce::Time::getMillisecondCounterHiRes() / 1000.0 + 60.0;
     musicDirectoriesPanel.refresh (controller.getMusicDirectories());
+    musicLibraryPanel.refresh();
     musicDirectoriesPanel.setScanState (musicDirectoryScanService.isRunning(), controller.getLastStatusMessage());
     if (scanNow) requestMusicDirectoryScan (true);
 }
@@ -2453,7 +2584,7 @@ void MainComponent::startMusicDirectoryScan()
     nextDirectoryScanAt = juce::Time::getMillisecondCounterHiRes() / 1000.0 + 60.0;
     const auto safe = juce::Component::SafePointer<MainComponent> (this);
     const auto artworkRoot = ProductPaths::artworkCacheRoot();
-    const auto started = musicDirectoryScanService.start (std::move (directories), controller.getLibrary().getTracks(),
+    const auto started = musicDirectoryScanService.start (configuration, controller.getLibrary().getTracks(),
         [safe] (const MusicDirectoryScanProgress& progress)
         {
             if (safe == nullptr) return;
@@ -2496,7 +2627,7 @@ void MainComponent::startMusicDirectoryScan()
                 safe->startLibraryImport ({});
                 safe->startMusicDirectoryScan();
             });
-        });
+        }, automaticOnly);
     if (started) musicDirectoriesPanel.setScanState (true, "Checking music folders...");
     else musicDirectoriesPanel.setScanState (false, "Could not start the music folder scan.");
 }
@@ -2806,7 +2937,7 @@ void MainComponent::chooseSkinArchive()
             if (safeThis == nullptr)
                 return;
             const auto file = chooser.getResult();
-            if (file.existsAsFile())
+            if (file != juce::File())
                 safeThis->skinLibraryPanel.importFile (file);
         });
 }
@@ -2826,19 +2957,14 @@ void MainComponent::chooseDeveloperSkinDirectory()
             if (safeThis == nullptr)
                 return;
             const auto directory = chooser.getResult();
-            if (directory.isDirectory())
-            {
+            if (directory != juce::File())
                 safeThis->skinLibraryPanel.setDeveloperDirectory (directory);
-                safeThis->updateSkinPersistenceStateFromManager();
-            }
         });
 }
 
 void MainComponent::refreshPlaylist()
 {
-    if (const auto session = skinManager.activeSession(); session != nullptr
-        && session->compiledSkin()->layouts.contains (SkinLayoutEntry::library)
-        && session->compiledSkin()->layouts.contains (SkinLayoutEntry::collection))
+    if (hasLibraryPages())
         libraryFilter.setQuery ({});
     const auto nextVersion = controller.getPlaybackQueueVersion();
     const bool remapEditedOccurrences = (std::get<0> (queueViewVersion) != std::get<0> (nextVersion)
@@ -2918,12 +3044,23 @@ void MainComponent::updateEmptyQueueState()
     const auto placedBySkin = emptyQueueLabel.getParentComponent() != this;
     const auto hasNoVisibleWorks = libraryFilter.visibleCount() == 0;
     emptyQueueLabel.setText (
-        libraryFilter.query().isEmpty()
+        visibleQueue.empty()
             ? "No tracks yet\nDrop music or folders here, or use + Music"
             : "No matching tracks\nTry another search",
         juce::dontSendNotification);
     emptyQueueLabel.setVisible (placedBySkin && playlistTable.isVisible()
                                 && hasNoVisibleWorks);
+    queueBrowseLibraryButton.setVisible (playlistTable.isVisible() && visibleQueue.empty()
+        && queueBrowseLibraryButton.getParentComponent() != this
+        && queueBrowseLibraryButton.getParentComponent() != nullptr
+        && ! queueBrowseLibraryButton.getBounds().isEmpty() && hasLibraryPages());
+}
+
+bool MainComponent::hasLibraryPages() const
+{
+    const auto session = skinManager.activeSession();
+    return session != nullptr && session->compiledSkin()->layouts.contains (SkinLayoutEntry::library)
+                              && session->compiledSkin()->layouts.contains (SkinLayoutEntry::collection);
 }
 
 void MainComponent::refreshPlugins()
@@ -3197,6 +3334,8 @@ void MainComponent::updateTransportState()
     loudnessControls.refresh (restoreStatus != RestoreStatus::loading && ! pluginInsertionInProgress);
     if (queueViewVersion != controller.getPlaybackQueueVersion()) refreshPlaylist();
     const auto state = controller.getViewState();
+    dailyListeningState = state;
+    if (dailySettings && settingsDrawerOpen) dailySettings->refresh();
     if (showingSystemPlayback != state.systemPlaybackActive)
     {
         showingSystemPlayback = state.systemPlaybackActive;
@@ -3218,12 +3357,8 @@ void MainComponent::updateTransportState()
         onlineMusicPanel.refresh();
     }
     refreshSourceContent (state.liveInputSelected ? nullptr : controller.getPlaylist().getSelectedTrack(), sourcesChanged);
-    if (lastRemotePlaybackError != state.remotePlaybackError)
-    {
-        const auto previousError = std::exchange (lastRemotePlaybackError, state.remotePlaybackError);
-        if (lastRemotePlaybackError.isNotEmpty()) showStatus (lastRemotePlaybackError, true);
-        else if (statusLabel.getText() == previousError) showStatus ({});
-    }
+    setStatusError (StatusFeedback::ErrorSource::searchHistory, controller.musicSources().searchHistory().storageError());
+    setStatusError (StatusFeedback::ErrorSource::remotePlayback, state.remotePlaybackError);
     const auto systemAudioSelected = state.liveInputSelected
         && controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID;
     if (state.liveInputSelected) queuedTransportCommands.clear();
@@ -3233,17 +3368,15 @@ void MainComponent::updateTransportState()
     nowPlayingCoordinator.update (
         state, juce::Time::getMillisecondCounterHiRes() / 1000.0,
         shouldDeferTransportCommands());
-    const auto mediaError = nowPlayingCoordinator.getLastError();
-    if (mediaError != lastNowPlayingError)
-    {
-        lastNowPlayingError = mediaError;
-        if (mediaError.isNotEmpty()) showStatus (mediaError, true);
-    }
+    setStatusError (StatusFeedback::ErrorSource::nowPlaying, nowPlayingCoordinator.getLastError());
 
     systemNowPlayingService.setEnabled (systemAudioSelected);
     const auto systemMedia = systemNowPlayingService.snapshot();
     const auto hasSystemMedia = state.liveInputSelected && systemMedia->hasMedia();
     const auto mediaPending = systemAudioSelected && ! systemMedia->availabilityResolved;
+    if (! mediaPending)
+        setStatusError (StatusFeedback::ErrorSource::systemNowPlaying,
+                        systemAudioSelected ? systemMedia->error : juce::String {});
     albumArtwork.setPlaybackActive (hasSystemMedia ? systemMedia->playing
         : ! state.liveInputSelected && state.isPlaying && ! state.loading);
     if (hasSystemMedia)
@@ -3288,12 +3421,6 @@ void MainComponent::updateTransportState()
                                                    systemMedia->playing ? "pause" : "play");
         queueToggleButton.setEnabled (! state.liveInputSelected);
         queueOpenButton.setEnabled (! state.liveInputSelected);
-        if (lastSystemNowPlayingError != systemMedia->error)
-        {
-            lastSystemNowPlayingError = systemMedia->error;
-            if (lastSystemNowPlayingError.isNotEmpty()) showStatus (lastSystemNowPlayingError, true);
-        }
-
         if (! seekGestureInProgress)
             seekSlider.setValue (state.seekRatio, juce::dontSendNotification);
 

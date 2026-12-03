@@ -561,7 +561,7 @@ public:
         for (int y = 0; y < liftedWithArt.getHeight(); y += 2)
             for (int x = 0; x < liftedWithArt.getWidth(); x += 2)
                 if (juce::Point<float> (static_cast<float> (x), static_cast<float> (y))
-                        .getDistanceFrom (discBounds.toFloat().getCentre()) > discDiameter * 0.26f
+                        .getDistanceFrom (discBounds.toFloat().getCentre()) > static_cast<float> (discDiameter) * 0.26f
                     && liftedWithArt.getPixelAt (x, y) != liftedWithoutArt.getPixelAt (x, y))
                     ++changedHardwarePixels;
         expectEquals (changedHardwarePixels, 0, "Only the record label changes when downloaded artwork arrives");
@@ -899,7 +899,7 @@ public:
             window.addAndMakeVisible (*controls.back());
             expect (bindings.bind (descriptor.id, *controls.back(), report), report.toText());
         }
-        for (const auto& [id, text] : { std::pair { "nowPlaying.eyebrow", "Now playing" },
+        for (const auto& [id, text] : { std::pair { "nowPlaying.eyebrow", "Now Playing" },
                                        { "app.brand.title", "Moonwake" }, { "app.brand.eyebrow", "by Sam Kuler" } })
             dynamic_cast<juce::Label*> (bindings.find (id))->setText (text, juce::dontSendNotification);
         SkinLayoutHost host (manager, bindings);

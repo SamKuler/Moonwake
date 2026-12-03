@@ -14,7 +14,7 @@ PluginSettingsPanel::PluginSettingsPanel (PlayerController& controllerToUse,
     formatsLabel.setTitle ("Plug-in settings");
     formatsLabel.setJustificationType (juce::Justification::centredLeft);
     scanHeading.setText ("Scanning", juce::dontSendNotification);
-    inventoryHeading.setText ("Installed plug-ins", juce::dontSendNotification);
+    inventoryHeading.setText ("Installed Plug-ins", juce::dontSendNotification);
     reconfigurationTransitionLabel.setText ("Plug-in reconfiguration", juce::dontSendNotification);
     reconfigurationTransitionLabel.setJustificationType (juce::Justification::centredLeft);
     reconfigurationTransition.setTitle ("Audio during plug-in reconfiguration");

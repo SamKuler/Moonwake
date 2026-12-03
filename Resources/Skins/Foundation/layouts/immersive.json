@@ -258,11 +258,25 @@
         "style": "label.playerNotice",
         "height": 48,
         "zIndex": 100,
-        "width": 360,
+        "width": 320,
         "anchors": {
-          "right": 24,
+          "right": 64,
           "top": 64
         }
+      },
+      {
+        "id": "immersive-status-actions",
+        "type": "component",
+        "component": "app.statusActions",
+        "style": "textButton.iconNeutral",
+        "width": 32,
+        "height": 32,
+        "focusOrder": 12,
+        "anchors": {
+          "right": 24,
+          "top": 72
+        },
+        "zIndex": 100
       }
     ]
   },
@@ -430,12 +444,26 @@
             "component": "app.status",
             "style": "label.playerNotice",
             "height": 48,
-            "width": 360,
+            "width": 320,
             "zIndex": 100,
             "anchors": {
-              "right": 24,
+              "right": 64,
               "top": 64
             }
+          },
+          {
+            "id": "vis-app-status-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 91,
+            "anchors": {
+              "right": 24,
+              "top": 72
+            },
+            "zIndex": 100
           }
         ]
       }
@@ -683,11 +711,25 @@
             "style": "label.playerNotice",
             "height": 48,
             "zIndex": 100,
-            "width": 360,
+            "width": 320,
             "anchors": {
-              "right": 24,
+              "right": 64,
               "top": 64
             }
+          },
+          {
+            "id": "live-branch-00--immersive-status-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 1002,
+            "anchors": {
+              "right": 24,
+              "top": 72
+            },
+            "zIndex": 100
           }
         ]
       }

@@ -17,6 +17,7 @@ const std::map<juce::String, SkinExpressionType>& skinLayoutContextTypes()
         { "view.customAccent", SkinExpressionType::boolean },
         { "view.settingsTaskActive", SkinExpressionType::boolean },
         { "view.settingsSection", SkinExpressionType::string },
+        { "view.settingsGroup", SkinExpressionType::string },
         { "view.effectsBrowserOpen", SkinExpressionType::boolean },
         { "view.miniExpanded", SkinExpressionType::boolean },
         { "window.fullscreen", SkinExpressionType::boolean },
@@ -34,7 +35,8 @@ std::optional<SkinSettingsTaskControls> SkinSettingsTaskControls::forSection (Se
         case SettingsSection::plugins: return SkinSettingsTaskControls { "settings.plugins.scanAll", "settings.plugins.cancel", nullptr, "settings.plugins.progress" };
         case SettingsSection::loudness: return SkinSettingsTaskControls { "settings.loudness.analyze", "settings.loudness.cancel" };
         case SettingsSection::appearance: return SkinSettingsTaskControls { "settings.skins.preview", "settings.skins.cancelPreview", "settings.skins.apply" };
-        case SettingsSection::audio: case SettingsSection::calibration: case SettingsSection::sources: return {};
+        case SettingsSection::audio: case SettingsSection::calibration: case SettingsSection::sources:
+        case SettingsSection::playback: case SettingsSection::desktop: case SettingsSection::shortcuts: case SettingsSection::about: return {};
     }
     return {};
 }
@@ -61,6 +63,7 @@ std::optional<SkinExpressionValue> SkinLayoutState::lookup (std::string_view pat
     if (path == "view.customAccent") return customAccent;
     if (path == "view.settingsTaskActive") return settingsTaskActive;
     if (path == "view.settingsSection") return juce::String (settingsSectionName (settingsSection).data());
+    if (path == "view.settingsGroup") return juce::String (settingsSectionName (settingsSectionGroup (settingsSection)).data());
     if (path == "view.effectsBrowserOpen") return effectsBrowserOpen;
     if (path == "view.miniExpanded") return miniExpanded;
     if (path == "window.fullscreen") return fullscreen;
@@ -112,10 +115,11 @@ std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String
                 std::array { ListeningView::deck, ListeningView::artwork, ListeningView::lyrics, ListeningView::visualizer });
     if (paths.contains ("view.artworkStyle"))
         expand (&SkinLayoutState::artworkStyle, std::array { ArtworkStyle::cover, ArtworkStyle::vinyl, ArtworkStyle::tapeMachine });
-    if (paths.contains ("view.settingsSection"))
+    if (paths.contains ("view.settingsSection") || paths.contains ("view.settingsGroup"))
         expand (&SkinLayoutState::settingsSection, std::array { SettingsSection::audio,
             SettingsSection::calibration, SettingsSection::loudness, SettingsSection::music,
-            SettingsSection::plugins, SettingsSection::appearance, SettingsSection::sources });
+            SettingsSection::plugins, SettingsSection::appearance, SettingsSection::sources,
+            SettingsSection::playback, SettingsSection::desktop, SettingsSection::shortcuts, SettingsSection::about });
     if (paths.contains ("view.settingsTaskActive"))
     {
         const auto idle = states;

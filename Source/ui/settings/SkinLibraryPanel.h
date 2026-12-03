@@ -9,14 +9,15 @@
 #include <functional>
 #include <memory>
 
-class SkinLibraryPanel final
+class SkinLibraryPanel final : private juce::MouseListener
 {
 public:
     using StatusCallback = std::function<void (const juce::String&, bool isError)>;
     using ActionCallback = std::function<void()>;
+    using CopyDetails = std::function<void (const juce::String&)>;
 
     SkinLibraryPanel (SkinManager&, JuceSkinAdapter* = nullptr);
-    ~SkinLibraryPanel();
+    ~SkinLibraryPanel() override;
 
     ActionCallback onContentHeightChanged;
     void refresh();
@@ -28,6 +29,10 @@ public:
     void addTo (juce::Component&);
     void bind (SkinComponentBindings&, SkinValidationReport&);
     void setVisible (bool);
+    void updateErrorVisibility();
+    [[nodiscard]] juce::PopupMenu createActionsMenu (bool recoveryOnly, CopyDetails);
+    [[nodiscard]] juce::String errorDetails() const;
+    [[nodiscard]] juce::Component* inlineErrorControl() noexcept;
 
     [[nodiscard]] juce::Component& libraryControl() noexcept;
     [[nodiscard]] juce::Label& headingControl() noexcept;
@@ -45,20 +50,49 @@ public:
 private:
     class SkinListView;
 
+    enum class Action { importSkin, preview, remove, apply, chooseDeveloperFolder, reloadDeveloperFolder };
+    struct Operation
+    {
+        Action action;
+        juce::File path;
+        SkinSelection selection;
+
+        bool operator== (const Operation&) const = default;
+    };
+
+    struct Failure
+    {
+        Operation operation;
+        juce::String summary;
+        juce::String details;
+        juce::String retryLabel;
+        uint64_t sequence;
+    };
+
     void previewSelected();
     void removeSelected();
     void applyPreview();
     void cancelPreview();
     void reloadDeveloperSkin();
+    void retryFailedOperation();
+    void dismissError();
+    void perform (const Operation&);
+    void showActions (juce::Component&, bool recoveryOnly);
+    void mouseUp (const juce::MouseEvent&) override;
+    [[nodiscard]] bool canRetry (const Operation&) const;
     void updateActions();
-    void report (const SkinValidationReport&, const juce::String& successMessage);
+    [[nodiscard]] bool isPlaced (const juce::Component&) const;
 
     SkinManager& manager;
     StatusCallback statusCallback;
     ActionCallback importCallback;
     ActionCallback chooseDeveloperDirectoryCallback;
+    juce::Component::SafePointer<juce::Component> layoutParent;
+    std::optional<Failure> failure;
+    uint64_t failureSequence = 0;
     juce::Label headingLabel;
     std::unique_ptr<SkinListView> library;
+    juce::Label errorLabel;
     juce::TextButton importButton { "Import Skin" };
     juce::TextButton removeButton { "Remove" };
     juce::TextButton previewButton { "Preview" };

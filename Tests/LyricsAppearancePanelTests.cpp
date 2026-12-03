@@ -105,9 +105,9 @@ public:
                 {
                     dispatch();
                     expect (selector->isPopupActive() == open);
-                    expect (panel.search.isShowing() == open);
+                    expect (panel.fontPicker.search.isShowing() == open);
                     const auto* modal = juce::Component::getCurrentlyModalComponent();
-                    expect ((modal != nullptr && modal->isParentOf (&panel.search)) == open);
+                    expect ((modal != nullptr && modal->isParentOf (&panel.fontPicker.search)) == open);
                     if (auto* handler = accessibility.get())
                     {
                         expect (handler->getCurrentState().isExpanded() == open);
@@ -123,7 +123,7 @@ public:
                                 "The top-level accessibility traversal must expose the modal outside the blocked content focus container");
                         expect (std::find (rootChildren.begin(), rootChildren.end(), &content) == rootChildren.end());
                         const auto dialogChildren = exposedFocusChildren (*juce::Component::getCurrentlyModalComponent());
-                        expect (std::find (dialogChildren.begin(), dialogChildren.end(), &panel.search) != dialogChildren.end());
+                        expect (std::find (dialogChildren.begin(), dialogChildren.end(), &panel.fontPicker.search) != dialogChildren.end());
                         expect (std::any_of (dialogChildren.begin(), dialogChildren.end(), [] (juce::Component* child)
                             { return dynamic_cast<juce::TableListBox*> (child) != nullptr; }),
                             "The exposed modal must retain the font list as a traversable child");
@@ -138,7 +138,7 @@ public:
                 content.setBounds (24, 36, 680, 500);
                 selector->resized();
                 checkState (true);
-                expect (panel.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey), &panel.search));
+                expect (panel.fontPicker.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey), &panel.fontPicker.search));
                 checkState (false);
 
                 const auto now = juce::Time::getCurrentTime();
@@ -147,19 +147,40 @@ public:
                 selector->mouseDown (press);
                 selector->mouseUp (press);
                 checkState (true);
-                panel.search.setText ("Georgia");
-                dispatch();
-                if (panel.families.contains ("Georgia"))
+                const auto chooseFont = [&] (const juce::String& family)
                 {
-                    expect (panel.keyPressed (juce::KeyPress (juce::KeyPress::returnKey), &panel.search));
-                    auto* modal = juce::Component::getCurrentlyModalComponent();
-                    if (modal != nullptr)
+                    panel.fontPicker.search.setText (family);
+                    dispatch();
+                    expect (panel.fontPicker.keyPressed (juce::KeyPress (juce::KeyPress::returnKey), &panel.fontPicker.search));
+                    if (auto* modal = juce::Component::getCurrentlyModalComponent())
                         for (auto* child : modal->getChildren())
                             if (auto* table = dynamic_cast<juce::TableListBox*> (child))
                                 expect (table->keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
+                    checkState (false);
+                };
+                expect (! panel.fontPicker.families.isEmpty());
+                if (! panel.fontPicker.families.isEmpty())
+                {
+                    const auto family = panel.fontPicker.families[0];
+                    panel.onAppearanceChanged = [] (const LyricsAppearance&) { return juce::Result::fail ("Storage unavailable"); };
+                    chooseFont (family);
+                    expect (panel.preview.getAppearance() == previous && live == previous);
+                    expectEquals (selector->getText(), juce::String ("Follow Skin"));
+
+                    keyboardOpen();
+                    panel.onAppearanceChanged = [&] (const LyricsAppearance& next)
+                    {
+                        saved = next;
+                        return juce::Result::ok();
+                    };
+                    chooseFont (family);
+                    expectEquals (saved.fontFamily, family);
+                    expect (panel.preview.getAppearance() == saved && live == saved);
+                    keyboardOpen();
+                    chooseFont ("Follow Skin");
+                    expect (saved == previous && panel.preview.getAppearance() == previous);
                 }
-                else panel.closeFontPopup();
-                checkState (false);
+                else panel.fontPicker.dismissPopup();
                 keyboardOpen();
                 if (auto* modal = juce::Component::getCurrentlyModalComponent()) modal->inputAttemptWhenModal();
                 checkState (false);
@@ -170,12 +191,12 @@ public:
                 checkState (false);
                 selector->setVisible (true);
                 keyboardOpen();
-                panel.closeFontPopup();
+                panel.fontPicker.dismissPopup();
                 checkState (false);
                 if (auto* handler = accessibility.get())
                     expect (handler->getActions().invoke (juce::AccessibilityActionType::showMenu));
                 checkState (true);
-                panel.closeFontPopup();
+                panel.fontPicker.dismissPopup();
                 checkState (false);
                 root.removeFromDesktop();
             }

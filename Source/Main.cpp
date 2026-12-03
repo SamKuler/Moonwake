@@ -24,11 +24,16 @@ public:
        #if JUCE_WINDOWS
         const auto identity = WindowsApplicationIdentity::initialise();
        #endif
+       #if JUCE_MAC
+        commands.registerAllCommandsForTarget (this);
+        commands.setFirstCommandTarget (this);
+        applicationMenu.addItem (30, "About Moonwake");
+        applicationMenu.addCommandItem (&commands, settingsCommand);
+        applicationMenu.addSeparator();
+        juce::MenuBarModel::setMacMainMenu (this, &applicationMenu);
+       #endif
         mainWindow = std::make_unique<PlayerWindow> (getApplicationName());
         mainWindow->importCommandLine (commandLine);
-       #if JUCE_MAC
-        juce::MenuBarModel::setMacMainMenu (this);
-       #endif
        #if JUCE_WINDOWS
         if (identity.failed())
         {
@@ -80,18 +85,53 @@ private:
     bool quitRequested = false;
 
    #if JUCE_MAC
-    juce::StringArray getMenuBarNames() override { return { "View" }; }
-    juce::PopupMenu getMenuForIndex (int, const juce::String&) override
+    static constexpr juce::CommandID settingsCommand = 0x4d5753;
+    juce::ApplicationCommandManager commands;
+    void getAllCommands (juce::Array<juce::CommandID>& ids) override
+    {
+        juce::JUCEApplication::getAllCommands (ids);
+        ids.add (settingsCommand);
+    }
+    void getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info) override
+    {
+        if (id != settingsCommand) { juce::JUCEApplication::getCommandInfo (id, info); return; }
+        info.setInfo ("Settings...", "Open Moonwake settings", "Application", 0);
+        info.addDefaultKeypress (',', juce::ModifierKeys::commandModifier);
+    }
+    bool perform (const juce::ApplicationCommandTarget::InvocationInfo& info) override
+    {
+        if (info.commandID != settingsCommand) return juce::JUCEApplication::perform (info);
+        if (mainWindow) mainWindow->showSettings();
+        return true;
+    }
+    juce::PopupMenu applicationMenu;
+    juce::StringArray getMenuBarNames() override { return { "Playback", "View", "Help" }; }
+    juce::PopupMenu getMenuForIndex (int index, const juce::String&) override
     {
         juce::PopupMenu menu;
-        menu.addItem (1, "Visualizer");
-        juce::PopupMenu plots;
-        for (const auto plot : visualiserPlots)
-            plots.addItem (4 + static_cast<int> (plot), "New " + juce::String (visualiserPlotTitles[static_cast<size_t> (plot)]) + " window",
-                           mainWindow != nullptr);
-        menu.addSubMenu ("Analysis windows", plots);
-        menu.addItem (2, "Online catalogue");
-        menu.addItem (3, juce::String::fromUTF8 ("Music sources…"));
+        if (index == 0)
+        {
+            menu.addItem (40, "Play / Pause", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::playPause));
+            menu.addItem (41, "Previous", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::previous));
+            menu.addItem (42, "Next", mainWindow && mainWindow->isPlaybackActionEnabled (DesktopAction::next));
+            menu.addSeparator();
+            menu.addItem (24, juce::String::fromUTF8 ("Video for Current Song…"));
+        }
+        else if (index == 1)
+        {
+            menu.addItem (2, "Online Catalogue");
+            menu.addSeparator();
+            menu.addItem (20, "Show / Hide Desktop Lyrics");
+            menu.addItem (21, "Unlock Desktop Lyrics");
+            menu.addSeparator();
+            menu.addItem (1, "Visualizer");
+            juce::PopupMenu plots;
+            for (const auto plot : visualiserPlots)
+                plots.addItem (4 + static_cast<int> (plot), "New " + juce::String (visualiserPlotTitles[static_cast<size_t> (plot)]) + " Window",
+                               mainWindow != nullptr);
+            menu.addSubMenu ("Analysis Windows", plots);
+        }
+        else if (index == 2) menu.addItem (23, juce::String::fromUTF8 ("Check for Updates…"));
         return menu;
     }
     void menuItemSelected (int item, int) override
@@ -101,7 +141,14 @@ private:
             mainWindow->showVisualizerWindow (static_cast<VisualiserPlot> (item - 4));
         if (item == 1) mainWindow->showVisualizer();
         if (item == 2) mainWindow->showOnlineCatalogue();
-        if (item == 3) mainWindow->showMusicSources();
+        if (item == 20) mainWindow->toggleDesktopLyrics();
+        if (item == 21) mainWindow->unlockDesktopLyrics();
+        if (item == 23) mainWindow->checkForUpdates();
+        if (item == 24) mainWindow->showVideoOptions();
+        if (item == 30) mainWindow->showSettings (SettingsSection::about);
+        if (item == 40) mainWindow->performPlaybackAction (DesktopAction::playPause);
+        if (item == 41) mainWindow->performPlaybackAction (DesktopAction::previous);
+        if (item == 42) mainWindow->performPlaybackAction (DesktopAction::next);
     }
    #endif
     std::unique_ptr<PlayerWindow> mainWindow;

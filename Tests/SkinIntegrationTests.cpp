@@ -924,7 +924,7 @@ public:
 
         beginTest ("plug-in chooser accepts row or legacy owner focus and rejects missing feedback");
         if (defaultPackage && foundation)
-            for (const auto focus : { juce::String ("row"), juce::String ("owner"), juce::String ("none"), juce::String ("readonly") })
+            for (const auto& focus : { juce::String ("row"), juce::String ("owner"), juce::String ("none"), juce::String ("readonly") })
             {
                 SkinValidationReport report;
                 std::vector<SkinPackage::EmbeddedFile> files;
@@ -1165,8 +1165,9 @@ public:
             expect (report.hasCode ("COMPAT005") == (juce::String (version) == "0.12.0"), report.toText());
         }
 
-        beginTest ("source section expressions declare app 0.13");
+        beginTest ("source and grouped Settings expressions declare app 0.13");
         for (const auto* version : { "0.12.0", "0.13.0" })
+        for (const auto* condition : { "'sources' != view.settingsSection", "'sources' != view.settingsGroup" })
         {
             SkinValidationReport report;
             auto layout = juce::JSON::parse (foundationPackage.readText ("layouts/listening.json", report));
@@ -1174,7 +1175,7 @@ public:
             useLegacyDeck (layout);
             auto* header = layout["root"]["children"][0]["children"][0]["children"].getArray();
             if (! header) { expect (false); return; }
-            header->getReference (0).getDynamicObject()->setProperty ("visibleWhen", "'sources' != view.settingsSection");
+            header->getReference (0).getDynamicObject()->setProperty ("visibleWhen", condition);
             const auto package = embedded ("source-condition", {
                 { "manifest.json", bytes (manifestFor ("test.source-condition", R"("layouts":{"listening":"layouts/player.json"})", 1, version, R"("layouts")")) },
                 { "layouts/player.json", bytes (juce::JSON::toString (layout)) }
@@ -1549,7 +1550,7 @@ public:
                                 for (const auto section : definition.settingsSections)
                                     require (("settings.section." + juce::String (settingsSectionName (section).data())).toRawUTF8());
                                 const std::array<const char*, settingsSectionNames.size()> controls { "settings.audio.device", "output.calibration", "settings.loudness.mode",
-                                    "settings.music.directories", "settings.plugins.knownList", "settings.skins.library", "settings.sources.panel" };
+                                    "settings.music.directories", "settings.plugins.knownList", "settings.skins.library", "settings.sources.panel", "settings.playback.mode", "settings.desktop.visible", "settings.shortcuts.playPause", "settings.about.version" };
                                 require (controls[static_cast<size_t> (state.settingsSection)]);
                                 if (state.settingsSection == SettingsSection::audio)
                                 {
@@ -1662,7 +1663,7 @@ public:
                                 expect (queue->bounds.getWidth() >= 280 && queue->bounds.getHeight() >= 240);
                             }
                             const auto* drawer = findPanel (findPanel, opened->root);
-                            expect (drawer && drawer->bounds.getRight() == bounds.getRight());
+                            expect (drawer && juce::exactlyEqual (drawer->bounds.getRight(), bounds.getRight()));
                             if (drawer)
                                 for (const auto* id : { "effects.chain", "effects.preset.select", "effects.bypassAll",
                                         "effects.clearTails", "effects.preset.actions", "effects.open" })
@@ -2519,14 +2520,14 @@ public:
                         state.fullscreen = entry == SkinLayoutEntry::immersive;
                         state.liveInput = liveInput;
                         state.systemMediaAvailable = state.systemAudio = systemMedia;
-                        SkinValidationReport report;
+                        SkinValidationReport layoutReport;
                         const auto resolve = [&]
                         {
-                            return SkinLayoutEngine::resolve (defaultSkin->layouts.at (entry), bounds, 1, report,
+                            return SkinLayoutEngine::resolve (defaultSkin->layouts.at (entry), bounds, 1, layoutReport,
                                                               WorkspaceMode::listening, defaultSkin.get(), state);
                         };
                         const auto page = resolve();
-                        expect (page.has_value(), report.toText());
+                        expect (page.has_value(), layoutReport.toText());
                         if (! page) continue;
                         const auto* scene = page->component ("artwork.cover");
                         const auto* meters = page->component ("output.stage");
@@ -2670,7 +2671,7 @@ public:
                         if (! state.fullscreen) continue;
                         state.controlsVisible = false;
                         const auto hidden = resolve();
-                        expect (hidden.has_value(), report.toText());
+                        expect (hidden.has_value(), layoutReport.toText());
                         if (! hidden) continue;
                         for (const auto* id : { "artwork.cover", "output.stage", "output.vuReference", "transport.artwork",
                                                 "nowPlaying.title", "nowPlaying.artist" })
@@ -2907,7 +2908,7 @@ public:
                     {
                         const int enabledAlpha = maximumAlpha (enabled, region);
                         expect (enabledAlpha > 0, juce::String (path) + " / " + styleName);
-                        expectWithinAbsoluteError (maximumAlpha (disabled, region), juce::roundToInt (enabledAlpha * 0.45f), 2,
+                        expectWithinAbsoluteError (maximumAlpha (disabled, region), juce::roundToInt (static_cast<float> (enabledAlpha) * 0.45f), 2,
                             juce::String (path) + " / " + styleName + (checked ? " checked" : " submenu"));
                     }
                     expectEquals (maximumAlpha (disabled, { 90, 5, 250, 4 }), 0,
@@ -3444,10 +3445,10 @@ public:
             {
                 SkinLayoutState state;
                 state.darkAppearance = dark;
-                SkinValidationReport report;
+                SkinValidationReport layoutReport;
                 const auto layout = SkinLayoutEngine::resolve (skin->layouts.at (SkinLayoutEntry::effects),
-                    { 0, 0, size.x, size.y }, 1, report, WorkspaceMode::studio, skin.get(), state);
-                expect (layout.has_value(), report.toText());
+                    { 0, 0, size.x, size.y }, 1, layoutReport, WorkspaceMode::studio, skin.get(), state);
+                expect (layout.has_value(), layoutReport.toText());
                 if (! layout) continue;
                 const auto* chain = layout->component ("effects.chain");
                 const auto* status = layout->component ("effects.compare.status");
@@ -3502,8 +3503,8 @@ public:
                     expect (panel && mode && reset && title && stage && channels);
                     if (! panel || ! mode || ! reset || ! title || ! stage || ! channels) continue;
                     expect (mode->bounds.getWidth() >= 160.0f);
-                    expect (mode->bounds.getWidth() == stage->bounds.getWidth());
-                    expect (reset->bounds.getCentreY() == title->bounds.getCentreY());
+                    expect (juce::exactlyEqual (mode->bounds.getWidth(), stage->bounds.getWidth()));
+                    expect (juce::exactlyEqual (reset->bounds.getCentreY(), title->bounds.getCentreY()));
                     expect (stage->bounds.getBottom() <= channels->bounds.getY());
                     expectWithinAbsoluteError (channels->bounds.getBottom(), panel->bounds.getBottom() - 18.0f, 0.1f);
                     for (const auto* node : { mode, reset, stage, channels })

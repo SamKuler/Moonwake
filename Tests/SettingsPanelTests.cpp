@@ -1249,6 +1249,93 @@ public:
             static_cast<void> (root.deleteRecursively());
         }
 
+        beginTest ("Skin recovery retains the failed input and keeps unrelated successes separate");
+        {
+            const auto root = freshPanelDirectory ("skin-error-recovery");
+            SkinManager manager;
+            SkinValidationReport report;
+            expect (manager.initialise (root.getChildFile ("installed"), report), report.toText());
+            SkinLibraryPanel panel (manager, &foundationSkin.adapter);
+            juce::Component settings, inlineSlot;
+            settings.addAndMakeVisible (inlineSlot);
+            panel.addTo (settings);
+            SkinComponentBindings bindings;
+            panel.bind (bindings, report);
+            auto* inlineError = bindings.find ("settings.skins.error");
+            expect (inlineError != nullptr, report.toText());
+            if (inlineError == nullptr)
+            {
+                static_cast<void> (root.deleteRecursively());
+                return;
+            }
+            inlineSlot.addAndMakeVisible (*inlineError);
+            panel.updateErrorVisibility();
+            expect (! inlineError->isVisible());
+            const auto developer = root.getChildFile ("developer-skin");
+            SkinValidationReport expected;
+            expect (! manager.setDeveloperDirectory (developer, expected));
+            panel.setDeveloperDirectory (developer);
+            const auto details = panel.errorDetails();
+            expect (expected.hasErrors());
+            expect (inlineError->isVisible());
+            juce::String copied;
+            const auto copyDetails = [&] (const juce::String& contents) { copied = contents; };
+            const auto runMenuAction = [this] (const juce::PopupMenu& menu, const juce::String& label)
+            {
+                juce::PopupMenu::MenuItemIterator item (menu);
+                while (item.next())
+                    if (item.getItem().text == label)
+                    {
+                        if (item.getItem().isEnabled && item.getItem().action)
+                        {
+                            item.getItem().action();
+                            return true;
+                        }
+                        return false;
+                    }
+                expect (false, "Missing recovery control " + label);
+                return false;
+            };
+            auto recovery = panel.createActionsMenu (true, copyDetails);
+            expect (runMenuAction (recovery, "Copy error details"));
+            expectEquals (copied, details);
+            expect (copied.endsWith (expected.toText()), "Copy details retains the complete validation report");
+
+            panel.importFile (writeImportableSkin (root, 0));
+            expectEquals (panel.skinCount(), 2);
+            expectEquals (panel.errorDetails(), details);
+            expect (inlineError->isVisible());
+            expect (manager.developerDirectory() == juce::File());
+
+            expect (writeDeveloperSkin (root) == developer);
+            expect (runMenuAction (recovery, "Retry load developer folder"));
+            expect (manager.developerDirectory() == developer);
+            expect (manager.isDeveloperPreviewing());
+            expect (panel.errorDetails().isEmpty());
+            expect (! inlineError->isVisible());
+
+            const auto tokens = developer.getChildFile ("tokens.json");
+            expect (tokens.replaceWithText ("invalid"));
+            panel.reloadControl().onClick();
+            const auto reloadDetails = panel.errorDetails();
+            expect (reloadDetails.isNotEmpty());
+            const auto reloadMenu = panel.createActionsMenu (true, copyDetails);
+            const auto other = writeDeveloperSkin (root.getChildFile ("another"));
+            panel.setDeveloperDirectory (other);
+            expectEquals (panel.errorDetails(), reloadDetails);
+            const auto newPreview = manager.activeSession();
+            expect (runMenuAction (reloadMenu, "Retry reload developer folder"));
+            expect (manager.activeSession() == newPreview);
+            expect (manager.developerDirectory() == other);
+            expectEquals (panel.errorDetails(), reloadDetails);
+            expect (! runMenuAction (panel.createActionsMenu (true, copyDetails), "Retry reload developer folder"));
+            expect (runMenuAction (recovery, "Dismiss error"));
+            expectEquals (panel.errorDetails(), reloadDetails);
+            expect (runMenuAction (reloadMenu, "Dismiss error"));
+            expect (panel.errorDetails().isEmpty());
+            static_cast<void> (root.deleteRecursively());
+        }
+
         beginTest ("Third-party continuous Settings retains nested page scrolling");
         {
             const auto rootDirectory = freshPanelDirectory ("layout-host");
@@ -1279,8 +1366,8 @@ public:
             juce::TextButton fullscreen, mini;
             std::array<juce::TextButton, settingsSectionNames.size()> sectionButtons;
             juce::TextButton studio, listening, effects, settings;
-            juce::TextButton libraryOpen { "Library" }, playerOpen { "Now playing" };
-            juce::TextButton favouritesOpen { "Favourites" }, queueOpen { "Play queue" }, addMusic { "Add music" };
+            juce::TextButton libraryOpen { "Library" }, playerOpen { "Now Playing" };
+            juce::TextButton favouritesOpen { "Favourites" }, queueOpen { "Play Queue" }, addMusic { "Add music" };
             for (auto* component : std::array<juce::Component*, 11> {
                      &brand, &status, &studio, &listening, &effects, &settings,
                      &libraryOpen, &playerOpen, &favouritesOpen, &queueOpen, &addMusic })
@@ -1551,7 +1638,7 @@ public:
             root.addToDesktop (0);
             root.setVisible (true);
             expect (manager.activate ({ "builtin.default", "1.1.0" }, false, report), report.toText());
-            const std::array<juce::StringArray, settingsSectionNames.size()> panelControls {{
+            const std::array<juce::StringArray, 7> panelControls {{
                 { "settings.audio.deviceLabel", "settings.audio.sampleRateLabel", "settings.audio.bufferSizeLabel",
                   "settings.audio.channelLayoutLabel", "settings.audio.device", "settings.audio.deviceConfiguration", "settings.audio.sampleRate",
                   "settings.audio.bufferSize", "settings.audio.channelLayout", "settings.audio.routing",
@@ -1586,9 +1673,14 @@ public:
                                 && root.getLocalBounds().contains (root.getLocalArea (&close, close.getLocalBounds())),
                                 "Settings retains a reachable return action beside the page title");
                         for (size_t i = 0; i < sectionButtons.size(); ++i)
-                            if (static_cast<SettingsSection> (i) == SettingsSection::music)
-                                expect (! sectionButtons[i].isVisible());
-                            else expect (sectionButtons[i].isVisible() && sectionButtons[i].getWidth() >= 28 && sectionButtons[i].getHeight() >= 28);
+                        {
+                            const auto target = static_cast<SettingsSection> (i);
+                            const auto group = settingsSectionGroup (target);
+                            const auto visible = target != SettingsSection::music
+                                && (group == target || group == settingsSectionGroup (state.settingsSection));
+                            expect (sectionButtons[i].isVisible() == visible, juce::String (settingsSectionName (target).data()));
+                            if (visible) expect (sectionButtons[i].getWidth() >= 28 && sectionButtons[i].getHeight() >= 28);
+                        }
                         for (const auto& id : panelControls[section])
                         {
                             auto* component = bindings.find (id);
@@ -1630,6 +1722,68 @@ public:
                                 expect (skins.applyControl().isVisible());
                         }
                     }
+            beginTest ("Settings group buttons reveal their child pages in both built-in skins");
+            {
+                SkinLayoutState navigationState;
+                WorkspaceMode navigationWorkspace = WorkspaceMode::listening;
+                const auto applyNavigation = [&]
+                {
+                    SkinValidationReport navigationReport;
+                    expect (host.apply (SkinLayoutEntry::settings, root.getLocalBounds(), 1.0f,
+                                        navigationReport, navigationWorkspace, navigationState), navigationReport.toText());
+                    host.finishAnimations();
+                };
+                for (size_t i = 0; i < sectionButtons.size(); ++i)
+                    sectionButtons[i].onClick = [&, i]
+                    {
+                        navigationState.settingsSection = static_cast<SettingsSection> (i);
+                        applyNavigation();
+                    };
+                juce::ScopeGuard clearNavigation { [&] { for (auto& button : sectionButtons) button.onClick = nullptr; } };
+                for (const auto foundation : { false, true })
+                {
+                    if (foundation) manager.restoreFoundation();
+                    else expect (manager.activate ({ "builtin.default", "1.1.0" }, false, report), report.toText());
+                    for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
+                        for (const auto workspace : { WorkspaceMode::listening, WorkspaceMode::studio })
+                            for (const auto dark : { false, true })
+                            {
+                                root.setSize (size.x, size.y);
+                                navigationState = {};
+                                navigationState.settingsSection = SettingsSection::playback;
+                                navigationState.darkAppearance = dark;
+                                navigationWorkspace = workspace;
+                                applyNavigation();
+                                for (const auto& [parent, childSection] : std::array {
+                                         std::pair { SettingsSection::audio, SettingsSection::calibration },
+                                         std::pair { SettingsSection::audio, SettingsSection::loudness },
+                                         std::pair { SettingsSection::appearance, SettingsSection::desktop } })
+                                {
+                                    auto& parentButton = sectionButtons[static_cast<size_t> (parent)];
+                                    auto& childButton = sectionButtons[static_cast<size_t> (childSection)];
+                                    sectionButtons[static_cast<size_t> (SettingsSection::playback)].onClick();
+                                    expect (parentButton.isVisible() && ! childButton.isVisible());
+                                    parentButton.onClick();
+                                    expect (parentButton.isVisible() && childButton.isVisible(), "Entering a group reveals its child route");
+                                    expect (root.getLocalPoint (&childButton, juce::Point<int> {}).x > root.getLocalPoint (&parentButton, juce::Point<int> {}).x,
+                                            "Child navigation is indented beneath its parent");
+                                    expect (root.getLocalBounds().contains (root.getLocalArea (&childButton, childButton.getLocalBounds())));
+                                    childButton.onClick();
+                                    expect (navigationState.settingsSection == childSection && parentButton.isVisible() && childButton.isVisible());
+                                    const auto panel = childSection == SettingsSection::calibration ? "output.calibration"
+                                        : childSection == SettingsSection::loudness ? "settings.loudness.mode" : "settings.desktop.visible";
+                                    expect (bindings.find (panel)->isVisible() && ! bindings.find (panel)->getBounds().isEmpty(), panel);
+                                    if (childSection == SettingsSection::desktop)
+                                    {
+                                        expect (bindings.find ("settings.desktop.lyricsHeading")->isVisible());
+                                        expect (bindings.find ("settings.desktop.menuHeading")->isVisible());
+                                    }
+                                    parentButton.onClick();
+                                    expect (navigationState.settingsSection == parent && childButton.isVisible());
+                                }
+                            }
+                }
+            }
             root.removeFromDesktop();
             beginTest ("built-in Settings aligns form controls and keeps skin actions above their list");
             const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_SETTINGS_FLOW_CAPTURES", {});
@@ -1654,7 +1808,7 @@ public:
                     }
                 loudness.refresh();
             }
-            for (const auto skin : { SkinSelection { "builtin.default", "1.1.0" }, SkinSelection { "builtin.foundation", "1.0.0" } })
+            for (const auto& skin : { SkinSelection { "builtin.default", "1.1.0" }, SkinSelection { "builtin.foundation", "1.0.0" } })
             {
                 if (skin.id == "builtin.foundation") manager.restoreFoundation();
                 else expect (manager.activate (skin, false, report), report.toText());

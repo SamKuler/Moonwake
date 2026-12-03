@@ -86,9 +86,9 @@ private:
         expect (display.ambience == cached.ambience && display.cover == cached.cover && loads.load() == 2);
 
         beginTest ("System artwork can arrive after its track and clears on a confirmed empty input");
-        source.setImage ("system", "Now playing", {});
+        source.setImage ("system", "Now Playing", {});
         expect (display.cover.isNull() && display.ambience.isNull());
-        source.setImage ("system", "Now playing", cover);
+        source.setImage ("system", "Now Playing", cover);
         expect (awaitArtwork ([&] { return display.cover == cover && display.ambience.isValid(); }));
         expect (std::max (display.ambience.getWidth(), display.ambience.getHeight()) <= 64);
         expect (display.cover.getPixelAt (10, 10) == juce::Colours::red);

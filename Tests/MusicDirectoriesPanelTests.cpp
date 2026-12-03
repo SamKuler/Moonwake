@@ -20,12 +20,13 @@ public:
         const auto button = [&] (const char* id) { return dynamic_cast<juce::TextButton*> (bindings.find (id)); };
         auto* list = dynamic_cast<juce::ListBox*> (bindings.find ("settings.music.directories"));
         auto* automatic = dynamic_cast<juce::ToggleButton*> (bindings.find ("settings.music.automatic"));
+        auto* exclusions = dynamic_cast<juce::TextEditor*> (bindings.find ("settings.music.exclusions"));
         beginTest ("registered folders are visible rows with stable selection and independent automatic state");
         expect (! report.hasErrors(), report.toText());
-        expect (list != nullptr && automatic != nullptr);
-        if (list == nullptr || automatic == nullptr) return;
+        expect (list != nullptr && automatic != nullptr && exclusions != nullptr);
+        if (list == nullptr || automatic == nullptr || exclusions == nullptr) return;
         const MusicDirectory first { "one", juce::File ("/music/first"), true };
-        const MusicDirectory second { "two", juce::File ("/music/second"), false };
+        const MusicDirectory second { "two", juce::File ("/music/second"), false, { "Demos" } };
         panel.refresh ({ first, second });
         expectEquals (list->getListBoxModel()->getNumRows(), 2);
         list->selectRow (1);
@@ -34,6 +35,14 @@ public:
         panel.refresh ({ second, first });
         expectEquals (panel.selectedDirectoryId(), juce::String ("two"));
         expectEquals (list->getSelectedRow(), 0);
+        expectEquals (exclusions->getText(), juce::String ("Demos"));
+        juce::String edited;
+        juce::StringArray patterns;
+        panel.onExclusionsChanged = [&] (const auto& id, const auto& value) { edited = id; patterns = value; };
+        exclusions->setText ("Demos;*.rough.wav");
+        exclusions->onReturnKey();
+        expectEquals (edited, second.id);
+        expect (patterns == juce::StringArray { "Demos", "*.rough.wav" });
         juce::String removed, changed;
         bool monitored = false;
         panel.onRemove = [&] (const auto& id) { removed = id; };
@@ -53,7 +62,7 @@ public:
             auto* scan = button ("settings.music.scan");
             auto* remove = button ("settings.music.remove");
             auto* status = bindings.find ("settings.music.status");
-            for (auto* control : std::initializer_list<juce::Component*> { add, scan, remove, automatic })
+            for (auto* control : std::initializer_list<juce::Component*> { add, scan, remove, automatic, exclusions })
             {
                 expectEquals (control->getHeight(), 32);
                 expect (host.getLocalBounds().contains (control->getBounds()));
@@ -72,6 +81,7 @@ public:
         expect (! button ("settings.music.scan")->isEnabled());
         expect (! button ("settings.music.remove")->isEnabled());
         expect (! automatic->isEnabled());
+        expect (! exclusions->isEnabled());
         expect (button ("settings.music.cancel")->isEnabled());
         int cancelled = 0;
         panel.onCancel = [&] { ++cancelled; };

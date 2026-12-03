@@ -165,6 +165,16 @@
                                   "grow": 1
                                 },
                                 {
+                                  "id": "studio-studio-search-history",
+                                  "type": "component",
+                                  "component": "library.search.history",
+                                  "style": "textButton.catalogueIcon",
+                                  "width": 32,
+                                  "height": 32,
+                                  "shrink": 0,
+                                  "focusOrder": 7
+                                },
+                                {
                                   "id": "studio-studio-queue-count",
                                   "type": "component",
                                   "component": "queue.count",
@@ -179,7 +189,7 @@
                                   "style": "textButton.iconNeutral",
                                   "width": 32,
                                   "height": 32,
-                                  "focusOrder": 7
+                                  "focusOrder": 8
                                 }
                               ],
                               "shrink": 0
@@ -201,7 +211,7 @@
                                     "bottom": 0,
                                     "left": 0
                                   },
-                                  "focusOrder": 8
+                                  "focusOrder": 9
                                 },
                                 {
                                   "id": "studio-studio-empty",
@@ -231,7 +241,7 @@
                                   "style": "textButton.iconNeutral",
                                   "width": 32,
                                   "height": 32,
-                                  "focusOrder": 9
+                                  "focusOrder": 10
                                 },
                                 {
                                   "id": "studio-studio-up",
@@ -240,7 +250,7 @@
                                   "style": "textButton.iconNeutral",
                                   "width": 32,
                                   "height": 32,
-                                  "focusOrder": 10
+                                  "focusOrder": 11
                                 },
                                 {
                                   "id": "studio-studio-down",
@@ -249,7 +259,7 @@
                                   "style": "textButton.iconNeutral",
                                   "width": 32,
                                   "height": 32,
-                                  "focusOrder": 11
+                                  "focusOrder": 12
                                 },
                                 {
                                   "id": "studio-studio-clear",
@@ -258,7 +268,7 @@
                                   "style": "textButton.default",
                                   "width": 70,
                                   "height": 32,
-                                  "focusOrder": 12
+                                  "focusOrder": 13
                                 },
                                 {
                                   "id": "studio-studio-action-gap",
@@ -312,7 +322,7 @@
                                   "width": 104,
                                   "height": 28,
                                   "shrink": 0,
-                                  "focusOrder": 13
+                                  "focusOrder": 14
                                 }
                               ]
                             },
@@ -337,7 +347,7 @@
                                       "style": "textButton.default",
                                       "width": 84,
                                       "height": 32,
-                                      "focusOrder": 14
+                                      "focusOrder": 15
                                     },
                                     {
                                       "id": "comparison-studio-1-effects-compare-processed",
@@ -346,7 +356,7 @@
                                       "style": "textButton.default",
                                       "width": 84,
                                       "height": 32,
-                                      "focusOrder": 15
+                                      "focusOrder": 16
                                     }
                                   ]
                                 }
@@ -787,13 +797,27 @@
         "type": "component",
         "component": "app.status",
         "style": "label.playerNotice",
-        "width": 360,
+        "width": 320,
         "height": 48,
         "zIndex": 100,
         "anchors": {
-          "right": 24,
+          "right": 64,
           "top": 64
         }
+      },
+      {
+        "id": "studio-app-status-actions",
+        "type": "component",
+        "component": "app.statusActions",
+        "style": "textButton.iconNeutral",
+        "width": 32,
+        "height": 32,
+        "focusOrder": 39,
+        "anchors": {
+          "right": 24,
+          "top": 72
+        },
+        "zIndex": 100
       }
     ]
   },
@@ -973,6 +997,16 @@
                                       "grow": 1
                                     },
                                     {
+                                      "id": "live-branch-00--studio-studio-search-history",
+                                      "type": "component",
+                                      "component": "library.search.history",
+                                      "style": "textButton.catalogueIcon",
+                                      "width": 32,
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "focusOrder": 7
+                                    },
+                                    {
                                       "id": "live-branch-00--studio-studio-queue-count",
                                       "type": "component",
                                       "component": "queue.count",
@@ -987,7 +1021,7 @@
                                       "style": "textButton.iconNeutral",
                                       "width": 32,
                                       "height": 32,
-                                      "focusOrder": 7
+                                      "focusOrder": 8
                                     }
                                   ],
                                   "shrink": 0
@@ -1009,7 +1043,7 @@
                                         "bottom": 0,
                                         "left": 0
                                       },
-                                      "focusOrder": 8
+                                      "focusOrder": 9
                                     },
                                     {
                                       "id": "live-branch-00--studio-studio-empty",
@@ -1039,7 +1073,7 @@
                                       "style": "textButton.iconNeutral",
                                       "width": 32,
                                       "height": 32,
-                                      "focusOrder": 9
+                                      "focusOrder": 10
                                     },
                                     {
                                       "id": "live-branch-00--studio-studio-up",
@@ -1048,7 +1082,7 @@
                                       "style": "textButton.iconNeutral",
                                       "width": 32,
                                       "height": 32,
-                                      "focusOrder": 10
+                                      "focusOrder": 11
                                     },
                                     {
                                       "id": "live-branch-00--studio-studio-down",
@@ -1057,7 +1091,7 @@
                                       "style": "textButton.iconNeutral",
                                       "width": 32,
                                       "height": 32,
-                                      "focusOrder": 11
+                                      "focusOrder": 12
                                     },
                                     {
                                       "id": "live-branch-00--studio-studio-clear",
@@ -1066,7 +1100,7 @@
                                       "style": "textButton.default",
                                       "width": 70,
                                       "height": 32,
-                                      "focusOrder": 12
+                                      "focusOrder": 13
                                     },
                                     {
                                       "id": "live-branch-00--studio-studio-action-gap",
@@ -1120,7 +1154,7 @@
                                       "width": 104,
                                       "height": 28,
                                       "shrink": 0,
-                                      "focusOrder": 13
+                                      "focusOrder": 14
                                     }
                                   ]
                                 },
@@ -1145,7 +1179,7 @@
                                           "style": "textButton.default",
                                           "width": 84,
                                           "height": 32,
-                                          "focusOrder": 14
+                                          "focusOrder": 15
                                         },
                                         {
                                           "id": "live-branch-00--comparison-studio-1-effects-compare-processed",
@@ -1154,7 +1188,7 @@
                                           "style": "textButton.default",
                                           "width": 84,
                                           "height": 32,
-                                          "focusOrder": 15
+                                          "focusOrder": 16
                                         }
                                       ]
                                     }
@@ -1491,13 +1525,27 @@
             "type": "component",
             "component": "app.status",
             "style": "label.playerNotice",
-            "width": 360,
+            "width": 320,
             "height": 48,
             "zIndex": 100,
             "anchors": {
-              "right": 24,
+              "right": 64,
               "top": 64
             }
+          },
+          {
+            "id": "live-branch-00--studio-app-status-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 1002,
+            "anchors": {
+              "right": 24,
+              "top": 72
+            },
+            "zIndex": 100
           }
         ]
       }

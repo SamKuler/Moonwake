@@ -154,6 +154,77 @@ public:
                 }
         }
 
+        beginTest ("Settings groups expose child routes through their parent and retain flat navigation compatibility");
+        {
+            const auto original = juce::JSON::parse (juce::File (MOONWAKE_SOURCE_DIR)
+                .getChildFile ("docs/skin-api/examples/CompleteThirdParty/layouts/settings.json"));
+            const auto editNavigation = [] (auto&& self, juce::var node, const auto& edit) -> void
+            {
+                if (auto* objectValue = node.getDynamicObject())
+                {
+                    if (node.getProperty ("component", {}).toString().startsWith ("settings.section.")) edit (*objectValue);
+                    for (const auto& property : objectValue->getProperties()) self (self, property.value, edit);
+                }
+                else if (auto* values = node.getArray())
+                    for (const auto& value : *values) self (self, value, edit);
+            };
+            SkinValidationReport groupedReport;
+            const auto grouped = compileLayout (original, SkinLayoutEntry::settings, groupedReport);
+            expect (grouped.has_value(), groupedReport.toText());
+            if (grouped)
+            {
+                SkinLayoutState state;
+                for (const auto& [parent, childSection] : std::array {
+                         std::pair { SettingsSection::audio, SettingsSection::calibration },
+                         std::pair { SettingsSection::audio, SettingsSection::loudness },
+                         std::pair { SettingsSection::appearance, SettingsSection::desktop },
+                         std::pair { SettingsSection::sources, SettingsSection::music } })
+                {
+                    const auto childId = "settings.section." + juce::String (settingsSectionName (childSection).data());
+                    for (const auto workspace : { WorkspaceMode::listening, WorkspaceMode::studio })
+                    {
+                        state.settingsSection = SettingsSection::playback;
+                        expect (grouped->select ({ 0, 0, 1040, 700 }, 1, workspace, state).root.visibleComponent (childId, state) == nullptr);
+                        for (const auto current : { parent, childSection })
+                        {
+                            state.settingsSection = current;
+                            expect (grouped->select ({ 0, 0, 1040, 700 }, 1, workspace, state).root.visibleComponent (childId, state) != nullptr,
+                                    childId + " remains reachable within its group");
+                        }
+                    }
+                }
+            }
+            auto flat = original.clone();
+            editNavigation (editNavigation, flat, [] (auto& node) { node.removeProperty ("visibleWhen"); });
+            SkinValidationReport flatReport;
+            expect (compileLayout (flat, SkinLayoutEntry::settings, flatReport).has_value(), flatReport.toText());
+
+            for (const auto* id : { "settings.section.desktop", "settings.section.appearance" })
+            {
+                auto inaccessible = original.clone();
+                editNavigation (editNavigation, inaccessible, [id] (auto& node)
+                {
+                    if (node.getProperty ("component").toString() == id)
+                        node.setProperty ("visibleWhen", "view.settingsSection == 'desktop'");
+                });
+                SkinValidationReport unreachable;
+                expect (! compileLayout (inaccessible, SkinLayoutEntry::settings, unreachable)
+                    && unreachable.hasCode ("LAYOUT011"), unreachable.toText());
+            }
+            auto withoutParent = original.clone();
+            if (auto* sections = withoutParent.getDynamicObject()->getProperty ("settingsSections").getArray())
+                sections->removeAllInstancesOf (juce::var ("sources"));
+            SkinValidationReport hiddenRoot;
+            expect (! compileLayout (withoutParent, SkinLayoutEntry::settings, hiddenRoot)
+                && hiddenRoot.hasCode ("LAYOUT011"), hiddenRoot.toText());
+            editNavigation (editNavigation, withoutParent, [] (auto& node)
+            {
+                if (node.getProperty ("component").toString() == "settings.section.music") node.removeProperty ("visibleWhen");
+            });
+            SkinValidationReport visibleRoot;
+            expect (compileLayout (withoutParent, SkinLayoutEntry::settings, visibleRoot).has_value(), visibleRoot.toText());
+        }
+
         beginTest ("Settings task breakpoints require the action for each effective phase");
         {
             const auto sectionedExample = juce::JSON::parse (juce::File (MOONWAKE_SOURCE_DIR)

@@ -16,6 +16,15 @@ public:
     void showOnlineCatalogue() { if (content) content->showOnlineCatalogue(); }
     void showVisualizerWindow (VisualiserPlot plot) { if (content) content->showVisualizerWindow (plot); }
     void showVisualizer() { if (content) content->showVisualizer(); }
+    void toggleDesktopLyrics() { if (content) content->toggleDesktopLyrics(); }
+    void unlockDesktopLyrics() { if (content) content->unlockDesktopLyrics(); }
+    void showSettings (SettingsSection section = SettingsSection::audio) { if (content) content->showSettings (section); }
+    bool isPlaybackActionEnabled (DesktopAction action) const { return content && content->isPlaybackActionEnabled (action); }
+    void performPlaybackAction (DesktopAction action) { if (content) content->performPlaybackAction (action); }
+    void showDesktopSettings() { if (content) content->showDesktopSettings(); }
+    void checkForUpdates() { if (content) content->checkForUpdates(); }
+    void showVideoOptions() { if (content) content->showVideoOptions(); }
+    void showTransitionOptions() { if (content) content->showTransitionOptions(); }
     void importCommandLine (const juce::String&);
     void showStatus (const juce::String&, bool isError = false);
     void present (PlayerPresentation);

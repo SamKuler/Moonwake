@@ -349,9 +349,16 @@ std::shared_ptr<SkinSession> SkinManager::sessionForSourcePage (SkinLayoutEntry 
     if (preferred)
     {
         const auto& layouts = preferred->compiledSkin()->layouts;
-        if (entry != SkinLayoutEntry::online && (entry != SkinLayoutEntry::settings || section != SettingsSection::sources)) return preferred;
-        if (auto it = layouts.find (entry); it != layouts.end() && (entry == SkinLayoutEntry::online
-            || std::find (it->second.settingsSections.begin(), it->second.settingsSections.end(), section) != it->second.settingsSections.end())) return preferred;
+        if (entry != SkinLayoutEntry::online && entry != SkinLayoutEntry::settings) return preferred;
+        if (auto it = layouts.find (entry); it != layouts.end())
+        {
+            if (entry == SkinLayoutEntry::online) return preferred;
+            const auto& sections = it->second.settingsSections;
+            const auto supports = [&] (SettingsSection value)
+            { return std::find (sections.begin(), sections.end(), value) != sections.end(); };
+            if (supports (section) && supports (SettingsSection::playback) && supports (SettingsSection::desktop)
+                && supports (SettingsSection::shortcuts) && supports (SettingsSection::about)) return preferred;
+        }
     }
     return foundationPageSession();
 }

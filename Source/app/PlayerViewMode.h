@@ -17,11 +17,20 @@ inline constexpr int defaultVuReferenceDb = -18;
 }
 
 enum class ListeningView { deck, artwork, lyrics, visualizer };
-enum class SettingsSection { audio, calibration, loudness, music, plugins, appearance, sources };
+enum class SettingsSection { audio, calibration, loudness, music, plugins, appearance, sources, playback, desktop, shortcuts, about };
+
+[[nodiscard]] inline constexpr SettingsSection settingsSectionGroup (SettingsSection section)
+{
+    if (section == SettingsSection::calibration || section == SettingsSection::loudness)
+        return SettingsSection::audio;
+    if (section == SettingsSection::desktop) return SettingsSection::appearance;
+    if (section == SettingsSection::music) return SettingsSection::sources;
+    return section;
+}
 
 inline constexpr std::array<std::string_view, 4> listeningViewNames { "deck", "artwork", "lyrics", "visualizer" };
-inline constexpr std::array<std::string_view, 7> settingsSectionNames {
-    "audio", "calibration", "loudness", "music", "plugins", "appearance", "sources"
+inline constexpr std::array<std::string_view, 11> settingsSectionNames {
+    "audio", "calibration", "loudness", "music", "plugins", "appearance", "sources", "playback", "desktop", "shortcuts", "about"
 };
 
 [[nodiscard]] inline std::string_view listeningViewName (ListeningView view)

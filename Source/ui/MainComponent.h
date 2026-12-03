@@ -18,6 +18,12 @@
 #include "PresetControls.h"
 #include "LoudnessControls.h"
 #include "LyricsComponent.h"
+#include "DesktopLyricsWindow.h"
+#include "app/DesktopIntegration.h"
+#include "app/VideoAssociations.h"
+#if JUCE_MAC
+ #include "AssociatedVideoWindow.h"
+#endif
 #include "AudioVisualiserWindow.h"
 #include "AudioVisualiserDashboard.h"
 #include "AppTooltipWindow.h"
@@ -25,6 +31,7 @@
 #include "lyrics/LyricsService.h"
 #include "SkinFallbackDiagnostic.h"
 #include "SkinLayoutHost.h"
+#include "StatusFeedback.h"
 #include "UiValueAnimation.h"
 #include "SkinEffectChainViewport.h"
 #include "SkinTableListBox.h"
@@ -41,6 +48,7 @@
 #include "ui/settings/PluginSettingsPanel.h"
 #include "ui/settings/SkinLibraryPanel.h"
 #include "ui/settings/LyricsAppearancePanel.h"
+#include "ui/settings/DailyListeningSettingsPanel.h"
 
 #include <atomic>
 #include <memory>
@@ -71,6 +79,15 @@ public:
     void showVisualizerWindow (VisualiserPlot plot) { visualizerWindows.requestOpen (plot); }
     void showOnlineCatalogue();
     void showMusicSources();
+    void toggleDesktopLyrics();
+    void unlockDesktopLyrics();
+    void showDesktopSettings();
+    void showSettings (SettingsSection section = SettingsSection::audio);
+    bool isPlaybackActionEnabled (DesktopAction action) const;
+    void performPlaybackAction (DesktopAction action) { performDesktopAction (action); }
+    void checkForUpdates();
+    void showVideoOptions();
+    void showTransitionOptions();
     void showStatus (const juce::String&, bool isError = false);
     [[nodiscard]] bool supportsPresentation (PlayerPresentation) const;
     [[nodiscard]] PlayerWindowSizing windowSizing (PlayerPresentation) const;
@@ -90,6 +107,11 @@ private:
 
     void timerCallback (int timerID) override;
     void initialiseListeningControls();
+    void initialiseDailyListening();
+    void updateDailyListening();
+    void performDesktopAction (DesktopAction);
+    void refreshDesktopSkin();
+    juce::String currentVideoKey() const;
     void darkModeSettingChanged() override;
     void refreshLyricsTrack();
     void updateLyricsControls();
@@ -156,6 +178,7 @@ private:
     void chooseDeveloperSkinDirectory();
     void refreshPlaylist();
     void updateEmptyQueueState();
+    [[nodiscard]] bool hasLibraryPages() const;
     void refreshPlugins();
     void refreshEffects();
     void layoutEffects (bool animationFrame = false);
@@ -184,6 +207,11 @@ private:
     void bindSkinComponents();
     void applyWorkspaceVisuals();
     void closeDrawers();
+    void updateSkinLibraryFeedback (bool revealError = false);
+    void updateStatus();
+    void updateStatusVisibility();
+    void showStatusActions (juce::Component&);
+    void setStatusError (StatusFeedback::ErrorSource, const juce::String&);
     void updateSkinPersistenceStateFromManager();
     void handleAutoSaveCompletion (uint64_t revision,
                                    bool saved,
@@ -199,7 +227,6 @@ private:
     PlayerController controller;
     NowPlayingCoordinator nowPlayingCoordinator;
     SystemNowPlayingService systemNowPlayingService;
-    juce::String lastNowPlayingError, lastSystemNowPlayingError, lastRemotePlaybackError;
     std::shared_ptr<std::atomic_bool> remoteCommandLifetime;
     AutoSaveScheduler autoSaveScheduler;
     StateSaveService stateSaveService;
@@ -249,11 +276,11 @@ private:
     std::vector<PendingLibraryImport> pendingLibraryImports;
     juce::StringArray selectedQueueKeys;
     juce::String selectedQueueAnchorKey;
-    juce::String autoSaveErrorMessage;
-    double statusVisibleUntil = 0.0;
+    StatusFeedback statusFeedback;
 
     juce::TextButton addFilesButton { "Add Files" };
-    juce::TextEditor librarySearchEditor;
+    SearchHistoryEditor librarySearchEditor;
+    juce::TextButton librarySearchHistoryButton;
     juce::TextButton studioModeButton { workspaceDisplayName (WorkspaceMode::studio) };
     juce::TextButton listeningModeButton { workspaceDisplayName (WorkspaceMode::listening) };
     juce::TextButton settingsButton { "Settings" };
@@ -294,8 +321,9 @@ private:
     juce::ToggleButton shuffleButton { "Shuffle" };
     juce::ComboBox repeatModeBox;
     juce::TextButton queueActionsButton { "Actions" };
-    juce::TextButton queueToggleButton { "Play queue" };
-    juce::TextButton queueOpenButton { "Up next" };
+    juce::TextButton queueBrowseLibraryButton { "Browse library" };
+    juce::TextButton queueToggleButton { "Play Queue" };
+    juce::TextButton queueOpenButton { "Up Next" };
     juce::TextButton repeatButton { "Repeat off" };
     juce::ComboBox outputLayoutBox;
     std::optional<RepeatMode> lastSyncedRepeatMode;
@@ -333,7 +361,9 @@ private:
     void setThemeAccentColour (juce::Colour);
     void showThemeColourPicker();
     juce::Label statusLabel;
+    juce::TextButton statusActions { "Notification actions" };
     UiValueAnimation statusFade;
+    bool statusShowing = false;
     float statusOpacity = 0.0f;
     juce::Slider volumeSlider;
     juce::Slider seekSlider;
@@ -349,6 +379,16 @@ private:
     OutputMixerComponent outputMixer;
     OutputCalibrationComponent outputCalibration;
     LyricsComponent lyricsView;
+    std::unique_ptr<DesktopLyricsWindow> desktopLyrics;
+    std::unique_ptr<DesktopIntegration> desktopIntegration;
+    std::unique_ptr<DailyListeningSettingsPanel> dailySettings;
+    std::optional<SettingsSection> pendingSettingsPage;
+    PlayerViewState dailyListeningState;
+    std::unique_ptr<VideoAssociations> videoAssociations;
+   #if JUCE_MAC
+    std::unique_ptr<AssociatedVideoWindow> associatedVideo;
+   #endif
+    std::unique_ptr<juce::FileChooser> videoChooser;
     AudioVisualiserFeed visualizerFeed { controller.getVisualiser() };
     AudioVisualiserToolbar visualizerTools { visualizerFeed, skinAdapter };
     AudioVisualiserDashboard visualizerView { visualizerFeed, skinAdapter, &visualizerTools };

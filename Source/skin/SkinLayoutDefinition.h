@@ -62,7 +62,7 @@ struct SkinLayoutState
     bool systemAudio = false;
     bool systemMediaAvailable = false;
     bool settingsTaskActive = false, customAccent = false;
-    std::map<juce::String, int> listRowCounts;
+    std::map<juce::String, int> listRowCounts {};
     bool systemPlaybackActive = false;
     bool navigationCanGoBack = false;
     ArtworkStyle artworkStyle = ArtworkStyle::cover;
@@ -181,7 +181,8 @@ struct SkinLayoutDefinition
     bool usesViewStates = false, supportsSourcesSection = true;
     [[nodiscard]] SkinLayoutState projectState (SkinLayoutState state) const
     {
-        if (! supportsSourcesSection && state.settingsSection == SettingsSection::sources)
+        // Sources is the first section introduced after the six-state 0.12 contract.
+        if (! supportsSourcesSection && state.settingsSection >= SettingsSection::sources)
             state.settingsSection = SettingsSection::audio;
         return state;
     }

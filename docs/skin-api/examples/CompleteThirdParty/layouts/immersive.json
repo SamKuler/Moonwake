@@ -691,12 +691,26 @@
         "style": "label.default",
         "anchors": {
           "left": 180,
-          "right": 24,
+          "right": 64,
           "bottom": 112
         },
         "zIndex": 50,
         "height": 48,
         "shrink": 0
+      },
+      {
+        "id": "room-immersive-68-actions",
+        "type": "component",
+        "component": "app.statusActions",
+        "style": "textButton.iconNeutral",
+        "width": 32,
+        "height": 32,
+        "focusOrder": 289,
+        "anchors": {
+          "right": 24,
+          "bottom": 120
+        },
+        "zIndex": 50
       },
       {
         "id": "room-immersive-67",
@@ -767,11 +781,25 @@
                 "component": "queue.empty",
                 "style": "label.default",
                 "anchors": {
-                  "left": 0,
-                  "right": 0,
-                  "top": 0,
-                  "bottom": 0
+                  "left": 8,
+                  "right": 8,
+                  "centerY": -20
                 },
+                "visibleWhen": "not view.liveInput",
+                "height": 54
+              },
+              {
+                "id": "room-immersive-65-browse",
+                "type": "component",
+                "component": "queue.browseLibrary",
+                "style": "textButton.default",
+                "width": 144,
+                "height": 30,
+                "anchors": {
+                  "centerX": 0,
+                  "centerY": 26
+                },
+                "focusOrder": 274,
                 "visibleWhen": "not view.liveInput"
               }
             ]
@@ -1316,13 +1344,27 @@
             "component": "app.status",
             "style": "label.playerNotice",
             "anchors": {
-              "right": 24,
+              "right": 64,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "tape-immersive-local-notice-0-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 22,
+            "anchors": {
+              "right": 24,
+              "top": 80
+            },
+            "zIndex": 50
           },
           {
             "id": "tape-immersive-local-queue-0",
@@ -1389,11 +1431,24 @@
                     "component": "queue.empty",
                     "style": "label.default",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
-                    }
+                      "left": 8,
+                      "right": 8,
+                      "centerY": -20
+                    },
+                    "height": 54
+                  },
+                  {
+                    "id": "tape-immersive-local-queue-7-browse",
+                    "type": "component",
+                    "component": "queue.browseLibrary",
+                    "style": "textButton.default",
+                    "width": 144,
+                    "height": 30,
+                    "anchors": {
+                      "centerX": 0,
+                      "centerY": 26
+                    },
+                    "focusOrder": 21
                   }
                 ]
               }
@@ -1963,13 +2018,27 @@
             "component": "app.status",
             "style": "label.playerNotice",
             "anchors": {
-              "right": 24,
+              "right": 64,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "tape-immersive-system-notice-0-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 22,
+            "anchors": {
+              "right": 24,
+              "top": 80
+            },
+            "zIndex": 50
           },
           {
             "id": "tape-immersive-system-queue-0",
@@ -2036,11 +2105,24 @@
                     "component": "queue.empty",
                     "style": "label.default",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
-                    }
+                      "left": 8,
+                      "right": 8,
+                      "centerY": -20
+                    },
+                    "height": 54
+                  },
+                  {
+                    "id": "tape-immersive-system-queue-7-browse",
+                    "type": "component",
+                    "component": "queue.browseLibrary",
+                    "style": "textButton.default",
+                    "width": 144,
+                    "height": 30,
+                    "anchors": {
+                      "centerX": 0,
+                      "centerY": 26
+                    },
+                    "focusOrder": 21
                   }
                 ]
               }
@@ -2541,13 +2623,27 @@
             "component": "app.status",
             "style": "label.playerNotice",
             "anchors": {
-              "right": 24,
+              "right": 64,
               "top": 72
             },
             "zIndex": 50,
-            "width": 360,
+            "width": 320,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "tape-immersive-input-notice-0-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 16,
+            "anchors": {
+              "right": 24,
+              "top": 80
+            },
+            "zIndex": 50
           },
           {
             "id": "tape-immersive-input-queue-0",
@@ -2614,11 +2710,24 @@
                     "component": "queue.empty",
                     "style": "label.default",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
-                    }
+                      "left": 8,
+                      "right": 8,
+                      "centerY": -20
+                    },
+                    "height": 54
+                  },
+                  {
+                    "id": "tape-immersive-input-queue-7-browse",
+                    "type": "component",
+                    "component": "queue.browseLibrary",
+                    "style": "textButton.default",
+                    "width": 144,
+                    "height": 30,
+                    "anchors": {
+                      "centerX": 0,
+                      "centerY": 26
+                    },
+                    "focusOrder": 15
                   }
                 ]
               }
@@ -2832,11 +2941,32 @@
             "visibleWhen": "view.controlsVisible"
           },
           {
-            "id": "vis-app-status",
-            "type": "component",
-            "component": "app.status",
-            "style": "label.muted",
-            "height": 18
+            "id": "vis-app-status-row",
+            "type": "row",
+            "height": 32,
+            "shrink": 0,
+            "align": "center",
+            "gap": 8,
+            "children": [
+              {
+                "id": "vis-app-status",
+                "type": "component",
+                "component": "app.status",
+                "style": "label.muted",
+                "height": 32,
+                "grow": 1
+              },
+              {
+                "id": "vis-app-status-actions",
+                "type": "component",
+                "component": "app.statusActions",
+                "style": "textButton.iconNeutral",
+                "width": 32,
+                "height": 32,
+                "focusOrder": 91,
+                "shrink": 0
+              }
+            ]
           }
         ]
       }
@@ -3251,12 +3381,26 @@
             "style": "label.default",
             "anchors": {
               "left": 180,
-              "right": 24,
+              "right": 64,
               "bottom": 112
             },
             "zIndex": 50,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "live-branch-00--room-immersive-105-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 1020,
+            "anchors": {
+              "right": 24,
+              "bottom": 120
+            },
+            "zIndex": 50
           }
         ]
       }
@@ -3764,12 +3908,26 @@
             "style": "label.default",
             "anchors": {
               "left": 180,
-              "right": 24,
+              "right": 64,
               "bottom": 112
             },
             "zIndex": 50,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "room-immersive-105-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 169,
+            "anchors": {
+              "right": 24,
+              "bottom": 120
+            },
+            "zIndex": 50
           }
         ]
       }
@@ -4215,12 +4373,26 @@
             "style": "label.default",
             "anchors": {
               "left": 180,
-              "right": 24,
+              "right": 64,
               "bottom": 112
             },
             "zIndex": 50,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "live-branch-02--room-immersive-146-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 1022,
+            "anchors": {
+              "right": 24,
+              "bottom": 120
+            },
+            "zIndex": 50
           }
         ]
       }
@@ -4759,12 +4931,26 @@
             "style": "label.default",
             "anchors": {
               "left": 180,
-              "right": 24,
+              "right": 64,
               "bottom": 112
             },
             "zIndex": 50,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "room-immersive-146-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 199,
+            "anchors": {
+              "right": 24,
+              "bottom": 120
+            },
+            "zIndex": 50
           }
         ]
       }
@@ -5405,12 +5591,26 @@
             "style": "label.default",
             "anchors": {
               "left": 180,
-              "right": 24,
+              "right": 64,
               "bottom": 112
             },
             "zIndex": 50,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "live-branch-04--room-immersive-232-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 1025,
+            "anchors": {
+              "right": 24,
+              "bottom": 120
+            },
+            "zIndex": 50
           },
           {
             "id": "live-branch-04--room-immersive-231",
@@ -5481,11 +5681,25 @@
                     "component": "queue.empty",
                     "style": "label.default",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "left": 8,
+                      "right": 8,
+                      "centerY": -20
                     },
+                    "visibleWhen": "not view.liveInput",
+                    "height": 54
+                  },
+                  {
+                    "id": "live-branch-04--room-immersive-229-browse",
+                    "type": "component",
+                    "component": "queue.browseLibrary",
+                    "style": "textButton.default",
+                    "width": 144,
+                    "height": 30,
+                    "anchors": {
+                      "centerX": 0,
+                      "centerY": 26
+                    },
+                    "focusOrder": 351,
                     "visibleWhen": "not view.liveInput"
                   }
                 ]
@@ -6371,12 +6585,26 @@
             "style": "label.default",
             "anchors": {
               "left": 180,
-              "right": 24,
+              "right": 64,
               "bottom": 112
             },
             "zIndex": 50,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "room-immersive-232-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 449,
+            "anchors": {
+              "right": 24,
+              "bottom": 120
+            },
+            "zIndex": 50
           },
           {
             "id": "room-immersive-231",
@@ -6447,11 +6675,25 @@
                     "component": "queue.empty",
                     "style": "label.default",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "left": 8,
+                      "right": 8,
+                      "centerY": -20
                     },
+                    "visibleWhen": "not view.liveInput",
+                    "height": 54
+                  },
+                  {
+                    "id": "room-immersive-229-browse",
+                    "type": "component",
+                    "component": "queue.browseLibrary",
+                    "style": "textButton.default",
+                    "width": 144,
+                    "height": 30,
+                    "anchors": {
+                      "centerX": 0,
+                      "centerY": 26
+                    },
+                    "focusOrder": 354,
                     "visibleWhen": "not view.liveInput"
                   }
                 ]
@@ -7191,12 +7433,26 @@
             "style": "label.default",
             "anchors": {
               "left": 180,
-              "right": 24,
+              "right": 64,
               "bottom": 112
             },
             "zIndex": 50,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "live-branch-06--room-immersive-68-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 1028,
+            "anchors": {
+              "right": 24,
+              "bottom": 120
+            },
+            "zIndex": 50
           },
           {
             "id": "live-branch-06--room-immersive-67",
@@ -7267,11 +7523,25 @@
                     "component": "queue.empty",
                     "style": "label.default",
                     "anchors": {
-                      "left": 0,
-                      "right": 0,
-                      "top": 0,
-                      "bottom": 0
+                      "left": 8,
+                      "right": 8,
+                      "centerY": -20
                     },
+                    "visibleWhen": "not view.liveInput",
+                    "height": 54
+                  },
+                  {
+                    "id": "live-branch-06--room-immersive-65-browse",
+                    "type": "component",
+                    "component": "queue.browseLibrary",
+                    "style": "textButton.default",
+                    "width": 144,
+                    "height": 30,
+                    "anchors": {
+                      "centerX": 0,
+                      "centerY": 26
+                    },
+                    "focusOrder": 271,
                     "visibleWhen": "not view.liveInput"
                   }
                 ]

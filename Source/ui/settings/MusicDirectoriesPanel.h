@@ -25,6 +25,7 @@ public:
 
     std::function<void()> onAdd, onScan, onCancel, onContentHeightChanged;
     std::function<void (const juce::String&)> onRemove;
+    std::function<void (const juce::String&, const juce::StringArray&)> onExclusionsChanged;
     std::function<void (const juce::String&, bool)> onAutomaticChanged;
 
 private:
@@ -35,5 +36,7 @@ private:
     std::unique_ptr<DirectoryList> directories;
     juce::Label heading, status;
     juce::TextButton add { "Add folder" }, scan { "Scan now" }, cancel { "Cancel scan" }, remove { "Stop managing" };
+    juce::String editingDirectory;
+    juce::TextEditor exclusions;
     juce::ToggleButton automatic { "Automatic scanning" };
 };

@@ -111,3 +111,30 @@ std::shared_ptr<const LyricsDocument> makeLyricsFontPreview (const juce::StringA
     document->plainText = rows.joinIntoString ("\n");
     return document;
 }
+
+std::shared_ptr<const LyricsDocument> makeDesktopLyricsFontPreview (const juce::StringArray& languages)
+{
+    const auto firstLine = [] (const char* sample)
+    {
+        return juce::String::fromUTF8 (sample).upToFirstOccurrenceOf ("\n", false, false);
+    };
+    auto document = std::make_shared<LyricsDocument>();
+    document->lines.push_back ({ 0.0, firstLine (sampleFor ("zh-hans")),
+                                juce::String::fromUTF8 ("Yuèguāng luò zài chuāngbiān"),
+                                firstLine (sampleFor ("en")) });
+
+    auto cues = languages;
+    cues.addArray ({ "ja", "en" });
+    juce::StringArray seen { "zh-hans" };
+    for (const auto& language : cues)
+    {
+        const auto key = languageKey (language);
+        if (const auto* sample = sampleFor (key); sample != nullptr && ! seen.contains (key))
+        {
+            seen.add (key);
+            document->lines.push_back ({ static_cast<double> (document->lines.size()), firstLine (sample) });
+            if (document->lines.size() == 3) break;
+        }
+    }
+    return document;
+}

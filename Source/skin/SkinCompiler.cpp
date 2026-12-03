@@ -888,6 +888,8 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
             {
                 if (condition && condition->comparesStringContext ("view.settingsSection", "sources"))
                     requireFeatureVersion ("Sources section condition", "0.13.0");
+                if (condition && condition->referencesContext ("view.settingsGroup"))
+                    requireFeatureVersion ("Settings group condition", "0.13.0");
             };
             if (entry == SkinLayoutEntry::online || std::find (layout->settingsSections.begin(), layout->settingsSections.end(),
                     SettingsSection::sources) != layout->settingsSections.end()) requireFeatureVersion ("Music source pages", "0.13.0");

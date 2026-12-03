@@ -37,17 +37,17 @@ const std::map<juce::String, juce::String> pageText {
     { "workspace.listening", workspaceDisplayName (WorkspaceMode::listening) }, { "workspace.studio", workspaceDisplayName (WorkspaceMode::studio) },
     { "app.deviceStatus", "Offline 16ch\n48.0 kHz" }, { "transport.volumeLabel", "Volume" },
     { "transport.volumeValue", "0.0 dB" }, { "transport.title", "No track loaded" }, { "nowPlaying.title", "No track loaded" },
-    { "effects.title", "Effect chain" }, { "output.title", "Output" }, { "player.view.deck", "Deck" },
+    { "effects.title", "Effect Chain" }, { "output.title", "Output" }, { "player.view.deck", "Deck" },
     { "player.view.lyrics", "Lyrics" }, { "player.view.artwork", "Artwork" }, { "player.view.visualizer", "Visualizer" },
-    { "queue.title", "Play queue" }, { "settings.calibration.title", "Speaker calibration" },
+    { "queue.title", "Play Queue" }, { "settings.calibration.title", "Speaker Calibration" },
     { "output.reset", "Reset calibration" }, { "settings.appearance.heading", "Appearance" }, { "settings.appearance.modeLabel", "Panel appearance" },
     { "settings.appearance.accentLabel", "Theme color" }, { "effects.add", "Add effect" },
     { "app.brand.title", "Moonwake" }, { "app.brand.eyebrow", "by Sam Kuler" },
     { "library.breadcrumb", "Online catalogue" }, { "settings.title", "Settings" },
-    { "library.open", "Library" }, { "player.open", "Now playing" }, { "library.online", "Online" },
+    { "library.open", "Library" }, { "player.open", "Now Playing" }, { "library.online", "Online" },
     { "library.browseFavourites", "Favourites" }, { "library.back", "Back" }, { "settings.open", "Settings" },
     { "settings.section.audio", "Audio" }, { "settings.section.calibration", "Calibration" },
-    { "settings.section.music", "Music folders" }, { "settings.section.sources", "Music sources" },
+    { "settings.section.music", "Music Folders" }, { "settings.section.sources", "Music Sources" },
     { "settings.section.loudness", "Loudness" }, { "settings.section.plugins", "Plug-ins" },
     { "settings.section.appearance", "Appearance" }
 };
@@ -161,7 +161,7 @@ public:
                     ->setToggleState (settings && i == static_cast<size_t> (section), juce::dontSendNotification);
             online.refresh(); sources.refresh();
         };
-        for (const auto& [id, value] : { std::pair { "settings.appearance.mode", "Follow system" },
+        for (const auto& [id, value] : { std::pair { "settings.appearance.mode", "Follow System" },
                                          { "settings.appearance.accent", "Graphite" } })
             if (auto* box = dynamic_cast<juce::ComboBox*> (bindings.find (id)))
             {
@@ -260,14 +260,14 @@ public:
         online.onManageSources = [&] (bool) { page (true); };
         expect (button (online, "Import extension").isShowing() && ! button (online, "Search").isShowing());
         captureMatrix ("online-empty", false);
-        click (online, "Music sources");
+        click (online, "Music Sources");
         captureMatrix ("webdav-empty", true);
         click (sources, "Extensions settings"); captureMatrix ("extensions-empty", true);
         click (sources, "WebDAV settings");
         auto* password = named<juce::TextEditor> (sources, "Password");
         auto* server = named<juce::TextEditor> (sources, "Server URL");
         auto* name = named<juce::TextEditor> (sources, "Name");
-        auto* area = named<juce::ComboBox> (sources, "Music sources");
+        auto* area = named<juce::ComboBox> (sources, "Music Sources");
         if (area) area->setSelectedId (1, juce::sendNotificationSync);
         auto* entries = named<SourceItemTable> (sources, "WebDAV directory");
         expect (password && server && name && area && entries);
@@ -291,14 +291,20 @@ public:
         expectEquals (name->getText(), juce::String ("N"));
         WavServer dav; dav.davListings = true;
         const auto address = "http://127.0.0.1:" + juce::String (dav.listener.getBoundPort());
-        server->setText (address); name->setText ("Recordings");
+        name->setText ({}, false);
+        server->setText (address, false);
+        server->onTextChange();
+        expect (button (sources, "Test").isEnabled() && button (sources, "Browse").isEnabled());
+        expect (! button (sources, "Save").isEnabled());
         click (sources, "Browse");
         capture ("sources-unsaved");
         expect (entries->rowCount() == 1 && ! button (sources, "Import current folder").isEnabled());
         if (button (sources, "Edit connection").isShowing()) click (sources, "Edit connection");
+        name->setText ("Recordings");
         click (sources, "Save");
         expect (service.view().error.isEmpty(), service.view().error);
         expect (service.view().browsedConnectionId.isNotEmpty());
+        expect (button (sources, "Import current folder").isEnabled());
         entries->selectRow (0); click (sources, "Open folder"); entries->selectRow (0);
         click (sources, "Import selection");
         expect (std::any_of (player.getLibrary().getTracks().begin(), player.getLibrary().getTracks().end(),
@@ -490,13 +496,20 @@ public:
 
             }
             auto* skinActions = dynamic_cast<juce::Button*> (bindings.find ("settings.skins.actions"));
-            expect (skinActions && skinActions->isShowing());
+            expect (skinActions && skinActions->isShowing(), suffix + " skin actions are visible");
             if (skinActions)
             {
                 auto* popup = openKeyboardMenu (*skinActions);
                 if (popup) popup->getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::escapeKey));
-                dispatchNativeFocusTestEvents (host, 50);
-                expect (! juce::Component::getCurrentlyModalComponent() && skinActions->hasKeyboardFocus (false));
+                // Menu dismissal and focus restoration complete through separate native messages.
+                const auto dismissalDeadline = juce::Time::getMillisecondCounterHiRes() + 1000;
+                while ((juce::Component::getCurrentlyModalComponent() != nullptr || ! skinActions->hasKeyboardFocus (false))
+                       && juce::Time::getMillisecondCounterHiRes() < dismissalDeadline)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+                expect (! juce::Component::getCurrentlyModalComponent() && skinActions->hasKeyboardFocus (false),
+                        suffix + " closing skin actions restores focus; modal="
+                        + juce::String (static_cast<int> (juce::Component::getCurrentlyModalComponent() != nullptr))
+                        + " focused=" + juce::String (static_cast<int> (skinActions->hasKeyboardFocus (false))));
             }
             if (w == 1040 && ! dark)
             {
@@ -513,11 +526,11 @@ public:
                 expect (skins.previewControl().isShowing() && ! skins.cancelPreviewControl().isShowing());
             }
             page (true, dark);
-            expect (host.getLocalPoint (&sources, juce::Point<int>()) == sectionOrigin);
-            expect (button (sources, "WebDAV settings").isShowing() && ! area->isShowing());
+            expect (host.getLocalPoint (&sources, juce::Point<int>()) == sectionOrigin, suffix + " source and audio headings share an origin");
+            expect (button (sources, "WebDAV settings").isShowing() && ! area->isShowing(), suffix + " full-size source tabs remain visible");
             auto* view = entries->findParentComponentOfClass<juce::Viewport>();
             expect (view && sources.isShowing() && entries->getViewport()->isVerticalScrollBarShown()
-                && ! view->getVerticalScrollBar().isVisible());
+                && ! view->getVerticalScrollBar().isVisible(), suffix + " directory scroll belongs to the result list");
             checkTitleInset (*entries);
             capture ("sources-" + juce::String (w) + (dark ? "-dark" : "-light"));
         }
@@ -546,12 +559,127 @@ public:
             session->animations().setReduceMotionEnabled (true);
         }
 
+        beginTest ("WebDAV drafts survive connection switches and failed saves without changing saved connections");
+        {
+            const auto& connections = service.view().configuration.webDavConnections;
+            expect (connections.size() == 1);
+            if (connections.size() != 1) return;
+            const auto recordings = connections.front();
+            const auto added = service.saveConnection ({ {}, "Archive", address, {}, {}, {} });
+            expect (added.wasOk(), added.getErrorMessage());
+            if (added.failed()) return;
+            const auto archiveId = service.view().configuration.webDavConnections.back().id;
+            sources.refresh();
+            auto* connection = named<juce::ComboBox> (sources, "Saved WebDAV connection");
+            auto* rootPath = named<juce::TextEditor> (sources, "Root path");
+            auto* username = named<juce::TextEditor> (sources, "User");
+            expect (connection && rootPath && username);
+            if (! connection || ! rootPath || ! username) return;
+            const auto choose = [&] (int index) { connection->setSelectedItemIndex (index, juce::sendNotificationSync); };
+            const auto editDraft = [&] (const juce::String& draftName, const juce::String& url, const juce::String& path,
+                                        const juce::String& user, const juce::String& secret)
+            {
+                name->setText (draftName, false);
+                server->setText (url, false);
+                rootPath->setText (path, false);
+                username->setText (user, false);
+                password->setText (secret, false);
+                server->onTextChange();
+            };
+            editDraft ("Edited Recordings", "invalid server", "sessions", "recordist", "recordings draft");
+            click (sources, "Save");
+            expect (service.view().error.isNotEmpty());
+            expectEquals (server->getText(), juce::String ("invalid server"));
+            expect (password->getText() == "recordings draft");
+            expectEquals (service.view().configuration.webDavConnections.front().name, recordings.name);
+            choose (0);
+            editDraft ("New music source", address, "new", "new user", "new draft");
+            choose (2);
+            expectEquals (name->getText(), juce::String ("Archive"));
+            expect (password->getText().isEmpty());
+            editDraft ("Edited Archive", address, "archive", "archivist", "archive draft");
+            choose (0);
+            expectEquals (name->getText(), juce::String ("New music source"));
+            expectEquals (rootPath->getText(), juce::String ("new"));
+            expectEquals (username->getText(), juce::String ("new user"));
+            expect (password->getText() == "new draft");
+            choose (1);
+            expectEquals (name->getText(), juce::String ("Edited Recordings"));
+            expectEquals (server->getText(), juce::String ("invalid server"));
+            expectEquals (rootPath->getText(), juce::String ("sessions"));
+            expect (password->getText() == "recordings draft");
+
+            beginTest ("A delayed WebDAV test cannot replace another connection's form or import binding");
+            editDraft ("Edited Recordings", address, {}, {}, {});
+            dav.davBlocked.reset();
+            dav.holdDav = true;
+            button (sources, "Test").onClick();
+            expect (dav.davBlocked.wait (3000));
+            connection->setSelectedItemIndex (2, juce::sendNotificationAsync);
+            sources.refresh();
+            expect (! service.view().busy);
+            dav.holdDav = false;
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+            completed();
+            expectEquals (name->getText(), juce::String ("Edited Archive"));
+            expectEquals (rootPath->getText(), juce::String ("archive"));
+            expect (password->getText() == "archive draft");
+            expect (entries->rowCount() == 0 && service.view().browsedConnectionId.isEmpty());
+            expect (button (sources, "Save").isEnabled());
+
+            editDraft ("Edited Archive", address, {}, {}, {});
+            click (sources, "Save");
+            expectEquals (service.view().browsedConnectionId, archiveId);
+            expect (button (sources, "Import current folder").isEnabled());
+            expectEquals (service.view().configuration.webDavConnections.front().name, recordings.name);
+            expectEquals (service.view().configuration.webDavConnections.back().name, juce::String ("Edited Archive"));
+            if (button (sources, "Edit connection").isShowing()) click (sources, "Edit connection");
+            choose (0);
+            expectEquals (name->getText(), juce::String ("New music source"));
+            expect (password->getText() == "new draft");
+            choose (1);
+            expectEquals (name->getText(), juce::String ("Edited Recordings"));
+            choose (2);
+            expectEquals (name->getText(), juce::String ("Edited Archive"));
+            expect (password->getText().isEmpty());
+
+            beginTest ("Editing a WebDAV draft cancels its pending test after an unrelated view update");
+            const auto cacheCurrentTrack = service.view().configuration.cacheCurrentTrack;
+            const auto preloadTracks = service.view().configuration.preloadTracks;
+            dav.davBlocked.reset();
+            dav.holdDav = true;
+            button (sources, "Test").onClick();
+            expect (dav.davBlocked.wait (3000));
+            const auto testRevision = service.view().revision;
+            expect (service.setAudioCachePolicy (! cacheCurrentTrack, preloadTracks).wasOk());
+            expect (service.view().revision != testRevision && service.view().busy);
+            sources.refresh();
+
+            editDraft ("Edited Archive", address, "album", {}, {});
+            expect (! service.view().busy && button (sources, "Browse").isEnabled());
+            button (sources, "Browse").onClick();
+            expect (service.view().busy);
+            dav.holdDav = false;
+            completed();
+            expectEquals (rootPath->getText(), juce::String ("album"));
+            expect (service.view().entries.size() == 1 && ! service.view().entries.front().directory);
+            expect (service.view().browsedConnectionId.isEmpty());
+            expect (! button (sources, "Import current folder").isEnabled());
+            expect (service.setAudioCachePolicy (cacheCurrentTrack, preloadTracks).wasOk());
+        }
+
         beginTest ("Extension enablement opens search, catalogue pages, page history and queue occurrence actions");
         area->setSelectedId (2, juce::sendNotificationSync);
         auto script = root.getChildFile ("recordings.js");
         auto text = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/sources/managed-catalogue.js").loadFileAsString();
         expect (script.replaceWithText (text.replace ("AUDIO_URL", address + "/music.wav")));
-        service.inspect (script); completed(); captureMatrix ("extension-candidate", true); click (sources, "Install"); click (sources, "Enable extension");
+        expect (sources.isInterestedInFileDrag ({ script.getFullPathName() }));
+        sources.filesDropped ({ script.getFullPathName() }, 0, 0);
+        completed();
+        expect (service.view().inspected.has_value());
+        captureMatrix ("extension-candidate", true);
+        click (sources, "Install");
+        click (sources, "Enable extension");
         expect (service.view().configuration.importedSources.size() == 1 && service.view().configuration.importedSources.front().enabled);
         auto* q = named<juce::ComboBox> (sources, "Audio quality");
         expect (q && q->getNumItems() == 2);
@@ -631,21 +759,21 @@ public:
             expect (provider && ! provider->getBounds().intersects (query->getBounds()));
             expect (query->getBounds().getCentreY() == search.getBounds().getCentreY() && query->getRight() < search.getX());
             expect (group && group->isShowing() && ! group->getBounds().intersects (search.getBounds()));
-            expect (button (online, "Actions").isShowing() && ! button (online, "Music sources").isShowing());
+            expect (button (online, "Actions").isShowing() && ! button (online, "Music Sources").isShowing());
             expect (query->hasKeyboardFocus (false) && results->getSelectedRow() == 0);
             expect (! button (online, "Open source link").isEnabled());
             checkTitleInset (*results);
             capture ("online-" + juce::String (w) + (dark ? "-dark" : "-light"));
         }
         beginTest ("Compact catalogue actions retain the selected resource and the page that opened the menu");
-        const auto menuAction = [&] (const juce::String& name)
+        const auto menuAction = [&] (const juce::String& actionName)
         {
             const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1000;
             while (juce::Time::getMillisecondCounterHiRes() < deadline)
             {
                 if (auto* menu = juce::Component::getCurrentlyModalComponent())
                     for (auto* entry : menu->getChildren())
-                        if (auto* action = entry->getAccessibilityHandler(); action && action->getTitle() == name)
+                        if (auto* action = entry->getAccessibilityHandler(); action && action->getTitle() == actionName)
                             return juce::Component::SafePointer<juce::Component> (entry);
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
             }
@@ -656,11 +784,11 @@ public:
             auto* action = entry.getAccessibilityHandler();
             return action && action->getActions().invoke (juce::AccessibilityActionType::press);
         };
-        const auto chooseAction = [&] (const juce::String& name)
+        const auto chooseAction = [&] (const juce::String& actionName)
         {
-            auto entry = menuAction (name);
+            auto entry = menuAction (actionName);
             const bool invoked = entry && invokeEntry (*entry);
-            expect (invoked, name);
+            expect (invoked, actionName);
             if (! invoked) juce::PopupMenu::dismissAllActiveMenus();
             juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
         };
@@ -725,7 +853,7 @@ public:
         } while (! heard && juce::Time::getMillisecondCounterHiRes() < deadline);
         expect (heard, player.getViewState().remotePlaybackError);
         button (online, "Actions").onClick();
-        chooseAction ("Music sources");
+        chooseAction ("Music Sources");
         expect (sources.isShowing());
         page (false);
         expect (query->getText() == "field" && results->getSelectedRow() == 0);
@@ -915,7 +1043,7 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         refreshFromMenu();
         expect (error && statusMessages == 1 && notice == service.view().error && notice.containsIgnoreCase ("original"), notice);
 
-        beginTest ("A 0.12 Effects layout retains all six section states after visiting Sources");
+        beginTest ("A 0.12 Effects layout retains its six-state contract after visiting every Settings page");
         const auto legacy = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/LegacySettingsDomain");
         const auto modern = root.getChildFile ("new-domain");
         expect (legacy.copyDirectoryTo (modern));
@@ -923,19 +1051,27 @@ lx.send(lx.EVENT_NAMES.inited, {sources:{performances:{type:'music',name:'Record
         auto manifest = juce::JSON::parse (manifestFile);
         manifest.getDynamicObject()->setProperty ("minAppVersion", "0.13.0");
         expect (manifestFile.replaceWithText (juce::JSON::toString (manifest)));
-        expect (manager.importSkin (modern).hasCode ("LAYOUT011"), "The seven-state contract still checks Sources reachability");
+        expect (manager.importSkin (modern).hasCode ("LAYOUT011"), "The current Settings contract checks every section's reachability");
         const auto imported = manager.importSkin (legacy);
         expect (! imported.hasErrors(), imported.toText());
         expect (manager.activate ({ "com.example.compat-check", "1.1.0" }, false, report), report.toText());
         session = manager.activeSession();
         session->animations().setReduceMotionEnabled (true);
-        SkinLayoutState legacyState;
-        legacyState.settingsSection = SettingsSection::sources;
-        page (true);
-        expect (sources.isShowing());
-        expect (layout.apply (SkinLayoutEntry::effects, host.getLocalBounds(), 1, report, WorkspaceMode::listening,
-                              legacyState, session), report.toText());
-        expect (bindings.find ("effects.chain")->isShowing() && ! bindings.find ("effects.chain")->getBounds().isEmpty());
+        for (size_t i = 0; i < settingsSectionNames.size(); ++i)
+        {
+            SkinLayoutState legacyState;
+            legacyState.settingsSection = static_cast<SettingsSection> (i);
+            page (true, false, legacyState.settingsSection);
+            if (legacyState.settingsSection == SettingsSection::sources) expect (sources.isShowing());
+            const auto& effects = session->compiledSkin()->layouts.at (SkinLayoutEntry::effects);
+            const auto expectedSection = i < 6 ? legacyState.settingsSection : SettingsSection::audio;
+            expect (effects.projectState (legacyState).settingsSection == expectedSection,
+                    "Legacy Effects state after " + juce::String (settingsSectionNames[i].data()));
+            expect (layout.apply (SkinLayoutEntry::effects, host.getLocalBounds(), 1, report, WorkspaceMode::listening,
+                                  legacyState, session), report.toText());
+            expect (bindings.find ("effects.chain")->isShowing() && ! bindings.find ("effects.chain")->getBounds().isEmpty(),
+                    "Effects chain after " + juce::String (settingsSectionNames[i].data()));
+        }
         expect (! session->runtimeReport().hasErrors(), session->runtimeReport().toText());
         beginTest ("Native task buttons transfer keyboard focus at scan boundaries in staged and continuous skins");
         const auto waitFor = [&] (const auto& condition)
@@ -1075,7 +1211,7 @@ public:
             panel.refresh();
             expect (! service.view().busy && service.view().error.isEmpty(), service.view().error);
         };
-        auto* area = named<juce::ComboBox> (panel, "Music sources");
+        auto* area = named<juce::ComboBox> (panel, "Music Sources");
         auto* mode = named<juce::ComboBox> (panel, "Current track caching");
         auto* count = named<juce::ComboBox> (panel, "Upcoming tracks");
         auto* budget = named<juce::ComboBox> (panel, "Audio cache budget");

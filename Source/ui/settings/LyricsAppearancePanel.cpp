@@ -1,188 +1,19 @@
 #include "LyricsAppearancePanel.h"
 #include "LyricsFontPreview.h"
 
-class LyricsAppearancePanel::FontList final : public juce::TableListBox,
-                                            private juce::TableListBoxModel
-{
-public:
-    explicit FontList (JuceSkinAdapter& a) : adapter (a)
-    {
-        setName ("System fonts");
-        setTitle ("Lyrics font");
-        setDescription ("Use the arrow keys to select and preview a font.");
-        getHeader().addColumn ("Font family", 1, 240);
-        setHeaderHeight (0);
-        setModel (this);
-        setMultipleSelectionEnabled (false);
-        setOutlineThickness (0);
-        setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
-        setColour (juce::ListBox::outlineColourId, juce::Colours::transparentBlack);
-        setWantsKeyboardFocus (true);
-    }
-
-    ~FontList() override { setModel (nullptr); }
-
-    void setFonts (juce::StringArray names, const juce::String& selected)
-    {
-        fonts = std::move (names);
-        updateContent();
-        juce::SparseSet<int> rows;
-        const auto index = fonts.indexOf (selected);
-        if (index >= 0) rows.addRange ({ index, index + 1 });
-        setSelectedRows (rows, juce::dontSendNotification);
-        if (index >= 0) scrollToEnsureRowIsOnscreen (index);
-        else getViewport()->setViewPosition (0, 0);
-        repaint();
-        if (auto* accessibility = getAccessibilityHandler())
-            accessibility->notifyAccessibilityEvent (juce::AccessibilityEvent::structureChanged);
-    }
-
-    bool selectFirst()
-    {
-        if (fonts.isEmpty()) return false;
-        if (getSelectedRow() < 0) selectRow (0);
-        return true;
-    }
-
-    bool keyPressed (const juce::KeyPress& key) override
-    {
-        if (key == juce::KeyPress::returnKey)
-        {
-            const auto row = getSelectedRow();
-            if (onSelection && juce::isPositiveAndBelow (row, fonts.size())) onSelection (fonts[row]);
-            return true;
-        }
-        return juce::TableListBox::keyPressed (key);
-    }
-
-    void resized() override
-    {
-        juce::TableListBox::resized();
-        if (const auto layout = adapter.rowLayoutFor (*this, SkinRenderTarget::table))
-            setRowHeight (juce::jmax (1, juce::roundToInt (layout->rowHeight + layout->rowGap)));
-        getHeader().setColumnWidth (1, getVisibleContentWidth());
-        adapter.configureListContentClip (*this, SkinRenderTarget::table);
-    }
-
-    void lookAndFeelChanged() override { resized(); repaint(); }
-
-    void paint (juce::Graphics& graphics) override
-    {
-        juce::TableListBox::paint (graphics);
-        adapter.drawListBoxBackground (graphics, *this, fonts.size(), 1);
-        if (fonts.isEmpty())
-        {
-            SkinRenderContext context;
-            context.bounds = getLocalBounds().toFloat().reduced (12.0f);
-            context.contentBounds = context.bounds;
-            context.primaryText = "No matching fonts";
-            context.textAlignment = "center";
-            adapter.drawCustomSlot (graphics, *this, SkinRenderTarget::table,
-                                    "cell.title", SkinRenderTarget::label, context);
-        }
-    }
-
-    std::function<void (const juce::String&)> onSelection;
-
-private:
-    int getNumRows() override { return fonts.size(); }
-    juce::String getNameForRow (int row) override { return fonts[row]; }
-    void paintRowBackground (juce::Graphics& graphics, int row, int width, int height, bool selected) override
-    {
-        if (! juce::isPositiveAndBelow (row, fonts.size())) return;
-        auto bounds = juce::Rectangle<float> (0, 0, static_cast<float> (width), static_cast<float> (height));
-        if (const auto layout = adapter.rowLayoutFor (*this, SkinRenderTarget::table))
-            if (const auto title = layout->slots.find ("cell.title"); title != layout->slots.end())
-                bounds = title->second;
-        adapter.drawListBoxRow (graphics, *this, row, width, height, selected, fonts[row], {}, {},
-                               JuceSkinAdapter::ListBoxRowGeometry { bounds, {}, {} });
-    }
-    void paintCell (juce::Graphics&, int, int, int, int, bool) override {}
-    void cellClicked (int row, int, const juce::MouseEvent&) override
-    {
-        if (onSelection && juce::isPositiveAndBelow (row, fonts.size())) onSelection (fonts[row]);
-    }
-    JuceSkinAdapter& adapter;
-    juce::StringArray fonts;
-};
-
-class LyricsAppearancePanel::FontSelector final : public juce::ComboBox
-{
-public:
-    explicit FontSelector (LyricsAppearancePanel& p) : owner (p) {}
-    void showPopup() override
-    {
-        if (! isPopupActive())
-        {
-            juce::ComboBox::keyPressed (juce::KeyPress (juce::KeyPress::returnKey));
-            return;
-        }
-        owner.showFontPopup();
-    }
-    void resized() override { juce::ComboBox::resized(); owner.refreshFontPopup(); }
-private:
-    LyricsAppearancePanel& owner;
-};
-
-class LyricsAppearancePanel::FontPopup final : public juce::Component
-{
-public:
-    explicit FontPopup (LyricsAppearancePanel& p) : owner (p)
-    {
-        setTitle ("Choose lyrics font");
-        setFocusContainerType (FocusContainerType::keyboardFocusContainer);
-        addAndMakeVisible (owner.search);
-        addAndMakeVisible (*owner.list);
-    }
-    void paint (juce::Graphics& graphics) override
-    {
-        owner.adapter.drawPopupMenuBackground (graphics, getWidth(), getHeight());
-    }
-    void resized() override
-    {
-        auto area = getLocalBounds().reduced (12);
-        owner.search.setBounds (area.removeFromTop (32));
-        area.removeFromTop (8);
-        owner.list->setBounds (area);
-    }
-    void inputAttemptWhenModal() override { owner.closeFontPopup(); }
-    bool keyPressed (const juce::KeyPress& key) override
-    {
-        if (key != juce::KeyPress::escapeKey) return false;
-        owner.closeFontPopup();
-        return true;
-    }
-    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
-    {
-        return std::make_unique<juce::AccessibilityHandler> (*this, juce::AccessibilityRole::dialogWindow);
-    }
-private:
-    LyricsAppearancePanel& owner;
-};
-
 LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin)
-    : families (juce::Font::findAllTypefaceNames()), list (std::make_unique<FontList> (skin)),
-      selector (std::make_unique<FontSelector> (*this)), adapter (skin)
+    : fontPicker (skin)
 {
-    families.sort (true);
-    families.removeDuplicates (false);
     heading.setText ("Lyrics", juce::dontSendNotification);
     fontLabel.setText ("Font", juce::dontSendNotification);
-    selector->setTitle ("Lyrics font");
-    selector->addComponentListener (this);
-    search.setTitle ("Search system fonts");
-    search.setTextToShowWhenEmpty ("Search system fonts", {});
-    search.addKeyListener (this);
-    search.onTextChange = [this] { filter(); };
-    list->onSelection = [this] (const juce::String& selected) { choose (selected); closeFontPopup(); };
-    list->addKeyListener (this);
+    fontPicker.setTitle ("Lyrics font");
+    fontPicker.onFamilyChosen = [this] (const juce::String& selected) { choose (selected); };
     reset.setTitle ("Reset lyrics appearance to the skin");
     reset.setTooltip ("Reset font, text size and line spacing to the current skin");
     reset.onClick = [this]
     {
         appearance = {};
         updateControls();
-        filter();
         if (onAppearancePreview) onAppearancePreview (appearance);
         commitPendingChanges();
     };
@@ -224,19 +55,15 @@ LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin)
 LyricsAppearancePanel::~LyricsAppearancePanel()
 {
     stopTimer();
-    closeFontPopup();
-    selector->removeComponentListener (this);
-    search.removeKeyListener (this);
-    list->removeKeyListener (this);
 }
 
 void LyricsAppearancePanel::addTo (juce::Component& parent)
 {
-    uiRoot = &parent;
+    fontPicker.setPopupBoundsRoot (parent);
     for (auto* component : std::initializer_list<juce::Component*> {
              &heading, &reset, &preview,
              &textSizeLabel, &textSizeValue, &textSize, &lineSpacingLabel, &lineSpacingValue, &lineSpacing,
-             &fontLabel, selector.get() })
+             &fontLabel, &fontPicker })
         parent.addAndMakeVisible (component);
 }
 
@@ -245,7 +72,7 @@ void LyricsAppearancePanel::bind (SkinComponentBindings& bindings, SkinValidatio
     for (const auto& [id, component] : std::initializer_list<std::pair<const char*, juce::Component*>> {
              { "heading", &heading }, { "reset", &reset }, { "preview", &preview },
              { "textSizeLabel", &textSizeLabel }, { "textSizeValue", &textSizeValue }, { "textSize", &textSize },
-             { "fontLabel", &fontLabel }, { "font", selector.get() },
+             { "fontLabel", &fontLabel }, { "font", &fontPicker },
              { "lineSpacingLabel", &lineSpacingLabel }, { "lineSpacingValue", &lineSpacingValue }, { "lineSpacing", &lineSpacing } })
         bindings.bind ("settings.appearance.lyrics." + juce::String (id), *component, report);
 }
@@ -254,18 +81,14 @@ void LyricsAppearancePanel::setAppearance (LyricsAppearance next)
 {
     stopTimer();
     next = next.normalised();
-    if (! families.contains (next.fontFamily)) next.fontFamily.clear();
     appearance = committed = std::move (next);
     updateControls();
-    filter();
 }
 
 void LyricsAppearancePanel::updateControls()
 {
     preview.setAppearance (appearance);
-    selector->clear (juce::dontSendNotification);
-    selector->addItem (appearance.fontFamily.isEmpty() ? "Follow skin" : appearance.fontFamily, 1);
-    selector->setSelectedId (1, juce::dontSendNotification);
+    fontPicker.setSelectedFamily (appearance.fontFamily);
     textSize.setValue (juce::roundToInt (appearance.textScale * 100), juce::dontSendNotification);
     lineSpacing.setValue (juce::roundToInt (appearance.lineSpacingScale * 100), juce::dontSendNotification);
     textSizeValue.setText (juce::String (juce::roundToInt (appearance.textScale * 100)) + "%", juce::dontSendNotification);
@@ -294,7 +117,6 @@ void LyricsAppearancePanel::commitPendingChanges()
     {
         appearance = committed;
         updateControls();
-        filter();
         if (onAppearancePreview) onAppearancePreview (appearance);
         return;
     }
@@ -308,92 +130,4 @@ void LyricsAppearancePanel::choose (const juce::String& next)
     updateControls();
     if (onAppearancePreview) onAppearancePreview (appearance);
     commitPendingChanges();
-}
-
-void LyricsAppearancePanel::filter()
-{
-    juce::StringArray matches;
-    const auto query = search.getText().trim();
-    for (const auto& name : families)
-        if (name.containsIgnoreCase (query)) matches.add (name);
-    list->setFonts (std::move (matches), appearance.fontFamily);
-}
-
-bool LyricsAppearancePanel::keyPressed (const juce::KeyPress& key, juce::Component*)
-{
-    if (key == juce::KeyPress::escapeKey && popup && popup->isVisible())
-    {
-        closeFontPopup();
-        return true;
-    }
-    if (key == juce::KeyPress::escapeKey && search.getText().isNotEmpty())
-    {
-        search.setText ({});
-        return true;
-    }
-    if (search.hasKeyboardFocus (true) && (key == juce::KeyPress::downKey || key == juce::KeyPress::returnKey))
-    {
-        if (list->selectFirst()) list->grabKeyboardFocus();
-        return true;
-    }
-    return false;
-}
-
-void LyricsAppearancePanel::showFontPopup()
-{
-    if (! uiRoot || ! selector->isShowing() || ! selector->isEnabled())
-    {
-        selector->hidePopup();
-        return;
-    }
-    if (popup && popup->isVisible()) { closeFontPopup(); return; }
-    if (! popup) popup = std::make_unique<FontPopup> (*this);
-    popup->setLookAndFeel (&adapter);
-    search.setText ({}, false);
-    filter();
-    uiRoot->getTopLevelComponent()->addAndMakeVisible (*popup);
-    refreshFontPopup();
-    popup->enterModalState (false);
-    search.grabKeyboardFocus();
-}
-
-void LyricsAppearancePanel::refreshFontPopup()
-{
-    if (! uiRoot || ! popup || ! popup->isVisible()) return;
-    adapter.applySlotStyle (search, *selector, SkinRenderTarget::comboBox, "font.search");
-    adapter.applySlotStyle (*list, *selector, SkinRenderTarget::comboBox, "font.list");
-    adapter.configureTextEditor (search);
-    list->getViewport()->setScrollBarThickness (adapter.getDefaultScrollbarWidth());
-    auto& window = *uiRoot->getTopLevelComponent();
-    const auto rootBounds = window.getLocalArea (uiRoot.getComponent(), uiRoot->getLocalBounds().reduced (12));
-    const auto anchor = window.getLocalArea (selector.get(), selector->getLocalBounds());
-    const auto width = juce::jmin (rootBounds.getWidth(), juce::jmax (300, anchor.getWidth()));
-    const auto height = juce::jmin (320, rootBounds.getHeight());
-    const auto below = anchor.getBottom() + 4;
-    const auto y = below + height <= rootBounds.getBottom() ? below : anchor.getY() - height - 4;
-    popup->setBounds (juce::Rectangle<int> (anchor.getX(), y, width, height).constrainedWithin (rootBounds));
-    popup->resized();
-    popup->toFront (false);
-}
-
-void LyricsAppearancePanel::closeFontPopup()
-{
-    selector->hidePopup();
-    if (! popup || ! popup->isVisible()) return;
-    popup->exitModalState();
-    popup->setVisible (false);
-    if (selector->isShowing()) selector->grabKeyboardFocus();
-}
-
-void LyricsAppearancePanel::componentVisibilityChanged (juce::Component& component)
-{
-    if (&component != selector.get() || ! popup || ! popup->isVisible()) return;
-    // A layout transaction briefly parks its bound controls before reattaching them.
-    const juce::Component::SafePointer<juce::ComboBox> safe (selector.get());
-    juce::MessageManager::callAsync ([this, safe]
-    {
-        if (! safe) return;
-        if (! safe->isShowing()) closeFontPopup();
-        else refreshFontPopup();
-    });
 }

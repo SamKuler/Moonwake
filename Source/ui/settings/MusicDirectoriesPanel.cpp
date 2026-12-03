@@ -9,7 +9,7 @@ class MusicDirectoriesPanel::DirectoryList final : public juce::ListBox,
                                                    private juce::ListBoxModel
 {
 public:
-    explicit DirectoryList (JuceSkinAdapter& skin) : juce::ListBox ("Music folders"), adapter (skin)
+    explicit DirectoryList (JuceSkinAdapter& skin) : juce::ListBox ("Music Folders"), adapter (skin)
     {
         setModel (this);
         setName ("Managed music folders");
@@ -118,7 +118,7 @@ private:
 MusicDirectoriesPanel::MusicDirectoriesPanel (JuceSkinAdapter& skin)
     : adapter (skin), directories (std::make_unique<DirectoryList> (skin))
 {
-    heading.setText ("Music folders", juce::dontSendNotification);
+    heading.setText ("Music Folders", juce::dontSendNotification);
     heading.setName ("Music library settings");
     status.setName ("Music folder scan status");
     for (auto* button : { &add, &scan, &cancel, &remove })
@@ -126,6 +126,16 @@ MusicDirectoriesPanel::MusicDirectoriesPanel (JuceSkinAdapter& skin)
         button->setTitle (button->getButtonText());
         button->setTooltip (button->getButtonText());
     }
+    exclusions.setTitle ("Scan exclusions");
+    exclusions.setTooltip ("Separate patterns with semicolons. * and ? match names ignoring case. "
+                           "Use a relative path for a specific subfolder. Press Return to save.");
+    exclusions.setTextToShowWhenEmpty ("Exclude e.g. *.tmp.wav; Demos; Live/Takes",
+        skin.findColour (juce::TextEditor::textColourId).withAlpha (0.65f));
+    exclusions.onReturnKey = [this]
+    {
+        if (onExclusionsChanged && editingDirectory.isNotEmpty())
+            onExclusionsChanged (editingDirectory, juce::StringArray::fromTokens (exclusions.getText(), ";", ""));
+    };
     remove.setTooltip ("Stop watching the selected folder; keep its tracks and playlists");
     automatic.setTooltip ("Scan the selected folder on startup and for later changes");
     for (auto* component : controls()) component->setLookAndFeel (&adapter);
@@ -144,7 +154,7 @@ MusicDirectoriesPanel::MusicDirectoriesPanel (JuceSkinAdapter& skin)
 MusicDirectoriesPanel::~MusicDirectoriesPanel() { for (auto* component : controls()) component->setLookAndFeel (nullptr); }
 std::vector<juce::Component*> MusicDirectoriesPanel::controls()
 {
-    return { &heading, directories.get(), &add, &scan, &cancel, &remove, &automatic, &status };
+    return { &heading, directories.get(), &add, &scan, &cancel, &remove, &automatic, &status, &exclusions };
 }
 void MusicDirectoriesPanel::addTo (juce::Component& parent) { for (auto* component : controls()) parent.addAndMakeVisible (component); }
 void MusicDirectoriesPanel::layoutInSources (juce::Component& parent, const juce::Component& styleOwner)
@@ -158,6 +168,7 @@ void MusicDirectoriesPanel::layoutInSources (juce::Component& parent, const juce
     adapter.applyActionIcon (scan, styleOwner, target, "action.icon", secondary, "scan");
     adapter.applyActionIcon (cancel, styleOwner, target, "action.icon", secondary, "stop");
     adapter.applyActionIcon (remove, styleOwner, target, "action.icon", secondary, "folderRemove");
+    adapter.applySlotStyle (exclusions, styleOwner, target, "field.editor");
     adapter.applySlotStyle (automatic, styleOwner, target, "enabled");
     adapter.applySlotStyle (status, styleOwner, target, "status");
     adapter.applySlotStyle (*directories, styleOwner, target, "folders");
@@ -198,17 +209,19 @@ void MusicDirectoriesPanel::layoutInSources (juce::Component& parent, const juce
     status.setBounds (bounds.getX(), y + gap, bounds.getWidth(), 24);
     y = status.getBottom() + groupGap;
     const int selectionActionsHeight = layoutActions ({ &automatic, &remove }, false);
-    const int maximumListHeight = juce::jmax (96, bounds.getBottom() - y - gap - selectionActionsHeight);
+    const int maximumListHeight = juce::jmax (96, bounds.getBottom() - y - height - 2 * gap - selectionActionsHeight);
     const int rowsHeight = directories->getRowHeight() * static_cast<int> (directories->items.size());
     const int listHeight = juce::jlimit (96, maximumListHeight, rowsHeight);
     directories->setBounds (bounds.getX(), y, bounds.getWidth(), listHeight);
     directories->setExplicitFocusOrder (++order);
     y = directories->getBottom() + gap;
-    layoutActions ({ &automatic, &remove }, true);
+    y += layoutActions ({ &automatic, &remove }, true) + gap;
+    exclusions.setBounds (bounds.getX(), y, bounds.getWidth(), height);
+    exclusions.setExplicitFocusOrder (++order);
 }
 void MusicDirectoriesPanel::bind (SkinComponentBindings& bindings, SkinValidationReport& report)
 {
-    const juce::StringArray ids { "heading", "directories", "add", "scan", "cancel", "remove", "automatic", "status" };
+    const juce::StringArray ids { "heading", "directories", "add", "scan", "cancel", "remove", "automatic", "status", "exclusions" };
     const auto components = controls();
     for (int index = 0; index < ids.size(); ++index)
         bindings.bind ("settings.music." + ids[index], *components[static_cast<size_t> (index)], report);
@@ -224,6 +237,7 @@ void MusicDirectoriesPanel::refresh (const std::vector<MusicDirectory>& items)
 void MusicDirectoriesPanel::setVisible (bool visible) { for (auto* component : controls()) component->setVisible (visible); }
 void MusicDirectoriesPanel::setScanState (bool running, const juce::String& message)
 {
+    status.setTooltip (message);
     status.setText (message, juce::dontSendNotification);
     updateActions (running);
 }
@@ -238,6 +252,13 @@ void MusicDirectoriesPanel::updateActions (bool scanning)
     taskButtons.update (scanning, scan, ! scanning && ! directories->items.empty(), cancel, scanning);
     add.setEnabled (! scanning);
     remove.setEnabled (! scanning && item != nullptr);
+    exclusions.setEnabled (! scanning && item != nullptr);
+    const auto nextDirectory = selectedDirectoryId();
+    if (nextDirectory != editingDirectory || ! exclusions.hasKeyboardFocus (true))
+    {
+        editingDirectory = nextDirectory;
+        exclusions.setText (item == nullptr ? juce::String() : item->exclusions.joinIntoString ("; "), false);
+    }
     automatic.setEnabled (! scanning && item != nullptr);
     automatic.setToggleState (item != nullptr && item->automatic, juce::dontSendNotification);
 }

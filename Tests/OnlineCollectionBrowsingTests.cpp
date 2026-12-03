@@ -215,7 +215,7 @@ moonwake.register({name:'Collection fixture',version:'1',providers:[
         std::vector<std::unique_ptr<juce::Component>> controls;
         double progress = 0;
         const std::map<juce::String, juce::String> navigationText {
-            { "player.open", "Now playing" }, { "library.open", "Library" }, { "library.online", "Online" },
+            { "player.open", "Now Playing" }, { "library.open", "Library" }, { "library.online", "Online" },
             { "library.browseFavourites", "Favourites" }, { "library.back", "Back" },
             { "settings.open", "Settings" }, { "effects.open", "Effects" },
             { "player.fullscreen", "Full screen" }, { "player.mini", "Mini player" },
@@ -278,9 +278,9 @@ moonwake.register({name:'Collection fixture',version:'1',providers:[
         auto* providers = collectionControl<juce::ComboBox> (panel, "Catalogue provider and extension");
         expect (list && type && table && providers);
         if (! list || ! type || ! table || ! providers) return;
-        expect (list->isVisible() && list->getModel()->getNumRows() == 2);
+        expect (list->isVisible() && list->getListBoxModel()->getNumRows() == 2);
         type->setSelectedId (2, juce::sendNotificationSync);
-        expectEquals (list->getModel()->getNumRows(), 1);
+        expectEquals (list->getListBoxModel()->getNumRows(), 1);
         list->selectRow (0);
         if (! completed()) return;
         panel.refresh();
@@ -382,6 +382,22 @@ moonwake.register({name:'Collection fixture',version:'1',providers:[
             if (! completed()) return;
             panel.refresh();
             expect (api.view().page && api.view().page->provider == "legacy" && api.view().page->items.size() == 1);
+            expect (! api.searchHistory().entries().empty());
+            if (api.searchHistory().entries().empty()) return;
+            const auto saved = api.searchHistory().entries().front();
+            for (int i = 0; i < providers->getNumItems(); ++i)
+                if (providers->getItemText (i).startsWith ("Cursor fixture"))
+                    providers->setSelectedItemIndex (i, juce::sendNotificationSync);
+            if (! completed()) return;
+            panel.refresh();
+            auto* historyEditor = dynamic_cast<SearchHistoryEditor*> (query);
+            expect (historyEditor && historyEditor->isEnabled() && historyEditor->isReadOnly());
+            if (! historyEditor) return;
+            expect (historyEditor->keyPressed (juce::KeyPress (juce::KeyPress::downKey)));
+            expect (chooseOnlineMenuItem (saved.query + "  (" + historyEditor->describe (saved) + ")"));
+            if (! completed()) return;
+            panel.refresh();
+            expect (api.view().page && api.view().page->provider == "legacy" && api.view().page->input == saved.query);
         }
         host.setLookAndFeel (nullptr);
         verifyCellContexts();
@@ -1085,6 +1101,8 @@ moonwake.register({name:'Browse fixture',version:'1',providers:[
  }
  if(action==='search') {
    if(params.query==='long list') return {items:Array.from({length:50},(_,i)=>track('long'+i,'Track '+i,'Harbour Sessions','alb.harbour')),nextCursor:null,total:50};
+   if(params.query==='empty result') return {items:[],nextCursor:null,total:0};
+   if(params.query==='request failure') throw Error('Catalogue unavailable');
    if(params.query==='namesakes') {
      const first=track('t1','First','Shared Title','alb.first');
      const second={...track('t2','Second','Shared Title','alb.second'),artistRefs:[{id:'art.second',name:'Northbound'}]};
@@ -1297,16 +1315,16 @@ moonwake.register({name:'Browse fixture',version:'1',providers:[
         if (! completed()) return;
         panel.refresh();
         expect (albumList->isVisible() && ! table->isVisible() && moreAlbums->isVisible());
-        expectEquals (albumList->getModel()->getNumRows(), 1);
+        expectEquals (albumList->getListBoxModel()->getNumRows(), 1);
         moreAlbums->onClick();
         if (! completed()) return;
         panel.refresh();
-        expectEquals (albumList->getModel()->getNumRows(), 2);
+        expectEquals (albumList->getListBoxModel()->getNumRows(), 2);
         expect (! moreAlbums->isVisible());
         capture ("artist-albums-1240");
 
         // 3. Activate second album from artist albums list -> opens Album page
-        albumList->getModel()->returnKeyPressed (1);
+        albumList->getListBoxModel()->returnKeyPressed (1);
         if (! completed()) return;
         panel.refresh();
         expect (api.view().page && api.view().page->action == "album" && api.view().page->entityId == "alb.winter");
@@ -1347,7 +1365,7 @@ moonwake.register({name:'Browse fixture',version:'1',providers:[
         panel.refresh();
         expect (api.view().page && api.view().page->action == "artist" && api.view().page->entityId == "art.north");
         expect (albumList->isVisible() && ! table->isVisible());
-        expectEquals (albumList->getModel()->getNumRows(), 2);
+        expectEquals (albumList->getListBoxModel()->getNumRows(), 2);
         checkBounds ("artist-albums");
         host.setSize (248, 480);
         panel.setBounds (host.getLocalBounds());
@@ -1489,6 +1507,85 @@ moonwake.register({name:'Browse fixture',version:'1',providers:[
         panel.refresh();
         expect (api.view().page && api.view().page->entityId == "alb.harbour");
         expectEquals (table->getSelectedRow(), 1);
+
+        beginTest ("Search history restores the saved source, provider, query and group");
+        expect (selectProvider ("Search only"));
+        auto* historyEditor = dynamic_cast<SearchHistoryEditor*> (query);
+        expect (historyEditor != nullptr);
+        if (! historyEditor) return;
+        const SearchHistoryEntry saved { "online", sourceId, "rich", "harbour", "3" };
+        auto& history = api.searchHistory().entries();
+        expect (std::find (history.begin(), history.end(), saved) != history.end());
+        expect (historyEditor->keyPressed (juce::KeyPress (juce::KeyPress::downKey)));
+        expect (chooseOnlineMenuItem ("harbour  (" + historyEditor->describe (saved) + ")"));
+        if (! completed()) return;
+        panel.refresh();
+        expect (api.view().page && api.view().page->sourceId == sourceId && api.view().page->provider == "rich"
+            && api.view().page->input == "harbour" && api.view().searchGroup == 3);
+        expectEquals (groups->getSelectedId(), 3);
+
+        beginTest ("Visible history restores context and empty search recovery follows request state");
+        auto* historyButton = collectionControl<juce::Button> (panel, "Recent online searches");
+        auto* changeSearch = collectionControl<juce::Button> (panel, "Change search");
+        expect (historyButton && historyButton->isVisible() && changeSearch);
+        if (! historyButton || ! changeSearch) return;
+        historyButton->onClick();
+        expect (chooseOnlineMenuItem ("harbour  (" + historyEditor->describe (saved) + ")"));
+        if (! completed()) return;
+        panel.refresh();
+        expect (api.view().page && api.view().page->provider == "rich" && api.view().searchGroup == 3);
+        groups->setSelectedId (1, juce::sendNotificationSync);
+        query->setText ("empty result");
+        search->onClick();
+        panel.refresh();
+        expect (! changeSearch->isVisible());
+        if (! completed()) return;
+        panel.refresh();
+        expect (changeSearch->isVisible() && changeSearch->isEnabled());
+        expect (panel.getLocalBounds().contains (changeSearch->getBounds()));
+        changeSearch->onClick();
+        expectEquals (query->getHighlightedRegion().getLength(), query->getText().length());
+
+        beginTest ("Online search status resumes after a failed history write is retried");
+        auto* status = collectionControl<juce::Label> (panel, "Online catalogue status");
+        expect (status != nullptr);
+        if (! status) return;
+        expectEquals (status->getText(), juce::String::fromUTF8 ("No results for “empty result”."));
+        host.setSize (1040, 248);
+        panel.setBounds (host.getLocalBounds());
+        panel.refresh();
+        const auto ordinaryStatus = status->getText();
+        const auto backup = root.getChildFile ("Search History.json.bak");
+        expect (! backup.exists() || backup.deleteFile());
+        expect (backup.createDirectory().wasOk());
+        expect (backup.getChildFile ("block replacement").replaceWithText ("occupied"));
+        const SearchHistoryEntry retry { "online", sourceId, "rich", "retry history", "1" };
+        historyEditor->record (retry);
+        const auto historyError = api.searchHistory().storageError();
+        expect (historyError.isNotEmpty());
+        expect (awaitCollections ([&] { return status->isVisible() && status->getText() == historyError; }));
+
+        expect (backup.deleteRecursively());
+        historyEditor->record (retry);
+        expect (api.searchHistory().storageError().isEmpty());
+        expect (awaitCollections ([&] { return status->getText() == ordinaryStatus; }));
+
+        beginTest ("Compact history reports an unavailable source before results are loaded");
+        expect (selectProvider ("Search only"));
+        const auto beforeRestoreStatus = status->getText();
+        const auto entries = api.searchHistory().entries();
+        historyEditor->restore ({ "online", "missing source", "rich", "harbour", "3" });
+        panel.refresh();
+        expect (status->isVisible());
+        expect (status->getText() != beforeRestoreStatus);
+        expect (! api.view().busy && ! api.view().page && api.searchHistory().entries() == entries);
+
+        expect (selectProvider ("Rich archive"));
+        query->setText ("request failure");
+        search->onClick();
+        expect (awaitCollections ([&] { return ! api.view().busy; }));
+        panel.refresh();
+        expect (api.view().error.isNotEmpty() && ! changeSearch->isVisible());
     }
 };
 static OnlineArtistAlbumNavigationUiTests onlineArtistAlbumNavigationUiTests;

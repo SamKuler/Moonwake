@@ -340,7 +340,7 @@ public:
         {
             component.setPlaybackPosition (0);
             const auto initialHeight = component.rows.front().height;
-            const auto anchor = component.getHeight() * component.followAnchor;
+            const auto anchor = static_cast<float> (component.getHeight()) * component.followAnchor;
             expectWithinAbsoluteError (component.rows.front().y - anchor,
                                        initialHeight + component.lineGap, 0.01f);
             expectEquals (component.rowAt ({ component.padding + 10, anchor + initialHeight / 2 }), -1);
@@ -378,11 +378,11 @@ public:
                     juce::Graphics graphics (sharp);
                     const auto inset = std::ceil (component.inactiveBlurRadius * 3.0f);
                     component.drawPart (graphics, 0, 0,
-                        { inset, inset, component.getWidth() - 2 * component.padding, part.height }, true);
+                        { inset, inset, static_cast<float> (component.getWidth()) - 2 * component.padding, part.height }, true);
                 }
-                const auto edgeEnergy = [] (const juce::Image& image)
+                const auto edgeEnergy = [] (const juce::Image& renderedImage)
                 {
-                    juce::Image::BitmapData pixels (image, juce::Image::BitmapData::readOnly);
+                    juce::Image::BitmapData pixels (renderedImage, juce::Image::BitmapData::readOnly);
                     double total = 0;
                     for (int y = 1; y < pixels.height; ++y)
                         for (int x = 1; x < pixels.width; ++x)
@@ -427,7 +427,7 @@ public:
                     component.getProperties().set (JuceSkinAdapter::styleProperty, style);
                     component.setAppearance ({ {}, scale, scale });
                     component.setDocument (wrapped, {}, 0.0);
-                    const auto anchor = component.getHeight() * component.followAnchor;
+                    const auto anchor = static_cast<float> (component.getHeight()) * component.followAnchor;
                     const auto text = adapter.slotTextStyleFor (component, SkinRenderTarget::lyrics, "line.text",
                         component.contextFor (-1, { 0, 0, 280, 1 }));
                     expect (text.has_value());
@@ -450,7 +450,7 @@ public:
             ending->lines = { { 1, "Final lyric", {}, {}, false, { { { 0, 11 }, 1, 3 } } } };
             component.setDocument (ending, "ending", 2.9, 20.0);
             const auto lastScroll = component.scrollPosition;
-            const auto anchor = component.getHeight() * component.followAnchor;
+            const auto anchor = static_cast<float> (component.getHeight()) * component.followAnchor;
             animation.setReduceMotionEnabled (false);
             component.setPlaybackPosition (3, "ending", 20.0);
             expectEquals (component.activeLine, 1);
@@ -617,11 +617,11 @@ public:
                         "Hover preserves the current lyric colour");
                 const auto renderLine = [&] (SkinRenderContext context)
                 {
-                    juce::Image image (juce::Image::ARGB, 320, 400, true);
-                    juce::Graphics graphics (image);
+                    juce::Image lineImage (juce::Image::ARGB, 320, 400, true);
+                    juce::Graphics graphics (lineImage);
                     adapter.drawCustomSlot (graphics, component, SkinRenderTarget::lyrics,
                                             "line.text", SkinRenderTarget::label, std::move (context));
-                    return image;
+                    return lineImage;
                 };
                 expect (renderLine (focused).getPixelAt (12, 399)
                     != renderLine (unfocused).getPixelAt (12, 399),
@@ -1004,7 +1004,7 @@ public:
                                 expect (bounds.contains (count->bounds) && count->clipBounds.contains (count->bounds));
                                 expect (bounds.contains (title->bounds) && title->clipBounds.contains (title->bounds));
                                 expect (! title->bounds.intersects (count->bounds));
-                                expectTextFits (adapter, *title, "Play queue");
+                                expectTextFits (adapter, *title, "Play Queue");
                                 for (const auto* value : { "0 tracks", "1 track", "1389 tracks", "100000 tracks",
                                                          "924 / 1389", "99999 / 100000" })
                                     expectTextFits (adapter, *count, value);
@@ -1143,8 +1143,8 @@ public:
                             expect (bounds.contains (online->bounds) && online->clipBounds.contains (online->bounds));
                             expect (online->bounds.getWidth() >= 28 && online->bounds.getHeight() >= 28);
                             expect (online->bounds.getBottom() <= favourite->bounds.getY());
-                            expect (online->bounds.getX() == favourite->bounds.getX()
-                                    && online->bounds.getWidth() == favourite->bounds.getWidth());
+                            expect (juce::exactlyEqual (online->bounds.getX(), favourite->bounds.getX())
+                                    && juce::exactlyEqual (online->bounds.getWidth(), favourite->bounds.getWidth()));
                             expect (online->focusOrder < favourite->focusOrder);
                         }
     }

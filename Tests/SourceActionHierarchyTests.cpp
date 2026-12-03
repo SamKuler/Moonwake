@@ -60,7 +60,7 @@ public:
         host.addAndMakeVisible (online);
         online.setBounds (host.getLocalBounds());
         auto* import = actionButton (online, "Import extension");
-        auto* manage = actionButton (online, "Music sources");
+        auto* manage = actionButton (online, "Music Sources");
         expect (import != nullptr && manage != nullptr);
         if (! import || ! manage) return;
         const auto captureRoot = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_ACTION_CAPTURE_DIR", {});
@@ -167,7 +167,7 @@ public:
             auto* provider = childWithTitle.operator()<juce::ComboBox> (panel, "Catalogue provider and extension");
             auto* results = childWithTitle.operator()<SourceItemTable> (panel, "Catalogue results");
             auto* importAction = actionButton (panel, "Import extension");
-            auto* manageAction = actionButton (panel, "Music sources");
+            auto* manageAction = actionButton (panel, "Music Sources");
             expect (status && guidance && provider && results && importAction && manageAction);
             if (! status || ! guidance || ! provider || ! results || ! importAction || ! manageAction) return;
             expectEquals (status->getText(), juce::String (heading));
@@ -199,7 +199,7 @@ public:
         {
             emptyState (panel, "Enable a catalogue extension");
             auto* importAction = actionButton (panel, "Import extension");
-            auto* manageAction = actionButton (panel, "Music sources");
+            auto* manageAction = actionButton (panel, "Music Sources");
             expect (importAction && manageAction && manageAction->getX() < importAction->getX());
             int openedManagement = 0;
             panel.onManageSources = [&] (bool importing) { if (! importing) ++openedManagement; };
@@ -487,7 +487,7 @@ public:
         host.addAndMakeVisible (panel);
         panel.getProperties().set (JuceSkinAdapter::styleProperty, "musicSources.listening");
         panel.setBounds (0, 0, 640, 600);
-        auto* area = extensionFlowControl<juce::ComboBox> (panel, "Music sources");
+        auto* area = extensionFlowControl<juce::ComboBox> (panel, "Music Sources");
         auto* imported = extensionFlowControl<juce::ComboBox> (panel, "Installed extensions");
         auto* provider = extensionFlowControl<juce::ComboBox> (panel, "Provider");
         auto* import = extensionFlowControl<juce::TextButton> (panel, "Import extension");

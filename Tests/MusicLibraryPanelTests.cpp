@@ -128,6 +128,16 @@ struct LibraryPanelFixture
         activeMenu = juce::Component::getCurrentlyModalComponent();
         return activeMenu;
     }
+    juce::Component::SafePointer<juce::Component> openTrackActions (int row)
+    {
+        const auto point = table().getRowPosition (row, true).getCentre().toFloat();
+        const auto now = juce::Time::getCurrentTime();
+        const juce::MouseEvent event { juce::Desktop::getInstance().getMainMouseSource(), point,
+            juce::ModifierKeys::rightButtonModifier, 0, 0, 0, 0, 0, &table(), &table(), now, point, now, 1, false };
+        model().cellClicked (row, 1, event);
+        activeMenu = juce::Component::getCurrentlyModalComponent();
+        return activeMenu;
+    }
     juce::Component::SafePointer<juce::Component> openDetailMenu (const juce::String& componentId)
     {
         if (! activateMenuHost()) return {};
@@ -449,12 +459,15 @@ public:
             expectEquals (fixture.controller.getLibraryCollectionId(), "playlist:" + fixture.playlistId);
         }
 
-        beginTest ("new playlist quick action includes the selected songs");
+        beginTest ("Shift+F10 opens song actions for the current selection");
         {
             LibraryPanelFixture fixture (skin, root, prepared);
+            const juce::KeyPress shortcut (juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier, 0);
+            expect (! fixture.table().keyPressed (shortcut));
             fixture.select ({ 1, 3 });
-            auto menu = fixture.openActions();
-            expect (fixture.chooseAction (menu, 9));
+            expect (fixture.table().keyPressed (shortcut));
+            fixture.activeMenu = juce::Component::getCurrentlyModalComponent();
+            expect (fixture.chooseAction (fixture.activeMenu, 9));
             const auto* playlist = fixture.controller.getLibrary().getPlaylist (
                 fixture.controller.getLibraryCollectionId().substring (9));
             expect (playlist != nullptr);
@@ -489,7 +502,7 @@ public:
             const auto original = fixture.entries();
             fixture.select ({ 0, 1 });
             fixture.panel.setQuery ("Zulu");
-            auto menu = fixture.openActions();
+            auto menu = fixture.openTrackActions (0);
             expect (menu != nullptr);
             fixture.panel.selectCollection ("all");
             expect (fixture.chooseAction (menu, 6), "Remove menu callback completed with the requested action");
@@ -506,7 +519,7 @@ public:
                     && fixture.table().isRowSelected (3) && ! fixture.table().isRowSelected (1));
             const auto firstBefore = fixture.markerPixel (0);
             const auto lastBefore = fixture.markerPixel (3);
-            auto menu = fixture.openActions();
+            auto menu = fixture.openTrackActions (0);
             expect (menu != nullptr);
             expect (fixture.chooseAction (menu, 1), "Play menu callback completed with the requested action");
             const auto& queue = fixture.controller.getPlaylist().getTracks();
@@ -577,7 +590,7 @@ public:
             const auto originalCollection = "playlist:" + fixture.playlistId;
             const auto originalMarker = fixture.markerPixel (3);
             fixture.select ({ 3 });
-            auto menu = fixture.openActions();
+            auto menu = fixture.openTrackActions (3);
             expect (fixture.chooseAction (menu, 1), "Play begins from the first collection");
             expectEquals (fixture.controller.getPlaylist().size(), 1);
             const auto* originalTrack = fixture.controller.getPlaylist().getTrack (0);
@@ -587,10 +600,10 @@ public:
             const auto secondCollection = "playlist:" + second;
             fixture.panel.selectCollection (secondCollection);
             fixture.select ({ 2 });
-            menu = fixture.openActions();
+            menu = fixture.openTrackActions (2);
             expect (fixture.chooseAction (menu, 2), "Play next captures the second repeated occurrence");
             fixture.select ({ 0 });
-            menu = fixture.openActions();
+            menu = fixture.openTrackActions (0);
             expect (fixture.chooseAction (menu, 3), "Append captures the first repeated occurrence");
             fixture.select ({});
             const auto firstIdle = fixture.markerPixel (0);
@@ -672,6 +685,29 @@ public:
                     expectEquals (grid->scrollPosition(), offset);
                 }
             }
+        }
+
+        beginTest ("An overview search cannot reopen a folder after its root is removed");
+        {
+            LibraryPanelFixture fixture (skin, root, prepared);
+            auto* search = dynamic_cast<SearchHistoryEditor*> (fixture.bindings.find ("library.gridSearch"));
+            expect (search != nullptr);
+            if (! search) return;
+            const auto managed = root.getChildFile ("managed");
+            const auto child = managed.getChildFile ("sessions");
+            expect (child.createDirectory().wasOk());
+            const auto id = fixture.controller.addMusicDirectory (managed);
+            expect (id.isNotEmpty());
+            const SearchHistoryEntry entry { "local", "overview", {}, "Cello", "folders:" + child.getFullPathName() };
+            search->restore (entry);
+            expectEquals (search->getText(), entry.query);
+            expect (fixture.controller.removeMusicDirectory (id));
+            search->setText ("current", false);
+            juce::String status;
+            fixture.panel.onStatus = [&] (const auto& message, bool error) { if (error) status = message; };
+            search->restore (entry);
+            expectEquals (search->getText(), juce::String ("current"));
+            expect (status.isNotEmpty());
         }
 
         beginTest ("delayed collection selection cannot reopen the library after navigating to Online");
@@ -945,8 +981,15 @@ public:
             std::vector<TrackItem> exported;
             fixture.panel.onExportPlaylist = [&] (const auto& rows) { exported = rows; };
             const auto expected = fixture.panel.currentTracks();
+            fixture.select ({ 0 });
             auto menu = fixture.openActions();
             expect (menu != nullptr);
+            if (menu != nullptr)
+            {
+                const auto titles = LibraryPanelFixture::menuTitles (*menu);
+                expect (titles.contains ("Rename") && titles.contains ("Play collection"));
+                expect (! titles.contains ("Play selected") && ! titles.contains ("Save queue as playlist"));
+            }
             fixture.panel.selectCollection ("all");
             expect (fixture.chooseAction (menu, 41), "Export menu callback completed with the requested action");
             expectEquals (static_cast<int> (exported.size()), static_cast<int> (expected.size()));
@@ -984,6 +1027,7 @@ public:
             expect (fixture.chooseAction (menu, 43));
             expectEquals (edited, smart);
             fixture.panel.showLibrary();
+            fixture.bindings.find ("library.newPlaylist")->setVisible (false);
             menu = fixture.openActions();
             expect (menu != nullptr);
             if (menu != nullptr) expect (LibraryPanelFixture::menuTitles (*menu).contains ("New smart playlist..."));
@@ -991,18 +1035,35 @@ public:
             expect (edited.isEmpty());
         }
 
-        beginTest ("queue row menu exposes upcoming moves and whole-queue actions");
+        beginTest ("queue row actions stay separate from whole-queue actions and clear remains undoable");
         {
             LibraryPanelFixture fixture (skin, root, prepared);
             expect (fixture.controller.enqueueLibraryTracks (fixture.ids, false));
-            fixture.panel.showQueueTrackActions (*fixture.controller.getPlaylist().getTrack (1), fixture.table());
+            expect (fixture.panel.showQueueTrackActions ({ *fixture.controller.getPlaylist().getTrack (1) },
+                juce::PopupMenu::Options().withTargetComponent (&fixture.table())));
             fixture.activeMenu = juce::Component::getCurrentlyModalComponent();
             expect (fixture.activeMenu != nullptr);
             if (fixture.activeMenu != nullptr)
             {
                 const auto titles = LibraryPanelFixture::menuTitles (*fixture.activeMenu);
-                for (const auto* item : { "Move up", "Move down", "Save queue as playlist", "Export queue...", "Clear queue" })
+                for (const auto* item : { "Move up", "Move down", "Remove from play queue" })
                     expect (titles.contains (item), item);
+                for (const auto* item : { "Undo list edit", "Save queue as playlist", "Clear queue" })
+                    expect (! titles.contains (item), item);
+            }
+            expect (fixture.chooseAction (fixture.activeMenu, 0));
+            fixture.panel.showQueueActions (fixture.table());
+            fixture.activeMenu = juce::Component::getCurrentlyModalComponent();
+            expect (fixture.activeMenu != nullptr);
+            if (fixture.activeMenu != nullptr)
+            {
+                const auto titles = LibraryPanelFixture::menuTitles (*fixture.activeMenu);
+                expectEquals (static_cast<int> (std::count (titles.begin(), titles.end(), juce::String ("Save queue as playlist"))), 1);
+                const auto exports = std::count_if (titles.begin(), titles.end(), [] (const auto& value)
+                    { return value.startsWith ("Export"); });
+                expectEquals (static_cast<int> (exports), 1);
+                expect (! titles.contains ("Play selected") && ! titles.contains ("Move up"));
+                expect (titles.contains ("Clear queue"));
             }
             expect (fixture.chooseAction (fixture.activeMenu, 10));
             expect (fixture.controller.getPlaylist().isEmpty());
@@ -1013,6 +1074,60 @@ public:
                 expect (LibraryPanelFixture::menuTitles (*fixture.activeMenu).contains ("Undo list edit"));
             expect (fixture.chooseAction (fixture.activeMenu, 7));
             expectEquals (fixture.controller.getPlaylist().size(), static_cast<int> (fixture.ids.size()));
+        }
+
+        beginTest ("empty playlist navigation uses existing row actions and returns to the destination");
+        {
+            LibraryPanelFixture fixture (skin, root, prepared);
+            auto* action = dynamic_cast<juce::TextButton*> (fixture.bindings.find ("library.emptyAction"));
+            expect (action != nullptr);
+            if (action != nullptr)
+            {
+                action->setBounds (240, 290, 160, 32);
+                const auto playlist = fixture.controller.createSavedPlaylist ("Empty playlist");
+                const auto destination = "playlist:" + playlist;
+                fixture.panel.selectCollection (destination);
+                expect (action->isVisible());
+                action->onClick();
+                expectEquals (fixture.controller.getLibraryCollectionId(), juce::String ("all"));
+                expect (! action->isVisible());
+                const auto songs = fixture.panel.currentTracks();
+                expect (! songs.empty());
+                if (songs.empty()) return;
+                auto menu = fixture.openTrackActions (0);
+                expect (fixture.chooseAction (menu, 1001));
+                fixture.panel.goBack();
+                expectEquals (fixture.controller.getLibraryCollectionId(), destination);
+                expectEquals (fixture.table().getNumRows(), 1);
+                const auto* saved = fixture.controller.getLibrary().getPlaylist (playlist);
+                expect (saved != nullptr && saved->entries.size() == 1);
+                if (saved != nullptr && saved->entries.size() == 1)
+                    expectEquals (saved->entries.front().trackId, songs.front().libraryId);
+                expect (! action->isVisible());
+            }
+        }
+
+        beginTest ("clearing an empty search keeps the current collection and restores its selection");
+        {
+            LibraryPanelFixture fixture (skin, root, prepared);
+            SearchHistoryEditor search;
+            fixture.panel.configureCollectionHistory (search);
+            auto* action = dynamic_cast<juce::TextButton*> (fixture.bindings.find ("library.emptyAction"));
+            expect (action != nullptr);
+            if (action != nullptr)
+            {
+                action->setBounds (240, 290, 160, 32);
+                fixture.select ({ 1, 3 });
+                search.setText ("No matching recording", false);
+                fixture.panel.setQuery (search.getText());
+                expect (action->isVisible());
+                expectEquals (fixture.table().getNumRows(), 0);
+                action->onClick();
+                expect (search.getText().isEmpty() && fixture.controller.getLibrarySearchQuery().isEmpty());
+                expectEquals (fixture.controller.getLibraryCollectionId(), "playlist:" + fixture.playlistId);
+                expect (fixture.table().isRowSelected (1) && fixture.table().isRowSelected (3));
+                expect (! action->isVisible());
+            }
         }
 
         beginTest ("detail cover and title share playlist actions and retain the menu-opening target");

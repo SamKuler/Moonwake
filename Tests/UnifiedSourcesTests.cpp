@@ -66,9 +66,9 @@ public:
         const std::map<juce::String, juce::String> captions {
             { "settings.title", "Settings" }, { "settings.section.audio", "Audio" },
             { "settings.section.calibration", "Calibration" }, { "settings.section.loudness", "Loudness" },
-            { "settings.section.music", "Music folders" }, { "settings.section.sources", "Music sources" },
+            { "settings.section.music", "Music Folders" }, { "settings.section.sources", "Music Sources" },
             { "settings.section.plugins", "Plug-ins" }, { "settings.section.appearance", "Appearance" },
-            { "app.brand", "Moonwake" }, { "library.open", "Library" }, { "player.open", "Now playing" }
+            { "app.brand", "Moonwake" }, { "library.open", "Library" }, { "player.open", "Now Playing" }
         };
         for (const auto& descriptor : PlayerComponentCatalog::descriptors())
         {
@@ -93,7 +93,7 @@ public:
             bindings.find ("app.status")->setVisible (false);
             dynamic_cast<juce::Button*> (bindings.find ("settings.section.sources"))->setToggleState (true, juce::dontSendNotification);
         };
-        auto* area = sourceControl<juce::ComboBox> (sources, "Music sources");
+        auto* area = sourceControl<juce::ComboBox> (sources, "Music Sources");
         expect (area != nullptr); if (! area) return;
         expectEquals (area->getSelectedId(), 4);
         auto* list = dynamic_cast<juce::ListBox*> (bindings.find ("settings.music.directories"));
@@ -110,7 +110,7 @@ public:
         folders.onCancel = [&] { ++cancellations; folders.setScanState (false, "Scan cancelled"); };
         const std::vector<MusicDirectory> watched { { "one", root.getChildFile ("Music"), true },
             { "two", root.getChildFile ("Recordings with a longer folder name"), false } };
-        for (const auto skin : { SkinSelection { "builtin.default", "1.1.0" }, SkinSelection { "builtin.foundation", "1.0.0" } })
+        for (const auto& skin : { SkinSelection { "builtin.default", "1.1.0" }, SkinSelection { "builtin.foundation", "1.0.0" } })
         {
             if (skin.id == "builtin.foundation") manager.restoreFoundation();
             else expect (manager.activate (skin, false, report), report.toText());
@@ -268,7 +268,7 @@ public:
         {
             for (auto* child : owner.getChildren())
             {
-                if (auto* label = dynamic_cast<juce::Label*> (child); label && label->getText() == "Music sources") return label;
+                if (auto* label = dynamic_cast<juce::Label*> (child); label && label->getText() == "Music Sources") return label;
                 if (auto* found = self (self, *child)) return found;
             }
             return nullptr;
@@ -278,7 +278,7 @@ public:
             { SettingsSection::loudness, "settings.loudness.status" }, { SettingsSection::plugins, "settings.plugins.knownList" },
             { SettingsSection::appearance, "settings.skins.library" }, { SettingsSection::sources, "settings.sources.panel" }
         };
-        for (const auto skin : { SkinSelection { "builtin.default", "1.1.0" }, SkinSelection { "builtin.foundation", "1.0.0" } })
+        for (const auto& skin : { SkinSelection { "builtin.default", "1.1.0" }, SkinSelection { "builtin.foundation", "1.0.0" } })
         {
             if (skin.id == "builtin.foundation") manager.restoreFoundation();
             else expect (manager.activate (skin, false, report), report.toText());

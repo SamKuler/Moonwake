@@ -240,12 +240,26 @@
         "component": "app.status",
         "style": "label.playerNotice",
         "height": 48,
-        "width": 360,
+        "width": 320,
         "zIndex": 100,
         "anchors": {
-          "right": 24,
+          "right": 64,
           "top": 64
         }
+      },
+      {
+        "id": "effects-root-status-actions",
+        "type": "component",
+        "component": "app.statusActions",
+        "style": "textButton.iconNeutral",
+        "width": 32,
+        "height": 32,
+        "focusOrder": 16,
+        "anchors": {
+          "right": 24,
+          "top": 72
+        },
+        "zIndex": 100
       }
     ]
   },

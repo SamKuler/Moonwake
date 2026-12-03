@@ -250,12 +250,26 @@
         "component": "app.status",
         "height": 48,
         "style": "label.playerNotice",
-        "width": 360,
+        "width": 320,
         "zIndex": 100,
         "anchors": {
-          "right": 24,
+          "right": 64,
           "top": 64
         }
+      },
+      {
+        "id": "app-status-actions",
+        "type": "component",
+        "component": "app.statusActions",
+        "style": "textButton.iconNeutral",
+        "width": 32,
+        "height": 32,
+        "focusOrder": 241,
+        "anchors": {
+          "right": 24,
+          "top": 72
+        },
+        "zIndex": 100
       }
     ]
   },
@@ -404,12 +418,26 @@
             "component": "app.status",
             "height": 48,
             "style": "label.playerNotice",
-            "width": 360,
+            "width": 320,
             "zIndex": 100,
             "anchors": {
-              "right": 24,
+              "right": 64,
               "top": 64
             }
+          },
+          {
+            "id": "online-live-app-status-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 1002,
+            "anchors": {
+              "right": 24,
+              "top": 72
+            },
+            "zIndex": 100
           }
         ]
       }
