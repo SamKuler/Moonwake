@@ -62,6 +62,14 @@ public:
         beginTest ("Collection response validation rejects unsupported kinds, duplicates and unsafe artwork");
         expect (OnlineMusicCatalog::parseCollections ("archive", collectionPage, 1, collections).failed());
         auto first = collectionPage["items"].getArray()->getReference (0);
+        first.getDynamicObject()->setProperty ("kind", "newRelease");
+        first.getDynamicObject()->setProperty ("category", "Archive premieres");
+        expect (OnlineMusicCatalog::parseCollections ("archive", collectionPage, 50, collections).wasOk());
+        if (! collections.items.empty())
+        {
+            expectEquals (collections.items.front().kind, juce::String ("newRelease"));
+            expectEquals (collections.items.front().category, juce::String ("Archive premieres"));
+        }
         first.getDynamicObject()->setProperty ("kind", "album");
         expect (OnlineMusicCatalog::parseCollections ("archive", collectionPage, 50, collections).failed());
         first.getDynamicObject()->setProperty ("kind", "chart");

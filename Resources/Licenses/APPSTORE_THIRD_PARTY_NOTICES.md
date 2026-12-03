@@ -55,3 +55,7 @@ The following optional or external components are **not** included in this comme
 - **OpenObjectAudio** / **FFmpeg** (`LGPL-2.1-or-later`) — excluded (`MOONWAKE_OBJECT_AUDIO=OFF`).
 - **Moonwake Virtual Audio Device** (customized from **BlackHole**, `GPL-3.0`) — distributed and built separately outside this application bundle.
 - **mediaremote-adapter** (`BSD-3-Clause`) — excluded when `MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER` is disabled for sandboxed / App Store builds; if explicitly bundled in a commercial build, its license notice is included in `mediaremote-adapter/LICENSE`.
+
+## Signalsmith Stretch and Linear
+
+Signalsmith Stretch 1.3.0 and Signalsmith Linear 0.1.2 provide pitch-preserving time stretching and spectral transforms. Both are distributed under the MIT License. Complete copyright and license text accompanies this notice in `signalsmith-stretch/LICENSE.txt` and `signalsmith-linear/LICENSE.txt`.

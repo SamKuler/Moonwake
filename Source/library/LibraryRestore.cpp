@@ -44,7 +44,7 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
         if (isCancelled())
             return false;
 
-        if (saved.source.isRemote())
+        if (saved.source.isRemote() || excludedFromMusicDirectories (saved.file, managedDirectories))
         {
             prepared.push_back (saved);
             continue;

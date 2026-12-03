@@ -1,0 +1,224 @@
+#import <Cocoa/Cocoa.h>
+#import <Carbon/Carbon.h>
+#include "DesktopIntegration.h"
+
+@interface MWDesktopTarget : NSObject
+@property (copy) void (^action)(NSInteger);
+- (void)invoke:(id)sender;
+@end
+@implementation MWDesktopTarget
+- (void)invoke:(id)sender { if (_action) _action ([sender tag]); }
+@end
+
+namespace
+{
+NSString* ns (const juce::String& s) { return [NSString stringWithUTF8String:s.toRawUTF8()]; }
+NSArray<NSString*>* actions() { return @[@"Play / Pause", @"Previous", @"Next", @"Show Moonwake", @"Desktop Lyrics"]; }
+NSString* keyName (int key)
+{
+    switch (key)
+    {
+        case 49: return @"Space";
+        case 123: return @"←";
+        case 124: return @"→";
+        case 125: return @"↓";
+        case 126: return @"↑";
+    }
+    TISInputSourceRef source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
+    if (source == nullptr) return [NSString stringWithFormat:@"Key %d", key];
+    auto data = static_cast<CFDataRef> (TISGetInputSourceProperty (source, kTISPropertyUnicodeKeyLayoutData));
+    UniChar chars[8]{};
+    UniCharCount count = 0;
+    UInt32 dead = 0;
+    if (data)
+        UCKeyTranslate (reinterpret_cast<const UCKeyboardLayout*> (CFDataGetBytePtr (data)),
+                        static_cast<UInt16> (key), kUCKeyActionDisplay, 0, LMGetKbdType(),
+                        kUCKeyTranslateNoDeadKeysMask, &dead, 8, &count, chars);
+    CFRelease (source);
+    if (count && chars[0] >= 32 && chars[0] < 0xf700)
+        return [[NSString stringWithCharacters:chars length:count] uppercaseString];
+    return [NSString stringWithFormat:@"Key %d", key];
+}
+NSString* shortcutName (DesktopShortcut k)
+{
+    return [NSString stringWithFormat:@"%@%@%@%@%@", (k.mods & 4) ? @"⌃" : @"", (k.mods & 2) ? @"⌥" : @"",
+            (k.mods & 8) ? @"⇧" : @"", (k.mods & 1) ? @"⌘" : @"", keyName (k.key)];
+}
+bool systemUsesKey (int key, int modifiers)
+{
+    CFArrayRef array = nullptr;
+    if (CopySymbolicHotKeys (&array) != noErr || ! array) return false;
+    NSArray* shortcuts = CFBridgingRelease (array);
+    for (NSDictionary* shortcut in shortcuts)
+        if ([shortcut[(__bridge NSString*) kHISymbolicHotKeyEnabled] boolValue]
+            && [shortcut[(__bridge NSString*) kHISymbolicHotKeyCode] intValue] == key
+            && [shortcut[(__bridge NSString*) kHISymbolicHotKeyModifiers] intValue] == modifiers) return true;
+    return false;
+}
+bool menuUsesKey (NSMenu* menu, NSString* key, NSEventModifierFlags modifiers)
+{
+    for (NSMenuItem* entry in menu.itemArray)
+    {
+        if (entry.keyEquivalent.length > 0 && entry.keyEquivalentModifierMask == modifiers
+            && [entry.keyEquivalent caseInsensitiveCompare:key] == NSOrderedSame) return true;
+        if (entry.submenu && menuUsesKey (entry.submenu, key, modifiers)) return true;
+    }
+    return false;
+}
+NSString* menuKeyName (int key)
+{
+    if (key == 49) return @" ";
+    constexpr unichar arrows[] {NSLeftArrowFunctionKey, NSRightArrowFunctionKey, NSDownArrowFunctionKey, NSUpArrowFunctionKey};
+    if (key >= 123 && key <= 126) return [NSString stringWithCharacters:&arrows[key - 123] length:1];
+    return keyName (key);
+}
+class MacDesktop final : public DesktopBackend
+{
+public:
+    explicit MacDesktop (DesktopIntegration& d) : service (d)
+    {
+        target = [MWDesktopTarget new];
+        target.action = ^(NSInteger tag) { invoke (tag); };
+        EventTypeSpec type {kEventClassKeyboard, kEventHotKeyPressed};
+        InstallEventHandler (GetApplicationEventTarget(), handle, 1, &type, this, &handler);
+    }
+    ~MacDesktop() override
+    {
+        endCapture();
+        target.action = nil;
+        if (item) [[NSStatusBar systemStatusBar] removeStatusItem:item];
+        if (handler) RemoveEventHandler (handler);
+    }
+    bool install (int i, DesktopShortcut k) override
+    {
+        if (! handler || k.key < 0 || k.key > 127 || !(k.mods & 7) || (k.mods & ~15)) return false;
+        auto mods = ((k.mods & 1) ? cmdKey : 0) | ((k.mods & 2) ? optionKey : 0)
+            | ((k.mods & 4) ? controlKey : 0) | ((k.mods & 8) ? shiftKey : 0);
+        const auto flags = ((k.mods & 1) ? NSEventModifierFlagCommand : 0)
+            | ((k.mods & 2) ? NSEventModifierFlagOption : 0) | ((k.mods & 4) ? NSEventModifierFlagControl : 0)
+            | ((k.mods & 8) ? NSEventModifierFlagShift : 0);
+        if (systemUsesKey (k.key, mods) || menuUsesKey (NSApp.mainMenu, menuKeyName (k.key), flags)) return false;
+        EventHotKeyID id {signature, static_cast<UInt32> (i)};
+        return RegisterEventHotKey (static_cast<UInt32> (k.key), static_cast<UInt32> (mods), id,
+                                    GetApplicationEventTarget(), kEventHotKeyExclusive, &keys[i]) == noErr;
+    }
+    void remove (int i) override
+    {
+        if (keys[i]) UnregisterEventHotKey (keys[i]);
+        keys[i] = nullptr;
+    }
+    void refresh() override
+    {
+        const auto& prefs = service.preferences();
+        if (prefs.menuBar && ! item) createItem();
+        if (! prefs.menuBar && item)
+        {
+            [[NSStatusBar systemStatusBar] removeStatusItem:item];
+            item = nil;
+        }
+        if (item)
+        {
+            const auto& s = service.snapshot();
+            auto captionText = prefs.caption == DesktopPreferences::Caption::lyric && s.lyric.isNotEmpty()
+                ? s.lyric : s.song;
+            if (prefs.caption == DesktopPreferences::Caption::icon) captionText.clear();
+            auto text = ns (captionText.replaceCharacters ("\r\n", "  ").trim());
+            item.button.title = text;
+            item.button.toolTip = text.length ? text : @"Moonwake";
+            item.button.cell.lineBreakMode = NSLineBreakByTruncatingTail;
+            NSFont* font = item.button.font;
+            if (! font) font = [NSFont menuBarFontOfSize:0];
+            item.length = std::min<CGFloat> (prefs.captionWidth, std::ceil ([text sizeWithAttributes:@{NSFontAttributeName:font}].width) + 32);
+            auto menu = item.menu;
+            [menu itemWithTag:0].title = s.playing ? @"Pause" : @"Play";
+            [menu itemWithTag:0].enabled = s.canPlayPause;
+            [menu itemWithTag:1].enabled = s.canPrevious;
+            [menu itemWithTag:2].enabled = s.canNext;
+            [menu itemWithTag:4].title = s.lyricsVisible ? @"Hide Desktop Lyrics" : @"Show Desktop Lyrics";
+            [menu itemWithTag:5].enabled = s.lyricsLocked;
+            const auto& release = service.release();
+            auto notice = [menu itemWithTag:7];
+            notice.hidden = release.status != UpdateService::Status::update;
+            if (! notice.hidden) notice.title = ns (release.description());
+        }
+    }
+    bool supportsRecording() const override { return true; }
+    juce::String describe (DesktopShortcut k) const override
+    {
+        return juce::String::fromUTF8 ([shortcutName (k) UTF8String]);
+    }
+    bool beginCapture (std::function<void(std::optional<DesktopShortcut>)> callback) override
+    {
+        NSWindow* window = NSApp.keyWindow;
+        if (! NSApp.active || ! window) return false;
+        monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent*(NSEvent* event) {
+            if (event.window != window) return event;
+            if (event.keyCode == kVK_Escape) { callback (std::nullopt); return nil; }
+            const int mods = ((event.modifierFlags & NSEventModifierFlagCommand) ? 1 : 0)
+                | ((event.modifierFlags & NSEventModifierFlagOption) ? 2 : 0)
+                | ((event.modifierFlags & NSEventModifierFlagControl) ? 4 : 0)
+                | ((event.modifierFlags & NSEventModifierFlagShift) ? 8 : 0);
+            callback (DesktopShortcut {event.keyCode, mods});
+            return nil;
+        }];
+        if (! monitor) return false;
+        resignObserver = [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidResignKeyNotification
+            object:window queue:nil usingBlock:^(NSNotification*) { callback (std::nullopt); }];
+        return true;
+    }
+    void endCapture() override
+    {
+        if (monitor) [NSEvent removeMonitor:monitor];
+        if (resignObserver) [NSNotificationCenter.defaultCenter removeObserver:resignObserver];
+        monitor = nil;
+        resignObserver = nil;
+    }
+private:
+    static constexpr UInt32 signature = 0x4d57484b;
+    static OSStatus handle (EventHandlerCallRef, EventRef event, void* context)
+    {
+        EventHotKeyID id{};
+        if (GetEventParameter (event, kEventParamDirectObject, typeEventHotKeyID, nullptr, sizeof(id), nullptr, &id) != noErr
+            || id.signature != signature || id.id >= 5) return eventNotHandledErr;
+        auto& owner = *static_cast<MacDesktop*> (context);
+        if (owner.service.recordingIndex() < 0)
+            owner.service.perform (static_cast<DesktopAction> (id.id));
+        else
+        {
+            auto next = owner.service.preferences();
+            next.shortcuts[static_cast<size_t> (owner.service.recordingIndex())] = next.shortcuts[id.id];
+            owner.service.cancelShortcutRecording();
+            owner.service.change (next);
+        }
+        return noErr;
+    }
+    void createItem()
+    {
+        item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+        item.button.image = [NSImage imageWithSystemSymbolName:@"waveform" accessibilityDescription:@"Moonwake"];
+        item.button.imagePosition = NSImageLeft;
+        NSMenu* menu = [NSMenu new];
+        menu.autoenablesItems = NO;
+        for (NSInteger i = 0; i < 8; ++i)
+        {
+            if (i == 3 || i == 6) [menu addItem:[NSMenuItem separatorItem]];
+            NSString* title = i < 5 ? actions()[static_cast<NSUInteger> (i)] : i == 5 ? @"Unlock Desktop Lyrics" : @"Settings…";
+            NSMenuItem* entry = [menu addItemWithTitle:title action:@selector(invoke:) keyEquivalent:@""];
+            entry.target = target;
+            entry.tag = i;
+        }
+        item.menu = menu;
+    }
+    void invoke (NSInteger tag)
+    {
+        service.perform (tag == 7 ? DesktopAction::about : static_cast<DesktopAction> (tag));
+    }
+    DesktopIntegration& service;
+    EventHandlerRef handler{};
+    EventHotKeyRef keys[5]{};
+    MWDesktopTarget* target = nil;
+    NSStatusItem* item = nil;
+    id monitor = nil, resignObserver = nil;
+};
+}
+std::unique_ptr<DesktopBackend> makeDesktopBackend (DesktopIntegration& d) { return std::make_unique<MacDesktop> (d); }

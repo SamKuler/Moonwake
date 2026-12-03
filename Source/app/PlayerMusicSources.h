@@ -2,7 +2,9 @@
 
 #include "library/OnlineMusicCatalog.h"
 #include "library/ArtworkStore.h"
+#include "library/SearchHistory.h"
 #include "lyrics/LyricsService.h"
+#include <atomic>
 
 class PlayerController;
 
@@ -27,6 +29,7 @@ struct MusicSourceView
     int processed = 0;
     std::optional<RemoteAudioCache::Usage> cacheUsage;
     uint64_t revision = 0;
+    juce::String searchingQuery;
     bool canNavigateForward = false;
     int pageNumber = 1;
     int searchGroup = 1;
@@ -37,10 +40,17 @@ enum class CatalogTrackAction { library, play, playNext, enqueue, favourite };
 class PlayerMusicSources
 {
 public:
+    class BrowseRequest
+    {
+        friend class PlayerMusicSources;
+        std::weak_ptr<const std::atomic_bool> token;
+    };
+
     PlayerMusicSources (PlayerController&, MusicSourceStore, MusicSourceRuntime = {},
                         std::shared_ptr<SourceCredentials> = {});
     ~PlayerMusicSources();
     const MusicSourceView& view() const noexcept;
+    SearchHistory& searchHistory();
     void cancel();
     juce::Result setAudioCacheBudget (juce::int64 bytes);
     void inspectAudioCache (bool clearUnused = false, bool restartPreloads = false);
@@ -56,11 +66,13 @@ public:
     juce::Result selectSources (const juce::String& provider, const MusicSourcePreference&);
     juce::Result saveConnection (const WebDavDraft&);
     juce::Result removeConnection (const juce::String& id);
-    void browse (WebDavDraft, juce::String directory = {});
+    BrowseRequest browse (WebDavDraft, juce::String directory = {});
+    bool isBrowsePending (const BrowseRequest&) const;
+    void cancelBrowse (const BrowseRequest&);
     void importFile (const juce::String& connectionId, const WebDavEntry&, juce::String targetCollection = "all");
     void importDirectory (juce::String connectionId, juce::String directory, juce::String targetCollection = "all");
     void collections (juce::String sourceId, juce::String provider, bool loadMore = false);
-    void search (juce::String sourceId, juce::String provider, juce::String query);
+    void search (juce::String sourceId, juce::String provider, juce::String query, int group = 1);
     void playlist (juce::String sourceId, juce::String provider, juce::String input);
     void artist (juce::String sourceId, juce::String provider, juce::String artistId);
     void artistAlbums (juce::String sourceId, juce::String provider, juce::String artistId, bool loadMore = false);

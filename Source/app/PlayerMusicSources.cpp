@@ -30,13 +30,19 @@ class SourceWorker
 public:
     using Job = std::function<void (const Flag&)>;
     SourceWorker() : thread ([this] { run(); }) {}
-    void start (Job job)
+    Flag start (Job job)
     {
         std::lock_guard lock (mutex);
         if (token) *token = true;
         token = std::make_shared<std::atomic_bool> (false);
         pending = std::move (job);
         condition.notify_one();
+        return token;
+    }
+    bool isPending (const std::shared_ptr<const std::atomic_bool>& request)
+    {
+        std::lock_guard lock (mutex);
+        return token && token == request && ! *token;
     }
     void cancel()
     {
@@ -330,6 +336,7 @@ struct PlayerMusicSources::Impl
         foregroundBinding = {};
         foregroundCatalogue.reset();
         state.busy = false;
+        state.searchingQuery.clear();
     }
     void cancel() { endForeground(); ++state.revision; }
     Status report (Status result)
@@ -338,14 +345,15 @@ struct PlayerMusicSources::Impl
         ++state.revision;
         return result;
     }
-    void begin (SourceWorker::Job work, Binding dependency = {}, std::optional<CatalogueOrigin> origin = {})
+    Flag begin (SourceWorker::Job work, Binding dependency = {}, std::optional<CatalogueOrigin> origin = {})
     {
+        state.searchingQuery.clear();
         state.error.clear(); state.message.clear(); state.processed = 0; state.busy = true;
         ++state.revision;
         if (! foreground) foreground = std::make_shared<SourceWorker>();
         foregroundBinding = std::move (dependency);
         foregroundCatalogue = std::move (origin);
-        foreground->start (std::move (work));
+        return foreground->start (std::move (work));
     }
     void finish (Status result)
     {
@@ -489,18 +497,18 @@ struct PlayerMusicSources::Impl
     }
 
     void fetch (juce::String id, juce::String provider, juce::String action, juce::String input,
-                juce::String cursor, juce::StringArray prior, bool pushNavigation = false)
+                juce::String cursor, juce::StringArray prior, bool pushNavigation = false, int requestedGroup = 0)
     {
         auto installed = byId (state.configuration.importedSources, id);
         if (installed == state.configuration.importedSources.end() || ! OnlineMusicCatalog::supports (*installed, provider, action))
         { finish (Status::fail ("Choose an enabled source with the requested catalogue action.")); return; }
-        begin ([this, service = catalog, source = *installed, provider, action, input, cursor, prior, pushNavigation] (const Flag& flag)
+        begin ([this, service = catalog, source = *installed, provider, action, input, cursor, prior, pushNavigation, requestedGroup] (const Flag& flag)
         {
             CatalogPage page;
             auto status = service.page (source, provider, action, input, cursor, *flag, page);
             if (status.wasOk() && page.nextCursor.isNotEmpty() && (page.nextCursor == cursor || prior.contains (page.nextCursor)))
                 status = Status::fail ("Catalogue returned a repeated page cursor.");
-            post (flag, [this, status, received = std::move (page), prior, pushNavigation] () mutable
+            post (flag, [this, status, received = std::move (page), prior, pushNavigation, requestedGroup] () mutable
             {
                 if (status.wasOk())
                 {
@@ -524,6 +532,7 @@ struct PlayerMusicSources::Impl
                     if (! sameEntity) state.showingArtistAlbums = false;
                     if (! sameOrigin || current->action != received.action || current->input != received.input)
                         state.searchGroup = 1;
+                    if (requestedGroup > 0) state.searchGroup = requestedGroup;
                     if (received.action != "artist"
                         || (state.artistAlbums && (state.artistAlbums->sourceId != received.sourceId
                             || state.artistAlbums->provider != received.provider
@@ -548,6 +557,7 @@ struct PlayerMusicSources::Impl
                           juce::String expectedId, PlaylistCompletion = {});
     PlayerController& player;
     MusicSourceStore store;
+    SearchHistory searches { store.searchHistoryFile() };
     MusicSourceRuntime runtime;
     Flag lifetime = std::make_shared<std::atomic_bool> (false);
     OnlineMusicCatalog catalog;
@@ -567,6 +577,7 @@ PlayerMusicSources::PlayerMusicSources (PlayerController& p, MusicSourceStore s,
     : impl (std::make_unique<Impl> (p, std::move (s), std::move (r), std::move (c))) {}
 PlayerMusicSources::~PlayerMusicSources() = default;
 const MusicSourceView& PlayerMusicSources::view() const noexcept { return impl->state; }
+SearchHistory& PlayerMusicSources::searchHistory() { return impl->searches; }
 void PlayerMusicSources::cancel() { impl->cancel(); }
 
 void PlayerMusicSources::inspect (juce::File file)
@@ -773,18 +784,19 @@ juce::Result PlayerMusicSources::removeConnection (const juce::String& id)
     return saved;
 }
 
-void PlayerMusicSources::browse (WebDavDraft draft, juce::String directory)
+PlayerMusicSources::BrowseRequest PlayerMusicSources::browse (WebDavDraft draft, juce::String directory)
 {
     impl->state.entries.clear();
     impl->state.directory.clear();
     impl->state.browsedConnectionId.clear();
     WebDavConnection connection;
     if (auto status = draftConnection (draft, impl->state.configuration, connection); status.failed())
-    { impl->finish (status); return; }
+    { impl->finish (status); return {}; }
     const auto saved = byId (impl->state.configuration.webDavConnections, draft.id);
     const bool importable = saved != impl->state.configuration.webDavConnections.end() && sameConnection (*saved, connection)
         && (draft.username.isEmpty() || ! draft.password);
-    impl->begin ([this, connection, directory, importable, password = std::move (draft.password)] (const Flag& flag)
+    BrowseRequest request;
+    request.token = impl->begin ([this, connection, directory, importable, password = std::move (draft.password)] (const Flag& flag)
     {
         auto response = WebDavClient::list (connection, directory, SourceCredentials {}, flag.get(), password);
         post (flag, [this, directory, id = importable ? connection.id : juce::String {}, listing = std::move (response)] () mutable
@@ -795,6 +807,17 @@ void PlayerMusicSources::browse (WebDavDraft draft, juce::String directory)
             impl->finish (listing.error.isEmpty() ? Status::ok() : Status::fail (listing.error));
         });
     }, connectionBinding (impl->state.configuration, connection.id));
+    return request;
+}
+
+bool PlayerMusicSources::isBrowsePending (const BrowseRequest& request) const
+{
+    return impl->foreground && impl->foreground->isPending (request.token.lock());
+}
+
+void PlayerMusicSources::cancelBrowse (const BrowseRequest& request)
+{
+    if (isBrowsePending (request)) impl->cancel();
 }
 
 void PlayerMusicSources::importDirectory (juce::String id, juce::String directory, juce::String target)
@@ -895,9 +918,10 @@ void PlayerMusicSources::retainCatalogueView (const juce::String& sourceId, cons
     if (discardPage || cancelBrowse) ++impl->state.revision;
 }
 
-void PlayerMusicSources::search (juce::String id, juce::String provider, juce::String input)
+void PlayerMusicSources::search (juce::String id, juce::String provider, juce::String input, int group)
 {
-    impl->fetch (std::move (id), std::move (provider), "search", std::move (input), {}, {}, true);
+    impl->fetch (std::move (id), std::move (provider), "search", input, {}, {}, true, juce::jlimit (1, 3, group));
+    if (impl->state.busy) impl->state.searchingQuery = std::move (input);
 }
 void PlayerMusicSources::playlist (juce::String id, juce::String provider, juce::String input)
 {
@@ -1255,11 +1279,11 @@ void PlayerMusicSources::loadLyrics (LyricsService& lyrics, TrackItem track, Lyr
     LyricsService::SourceLookup lookup;
     if (OnlineMusicCatalog::contentSource (config, track.source.provider, "lyrics"))
     {
-        lookup = [service = impl->catalog, config = std::move (config), source = track.source, info = impl->publicInfo]
+        lookup = [service = impl->catalog, sourceConfig = std::move (config), source = track.source, info = impl->publicInfo]
             (const auto& flag, LyricsBundle& bundle)
         {
             juce::var value;
-            auto result = service.content (config, source, "lyrics", info->get (config, source), flag, value);
+            auto result = service.content (sourceConfig, source, "lyrics", info->get (sourceConfig, source), flag, value);
             if (result.wasOk()) bundle = { value["lyric"].toString(), value["tlyric"].toString(),
                                            value["rlyric"].toString(), value["lxlyric"].toString() };
             return result;
@@ -1282,9 +1306,9 @@ void PlayerMusicSources::loadExternalLyrics (LyricsService& lyrics, TrackItem tr
     const auto identity = externalLyricsCacheIdentity (configuration);
     impl->lyricsBinding = [identity] (const MusicSourceConfiguration& next)
         { return externalLyricsCacheIdentity (next) == identity; };
-    auto lookup = [catalogue = impl->catalog, configuration = std::move (configuration), requested = track]
+    auto lookup = [catalogue = impl->catalog, sourceConfiguration = std::move (configuration), requested = track]
         (const std::atomic_bool& cancelled, LyricsBundle& output)
-        { return findExternalSourceLyrics (configuration, catalogue, requested, cancelled, output); };
+        { return findExternalSourceLyrics (sourceConfiguration, catalogue, requested, cancelled, output); };
     lyrics.loadSource (std::move (track), identity, impl->lyricFlag, std::move (lookup),
                        std::move (callback), refresh, LyricsService::Lookup::externalMedia);
 }

@@ -98,11 +98,16 @@ std::vector<TrackItem> libraryTracks (const MusicLibrary& library,
         }
         return result;
     }
+    const bool isFolder = collectionId.startsWith ("folder:");
+    const auto folderPath = collectionId.substring (7);
+    if (isFolder && ! juce::File::isAbsolutePath (folderPath)) return {};
+    const auto folder = isFolder ? juce::File (folderPath) : juce::File();
     const auto isAlbum = collectionId.startsWith ("album:");
     const auto isArtist = collectionId.startsWith ("artist:");
     for (const auto& track : library.getTracks())
     {
         if (! track.inLibrary) continue;
+        if (isFolder && (track.source.isRemote() || track.file.getParentDirectory() != folder)) continue;
         if (collectionId == "favourites" && ! library.isFavourite (track.id)) continue;
         if (isAlbum && libraryAlbumId (track) != collectionId) continue;
         if (isArtist && ! track.artistNames().contains (collectionId.substring (7))) continue;
@@ -122,6 +127,55 @@ void appendSummaryTrack (LibraryCollectionSummary& summary, const TrackItem& tra
     if (summary.artworkKeys.size() < 4 && track.artworkCacheKey.isNotEmpty())
         summary.artworkKeys.addIfNotAlreadyThere (track.artworkCacheKey);
 }
+}
+
+bool isManagedMusicFolder (const juce::File& folder, const std::vector<MusicDirectory>& roots)
+{
+    return std::any_of (roots.begin(), roots.end(), [&] (const auto& root)
+        { return root.folder == folder || folder.isAChildOf (root.folder); });
+}
+
+std::vector<LibraryCollectionSummary> libraryFolderSummaries (
+    const MusicLibrary& library, const std::vector<MusicDirectory>& roots, const juce::File& parent)
+{
+    if (parent != juce::File() && ! isManagedMusicFolder (parent, roots)) return {};
+    std::map<juce::String, LibraryCollectionSummary> children;
+    const auto folderRow = [&] (const juce::File& folder) -> LibraryCollectionSummary&
+    {
+        auto& row = children[folder.getFullPathName()];
+        row.id = "folders:" + folder.getFullPathName();
+        row.name = folder.getFileName();
+        row.subtitle = folder.getFullPathName();
+        return row;
+    };
+    LibraryCollectionSummary songs;
+    songs.id = "folder:" + parent.getFullPathName();
+    songs.name = "Songs in this folder";
+    if (parent == juce::File())
+        for (const auto& root : roots) folderRow (root.folder);
+    for (const auto& track : library.getTracks())
+    {
+        if (! track.inLibrary || track.source.isRemote() || track.file == juce::File()) continue;
+        if (parent == juce::File())
+        {
+            for (const auto& root : roots)
+                if (track.file.isAChildOf (root.folder)) appendSummaryTrack (folderRow (root.folder), track);
+        }
+        else if (track.file.isAChildOf (parent))
+        {
+            auto folder = track.file.getParentDirectory();
+            if (folder == parent) appendSummaryTrack (songs, track);
+            else
+            {
+                while (folder.getParentDirectory() != parent) folder = folder.getParentDirectory();
+                appendSummaryTrack (folderRow (folder), track);
+            }
+        }
+    }
+    std::vector<LibraryCollectionSummary> result;
+    if (songs.trackCount > 0) result.push_back (std::move (songs));
+    for (auto& entry : children) result.push_back (std::move (entry.second));
+    return result;
 }
 
 std::vector<LibraryCollectionSummary> libraryCollectionSummaries (
@@ -203,7 +257,13 @@ LibraryCollectionSummary libraryCollectionSummary (
     if (collectionId == "all") result.name = "All songs";
     else if (collectionId == "favourites") result.name = "Favourites";
     else if (collectionId == "history") result.name = "Play history";
-    else if (collectionId == "queue") result.name = "Play queue";
+    else if (collectionId.startsWith ("folder:") && juce::File::isAbsolutePath (collectionId.substring (7)))
+    {
+        const juce::File folder (collectionId.substring (7));
+        result.name = folder.getFileName();
+        result.subtitle = folder.getFullPathName();
+    }
+    else if (collectionId == "queue") result.name = "Play Queue";
     else if (collectionId.startsWith ("playlist:"))
         if (const auto* playlist = library.getPlaylist (collectionId.substring (9)))
         {

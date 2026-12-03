@@ -16,6 +16,32 @@ public:
 
     void runTest() override
     {
+        beginTest ("Desktop lyrics and transition preferences survive the shared session XML");
+        {
+            PlayerAppState state;
+            state.desktopLyrics.open = true;
+            state.desktopLyrics.clickThrough = true;
+            state.desktopLyrics.locked = false;
+            state.desktopLyrics.translation = false;
+            state.desktopLyrics.romanization = true;
+            state.desktopLyrics.lines = 3;
+            state.desktopLyrics.bounds = { -1200, 240, 880, 220 };
+            state.desktopLyrics.appearance.fontFamily = "Helvetica";
+            state.desktopLyrics.appearance.textScale = 1.25f;
+            state.songTransition = { SongTransitionMode::intelligent, 8.0, 3.0 };
+            const auto tree = AppStateStore::toValueTree (state);
+            const auto restored = AppStateStore::fromValueTree (juce::ValueTree::fromXml (*tree.createXml()));
+            expect (restored.desktopLyrics == state.desktopLyrics);
+            expect (restored.songTransition == state.songTransition);
+
+            auto older = tree.createCopy();
+            older.removeChild (older.getChildWithName ("DesktopLyrics"), nullptr);
+            older.removeChild (older.getChildWithName ("SongTransition"), nullptr);
+            const auto defaults = AppStateStore::fromValueTree (older);
+            expect (! defaults.desktopLyrics.open && ! defaults.desktopLyrics.clickThrough);
+            expect (defaults.songTransition.mode == SongTransitionMode::gapless);
+        }
+
         beginTest ("plug-in reconfiguration preference survives storage and defaults safely");
         {
             PlayerAppState state;
@@ -229,7 +255,7 @@ public:
         beginTest ("managed directories and smart playlists round trip with scan metadata");
         {
             PlayerAppState state;
-            state.musicDirectories = { { "root-a", juce::File ("/music/managed"), true },
+            state.musicDirectories = { { "root-a", juce::File ("/music/managed"), true, { "*.draft.wav", "Archive/Takes" } },
                                        { "root-b", juce::File ("/offline/managed"), false } };
             TrackItem track { juce::File ("/music/managed/track.wav"), "Saved", 10.0 };
             track.addedAtMs = 1700000000123LL;

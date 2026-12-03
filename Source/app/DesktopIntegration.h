@@ -1,0 +1,81 @@
+#pragma once
+#include "UpdateService.h"
+#include <array>
+
+enum class DesktopAction { playPause, previous, next, showMain, toggleLyrics, unlockLyrics, settings, about };
+struct DesktopSnapshot
+{
+    juce::String song, lyric;
+    bool playing{}, canPlayPause{}, canPrevious{}, canNext{}, lyricsVisible{}, lyricsLocked{};
+    bool operator== (const DesktopSnapshot&) const = default;
+};
+struct DesktopShortcut
+{
+    int key = -1, mods = 0;
+    bool operator== (const DesktopShortcut&) const = default;
+};
+struct DesktopPreferences
+{
+    enum class Caption { icon, song, lyric };
+    Caption caption = Caption::icon;
+    int captionWidth = 210;
+    bool weekly = true, menuBar = true;
+    juce::int64 lastCheck = 0;
+    static constexpr std::array<DesktopShortcut,5> defaults {{{49,7},{123,7},{124,7},{46,7},{37,7}}};
+    std::array<DesktopShortcut,5> shortcuts = defaults;
+};
+class DesktopIntegration;
+class DesktopBackend
+{
+public:
+    virtual ~DesktopBackend() = default;
+    virtual bool install (int index, DesktopShortcut) = 0;
+    virtual void remove (int index) = 0;
+    virtual void refresh() = 0;
+    virtual bool supportsRecording() const { return false; }
+    virtual bool beginCapture (std::function<void(std::optional<DesktopShortcut>)>) { return false; }
+    virtual void endCapture() {}
+    virtual juce::String describe (DesktopShortcut) const { return {}; }
+};
+class DesktopIntegration : private juce::Timer
+{
+public:
+    using Factory = std::function<std::unique_ptr<DesktopBackend>(DesktopIntegration&)>;
+    DesktopIntegration (juce::File preferencesFile, juce::String version,
+                        std::function<void(DesktopAction)>, Factory = {});
+    ~DesktopIntegration() override;
+    void update (DesktopSnapshot);
+    void perform (DesktopAction);
+    void showSettings();
+    void checkForUpdates();
+    void startShortcutRecording (int index);
+    void cancelShortcutRecording();
+    int recordingIndex() const { return recording; }
+    juce::String shortcutDescription (int index) const;
+    juce::String recordingError() const { return captureError; }
+    bool supportsShortcutRecording() const { return backend->supportsRecording(); }
+    void change (DesktopPreferences);
+    const DesktopPreferences& preferences() const { return prefs; }
+    const DesktopSnapshot& snapshot() const { return state; }
+    const juce::String& installedVersion() const { return updates.installedVersion(); }
+    const UpdateService::Result& release() const { return result; }
+    const auto& shortcutsActive() const { return active; }
+    juce::String error() const { return storageError; }
+private:
+    void timerCallback() override;
+    void save();
+    void load();
+    void apply (const std::array<DesktopShortcut,5>& previous);
+    juce::File file;
+    UpdateService updates;
+    std::function<void(DesktopAction)> dispatch;
+    DesktopPreferences prefs;
+    DesktopSnapshot state;
+    UpdateService::Result result;
+    std::array<bool,5> active{};
+    juce::String storageError, captureError;
+    int recording = -1;
+    bool recoveryPending = false;
+    std::unique_ptr<DesktopBackend> backend;
+};
+std::unique_ptr<DesktopBackend> makeDesktopBackend (DesktopIntegration&);

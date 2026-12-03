@@ -134,6 +134,8 @@ public:
     [[nodiscard]] LiveInputStatus getLiveInputStatus() const;
 
     bool loadFile (const juce::File& file);
+    juce::String getSongTransitionStatus() const { return playbackSource.getSongTransitionStatus(); }
+    void setSongTransitionSettings (SongTransitionSettings);
     bool loadPlaybackPlan (AudioPlaybackPlan plan, double startSeconds = 0.0);
     bool setUpcomingPlayback (std::vector<AudioPlaybackItem> items, int repeatFrom = -1,
                               std::optional<AudioPlaybackProgress> expected = {});

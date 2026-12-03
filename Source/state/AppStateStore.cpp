@@ -303,7 +303,11 @@ bool restoreMusicDirectories (const juce::ValueTree& root, std::vector<MusicDire
         const auto canonical = folder.getFullPathName();
         const auto key = juce::File::areFileNamesCaseSensitive() ? canonical : canonical.toUpperCase();
         if (! paths.insert (key.toStdString()).second) return false;
-        restored.push_back ({ id, folder, static_cast<bool> (child.getProperty ("automatic", true)) });
+        MusicDirectory directory { id, folder, static_cast<bool> (child.getProperty ("automatic", true)) };
+        for (const auto rule : child)
+            if (rule.hasType ("Exclude"))
+                directory.exclusions.addIfNotAlreadyThere (rule.getProperty ("pattern").toString());
+        restored.push_back (std::move (directory));
     }
     directories = std::move (restored);
     return true;
@@ -494,6 +498,12 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
         directory.setProperty (idProperty, rootDirectory.id, nullptr);
         directory.setProperty (pathProperty, rootDirectory.folder.getFullPathName(), nullptr);
         directory.setProperty ("automatic", rootDirectory.automatic, nullptr);
+        for (const auto& pattern : rootDirectory.exclusions)
+        {
+            juce::ValueTree rule ("Exclude");
+            rule.setProperty ("pattern", pattern, nullptr);
+            directory.appendChild (rule, nullptr);
+        }
         musicDirectories.appendChild (directory, nullptr);
     }
     root.appendChild (musicDirectories, nullptr);
@@ -562,6 +572,13 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     root.setProperty ("appearanceMode", state.appearanceMode == AppearanceMode::system ? "system"
         : state.darkAppearance ? "dark" : "light", nullptr);
     root.appendChild (storeVisualiserWorkspace (state.visualiserWorkspace), nullptr);
+    root.appendChild (state.desktopLyrics.toTree(), nullptr);
+    juce::ValueTree transition ("SongTransition");
+    const auto transitionSettings = state.songTransition.sanitised();
+    transition.setProperty ("mode", static_cast<int> (transitionSettings.mode), nullptr);
+    transition.setProperty ("overlapSeconds", transitionSettings.overlapSeconds, nullptr);
+    transition.setProperty ("maximumTempoChangePercent", transitionSettings.maximumTempoChangePercent, nullptr);
+    root.appendChild (transition, nullptr);
     root.setProperty ("themeAccent", state.themeAccent.toDisplayString (false), nullptr);
     root.setProperty ("artworkStyle", state.artworkStyle == ArtworkStyle::tapeMachine ? "tapeMachine"
         : state.artworkStyle == ArtworkStyle::vinyl ? "vinyl" : "cover", nullptr);
@@ -723,6 +740,12 @@ PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
         : appearance == "dark" ? AppearanceMode::dark : AppearanceMode::light;
     if (state.appearanceMode != AppearanceMode::system) state.darkAppearance = state.appearanceMode == AppearanceMode::dark;
     state.visualiserWorkspace = readVisualiserWorkspace (tree);
+    state.desktopLyrics = DesktopLyricsPreferences::fromTree (tree.getChildWithName ("DesktopLyrics"));
+    const auto transition = tree.getChildWithName ("SongTransition");
+    state.songTransition.mode = static_cast<SongTransitionMode> (static_cast<int> (transition.getProperty ("mode", 0)));
+    state.songTransition.overlapSeconds = transition.getProperty ("overlapSeconds", 5.0);
+    state.songTransition.maximumTempoChangePercent = transition.getProperty ("maximumTempoChangePercent", 6.0);
+    state.songTransition = state.songTransition.sanitised();
     const auto preferredView = tree.getProperty ("preferredListeningView").toString();
     for (size_t index = 0; index < listeningViewNames.size(); ++index)
         if (preferredView == listeningViewNames[index].data())

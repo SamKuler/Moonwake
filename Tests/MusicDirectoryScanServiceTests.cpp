@@ -62,7 +62,7 @@ public:
 
     MusicDirectoryScanResult scan (MusicDirectoryScanService& service,
                                     std::vector<MusicDirectory> directories,
-                                    std::vector<TrackItem> known = {})
+                                    std::vector<TrackItem> known = {}, bool automaticOnly = false)
     {
         MusicDirectoryScanResult result;
         bool completed = false;
@@ -72,13 +72,59 @@ public:
                 expect (juce::MessageManager::getInstance()->isThisTheMessageThread());
                 result = std::move (prepared);
                 completed = true;
-            }));
+            }, automaticOnly));
         expect (dispatchScanUntil ([&] { return completed; }));
         return result;
     }
 
     void runTest() override
     {
+        beginTest ("excluded subtrees and wildcard files retain their records while included siblings become missing");
+        {
+            ScanFixture fixture;
+            const auto takes = fixture.root.getChildFile ("Live/Takes");
+            expect (takes.createDirectory());
+            const auto skipped = takes.getChildFile ("a.wav");
+            const auto duplicate = fixture.root.getChildFile ("duplicate-1.wav");
+            const auto missing = fixture.root.getChildFile ("gone.wav");
+            expect (writeScanWav (skipped, "Take"));
+            expect (writeScanWav (duplicate, "Duplicate"));
+            expect (writeScanWav (fixture.root.getChildFile ("song.wav"), "Song"));
+            TrackItem a { skipped, "Take", 1.0 }, b { duplicate, "Duplicate", 1.0 }, c { missing, "Gone", 1.0 };
+            MusicDirectory directory { "root", fixture.root, true, { "live/TAKES", "DUPLICATE-?.WAV" } };
+            MusicDirectoryScanService service;
+            const auto result = scan (service, { directory }, { a, b, c });
+            expectEquals (result.metadataReads, 1);
+            expectEquals (result.excludedEntries, 2);
+            expect (result.missingTrackIds == juce::StringArray { c.id });
+            expect (skipped.existsAsFile() && duplicate.existsAsFile());
+            const auto anotherRoot = scan (service, { directory, MusicDirectory { "takes", takes, true } });
+            expectEquals (anotherRoot.metadataReads, 2);
+        }
+
+        beginTest ("a discovered alias cannot rebind an excluded library identity even when its root is paused");
+        {
+            ScanFixture fixture;
+            const auto a = fixture.root.getChildFile ("A"), b = fixture.root.getChildFile ("B");
+            expect (a.createDirectory() && b.createDirectory());
+            const auto original = a.getChildFile ("song.wav"), alias = b.getChildFile ("same.wav");
+            expect (writeScanWav (original, "Original"));
+            MusicDirectoryScanService service;
+            const auto initial = scan (service, { MusicDirectory { "A", a, true } });
+            expectEquals (static_cast<int> (initial.updates.size()), 1);
+            if (initial.updates.empty()) return;
+            expect (createTestFileAlias (original, alias));
+            const auto known = initial.updates.front().track;
+            const std::vector<MusicDirectory> roots { { "A", a, false, { "*.wav" } }, { "B", b, true } };
+            for (const bool automaticOnly : { false, true })
+            {
+                const auto result = scan (service, roots, { known }, automaticOnly);
+                expectEquals (result.metadataReads, 0);
+                expect (result.updates.empty() && result.missingTrackIds.isEmpty());
+                expect (result.excludedExamples.contains (alias.getFullPathName()));
+            }
+        }
+
         beginTest ("unchanged legacy artist metadata refreshes once and preserves library references");
         {
             ScanFixture fixture;
@@ -432,6 +478,8 @@ public:
                 expect (fixture.root.getChildFile ("new.wav").replaceWithText ("also corrupt"));
                 const auto result = scan (service, { directory }, { known });
                 expectEquals (result.metadataReads, 2);
+                expectEquals (result.failedFiles, 2);
+                expectEquals (result.errors.size(), 2);
                 expectEquals (static_cast<int> (result.updates.size()), 1);
                 expect (result.missingTrackIds.isEmpty());
                 if (! result.updates.empty())

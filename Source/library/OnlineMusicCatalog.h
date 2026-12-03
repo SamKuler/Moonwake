@@ -45,7 +45,7 @@ struct CatalogArtistAlbumsPage
 
 struct CatalogCollection
 {
-    juce::String id, name, kind, description, artworkUrl;
+    juce::String id, name, kind, description, artworkUrl, category;
 };
 
 struct CatalogCollectionPage

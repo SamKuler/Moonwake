@@ -1,2 +1,4 @@
 # Unified diff context lines retain a space for an empty source line.
 ThirdParty/patches/juce/*.patch whitespace=-blank-at-eol
+# Preserve the pinned upstream headers byte-for-byte.
+ThirdParty/signalsmith-stretch/** whitespace=-blank-at-eol

@@ -1,4 +1,5 @@
 #include "PlayerController.h"
+#include <set>
 #include "audio/ObjectAudioReader.h"
 
 #include "app/ProductPaths.h"
@@ -1055,9 +1056,9 @@ void PlayerController::finishPreparedOutput (uint64_t request, uint64_t restoreG
         auto complete = [this, alive = lifetimeFlag, request, restoreGeneration, expected, layout, apply, error] () mutable
         { if (*alive) finishPreparedOutput (request, restoreGeneration, expected, layout, apply, std::move (error)); };
         // Device setup can dispatch messages. Let the one-shot timer return before running it.
-        juce::Timer::callAfterDelay (10, [complete = std::move (complete)] () mutable
+        juce::Timer::callAfterDelay (10, [completion = std::move (complete)] () mutable
         {
-            juce::MessageManager::callAsync (std::move (complete));
+            juce::MessageManager::callAsync (std::move (completion));
         });
     };
     // A retry after a playback change must keep the old request out of the active preset.
@@ -1143,7 +1144,7 @@ juce::String PlayerController::selectOutputDevice (
         lastStatusMessage = error.isNotEmpty()
                                 ? error
                                 : routingWarning.isNotEmpty() ? routingWarning
-                                : audioEngine.isSystemPlaybackDeviceChangePending() ? "Changing output device…"
+                                : audioEngine.isSystemPlaybackDeviceChangePending() ? juce::String::fromUTF8 ("Changing output device…")
                                 : "Output device set to " + audioEngine.getCurrentAudioDeviceName() + ".";
         if (error.isEmpty())
         {
@@ -1171,7 +1172,7 @@ juce::String PlayerController::applyDefaultOutput (std::shared_ptr<PreparedAudio
     const auto result = error.isNotEmpty() ? error : warning;
     if (automatic && result.isNotEmpty()) pendingDefaultOutputError = result;
     lastStatusMessage = result.isNotEmpty() ? result : audioEngine.isSystemPlaybackDeviceChangePending()
-        ? "Changing output device…" : "Following system default output: " + audioEngine.getCurrentAudioDeviceName() + ".";
+        ? juce::String::fromUTF8 ("Changing output device…") : "Following system default output: " + audioEngine.getCurrentAudioDeviceName() + ".";
     return result;
 }
 
@@ -1891,7 +1892,7 @@ PlayerViewState PlayerController::getViewState() const
     state.workspaceMode = workspaceMode;
     state.darkAppearance = darkAppearance;
     state.appearanceMode = appearanceMode;
-    state.statusMessage = buffering && ! pendingRemote ? juce::String ("Buffering audio…") : lastStatusMessage;
+    state.statusMessage = buffering && ! pendingRemote ? juce::String::fromUTF8 ("Buffering audio…") : lastStatusMessage;
     return state;
 }
 
@@ -2139,6 +2140,8 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.vuReferenceDb = vuReferenceDb;
     state.preferredListeningView = preferredListeningView;
     state.visualiserWorkspace = visualiserWorkspace;
+    state.desktopLyrics = desktopLyricsPreferences;
+    state.songTransition = songTransitionSettings;
     state.activeSkinId = skinPersistenceState.activeSkinId;
     state.activeSkinVersion = skinPersistenceState.activeSkinVersion;
     state.developerSkinDirectory =
@@ -2298,6 +2301,8 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     preferredListeningView = state.preferredListeningView;
     darkAppearance = appearanceMode == AppearanceMode::system ? systemDarkAppearance : state.darkAppearance;
     visualiserWorkspace = std::move (state.visualiserWorkspace);
+    desktopLyricsPreferences = state.desktopLyrics;
+    setSongTransitionSettings (state.songTransition);
     setSkinPersistenceState ({ state.activeSkinId, state.activeSkinVersion,
                                juce::File (state.developerSkinDirectory) });
 
@@ -2494,7 +2499,7 @@ void PlayerController::recordRemotePresentation (const juce::String& occurrenceI
     const auto* canonical = library.getTrack (occurrence->libraryId);
     const auto& previous = canonical ? *canonical : *occurrence;
     if (previous.inspectedPresentation && previous.formatName == format.sourceFormatName
-        && previous.channelCount == format.sourceChannels && previous.sampleRate == format.sampleRate) return;
+        && previous.channelCount == format.sourceChannels && juce::exactlyEqual (previous.sampleRate, format.sampleRate)) return;
     if (canonical)
     {
         auto updated = *canonical;
@@ -2514,6 +2519,22 @@ AudioPlaybackItem PlayerController::playbackItem (const TrackItem& track, uint64
 {
     AudioPlaybackItem item { track.file, token };
     item.knownDurationSeconds = track.durationSeconds;
+    if (track.source.isRemote())
+    {
+        const auto identity = track.source.identity();
+        item.trackIdentity = identity;
+        const auto revision = transitionSourceRevisions.find (identity);
+        item.representationIdentity = identity + "\n" + track.source.etag + "\n"
+            + juce::String(track.source.sizeBytes) + ":" + juce::String(track.source.modifiedAtMs)
+            + ":" + juce::String(revision == transitionSourceRevisions.end() ? uint64_t{} : revision->second);
+    }
+    else
+        item.trackIdentity = track.fileIdentity.isNotEmpty() ? track.fileIdentity : track.file.getFullPathName();
+    if (track.album.trim().isNotEmpty())
+        item.albumIdentity = (track.albumArtist.isNotEmpty() ? track.albumArtist : track.artist).trim().toLowerCase()
+                             + "\n" + track.album.trim().toLowerCase();
+    item.trackNumber = track.trackNumber;
+    item.discNumber = track.discNumber;
     if (isSystemPlaybackEnabled())
     {
         if (track.source.isRemote()) item.openSystemMedia = remotePlayback.systemReference (playbackSourceFor (track));
@@ -2554,6 +2575,10 @@ void PlayerController::refreshRemoteSources (const std::function<bool (const Tra
     remotePlayback.clearPreloads (affected);
     if (representationChanged)
     {
+        std::set<juce::String> changedSources;
+        for (const auto& track : playlist.getTracks())
+            if (track.source.isRemote() && affected(track.source)) changedSources.insert(track.source.identity());
+        for (const auto& identity : changedSources) ++transitionSourceRevisions[identity];
         // A provider/quality selection changes the requested representation even for dormant rows.
         // An authored format declaration remains until the provider supplies a new declaration.
         const auto reset = [] (TrackItem& record)
@@ -2685,12 +2710,12 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
             current = playlist.getTrack (playlist.indexOfId (id));
             auto item = playbackItem (*current, 1);
             item.ordinaryVersion.reset();
-            item.openRemote = [initial = std::make_shared<std::shared_ptr<PreparedAudioReader>> (pending.lease),
+            item.openRemote = [initialReader = std::make_shared<std::shared_ptr<PreparedAudioReader>> (pending.lease),
                 replay = remotePlayback.reference (playbackSourceFor (*current), pending.lease->format())]
                 (juce::AudioChannelSet layout)
             {
-                if (*initial && (! (*initial)->format().targetSpecific || (*initial)->format().layout == layout))
-                    return std::exchange (*initial, {});
+                if (*initialReader && (! (*initialReader)->format().targetSpecific || (*initialReader)->format().layout == layout))
+                    return std::exchange (*initialReader, {});
                 return replay (std::move (layout));
             };
             if (! audioEngine.loadPlaybackPlan ({ { std::move (item) }, -1 }, update.seconds))

@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.22)
 
 project(Moonwake VERSION 0.13.0 LANGUAGES C CXX)
 
+option(MOONWAKE_RELEASE_BUILD "Identify an official release rather than a development build" OFF)
+add_compile_definitions(MOONWAKE_RELEASE_BUILD=$<BOOL:${MOONWAKE_RELEASE_BUILD}>)
+
 if (APPLE)
     enable_language(OBJCXX)
     find_package(LibXml2 REQUIRED)
@@ -17,6 +20,8 @@ if (APPLE)
     set(MOONWAKE_NOW_PLAYING_SOURCE Source/app/MacNowPlayingBridge.mm)
     set(MOONWAKE_SYSTEM_PLAYBACK_SOURCE Source/audio/SystemPlayback_mac.mm Source/audio/SystemMediaAsset_mac.mm)
     set_source_files_properties(${MOONWAKE_SYSTEM_PLAYBACK_SOURCE} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    set(MOONWAKE_DESKTOP_PLATFORM_SOURCES Source/app/DesktopIntegration.mm)
+    set_source_files_properties(${MOONWAKE_DESKTOP_PLATFORM_SOURCES} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set(MOONWAKE_MAC_APP_SOURCES Source/ui/PlayerWindowMac.mm)
     set_source_files_properties(Source/app/MacNowPlayingBridge.mm Source/ui/PlayerWindowMac.mm Source/ui/NativeWindowAppearance.mm Source/audio/LiveAudioCapture_mac.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc"
@@ -30,6 +35,7 @@ else()
 endif()
 
 if (NOT APPLE)
+    set(MOONWAKE_DESKTOP_PLATFORM_SOURCES Source/app/DesktopIntegration_stub.cpp)
     set(MOONWAKE_SOURCE_CREDENTIALS Source/sources/SourceCredentials_unavailable.cpp)
 endif()
 
@@ -297,6 +303,11 @@ target_link_libraries(MoonwakeHostingFixture
 )
 
 set(MOONWAKE_SOURCES
+    ${MOONWAKE_DESKTOP_PLATFORM_SOURCES}
+    Source/app/DesktopIntegration.cpp
+    Source/app/UpdateService.cpp
+    Source/app/VideoAssociations.cpp
+    Source/library/SearchHistory.cpp
     ${MOONWAKE_MAC_SOURCES}
     ${MOONWAKE_NOW_PLAYING_SOURCE}
     ${MOONWAKE_MUSIC_SOURCE_FILES}
@@ -325,6 +336,7 @@ set(MOONWAKE_SOURCES
     Source/audio/LoudnessComparison.cpp
     Source/audio/OutputCalibrationProcessor.cpp
     Source/audio/GaplessAudioSource.cpp
+    Source/audio/SongTransition.cpp
     Source/audio/ChannelRouter.cpp
     Source/audio/ChannelMappedAudioSource.cpp
     Source/audio/EffectGraph.cpp
@@ -511,6 +523,7 @@ add_custom_command(TARGET Moonwake POST_BUILD
         -P "${MOONWAKE_BUNDLE_NOTICES_SCRIPT}"
     VERBATIM)
 
+target_include_directories(Moonwake SYSTEM PRIVATE ThirdParty/signalsmith-stretch)
 target_include_directories(Moonwake
     PRIVATE
         Source
@@ -601,6 +614,12 @@ if (APPLE)
         "${MOONWAKE_INFO_PLIST}"
         "${MOONWAKE_SCANNER_INFO_PLIST}" "$<TARGET_FILE:MoonwakeSourceRunner>" "${MOONWAKE_RUNNER_INFO_PLIST}")
     target_sources(Moonwake PRIVATE ThirdParty/libebur128/COPYING)
+    set_source_files_properties(ThirdParty/signalsmith-stretch/LICENSE.txt
+        PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/licenses/signalsmith-stretch")
+    set_source_files_properties(ThirdParty/signalsmith-stretch/signalsmith-linear/LICENSE.txt
+        PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/licenses/signalsmith-linear")
+    target_sources(Moonwake PRIVATE ThirdParty/signalsmith-stretch/LICENSE.txt
+        ThirdParty/signalsmith-stretch/signalsmith-linear/LICENSE.txt)
     set_source_files_properties(ThirdParty/libebur128/COPYING PROPERTIES
         MACOSX_PACKAGE_LOCATION "Resources/licenses/libebur128")
     if (MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER)
@@ -699,6 +718,11 @@ elseif (WIN32)
 endif()
 
 add_executable(MoonwakeTests
+        ${MOONWAKE_DESKTOP_PLATFORM_SOURCES}
+        Source/app/DesktopIntegration.cpp
+        Source/app/UpdateService.cpp
+        Source/app/VideoAssociations.cpp
+        Source/library/SearchHistory.cpp
         ${MOONWAKE_MAC_SOURCES}
         ${MOONWAKE_NOW_PLAYING_SOURCE}
         ${MOONWAKE_MUSIC_SOURCE_FILES}
@@ -725,6 +749,7 @@ add_executable(MoonwakeTests
         Source/audio/LoudnessComparison.cpp
         Source/audio/OutputCalibrationProcessor.cpp
         Source/audio/GaplessAudioSource.cpp
+    Source/audio/SongTransition.cpp
         Source/lyrics/LyricsDocument.cpp
         Source/lyrics/LyricsService.cpp
         Source/lyrics/ExternalLyricsLookup.cpp
@@ -844,6 +869,10 @@ add_executable(MoonwakeTests
         Tests/PresetControlsTests.cpp
         Tests/OutputCalibrationTests.cpp
         Tests/OutputCalibrationComponentTests.cpp
+        Tests/DesktopServicesTests.cpp
+        Tests/SearchHistoryTests.cpp
+        Tests/SongTransitionTests.cpp
+        Tests/VideoAssociationsTests.cpp
         Tests/AppStateStoreTests.cpp
         Tests/SystemPlaybackTransportTests.cpp
         Tests/SystemPlaybackEngineTests.cpp
@@ -942,6 +971,7 @@ add_executable(MoonwakeTests
         Tests/NowPlayingFormatDisplayTests.cpp
 )
 
+target_include_directories(MoonwakeTests SYSTEM PRIVATE ThirdParty/signalsmith-stretch)
 target_include_directories(MoonwakeTests
     PRIVATE
         Source
@@ -1146,4 +1176,9 @@ endif()
 if (APPLE)
     add_subdirectory(Tests/reconfiguration/lifecycle)
     add_subdirectory(Tests/reconfiguration/quit)
+endif()
+
+if (APPLE)
+    target_link_libraries(Moonwake PRIVATE "-framework Carbon" "-framework AVFoundation" "-framework CoreMedia" "-framework QuartzCore")
+    target_link_libraries(MoonwakeTests PRIVATE "-framework Carbon" "-framework AVFoundation" "-framework CoreMedia" "-framework QuartzCore")
 endif()

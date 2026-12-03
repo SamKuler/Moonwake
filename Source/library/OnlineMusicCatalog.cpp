@@ -240,7 +240,8 @@ juce::Result OnlineMusicCatalog::parseCollections (const juce::String& provider,
         CatalogCollection collection;
         if (! string (item["id"], 256) || ! TrackSource::isValidIdentifier (item["id"].toString())
             || ! string (item["name"], 1024) || ! item["kind"].isString()
-            || (item["kind"].toString() != "chart" && item["kind"].toString() != "playlist")
+            || (item["kind"].toString() != "chart" && item["kind"].toString() != "playlist" && item["kind"].toString() != "newRelease")
+            || (item.hasProperty ("category") && ! string (item["category"], 128))
             || (item.hasProperty ("description") && ! string (item["description"], 4096, true))
             || ! optionalUrl (item, "artworkUrl", collection.artworkUrl))
             return juce::Result::fail ("Invalid catalogue collection metadata.");
@@ -249,6 +250,7 @@ juce::Result OnlineMusicCatalog::parseCollections (const juce::String& provider,
         ids.add (collection.id);
         collection.name = item["name"].toString();
         collection.kind = item["kind"].toString();
+        collection.category = item["category"].toString();
         collection.description = item["description"].toString();
         page.items.push_back (std::move (collection));
     }

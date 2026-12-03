@@ -79,7 +79,7 @@ MusicDirectoryScanService::~MusicDirectoryScanService()
 bool MusicDirectoryScanService::start (std::vector<MusicDirectory> directories,
                                        std::vector<TrackItem> known,
                                        ProgressCallback progress,
-                                       CompletionCallback completion)
+                                       CompletionCallback completion, bool automaticOnly)
 {
     if (directories.empty() || ! completion || isRunning()) return false;
     if (isThreadRunning() && ! waitForThreadToExit (1000)) return false;
@@ -87,6 +87,7 @@ bool MusicDirectoryScanService::start (std::vector<MusicDirectory> directories,
     operation = std::make_shared<Operation> (artworkStore);
     operation->busy.store (true);
     pendingDirectories = std::move (directories);
+    onlyAutomatic = automaticOnly;
     pendingKnownTracks = std::move (known);
     progressCallback = std::move (progress);
     completionCallback = std::move (completion);
@@ -125,17 +126,27 @@ void MusicDirectoryScanService::run()
     MusicDirectoryScanResult result;
     const auto lifecycle = operation;
     const auto cancelled = [&] { return lifecycle->cancelled.load() || threadShouldExit(); };
+    auto activeDirectories = pendingDirectories;
+    if (onlyAutomatic) std::erase_if (activeDirectories, [] (const auto& directory) { return ! directory.automatic; });
+    std::set<juce::String> excludedIdentities;
     std::map<juce::String, const TrackItem*> knownByPath;
     std::map<juce::String, std::vector<const TrackItem*>> knownByIdentity;
     for (const auto& track : pendingKnownTracks)
     {
+        if (track.source.isRemote()) continue;
+        if (excludedFromMusicDirectories (track.file, activeDirectories)
+            || (onlyAutomatic && excludedFromMusicDirectories (track.file, pendingDirectories)))
+        {
+            if (track.fileIdentity.isNotEmpty()) excludedIdentities.insert (track.fileIdentity);
+            continue;
+        }
         knownByPath.emplace (track.file.getFullPathName(), &track);
         if (track.fileIdentity.isNotEmpty()) knownByIdentity[track.fileIdentity].push_back (&track);
     }
 
     postProgress ({ MusicDirectoryScanProgress::Stage::discovering, 0, 0, {} });
     std::map<juce::String, juce::File> filesByIdentity;
-    for (const auto& directory : pendingDirectories)
+    for (const auto& directory : activeDirectories)
     {
         MusicDirectoryScanRootReport report;
         report.directoryId = directory.id;
@@ -182,6 +193,13 @@ void MusicDirectoryScanService::run()
                 const auto entryStatus = iterator->symlink_status (entryError);
                 if (entryError)
                     addError (entryPath + " (" + juce::String (entryError.message()) + ")");
+                else if (directory.excludes (juce::File (entryPath)))
+                {
+                    iterator.disable_recursion_pending();
+                    ++result.excludedEntries;
+                    if (result.excludedExamples.size() < 3)
+                        result.excludedExamples.add (entryPath);
+                }
                 else if (std::filesystem::is_symlink (entryStatus)
                          && iterator->is_directory (entryError))
                 {
@@ -273,6 +291,13 @@ void MusicDirectoryScanService::run()
         const TrackItem* known = identityMatch != knownByIdentity.end()
             ? (exactIdentityPath ? pathMatch->second : identityMatch->second.front())
             : pathMatch != knownByPath.end() && ! pathMatchHasMoved ? pathMatch->second : nullptr;
+        if (known == nullptr && excludedIdentities.contains (before.identity))
+        {
+            // An unknown alias would otherwise upsert the excluded canonical recording.
+            ++result.excludedEntries;
+            if (result.excludedExamples.size() < 3) result.excludedExamples.add (file.getFullPathName());
+            continue;
+        }
         if (known != nullptr) seenTrackIds.insert (known->id);
 
         if (! completeDiscovery && ! pathMatchHasMoved && pathMatch != knownByPath.end()
@@ -303,7 +328,6 @@ void MusicDirectoryScanService::run()
             { return record->available && matchesStamp (*record, before)
                 && (record->artist.isEmpty() || ! record->artists.isEmpty()); }))
         {
-            ++result.unchangedFiles;
             if (known->file != file)
             {
                 TrackMetadataResult moved;
@@ -312,6 +336,7 @@ void MusicDirectoryScanService::run()
                 moved.track.file = file;
                 updates[index].push_back (std::move (moved));
             }
+            else ++result.unchangedFiles;
             continue;
         }
 
@@ -404,7 +429,11 @@ void MusicDirectoryScanService::run()
         if (key.isNotEmpty()) result.preparedArtworkKeys.add (key);
     for (size_t index = 0; index < files.size(); ++index)
     {
-        if (errors[index].isNotEmpty()) result.errors.add (errors[index]);
+        if (errors[index].isNotEmpty())
+        {
+            ++result.failedFiles;
+            result.errors.add (errors[index]);
+        }
         if (artworkWarnings[index].isNotEmpty()) result.artworkWarnings.add (artworkWarnings[index]);
         for (auto& update : updates[index]) result.updates.push_back (std::move (update));
     }
@@ -412,10 +441,11 @@ void MusicDirectoryScanService::run()
     if (! cancelled())
         for (const auto& known : pendingKnownTracks)
         {
-            if (seenTrackIds.contains (known.id)) continue;
-            for (const auto& root : result.roots)
-                if (root.status == MusicDirectoryScanRootReport::Status::complete
-                    && known.file.isAChildOf (root.folder))
+            if (known.source.isRemote() || seenTrackIds.contains (known.id)) continue;
+            for (size_t index = 0; index < result.roots.size(); ++index)
+                if (result.roots[index].status == MusicDirectoryScanRootReport::Status::complete
+                    && known.file.isAChildOf (activeDirectories[index].folder)
+                    && ! activeDirectories[index].excludes (known.file))
                 {
                     result.missingTrackIds.addIfNotAlreadyThere (known.id);
                     break;

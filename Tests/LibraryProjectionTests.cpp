@@ -12,6 +12,31 @@ public:
 
     void runTest() override
     {
+        beginTest ("managed folder views resolve direct children and preserve recording identity without a disk crawl");
+        {
+            const juce::File root ("/virtual-library");
+            const auto album = root.getChildFile ("Album");
+            MusicLibrary library;
+            const auto single = library.upsertTrack ({ root.getChildFile ("single.wav"), "Single", 10.0 });
+            const auto song = library.upsertTrack ({ album.getChildFile ("song.wav"), "Song", 5.0 });
+            const std::vector<MusicDirectory> roots { { "local", root, true } };
+            const auto top = libraryFolderSummaries (library, roots, {});
+            expectEquals (static_cast<int> (top.size()), 1);
+            if (! top.empty()) expectEquals (top.front().trackCount, 2);
+            expect (libraryFolderSummaries (library, {}, album).empty());
+            expect (! isManagedMusicFolder (album, {}));
+            const auto children = libraryFolderSummaries (library, roots, root);
+            expectEquals (static_cast<int> (children.size()), 2);
+            for (const auto& entry : children) expectEquals (entry.trackCount, 1);
+            const PlaylistModel queue;
+            const auto singles = libraryTracks (library, queue, "folder:" + root.getFullPathName());
+            const auto songs = libraryTracks (library, queue, "folder:" + album.getFullPathName());
+            expectEquals (static_cast<int> (singles.size()), 1);
+            expectEquals (static_cast<int> (songs.size()), 1);
+            if (! singles.empty()) expectEquals (singles.front().libraryId, single);
+            if (! songs.empty()) expectEquals (songs.front().libraryId, song);
+        }
+
         beginTest ("collaborations belong once to each artist while albums retain their album artist");
         {
             MusicLibrary library;
@@ -271,7 +296,7 @@ public:
                 queue.addTrack (std::move (occurrence));
             }
             const auto queued = libraryCollectionSummary (library, queue, "queue");
-            expectEquals (queued.name, juce::String ("Play queue"));
+            expectEquals (queued.name, juce::String ("Play Queue"));
             expectEquals (queued.trackCount, 3);
             expectWithinAbsoluteError (queued.durationSeconds, 34.0, 0.000001);
             expect (queued.artworkKeys == juce::StringArray { "cover-a", "cover-e" });

@@ -89,6 +89,24 @@ public:
 
     void runTest() override
     {
+        beginTest ("excluded recordings retain availability, favourites and playlist entries across restore");
+        {
+            RestoreDirectory directory;
+            MusicLibrary library;
+            const auto id = library.upsertTrack ({ directory.root.getChildFile ("Archive/song.wav"), "Saved", 12.0 });
+            expect (library.setFavourite (id, true));
+            const auto list = library.createPlaylist ("Retained");
+            const auto entries = library.addToPlaylist (list, { id });
+            PlaylistModel queue;
+            juce::StringArray warnings;
+            expect (prepareLibraryRestore (library, queue, {}, nullptr, warnings,
+                { MusicDirectory { "root", directory.root, true, { "archive" } } }));
+            expect (warnings.isEmpty());
+            expect (library.getTrack (id) != nullptr && library.getTrack (id)->available);
+            expect (library.isFavourite (id));
+            expect (library.getPlaylist (list)->entries == entries);
+        }
+
         beginTest ("unchanged files reuse saved metadata and cached artwork");
         {
             RestoreDirectory directory;

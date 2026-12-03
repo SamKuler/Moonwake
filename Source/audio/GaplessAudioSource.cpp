@@ -6,6 +6,7 @@
 #include <cstring>
 #include <deque>
 #include <limits>
+#include <map>
 #include <optional>
 #include <stdexcept>
 
@@ -26,6 +27,17 @@ struct GaplessAudioSource::PlaybackBuffer
         Boundary boundary;
     };
 
+    struct MixFrame
+    {
+        const std::atomic<float>* gain = nullptr;
+        float outgoing = 1.f, incoming = 0.f;
+        bool retiring = false;
+    };
+    std::vector<MixFrame> mix = std::vector<MixFrame> (bufferFrames+1);
+    juce::AudioBuffer<float> incoming {maximumOutputChannels,bufferFrames+1};
+    std::atomic_bool hasMixed {false};
+    // A revoked overlap may finish its short fade while its previous plan is being destroyed.
+    std::shared_ptr<std::atomic<float>> retiringGain;
     juce::AbstractFifo audioFifo { bufferFrames + 1 }, boundaryFifo { bufferFrames + 1 };
     juce::AudioBuffer<float> audio { maximumOutputChannels, bufferFrames + 1 };
     std::vector<Boundary> boundaries = std::vector<Boundary> (bufferFrames + 1);
@@ -45,6 +57,8 @@ struct GaplessAudioSource::PlaybackBuffer
     {
         audioFifo.reset();
         boundaryFifo.reset();
+        retiringGain.reset();
+        hasMixed.store(false);
         generation = nextGeneration;
         sampleRate = rate;
         baseFrame = nextReadFrame = firstFrame;
@@ -121,6 +135,10 @@ struct GaplessAudioSource::Decoder
     juce::int64 lengthFrames = 0;
     juce::int64 emittedFrames = 0;
     juce::int64 firstFrame = 0;
+    std::shared_ptr<const RenderedSongTransition> transition;
+    bool transitionRejected = false;
+
+
 };
 
 struct GaplessAudioSource::RenderState
@@ -138,6 +156,14 @@ struct GaplessAudioSource::RenderState
     PlaybackBuffer* queue = nullptr;
     std::optional<long double> futureCutoverFrame;
     std::optional<double> pendingStartSeconds;
+    double nextStartSeconds = 0;
+    std::unique_ptr<SongTransitionPreparation> preparation;
+    std::shared_ptr<const RenderedSongTransition> handoff;
+    double mixCorrelation = 0;
+    std::map<uint64_t,std::shared_ptr<const RenderedSongTransition>> activeTransitions;
+    mutable std::mutex statusMutex;
+    juce::String lastTransition, nextStatus;
+    bool showPreparation = false;
 };
 
 // The worker joins native PCM before a single resampler. Track boundaries describe
@@ -150,6 +176,7 @@ struct GaplessAudioSource::NativeStream final : juce::AudioSource
         long double outputStart = 0.0L, outputEnd = 0.0L;
         double sampleRate = 0.0;
         juce::int64 nativeStart = 0;
+        std::shared_ptr<const RenderedSongTransition> transition, incomingHandoff;
     };
 
     explicit NativeStream (GaplessAudioSource& source) : owner (source) {}
@@ -212,6 +239,10 @@ void GaplessAudioSource::stopPreparing()
     readAheadThread.removeTimeSliceClient (this);
     rendering->opening.reset();
     rendering->pendingStartSeconds.reset();
+    rendering->nextStartSeconds = 0;
+    rendering->handoff.reset();
+    rendering->activeTransitions.clear();
+    if (rendering->preparation) rendering->preparation->cancel();
     rendering->resampler.reset();
     rendering->nativeStream.reset();
     rendering->futureCutoverFrame.reset();
@@ -303,6 +334,13 @@ bool GaplessAudioSource::prepareDecoder (uint64_t sequence, double startSeconds,
         next->source = std::move (rendering->decoder->source);
         next->source->setDestinationLayout (destinationLayout);
     }
+    else if (rendering->handoff)
+    {
+        const auto& handoff = *rendering->handoff;
+        next->source = handoff.incomingCursor->forkForLayout (destinationLayout);
+        next->sampleRate = handoff.incomingRate;
+        next->lengthFrames = handoff.incomingFrames;
+    }
     else if (cached)
     {
         next->cached = cached;
@@ -373,11 +411,99 @@ bool GaplessAudioSource::prepareDecoder (uint64_t sequence, double startSeconds,
         sequence, item.token, lengthSeconds, end, item.normalizationGain.get(),
         next->cached ? next->cached->targetSpecific : next->source && next->source->hasRenderedTarget() };
     auto& spans = rendering->nativeStream->spans;
-    const NativeStream::Span span { next->boundary, start, end, next->sampleRate, rendering->nativeStream->nativeWritten };
+    const NativeStream::Span span { next->boundary, start, end, next->sampleRate, rendering->nativeStream->nativeWritten, {}, rendering->handoff };
     if (! spans.empty() && spans.back().boundary.sequence == sequence) spans.back() = span;
     else spans.push_back (span);
     rendering->decoder = std::move (next);
+    requestTransition (sequence);
     return true;
+}
+
+juce::String GaplessAudioSource::getSongTransitionStatus() const
+{
+    const std::lock_guard lock (rendering->statusMutex);
+    const auto next = rendering->showPreparation && rendering->preparation
+        ? rendering->preparation->status() : rendering->nextStatus;
+    return rendering->lastTransition.isEmpty() ? next : rendering->lastTransition + (next.isNotEmpty() ? ", " + next : "");
+}
+
+void GaplessAudioSource::setSongTransitionSettings (SongTransitionSettings settings)
+{
+    settings = settings.sanitised();
+    if (settings == transitionSettings) return;
+    readAheadThread.removeTimeSliceClient (this);
+    transitionSettings = settings;
+    if (rendering->decoder && !rendering->decoder->transition)
+        requestTransition (rendering->decoder->boundary.sequence);
+    if (isLoaded() && rendering->queue->finalFrame.load() == unknownEnd)
+        readAheadThread.addTimeSliceClient (this);
+}
+
+void GaplessAudioSource::requestTransition (uint64_t sequence)
+{
+    const std::lock_guard statusLock (rendering->statusMutex);
+    rendering->showPreparation = false;
+    rendering->nextStatus.clear();
+    if (!transitionsEnabled())
+    {
+        if (rendering->preparation) rendering->preparation->cancel();
+        return;
+    }
+    if (!rendering->preparation) rendering->preparation = std::make_unique<SongTransitionPreparation>();
+    auto& transitionPreparation = rendering->preparation;
+    const auto current = indexForSequence (sequence), next = indexForSequence (sequence+1);
+    if (current < 0 || next < 0) { rendering->decoder->transitionRejected = true; transitionPreparation->cancel(); return; }
+    const auto& a = rendering->plan.items[static_cast<size_t> (current)];
+    const auto& b = rendering->plan.items[static_cast<size_t> (next)];
+    const bool repeated = current == next || (a.trackIdentity.isNotEmpty() && a.trackIdentity == b.trackIdentity)
+                       || (a.file != juce::File{} && a.file == b.file);
+    const bool albumSequence = a.albumIdentity.isNotEmpty() && a.albumIdentity == b.albumIdentity
+        && ((a.trackNumber > 0 && a.discNumber == b.discNumber && b.trackNumber == a.trackNumber+1)
+            || (a.discNumber > 0 && b.discNumber == a.discNumber+1 && b.trackNumber == 1));
+    const bool unnumberedAlbum = a.albumIdentity.isNotEmpty() && a.albumIdentity == b.albumIdentity
+                              && (a.trackNumber <= 0 || b.trackNumber <= 0);
+    if (repeated || albumSequence || unnumberedAlbum)
+    {
+        rendering->decoder->transitionRejected = true;
+        rendering->nextStatus = repeated ? "Gapless repeat" : "Keeping album continuity";
+        transitionPreparation->cancel(); return;
+    }
+    rendering->decoder->transitionRejected = false;
+    rendering->showPreparation = true;
+    transitionPreparation->request (a,b,destinationLayout,transitionSettings,deviceSampleRate);
+}
+
+void GaplessAudioSource::activateTransition (Decoder& track, int count)
+{
+    if (!rendering->preparation || track.transitionRejected || track.transition) return;
+    if (static_cast<double> (track.lengthFrames-track.emittedFrames-count)/track.sampleRate > transitionSettings.overlapSeconds) return;
+    auto candidate = rendering->preparation->ready();
+    if (!candidate)
+    {
+        if (track.emittedFrames+count >= track.lengthFrames)
+        {
+            const std::lock_guard lock (rendering->statusMutex);
+            rendering->lastTransition = "Gapless: " + rendering->preparation->status();
+        }
+        return;
+    }
+    if (track.emittedFrames+count <= candidate->outgoingStart) return;
+    if (candidate->outgoingStart < track.emittedFrames || !candidate->stillCurrent())
+    {
+        track.transitionRejected = true;
+        const std::lock_guard lock (rendering->statusMutex);
+        rendering->lastTransition = "Gapless: overlap window elapsed or source changed";
+        return;
+    }
+    track.transition = std::move (candidate);
+    {
+        const std::lock_guard lock (rendering->statusMutex);
+        rendering->lastTransition = track.transition->plan.decision + ", " + juce::String(track.transition->plan.seconds,1) + " s";
+    }
+    rendering->nativeStream->spans.back().transition = track.transition;
+    const auto audible = rendering->queue->sequence.load();
+    std::erase_if (rendering->activeTransitions,[audible] (const auto& entry) { return entry.first < audible; });
+    rendering->activeTransitions[track.boundary.sequence] = track.transition;
 }
 
 bool GaplessAudioSource::NativeStream::fill (int minimumFrames, long double throughOutputFrame, bool preparedOnly)
@@ -410,18 +536,23 @@ bool GaplessAudioSource::NativeStream::fill (int minimumFrames, long double thro
                 break;
             }
             if (preparedOnly) { pending = true; return false; }
-            if (! owner.prepareDecoder (owner.rendering->producerSequence, 0.0))
+            if (! owner.prepareDecoder (owner.rendering->producerSequence, owner.rendering->nextStartSeconds))
             {
                 if (pending) return false;
+                owner.rendering->nextStartSeconds = 0;
                 ++owner.rendering->producerSequence;
                 continue;
             }
+            owner.rendering->nextStartSeconds = 0;
+            owner.rendering->handoff.reset();
         }
         auto& track = *owner.rendering->decoder;
         const auto count = static_cast<int> (juce::jmin (
             track.lengthFrames - track.emittedFrames, static_cast<juce::int64> (chunkFrames)));
         if (count == 0)
         {
+            owner.rendering->handoff = track.transition;
+            owner.rendering->nextStartSeconds = track.transition ? track.transition->incomingResumeSeconds : 0.;
             owner.rendering->decoder.reset();
             ++owner.rendering->producerSequence;
             continue;
@@ -481,6 +612,7 @@ bool GaplessAudioSource::NativeStream::fill (int minimumFrames, long double thro
                 owner.rendering->cachedFrames += count;
             }
         }
+        if (!preparedOnly) owner.activateTransition (track,count);
         track.emittedFrames += count;
         nativeWritten += count;
         available += count;
@@ -607,6 +739,16 @@ bool GaplessAudioSource::setUpcoming (std::vector<AudioPlaybackItem> upcoming,
         if (previous.finalFrame.load() == unknownEnd) readAheadThread.addTimeSliceClient (this);
         return false;
     }
+    const auto nextIndex = indexForSequence(current.progress.sequence+1);
+    const auto active = rendering->activeTransitions.find(current.progress.sequence);
+    const auto activeTransition = active == rendering->activeTransitions.end() ? nullptr : active->second;
+    const auto* oldPartner = nextIndex >= 0 ? &rendering->plan.items[static_cast<size_t>(nextIndex)] : nullptr;
+    const auto* newPartner = !upcoming.empty() ? &upcoming.front() : repeatFrom == 0 ? &rendering->plan.items[static_cast<size_t>(index)] : nullptr;
+    const bool samePartner = oldPartner && newPartner
+        && oldPartner->representationIdentity == newPartner->representationIdentity
+        && (!activeTransition || activeTransition->stillCurrent()) &&
+        ((oldPartner->trackIdentity.isNotEmpty() && oldPartner->trackIdentity == newPartner->trackIdentity)
+        || (oldPartner->file != juce::File{} && oldPartner->file == newPartner->file));
     auto& next = *buffers[&previous == buffers[0].get() ? 1 : 0];
     const auto exactEnd = current.boundary.renderedEnd;
     const auto currentEnd = static_cast<juce::int64> (std::llround (exactEnd));
@@ -627,6 +769,19 @@ bool GaplessAudioSource::setUpcoming (std::vector<AudioPlaybackItem> upcoming,
         next.audio.copyFrom (channel, 0, previous.audio, channel, sourceOffset, first);
         next.audio.copyFrom (channel, first, previous.audio, channel, 0, preserved - first);
     }
+    for (int i = 0; i < preserved; ++i)
+    {
+        const auto slot = (sourceOffset+i)%(bufferFrames+1);
+        next.mix[static_cast<size_t>(i)] = {};
+        if (!previous.hasMixed.load() || !samePartner) continue;
+        const auto mix = previous.mix[static_cast<size_t>(slot)];
+        if (mix.incoming == 0.f) continue;
+        next.hasMixed.store(true);
+        const bool retiring = mix.retiring;
+        if (retiring) next.retiringGain = previous.retiringGain;
+        next.mix[static_cast<size_t>(i)] = {retiring ? mix.gain : newPartner->normalizationGain.get(),mix.outgoing,mix.incoming,retiring};
+        for (int ch = 0; ch < maximumOutputChannels; ++ch) next.incoming.setSample(ch,i,previous.incoming.getSample(ch,slot));
+    }
     next.audioFifo.finishedWrite (preserved);
 
     auto prior = std::move (rendering);
@@ -639,8 +794,17 @@ bool GaplessAudioSource::setUpcoming (std::vector<AudioPlaybackItem> upcoming,
     rendering->cachedTracks.resize (rendering->plan.items.size());
     rendering->cachedTracks[0] = prior->cachedTracks[static_cast<size_t> (index)];
     rendering->cachedFrames = rendering->cachedTracks[0] ? rendering->cachedTracks[0]->samples.getNumSamples() : 0;
+    if (samePartner && activeTransition)
+        rendering->activeTransitions[0] = activeTransition;
     if (completedCurrent)
+    {
         prepareFutureRenderer (exactEnd);
+        if (samePartner && activeTransition)
+        {
+            rendering->handoff = activeTransition;
+            rendering->nextStartSeconds = activeTransition->incomingResumeSeconds;
+        }
+    }
     else
     {
         // No decoding occurs before commit on this path, so a rejected publication
@@ -691,6 +855,30 @@ bool GaplessAudioSource::setUpcoming (std::vector<AudioPlaybackItem> upcoming,
         {
             if (produceChunk()) continue;
         }
+        if (!samePartner && previous.hasMixed.load() && latest.frame < preservedEnd)
+        {
+            const auto start = static_cast<int>(latest.frame-current.frame);
+            const auto fade = std::max(1,std::min(preserved-start,juce::roundToInt(.025*deviceSampleRate)));
+            if (previous.mix[static_cast<size_t>((sourceOffset+start)%(bufferFrames+1))].incoming > 0.f)
+            {
+                const auto oldGain = previous.mix[static_cast<size_t>((sourceOffset+start)%(bufferFrames+1))].gain;
+                next.retiringGain = oldGain == previous.retiringGain.get() ? previous.retiringGain
+                                  : oldPartner ? oldPartner->normalizationGain : nullptr;
+                next.hasMixed.store(true);
+                for (int i = start; i < std::min(preserved,start+fade); ++i)
+                {
+                    const auto slot = (sourceOffset+i)%(bufferFrames+1);
+                    auto mix = previous.mix[static_cast<size_t>(slot)];
+                    const auto t = static_cast<float>(i-start)/static_cast<float>(std::max(1,fade-1));
+                    mix.incoming *= 1.f-t;
+                    mix.outgoing += t*(1.f-mix.outgoing);
+                    mix.gain = next.retiringGain.get();
+                    mix.retiring = true;
+                    next.mix[static_cast<size_t>(i)] = mix;
+                    for (int ch = 0; ch < maximumOutputChannels; ++ch) next.incoming.setSample(ch,i,previous.incoming.getSample(ch,slot));
+                }
+            }
+        }
         next.publish (boundary, latest.frame);
         // The serial changes at every callback entry/exit. A callback that started
         // after the snapshot forces a recheck, without ever waiting on the audio thread.
@@ -716,6 +904,20 @@ bool GaplessAudioSource::setUpcoming (std::vector<AudioPlaybackItem> upcoming,
         stream.ended = stream.pending = false;
         rendering->decoder.reset();
         rendering->producerSequence = 1;
+    }
+    if (!completedCurrent)
+    {
+        if (!samePartner)
+        {
+            if (rendering->decoder) { rendering->decoder->transition.reset(); rendering->decoder->transitionRejected = false; }
+            for (auto& span : rendering->nativeStream->spans) span.transition.reset();
+        }
+        if (reachedFuture && samePartner && activeTransition)
+        {
+            rendering->handoff = activeTransition;
+            rendering->nextStartSeconds = activeTransition->incomingResumeSeconds;
+        }
+        if (rendering->decoder && !rendering->decoder->transition) requestTransition(rendering->decoder->boundary.sequence);
     }
     if (next.finalFrame.load() == unknownEnd && ! next.readFailed.load())
         readAheadThread.addTimeSliceClient (this);
@@ -959,6 +1161,29 @@ bool GaplessAudioSource::produceChunk (bool preparedOnly)
     }
     rendering->resampler->setResamplingRatio (ratio);
     rendering->resampler->getNextAudioBlock ({ &renderBuffer, 0, count });
+    if (span.incomingHandoff)
+    {
+        // The shared source resampler carries a few outgoing filter/input
+        // samples across a boundary. Continue the already-rendered incoming
+        // signal until the playback cursor has its own steady filter history.
+        const auto& bridge = span.incomingHandoff->continuation;
+        const auto offset = rendering->producedFrames-span.boundary.streamOffset;
+        if (offset >= 0 && offset < bridge.getNumSamples())
+        {
+            const auto first = static_cast<int>(offset);
+            const auto length = std::min(count,bridge.getNumSamples()-first);
+            for (int i = 0; i < length; ++i)
+            {
+                const auto x = static_cast<double>(first+i)/(bridge.getNumSamples()-1);
+                const auto blend = static_cast<float>(.5-.5*std::cos(juce::MathConstants<double>::pi*x));
+                for (int ch = 0; ch < bridge.getNumChannels(); ++ch)
+                {
+                    const auto direct = bridge.getSample(ch,first+i);
+                    renderBuffer.setSample(ch,i,direct+blend*(renderBuffer.getSample(ch,i)-direct));
+                }
+            }
+        }
+    }
     if (stream.writtenSequence != boundary.sequence)
     {
         const auto write = queue.boundaryFifo.write (1);
@@ -966,6 +1191,33 @@ bool GaplessAudioSource::produceChunk (bool preparedOnly)
         stream.writtenSequence = boundary.sequence;
     }
     const auto write = queue.audioFifo.write (count);
+    auto transition = span.transition;
+    const int partner = transition ? indexForSequence (span.boundary.sequence+1) : -1;
+    const auto overlapStart = transition ? static_cast<juce::int64> (std::llround (span.outputEnd))-transition->incoming.getNumSamples() : 0;
+    if (partner >= 0) queue.hasMixed.store(true,std::memory_order_release);
+    for (int i = 0; i < count; ++i)
+    {
+        const int slot = (write.startIndex1+i)%(bufferFrames+1);
+        auto& mix = queue.mix[static_cast<size_t>(slot)];
+        mix = {};
+        const auto frame = rendering->producedFrames+i-overlapStart;
+        if (partner < 0 || frame < 0 || frame >= transition->incoming.getNumSamples()) continue;
+        const auto n = static_cast<int>(frame);
+        const auto phase = juce::MathConstants<double>::halfPi*n/std::max(1,transition->incoming.getNumSamples()-1);
+        const auto outgoing = std::cos(phase), incoming = std::sin(phase);
+        double cross = 0, e1 = 0, e2 = 0;
+        for (int ch = 0; ch < queue.incoming.getNumChannels(); ++ch)
+        {
+            const auto x = renderBuffer.getSample(ch,i), y = ch < transition->incoming.getNumChannels() ? transition->incoming.getSample(ch,n) : 0.f;
+            queue.incoming.setSample(ch,slot,y);
+            cross += x*y; e1 += x*x; e2 += y*y;
+        }
+        const auto coefficient = 1.-std::exp(-1./(.025*deviceSampleRate));
+        rendering->mixCorrelation += coefficient*(cross/std::sqrt(std::max(1.e-20,e1*e2))-rendering->mixCorrelation);
+        const auto scale = 1./std::sqrt(1.+2.*outgoing*incoming*std::max(0.,rendering->mixCorrelation));
+        mix = {rendering->plan.items[static_cast<size_t>(partner)].normalizationGain.get(),
+               static_cast<float>(outgoing*scale),static_cast<float>(incoming*scale)};
+    }
     for (int channel = 0; channel < queue.audio.getNumChannels(); ++channel)
     {
         queue.audio.copyFrom (channel, write.startIndex1,
@@ -1049,16 +1301,61 @@ void GaplessAudioSource::getNextAudioBlock (const juce::AudioSourceChannelInfo& 
             ? boundary.normalizationGain->load (std::memory_order_relaxed) : 1.0f;
         if (normalizationGeneration != queue.generation || normalizationToken != boundary.token)
         {
+            if (normalizationToken != boundary.token && incomingGainOwner
+                && *incomingGainOwner == boundary.normalizationGain)
+                normalizationRamp = incomingNormalizationRamp;
+            else
+            {
+                normalizationRamp.reset (deviceSampleRate, 0.02);
+                normalizationRamp.setCurrentAndTargetValue (target);
+            }
             normalizationGeneration = queue.generation;
             normalizationToken = boundary.token;
-            normalizationRamp.reset (deviceSampleRate, 0.02);
-            normalizationRamp.setCurrentAndTargetValue (target);
         }
         normalizationRamp.setTargetValue (target);
-        const auto firstGain = normalizationRamp.getCurrentValue();
-        const auto lastGain = normalizationRamp.skip (samples);
-        info.buffer->applyGainRamp (info.startSample + static_cast<int> (gainPosition - position),
-                                   samples, firstGain, lastGain);
+        if (!queue.hasMixed.load(std::memory_order_acquire))
+        {
+            incomingGainOwner.reset();
+            const auto firstGain = normalizationRamp.getCurrentValue();
+            const auto lastGain = normalizationRamp.skip(samples);
+            info.buffer->applyGainRamp(info.startSample+static_cast<int>(gainPosition-position),samples,firstGain,lastGain);
+            gainPosition = until;
+            return;
+        }
+        const auto begin = static_cast<int> (gainPosition-position);
+        const auto outChannels = std::min (info.buffer->getNumChannels(),queue.incoming.getNumChannels());
+        for (int i = 0; i < samples; ++i)
+        {
+            const auto slot = (offset+begin+i)%(bufferFrames+1);
+            const auto mix = queue.mix[static_cast<size_t>(slot)];
+            const auto gain = normalizationRamp.getNextValue();
+            const auto dest = info.startSample+begin+i;
+            if (mix.incoming == 0.f)
+            {
+                incomingGainOwner.reset();
+                for (int ch = 0; ch < info.buffer->getNumChannels(); ++ch)
+                    info.buffer->getWritePointer(ch)[dest] *= gain;
+                continue;
+            }
+            const auto inTarget = mix.gain ? mix.gain->load (std::memory_order_relaxed) : 1.f;
+            if (!incomingGainOwner || *incomingGainOwner != mix.gain)
+            {
+                incomingGainOwner = mix.gain;
+                incomingNormalizationRamp.reset (deviceSampleRate, 0.02);
+                incomingNormalizationRamp.setCurrentAndTargetValue (inTarget);
+            }
+            incomingNormalizationRamp.setTargetValue (inTarget);
+            const auto inGain = incomingNormalizationRamp.getNextValue();
+            float peak = 0;
+            for (int ch = 0; ch < outChannels; ++ch)
+            {
+                auto& out = info.buffer->getWritePointer(ch)[dest];
+                out = out*(gain*mix.outgoing)+queue.incoming.getSample(ch,slot)*(inGain*mix.incoming);
+                peak = std::max(peak,std::abs(out));
+            }
+            if (peak > 1.f)
+                for (int ch = 0; ch < outChannels; ++ch) info.buffer->getWritePointer(ch)[dest] /= peak;
+        }
         gainPosition = until;
     };
     for (;;)

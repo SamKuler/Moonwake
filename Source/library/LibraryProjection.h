@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MusicLibrary.h"
+#include "MusicDirectory.h"
 #include "playlist/PlaylistModel.h"
 
 struct LibraryCollection
@@ -32,6 +33,10 @@ struct LibraryCollectionSummary
             && createdAtMs == other.createdAtMs && artworkKeys == other.artworkKeys;
     }
 };
+
+[[nodiscard]] bool isManagedMusicFolder (const juce::File&, const std::vector<MusicDirectory>&);
+[[nodiscard]] std::vector<LibraryCollectionSummary> libraryFolderSummaries (
+    const MusicLibrary&, const std::vector<MusicDirectory>&, const juce::File& parent);
 
 [[nodiscard]] std::vector<LibraryCollectionSummary> libraryCollectionSummaries (
     const MusicLibrary&, const juce::String& category,

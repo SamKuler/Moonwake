@@ -9,6 +9,7 @@
 #include "fixtures/TemporaryDirectoryCleanup.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <future>
+#include <filesystem>
 #include <thread>
 
 namespace
@@ -1309,6 +1310,70 @@ private:
 
     }
 };
+class RemoteRecordingTransitionTests final : public juce::UnitTest
+{
+public:
+    RemoteRecordingTransitionTests() : UnitTest ("RemoteRecordingTransition", "song-transition") {}
+
+    void runTest() override
+    {
+        beginTest ("Distinct queue occurrences of one catalog recording retain its full duration");
+        WavServer server (7 * 48000);
+        const auto directory = juce::File (std::filesystem::temp_directory_path().string())
+            .getNonexistentChildFile ("moonwake-recording-repeat", {}, false);
+        expect (directory.createDirectory().wasOk());
+        juce::ScopeGuard cleanup { [&] { deleteTestDirectory (directory); } };
+        auto backend = std::make_unique<LibraryAudioBackend>();
+        auto* device = backend.get();
+        const juce::ScopeGuard finishReaders { [&]
+        {
+            auto finished = std::make_shared<bool> (false);
+            RemotePlaybackService::afterPendingCleanup ([finished] { *finished = true; });
+            expect (pumpUntil ([&] { return *finished; }));
+        } };
+        OfflinePlayer player (std::move (backend), {}, directory.getChildFile ("covers"),
+                              directory.getChildFile ("cache"), MusicSourceStore (directory.getChildFile ("sources.xml")));
+        player.setRemotePlaybackResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+        {
+            resource = server.resource();
+            return juce::Result::ok();
+        });
+        TrackMetadataResult first;
+        first.ok = true;
+        first.track.title = "Recording A";
+        first.track.source.kind = TrackSource::Kind::catalog;
+        first.track.source.provider = "fixture";
+        first.track.source.itemId = "a";
+        auto second = first;
+        second.track.id = juce::Uuid().toString();
+        second.track.title = "Recording B";
+        second.track.source.itemId = "b";
+        player.importPreparedTracks ({first, second}, "all");
+        player.setSongTransitionSettings ({SongTransitionMode::crossfade, 2., 0.});
+        for (bool repeated : {true, false})
+        {
+            expect (player.playLibraryTracks ({first.track.id, repeated ? first.track.id : second.track.id}));
+            const auto& occurrences = player.getPlaylist().getTracks();
+            expectEquals (static_cast<int> (occurrences.size()), 2);
+            if (occurrences.size() != 2) return;
+            const auto current = occurrences[0].id, next = occurrences[1].id;
+            expect (current != next);
+            expect (pumpUntil ([&] { return player.isPlaying() && player.getLoadedTrackId() == current; }));
+            juce::AudioBuffer<float> pcm (2, 256);
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 12000.;
+            while (player.getLoadedTrackId() == current && juce::Time::getMillisecondCounterHiRes() < deadline)
+            {
+                device->render (pcm);
+                player.synchronizePlayback();
+                juce::Thread::sleep (1);
+            }
+            expectEquals (player.getLoadedTrackId(), next);
+            expectWithinAbsoluteError (player.getCurrentPositionSeconds(), repeated ? 0. : 2., .02);
+            expect (player.setPlaying (false));
+        }
+    }
+} remoteRecordingTransitionTests;
+
 static RemotePlaybackTests remotePlaybackTests;
 #endif
 }

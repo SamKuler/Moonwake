@@ -746,6 +746,11 @@ bool AudioEngine::loadPlaybackPlan (AudioPlaybackPlan plan, double startSeconds)
     return loaded;
 }
 
+void AudioEngine::setSongTransitionSettings (SongTransitionSettings settings)
+{
+    playbackSource.setSongTransitionSettings (settings);
+}
+
 bool AudioEngine::setUpcomingPlayback (std::vector<AudioPlaybackItem> items, int repeatFrom,
                                        std::optional<AudioPlaybackProgress> expected)
 {

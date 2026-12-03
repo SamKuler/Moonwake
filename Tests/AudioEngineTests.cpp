@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <filesystem>
 #include <limits>
 #include <stdexcept>
 #include <thread>
@@ -207,7 +208,7 @@ private:
     int position = 0;
 };
 
-class MixProbePlugin final : public juce::AudioPluginInstance
+class MixProbePlugin : public juce::AudioPluginInstance
 {
 public:
     MixProbePlugin() : AudioPluginInstance (BusesProperties()
@@ -244,6 +245,126 @@ public:
     void getStateInformation (juce::MemoryBlock&) override {}
     void setStateInformation (const void*, int) override {}
 };
+
+class TransitionEffectTests final : public juce::UnitTest
+{
+public:
+    TransitionEffectTests() : UnitTest ("TransitionEffectRouting", "song-transition") {}
+
+    void runTest() override
+    {
+        beginTest ("Prepare two seven-second multichannel sources");
+        const auto folder = juce::File (std::filesystem::temp_directory_path().string())
+            .getNonexistentChildFile ("moonwake-effect-transition", {}, false);
+        expect (folder.createDirectory().wasOk());
+        const juce::ScopeGuard cleanup { [&] { folder.deleteRecursively(); } };
+        const auto makeSource = [&] (const juce::String& name, float level)
+        {
+            const auto file = folder.getChildFile (name);
+            std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+            auto writer = juce::WavAudioFormat{}.createWriterFor (stream, juce::AudioFormatWriterOptions{}
+                .withSampleRate (48000).withChannelLayout (juce::AudioChannelSet::discreteChannels (16))
+                .withBitsPerSample (24));
+            expect (writer != nullptr);
+            if (writer)
+            {
+                juce::AudioBuffer<float> samples (16, 4800);
+                for (int ch = 0; ch < 16; ++ch)
+                    std::fill_n (samples.getWritePointer (ch), 4800, level * static_cast<float> (ch + 1));
+                for (int i = 0; i < 70; ++i)
+                    if (! writer->writeFromAudioSampleBuffer (samples, 0, 4800))
+                    {
+                        expect (false, "Could not write transition fixture.");
+                        break;
+                    }
+            }
+            return file;
+        };
+        const auto a = makeSource ("out.wav", .02f);
+        const auto b = makeSource ("in.wav", .06f);
+
+        for (auto layout : { OutputLayout::stereo, OutputLayout::fiveOne,
+                             OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })
+        {
+            beginTest ("Crossfade passes through the effect, master gain and physical outputs in " + toString (layout));
+            auto backend = std::make_unique<OfflineAudioDeviceBackend>();
+            auto* device = backend.get();
+            AudioEngine engine (std::move (backend));
+            expect (engine.initialise().isEmpty());
+            expect (engine.setOutputLayout (layout).isEmpty());
+            const int channels = getChannelCount (layout);
+            std::vector<int> ports;
+            for (int ch = 0; ch < channels; ++ch) ports.push_back (15 - ch);
+            expect (engine.setOutputRouting (ports).isEmpty());
+            engine.setGain (.6);
+            juce::String error;
+            class HalfGain final : public MixProbePlugin
+            {
+                void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
+                {
+                    buffer.applyGain (.5f);
+                }
+            };
+            expect (engine.addEffectPlugin (1, std::make_unique<HalfGain>(), error), error);
+            engine.setSongTransitionSettings ({ SongTransitionMode::crossfade, 2., 0. });
+            expect (engine.loadPlaybackPlan ({{{a, 11}, {b, 22}}, -1}, 2.0));
+            juce::Thread::sleep (150);
+            engine.play();
+
+            juce::AudioBuffer<float> block (16, 256);
+            int handoffs = 0;
+            uint64_t token = 11;
+            double resume = 0;
+            bool checkedBefore = false, checkedOverlap = false, checkedAfter = false;
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 8000.;
+            while (!checkedAfter && juce::Time::getMillisecondCounterHiRes() < deadline)
+            {
+                device->renderPhysicalOutputs (block);
+                const auto current = engine.getPlaybackProgress();
+                if (current.token != token)
+                {
+                    ++handoffs;
+                    token = current.token;
+                    resume = current.positionSeconds;
+                }
+                const auto time = current.positionSeconds - 1. / 48000.;
+                const auto checkSignal = [&] (float amplitude)
+                {
+                    for (int port = 0; port < 16; ++port)
+                    {
+                        const int logical = 15 - port;
+                        const auto expected = logical < channels
+                            ? amplitude * static_cast<float> (logical + 1) * .5f * .6f : 0.f;
+                        expectWithinAbsoluteError (block.getSample (port, 255), expected, .0004f,
+                            "Physical port " + juce::String (port + 1));
+                    }
+                };
+                if (token == 11 && !checkedBefore && time > 4.4)
+                {
+                    checkSignal (.02f);
+                    checkedBefore = true;
+                }
+                if (token == 11 && !checkedOverlap && time > 6.)
+                {
+                    const auto phase = juce::MathConstants<double>::halfPi * (time - 5.) / 2.;
+                    const auto dry = std::cos (phase), wet = std::sin (phase);
+                    checkSignal (static_cast<float> ((.02 * dry + .06 * wet) / (dry + wet)));
+                    checkedOverlap = true;
+                }
+                if (token == 22 && time > 2.2)
+                {
+                    checkSignal (.06f);
+                    checkedAfter = true;
+                }
+                juce::Thread::sleep (1);
+            }
+            expect (checkedBefore && checkedOverlap && checkedAfter);
+            expectEquals (handoffs, 1);
+            expectWithinAbsoluteError (resume, 2., 256. / 48000.);
+            engine.unload();
+        }
+    }
+} transitionEffectTests;
 
 class AudioVisualiserEngineTests final : public juce::UnitTest
 {

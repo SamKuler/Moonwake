@@ -4,6 +4,7 @@
 
 #include "audio/ChannelMappedAudioSource.h"
 #include "audio/SystemMediaSource.h"
+#include "audio/SongTransition.h"
 #include "audio/OutputLayout.h"
 #include "playlist/TrackFileIdentity.h"
 
@@ -31,6 +32,8 @@ struct AudioPlaybackItem
     SystemMediaFactory openSystemMedia;
     double knownDurationSeconds = 0.0;
     juce::String programme;
+    juce::String trackIdentity, albumIdentity, representationIdentity;
+    int discNumber = 0, trackNumber = 0;
     // The prepared factory is dormant while this ordinary file version matches.
     std::optional<TrackFileStamp> ordinaryVersion;
     bool usesPreparedReader() const { return openRemote && ! ordinaryVersion; }
@@ -84,6 +87,9 @@ public:
     bool setUpcoming (std::vector<AudioPlaybackItem>, int repeatFrom,
                       std::optional<AudioPlaybackProgress> expected = {});
     bool seekToSeconds (double);
+    void setSongTransitionSettings (SongTransitionSettings);
+    juce::String getSongTransitionStatus() const;
+    bool transitionsEnabled() const { return transitionSettings.mode != SongTransitionMode::gapless; }
     void clear();
     void setDestinationLayout (juce::AudioChannelSet);
     // Changes output format once, restoring the previous renderable source on failure.
@@ -131,6 +137,8 @@ private:
     void prepareCurrentResampler();
     bool openLocal (Decoder&, AudioPlaybackItem&);
     bool produceChunk (bool preparedOnly = false);
+    void requestTransition (uint64_t sequence);
+    void activateTransition (Decoder&, int count);
     bool resetAt (uint64_t sequence, double startSeconds, PlaybackBuffer* target = nullptr);
     void stopPreparing();
     void recordFailure (uint64_t sequence, const juce::String&, bool hadBufferedAudio = false);
@@ -141,6 +149,7 @@ private:
     juce::TimeSliceThread& readAheadThread;
     std::unique_ptr<RenderState> rendering;
     juce::AudioChannelSet destinationLayout = juce::AudioChannelSet::stereo();
+    SongTransitionSettings transitionSettings;
     double deviceSampleRate = 44100.0;
     double lastBlockStartPositionSeconds = 0.0;
     static constexpr int bufferFrames = 65536;
@@ -150,7 +159,8 @@ private:
     std::atomic<uint64_t> bufferState { 0 };
     juce::AudioBuffer<float> renderBuffer { maximumOutputChannels, chunkFrames };
 
-    juce::SmoothedValue<float> normalizationRamp;
+    juce::SmoothedValue<float> normalizationRamp, incomingNormalizationRamp;
+    std::optional<const std::atomic<float>*> incomingGainOwner;
     uint64_t normalizationToken = 0, normalizationGeneration = 0;
     std::atomic<juce::int64> consumedFrames { 0 };
     std::atomic_bool loaded { false };

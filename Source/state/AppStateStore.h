@@ -14,6 +14,8 @@
 #include "playlist/PlaylistModel.h"
 #include "library/MusicLibrary.h"
 #include "library/MusicDirectory.h"
+#include "state/DesktopLyricsPreferences.h"
+#include "audio/SongTransition.h"
 #include "plugins/EffectChainState.h"
 #include "plugins/PluginFormatPreferences.h"
 #include "plugins/PluginReconfigurationMode.h"
@@ -50,6 +52,8 @@ struct PlayerAppState
     ListeningView preferredListeningView = ListeningView::deck;
     bool darkAppearance = false;
     VisualiserWorkspaceState visualiserWorkspace;
+    DesktopLyricsPreferences desktopLyrics;
+    SongTransitionSettings songTransition;
     AppearanceMode appearanceMode = AppearanceMode::light;
     ArtworkStyle artworkStyle = ArtworkStyle::cover;
     int vuReferenceDb = defaultVuReferenceDb;

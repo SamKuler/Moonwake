@@ -108,6 +108,7 @@ public:
     [[nodiscard]] const std::vector<MusicDirectory>& getMusicDirectories() const noexcept { return musicDirectories; }
     juce::String addMusicDirectory (const juce::File&);
     bool removeMusicDirectory (const juce::String& id);
+    bool setMusicDirectoryExclusions (const juce::String& id, juce::StringArray rules);
     bool setMusicDirectoryAutomatic (const juce::String& id, bool enabled);
     bool applyMusicDirectoryScan (MusicDirectoryScanResult);
     void choosePlaylistArtwork (const juce::String& id, juce::File image,
@@ -171,6 +172,21 @@ public:
     [[nodiscard]] std::vector<OutputChannelMix> getOutputChannelMix() const { return audioEngine.getOutputChannelMix(); }
     bool setOutputChannelMix (juce::AudioChannelSet::ChannelType, float gain, bool muted, bool solo);
     void resetOutputChannelMix();
+    [[nodiscard]] const DesktopLyricsPreferences& getDesktopLyricsPreferences() const { return desktopLyricsPreferences; }
+    void setDesktopLyricsPreferences (const DesktopLyricsPreferences& value)
+    {
+        if (desktopLyricsPreferences == value) return;
+        desktopLyricsPreferences = value;
+        ++stateRevision;
+    }
+    [[nodiscard]] juce::String getSongTransitionStatus() const { return audioEngine.getSongTransitionStatus(); }
+    [[nodiscard]] SongTransitionSettings getSongTransitionSettings() const { return songTransitionSettings; }
+    void setSongTransitionSettings (SongTransitionSettings value)
+    {
+        songTransitionSettings = value.sanitised();
+        audioEngine.setSongTransitionSettings (songTransitionSettings);
+        ++stateRevision;
+    }
     const VisualiserWorkspaceState& getVisualiserWorkspace() const { return visualiserWorkspace; }
     void setVisualiserPanels (const std::vector<VisualiserPanelState>& next,
                              const std::optional<VisualiserLayoutNode>& layout = {})
@@ -394,6 +410,8 @@ private:
     int vuReferenceDb = defaultVuReferenceDb;
     juce::Colour themeAccentColour { 0xff60646a };
     VisualiserWorkspaceState visualiserWorkspace;
+    DesktopLyricsPreferences desktopLyricsPreferences;
+    SongTransitionSettings songTransitionSettings;
     SkinPersistenceState skinPersistenceState;
     AudioDevicePreferences audioDevicePreferences;
     OutputLayout preferredOutputLayout = OutputLayout::stereo;
@@ -409,6 +427,7 @@ private:
     bool restoringEffects = false;
     uint64_t effectRestoreGeneration = 0;
     AudioPlaybackPlan playbackPlan;
+    std::map<juce::String, uint64_t> transitionSourceRevisions;
     struct PublishedTrack
     {
         juce::String id;

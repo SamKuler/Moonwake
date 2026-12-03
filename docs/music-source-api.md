@@ -42,7 +42,7 @@ LRC 时间戳支持 0 至 3 位小数，各路 `[offset:毫秒]` 独立应用后
 
 外部媒体歌词查询复用 `search` 与 `lyrics` 动作：宿主用歌曲元数据搜索已选目录，校验候选的艺人、版本、专辑和时长，再将匹配结果的 `id` 与原始 `publicMusicInfo` 交给已选歌词来源。目录与歌词可以来自两个扩展。该路径沿用网络开关、helper 隔离、请求取消与来源缓存规则，适用于提供歌曲信息的外部播放器。
 
-`collections` 为可选能力，同一提供方同时声明 `playlist`。每页最多 50 个目录条目，条目包含稳定字符串 `id`（允许 ASCII 字母、数字及 `-_.~`，最长 256）、`name`（最长 1024）和 `kind`（`chart` 或 `playlist`），可选 `description`（最长 4096）及 HTTP(S) `artworkUrl`。同页和后续分页中的 ID 保持唯一；`nextCursor` 使用字符串或末页 `null`，游标不可循环，`total` 为可选非负整数。点击目录条目后，将该 `id` 作为既有 `playlist.input` 读取曲目。未声明此能力的扩展继续使用搜索和歌单链接预览。
+`collections` 为可选能力，同一提供方同时声明 `playlist`。每页最多 50 个目录条目，条目包含稳定字符串 `id`（允许 ASCII 字母、数字及 `-_.~`，最长 256）、`name`（最长 1024）和 `kind`（`chart`、`playlist` 或 `newRelease`），可选 `category`（来源提供的公开分类名称，最长 128）、`description`（最长 4096）及 HTTP(S) `artworkUrl`。同页和后续分页中的 ID 保持唯一；`nextCursor` 使用字符串或末页 `null`，游标不可循环，`total` 为可选非负整数。点击目录条目后，将该 `id` 作为既有 `playlist.input` 读取曲目。未声明此能力的扩展继续使用搜索和歌单链接预览。
 
 `artist` 与 `album` 为可选能力，用于从曲目或专辑摘要进入歌手页和专辑页。参数 `id` 遵循稳定标识规则（允许 ASCII 字母、数字及 `-_.~`，最长 256），响应须返回与请求一致的 `id`、非空 `name`（最长 1024）、可选 `description`（最长 4096）及 HTTP(S) `artworkUrl`，以及每页最多 50 条的 `items`、`nextCursor`（字符串或末页 `null`，最长 1024 且不可循环）和可选非负整数 `total`。`artist` 按 `section` 区分请求内容：`section: "tracks"` 返回曲目列表；`section: "albums"` 返回专辑摘要列表，每项包含稳定且同页及跨分页唯一的 `id`、非空 `name`（最长 1024），可选 `artists`（最多 64 项，每项非空且最长 512）、非负整数 `year`（上限 100000）、非负整数 `trackCount`、`description`（最长 4096）及 HTTP(S) `artworkUrl`。`album` 响应另可包含 `artists`、`artistRefs` 和非负整数 `year`（上限 100000），其 `items` 为曲目列表。
 

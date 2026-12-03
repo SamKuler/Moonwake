@@ -52,6 +52,25 @@ bool PlayerController::setMusicDirectoryAutomatic (const juce::String& id, bool 
     return false;
 }
 
+bool PlayerController::setMusicDirectoryExclusions (const juce::String& id, juce::StringArray rules)
+{
+    rules.trim();
+    rules.removeEmptyStrings();
+    rules.removeDuplicates (true);
+    for (auto& directory : musicDirectories)
+        if (directory.id == id)
+        {
+            if (directory.exclusions != rules)
+            {
+                directory.exclusions = std::move (rules);
+                ++stateRevision;
+            }
+            lastStatusMessage = "Folder exclusions saved.";
+            return true;
+        }
+    return false;
+}
+
 bool PlayerController::applyMusicDirectoryScan (MusicDirectoryScanResult result)
 {
     if (result.cancelled)
@@ -72,12 +91,13 @@ bool PlayerController::applyMusicDirectoryScan (MusicDirectoryScanResult result)
         if (const auto found = indices.find (metadata.track.id.toStdString()); found != indices.end())
         {
             auto& track = nextTracks[found->second];
+            if (! metadata.ok && ! track.available && track.file == metadata.track.file) continue;
             artworkCandidates.add (track.artworkCacheKey);
             auto replacement = metadata.track;
             replacement.addedAtMs = track.addedAtMs;
             replacement.libraryId.clear();
             track = std::move (replacement);
-            ++updatedCount;
+            if (metadata.ok) ++updatedCount;
             changed = true;
         }
     for (const auto& id : result.missingTrackIds)
@@ -100,8 +120,11 @@ bool PlayerController::applyMusicDirectoryScan (MusicDirectoryScanResult result)
     for (auto& metadata : result.updates)
         if (! indices.contains (metadata.track.id.toStdString()))
         {
-            static_cast<void> (storePreparedLibraryTrack (metadata, warnings, artworkCandidates));
-            ++addedCount;
+            const auto previousSize = library.getTracks().size();
+            const auto stored = storePreparedLibraryTrack (metadata, warnings, artworkCandidates);
+            if (stored.isEmpty()) continue;
+            if (library.getTracks().size() != previousSize) ++addedCount;
+            else if (metadata.ok) ++updatedCount;
             changed = true;
         }
     juce::String playbackWarning;
@@ -112,8 +135,15 @@ bool PlayerController::applyMusicDirectoryScan (MusicDirectoryScanResult result)
         if (! refreshUpcomingPlayback()) playbackWarning = lastStatusMessage;
     }
     discardUnreferencedArtwork (artworkCandidates);
-    lastStatusMessage = "Scan complete: " + juce::String (addedCount) + " added, "
-        + juce::String (updatedCount) + " updated, " + juce::String (missingCount) + " missing.";
+    const bool incomplete = std::any_of (result.roots.begin(), result.roots.end(), [] (const auto& root)
+        { return root.status != MusicDirectoryScanRootReport::Status::complete; });
+    lastStatusMessage = incomplete ? "Scan incomplete: " : "Scan complete: ";
+    lastStatusMessage += juce::String (addedCount) + " added, "
+        + juce::String (updatedCount) + " updated, " + juce::String (missingCount) + " missing, "
+        + juce::String (result.unchangedFiles) + " unchanged, " + juce::String (result.excludedEntries)
+        + " excluded entries, " + juce::String (result.failedFiles) + " failed.";
+    if (! result.excludedExamples.isEmpty())
+        lastStatusMessage += " Excluded: " + result.excludedExamples.joinIntoString (", ") + ".";
     warnings.addArray (result.errors);
     if (playbackWarning.isNotEmpty()) warnings.add (playbackWarning);
     if (! warnings.isEmpty()) lastStatusMessage += " " + warnings.joinIntoString (" ");
