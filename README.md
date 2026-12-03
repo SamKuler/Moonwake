@@ -95,6 +95,13 @@ macOS 的 UI 回归需要已解锁的桌面。测试会打开原生测试窗口�
 - `MoonwakeSkinTool`：皮肤验证、布局检查、快照与 Schema 工具。
 - `MoonwakeHostingFixture`：仅供测试使用的多声道 VST3 fixture。
 
+`MoonwakeTests` 使用独立的临时配置目录，目录路径记录在测试日志中。多个 `--filter` 参数可在同一原生窗口会话中运行相关测试；`--background-filter` 省略入口的原生窗口激活，用于已确认使用纯逻辑或合成 peer 的用例。测试内部的原生窗口和焦点操作仍需前台会话。例如：
+
+```sh
+./build/MoonwakeTests.app/Contents/MacOS/MoonwakeTests --background-filter AutoSaveScheduler --background-filter "Search history"
+./build/MoonwakeTests.app/Contents/MacOS/MoonwakeTests --filter DailyListeningSettings --filter LyricsAppearancePanel
+```
+
 macOS 默认配置会对本地构建的应用包及其内嵌扫描器 helper 执行 ad-hoc 签名；关闭 `MOONWAKE_ADHOC_SIGN_LOCAL_BUILDS` 后不执行。正式分发仍需要使用开发者证书完成签名、公证与发布流程。
 
 生成可拖入 Applications 的本地 macOS 安装镜像：

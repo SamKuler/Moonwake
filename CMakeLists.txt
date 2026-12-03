@@ -731,7 +731,7 @@ add_executable(MoonwakeTests
         ${MOONWAKE_MAC_SOURCES}
         ${MOONWAKE_NOW_PLAYING_SOURCE}
         ${MOONWAKE_MUSIC_SOURCE_FILES}
-        Source/app/ProductPaths.cpp
+        Tests/fixtures/ProductPaths.cpp
         Source/app/SystemNowPlayingService.cpp
         Source/app/PlaybackCoordinator.cpp
         Source/app/PlaybackCheckpoint.cpp

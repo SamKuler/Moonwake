@@ -279,32 +279,58 @@ int main (int argc, char* argv[])
     }
    #endif
 
-   #if JUCE_MAC || JUCE_WINDOWS
-    // PopupMenu checks the native application's focus even for synthetic peers.
-    #if JUCE_MAC
-    [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-    [NSApp finishLaunching];
-    #endif
-    juce::Component nativeHost;
-    nativeHost.setName ("Moonwake UI Tests");
-    nativeHost.setBounds (80, 80, 240, 80);
-    nativeHost.addToDesktop (juce::ComponentPeer::windowHasTitleBar
-                            | juce::ComponentPeer::windowAppearsOnTaskbar);
-    nativeHost.setVisible (true);
-    #if JUCE_WINDOWS
-    activateNativeTestWindow (nativeHost);
-    #else
-    nativeHost.toFront (true);
-    juce::Process::makeForegroundProcess();
-    #endif
-    const auto activationDeadline = juce::Time::getMillisecondCounterHiRes() + 1500.0;
-    while (! juce::Process::isForegroundProcess()
-           && juce::Time::getMillisecondCounterHiRes() < activationDeadline)
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
-    if (! juce::Process::isForegroundProcess())
+    const bool background = argc >= 3 && juce::String (argv[1]) == "--background-filter";
+    juce::Array<juce::UnitTest*> selected;
+    if (argc != 1)
     {
-        std::fputs ("Moonwake UI tests require an unlocked, active desktop.\n", stderr);
-        return 4;
+        if (argc % 2 != 1) return 2;
+        juce::StringArray filters;
+        const juce::String option = background ? "--background-filter" : "--filter";
+        for (int index = 1; index < argc; index += 2)
+        {
+            if (juce::String (argv[index]) != option || juce::String (argv[index + 1]).isEmpty()) return 2;
+            filters.add (argv[index + 1]);
+        }
+        for (auto* test : juce::UnitTest::getAllTests())
+            if (test != nullptr)
+                for (const auto& filter : filters)
+                    if (test->getName().containsIgnoreCase (filter))
+                    {
+                        selected.add (test);
+                        break;
+                    }
+        if (selected.isEmpty()) return 3;
+    }
+
+   #if JUCE_MAC || JUCE_WINDOWS
+    juce::Component nativeHost;
+    if (! background)
+    {
+        // PopupMenu checks the native application's focus even for synthetic peers.
+        #if JUCE_MAC
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [NSApp finishLaunching];
+        #endif
+        nativeHost.setName ("Moonwake UI Tests");
+        nativeHost.setBounds (80, 80, 240, 80);
+        nativeHost.addToDesktop (juce::ComponentPeer::windowHasTitleBar
+                                | juce::ComponentPeer::windowAppearsOnTaskbar);
+        nativeHost.setVisible (true);
+        #if JUCE_WINDOWS
+        activateNativeTestWindow (nativeHost);
+        #else
+        nativeHost.toFront (true);
+        juce::Process::makeForegroundProcess();
+        #endif
+        const auto activationDeadline = juce::Time::getMillisecondCounterHiRes() + 1500.0;
+        while (! juce::Process::isForegroundProcess()
+               && juce::Time::getMillisecondCounterHiRes() < activationDeadline)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        if (! juce::Process::isForegroundProcess())
+        {
+            std::fputs ("Moonwake UI tests require an unlocked, active desktop.\n", stderr);
+            return 4;
+        }
     }
    #endif
 
@@ -319,21 +345,6 @@ int main (int argc, char* argv[])
     }
     else
     {
-        if (argc != 3 || juce::String (argv[1]) != "--filter")
-            return 2;
-
-        const auto filter = juce::String (argv[2]);
-        if (filter.isEmpty())
-            return 2;
-
-        juce::Array<juce::UnitTest*> selected;
-        for (auto* test : juce::UnitTest::getAllTests())
-            if (test != nullptr && test->getName().containsIgnoreCase (filter))
-                selected.add (test);
-
-        if (selected.isEmpty())
-            return 3;
-
         runner.runTests (selected);
     }
 
