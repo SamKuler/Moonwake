@@ -48,6 +48,7 @@ public:
     juce::String preloadError() const;
     void restartPreload();
     bool matchesRequest (const ResolvedMusicResource&) const;
+    bool canRetainAfterPlayback() const;
     RemoteAudioCache::Representation representation() const;
     juce::String mimeType() const;
     const std::shared_ptr<RemoteStreamStatus> status = std::make_shared<RemoteStreamStatus>();

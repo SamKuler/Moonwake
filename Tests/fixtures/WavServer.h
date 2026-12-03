@@ -92,6 +92,7 @@ struct WavServer
                     + "\r\nContent-Length: " + juce::String (count) + "\r\n";
                 if (canonical) head += "Content-Location: /stable/recording.wav\r\n";
                 if (start > 0) ++farRequests;
+                else ++initialRequests;
                 if (partial) head += "Content-Range: bytes " + juce::String (start + (malformed ? 1 : 0)) + "-" + juce::String (end)
                                         + "/" + juce::String (size) + "\r\n";
                 if (mime) head += genericMime ? "Content-Type: application/octet-stream\r\n" : "Content-Type: audio/wav\r\n";
@@ -152,7 +153,7 @@ struct WavServer
     std::atomic_int davFiles {}, expiredStatus {}, minimumGeneration {};
     juce::WaitableEvent davBlocked;
     std::atomic_bool canonical {}, alternateAudio {}, mime { true }, genericMime {};
-    std::atomic_int bytes {}, farRequests {}, redirectPort {}, requests {};
+    std::atomic_int bytes {}, farRequests {}, initialRequests {}, redirectPort {}, requests {};
     std::atomic_int failFar {};
     std::atomic_bool holdFar {};
     juce::WaitableEvent farBlocked;

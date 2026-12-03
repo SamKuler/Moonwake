@@ -477,6 +477,7 @@ public:
         }
         testPreload (directory);
         testPreloadQueue (directory);
+        testRecentPlayback (directory);
         testStalledSeek (directory);
         testBudget (directory);
         testExpiredAddress (directory, imported);
@@ -579,6 +580,147 @@ private:
         expect (pumpUntil ([&] { return ! player.getViewState().loading; }));
     }
 
+    void testRecentPlayback (const juce::File& directory)
+    {
+        beginTest ("Previous reuses played audio offline after next-track preload targets move on");
+        std::array<std::unique_ptr<WavServer>, 3> servers;
+        std::array<ResolvedMusicResource, 3> resources;
+        for (size_t i = 0; i < servers.size(); ++i)
+        {
+            servers[i] = std::make_unique<WavServer>();
+            resources[i] = servers[i]->resource();
+        }
+        std::atomic_int resolutions {};
+        std::atomic_bool offline {};
+        OfflinePlayer player (std::make_unique<LibraryAudioBackend>(), {}, directory.getChildFile ("covers"),
+                              directory.getChildFile ("recent-queue"), MusicSourceStore (directory.getChildFile ("recent-queue.xml")));
+        player.setRemotePlaybackResolver ([&] (const TrackSource& source, const std::atomic_bool&, ResolvedMusicResource& resource)
+        {
+            ++resolutions;
+            if (offline) return juce::Result::fail ("The source is offline.");
+            resource = resources[static_cast<size_t> (source.itemId.getIntValue())];
+            return juce::Result::ok();
+        });
+        std::vector<TrackMetadataResult> tracks;
+        std::vector<juce::String> ids;
+        for (int i = 0; i < 3; ++i)
+        {
+            auto track = importedTrack(); track.track.source.itemId = juce::String (i);
+            ids.push_back (track.track.id); tracks.push_back (std::move (track));
+        }
+        player.importPreparedTracks (std::move (tracks), "all");
+        expect (player.playLibraryTracks (ids));
+        expect (pumpUntil ([&]
+        {
+            player.synchronizePlayback();
+            return ! player.getViewState().loading && player.musicSources().audioPreloadStatus().startsWith ("3 of 3");
+        }));
+        expect (player.setPlaying (false));
+        for (int i = 1; i < 3; ++i)
+        {
+            expect (player.nextTrack());
+            expect (pumpUntil ([&] { player.synchronizePlayback(); return ! player.getViewState().loading; }));
+            expectEquals (player.getPlaylist().getSelectedTrack()->libraryId, ids[static_cast<size_t> (i)]);
+        }
+        const auto calls = resolutions.load();
+        std::array<int, 3> requests;
+        offline = true;
+        for (size_t i = 0; i < servers.size(); ++i)
+        {
+            requests[i] = servers[i]->requests.load();
+            servers[i]->stopping = true;
+            servers[i]->listener.close();
+            servers[i]->worker.join();
+        }
+        for (int i = 1; i >= 0; --i)
+        {
+            expect (player.previousTrack());
+            expect (pumpUntil ([&] { return ! player.getViewState().loading; }));
+            expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
+            expectEquals (player.getPlaylist().getSelectedTrack()->libraryId, ids[static_cast<size_t> (i)]);
+            expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 0.0, 0.001);
+            expect (! player.isPlaying());
+            expect (player.seekToSeconds (5.0));
+            expect (pumpUntil ([&] { return ! player.getViewState().loading; }));
+            expect (player.previousTrack());
+            expect (pumpUntil ([&] { return ! player.getViewState().loading; }));
+            expectEquals (player.getPlaylist().getSelectedTrack()->libraryId, ids[static_cast<size_t> (i)]);
+            expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 0.0, 0.001);
+        }
+        expectEquals (resolutions.load(), calls);
+        for (size_t i = 0; i < servers.size(); ++i) expectEquals (servers[i]->requests.load(), requests[i]);
+
+        beginTest ("Recent playback retention is bounded and yields its disk budget to foreground audio");
+        WavServer media (6000);
+        media.ignore = true;
+        for (const bool tightBudget : { false, true })
+        {
+            RemotePlaybackService service (directory.getChildFile (tightBudget ? "recent-pressure" : "recent-limit"));
+            const auto budget = static_cast<juce::int64> (media.wav.getDataSize()) * 2;
+            if (tightBudget) service.cacheForMaintenance().setBudget (budget);
+            std::atomic_int callsForSource {};
+            service.setResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+            { ++callsForSource; resource = media.resource(); return juce::Result::ok(); });
+            juce::AudioBuffer<float> pcm (1, 1);
+            TrackSource source;
+            source.kind = TrackSource::Kind::catalog; source.provider = "fixture";
+            const auto read = [&] (int index)
+            {
+                source.itemId = juce::String (index);
+                auto lease = service.reference (source)(juce::AudioChannelSet::stereo());
+                auto state = PreparedRead::pending;
+                expect (pumpUntil ([&] { state = lease->read (pcm, 123, 1); return state != PreparedRead::pending; }));
+                expect (state == PreparedRead::ready, lease->error());
+                expect (lease->error().isEmpty(), lease->error());
+                expectWithinAbsoluteError (pcm.getSample (0, 0), WavServer::sample (123) / 32768.0f, 0.00001f);
+                service.cancelAll();
+                service.setPreloadTargets ({});
+            };
+            for (int i = 0; i < 10; ++i) read (i);
+            const auto recentCalls = callsForSource.load();
+            const auto recentRequests = media.requests.load();
+            read (9);
+            expectEquals (callsForSource.load(), recentCalls);
+            expectEquals (media.requests.load(), recentRequests);
+            read (0);
+            expectEquals (callsForSource.load(), recentCalls + 1);
+            service.clearPreloads();
+            const std::atomic_bool cancelled {};
+            service.preloadCleanup() (cancelled);
+            RemoteAudioCache::Usage usage;
+            expect (service.cacheForMaintenance().inspectUsage (true, cancelled, usage).wasOk());
+            if (tightBudget) expect (usage.used <= budget);
+            const auto clearedCalls = callsForSource.load();
+            read (0);
+            expectEquals (callsForSource.load(), clearedCalls + 1);
+        }
+
+        beginTest ("Leaving an incomplete whole response releases its download and cache reservation");
+        WavServer whole;
+        whole.ignore = true;
+        whole.gateAfterBytes = 512 * 1024;
+        whole.gateBody = true;
+        RemotePlaybackService partial (directory.getChildFile ("recent-incomplete"));
+        partial.setResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+        { resource = whole.resource(); return juce::Result::ok(); });
+        TrackSource source;
+        source.kind = TrackSource::Kind::catalog; source.provider = "fixture"; source.itemId = "partial-whole";
+        auto lease = partial.reference (source)(juce::AudioChannelSet::stereo());
+        juce::AudioBuffer<float> pcm (1, 1);
+        expect (pumpUntil ([&] { return lease->read (pcm, 0, 1) == PreparedRead::ready; }));
+        expect (whole.bodyGated.wait (2000));
+        lease.reset();
+        partial.cancelAll();
+        const std::atomic_bool cancelled {};
+        RemoteAudioCache::Usage usage;
+        expect (pumpUntil ([&]
+        {
+            return partial.cacheForMaintenance().inspectUsage (false, cancelled, usage).wasOk() && usage.used == 0;
+        }));
+        expect (whole.bytes.load() < static_cast<int> (whole.wav.getDataSize()));
+        whole.gateBody = false;
+    }
+
     void testStalledSeek (const juce::File& directory)
     {
         beginTest ("A new seek releases a stalled decoder read and reuses the resolved address");
@@ -610,7 +752,7 @@ private:
         server.holdFar = false;
         expect (ready);
         expectEquals (resolves.load(), before);
-        expectEquals (server.requests.load() - server.farRequests.load(), 1, "Seek handoff keeps the active byte session.");
+        expectEquals (server.initialRequests.load(), 1, "Seek handoff keeps the active byte session.");
         expect (! player.isPlaying());
         expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 3.0, 0.001);
     }
@@ -676,9 +818,9 @@ private:
         for (const int code : { 401, 403 })
         {
             WavServer media;
-            media.expiredStatus = code;
             media.canonical = code == 401;
             RemotePlaybackService playback (directory.getChildFile (juce::Uuid().toString()));
+            if (code == 403) playback.cacheForMaintenance().setBudget (2 * RemoteAudioDownload::blockSize);
             std::atomic_int calls {};
             playback.setResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& r)
             {
@@ -690,7 +832,16 @@ private:
             auto lease = playback.reference (track)(juce::AudioChannelSet::stereo());
             juce::AudioBuffer<float> sample (1, 1);
             expect (pumpUntil ([&] { return lease->read (sample, 0, 1) == PreparedRead::ready; }));
-            constexpr int seek = 610125;
+            if (code == 403)
+                expect (pumpUntil ([&] { return lease->read (sample, 150000, 1) == PreparedRead::ready; }));
+            media.expiredStatus = code;
+            lease.reset();
+            playback.cancelAll();
+            playback.setPreloadTargets ({});
+            lease = playback.reference (track)(juce::AudioChannelSet::stereo());
+            expect (pumpUntil ([&] { return lease->read (sample, 0, 1) == PreparedRead::ready; }));
+            expectEquals (calls.load(), 1);
+            const int seek = code == 403 ? 300000 : 610125;
             expect (pumpUntil ([&] { return lease->read (sample, seek, 1) == PreparedRead::ready; }), lease->error());
             expectWithinAbsoluteError (sample.getSample (0, 0), WavServer::sample (seek) / 32768.0f, 0.00001f);
             expectEquals (calls.load(), 2);
@@ -997,7 +1148,7 @@ private:
         player.setRemotePlaybackResolver ({});
         server.hold = false;
         expect (pumpUntil ([&] { return ! player.getViewState().loading; }));
-        expectEquals (server.requests.load(), 1);
+        expectEquals (server.initialRequests.load(), 1);
         const auto published = player.getPlaybackQueueVersion();
         player.setRemotePlaybackResolver ({});
         expect (player.getPlaybackQueueVersion() == published);
@@ -1017,7 +1168,7 @@ private:
             OfflinePlayer player (std::make_unique<LibraryAudioBackend>(), {}, directory.getChildFile ("covers"),
                                   directory.getChildFile (fail ? "previous-failed" : "previous-ready"), MusicSourceStore (directory.getChildFile ("previous-config.xml")));
             expect (player.musicSources().setAudioCachePolicy (false, 0).wasOk());
-            player.setRemotePlaybackResolver ([gates, fail, r = server.resource()] (const TrackSource&, const std::atomic_bool& cancelled,
+            const RemotePlaybackService::Resolver resolver = [gates, fail, r = server.resource()] (const TrackSource&, const std::atomic_bool& cancelled,
                                                                                     ResolvedMusicResource& result)
             {
                 if (gates->hold)
@@ -1028,7 +1179,8 @@ private:
                 }
                 result = r;
                 return juce::Result::ok();
-            });
+            };
+            player.setRemotePlaybackResolver (resolver);
             auto b = importedTrack();
             const auto bid = b.track.id;
             TrackMetadataReader reader;
@@ -1040,6 +1192,7 @@ private:
             expect (player.selectTrack (1));
             expect (pumpUntil ([&] { return ! player.getViewState().loading; }));
             expect (player.selectTrack (2));
+            player.setRemotePlaybackResolver (resolver);
             gates->hold = true;
             expect (player.previousTrack());
             expect (gates->entered.wait (2000));
@@ -1373,6 +1526,143 @@ public:
         }
     }
 } remoteRecordingTransitionTests;
+
+class RemotePlaybackRetentionTests final : public juce::UnitTest
+{
+public:
+    RemotePlaybackRetentionTests() : UnitTest ("RemotePlaybackRetention", "sources") {}
+
+    void runTest() override
+    {
+        testCancelledSuccessor();
+        testRetiredBudget();
+    }
+
+private:
+    struct ResolverGate
+    {
+        juce::WaitableEvent entered, release { true };
+        void wait() { entered.signal(); release.wait(); }
+    };
+
+    static TrackSource source (const juce::String& id)
+    {
+        TrackSource value;
+        value.kind = TrackSource::Kind::catalog;
+        value.provider = "retention-fixture";
+        value.itemId = id;
+        return value;
+    }
+
+    void finishReaders()
+    {
+        auto finished = std::make_shared<bool> (false);
+        RemotePlaybackService::afterPendingCleanup ([finished] { *finished = true; });
+        expect (pumpUntil ([&] { return *finished; }), "Playback workers must finish before their fixtures are destroyed.");
+    }
+
+    void expectReady (const std::shared_ptr<PreparedAudioReader>& reader)
+    {
+        juce::AudioBuffer<float> pcm (1, 1);
+        auto state = PreparedRead::pending;
+        expect (pumpUntil ([&] { state = reader->read (pcm, 123, 1); return state != PreparedRead::pending; }));
+        expect (state == PreparedRead::ready, reader->error());
+        if (state == PreparedRead::ready)
+            expectWithinAbsoluteError (pcm.getSample (0, 0), WavServer::sample (123) / 32768.0f, 0.00001f);
+    }
+
+    void testCancelledSuccessor()
+    {
+        beginTest ("Cancelling an unopened successor releases the abandoned whole response");
+        WavServer whole, small (6000);
+        whole.ignore = true;
+        whole.gateAfterBytes = 512 * 1024;
+        whole.gateBody = true;
+        const auto directory = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        juce::ScopeGuard cleanup { [&] { deleteTestDirectory (directory); } };
+        juce::ScopeGuard finish { [&] { finishReaders(); } };
+        auto firstGate = std::make_shared<ResolverGate>();
+        auto secondGate = std::make_shared<ResolverGate>();
+        RemotePlaybackService service (directory);
+        juce::ScopeGuard release { [&]
+        {
+            firstGate->release.signal();
+            secondGate->release.signal();
+            whole.gateBody = false;
+        } };
+        service.setResolver ([firstGate, secondGate, large = whole.resource(), tiny = small.resource()]
+            (const TrackSource& track, const std::atomic_bool&, ResolvedMusicResource& resource)
+        {
+            if (track.itemId == "first-gate") firstGate->wait();
+            if (track.itemId == "second-gate") secondGate->wait();
+            resource = track.itemId == "whole" ? large : tiny;
+            return juce::Result::ok();
+        });
+        auto original = service.reference (source ("whole")) (juce::AudioChannelSet::stereo());
+        expectReady (original);
+        expect (whole.bodyGated.wait (2000));
+        auto first = service.reference (source ("first-gate")) (juce::AudioChannelSet::stereo());
+        expect (firstGate->entered.wait (2000));
+        auto second = service.reference (source ("second-gate")) (juce::AudioChannelSet::stereo());
+        auto successor = service.reference (source ("whole")) (juce::AudioChannelSet::stereo());
+        original.reset();
+        firstGate->release.signal();
+        expect (secondGate->entered.wait (2000));
+        successor.reset();
+        secondGate->release.signal();
+        expectReady (second);
+        const std::atomic_bool cancelled {};
+        RemoteAudioCache::Usage usage;
+        expect (pumpUntil ([&]
+        {
+            return service.cacheForMaintenance().inspectUsage (false, cancelled, usage).wasOk()
+                && usage.used <= static_cast<juce::int64> (2 * small.wav.getDataSize());
+        }), "The cancelled whole response still owns its cache reservation.");
+    }
+
+    void testRetiredBudget()
+    {
+        beginTest ("Foreground playback reclaims retired audio while a preload resolver is blocked");
+        WavServer large, small (6000);
+        large.ignore = true;
+        const auto directory = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        juce::ScopeGuard cleanup { [&] { deleteTestDirectory (directory); } };
+        juce::ScopeGuard finish { [&] { finishReaders(); } };
+        auto gate = std::make_shared<ResolverGate>();
+        RemotePlaybackService service (directory);
+        juce::ScopeGuard release { [&] { gate->release.signal(); } };
+        service.cacheForMaintenance().setBudget (static_cast<juce::int64> (large.wav.getDataSize() + 8 * small.wav.getDataSize()));
+        service.setResolver ([gate, full = large.resource(), tiny = small.resource()]
+            (const TrackSource& track, const std::atomic_bool&, ResolvedMusicResource& resource)
+        {
+            if (track.itemId == "preload") gate->wait();
+            resource = track.itemId.startsWith ("large") ? full : tiny;
+            return juce::Result::ok();
+        });
+        {
+            auto reader = service.reference (source ("large-old")) (juce::AudioChannelSet::stereo());
+            expectReady (reader);
+            expect (pumpUntil ([&]
+            {
+                const auto published = directory.findChildFiles (juce::File::findFiles, false, "*.audio");
+                return published.size() == 1 && published[0].getSize() == static_cast<juce::int64> (large.wav.getDataSize());
+            }), "The oldest whole response must finish before it becomes recent audio.");
+        }
+        for (int index = 0; index < 7; ++index)
+        {
+            auto reader = service.reference (source ("small-" + juce::String (index))) (juce::AudioChannelSet::stereo());
+            expectReady (reader);
+        }
+        service.setPreloadTargets ({ source ("preload") });
+        expect (gate->entered.wait (2000));
+        {
+            auto reader = service.reference (source ("small-last")) (juce::AudioChannelSet::stereo());
+            expectReady (reader);
+        }
+        auto foreground = service.reference (source ("large-new")) (juce::AudioChannelSet::stereo());
+        expectReady (foreground);
+    }
+} remotePlaybackRetentionTests;
 
 static RemotePlaybackTests remotePlaybackTests;
 #endif

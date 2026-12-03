@@ -418,3 +418,10 @@ bool RemoteAudioDownload::matchesRequest (const ResolvedMusicResource& resourceT
 {
     return requestIdentity == requestKey (resourceToMatch) && status->getError().isEmpty();
 }
+
+bool RemoteAudioDownload::canRetainAfterPlayback() const
+{
+    const std::lock_guard lock (mutex);
+    // Incomplete whole responses need their owner to release the transport.
+    return ! receivingWhole || complete;
+}
