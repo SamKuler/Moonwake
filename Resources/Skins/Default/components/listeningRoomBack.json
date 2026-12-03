@@ -28,6 +28,37 @@
       }
     },
     {
+      "id": "label-shadow",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds",
+        "inset": {
+          "left": 27,
+          "right": 4
+        }
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceControl"
+      },
+      "fontSize": {
+        "$ref": "metrics.textControl"
+      },
+      "color": {
+        "$ref": "colors.listening.artworkTextShadow"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "transform": {
+        "translateY": {
+          "$ref": "metrics.artworkTextShadowOffset"
+        }
+      }
+    },
+    {
       "id": "label",
       "type": "text",
       "frame": {
@@ -52,6 +83,29 @@
       "align": "left",
       "maxLines": 1,
       "overflow": "ellipsis"
+    },
+    {
+      "id": "back-shadow",
+      "type": "path",
+      "data": "M12 5 L5 12 L12 19 M5 12 L19 12",
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.listening.artworkTextShadow"
+        },
+        "width": 1.6,
+        "cap": "round"
+      },
+      "transform": {
+        "scaleX": 0.75,
+        "scaleY": 0.75,
+        "translateX": 1,
+        "translateY": {
+          "$expr": "((bounds.height-18)*0.5) + token.metrics.artworkTextShadowOffset"
+        },
+        "pivotX": 0,
+        "pivotY": 0
+      }
     },
     {
       "id": "back",
@@ -106,6 +160,12 @@
       "focus.opacity": 0,
       "back.opacity": {
         "$ref": "metrics.disabledTextOpacity"
+      },
+      "label-shadow.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      },
+      "back-shadow.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
       }
     },
     "focused": {
@@ -150,7 +210,9 @@
       "properties": [
         "focus.opacity",
         "label.opacity",
-        "back.opacity"
+        "back.opacity",
+        "label-shadow.opacity",
+        "back-shadow.opacity"
       ]
     },
     "focused": {

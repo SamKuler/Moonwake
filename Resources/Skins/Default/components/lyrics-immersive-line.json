@@ -3,6 +3,36 @@
   "target": "label",
   "layers": [
     {
+      "id": "label-shadow",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds"
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceLyricsCurrent"
+      },
+      "fontSize": {
+        "$ref": "metrics.lyricsCurrentText"
+      },
+      "color": {
+        "$ref": "colors.listening.artworkTextShadow"
+      },
+      "align": "left",
+      "maxLines": 32,
+      "overflow": "clip",
+      "opacity": {
+        "$ref": "metrics.lyricsInactiveOpacity"
+      },
+      "transform": {
+        "translateY": {
+          "$ref": "metrics.artworkTextShadowOffset"
+        }
+      }
+    },
+    {
       "id": "label",
       "type": "text",
       "frame": {
@@ -57,13 +87,16 @@
       "label.color": {
         "$ref": "colors.listening.text"
       },
-      "label.opacity": 1
+      "label.opacity": 1,
+      "label-shadow.opacity": 1
     },
     "hover": {
-      "label.opacity": 1
+      "label.opacity": 1,
+      "label-shadow.opacity": 1
     },
     "focused": {
-      "label.opacity": 1
+      "label.opacity": 1,
+      "label-shadow.opacity": 1
     }
   },
   "transitions": {
@@ -73,7 +106,8 @@
       },
       "easing": "easeOut",
       "properties": [
-        "label.opacity"
+        "label.opacity",
+        "label-shadow.opacity"
       ]
     },
     "hover": {
@@ -82,7 +116,8 @@
       },
       "easing": "easeOut",
       "properties": [
-        "label.opacity"
+        "label.opacity",
+        "label-shadow.opacity"
       ]
     }
   }

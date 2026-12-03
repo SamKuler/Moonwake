@@ -57,6 +57,31 @@
       }
     },
     {
+      "id": "glyph-shadow",
+      "type": "path",
+      "data": "M4.3 12 A0.7 0.7 0 1 0 5.7 12 A0.7 0.7 0 1 0 4.3 12 Z M11.3 12 A0.7 0.7 0 1 0 12.7 12 A0.7 0.7 0 1 0 11.3 12 Z M18.3 12 A0.7 0.7 0 1 0 19.7 12 A0.7 0.7 0 1 0 18.3 12 Z",
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.listening.artworkTextShadow"
+        },
+        "width": 1.8,
+        "cap": "round"
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "scaleX": 0.8333333333,
+        "scaleY": 0.8333333333,
+        "translateX": {
+          "$expr": "(bounds.width - 20) * 0.5"
+        },
+        "translateY": {
+          "$expr": "((bounds.height - 20) * 0.5) + token.metrics.artworkTextShadowOffset"
+        }
+      }
+    },
+    {
       "id": "glyph",
       "type": "path",
       "data": "M4.3 12 A0.7 0.7 0 1 0 5.7 12 A0.7 0.7 0 1 0 4.3 12 Z M11.3 12 A0.7 0.7 0 1 0 12.7 12 A0.7 0.7 0 1 0 11.3 12 Z M18.3 12 A0.7 0.7 0 1 0 19.7 12 A0.7 0.7 0 1 0 18.3 12 Z",
@@ -108,7 +133,8 @@
       "body.opacity": 0,
       "glyph.opacity": 0.35,
       "focus.opacity": 0,
-      "interaction.opacity": 0
+      "interaction.opacity": 0,
+      "glyph-shadow.opacity": 0.35
     },
     "focused": {
       "focus.opacity": 1
@@ -155,7 +181,8 @@
         "body.opacity",
         "focus.opacity",
         "glyph.opacity",
-        "interaction.opacity"
+        "interaction.opacity",
+        "glyph-shadow.opacity"
       ]
     },
     "focused": {

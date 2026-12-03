@@ -3,6 +3,38 @@
   "target": "label",
   "layers": [
     {
+      "id": "elapsed-shadow",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds",
+        "inset": {
+          "right": {
+            "$expr": "max(0, contentBounds.width - 40)"
+          }
+        }
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": {
+        "$ref": "metrics.textSecondary"
+      },
+      "color": {
+        "$ref": "colors.studio.artworkTextShadow"
+      },
+      "align": "left",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "transform": {
+        "translateY": {
+          "$ref": "metrics.artworkTextShadowOffset"
+        }
+      }
+    },
+    {
       "id": "elapsed",
       "type": "text",
       "frame": {
@@ -28,6 +60,38 @@
       "align": "left",
       "maxLines": 1,
       "overflow": "ellipsis"
+    },
+    {
+      "id": "total-shadow",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds",
+        "inset": {
+          "left": {
+            "$expr": "max(0, contentBounds.width - 40)"
+          }
+        }
+      },
+      "text": {
+        "$context": "text.secondary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": {
+        "$ref": "metrics.textSecondary"
+      },
+      "color": {
+        "$ref": "colors.studio.artworkTextShadow"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "transform": {
+        "translateY": {
+          "$ref": "metrics.artworkTextShadowOffset"
+        }
+      }
     },
     {
       "id": "total",

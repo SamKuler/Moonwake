@@ -7,6 +7,7 @@
 #include "ui/JuceSkinAdapter.h"
 #include "ui/SkinLayoutHost.h"
 #include "fixtures/SkinTestControl.h"
+#include "fixtures/TestComponentPeer.h"
 
 #include <atomic>
 
@@ -130,7 +131,7 @@ private:
     }
     void pageRendering()
     {
-        beginTest ("Listening and immersive lyrics fill the native page through its navigation and transport");
+        beginTest ("Listening and immersive lyrics fill the page through its navigation and transport");
         juce::TemporaryFile temp;
         SkinManager manager;
         SkinValidationReport report;
@@ -145,7 +146,7 @@ private:
             return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, style), &session->animations(),
                                                        session.get(), false, session.get() };
         }, renderer);
-        juce::Component window;
+        TestUiRoot window;
         window.setLookAndFeel (&adapter);
         SkinComponentBindings bindings;
         double progress = 0;
@@ -166,7 +167,7 @@ private:
         for (const auto& [id, text] : { std::pair { "nowPlaying.title", "After the Rain" },
                                         std::pair { "nowPlaying.artist", "Moonwake Sessions" } })
             dynamic_cast<juce::Label*> (bindings.find (id))->setText (text, juce::dontSendNotification);
-        for (const auto& [id, text] : { std::pair { "deck", "Deck" }, { "artwork", "Artwork" }, { "lyrics", "Lyrics" }, { "visualizer", "Visualizer" } })
+        for (const auto& [id, text] : { std::pair { "deck", "Player" }, { "artwork", "Artwork" }, { "lyrics", "Lyrics" }, { "visualizer", "Visualizer" } })
             dynamic_cast<juce::Button*> (bindings.find ("player.view." + juce::String (id)))->setButtonText (text);
         auto document = std::make_shared<LyricsDocument>();
         document->lines = { { 0, "A lantern swings above the street" }, { 4, "The last blue tram rolls by" },
@@ -195,7 +196,6 @@ private:
             lastBlur = images.ambience;
             for (auto* view : { &cover, &thumbnail, &backdrop }) view->setImage (id, title, images.cover, images.ambience);
         };
-        double minimumActive = 100, minimumNormal = 100, minimumNavigation = 100;
         const auto shot = [&] { return window.createComponentSnapshot (window.getLocalBounds()); };
         for (const bool dark : { false, true })
         for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
@@ -259,39 +259,70 @@ private:
                             expect (image.getPixelAt (x, y) == original, "Uncropped square corners must retain the album pixels");
                         }
                 }
-                // Render the actual background beneath the text, including the theme's veil.
                 const auto bg = backdrop.createComponentSnapshot (backdrop.getLocalBounds());
+                struct ReferenceBackdrop final : juce::Component
+                {
+                    juce::Image image;
+                    void paint (juce::Graphics& graphics) override
+                    {
+                        graphics.drawImageTransformed (image, juce::RectanglePlacement (juce::RectanglePlacement::fillDestination)
+                            .getTransformToFit (image.getBounds().toFloat(), getLocalBounds().toFloat()), false);
+                    }
+                } referenceBackdrop;
+                referenceBackdrop.image = lastBlur;
+                referenceBackdrop.setSize (bg.getWidth(), bg.getHeight());
+                const auto expected = referenceBackdrop.createComponentSnapshot (referenceBackdrop.getLocalBounds());
+                int maximumDifference = 0;
+                for (int y = 0; y < bg.getHeight(); y += 19)
+                    for (int x = 0; x < bg.getWidth(); x += 19)
+                    {
+                        const auto actual = bg.getPixelAt (x, y), reference = expected.getPixelAt (x, y);
+                        maximumDifference = std::max ({ maximumDifference,
+                            std::abs (actual.getRed() - reference.getRed()), std::abs (actual.getGreen() - reference.getGreen()),
+                            std::abs (actual.getBlue() - reference.getBlue()), std::abs (actual.getAlpha() - reference.getAlpha()) });
+                    }
+                expect (maximumDifference == 0, "The complete backdrop must match the fitted album; maximum channel difference: "
+                    + juce::String (maximumDifference));
+                for (const auto point : { juce::Point<int> { 0, 0 }, { size.x - 1, 0 },
+                                          { 0, size.y - 1 }, { size.x - 1, size.y - 1 } })
+                    expect (image.getPixelAt (point.x, point.y) == bg.getPixelAt (point.x, point.y),
+                            "Page chrome must preserve the full-cover background at every edge.");
                 for (const bool selected : { false, true })
                 {
-                    SkinRenderContext ctx;
-                    ctx.bounds = ctx.contentBounds = lyrics.getLocalBounds().toFloat();
-                    ctx.state.selected = selected;
-                    ctx.primaryText = "Lyric";
-                    const auto style = adapter.slotTextStyleFor (lyrics, SkinRenderTarget::lyrics, "line.text", ctx);
-                    expect (style.has_value());
-                    if (! style) continue;
-                    auto textArea = window.getLocalArea (&lyrics, lyrics.getLocalBounds());
-                    double worst = 100;
-                    for (int y = textArea.getY() + 8; y < textArea.getBottom(); y += 12)
-                        for (int x = textArea.getX() + 8; x < textArea.getRight(); x += 12)
-                            worst = std::min (worst, contrast (style->colour, bg.getPixelAt (x, y)));
-                    auto& minimum = selected ? minimumActive : minimumNormal;
-                    minimum = std::min (minimum, worst);
-                    expect (worst >= 4.5, "Lyric contrast " + juce::String (worst, 2));
+                    juce::Image text (juce::Image::ARGB, 520, 64, true, juce::SoftwareImageType());
+                    juce::Graphics graphics (text);
+                    SkinRenderContext context;
+                    context.bounds = context.contentBounds = text.getBounds().toFloat();
+                    context.state.selected = selected;
+                    context.primaryText = "Clear lyrics across the album";
+                    adapter.drawCustomSlot (graphics, lyrics, SkinRenderTarget::lyrics, "line.text",
+                                            SkinRenderTarget::label, context);
+                    for (const auto background : { juce::Colours::black, juce::Colours::white })
+                    {
+                        int legiblePixels = 0;
+                        for (int y = 0; y < text.getHeight(); ++y)
+                            for (int x = 0; x < text.getWidth(); ++x)
+                                if (contrast (text.getPixelAt (x, y), background) >= 4.5) ++legiblePixels;
+                        expect (legiblePixels >= 120, "Text and its glyph underlay must remain visible on light and dark artwork.");
+                    }
                 }
-                auto* deck = bindings.find ("player.view.deck");
-                SkinRenderContext nav;
-                nav.bounds = nav.contentBounds = deck->getLocalBounds().toFloat();
-                nav.primaryText = "Deck";
-                const auto ink = adapter.textStyleFor (*deck, SkinRenderTarget::textButton, nav);
-                expect (ink.has_value());
-                if (ink)
-                {
-                    const auto centre = window.getLocalArea (deck, deck->getLocalBounds()).getCentre();
-                    const auto value = contrast (ink->colour, bg.getPixelAt (centre.x, centre.y));
-                    minimumNavigation = std::min (minimumNavigation, value);
-                    expect (value >= 4.5, "Navigation contrast " + juce::String (value, 2));
-                }
+                if (input == art)
+                    for (const auto* id : { "transport.previous", "transport.next", "transport.shuffle",
+                                            "transport.repeatCycle", "player.fullscreen", "player.mini", "lyrics.actions" })
+                    {
+                        auto* control = bindings.find (id);
+                        if (! control->isShowing()) continue;
+                        const auto icon = control->createComponentSnapshot (control->getLocalBounds());
+                        for (const auto background : { juce::Colours::black, juce::Colours::white })
+                        {
+                            int legiblePixels = 0;
+                            for (int y = 0; y < icon.getHeight(); ++y)
+                                for (int x = 0; x < icon.getWidth(); ++x)
+                                    if (contrast (icon.getPixelAt (x, y), background) >= 3.0) ++legiblePixels;
+                            expect (legiblePixels >= 8, juce::String (id) + " must retain a visible glyph on light and dark covers; pixels: "
+                                + juce::String (legiblePixels));
+                        }
+                    }
                 const auto directory = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_CAPTURES", {});
                 if ((input == art || (input == portrait && size.x == 1040 && ! state.fullscreen)) && directory.isNotEmpty())
                 {
@@ -299,11 +330,25 @@ private:
                                       + (state.fullscreen ? "-immersive.png" : ".png");
                     const auto written = writeArtworkCapture (juce::File (directory), name, image);
                     expect (written.wasOk(), written.getErrorMessage());
+                    if (input == art && ! state.fullscreen)
+                    {
+                        state.listeningView = ListeningView::artwork;
+                        expect (host.apply (entry, window.getLocalBounds(), 1, report, WorkspaceMode::listening, state), report.toText());
+                        bindings.find ("app.status")->setVisible (false);
+                        dynamic_cast<juce::Button*> (bindings.find ("player.view.lyrics"))->setToggleState (false, juce::dontSendNotification);
+                        dynamic_cast<juce::Button*> (bindings.find ("player.view.artwork"))->setToggleState (true, juce::dontSendNotification);
+                        const auto artworkName = juce::String ("artwork-") + (dark ? "dark-" : "light-") + juce::String (size.x) + ".png";
+                        const auto artworkCapture = writeArtworkCapture (juce::File (directory), artworkName, shot());
+                        expect (artworkCapture.wasOk(), artworkCapture.getErrorMessage());
+                        state.listeningView = ListeningView::lyrics;
+                        expect (host.apply (entry, window.getLocalBounds(), 1, report, WorkspaceMode::listening, state), report.toText());
+                        bindings.find ("app.status")->setVisible (false);
+                        dynamic_cast<juce::Button*> (bindings.find ("player.view.artwork"))->setToggleState (false, juce::dontSendNotification);
+                        dynamic_cast<juce::Button*> (bindings.find ("player.view.lyrics"))->setToggleState (true, juce::dontSendNotification);
+                    }
                 }
             }
         }
-        logMessage ("Minimum contrast, active " + juce::String (minimumActive, 2) + ", normal " + juce::String (minimumNormal, 2)
-                    + ", navigation " + juce::String (minimumNavigation, 2));
         handoff (session, backdrop);
         aspectContext (skin, renderer, report, portrait, art);
         SkinLayoutState legacy;
@@ -487,7 +532,7 @@ public:
                     blurred.getHeight() - 1).isOpaque(), "Edge extension keeps the prepared album opaque");
             }
 
-        beginTest ("Reader and transport veils retain artwork through the lower reading area");
+        beginTest ("Every backdrop region preserves the fitted cover without theme panels");
         juce::TemporaryFile temp;
         SkinManager manager;
         SkinValidationReport report;
@@ -513,9 +558,10 @@ public:
             expect (written.wasOk(), written.getErrorMessage());
         };
         for (const bool dark : { false, true })
+        for (const bool reader : { false, true })
         {
             backdrop.getProperties().set (JuceSkinAdapter::styleProperty,
-                dark ? "artwork.studioLyricsReaderAmbience" : "artwork.listeningLyricsReaderAmbience");
+                juce::String (dark ? "artwork.studioLyrics" : "artwork.listeningLyrics") + (reader ? "ReaderAmbience" : "Ambience"));
             const auto render = [&] (juce::Colour colour)
             {
                 const auto image = coverImage (colour, colour);
@@ -523,21 +569,17 @@ public:
                 return backdrop.createComponentSnapshot (backdrop.getLocalBounds());
             };
             const auto black = render (juce::Colours::black), white = render (juce::Colours::white);
-            for (const int y : { 280, 520 })
+            for (const auto point : { juce::Point<int> { 20, 20 }, { 930, 280 }, { 930, 520 }, { 80, 520 }, { 1200, 810 } })
             {
-                const auto a = black.getPixelAt (930, y), b = white.getPixelAt (930, y);
-                expect (b.getRed() - a.getRed() >= (dark ? 45 : 22), "The reading area keeps a visible artwork signal");
-                const auto ink = (dark ? juce::Colour (0xffe8e8e8) : juce::Colour (0xff292929)).withAlpha (0.68f);
-                expect (contrast (ink, a) >= 4.5 && contrast (ink, b) >= 4.5,
-                    "Inactive lyrics remain readable over the darkest and brightest artwork");
+                expect (black.getPixelAt (point.x, point.y) == juce::Colours::black);
+                expect (white.getPixelAt (point.x, point.y) == juce::Colours::white,
+                        "Uniform artwork stays uniform through the reading area and both chrome edges.");
             }
-            expect (white.getPixelAt (80, 520).getRed() - black.getPixelAt (80, 520).getRed() >= 240,
-                "Transport shading is confined to the bottom chrome, leaving the album side exposed");
             const auto input = coverImage (juce::Colour (0xff275d95), juce::Colour (0xffeaa178));
             source.setImage ("capture", {}, input);
             expect (awaitArtwork ([&] { return prepared.cover == input; }));
             backdrop.setImage ("capture", {}, prepared.cover, prepared.ambience);
-            capture (dark ? "ambience-detail-dark-retina" : "ambience-detail-light-retina",
+            capture (juce::String (dark ? "ambience-detail-dark" : "ambience-detail-light") + (reader ? "-reader-retina" : "-retina"),
                 backdrop.createComponentSnapshot (backdrop.getLocalBounds(), true, 2.0f));
             capture ("ambience-detail-source", input);
             capture ("ambience-detail-prepared", prepared.ambience);

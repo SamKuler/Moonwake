@@ -57,6 +57,31 @@
       }
     },
     {
+      "id": "shuffle-shadow",
+      "type": "path",
+      "data": "M3 7 L6 7 C10 7 14 17 18 17 L21 17 M18 14 L21 17 L18 20 M3 17 L6 17 C10 17 14 7 18 7 L21 7 M18 4 L21 7 L18 10",
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.artworkTextShadow"
+        },
+        "width": 2,
+        "cap": "round"
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "scaleX": 0.75,
+        "scaleY": 0.75,
+        "translateX": {
+          "$expr": "(bounds.width-18)*0.5"
+        },
+        "translateY": {
+          "$expr": "((bounds.height-18)*0.5) + token.metrics.artworkTextShadowOffset"
+        }
+      }
+    },
+    {
       "id": "shuffle",
       "type": "path",
       "data": "M3 7 L6 7 C10 7 14 17 18 17 L21 17 M18 14 L21 17 L18 20 M3 17 L6 17 C10 17 14 7 18 7 L21 7 M18 4 L21 7 L18 10",
@@ -107,7 +132,8 @@
       "body.opacity": 0,
       "shuffle.opacity": 0.4,
       "focus.opacity": 0,
-      "interaction.opacity": 0
+      "interaction.opacity": 0,
+      "shuffle-shadow.opacity": 0.4
     },
     "focused": {
       "focus.opacity": 1
@@ -153,7 +179,8 @@
         "body.opacity",
         "focus.opacity",
         "interaction.opacity",
-        "shuffle.opacity"
+        "shuffle.opacity",
+        "shuffle-shadow.opacity"
       ]
     },
     "focused": {

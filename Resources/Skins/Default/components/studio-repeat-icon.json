@@ -3,6 +3,37 @@
   "target": "surface",
   "layers": [
     {
+      "id": "icon-shadow",
+      "type": "path",
+      "data": {
+        "$context": "icon.path"
+      },
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.artworkTextShadow"
+        },
+        "width": 2.4,
+        "cap": "round"
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "scaleX": {
+          "$expr": "bounds.width / 24"
+        },
+        "scaleY": {
+          "$expr": "bounds.height / 24"
+        },
+        "translateX": {
+          "$context": "bounds.x"
+        },
+        "translateY": {
+          "$expr": "bounds.y + token.metrics.artworkTextShadowOffset"
+        }
+      }
+    },
+    {
       "id": "icon",
       "type": "path",
       "data": {
@@ -43,10 +74,14 @@
     "pressed": {
       "icon.transform.translateY": {
         "$expr": "bounds.y + 1"
+      },
+      "icon-shadow.transform.translateY": {
+        "$expr": "(bounds.y + 1) + token.metrics.artworkTextShadowOffset"
       }
     },
     "disabled": {
-      "icon.opacity": 0.55
+      "icon.opacity": 0.55,
+      "icon-shadow.opacity": 0.55
     },
     "hover": {
       "icon.stroke.color": {

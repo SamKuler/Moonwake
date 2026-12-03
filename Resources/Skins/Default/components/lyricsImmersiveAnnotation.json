@@ -3,6 +3,34 @@
   "target": "label",
   "layers": [
     {
+      "id": "label-shadow",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds"
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceLyricsBody"
+      },
+      "fontSize": {
+        "$expr": "max(14, token.metrics.lyricsImmersiveText * 0.72)"
+      },
+      "color": {
+        "$ref": "colors.listening.artworkTextShadow"
+      },
+      "align": "left",
+      "maxLines": 32,
+      "overflow": "clip",
+      "opacity": 0.7,
+      "transform": {
+        "translateY": {
+          "$ref": "metrics.artworkTextShadowOffset"
+        }
+      }
+    },
+    {
       "id": "label",
       "type": "text",
       "frame": {
@@ -52,13 +80,16 @@
   ],
   "variants": {
     "selected": {
-      "label.opacity": 1
+      "label.opacity": 1,
+      "label-shadow.opacity": 1
     },
     "hover": {
-      "label.opacity": 1
+      "label.opacity": 1,
+      "label-shadow.opacity": 1
     },
     "focused": {
-      "label.opacity": 1
+      "label.opacity": 1,
+      "label-shadow.opacity": 1
     }
   },
   "transitions": {
@@ -68,7 +99,8 @@
       },
       "easing": "easeOut",
       "properties": [
-        "label.opacity"
+        "label.opacity",
+        "label-shadow.opacity"
       ]
     },
     "hover": {
@@ -77,7 +109,8 @@
       },
       "easing": "easeOut",
       "properties": [
-        "label.opacity"
+        "label.opacity",
+        "label-shadow.opacity"
       ]
     }
   }

@@ -53,6 +53,41 @@
       }
     },
     {
+      "id": "label-shadow",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds",
+        "inset": {
+          "left": {
+            "$ref": "metrics.controlPaddingX"
+          },
+          "right": {
+            "$ref": "metrics.controlPaddingX"
+          }
+        }
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceControl"
+      },
+      "fontSize": {
+        "$ref": "metrics.textCompact"
+      },
+      "color": {
+        "$ref": "colors.listening.artworkTextShadow"
+      },
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "transform": {
+        "translateY": {
+          "$ref": "metrics.artworkTextShadowOffset"
+        }
+      }
+    },
+    {
       "id": "label",
       "type": "text",
       "frame": {
@@ -130,7 +165,10 @@
       "active.fill": {
         "$expr": "alpha(appearance.accentLight, token.metrics.disabledTextOpacity)"
       },
-      "interaction.opacity": 0
+      "interaction.opacity": 0,
+      "label-shadow.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      }
     },
     "focused": {
       "focus.opacity": 1
@@ -177,7 +215,8 @@
         "body.opacity",
         "focus.opacity",
         "interaction.opacity",
-        "label.opacity"
+        "label.opacity",
+        "label-shadow.opacity"
       ]
     },
     "focused": {

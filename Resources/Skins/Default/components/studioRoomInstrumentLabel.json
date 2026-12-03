@@ -3,6 +3,31 @@
   "target": "label",
   "layers": [
     {
+      "id": "text-shadow",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds"
+      },
+      "text": "VOLUME",
+      "font": {
+        "$ref": "fonts.workspaceInstrumentLabel"
+      },
+      "fontSize": {
+        "$ref": "metrics.textSecondary"
+      },
+      "color": {
+        "$ref": "colors.studio.artworkTextShadow"
+      },
+      "align": "right",
+      "maxLines": 1,
+      "overflow": "ellipsis",
+      "transform": {
+        "translateY": {
+          "$ref": "metrics.artworkTextShadowOffset"
+        }
+      }
+    },
+    {
       "id": "text",
       "type": "text",
       "frame": {

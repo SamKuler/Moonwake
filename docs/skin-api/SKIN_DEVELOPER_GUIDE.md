@@ -2730,6 +2730,8 @@ online 布局提供 `player.open`、`settings.open`、`app.status` 以及常规�
 
 `frame.background` 指定无封面时的底色。renderer 的 `image-ambience` 根圆角矩形指定模糊图像的边界、圆角和透明度；`frame.overlay` 可绘制随主题变化的半透明遮罩。应用提供已准备的小图，按 cover 填充边界，并按照 `durations.pageChange` 在换曲时淡化。减少动态效果时立即切换。皮肤可以复用 Foundation 提供的 `artwork.ambience` 样式。歌词页的清晰封面可使用 `artwork.lyricsCover` 和 `contain` 呈现：封面保留原始比例与四角，比例留白处透出整页背景。歌词行沿用 `line.text` 的选中与普通文字样式，边缘使用透明度遮罩与图像混合。
 
+Default 的 Artwork 与 Lyrics 页面使用完整封面模糊图铺满窗口，导航、歌词区和播放栏共用该图。内置 `*LyricsVeil` 与 `*LyricsReaderVeil` 样式保持透明；文字通过同排版的轻微偏移文字层形成贴字阴影，线性图标使用对应路径副本。阴影沿用字体、逐字动画、路径和透明度状态，范围限于字形与图标轮廓附近。第三方皮肤仍可按自身设计使用 `frame.overlay`。
+
 ### 桌面聆听入口
 
 macOS 的 View 菜单提供桌面歌词、解锁与分析视图；Playback 菜单提供播放操作与当前歌曲视频，Help 菜单提供更新检查。持久化配置集中在应用 Settings。桌面歌词使用独立 `lyrics.desktop` renderer 和共享歌词文档；窗口尺寸、显示行数、字体与透明度属于显示偏好。歌词选项与 mini 播放器选项提供对应入口。菜单栏和全局快捷键在应用 Settings 的 Appearance → Desktop & Menu Bar、Shortcuts 分区配置，使用当前皮肤控件。
