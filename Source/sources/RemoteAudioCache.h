@@ -11,6 +11,7 @@ struct ResolvedMusicResource
     juce::int64 sizeBytes = -1;
     // Effective playback configuration; supplied by the host, never by source scripts.
     juce::String cacheScope;
+    bool allowInsecureHttp = false;
 };
 
 class RemoteStreamStatus

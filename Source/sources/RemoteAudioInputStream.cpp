@@ -17,6 +17,7 @@ juce::String cacheKey (const ResolvedMusicResource& resource, const juce::String
     juce::MemoryOutputStream fields;
     fields.writeString (resource.identity);
     fields.writeString (resource.cacheScope);
+    fields.writeBool (resource.allowInsecureHttp);
     // A cross-origin redirect drops private headers even when its final URL matches a direct request.
     fields.writeString (resource.url.getScheme().toLowerCase());
     fields.writeString (resource.url.getDomain().toLowerCase());
@@ -128,6 +129,7 @@ bool RemoteAudioDownload::fetch (juce::int64 page, bool fullRequest)
     const auto last = start + blockSize - 1;
     SourceHttpRequest req;
     req.url = resource.url;
+    req.allowInsecureHttp = resource.allowInsecureHttp;
     req.headers = resource.headers;
     req.headers.set ("Accept-Encoding", "identity");
     if (! fullRequest)

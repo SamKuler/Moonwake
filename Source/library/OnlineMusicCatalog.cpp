@@ -439,7 +439,8 @@ juce::Result OnlineMusicCatalog::resolve (const MusicSourceConfiguration& config
     if (result.status.wasOk())
     {
         resource = std::move (result.value);
-        resource.cacheScope = source->id + "\n" + source->digest + "\n" + quality;
+        resource.cacheScope = source->id + "\n" + source->digest + "\n" + quality
+            + "\nhttp=" + (source->allowInsecureHttp ? "1" : "0");
     }
     return result.status;
 }

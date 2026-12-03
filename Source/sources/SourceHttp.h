@@ -14,6 +14,7 @@ struct SourceHttpRequest
     size_t maxResponseBytes = 8 * 1024 * 1024;
     // Optional per-read cancellation in addition to the owning operation. Valid for request().
     const std::atomic_bool* cancelled = nullptr;
+    bool allowInsecureHttp = false;
 };
 
 struct SourceHttpResponse

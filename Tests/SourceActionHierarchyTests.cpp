@@ -437,6 +437,12 @@ OnlineLayoutTests onlineLayoutTests;
 #if JUCE_MAC
 #include "ui/settings/MusicSourcesPanel.h"
 
+class MusicSourcesPanelTestAccess
+{
+public:
+    static juce::PopupMenu extensionActions (MusicSourcesPanel& panel) { return panel.createExtensionActionsMenu(); }
+};
+
 namespace {
 template<class T> T* extensionFlowControl (juce::Component& root, const juce::String& title)
 {
@@ -567,11 +573,106 @@ public:
             expect (provider->isVisible());
             capture ("installed-" + juce::String (width));
         }
+        const auto httpItem = [&]
+        {
+            auto menu = MusicSourcesPanelTestAccess::extensionActions (panel);
+            juce::PopupMenu::MenuItemIterator item (menu);
+            juce::PopupMenu::Item permission;
+            while (item.next())
+            {
+                if (item.getItem().itemID == 4) permission = item.getItem();
+                else expect (! item.getItem().isTicked, "Only the permission action can be checked");
+            }
+            expect (permission.itemID == 4, "Allow HTTP menu action is available for the installed extension");
+            return permission;
+        };
+        const auto toggleHttp = [&]
+        {
+            auto item = httpItem();
+            expect (item.isEnabled && static_cast<bool> (item.action));
+            if (item.isEnabled && item.action) item.action();
+        };
+        const auto captureMenu = [&] (const juce::String& name)
+        {
+            const auto directory = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_EXTENSION_FLOW_CAPTURES", {});
+            if (directory.isEmpty()) return;
+            const auto menu = MusicSourcesPanelTestAccess::extensionActions (panel);
+            for (const auto* theme : { "listening", "studio" })
+            {
+                JuceSkinAdapter menuSkin ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+                {
+                    const auto resolved = target == SkinRenderTarget::popupMenu ? "popupMenu." + juce::String (theme) : style;
+                    return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, resolved),
+                        &session->animations(), session.get(), false, session.get() };
+                }, renderer);
+                const int border = menuSkin.getPopupMenuBorderSize();
+                int width = 1, height = 2 * border;
+                std::vector<std::pair<juce::PopupMenu::Item, int>> rows;
+                juce::PopupMenu::MenuItemIterator item (menu);
+                while (item.next())
+                {
+                    int rowWidth = 0, rowHeight = 0;
+                    menuSkin.getIdealPopupMenuItemSize (item.getItem().text, item.getItem().isSeparator, 0, rowWidth, rowHeight);
+                    width = juce::jmax (width, rowWidth); height += rowHeight;
+                    rows.emplace_back (item.getItem(), rowHeight);
+                }
+                juce::Image image (juce::Image::ARGB, width + 2 * border, height, true);
+                juce::Graphics g (image);
+                menuSkin.drawPopupMenuBackground (g, image.getWidth(), height);
+                int y = border;
+                for (const auto& [row, rowHeight] : rows)
+                {
+                    juce::Graphics::ScopedSaveState rowState (g);
+                    g.setOrigin (border, y);
+                    g.reduceClipRegion (0, 0, width, rowHeight);
+                    menuSkin.drawPopupMenuItemWithOptions (g, { 0, 0, width, rowHeight }, false, row, {});
+                    y += rowHeight;
+                }
+                auto file = juce::File (directory).getChildFile (name + "-" + theme + ".png");
+                auto output = file.createOutputStream();
+                expect (output && output->setPosition (0) && output->truncate().wasOk()
+                    && juce::PNGImageFormat().writeImageToStream (image, *output));
+            }
+        };
+        beginTest ("Allow HTTP menu action persists per extension and refresh reads the saved value");
+        expect (! httpItem().isTicked);
+        captureMenu ("http-off");
+        toggleHttp();
+        MusicSourceConfiguration reopened;
+        expect (store.load (reopened).wasOk());
+        expect (reopened.importedSources.front().allowInsecureHttp);
+        panel.refresh();
+        expect (httpItem().isTicked);
+        captureMenu ("http-on");
+        toggleHttp();
+        expect (store.load (reopened).wasOk());
+        expect (! reopened.importedSources.front().allowInsecureHttp);
+        toggleHttp();
+
+        beginTest ("A failed permission save preserves the menu checkmark and exposes the error");
+        const auto configurationFile = root.getChildFile ("sources.xml");
+        const auto savedConfiguration = root.getChildFile ("saved-sources.xml");
+        expect (configurationFile.moveFileTo (savedConfiguration));
+        expect (configurationFile.createDirectory().wasOk());
+        expect (configurationFile.getChildFile ("occupied").replaceWithText ("fixture"));
+        toggleHttp();
+        expect (httpItem().isTicked && api.view().configuration.importedSources.front().allowInsecureHttp);
+        auto* status = extensionFlowControl<juce::Label> (panel, "Source task status");
+        expect (status && status->isShowing() && status->getText().isNotEmpty());
+        expect (api.view().error.isNotEmpty());
+        expect (configurationFile.deleteRecursively());
+        expect (savedConfiguration.moveFileTo (configurationFile));
         const auto candidate = root.getChildFile ("candidate.js");
         expect (candidate.replaceWithText (R"JS(moonwake.register({name:'New extension',version:'2',providers:[{id:'test',name:'Test provider',actions:['details']}]},async()=>({items:[]}));)JS"));
         const auto inspect = [&]
         {
+            const auto pendingAction = httpItem().action;
             api.inspect (candidate);
+            panel.refresh();
+            expect (! more->isEnabled());
+            expectEquals (MusicSourcesPanelTestAccess::extensionActions (panel).getNumItems(), 0);
+            if (pendingAction) pendingAction();
+            expect (api.view().configuration.importedSources.front().allowInsecureHttp);
             const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
             while (api.view().busy && juce::Time::getMillisecondCounterHiRes() < deadline)
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
@@ -581,11 +682,16 @@ public:
         };
         beginTest ("Review isolates staged package actions and cancel preserves installed sources and choices");
         panel.setSize (640, 600);
+        const auto openedBeforeReview = httpItem().action;
         inspect();
         if (! api.view().inspected) return;
         auto staged = api.view().inspected->scriptFile;
         expect (staged.existsAsFile());
         expect (! imported->isVisible() && ! enabled->isVisible() && ! more->isVisible() && ! provider->isVisible());
+        expect (! more->isEnabled());
+        expectEquals (MusicSourcesPanelTestAccess::extensionActions (panel).getNumItems(), 0);
+        if (openedBeforeReview) openedBeforeReview();
+        expect (api.view().configuration.importedSources.front().allowInsecureHttp);
         expect (! import->isVisible() && install->isShowing() && cancel->isShowing());
         expect (! install->getBounds().intersects (cancel->getBounds()));
         capture ("review");
@@ -593,6 +699,8 @@ public:
         expect (! api.view().inspected && ! staged.existsAsFile());
         expectEquals (static_cast<int> (api.view().configuration.importedSources.size()), 1);
         expect (api.view().configuration.importedSources.front().enabled);
+        expect (api.view().configuration.importedSources.front().allowInsecureHttp);
+        expect (httpItem().isTicked && more->isShowing() && more->isEnabled());
         const auto preserved = api.view().configuration.preferences.at ("test");
         expect (preserved.catalog == original.id && preserved.playback == original.id && preserved.quality == "128k");
         expect (imported->isShowing() && enabled->isShowing() && provider->isVisible() && import->isShowing());
@@ -608,9 +716,31 @@ public:
         const auto& added = api.view().configuration.importedSources.back();
         expectEquals (imported->getText(), added.name);
         expect (! added.enabled && ! enabled->getToggleState());
+        expect (! added.allowInsecureHttp && ! httpItem().isTicked && httpItem().isEnabled);
+        imported->setSelectedItemIndex (0, juce::sendNotificationSync);
+        expect (httpItem().isTicked);
+        const auto originalMenuAction = httpItem().action;
+        imported->setSelectedItemIndex (1, juce::sendNotificationSync);
+        if (originalMenuAction) originalMenuAction();
+        expect (! httpItem().isTicked);
+        expect (api.view().configuration.importedSources.front().allowInsecureHttp);
         expect (added.scriptFile.existsAsFile());
         expectEquals (api.view().configuration.preferences.at ("test").playback, original.id);
         expect (player.getPlaybackQueue().empty());
+        beginTest ("An extension menu action expires with its panel");
+        std::function<void()> expiredAction;
+        MusicDirectoriesPanel temporaryFolders (adapter);
+        {
+            MusicSourcesPanel temporary (api, adapter, temporaryFolders);
+            const auto menu = MusicSourcesPanelTestAccess::extensionActions (temporary);
+            juce::PopupMenu::MenuItemIterator item (menu);
+            while (item.next())
+                if (item.getItem().itemID == 4) expiredAction = item.getItem().action;
+        }
+        expect (static_cast<bool> (expiredAction));
+        if (expiredAction) expiredAction();
+        expect (api.view().configuration.importedSources.front().allowInsecureHttp);
+        expect (! api.view().configuration.importedSources.back().allowInsecureHttp);
         host.setLookAndFeel (nullptr);
     }
 };

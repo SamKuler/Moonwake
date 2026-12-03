@@ -40,7 +40,9 @@ juce::String externalLyricsCacheIdentity (const MusicSourceConfiguration& config
     juce::String identity = "external-lyrics:1";
     for (const auto& source : selectedSources (configuration))
         identity += "|" + source.provider + "|" + source.catalogue->id + "|" + source.catalogue->digest
-            + "|" + source.lyrics->id + "|" + source.lyrics->digest;
+            + "|http=" + (source.catalogue->allowInsecureHttp ? "1" : "0")
+            + "|" + source.lyrics->id + "|" + source.lyrics->digest
+            + "|http=" + (source.lyrics->allowInsecureHttp ? "1" : "0");
     return juce::SHA256 (identity.toRawUTF8(), identity.getNumBytesAsUTF8()).toHexString();
 }
 

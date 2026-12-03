@@ -185,6 +185,8 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         button->setTitle (name);
         button->setTooltip (name);
     }
+    extensionActions.setTooltip ("Extension actions: Allow HTTP\nHTTP traffic is not encrypted. Enable only for a trusted extension.");
+    extensionActions.setDescription ("Allow HTTP applies to this extension's requests and returned audio URLs. HTTPS certificate verification stays enabled.");
     accept.onClick = [this]
     {
         if (sources.acceptInspected (replacementId).wasOk())
@@ -421,24 +423,44 @@ void MusicSourcesPanel::openSourceLink (bool update)
 }
 void MusicSourcesPanel::showExtensionActions()
 {
-    const auto* selected = extension();
-    if (! selected || sources.view().busy) return;
+    auto menu = createExtensionActionsMenu();
+    if (menu.getNumItems() > 0)
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&extensionActions));
+}
+
+juce::PopupMenu MusicSourcesPanel::createExtensionActionsMenu()
+{
     juce::PopupMenu menu;
+    const auto* selected = extension();
+    if (! selected || sources.view().busy || sources.view().inspected) return menu;
     menu.setLookAndFeel (&adapter);
-    menu.addItem (1, juce::String::fromUTF8 ("Replace extension…"));
-    menu.addItem (2, "Roll back extension", selected->rollbackDigest.isNotEmpty());
-    menu.addSeparator();
-    menu.addItem (3, juce::String::fromUTF8 ("Remove extension…"));
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&extensionActions),
-        [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), id = extensionId, revision = selected->digest] (int action)
+    const auto invoke = [safe = juce::Component::SafePointer<MusicSourcesPanel> (this), id = extensionId,
+                         revision = selected->digest, allowHttp = ! selected->allowInsecureHttp] (int action)
+    {
+        if (! safe || ! safe->extensionActions.isShowing() || safe->extensionId != id
+            || safe->sources.view().busy || safe->sources.view().inspected) return;
+        const auto* current = safe->extension();
+        if (! current || current->digest != revision) return;
+        if (action == 1) safe->chooseScript (id);
+        if (action == 2 && current->rollbackDigest.isNotEmpty()) safe->sources.rollback (id);
+        if (action == 3) safe->confirmRemoval (false);
+        if (action == 4)
         {
-            if (! safe || ! safe->extensionActions.isShowing() || safe->extensionId != id || safe->sources.view().busy) return;
-            const auto* current = safe->extension();
-            if (! current || current->digest != revision) return;
-            if (action == 1) safe->chooseScript (id);
-            if (action == 2 && current->rollbackDigest.isNotEmpty()) safe->sources.rollback (id);
-            if (action == 3) safe->confirmRemoval (false);
-        });
+            safe->sources.setAllowInsecureHttp (id, allowHttp);
+            safe->refresh();
+        }
+    };
+    menu.addItem (juce::PopupMenu::Item (juce::String::fromUTF8 ("Replace extension…")).setID (1)
+        .setAction ([invoke] { invoke (1); }));
+    menu.addItem (juce::PopupMenu::Item ("Roll back extension").setID (2).setEnabled (selected->rollbackDigest.isNotEmpty())
+        .setAction ([invoke] { invoke (2); }));
+    menu.addSeparator();
+    menu.addItem (juce::PopupMenu::Item ("Allow HTTP").setID (4).setTicked (selected->allowInsecureHttp)
+        .setAction ([invoke] { invoke (4); }));
+    menu.addSeparator();
+    menu.addItem (juce::PopupMenu::Item (juce::String::fromUTF8 ("Remove extension…")).setID (3)
+        .setAction ([invoke] { invoke (3); }));
+    return menu;
 }
 
 void MusicSourcesPanel::confirmRemoval (bool connection)
@@ -595,7 +617,7 @@ void MusicSourcesPanel::refreshContent()
     enabled.setButtonText (enabled.getToggleState() ? "Enabled" : "Enable");
     enabled.setTooltip (enabled.getToggleState() ? "Disable this extension" : "Enable this extension");
     enabled.setEnabled (source && ! v.busy);
-    extensionActions.setEnabled (source && ! v.busy);
+    extensionActions.setEnabled (source && ! v.busy && ! v.inspected);
     inspect.setEnabled (! v.busy);
     accept.setEnabled (v.inspected.has_value() && ! v.busy);
     dismiss.setEnabled (! v.busy);

@@ -8,6 +8,17 @@ add_compile_definitions(MOONWAKE_RELEASE_BUILD=$<BOOL:${MOONWAKE_RELEASE_BUILD}>
 if (APPLE)
     enable_language(OBJCXX)
     find_package(LibXml2 REQUIRED)
+    # Link the macOS SDK stub explicitly so Homebrew cannot supply a bundled curl dependency.
+    if (IS_DIRECTORY "${CMAKE_OSX_SYSROOT}")
+        set(MOONWAKE_MACOS_SDK "${CMAKE_OSX_SYSROOT}")
+    else()
+        execute_process(COMMAND xcrun --sdk macosx --show-sdk-path
+            OUTPUT_VARIABLE MOONWAKE_MACOS_SDK OUTPUT_STRIP_TRAILING_WHITESPACE
+            COMMAND_ERROR_IS_FATAL ANY)
+    endif()
+    find_library(MOONWAKE_SYSTEM_CURL NAMES curl
+        PATHS "${MOONWAKE_MACOS_SDK}/usr/lib" NO_DEFAULT_PATH REQUIRED)
+    set(MOONWAKE_SOURCE_HTTP_LIBRARIES "${MOONWAKE_SYSTEM_CURL}" "-framework CFNetwork")
     set(MOONWAKE_SOURCE_CREDENTIALS Source/sources/SourceCredentials_mac.mm)
     set(MOONWAKE_SOURCE_RESULT Source/sources/SourceScriptResult.mm)
     set_source_files_properties(Source/sources/SourceHttp.cpp
@@ -268,7 +279,7 @@ if (APPLE)
         Source/sources/SourceScriptBridge.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_compile_definitions(MoonwakeSourceRunner PRIVATE JUCE_USE_CURL=0)
     target_link_libraries(MoonwakeSourceRunner PRIVATE juce::juce_core MoonwakeSourceBridgeResource
-        "-framework JavaScriptCore" "-framework Foundation" "-framework Security" z)
+        "-framework JavaScriptCore" "-framework Foundation" "-framework Security" z ${MOONWAKE_SOURCE_HTTP_LIBRARIES})
 
 endif()
 
@@ -641,6 +652,7 @@ if (APPLE)
     endif()
     target_link_libraries(Moonwake PRIVATE
         LibXml2::LibXml2
+        ${MOONWAKE_SOURCE_HTTP_LIBRARIES}
         "-framework Security"
         "-framework AudioToolbox"
         "-framework AppKit"
@@ -923,6 +935,7 @@ add_executable(MoonwakeTests
         Tests/MusicSourcePageTests.cpp
         Tests/UnifiedSourcesTests.cpp
         Tests/MusicSourceRuntimeTests.cpp
+        Tests/SourceHttpTests.cpp
         Tests/MusicSourceTests.cpp
         Tests/RemotePlaybackTests.cpp
         Tests/SmartPlaylistRulesTests.cpp
@@ -1070,6 +1083,7 @@ if (APPLE)
     set_source_files_properties(Tests/PluginEditorHostTests.cpp PROPERTIES LANGUAGE OBJCXX)
     target_link_libraries(MoonwakeTests PRIVATE
         LibXml2::LibXml2
+        ${MOONWAKE_SOURCE_HTTP_LIBRARIES}
         "-framework Security"
         "-framework AudioToolbox"
         "-framework AVFoundation"

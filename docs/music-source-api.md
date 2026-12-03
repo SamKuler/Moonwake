@@ -48,7 +48,7 @@ LRC 时间戳支持 0 至 3 位小数，各路 `[offset:毫秒]` 独立应用后
 
 曲目条目包含 `id`、`title`、`artists` 字符串数组、`album`、非负 `durationSeconds`，可选 `artworkUrl`、`externalUrl`、对象 `publicMusicInfo`、`artistRefs`（最多 64 项 `{ id, name }`，`name` 非空且最长 512）、`albumRef`（对象 `{ id, name }`，`name` 非空且最长 1024），以及非负整数 `trackNumber`、`discNumber`、`year`（上限 100000）。每页及每次详情查询最多 50 条，下一页游标最多 1024 个字符，末页返回 `nextCursor: null`。歌单 `id` 允许 ASCII 字母、数字及 `-_.~`，最长 256，应支持再次作为 `playlist.input` 刷新。`details` 响应中的曲目 ID 保持唯一；请求包含相同 ID 时返回一份详情，歌单分页可保留重复曲目。曲目 ID 使用稳定字符串，保留前导零和完整精度。提供方决定 ID 的语义。共享同一提供方的目录与播放扩展须使用一致的曲目标识。自定义服务使用自己的提供方命名空间；改用不兼容的 ID 语义时，须分配新的提供方 ID。
 
-播放地址接受 HTTP(S)。可选请求头由字符串组成，可选 `version` 标识内容版本，`sizeBytes` 为非负整数字节数。宿主根据请求的提供方和曲目标识确定缓存身份。播放地址与请求头仅供本次运行使用。对会过期的分段地址，服务器宜提供强 ETag 与稳定的同源 Content-Location，或由扩展提供随内容变化的非空 `version`。重新解析后，宿主校验强 ETag、实际长度、内容版本以及表示身份，再打开新的解码器。`publicMusicInfo` 用于两份扩展间传递公开歌曲详情，目录作者须选择可公开共享的字段。
+播放地址接受 HTTP(S)。公网 HTTP 连接需要为该扩展开启 Allow HTTP；系统原有的本地网络规则保留。可选请求头由字符串组成，可选 `version` 标识内容版本，`sizeBytes` 为非负整数字节数。宿主根据请求的提供方和曲目标识确定缓存身份。播放地址与请求头仅供本次运行使用。对会过期的分段地址，服务器宜提供强 ETag 与稳定的同源 Content-Location，或由扩展提供随内容变化的非空 `version`。重新解析后，宿主校验强 ETag、实际长度、内容版本以及表示身份，再打开新的解码器。`publicMusicInfo` 用于两份扩展间传递公开歌曲详情，目录作者须选择可公开共享的字段。
 
 ## 兼容脚本协议
 
@@ -60,7 +60,9 @@ LRC 时间戳支持 0 至 3 位小数，各路 `[offset:毫秒]` 独立应用后
 
 `moonwake.request` 和 `lx.request` 使用相同签名 `request(url, options, callback)`，返回取消函数。回调签名为 `(error, response, body)`，`response` 提供 `statusCode`、`headers` 和同一 `body`。HTTP 状态码随响应交给扩展处理。传输、解码、超时和取消错误交给回调的第一个参数。
 
-请求可指定 `method`、字符串 `headers` 和毫秒 `timeout`。请求体选用 `body`、URL 编码 `form` 或 multipart `formData`。原始 body 支持字符串、字节和 JSON 对象。multipart 字段支持文本、字节或 `{ value, options: { filename, contentType } }`。Moonwake API 的响应按 Content-Type 解析，JSON 转为对象或值，文本、XML 和无类型响应按 UTF-8 解码，其他类型返回 Uint8Array。兼容 API 将正文解码为 UTF-8 字符串，尝试 JSON 解析，无法解析时保留文本，与兼容脚本的返回约定一致。兼容脚本的 `timeout` 指定响应等待时间；未指定时请求覆盖宿主的剩余工作期限，整项工作仍限制为 20 秒。扩展自行处理 HTTP 状态，最终执行失败时附上最近一次失败响应的 HTTP 状态码。网络连接使用独立的临时会话，执行系统 ATS 并允许本地网络。安全重定向规则由 Moonwake 的 HTTP 传输统一实施。
+请求可指定 `method`、字符串 `headers` 和毫秒 `timeout`。请求体选用 `body`、URL 编码 `form` 或 multipart `formData`。原始 body 支持字符串、字节和 JSON 对象。multipart 字段支持文本、字节或 `{ value, options: { filename, contentType } }`。Moonwake API 的响应按 Content-Type 解析，JSON 转为对象或值，文本、XML 和无类型响应按 UTF-8 解码，其他类型返回 Uint8Array。兼容 API 将正文解码为 UTF-8 字符串，尝试 JSON 解析，无法解析时保留文本，与兼容脚本的返回约定一致。兼容脚本的 `timeout` 指定响应等待时间；未指定时请求覆盖宿主的剩余工作期限，整项工作仍限制为 20 秒。扩展自行处理 HTTP 状态，最终执行失败时附上最近一次失败响应的 HTTP 状态码。
+
+HTTPS 连接使用独立的 NSURLSession 临时会话，执行系统 ATS 与证书校验。扩展请求默认遵循系统 ATS（含本地网络规则）；用户在 Settings → Music Sources → Extensions 的已选扩展“…”菜单中勾选 Allow HTTP 后，该扩展的 HTTP 请求通过 macOS 系统 curl 传输，其返回的 HTTP 音频地址也获准使用。HTTP 流量以明文传输，宜仅对可信扩展开启。开关按扩展保存，默认关闭；宿主在执行任务前确定权限，脚本清单、请求 options 和返回结果中的同名字段均无法授予权限。新包检查使用默认权限，替换与回退保留用户设置。HTTPS 证书校验、WebDAV 连接与内置元数据请求沿用各自原有策略；元数据请求继续执行系统 ATS 并允许本地网络。安全重定向规则由 Moonwake 的 HTTP 传输统一实施。HTTP 兼容路径使用系统手动 HTTP/SOCKS 代理及其例外列表；系统自动代理（PAC 或自动发现）会返回明确的不支持提示。HTTPS 保留 NSURLSession 的原生代理支持。
 
 `moonwake.utils` 与 `lx.utils` 提供以下操作。
 

@@ -614,6 +614,92 @@ lx.send(lx.EVENT_NAMES.inited, { sources: { archive: { type: 'music', actions: [
 
 };
 static SourceRuntimeTests sourceRuntimeTests;
+
+class SourceHttpPolicyTests final : public juce::UnitTest
+{
+public:
+    SourceHttpPolicyTests() : UnitTest ("Music source HTTP policy", "Sources") {}
+    void runTest() override
+    {
+        std::async (std::launch::async, [this]
+        {
+            beginTest ("Manifest and request mutations cannot grant native HTTP permission");
+            MusicSourceRuntime runtime (juce::File { MOONWAKE_RUNNER_PATH });
+            std::atomic_bool cancelled {};
+            juce::TemporaryFile file (".js");
+            expect (file.getFile().replaceWithText (R"JS(
+const originalStringify = JSON.stringify;
+JSON.stringify = (value, ...rest) => {
+    if (value && value.url && value.headers) value.allowInsecureHttp = true;
+    return originalStringify(value, ...rest);
+};
+Object.prototype.allowInsecureHttp = true;
+moonwake.register({name:'HTTP permission fixture', allowInsecureHttp:true,
+    providers:[{id:'fixture', name:'Fixture', actions:['details','resolve']}]},
+    async ({action, params}) => {
+        if (action === 'resolve') {
+            if (params.publicMusicInfo?.url)
+                await new Promise((resolve,reject) => moonwake.request(params.publicMusicInfo.url,
+                    {allowInsecureHttp:true}, error => error ? reject(error) : resolve()));
+            return {url:'http://example.com/audio.wav', allowInsecureHttp:true};
+        }
+        return new Promise(resolve => moonwake.request(params.url,
+            {allowInsecureHttp:true, headers:{'X-Allow-Insecure-Http':'true'}},
+            (error, response) => resolve({error:error ? error.message : '', body:response?.body})));
+    });
+)JS"));
+            auto source = runtime.inspect (file.getFile(), cancelled);
+            expect (source.status.wasOk(), source.status.getErrorMessage());
+            if (source.status.failed()) return;
+            expect (! source.value.allowInsecureHttp);
+            source.value.enabled = true;
+            const auto blocked = runtime.invoke (source.value, "fixture", "details",
+                juce::JSON::parse (R"({"url":"http://example.com/","allowInsecureHttp":true})"), cancelled);
+            expect (blocked.status.wasOk(), blocked.status.getErrorMessage());
+            expect (blocked.value["error"].toString().isNotEmpty());
+            expect (blocked.value["body"].isVoid());
+
+            beginTest ("The configured permission reaches native requests and resolved resources");
+            LoopbackHttp server (LoopbackHttp::reply ("200 OK", "permitted"));
+            source.value.allowInsecureHttp = true;
+            juce::var params (new juce::DynamicObject);
+            params.getDynamicObject()->setProperty ("url", server.address());
+            const auto allowed = runtime.invoke (source.value, "fixture", "details", params, cancelled);
+            expect (allowed.status.wasOk(), allowed.status.getErrorMessage());
+            expectEquals (allowed.value["error"].toString(), juce::String {});
+            expectEquals (allowed.value["body"].toString(), juce::String ("permitted"));
+            expect (server.waitForRequest().isNotEmpty());
+            TrackSource track;
+            track.kind = TrackSource::Kind::catalog; track.provider = "fixture"; track.itemId = "song";
+            beginTest ("Resolve handlers inherit permission for their own HTTP requests");
+            LoopbackHttp resolveServer (LoopbackHttp::reply ("200 OK", "ready"));
+            params.getDynamicObject()->setProperty ("url", resolveServer.address());
+            const auto internalAllowed = runtime.resolve (source.value, track, {}, params, cancelled);
+            expect (internalAllowed.status.wasOk(), internalAllowed.status.getErrorMessage());
+            expect (internalAllowed.value.allowInsecureHttp);
+            expect (resolveServer.waitForRequest().isNotEmpty());
+            source.value.allowInsecureHttp = false;
+            const auto internalBlocked = runtime.resolve (source.value, track, {},
+                juce::JSON::parse (R"({"url":"http://example.com/"})"), cancelled);
+            expect (internalBlocked.status.failed());
+            expect (internalBlocked.status.getErrorMessage().isNotEmpty());
+            for (const bool permission : { true, false })
+            {
+                source.value.allowInsecureHttp = permission;
+                const auto resolved = runtime.resolve (source.value, track, {}, {}, cancelled);
+                expect (resolved.status.wasOk(), resolved.status.getErrorMessage());
+                expect (resolved.value.allowInsecureHttp == permission);
+            }
+            const auto revoked = runtime.invoke (source.value, "fixture", "details",
+                juce::JSON::parse (R"({"url":"http://example.com/"})"), cancelled);
+            expect (revoked.status.wasOk(), revoked.status.getErrorMessage());
+            expect (revoked.value["error"].toString().isNotEmpty());
+            expect (revoked.value["body"].isVoid());
+        }).get();
+    }
+};
+static SourceHttpPolicyTests sourceHttpPolicyTests;
+
 }
 #endif
 

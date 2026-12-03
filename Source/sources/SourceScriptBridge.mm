@@ -34,6 +34,7 @@ struct Pending
 class Network
 {
 public:
+    explicit Network (bool allowHttp) : allowInsecureHttp (allowHttp) {}
     ~Network()
     {
         for (auto& [id, job] : jobs) job.cancelled->store (true);
@@ -54,6 +55,7 @@ public:
         NSDictionary* headers = fields[@"headers"];
         if (headers.count > 128) return raise (@"Too many HTTP request headers.");
         SourceHttpRequest request;
+        request.allowInsecureHttp = allowInsecureHttp;
         request.url = juce::URL::createWithoutParsing (juce::String ([fields[@"url"] UTF8String]));
         request.method = juce::String ([fields[@"method"] UTF8String]);
         const auto timeout = [fields[@"timeout"] doubleValue];
@@ -107,6 +109,7 @@ public:
     }
 
 private:
+    const bool allowInsecureHttp;
     std::map<int, Pending> jobs;
     int nextId = 1;
 };
@@ -114,8 +117,12 @@ private:
 
 NSData* runSourceScript (NSString* source, NSString* job)
 {
+    NSDictionary* hostJob = [NSJSONSerialization JSONObjectWithData:[job dataUsingEncoding:NSUTF8StringEncoding]
+        options:0 error:nil];
+    if (! [hostJob isKindOfClass:NSDictionary.class]) return errorResult (@"Invalid source job.");
     JSContext* context = [JSContext new];
-    Network network;
+    // Capture host policy before JavaScript can modify its request object or built-ins.
+    Network network ([hostJob[@"allowInsecureHttp"] isEqual:@YES]);
     auto* networkPtr = &network;
     __block NSString* uncaught = nil;
     context.exceptionHandler = ^(JSContext*, JSValue* exception)

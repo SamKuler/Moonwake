@@ -303,6 +303,122 @@ public:
     mutable int calls = 0;
 };
 
+class SourceHttpSettingsTests final : public juce::UnitTest
+{
+public:
+    SourceHttpSettingsTests() : UnitTest ("Music source HTTP settings", "Sources") {}
+    void runTest() override
+    {
+        beginTest ("New imports default to HTTPS policy and explicit updates and rollback retain permission");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        WavServer audio;
+        const auto script = root.getChildFile ("source.js");
+        const auto code = juce::String (R"JS(
+moonwake.register({name:'HTTP settings', version:'1',
+    providers:[{id:'fixture',name:'Fixture',actions:['search','resolve']}]},
+    async ({action,params}) => {
+        if (action === 'resolve') return {url:'AUDIO_URL'};
+        if (params.query.startsWith('http://'))
+            await new Promise((resolve,reject) => moonwake.request(params.query, {},
+                error => error ? reject(error) : resolve()));
+        return {items:[{id:'song',title:'HTTP fixture',artists:['Fixture'],album:'Fixture album',durationSeconds:16}],nextCursor:null};
+    });
+)JS").replace ("AUDIO_URL", audio.resource().url.toString (true));
+        expect (script.replaceWithText (code));
+        const auto configFile = root.getChildFile ("sources.xml");
+        MusicSourceStore store (configFile);
+        MusicSourceRuntime runtime (juce::File { MOONWAKE_RUNNER_PATH });
+        auto backend = std::make_unique<LibraryAudioBackend>();
+        auto* output = backend.get();
+        OfflineSourcePlayer player (std::move (backend), {}, root.getChildFile ("covers"), root.getChildFile ("cache"), store, runtime);
+        auto& api = player.musicSources();
+        const auto completed = [&]
+        {
+            expect (await ([&] { return ! api.view().busy; }));
+            expect (api.view().error.isEmpty(), api.view().error);
+            return ! api.view().busy && api.view().error.isEmpty();
+        };
+        api.inspect (script);
+        if (! completed() || ! api.view().inspected) return;
+        expect (! api.view().inspected->allowInsecureHttp);
+        expect (api.acceptInspected().wasOk());
+        if (api.view().configuration.importedSources.empty()) return;
+        const auto id = api.view().configuration.importedSources.front().id;
+        const auto permission = [&] { return api.view().configuration.importedSources.front().allowInsecureHttp; };
+        expect (! permission());
+        expect (api.setEnabled (id, true).wasOk());
+        expect (api.setAllowInsecureHttp (id, true).wasOk());
+        MusicSourceConfiguration disk;
+        expect (store.load (disk).wasOk());
+        expect (disk.importedSources.front().allowInsecureHttp);
+        expect (script.replaceWithText (code.replace ("version:'1'", "version:'2'")));
+        api.inspect (script);
+        if (! completed()) return;
+        expect (api.acceptInspected (id).wasOk());
+        expect (permission());
+        expectEquals (api.view().configuration.importedSources.front().version, juce::String ("2"));
+        api.rollback (id);
+        if (! completed()) return;
+        expect (permission());
+        expectEquals (api.view().configuration.importedSources.front().version, juce::String ("1"));
+
+        beginTest ("Revoking permission cancels a script request captured under the previous policy");
+        juce::WaitableEvent entered, release;
+        LoopbackHttp pending ([&] (juce::StreamingSocket& socket)
+        {
+            entered.signal(); release.wait (3000);
+            LoopbackHttp::reply ("200 OK", "ready") (socket);
+        });
+        api.search (id, "fixture", pending.address());
+        expect (entered.wait (3000));
+        expect (api.setAllowInsecureHttp (id, false).wasOk());
+        expect (! api.view().busy && ! permission());
+        release.signal();
+        api.search (id, "fixture", "song");
+        if (! completed()) return;
+        expect (api.view().page && api.view().page->input == "song");
+
+        beginTest ("Policy changes refresh active audio and preserve paused position and playing intent");
+        expect (api.setAudioCachePolicy (true, 0).wasOk());
+        expect (api.useTracks ({0}, CatalogTrackAction::play).wasOk());
+        expect (await ([&] { return ! player.getViewState().loading; }));
+        expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
+        juce::AudioBuffer<float> pcm (2, 256);
+        expect (await ([&] { output->render (pcm); return pcm.getMagnitude (0, 0, pcm.getNumSamples()) > 0.001f; }));
+        expect (player.setPlaying (false));
+        expect (player.seekToSeconds (3));
+        expect (await ([&] { return ! player.getViewState().loading; }));
+        const auto requests = audio.requests.load();
+        expect (api.setAllowInsecureHttp (id, true).wasOk());
+        expect (await ([&] { return ! player.getViewState().loading; }));
+        expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
+        expect (! player.isPlaying());
+        expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 3.0, 0.001);
+        expect (audio.requests.load() > requests);
+        expect (player.setPlaying (true));
+        expect (api.setAllowInsecureHttp (id, false).wasOk());
+        expect (await ([&] { return ! player.getViewState().loading; }));
+        expect (player.isPlaying());
+        expect (player.getViewState().remotePlaybackError.isEmpty(), player.getViewState().remotePlaybackError);
+        player.clearPlaylist();
+
+        beginTest ("A failed configuration write preserves effective permission and reports the error");
+        const auto saved = configFile.loadFileAsString();
+        expect (configFile.replaceWithText ("invalid configuration"));
+        expect (api.setAllowInsecureHttp (id, true).failed());
+        expect (! permission());
+        expect (api.view().error.isNotEmpty());
+        expect (configFile.replaceWithText (saved));
+        expect (api.setAllowInsecureHttp ("missing", true).failed());
+        expect (! permission());
+        expect (store.load (disk).wasOk());
+        expect (! disk.importedSources.front().allowInsecureHttp);
+    }
+};
+static SourceHttpSettingsTests sourceHttpSettingsTests;
+
 class SourceOperationsTests final : public juce::UnitTest
 {
 public:

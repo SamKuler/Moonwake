@@ -60,6 +60,7 @@ public:
     void discardInspected();
     juce::Result acceptInspected (juce::String replaceId = {});
     juce::Result setEnabled (const juce::String& id, bool enabled);
+    juce::Result setAllowInsecureHttp (const juce::String& id, bool allow);
     void rollback (const juce::String& id);
     juce::Result removeSource (const juce::String& id);
     juce::Result selectCatalogue (const juce::String& provider, const juce::String& sourceId);

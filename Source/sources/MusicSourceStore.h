@@ -27,6 +27,7 @@ struct ImportedMusicSource
     juce::String description, homepage, rollbackDigest;
     std::map<juce::String, MusicSourceProvider> providers;
     juce::String updateLog, updateUrl;
+    bool allowInsecureHttp = false;
 };
 
 struct MusicSourcePreference

@@ -20,6 +20,7 @@ public:
     void resized() override;
     void lookAndFeelChanged() override;
 private:
+    friend class MusicSourcesPanelTestAccess;
     enum Area { webDav = 1, extensions, cache, folders };
     void refreshContent();
     void timerCallback() override;
@@ -35,6 +36,7 @@ private:
     bool canImportSelection() const;
     void chooseScript (juce::String replaceId);
     void showExtensionActions();
+    juce::PopupMenu createExtensionActionsMenu();
     void confirmRemoval (bool connection);
     void preferencesChanged();
     void updatePreferences();

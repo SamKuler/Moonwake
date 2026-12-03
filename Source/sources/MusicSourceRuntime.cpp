@@ -278,6 +278,7 @@ JsonResult invokeSource (const juce::File& executable, const ImportedMusicSource
     fields->setProperty ("provider", provider);
     fields->setProperty ("action", action);
     fields->setProperty ("params", params);
+    fields->setProperty ("allowInsecureHttp", source.allowInsecureHttp);
     auto digest = source.digest;
     return run (executable, source.scriptFile, digest, request, job);
 }
@@ -309,6 +310,7 @@ MusicSourceJobResult<ResolvedMusicResource> MusicSourceRuntime::resolve (const I
     auto& resource = output.value;
     resource.url = juce::URL::createWithoutParsing (value["url"].toString());
     resource.identity = track.identity();
+    resource.allowInsecureHttp = source.allowInsecureHttp;
     for (auto key : { "version", "mimeType" })
         if (value.hasProperty (key) && (! value[key].isString() || value[key].toString().length() > 1024))
             return fail<ResolvedMusicResource> ("Invalid playback resource metadata.");

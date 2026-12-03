@@ -130,6 +130,32 @@ public:
             progressive.gateBody = false;
         }
 
+        beginTest ("HTTP permissions isolate live downloads and cached bytes for the same resource");
+        {
+            WavServer permissionServer;
+            RemoteAudioCache isolated (directory.getChildFile ("http-permission"));
+            auto resource = permissionServer.resource();
+            resource.allowInsecureHttp = true;
+            auto allowed = isolated.open (resource, cancelled);
+            expect (allowed.stream != nullptr, allowed.error);
+            if (allowed.stream)
+            {
+                allowed.stream->setPosition (44 + 123 * 2);
+                expectEquals (static_cast<int> (allowed.stream->readShort()), static_cast<int> (WavServer::sample (123)));
+                const auto requests = permissionServer.requests.load();
+                permissionServer.alternateAudio = true;
+                resource.allowInsecureHttp = false;
+                auto restricted = isolated.open (resource, cancelled);
+                expect (restricted.stream != nullptr, restricted.error);
+                if (restricted.stream)
+                {
+                    restricted.stream->setPosition (44 + 123 * 2);
+                    expectEquals (static_cast<int> (restricted.stream->readShort()), static_cast<int> (WavServer::sample (123)) + 333);
+                    expect (permissionServer.requests.load() > requests);
+                }
+            }
+        }
+
         beginTest ("Optional cache exhaustion leaves the playing stream readable");
         {
             WavServer limited;
@@ -649,6 +675,44 @@ private:
         }
         expectEquals (resolutions.load(), calls);
         for (size_t i = 0; i < servers.size(); ++i) expectEquals (servers[i]->requests.load(), requests[i]);
+
+        beginTest ("Revoking HTTP permission discards recent audio and its resolved address");
+        {
+            WavServer permissionServer;
+            RemotePlaybackService service (directory.getChildFile ("recent-http-permission"));
+            std::atomic_int permissionResolutions {};
+            const auto configure = [&] (bool allow)
+            {
+                service.setResolver ([&, allow] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+                {
+                    ++permissionResolutions;
+                    resource = permissionServer.resource();
+                    resource.cacheScope = "same-extension";
+                    resource.allowInsecureHttp = allow;
+                    return juce::Result::ok();
+                });
+            };
+            TrackSource source;
+            source.kind = TrackSource::Kind::catalog; source.provider = "fixture"; source.itemId = "song";
+            const auto read = [&] (float offset)
+            {
+                auto reader = service.reference (source)(juce::AudioChannelSet::stereo());
+                juce::AudioBuffer<float> pcm (1, 1);
+                expect (pumpUntil ([&] { return reader->read (pcm, 123, 1) != PreparedRead::pending; }));
+                expect (reader->error().isEmpty(), reader->error());
+                expectWithinAbsoluteError (pcm.getSample (0, 0), (WavServer::sample (123) + offset) / 32768.0f, 0.00001f);
+                service.cancelAll();
+                service.setPreloadTargets ({});
+            };
+            configure (true);
+            read (0);
+            const auto requestsBeforeRevocation = permissionServer.requests.load();
+            permissionServer.alternateAudio = true;
+            configure (false);
+            read (333);
+            expectEquals (permissionResolutions.load(), 2);
+            expect (permissionServer.requests.load() > requestsBeforeRevocation);
+        }
 
         beginTest ("Recent playback retention is bounded and yields its disk budget to foreground audio");
         WavServer media (6000);
@@ -1253,6 +1317,7 @@ private:
         {
             ++resolveCount;
             r = server.resource();
+            r.allowInsecureHttp = true;
             return juce::Result::ok();
         });
         TrackMetadataResult remote;
@@ -1290,7 +1355,7 @@ private:
         expect (! player->isPlaying());
         expectWithinAbsoluteError (player->getCurrentPositionSeconds(), 12.0, 0.0001);
 
-        beginTest ("Remote output routes real PCM through stereo, 5.1, 5.1.2 and 7.1.2");
+        beginTest ("Opt-in HTTP output routes real PCM through stereo, 5.1, 5.1.2 and 7.1.2");
         auto referenceBackend = std::make_unique<LibraryAudioBackend>();
         auto* referenceDevice = referenceBackend.get();
         OfflinePlayer reference (std::move (referenceBackend), {}, directory.getChildFile ("covers"), directory.getChildFile ("reference"));

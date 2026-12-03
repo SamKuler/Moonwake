@@ -103,6 +103,7 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
             source.digest = entry->getStringAttribute ("digest");
             source.rollbackDigest = entry->getStringAttribute ("rollbackDigest");
             source.enabled = entry->getBoolAttribute ("enabled");
+            source.allowInsecureHttp = entry->getBoolAttribute ("allowInsecureHttp", false);
             const bool legacy = root->getIntAttribute ("version") == 1;
             const auto protocol = entry->getStringAttribute ("protocol");
             if (! legacy && protocol != "moonwake1" && protocol != "lxDesktop")
@@ -187,6 +188,7 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
         entry->setAttribute ("digest", source.digest);
         entry->setAttribute ("rollbackDigest", source.rollbackDigest);
         entry->setAttribute ("enabled", source.enabled);
+        entry->setAttribute ("allowInsecureHttp", source.allowInsecureHttp);
         entry->setAttribute ("protocol", source.protocol == MusicSourceProtocol::lxDesktop ? "lxDesktop" : "moonwake1");
         entry->setAttribute ("description", source.description);
         entry->setAttribute ("homepage", source.homepage);

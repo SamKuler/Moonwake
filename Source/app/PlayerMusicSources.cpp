@@ -237,13 +237,13 @@ juce::String preferredCatalog (const MusicSourceConfiguration& config, const juc
 
 Binding sourceBinding (const ImportedMusicSource& source, const MusicSourceConfiguration& config, const juce::String& provider = {})
 {
-    return [id = source.id, digest = source.digest, enabled = source.enabled, rollback = source.rollbackDigest,
+    return [id = source.id, digest = source.digest, enabled = source.enabled, allowHttp = source.allowInsecureHttp, rollback = source.rollbackDigest,
             provider, preference = preferredCatalog (config, provider)] (const MusicSourceConfiguration& current)
     {
         const auto entry = byId (current.importedSources, id);
         const auto choice = preferredCatalog (current, provider);
         return entry != current.importedSources.end() && entry->digest == digest && entry->enabled == enabled
-            && entry->rollbackDigest == rollback && (choice.isEmpty() || choice == id || choice == preference);
+            && entry->allowInsecureHttp == allowHttp && entry->rollbackDigest == rollback && (choice.isEmpty() || choice == id || choice == preference);
     };
 }
 
@@ -251,13 +251,14 @@ juce::String contentIdentity (const MusicSourceConfiguration& config, const Trac
 {
     auto* source = OnlineMusicCatalog::contentSource (config, track.source.provider, action);
     if (action == "artwork" && track.artworkUrl.isNotEmpty()) source = OnlineMusicCatalog::selected (config, track.source.provider, false);
-    auto id = track.source.identity() + "|" + action + "|" + (source ? source->id + "|" + source->digest : juce::String {});
+    auto id = track.source.identity() + "|" + action + "|"
+        + (source ? source->id + "|" + source->digest + "|http=" + (source->allowInsecureHttp ? "1" : "0") : juce::String {});
     if (action == "artwork") id += "|" + track.artworkUrl;
     // Search, playlist and details can each supply publicMusicInfo to an independent action source.
     if (source && (action != "artwork" || track.artworkUrl.isEmpty()))
         if (const auto* catalog = OnlineMusicCatalog::selected (config, track.source.provider, false);
             catalog && catalog != source)
-            id += "|" + catalog->id + "|" + catalog->digest;
+            id += "|" + catalog->id + "|" + catalog->digest + "|http=" + (catalog->allowInsecureHttp ? "1" : "0");
     return juce::SHA256 (id.toRawUTF8(), id.getNumBytesAsUTF8()).toHexString();
 }
 
@@ -436,7 +437,7 @@ struct PlayerMusicSources::Impl
                 juce::StringArray ids;
                 for (const auto playback : { false, true })
                     if (const auto* source = OnlineMusicCatalog::selected (config, provider, playback))
-                        ids.add (source->id + "|" + source->digest);
+                        ids.add (source->id + "|" + source->digest + "|http=" + (source->allowInsecureHttp ? "1" : "0"));
                     else ids.add ({});
                 if (const auto it = config.preferences.find (provider); it != config.preferences.end()) ids.add (it->second.quality);
                 return ids;
@@ -621,6 +622,7 @@ juce::Result PlayerMusicSources::acceptInspected (juce::String replaceId)
         if (source.digest == old->digest) return impl->report (Status::fail ("This version is already installed."));
         source.id = old->id;
         source.enabled = old->enabled;
+        source.allowInsecureHttp = old->allowInsecureHttp;
         backup = ownedFile (impl->store, old->id, old->digest);
         if (auto kept = installRevision (old->scriptFile, backup, old->digest, createdBackup); kept.failed()) return impl->report (kept);
         source.rollbackDigest = old->digest;
@@ -659,6 +661,16 @@ juce::Result PlayerMusicSources::setEnabled (const juce::String& id, bool enable
     return impl->save (std::move (next));
 }
 
+juce::Result PlayerMusicSources::setAllowInsecureHttp (const juce::String& id, bool allow)
+{
+    auto next = impl->state.configuration;
+    auto source = byId (next.importedSources, id);
+    if (source == next.importedSources.end()) return impl->report (Status::fail ("Unknown music source."));
+    if (source->allowInsecureHttp == allow) return Status::ok();
+    source->allowInsecureHttp = allow;
+    return impl->save (std::move (next), source->enabled);
+}
+
 void PlayerMusicSources::rollback (const juce::String& id)
 {
     auto source = byId (impl->state.configuration.importedSources, id);
@@ -674,6 +686,7 @@ void PlayerMusicSources::rollback (const juce::String& id)
             if (result.status.failed()) { impl->finish (result.status); return; }
             auto next = impl->state.configuration;
             result.value.id = current.id; result.value.enabled = current.enabled;
+            result.value.allowInsecureHttp = current.allowInsecureHttp;
             *byId (next.importedSources, current.id) = std::move (result.value);
             const auto saved = impl->save (std::move (next), current.enabled);
             impl->finish (saved);

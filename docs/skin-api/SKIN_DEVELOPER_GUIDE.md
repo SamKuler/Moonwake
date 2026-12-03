@@ -2656,7 +2656,9 @@ online 布局提供 `player.open`、`settings.open`、`app.status` 以及常规�
 | musicSources | field.label → label，field.editor → textEditor，selector → comboBox，action → textButton，enabled → toggleButton，items → table，progress → progressBar，status → label |
 | onlineCatalog | provider → comboBox，query → textEditor，action → textButton，results → table，status → label |
 
-`musicSources.enabled` 绑定扩展启用和目录自动扫描两个开关。`state.selected` 表示该选项已开启，`state.enabled` 表示此刻可以操作。扩展关闭时，按钮文字为 `Enable`。启用后文字变为 `Enabled`，按钮使用选中态配色。再次点击即可关闭扩展。
+`musicSources.enabled` 样式槽用于扩展启用和目录自动扫描开关。`state.selected` 表示该选项已开启，`state.enabled` 表示此刻可以操作。扩展关闭时，启用按钮文字为 `Enable`。启用后文字变为 `Enabled`，按钮使用选中态配色。再次点击即可关闭扩展。
+
+已选扩展的“…”菜单提供可勾选的 `Allow HTTP` 动作，勾选状态来自该扩展保存的权限。菜单使用当前布局的 popupMenu renderer，勾选、焦点和禁用状态沿用菜单样式。扩展操作菜单在后台任务期间禁用，检查待安装包时收起。动作名称和权限语义由应用持有；扩展操作按钮的提示说明 `HTTP traffic is not encrypted. Enable only for a trusted extension.`。此选项适用于该扩展的请求及其返回音频 URL，HTTPS 继续校验证书。
 
 两个 target 的 `controlStyle.padding` 取 0–24 逻辑像素，`itemGap` 取 0–12。菜单、提示与滚动条使用当前布局的 ancillaryStyles。应用持有表单与密码，密码字段只显示掩码；切换此页时直接更新布局。
 

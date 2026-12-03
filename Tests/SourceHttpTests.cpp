@@ -1,0 +1,295 @@
+#include "sources/SourceHttp.h"
+#include "fixtures/LoopbackHttp.h"
+
+#if JUCE_MAC
+namespace
+{
+SourceHttpRequest httpRequest (const juce::String& address)
+{
+    SourceHttpRequest request;
+    request.url = juce::URL::createWithoutParsing (address);
+    request.allowInsecureHttp = true;
+    return request;
+}
+
+// A bounded two-hop origin exercises method/body preservation without relying on external servers.
+class SameOriginRedirect
+{
+public:
+    explicit SameOriginRedirect (juce::String status)
+    {
+        listener.createListener (0, "127.0.0.1");
+        address = "http://127.0.0.1:" + juce::String (listener.getBoundPort());
+        worker = std::thread ([this, code = std::move (status)]
+        {
+            for (int hop = 0; hop < 2; ++hop)
+            {
+                const std::unique_ptr<juce::StreamingSocket> connection (listener.waitForNextConnection());
+                if (! connection) return;
+                std::string request;
+                while (connection->waitUntilReady (true, 1000) == 1)
+                {
+                    char buffer[4096];
+                    const auto size = connection->read (buffer, sizeof (buffer), false);
+                    if (size <= 0) break;
+                    request.append (buffer, static_cast<size_t> (size));
+                    const auto end = request.find ("\r\n\r\n");
+                    if (end != std::string::npos)
+                    {
+                        const auto bodyLength = juce::String (request.substr (0, end)).toLowerCase()
+                            .fromFirstOccurrenceOf ("\r\ncontent-length:", false, false).getIntValue();
+                        if (request.size() >= end + 4 + static_cast<size_t> (bodyLength)) break;
+                    }
+                }
+                if (hop == 0) LoopbackHttp::reply (code, {}, "Location: /next\r\n") (*connection);
+                else
+                {
+                    received.set_value (juce::String (request));
+                    LoopbackHttp::reply ("200 OK", "ready") (*connection);
+                }
+            }
+        });
+    }
+
+    ~SameOriginRedirect() { listener.close(); if (worker.joinable()) worker.join(); }
+    juce::String waitForRequest()
+    {
+        auto result = received.get_future();
+        return result.wait_for (std::chrono::seconds (3)) == std::future_status::ready ? result.get() : juce::String {};
+    }
+    juce::String address;
+
+private:
+    juce::StreamingSocket listener;
+    std::thread worker;
+    std::promise<juce::String> received;
+};
+
+class SourceHttpTests final : public juce::UnitTest
+{
+public:
+    SourceHttpTests() : UnitTest ("SourceHttp", "Sources") {}
+
+    void runTest() override
+    {
+        std::async (std::launch::async, [this]
+        {
+            methodsAndStreams();
+            redirects();
+            boundsAndCancellation();
+        }).get();
+    }
+
+private:
+    void methodsAndStreams()
+    {
+        beginTest ("Opt-in HTTP preserves signed URLs, headers, methods, request bodies and non-2xx responses");
+        LoopbackHttp server (LoopbackHttp::reply ("418 Tea", "answer", "X-Response: preserved\r\n"));
+        auto request = httpRequest (server.address() + "/a/../signed%2fpath?token=a%2Bb&x=1&x=2");
+        request.method = "PUT";
+        request.body.append ("payload", 7);
+        request.headers.set ("X-Request", "preserved");
+        const auto response = SourceHttp::request (request);
+        expect (response.error.isEmpty(), response.error);
+        expectEquals (response.status, 418);
+        expectEquals (response.bytes.toString(), juce::String ("answer"));
+        expectEquals (response.headers["X-Response"], juce::String ("preserved"));
+        const auto received = server.waitForRequest();
+        expect (received.startsWith ("PUT /a/../signed%2fpath?token=a%2Bb&x=1&x=2 HTTP/"), received);
+        expect (received.containsIgnoreCase ("X-Request: preserved\r\n"));
+        expect (received.endsWith ("\r\n\r\npayload"));
+
+        beginTest ("Streaming ranges begin once before writes and expose the same-origin representation");
+        LoopbackHttp range (LoopbackHttp::reply ("206 Partial Content", "cde",
+            "Content-Range: bytes 2-4/10\r\nContent-Location: /canonical\r\n"));
+        request = httpRequest (range.address());
+        request.headers.set ("Range", "bytes=2-4");
+        request.headers.set ("If-Range", "\"recording\"");
+        juce::MemoryBlock streamed;
+        int begins = 0;
+        const auto partial = SourceHttp::request (request, nullptr, {
+            [&] (const SourceHttpResponse& head)
+            {
+                ++begins;
+                expectEquals (head.status, 206);
+                expectEquals (head.headers["Content-Range"], juce::String ("bytes 2-4/10"));
+                return juce::String {};
+            },
+            [&] (const void* data, size_t size)
+            {
+                expectEquals (begins, 1);
+                streamed.append (data, size);
+                return juce::String {};
+            }
+        });
+        expect (partial.error.isEmpty(), partial.error);
+        expectEquals (begins, 1);
+        expectEquals (streamed.toString(), juce::String ("cde"));
+        expect (partial.bytes.isEmpty());
+        expectEquals (partial.representationUrl.toString (true), range.address() + "/canonical");
+        const auto rangeHeaders = range.waitForRequest();
+        expect (rangeHeaders.containsIgnoreCase ("Range: bytes=2-4\r\n"));
+        expect (rangeHeaders.containsIgnoreCase ("If-Range: \"recording\"\r\n"));
+
+        beginTest ("Compressed HTTP responses decode before enforcing the response byte limit");
+        juce::MemoryOutputStream packed;
+        {
+            juce::GZIPCompressorOutputStream gzip (&packed, 6, false, 31);
+            gzip.writeText ("decoded payload", false, false, nullptr);
+        }
+        const auto compressedReply = [&] (juce::StreamingSocket& socket)
+        {
+            const auto headers = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Encoding: gzip\r\nContent-Length: "
+                               + juce::String (packed.getDataSize()) + "\r\n\r\n";
+            socket.write (headers.toRawUTF8(), static_cast<int> (headers.getNumBytesAsUTF8()));
+            socket.write (packed.getData(), static_cast<int> (packed.getDataSize()));
+        };
+        LoopbackHttp compressed (compressedReply);
+        const auto decoded = SourceHttp::request (httpRequest (compressed.address()));
+        expect (decoded.error.isEmpty(), decoded.error);
+        expectEquals (decoded.bytes.toString(), juce::String ("decoded payload"));
+        LoopbackHttp compressedLimit (compressedReply);
+        request = httpRequest (compressedLimit.address());
+        request.maxResponseBytes = 4;
+        expect (SourceHttp::request (request).error.contains ("byte limit"));
+
+        beginTest ("HEAD has headers and a single sink begin with no body");
+        LoopbackHttp head (LoopbackHttp::reply ("200 OK", {}));
+        request = httpRequest (head.address());
+        request.method = "HEAD";
+        begins = 0;
+        const auto empty = SourceHttp::request (request, nullptr, {
+            [&] (const SourceHttpResponse&) { ++begins; return juce::String {}; },
+            [&] (const void*, size_t) { expect (false, "HEAD produced a body"); return juce::String {}; }
+        });
+        expect (empty.error.isEmpty(), empty.error);
+        expectEquals (begins, 1);
+        expect (head.waitForRequest().startsWith ("HEAD / HTTP/"));
+    }
+
+    void redirects()
+    {
+        beginTest ("Cross-origin HTTP redirects keep range headers while stripping all private headers");
+        LoopbackHttp destination (LoopbackHttp::reply ("200 OK", "next", "Content-Location: https://example.invalid/private\r\n"));
+        LoopbackHttp redirect (LoopbackHttp::reply ("302 Found", "ignored", "Location: " + destination.address() + "/next\r\n"));
+        auto request = httpRequest (redirect.address());
+        for (const auto* name : { "Authorization", "Cookie", "X-Api-Key", "Referer" }) request.headers.set (name, "private");
+        request.headers.set ("Accept", "audio/*");
+        request.headers.set ("Range", "bytes=0-3");
+        request.headers.set ("If-Range", "\"version\"");
+        int begins = 0;
+        const auto response = SourceHttp::request (request, nullptr, {
+            [&] (const SourceHttpResponse&) { ++begins; return juce::String {}; }, {}
+        });
+        expect (response.error.isEmpty(), response.error);
+        expectEquals (response.bytes.toString(), juce::String ("next"));
+        expectEquals (begins, 1);
+        expectEquals (response.representationUrl.toString (true), destination.address() + "/next");
+        expect (redirect.waitForRequest().containsIgnoreCase ("Authorization: private"));
+        const auto forwarded = destination.waitForRequest();
+        for (const auto* name : { "Authorization:", "Cookie:", "X-Api-Key:", "Referer:" })
+            expect (! forwarded.containsIgnoreCase (name), forwarded);
+        expect (forwarded.containsIgnoreCase ("Accept: audio/*"));
+        expect (forwarded.containsIgnoreCase ("Range: bytes=0-3"));
+        expect (forwarded.containsIgnoreCase ("If-Range: \"version\""));
+
+        beginTest ("Cross-origin body-bearing redirects are rejected before contacting the target");
+        LoopbackHttp target (LoopbackHttp::reply ("200 OK", "unexpected"));
+        LoopbackHttp postRedirect (LoopbackHttp::reply ("307 Temporary Redirect", {}, "Location: " + target.address() + "\r\n"));
+        request = httpRequest (postRedirect.address());
+        request.method = "POST";
+        request.body.append ("private", 7);
+        expect (SourceHttp::request (request).error.contains ("unsupported redirect"));
+        expect (target.waitForRequest().isEmpty());
+
+        beginTest ("Same-origin redirects retain private headers and preserve or convert POST according to status");
+        for (const auto preserveBody : { false, true })
+        {
+            SameOriginRedirect same (preserveBody ? "307 Temporary Redirect" : "303 See Other");
+            request = httpRequest (same.address);
+            request.method = "POST";
+            request.body.append ("payload", 7);
+            request.headers.set ("Authorization", "private");
+            const auto resolved = SourceHttp::request (request);
+            expect (resolved.error.isEmpty(), resolved.error);
+            expectEquals (resolved.bytes.toString(), juce::String ("ready"));
+            const auto next = same.waitForRequest();
+            expect (next.startsWith (preserveBody ? "POST /next HTTP/" : "GET /next HTTP/"));
+            expect (next.containsIgnoreCase ("Authorization: private"));
+            expect (next.endsWith ("payload") == preserveBody);
+        }
+
+        beginTest ("HTTP redirect chains allow ten hops and reject an eleventh");
+        for (const auto hops : { 10, 11 })
+        {
+            LoopbackHttp last (LoopbackHttp::reply ("200 OK", "done"));
+            auto address = last.address();
+            std::vector<std::unique_ptr<LoopbackHttp>> chain;
+            for (int i = 0; i < hops; ++i)
+            {
+                chain.push_back (std::make_unique<LoopbackHttp> (LoopbackHttp::reply ("302 Found", {}, "Location: " + address + "\r\n")));
+                address = chain.back()->address();
+            }
+            const auto resolved = SourceHttp::request (httpRequest (address));
+            if (hops == 10)
+            {
+                expect (resolved.error.isEmpty(), resolved.error);
+                expectEquals (resolved.bytes.toString(), juce::String ("done"));
+            }
+            else
+            {
+                expect (resolved.error.contains ("unsupported redirect"), resolved.error);
+                expect (last.waitForRequest().isEmpty());
+            }
+        }
+
+        beginTest ("Redirects to non-HTTP schemes are rejected");
+        LoopbackHttp invalid (LoopbackHttp::reply ("302 Found", {}, "Location: file:///etc/hosts\r\n"));
+        expect (SourceHttp::request (httpRequest (invalid.address())).error.contains ("unsupported redirect"));
+    }
+
+    void boundsAndCancellation()
+    {
+        beginTest ("HTTP enforces body limits and clears partial buffered responses");
+        LoopbackHttp oversized (LoopbackHttp::reply ("200 OK", "four"));
+        auto request = httpRequest (oversized.address());
+        request.maxResponseBytes = 3;
+        const auto response = SourceHttp::request (request);
+        expect (response.error.contains ("byte limit"), response.error);
+        expect (response.bytes.isEmpty());
+
+        beginTest ("A sink rejection stops HTTP and preserves its error");
+        LoopbackHttp rejected (LoopbackHttp::reply ("200 OK", "body"));
+        const auto rejection = SourceHttp::request (httpRequest (rejected.address()), nullptr, {
+            [] (const SourceHttpResponse&) { return juce::String ("Range rejected"); },
+            [&] (const void*, size_t) { expect (false, "Rejected headers delivered body bytes"); return juce::String {}; }
+        });
+        expectEquals (rejection.error, juce::String ("Range rejected"));
+
+        beginTest ("A stalled HTTP response respects its deadline and either cancellation flag");
+        const auto stalled = [] (juce::StreamingSocket&) { juce::Thread::sleep (250); };
+        LoopbackHttp timeout (stalled);
+        request = httpRequest (timeout.address());
+        request.timeoutMs = 40;
+        expect (SourceHttp::request (request).error.contains ("timed out"));
+        for (const auto perRequest : { false, true })
+        {
+            LoopbackHttp server (stalled);
+            request = httpRequest (server.address());
+            std::atomic_bool cancelled { false };
+            if (perRequest) request.cancelled = &cancelled;
+            auto pending = std::async (std::launch::async, [&]
+            {
+                return SourceHttp::request (request, perRequest ? nullptr : &cancelled);
+            });
+            expect (server.waitForRequest().isNotEmpty());
+            cancelled = true;
+            expect (pending.wait_for (std::chrono::milliseconds (150)) == std::future_status::ready);
+            expect (pending.get().error.contains ("cancelled"));
+        }
+    }
+};
+
+static SourceHttpTests sourceHttpTests;
+}
+#endif

@@ -221,6 +221,8 @@ public:
             script.scriptFile = folder.getChildFile ("source.js");
             script.digest = "fixture-digest";
             script.enabled = true;
+            expect (! script.allowInsecureHttp);
+            script.allowInsecureHttp = true;
             script.providers["sessions"] = { "Sessions", { "search", "resolve" }, { "128k", "flac" } };
             script.providers["performances"] = { "Recordings", { "resolve" }, { "320k" } };
             configured.importedSources.push_back (script);
@@ -250,7 +252,7 @@ public:
             if (! restored.importedSources.empty())
             {
                 const auto& source = restored.importedSources.front();
-                expect (source.enabled && source.scriptFile == script.scriptFile);
+                expect (source.enabled && source.scriptFile == script.scriptFile && source.allowInsecureHttp);
                 expectEquals (source.digest, script.digest);
                 expect (source.providers == script.providers && source.protocol == script.protocol);
             }
@@ -261,6 +263,7 @@ public:
                 legacy->setAttribute ("version", 1);
                 auto* imported = legacy->getChildByName ("ImportedSource");
                 imported->removeAttribute ("protocol");
+                imported->removeAttribute ("allowInsecureHttp");
                 for (auto* provider : imported->getChildIterator())
                 {
                     provider->removeAttribute ("name");
@@ -273,6 +276,7 @@ public:
                 {
                     const auto& source = migrated.importedSources.front();
                     expect (source.protocol == MusicSourceProtocol::lxDesktop);
+                    expect (! source.allowInsecureHttp);
                     expect (source.providers.at ("performances").actions == juce::StringArray { "resolve" });
                     expect (source.providers.at ("performances").qualities == script.providers.at ("performances").qualities);
                 }
