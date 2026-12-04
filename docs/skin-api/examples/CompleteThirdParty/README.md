@@ -1,6 +1,6 @@
 # Complete Third-Party Skin
 
-这是可直接加载的 Skin API 1 参考包，包含四个基础布局、曲库总览和集合详情，并展示封面卡片网格、歌单新建与编辑、独立播放队列、插件筛选、独立扫描范围、VST3 目录管理、设备配置、可编辑路由、多声道仪表／混音控件、听音方案、效果链预设和 Settings 扬声器校准。各入口满足对应 required component 规则，原有 target 中未覆盖的 renderer 继承自 `builtin.foundation`。可从内置皮肤的 Settings → Appearance → Developer folder 加载该目录并进入开发预览。
+这是可加载的 Skin API 1 示例包，包含 Studio、Listening、Effects、Settings、Library、Collection、Immersive、Mini 和 Online 布局。示例展示曲库、播放队列、插件管理、声道路由、仪表和校准控件的布局与样式；未单独定义的默认样式继承自 `builtin.foundation`。从 **Settings → Appearance → Skin actions → Choose developer folder** 选择此目录可进入开发预览。
 
 完整接口见 [开发者指南](../../SKIN_DEVELOPER_GUIDE.md)，机器可读约束见 [JSON Schema](../../schema/)。
 
@@ -8,7 +8,7 @@
 
 | 文件 | 公开模块 | 作用 |
 |---|---|---|
-| `manifest.json` | Manifest | 声明身份、版本、capability 和六个入口；对应 `manifest.schema.json` |
+| `manifest.json` | Manifest | 声明身份、版本、capability 和布局入口；对应 `manifest.schema.json` |
 | `tokens.json` | Tokens | 定义本示例使用的颜色、尺寸、字体、渐变和动画时长；对应 `tokens.schema.json` |
 | `components/index.json` | Renderer Index | 把稳定 target/style 名映射到 Render Definition；对应 `component-index.schema.json` |
 | `components/button-primary.json` | Render Definition | 主操作按钮及状态动画；对应 `render.schema.json` |
@@ -33,7 +33,7 @@
 
 本示例省略部分可选组件，包括 `settings.plugins.formats`、`settings.skins.preview`、`settings.skins.remove` 与 `settings.skins.reload`。其他组件及其行为见开发者指南的 Component Catalog。
 
-Effects、Settings、Library 与 Collection 的基础 root 用于 Listening；`when.workspace: "studio"` 分支提供完整的 Studio 布局，并选择 `surface.studio`。Library 与 Collection 为新增可选页面，原有四个入口仍完整保留。示例要求应用 `0.13.0` 或更高。
+Effects、Settings、Library 与 Collection 的基础 root 用于 Listening；`when.workspace: "studio"` 分支提供完整的 Studio 布局，并选择 `surface.studio`。Library 与 Collection 为可选页面。示例要求应用 `0.13.0` 或更高。
 
 Studio 与 Listening 使用 `library.collections` 切换全部歌曲、专辑、艺术家、收藏、命名歌单与播放队列，并用 `library.tracks` 展示当前集合。集合选择器支持歌单名称编辑；`library.newPlaylist` 和 `library.actions` 提供创建、批量编辑与 M3U/M3U8 交换入口。单击选择与当前播放标记相互独立。旧皮肤可继续使用 `queue.table`，每个工作区至少保留一个可见的曲库或队列表格。
 
@@ -56,10 +56,10 @@ Settings → Audio 展示系统播放开关和说明。系统播放活动时，�
     ./build/MoonwakeSkinTool snapshot docs/skin-api/examples/CompleteThirdParty/ --workspace settings --size 1240x800 --theme listening --output /tmp/settings-listening.png
     ./build/MoonwakeSkinTool snapshot docs/skin-api/examples/CompleteThirdParty/ --workspace listening --size 1240x800 --output /tmp/complete-third-party.png
 
-验证必须同时满足 JSON Schema、语义类型、required component、唯一 `focusOrder`、最小尺寸和资源预算。单个文件能通过 JSON 语法检查，不代表整个包有效。
+包验证会检查 JSON Schema、语义类型、required component、`focusOrder` 唯一性、最小尺寸和资源预算。
 
 ## 扩展方式
 
-本示例包按 [MIT License](LICENSE) 发布，可以复制和修改。基于示例创建自己的皮肤时，必须重新填写 `manifest.json` 的 `id`、`name`、`version`、`author`、`description`、`license`、`minAppVersion`、`capabilities` 和全部 `entrypoints`；不要把示例的作者或兼容性元数据误作自己作品的信息。新增 style 时，在 `components/index.json` 注册并确保 renderer 的 `target` 与该 style 的 target 相同。改变布局时只绑定开发者指南 Component Catalog 中的 ID；业务行为和可访问性名称仍由播放器提供。发布前完成开发者指南的发布检查清单。
+本示例包按 [MIT License](LICENSE) 发布，可以复制和修改。基于示例创建自己的皮肤时，必须重新填写 `manifest.json` 的 `id`、`name`、`version`、`author`、`description`、`license`、`minAppVersion`、`capabilities` 和全部 `entrypoints`；请按自己作品的作者信息和兼容范围填写。新增 style 时，在 `components/index.json` 注册并确保 renderer 的 `target` 与该 style 的 target 相同。改变布局时只绑定开发者指南 Component Catalog 中的 ID；业务行为和可访问性名称仍由播放器提供。发布前完成开发者指南的发布检查清单。
 
 Collection 的宽表通过 `cell.artist`、`cell.album` 独立展示艺术家与专辑；其他 table renderer 保留合并元数据列。

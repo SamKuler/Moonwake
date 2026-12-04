@@ -37,7 +37,7 @@
 | COMPAT002 | error | minAppVersion 高于当前应用 |
 | COMPAT003 | error | capability 未被当前应用识别 |
 | COMPAT004 | error | 没有可用的显式 API 迁移路径 |
-| COMPAT005 | error | 包自身声明的 integratedTitleBar、视图状态、主题色上下文、slot.byline、布局扩展、transport.time 的 split 呈现、popupMenu.controlStyle.padding、lyrics.controlStyle.edgeFadeHeight、字体 sizeUnit / lineHeight 或新增组件要求 minAppVersion 0.12.0 及以上。visualizer renderer（含 plot.options 与 toolbar.window）、player.view.visualizer、visualizer.toolbar、visualizer.view（含 plotsOnly 呈现）、artwork.ambience、artwork.ambienceBrightness 上下文、online 布局、sources 设置分类、library.online、icon.globe、library.online.panel、settings.section.sources、settings.sources.panel 及 musicSources / onlineCatalog renderer、image 的 tile / nineSlice 要求 0.13.0 及以上 |
+| COMPAT005 | error | 包声明的 minAppVersion 低于所用字段、组件、renderer 或布局能力要求的最低版本；具体版本要求见[开发者指南](SKIN_DEVELOPER_GUIDE.md)中对应字段或组件的说明 |
 
 ## Schema
 

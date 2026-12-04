@@ -6,9 +6,9 @@ Moonwake 可通过 macOS 14.2 起的 Process Tap 捕获系统音频。需要向�
 
 选择 **System audio** 后，Listening 显示系统当前媒体会话发布的曲名、艺人、专辑、封面与播放时间。媒体控制条按源播放器发布的能力提供上一曲、播放／暂停、下一曲和进度定位，命令交由源播放器执行。音频处理的启动、停止、音量和效果链继续由 Moonwake 管理。麦克风与其他硬件输入显示各自的输入信息。
 
-macOS 元数据读取使用 [MediaRemote Adapter](https://github.com/ungive/mediaremote-adapter)，固定提交为 `0e82bf1c44ec39554fbfc402ec88a48c6ae2a0fd`，许可证为 BSD-3-Clause。源码随仓库提供，构建时生成 framework 和脚本；运行时由系统 `/usr/bin/perl` 子进程加载，应用主进程接收 JSON 更新。该路径依赖 macOS 私有 MediaRemote API，系统更新可能改变可用性。读取失败、播放器未发布元数据或会话结束时，界面回到 Live input 信息。封面与时间以播放器发布的数据为准；普通音频流与未接入系统媒体会话的播放器只提供音频。
+macOS 的系统播放信息来自 [MediaRemote Adapter](https://github.com/ungive/mediaremote-adapter)。它依赖私有 MediaRemote API，macOS 更新可能影响可用性。源播放器未发布信息、会话结束或读取失败时，界面显示 **Live input**；音频监听仍可单独使用。曲名、封面和进度以源播放器发布的内容为准。
 
-元数据按系统事件更新，封面在后台解码。播放时间在更新间本地推进，暂停时冻结。Windows 与 Linux 的实时输入当前保留 Live input 显示，系统播放信息接入范围为 macOS。
+系统播放信息目前仅在 macOS 的实时输入中提供；Windows 与 Linux 显示 **Live input**。
 
 ## 构建开发包
 
@@ -27,7 +27,7 @@ macOS 元数据读取使用 [MediaRemote Adapter](https://github.com/ungive/medi
 - 固定版本的上游源码压缩包、GPL 许可证、`rebuild/` 内的构建脚本与本文，以及 `SHA256SUMS`。
 - `xcodebuild.log`：驱动构建日志。
 
-脚本只在显式运行时下载源码。正常配置和构建 Moonwake 应用时，虚拟驱动独立于应用构建。脚本通过 SHA256 校验上游压缩包，以 Xcode 参数定制设备名称、bundle ID 和双声道配置，并在构建产物中替换图标及工厂 UUID；上游 C 源码保持原样。重现构建配置需同时保留 Xcode 与 SDK 版本；编译器版本和签名时间会影响产物字节。
+虚拟驱动单独构建，运行上述脚本时会下载上游源码。脚本通过 SHA256 校验上游压缩包，以 Xcode 参数定制设备名称、bundle ID 和双声道配置，并在构建产物中替换图标及工厂 UUID；上游 C 源码保持原样。重现构建配置需同时保留 Xcode 与 SDK 版本；编译器版本和签名时间会影响产物字节。
 
 产物检查：
 
@@ -40,9 +40,9 @@ pkgutil --payload-files build-virtual-audio-macos/MoonwakeVirtual-0.6.0-develope
 
 ## 安装与路由
 
-安装包适用于本地开发验收。驱动采用 ad-hoc 签名，pkg 处于未签名状态；公开分发需完成 Developer ID 签名、公证及目标 macOS 上的加载验证。安装包仅包含驱动文件，安装脚本为空；安装完成后重启 macOS，使 CoreAudio 加载设备。
+该安装包用于本地开发。驱动采用 ad-hoc 签名，pkg 处于未签名状态；公开分发需完成 Developer ID 签名、公证及目标 macOS 上的加载验证。安装包仅包含驱动文件，没有安装后脚本；安装完成后重启 macOS，使 CoreAudio 加载设备。
 
-安装 HAL 驱动会写入系统 `/Library`，需要管理员权限。构建阶段只生成文件，安装、系统重启及设备选择由使用者单独执行。
+安装 HAL 驱动会写入系统 `/Library`，需要管理员权限。构建脚本只生成安装包，安装后请手动重启并选择设备。
 
 完成安装并重启后：
 
@@ -52,9 +52,11 @@ pkgutil --payload-files build-virtual-audio-macos/MoonwakeVirtual-0.6.0-develope
 
 实体输出设备负责最终监听。Moonwake 退出、停止实时输入或失去设备连接时，虚拟驱动仍可作为系统输出存在，此时发送音频的监听会中断；将系统声音输出切回实体设备即可恢复。将 Moonwake 的最终输出指向同一个虚拟设备会形成反馈回路。双声道虚拟输入可送入 Moonwake 的多声道效果总线；新增扬声器声道按应用的路由规则处理。
 
-移除时，删除 `/Library/Audio/Plug-Ins/HAL/MoonwakeVirtual.driver` 并重启 macOS。移除及重启同样需要使用者单独操作。
+移除时，删除 `/Library/Audio/Plug-Ins/HAL/MoonwakeVirtual.driver` 并重启 macOS。
 
 ## 上游与许可证
+
+系统播放信息使用的 MediaRemote Adapter 固定于提交 `0e82bf1c44ec39554fbfc402ec88a48c6ae2a0fd`，采用 BSD-3-Clause 许可证，源码随仓库提供。
 
 驱动基于 [Existential Audio BlackHole v0.6.0](https://github.com/ExistentialAudio/BlackHole/tree/79cd37dda712e215a28301529955210213df6bd7)，固定提交：
 

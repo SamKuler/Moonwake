@@ -1,10 +1,10 @@
 # Moonwake Skin API 1
 
-这里是 Moonwake 第三方皮肤 SDK 的公开入口。
+Skin API 1 用于定制 Moonwake 的布局、控件样式与状态动画。
 
 - [开发者指南](SKIN_DEVELOPER_GUIDE.md)：完整接口、组件目录、布局、renderer、token、打包和兼容性约定。
 - [错误码参考](ERROR_CODES.md)：验证、编译、资源、布局和安装阶段的稳定诊断码。
-- [JSON Schema](schema/)：由生产代码中的 `SkinSchemaRegistry` 生成的机器可读契约。
+- [JSON Schema](schema/)：由 `SkinSchemaRegistry` 生成，定义字段、类型与取值限制。
 - [CompleteThirdParty](examples/CompleteThirdParty/)：包含四个基础入口、曲库总览、集合详情、全屏歌词和迷你播放器，可直接验证的第三方皮肤示例。
 
 ## 验证 SDK
@@ -19,7 +19,7 @@
   --example docs/skin-api/examples/CompleteThirdParty
 ```
 
-Skin API 1 当前是开发期稳定契约。公开发布后，应用可以修正文档、验证器和实现缺陷，但不得在不提升 Skin API 主版本的情况下破坏已发布字段、组件 ID 或语义。
+Skin API 1 在开发期间保持接口稳定。公开发布后，改变已发布字段、组件 ID 或语义需提升 API 主版本。各功能要求的最低应用版本见开发者指南。
 
 每份 Schema 的 `$id` 都使用固定的标准 UUID URN。它们是无需联网解析的规范标识，不是下载地址；验证器应使用本目录中的 Schema 文件或由 `MoonwakeSkinTool schema` 生成的副本。已发布的 UUID 不得复用到不同 Schema。
 
@@ -32,5 +32,3 @@ Copyright © 2026 Sam Kuler。
 - [`examples/CompleteThirdParty/`](examples/CompleteThirdParty/) 示例包使用 [MIT](examples/CompleteThirdParty/LICENSE)。
 
 这些许可只覆盖 Moonwake 提供的文档、Schema 和示例，不替第三方皮肤作者选择其作品的许可证。
-
-应用 0.12.0 在 Skin API 1 中增加只读视图条件、Listening 三种视图、mini 展开尺寸和设置分类。公开契约与组件表见开发指南 9.10；既有包的布局和组件语义保持兼容。

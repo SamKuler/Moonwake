@@ -34,21 +34,27 @@ moonwake.register({
 | `artwork` | `id, publicMusicInfo?` | 有封面时返回 `{ url }`，缺少封面时返回 `{}` 或 `null` |
 | `resolve` | `id, quality?, publicMusicInfo?` | `{ url, headers?, version?, mimeType?, sizeBytes? }` |
 
-歌词响应中的 `lyric` 是原文字符串；`tlyric` 是译文，`rlyric` 是读音文本，`lxlyric` 是兼容逐字歌词。三个可选字段接受省略、`null` 或空字符串。原文可为空，此时至少另一路包含可读内容。每路解析文本最多 1 MiB。来源缓存保留四路原始文本，离线读取也保留译文与读音。
+### 歌词响应
 
-LRC 时间戳支持 0 至 3 位小数，各路 `[offset:毫秒]` 独立应用后按整数毫秒合并；例如 `.2`、`.20` 与 `.200` 指向同一组。对应组按原文、读音、译文呈现，并使用原句的跳转时间。来源本身存在时间错位时，未匹配行按各自时间保留，Moonwake 按提供的时间轴呈现。没有时间轴的整路文本或混合流中的无轴段作为完整附加段显示。
+歌词响应中的 `lyric` 是原文字符串；`tlyric` 是译文，`rlyric` 是读音文本，`lxlyric` 是兼容逐字歌词。三个可选字段接受省略、`null` 或空字符串。原文可为空，此时至少另一路包含可读内容。每路歌词文本最多 1 MiB。来源缓存保留四路原始文本，离线读取也保留译文与读音。
+
+LRC 时间戳支持 0 至 3 位小数，各路 `[offset:毫秒]` 独立应用后按整数毫秒合并；例如 `.2`、`.20` 与 `.200` 指向同一组。对应组按原文、读音、译文呈现，并使用原文的跳转时间。来源本身存在时间错位时，未匹配行按各自时间保留，Moonwake 按提供的时间轴呈现。没有时间轴的整路文本或混合流中的无轴段作为独立段落显示。
 
 兼容逐字格式为 `[分钟:秒.毫秒]<句内开始毫秒,持续毫秒>文字`；Enhanced LRC 可在句内使用 `<分钟:秒.毫秒>`。Moonwake 保留并使用这些字词时间驱动高亮和上浮，完整逐字源文本保留在缓存中。来源应把 QRC、KRC、TTML 或 Lyricsfile YAML 等其他格式转换为上述文本格式。译文与读音由来源提供，Moonwake 直接展示其内容。普通 LRC 的同时间多行缺少角色标记时，会完整保留为原文多行。
 
-外部媒体歌词查询复用 `search` 与 `lyrics` 动作：宿主用歌曲元数据搜索已选目录，校验候选的艺人、版本、专辑和时长，再将匹配结果的 `id` 与原始 `publicMusicInfo` 交给已选歌词来源。目录与歌词可以来自两个扩展。该路径沿用网络开关、helper 隔离、请求取消与来源缓存规则，适用于提供歌曲信息的外部播放器。
+外部媒体歌词查询复用 `search` 与 `lyrics` 动作：宿主用歌曲元数据搜索已选目录，校验候选的艺人、版本、专辑和时长，再将匹配结果的 `id` 与原始 `publicMusicInfo` 交给已选歌词来源。目录与歌词可以来自两个扩展。这些查询受扩展网络权限、独立进程、请求取消和缓存规则约束，适用于提供歌曲信息的外部播放器。
 
-`collections` 为可选能力，同一提供方同时声明 `playlist`。每页最多 50 个目录条目，条目包含稳定字符串 `id`（允许 ASCII 字母、数字及 `-_.~`，最长 256）、`name`（最长 1024）和 `kind`（`chart`、`playlist` 或 `newRelease`），可选 `category`（来源提供的公开分类名称，最长 128）、`description`（最长 4096）及 HTTP(S) `artworkUrl`。同页和后续分页中的 ID 保持唯一；`nextCursor` 使用字符串或末页 `null`，游标不可循环，`total` 为可选非负整数。点击目录条目后，将该 `id` 作为既有 `playlist.input` 读取曲目。未声明此能力的扩展继续使用搜索和歌单链接预览。
+### 目录与曲目
+
+`collections` 为可选能力，同一提供方同时声明 `playlist`。每页最多 50 个目录条目，条目包含稳定字符串 `id`（允许 ASCII 字母、数字及 `-_.~`，最长 256）、`name`（最长 1024）和 `kind`（`chart`、`playlist` 或 `newRelease`），可选 `category`（来源提供的公开分类名称，最长 128）、`description`（最长 4096）及 HTTP(S) `artworkUrl`。同页和后续分页中的 ID 保持唯一；`nextCursor` 使用字符串或末页 `null`，游标不可循环，`total` 为可选非负整数。点击目录条目后，将该 `id` 作为 `playlist.input` 读取曲目。未声明此能力时，可使用搜索和歌单链接预览。
 
 `artist` 与 `album` 为可选能力，用于从曲目或专辑摘要进入歌手页和专辑页。参数 `id` 遵循稳定标识规则（允许 ASCII 字母、数字及 `-_.~`，最长 256），响应须返回与请求一致的 `id`、非空 `name`（最长 1024）、可选 `description`（最长 4096）及 HTTP(S) `artworkUrl`，以及每页最多 50 条的 `items`、`nextCursor`（字符串或末页 `null`，最长 1024 且不可循环）和可选非负整数 `total`。`artist` 按 `section` 区分请求内容：`section: "tracks"` 返回曲目列表；`section: "albums"` 返回专辑摘要列表，每项包含稳定且同页及跨分页唯一的 `id`、非空 `name`（最长 1024），可选 `artists`（最多 64 项，每项非空且最长 512）、非负整数 `year`（上限 100000）、非负整数 `trackCount`、`description`（最长 4096）及 HTTP(S) `artworkUrl`。`album` 响应另可包含 `artists`、`artistRefs` 和非负整数 `year`（上限 100000），其 `items` 为曲目列表。
 
 曲目条目包含 `id`、`title`、`artists` 字符串数组、`album`、非负 `durationSeconds`，可选 `artworkUrl`、`externalUrl`、对象 `publicMusicInfo`、`artistRefs`（最多 64 项 `{ id, name }`，`name` 非空且最长 512）、`albumRef`（对象 `{ id, name }`，`name` 非空且最长 1024），以及非负整数 `trackNumber`、`discNumber`、`year`（上限 100000）。每页及每次详情查询最多 50 条，下一页游标最多 1024 个字符，末页返回 `nextCursor: null`。歌单 `id` 允许 ASCII 字母、数字及 `-_.~`，最长 256，应支持再次作为 `playlist.input` 刷新。`details` 响应中的曲目 ID 保持唯一；请求包含相同 ID 时返回一份详情，歌单分页可保留重复曲目。曲目 ID 使用稳定字符串，保留前导零和完整精度。提供方决定 ID 的语义。共享同一提供方的目录与播放扩展须使用一致的曲目标识。自定义服务使用自己的提供方命名空间；改用不兼容的 ID 语义时，须分配新的提供方 ID。
 
-播放地址接受 HTTP(S)。公网 HTTP 连接需要为该扩展开启 Allow HTTP；系统原有的本地网络规则保留。可选请求头由字符串组成，可选 `version` 标识内容版本，`sizeBytes` 为非负整数字节数。宿主根据请求的提供方和曲目标识确定缓存身份。播放地址与请求头仅供本次运行使用。对会过期的分段地址，服务器宜提供强 ETag 与稳定的同源 Content-Location，或由扩展提供随内容变化的非空 `version`。重新解析后，宿主校验强 ETag、实际长度、内容版本以及表示身份，再打开新的解码器。`publicMusicInfo` 用于两份扩展间传递公开歌曲详情，目录作者须选择可公开共享的字段。
+### 播放地址与缓存
+
+播放地址接受 HTTP(S)。公网 HTTP 连接需要为该扩展开启 Allow HTTP；本地网络连接遵循系统规则。可选请求头由字符串组成，可选 `version` 标识内容版本，`sizeBytes` 为非负整数字节数。宿主根据请求的提供方和曲目标识确定缓存身份。播放地址与请求头仅供本次运行使用。对会过期的分段地址，服务器宜提供强 ETag 与稳定的同源 Content-Location，或由扩展提供随内容变化的非空 `version`。重新解析后，宿主校验强 ETag、实际长度、内容版本以及表示身份，再打开新的解码器。`publicMusicInfo` 用于两份扩展间传递公开歌曲详情，目录作者须选择可公开共享的字段。
 
 ## 兼容脚本协议
 
@@ -62,7 +68,9 @@ LRC 时间戳支持 0 至 3 位小数，各路 `[offset:毫秒]` 独立应用后
 
 请求可指定 `method`、字符串 `headers` 和毫秒 `timeout`。请求体选用 `body`、URL 编码 `form` 或 multipart `formData`。原始 body 支持字符串、字节和 JSON 对象。multipart 字段支持文本、字节或 `{ value, options: { filename, contentType } }`。Moonwake API 的响应按 Content-Type 解析，JSON 转为对象或值，文本、XML 和无类型响应按 UTF-8 解码，其他类型返回 Uint8Array。兼容 API 将正文解码为 UTF-8 字符串，尝试 JSON 解析，无法解析时保留文本，与兼容脚本的返回约定一致。兼容脚本的 `timeout` 指定响应等待时间；未指定时请求覆盖宿主的剩余工作期限，整项工作仍限制为 20 秒。扩展自行处理 HTTP 状态，最终执行失败时附上最近一次失败响应的 HTTP 状态码。
 
-HTTPS 连接使用独立的 NSURLSession 临时会话，执行系统 ATS 与证书校验。扩展请求默认遵循系统 ATS（含本地网络规则）；用户在 Settings → Music Sources → Extensions 的已选扩展“…”菜单中勾选 Allow HTTP 后，该扩展的 HTTP 请求通过 macOS 系统 curl 传输，其返回的 HTTP 音频地址也获准使用。HTTP 流量以明文传输，宜仅对可信扩展开启。开关按扩展保存，默认关闭；宿主在执行任务前确定权限，脚本清单、请求 options 和返回结果中的同名字段均无法授予权限。新包检查使用默认权限，替换与回退保留用户设置。HTTPS 证书校验、WebDAV 连接与内置元数据请求沿用各自原有策略；元数据请求继续执行系统 ATS 并允许本地网络。安全重定向规则由 Moonwake 的 HTTP 传输统一实施。HTTP 兼容路径使用系统手动 HTTP/SOCKS 代理及其例外列表；系统自动代理（PAC 或自动发现）会返回明确的不支持提示。HTTPS 保留 NSURLSession 的原生代理支持。
+HTTPS 连接使用独立的 NSURLSession 临时会话，执行系统 ATS 与证书校验。扩展请求默认遵循系统 ATS（含本地网络规则）；用户在 Settings → Music Sources → Extensions 的已选扩展“…”菜单中勾选 Allow HTTP 后，该扩展的 HTTP 请求通过 macOS 系统 curl 传输，其返回的 HTTP 音频地址也获准使用。HTTP 流量以明文传输，宜仅对可信扩展开启。开关按扩展保存，默认关闭；宿主在执行任务前确定权限，脚本清单、请求 options 和返回结果中的同名字段均无法授予权限。新包检查使用默认权限，替换与回退保留用户设置。该开关仅影响所选扩展；HTTPS 仍校验证书，WebDAV 使用连接自身的网络策略，内置元数据请求遵循系统 ATS 并允许本地网络。安全重定向规则由 Moonwake 的 HTTP 传输统一实施。HTTP 兼容路径使用系统手动 HTTP/SOCKS 代理及其例外列表；系统自动代理（PAC 或自动发现）会返回明确的不支持提示。HTTPS 保留 NSURLSession 的原生代理支持。
+
+### 数据工具
 
 `moonwake.utils` 与 `lx.utils` 提供以下操作。
 
@@ -75,6 +83,8 @@ HTTPS 连接使用独立的 NSURLSession 临时会话，执行系统 ATS 与证�
 | `crypto.randomBytes(size)` | 返回指定长度的安全随机 Uint8Array。 |
 | `crypto.rsaEncrypt(bytes, publicKey)` | 使用临时导入的 RSA 公钥进行 PKCS#1 v1.5 加密，返回 Uint8Array。可使用 PKCS#1 RSA PUBLIC KEY PEM。 |
 | `zlib.inflate(bytes)`、`zlib.deflate(bytes)` | 输入和输出采用 zlib 包装格式，返回 Promise&lt;Uint8Array&gt;。 |
+
+## 运行环境与资源限制
 
 脚本运行于系统 JavaScriptCore，支持 ECMAScript 与 Promise。`console` 提供标准日志、分组、计数和计时方法，日志内容不输出或保存。`setTimeout(callback, delay, ...args)` 返回数字 ID，`clearTimeout(id)` 取消回调；回调在 JavaScript 所属线程的后续轮询中按到期时间执行，使用单调时钟，递归零延迟回调会让出执行机会供 HTTP 完成。定时器沿用每项工作的期限与资源限制，工作结束后释放。DOM、Node.js、模块加载、系统文件、shell、应用凭据、`setInterval` 和 DevTools 均在支持范围以外。
 
