@@ -175,16 +175,10 @@ std::vector<LiveInputDevice> inputDevices()
     if (auto type = createInputType())
     {
         type->scanForDevices();
+        // Channel metadata is read when capture opens; Core Audio device creation
+        // also creates an aggregate device and must stay out of list refreshes.
         for (const auto& name : type->getDeviceNames (true))
-        {
-            const auto device = std::unique_ptr<juce::AudioIODevice> (type->createDevice ({}, name));
-            if (device != nullptr)
-            {
-                const auto channels = device->getInputChannelNames().size();
-                if (channels > 0)
-                    result.push_back ({ deviceID (type->getTypeName(), name), name, channels, false });
-            }
-        }
+            result.push_back ({ deviceID (type->getTypeName(), name), name, 0, false });
     }
     return result;
 }

@@ -38,7 +38,7 @@ class TestPlayer final : public PlayerController
 public:
     using PlayerController::PlayerController;
     std::vector<LiveInputDevice> getAudioInputDevices() const override
-    { return { { "fixture-input", "Offline input", 2, false } }; }
+    { return { { "fixture-input", "Offline input", 0, false } }; }
 };
 class SystemPlaybackControllerTests final : public juce::UnitTest
 {
@@ -116,8 +116,9 @@ public:
         expect (! player.isPlaying());
         expectWithinAbsoluteError (player.getCurrentPositionSeconds(), 4.0, 0.0001);
 
-        beginTest ("Live input retains PCM processing and returning to music restores native position");
+        beginTest ("Live input with unknown channel metadata remains selectable and returning to music restores native position");
         expect (player.selectAudioInput ("fixture-input").isEmpty(), player.getLastStatusMessage());
+        expect (player.getViewState().liveInputSelected && player.getViewState().canPlay);
         expect (player.isSystemPlaybackEnabled() && ! player.isSystemPlaybackActive());
         expect (! native.open);
         expect (player.selectAudioInput ({}).isEmpty());
