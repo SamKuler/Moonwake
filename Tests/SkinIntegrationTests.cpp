@@ -3794,5 +3794,32 @@ public:
     }
 } workspaceHeaderTests;
 
+class ArtworkBrightnessContractTests final : public juce::UnitTest
+{
+public:
+    ArtworkBrightnessContractTests() : UnitTest ("Artwork brightness contract", "skin") {}
+    void runTest() override
+    {
+        beginTest ("Artwork brightness expressions require the 0.13 host contract");
+        SkinValidationReport setup;
+        const auto foundationPackage = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, setup);
+        const auto foundation = foundationPackage ? SkinCompiler::compile (*foundationPackage, {}, setup) : nullptr;
+        expect (foundation != nullptr, setup.toText());
+        if (! foundation) return;
+        for (const auto* version : { "0.12.0", "0.13.0" })
+        {
+            SkinValidationReport report;
+            const auto package = embedded ("artwork-brightness", {
+                { "manifest.json", bytes (manifestFor ("test.artwork-brightness", R"("components":"components/index.json")", 1, version, R"("renderers")")) },
+                { "components/index.json", bytes (R"({"artwork":{"adaptive":"components/artwork.json"}})") },
+                { "components/artwork.json", bytes (R"JSON({"apiVersion":1,"target":"artwork","layers":[{"id":"image-ambience","type":"roundedRect","frame":{"anchor":"bounds"},"radius":0,"fill":"#00000000","opacity":{"$expr":"min(1, 0.20 / max(0.20, artwork.ambienceBrightness))"}}]})JSON") }
+            }, report);
+            const auto compiled = package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+            expect ((compiled != nullptr) == (juce::String (version) == "0.13.0"), report.toText());
+            expect (report.hasCode ("COMPAT005") == (juce::String (version) == "0.12.0"), report.toText());
+        }
+    }
+} artworkBrightnessContractTests;
+
 SkinIntegrationTests skinIntegrationTests;
 } // namespace

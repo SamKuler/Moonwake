@@ -45,7 +45,7 @@
         "$ref": "metrics.textCompact"
       },
       "color": {
-        "$ref": "colors.listening.muted"
+        "$ref": "colors.listening.lyricsDetail"
       },
       "align": "center",
       "maxLines": 1,

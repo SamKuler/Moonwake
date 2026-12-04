@@ -419,7 +419,8 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForTarget (
         case SkinRenderTarget::artwork:
             addContext (result, { { "artwork.hasTrack", Type::boolean },
                                   { "artwork.hasImage", Type::boolean },
-                                  { "artwork.aspectRatio", Type::number } });
+                                  { "artwork.aspectRatio", Type::number },
+                                  { "artwork.ambienceBrightness", Type::number } });
             break;
         case SkinRenderTarget::effectChain:
             addContext (result, { { "chain.slotCount", Type::number } });
@@ -533,7 +534,8 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForCompositeSlot (
             addContext (result, {
                 { "artwork.hasTrack", Type::boolean },
                 { "artwork.hasImage", Type::boolean },
-                { "artwork.aspectRatio", Type::number }
+                { "artwork.aspectRatio", Type::number },
+                { "artwork.ambienceBrightness", Type::number }
             });
             break;
         case SkinRenderTarget::effectChain:

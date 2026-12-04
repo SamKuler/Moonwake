@@ -80,3 +80,7 @@ WebDAV 连接的 Name 和 Server URL 为必填项。Test connection 验证连接
 ## 依赖
 
 桌面窗口和歌词继续使用 JUCE 9.0.6。菜单栏、热键和视频分别使用 macOS 的 AppKit、Carbon 和 AVFoundation。保音高变速使用固定版本 Signalsmith Stretch 1.3.0 和 Signalsmith Linear 0.1.2，两者为 MIT 许可证；原始许可证随应用分发。
+
+## 封面氛围背景
+
+Artwork 与 Lyrics 共用封面生成的柔和背景。macOS 使用系统 Core Image 叠层、形变与模糊，播放时缓慢移动已有缓存；暂停、隐藏和减少动态效果会停止移动。原始封面保持清晰，图像准备在后台执行。系统框架随 macOS 提供，应用无需额外分发图像处理库。

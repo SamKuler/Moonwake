@@ -27,7 +27,8 @@ if (APPLE)
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set_source_files_properties(Source/skin/SkinSession.cpp
         PROPERTIES LANGUAGE OBJCXX COMPILE_FLAGS "-fobjc-arc")
-    set(MOONWAKE_MAC_SOURCES Source/ui/NativeWindowAppearance.mm Source/library/MacEmbeddedArtworkReader.mm Source/ui/PluginEditorNativeClip.mm Source/audio/LiveAudioCapture_mac.mm)
+    set(MOONWAKE_MAC_SOURCES Source/ui/NativeWindowAppearance.mm Source/library/MacEmbeddedArtworkReader.mm Source/ui/PluginEditorNativeClip.mm Source/audio/LiveAudioCapture_mac.mm Source/ui/ArtworkAmbience_mac.mm)
+    set_source_files_properties(Source/ui/ArtworkAmbience_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set(MOONWAKE_NOW_PLAYING_SOURCE Source/app/MacNowPlayingBridge.mm)
     set(MOONWAKE_SYSTEM_PLAYBACK_SOURCE Source/audio/SystemPlayback_mac.mm Source/audio/SystemMediaAsset_mac.mm)
     set_source_files_properties(${MOONWAKE_SYSTEM_PLAYBACK_SOURCE} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
@@ -660,6 +661,7 @@ if (APPLE)
         "-framework AppKit"
         "-framework AVFoundation"
         "-framework CoreMedia"
+        "-framework CoreImage"
         "-framework UniformTypeIdentifiers"
         "-framework CoreAudioKit"
         "-framework MediaPlayer"
@@ -1090,6 +1092,7 @@ if (APPLE)
         "-framework AudioToolbox"
         "-framework AVFoundation"
         "-framework CoreMedia"
+        "-framework CoreImage"
         "-framework UniformTypeIdentifiers"
         "-framework CoreAudioKit"
         "-framework MediaPlayer"

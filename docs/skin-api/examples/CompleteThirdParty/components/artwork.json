@@ -13,7 +13,9 @@
         "$ref": "metrics.example.surfaceRadius"
       },
       "fill": "#00000000",
-      "opacity": 0.18,
+      "opacity": {
+        "$expr": "min(0.32, 0.12 / max(0.12, artwork.ambienceBrightness))"
+      },
       "visible": {
         "$expr": "artwork.hasImage"
       }

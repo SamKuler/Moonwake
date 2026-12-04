@@ -10,6 +10,7 @@
 struct PreparedArtwork
 {
     juce::Image cover, ambience;
+    float ambienceBrightness = 1.0f;
 };
 
 // The window submits and receives artwork on the message thread. The worker

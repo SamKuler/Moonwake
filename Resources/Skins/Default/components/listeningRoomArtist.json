@@ -45,7 +45,7 @@
         "$ref": "metrics.textSecondary"
       },
       "color": {
-        "$ref": "colors.listening.muted"
+        "$ref": "colors.listening.lyricsDetail"
       },
       "align": "left",
       "maxLines": 1,

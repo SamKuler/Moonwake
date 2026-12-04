@@ -2,17 +2,40 @@
 
 #include <cmath>
 
+#if JUCE_MAC
+ #include "ArtworkAmbience_mac.h"
+#endif
+
 namespace
 {
+float peakBrightness (const juce::Image& image)
+{
+    if (image.isNull()) return 1.0f;
+    const juce::Image::BitmapData pixels (image, juce::Image::BitmapData::readOnly);
+    double peak = 0.0;
+    for (int y = 0; y < pixels.height; ++y)
+        for (int x = 0; x < pixels.width; ++x)
+        {
+            const auto pixel = pixels.getPixelColour (x, y);
+            const auto luminance = 0.2126 * std::pow (pixel.getFloatRed(), 2.2)
+                + 0.7152 * std::pow (pixel.getFloatGreen(), 2.2) + 0.0722 * std::pow (pixel.getFloatBlue(), 2.2);
+            peak = std::max (peak, std::pow (luminance, 1.0 / 2.2) * pixel.getFloatAlpha());
+        }
+    return static_cast<float> (peak);
+}
+
 juce::Image makeAmbience (const juce::Image& cover)
 {
     if (cover.isNull()) return {};
+   #if JUCE_MAC
+    if (auto native = createNativeArtworkAmbience (cover); native.isValid()) return native;
+   #endif
     const auto scale = std::min (1.0, 192.0 / std::max (cover.getWidth(), cover.getHeight()));
     const auto source = cover.rescaled (std::max (1, juce::roundToInt (cover.getWidth() * scale)),
                                         std::max (1, juce::roundToInt (cover.getHeight() * scale)),
                                         juce::Graphics::highResamplingQuality).convertedToFormat (juce::Image::ARGB);
-    // Keep album silhouettes while smoothing texture at a consistent fraction of the cover.
-    const auto sigma = static_cast<float> (std::max (source.getWidth(), source.getHeight())) / 48.0f;
+    // Preserve the album's broad colour distribution while softening enlarged contours.
+    const auto sigma = static_cast<float> (std::max (source.getWidth(), source.getHeight())) / 16.0f;
     const int radius = static_cast<int> (std::ceil (3.0f * sigma));
     const auto inner = source.getBounds().translated (radius, radius);
     juce::Image padded (juce::Image::ARGB, source.getWidth() + 2 * radius, source.getHeight() + 2 * radius,
@@ -99,7 +122,8 @@ void CurrentArtwork::run()
         lock.unlock();
         bool invalid = false;
         const auto cover = job.input.file == juce::File() ? job.input.image : loadFile (job.input.file, invalid);
-        Result result { { cover, makeAmbience (cover) }, invalid };
+        const auto ambience = makeAmbience (cover);
+        Result result { { cover, ambience, peakBrightness (ambience) }, invalid };
         lock.lock();
         if (stopping || job.generation != generation) continue;
         ready = std::move (result);

@@ -1056,7 +1056,7 @@ MainComponent::MainComponent()
     currentArtwork.onChange = [this] (const juce::String& id, const juce::String& title, const PreparedArtwork& images)
     {
         for (auto* view : { &albumArtwork, &transportArtwork, &lyricsAmbience })
-            view->setImage (id, title, images.cover, images.ambience);
+            view->setImage (id, title, images.cover, images.ambience, images.ambienceBrightness);
     };
     musicLibraryPanel.onArtworkReadFailure = repairArtwork;
     musicLibraryPanel.onPageWillChange = [this] { skinLayoutHost.animateNextContentChange(); };
@@ -3379,8 +3379,10 @@ void MainComponent::updateTransportState()
     if (! mediaPending)
         setStatusError (StatusFeedback::ErrorSource::systemNowPlaying,
                         systemAudioSelected ? systemMedia->error : juce::String {});
-    albumArtwork.setPlaybackActive (hasSystemMedia ? systemMedia->playing
-        : ! state.liveInputSelected && state.isPlaying && ! state.loading);
+    const bool artworkPlaying = hasSystemMedia ? systemMedia->playing
+        : ! state.liveInputSelected && state.isPlaying && ! state.loading;
+    albumArtwork.setPlaybackActive (artworkPlaying);
+    lyricsAmbience.setPlaybackActive (artworkPlaying);
     if (hasSystemMedia)
         albumArtwork.setPlaybackPosition ("system:" + systemMedia->source + ":" + systemMedia->identity,
                                            systemPlaybackPosition (*systemMedia), systemMedia->durationSeconds);

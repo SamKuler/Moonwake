@@ -843,6 +843,8 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
             for (const auto& path : renderer.renderer.contextPaths)
                 if (path == "meter.vuReferenceDb")
                     requireFeatureVersion ("VU reference level", "0.13.0");
+                else if (path == "artwork.ambienceBrightness")
+                    requireFeatureVersion ("Artwork ambience brightness", "0.13.0");
             for (const auto& path : renderer.renderer.contextPaths)
                 if (path.startsWith ("appearance.") || path == "slot.byline")
                     requireFeatureVersion ("Renderer context " + path);

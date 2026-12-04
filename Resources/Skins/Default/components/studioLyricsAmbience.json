@@ -10,7 +10,9 @@
       },
       "radius": 0,
       "fill": "#00000000",
-      "opacity": 1
+      "opacity": {
+        "$expr": "min(1, 0.20 / max(0.20, artwork.ambienceBrightness))"
+      }
     }
   ]
 }

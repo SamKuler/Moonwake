@@ -639,7 +639,7 @@ Style 的完整名称为 target.variant，例如 textButton.primary。布局绑�
 | tooltip | 每个原生 tooltip 一次 | text.primary、text.align | 无 |
 | surface | 每个 container 或 visual 节点一次 | bounds.* | 无 |
 | table | 表主体一次 | table.rowCount、table.columnCount | header.surface、header.text、row.surface、cell.title、cell.location、cell.duration、cell.artist、cell.album、cell.index |
-| artwork | 封面组件一次 | artwork.hasTrack、artwork.hasImage、artwork.aspectRatio | frame.background、frame.overlay |
+| artwork | 封面组件一次 | artwork.hasTrack、artwork.hasImage、artwork.aspectRatio、artwork.ambienceBrightness | frame.background、frame.overlay |
 | effectChain | 链主体一次；每个动态槽分别调用 slots | 主体：chain.slotCount；slots：chain.slotCount、slot.index、slot.bypassed、slot.expanded、slot.hasError、slot.name、slot.byline | slot.surface、slot.name、slot.bypass、slot.editor、slot.remove、slot.dragIndicator；可选 slot.scope（应用 0.4.0 起）、slot.expand（应用 0.10.0 起） |
 | outputStage | 输出级每帧一次 | text.primary（曲目标题）、text.secondary（当前设备名）、meter.*、output.* | 无 |
 | channelMap | 输出端口映射 | 绘制行 slots：channel.index、channel.sourceLabel、channel.deviceLabel、channel.connected；row.output：标准 comboBox context | row.surface、row.source、row.destination、row.output（routing 的 comboBox）、header.label、empty.message |
@@ -1544,6 +1544,8 @@ artwork renderer 还可声明一个顶层 `roundedRect` layer，ID 为 `image-am
 ```
 
 `frame` 指定氛围图片的目标矩形，图片按 cover 填充并始终按 `radius` 裁切；`opacity` 与 `visible` 控制强度和显示。它们支持既有 token、bounds/artwork 上下文表达式及状态 variants。应用仅在封面改变时生成模糊缓存；标题等文本更新不触发重新生成。皮肤不提供封面路径，不读取用户文件。缺少此层或没有有效封面时不绘制氛围图，既有第三方皮肤与 Foundation 保持原行为。该层的 shadow 仍由标准 renderer 绘制，不改变 `image-clip` 的实际图片裁切契约。完整配置见 `examples/CompleteThirdParty/components/artwork.json`。
+
+`artwork.ambienceBrightness` 是 0.13.0 起的只读数值，范围 0–1，表示已准备氛围图的最大感知亮度上界。宿主在后台以 RGB 的 2.2 次幂和 0.2126／0.7152／0.0722 权重计算亮度，再取 1/2.2 次幂并乘透明度；换曲时连续插值两端上界。尚无缓存数据时为 1。皮肤可用 `min(1, 0.20 / max(0.20, artwork.ambienceBrightness))` 限制整张图的强度，搭配统一底色协调前景对比度。该字段提供统计值，皮肤仍无法读取封面像素。使用时声明 `minAppVersion: "0.13.0"` 或更高。
 
 ### 10.4.1 歌词与播放器呈现
 
@@ -2728,9 +2730,9 @@ online 布局提供 `player.open`、`settings.open`、`app.status` 以及常规�
 
 在 Listening 和 immersive 的根 stack 中，将背景放在页面内容之前，四个 anchors 设为 0，`visibleWhen` 设为 `view.listeningView == 'lyrics'`。让标题栏与播放条所在的布局容器使用透明 surface，就能让同一张背景贯穿整个页面。Mini 可独立声明紧凑布局。完整第三方示例的两个歌词入口展示了此结构。
 
-`frame.background` 指定无封面时的底色。renderer 的 `image-ambience` 根圆角矩形指定模糊图像的边界、圆角和透明度；`frame.overlay` 可绘制随主题变化的半透明遮罩。应用提供已准备的小图，按 cover 填充边界，并按照 `durations.pageChange` 在换曲时淡化。减少动态效果时立即切换。皮肤可以复用 Foundation 提供的 `artwork.ambience` 样式。歌词页的清晰封面可使用 `artwork.lyricsCover` 和 `contain` 呈现：封面保留原始比例与四角，比例留白处透出整页背景。歌词行沿用 `line.text` 的选中与普通文字样式，边缘使用透明度遮罩与图像混合。
+`frame.background` 指定无封面时的底色。renderer 的 `image-ambience` 根圆角矩形指定模糊图像的边界、圆角和透明度；`frame.overlay` 可绘制随主题变化的半透明遮罩。应用提供已准备的小图，按 cover 填充并预留少量移动余量，仍裁切在声明的边界内。播放时以约 15 Hz 驱动缓存图像的缓慢平移和旋转；暂停、隐藏或启用减少动态效果后停止位移，恢复时接续原有位置。此运动使用独立的装饰动画时钟，不参与音频或歌词同步。换曲按照 `durations.pageChange` 淡化，减少动态效果时立即切换。皮肤可以复用 Foundation 提供的 `artwork.ambience` 样式。歌词页的清晰封面可使用 `artwork.lyricsCover` 和 `contain` 呈现：封面保留原始比例与四角，比例留白处透出整页背景。歌词行沿用 `line.text` 的选中与普通文字样式，边缘使用透明度遮罩与图像混合。
 
-Default 的 Artwork 与 Lyrics 页面使用完整封面模糊图铺满窗口，导航、歌词区和播放栏共用该图。内置 `*LyricsVeil` 与 `*LyricsReaderVeil` 样式保持透明；文字通过同排版的轻微偏移文字层形成贴字阴影，线性图标使用对应路径副本。阴影沿用字体、逐字动画、路径和透明度状态，范围限于字形与图标轮廓附近。第三方皮肤仍可按自身设计使用 `frame.overlay`。
+Default 的 Artwork 与 Lyrics 页面使用封面生成的氛围图铺满窗口，导航、歌词区和播放栏共用该图。macOS 在既有后台任务中使用系统 Core Image 完成封面叠层、形变与模糊，保留独立的原始封面；其他平台及原生渲染失败时使用 JUCE 静态模糊回退。内置 `*LyricsVeil` 与 `*LyricsReaderVeil` 样式保持透明；浅色主题采用固定背景强度，深色主题依据缓存亮度限制整图强度，分别匹配其文字颜色。文字通过同排版的轻微偏移文字层形成贴字阴影，线性图标使用对应路径副本。阴影沿用字体、逐字动画、路径和透明度状态，范围限于字形与图标轮廓附近。第三方皮肤仍可按自身设计使用 `frame.overlay`。
 
 ### 桌面聆听入口
 

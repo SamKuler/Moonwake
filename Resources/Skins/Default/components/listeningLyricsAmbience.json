@@ -10,7 +10,7 @@
       },
       "radius": 0,
       "fill": "#00000000",
-      "opacity": 1
+      "opacity": 0.25
     }
   ]
 }

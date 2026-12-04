@@ -15,7 +15,7 @@ public:
     enum class Display { cover, ambience };
     explicit AlbumArtworkComponent (Display = Display::cover);
     ~AlbumArtworkComponent() override;
-    void setImage (juce::String stableId, juce::String title, juce::Image cover, juce::Image blur = {});
+    void setImage (juce::String stableId, juce::String title, juce::Image cover, juce::Image blur = {}, float brightness = 1.0f);
     void setOpenAction (std::function<void()>);
     void setArtworkStyle (ArtworkStyle);
     void prepareTapeArtwork() { tapeMachine.prepare(); }
@@ -32,6 +32,7 @@ public:
 
 private:
     friend class AlbumArtworkTestAccess;
+    friend class ArtworkAmbienceTestAccess;
     juce::Image blendedAmbience (juce::Rectangle<float>) const;
     void setPlaybackPositionAt (juce::String, double positionSeconds, double durationSeconds, double now);
     void updatePlaybackMotion (double now);
@@ -48,6 +49,7 @@ private:
     ArtworkStyle artworkStyle = ArtworkStyle::cover;
     bool playbackActive = false;
     double rotation = 0.0, lastRotationTick = 0.0;
+    double ambienceMotionSeconds = 0.0;
     juce::String playbackTrackId;
     double lastPlaybackPosition = 0.0, lastPlaybackUpdate = 0.0, lastMotionTick = 0.0;
     bool hasPlaybackPosition = false;
@@ -63,6 +65,7 @@ private:
     juce::String stableId, title;
     juce::Image artwork, ambience, outgoing;
     float blend = 1.0f;
+    float ambienceBrightness = 1.0f, outgoingBrightness = 1.0f;
     double aspectRatio = 1.0;
     juce::Rectangle<float> lastAmbienceBounds;
     UiValueAnimation fade;

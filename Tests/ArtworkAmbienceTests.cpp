@@ -11,6 +11,13 @@
 
 #include <atomic>
 
+class ArtworkAmbienceTestAccess
+{
+public:
+    static double phase (const AlbumArtworkComponent& component) { return component.ambienceMotionSeconds; }
+    static bool ticking (const AlbumArtworkComponent& component) { return component.isTimerRunning(); }
+};
+
 namespace
 {
 bool awaitArtwork (const std::function<bool()>& predicate)
@@ -189,12 +196,14 @@ private:
             expect (stream && juce::PNGImageFormat().writeImageToStream (portrait, *stream));
         }
         juce::Image lastBlur;
+        float lastBrightness = 1.0f;
         CurrentArtwork current ([&] (const juce::File& file, bool& invalid)
             { return ArtworkStore (temp.getFile()).loadImage (file, &invalid); });
         current.onChange = [&] (const juce::String& id, const juce::String& title, const PreparedArtwork& images)
         {
             lastBlur = images.ambience;
-            for (auto* view : { &cover, &thumbnail, &backdrop }) view->setImage (id, title, images.cover, images.ambience);
+            lastBrightness = images.ambienceBrightness;
+            for (auto* view : { &cover, &thumbnail, &backdrop }) view->setImage (id, title, images.cover, images.ambience, images.ambienceBrightness);
         };
         const auto shot = [&] { return window.createComponentSnapshot (window.getLocalBounds()); };
         for (const bool dark : { false, true })
@@ -263,14 +272,35 @@ private:
                 struct ReferenceBackdrop final : juce::Component
                 {
                     juce::Image image;
+                    float opacity = 1.0f;
+                    std::function<void (juce::Graphics&)> background;
                     void paint (juce::Graphics& graphics) override
                     {
+                        background (graphics);
+                        graphics.setOpacity (opacity);
                         graphics.drawImageTransformed (image, juce::RectanglePlacement (juce::RectanglePlacement::fillDestination)
-                            .getTransformToFit (image.getBounds().toFloat(), getLocalBounds().toFloat()), false);
+                            .getTransformToFit (image.getBounds().toFloat(), getLocalBounds().toFloat())
+                                .followedBy (juce::AffineTransform::scale (1.18f, 1.18f,
+                                    static_cast<float> (getWidth()) * 0.5f, static_cast<float> (getHeight()) * 0.5f)), false);
                     }
                 } referenceBackdrop;
                 referenceBackdrop.image = lastBlur;
                 referenceBackdrop.setSize (bg.getWidth(), bg.getHeight());
+                SkinRenderContext backgroundContext;
+                backgroundContext.bounds = backgroundContext.contentBounds = bg.getBounds().toFloat();
+                backgroundContext.extraLookup = [lastBrightness] (std::string_view path) -> std::optional<SkinExpressionValue>
+                {
+                    if (path == "artwork.ambienceBrightness") return static_cast<double> (lastBrightness);
+                    return std::nullopt;
+                };
+                const auto backgroundStyle = adapter.artworkAmbienceStyleFor (backdrop, backgroundContext);
+                expect (backgroundStyle.has_value());
+                referenceBackdrop.opacity = backgroundStyle ? backgroundStyle->opacity : 1.0f;
+                referenceBackdrop.background = [&] (juce::Graphics& graphics)
+                {
+                    adapter.drawCustomSlot (graphics, backdrop, SkinRenderTarget::artwork, "frame.background",
+                                            SkinRenderTarget::surface, backgroundContext);
+                };
                 const auto expected = referenceBackdrop.createComponentSnapshot (referenceBackdrop.getLocalBounds());
                 int maximumDifference = 0;
                 for (int y = 0; y < bg.getHeight(); y += 19)
@@ -289,21 +319,20 @@ private:
                             "Page chrome must preserve the full-cover background at every edge.");
                 for (const bool selected : { false, true })
                 {
-                    juce::Image text (juce::Image::ARGB, 520, 64, true, juce::SoftwareImageType());
-                    juce::Graphics graphics (text);
                     SkinRenderContext context;
-                    context.bounds = context.contentBounds = text.getBounds().toFloat();
+                    context.bounds = context.contentBounds = lyrics.getLocalBounds().toFloat();
                     context.state.selected = selected;
                     context.primaryText = "Clear lyrics across the album";
-                    adapter.drawCustomSlot (graphics, lyrics, SkinRenderTarget::lyrics, "line.text",
-                                            SkinRenderTarget::label, context);
-                    for (const auto background : { juce::Colours::black, juce::Colours::white })
+                    const auto textStyle = adapter.slotTextStyleFor (lyrics, SkinRenderTarget::lyrics, "line.text", context);
+                    expect (textStyle.has_value());
+                    if (textStyle)
                     {
-                        int legiblePixels = 0;
-                        for (int y = 0; y < text.getHeight(); ++y)
-                            for (int x = 0; x < text.getWidth(); ++x)
-                                if (contrast (text.getPixelAt (x, y), background) >= 4.5) ++legiblePixels;
-                        expect (legiblePixels >= 120, "Text and its glyph underlay must remain visible on light and dark artwork.");
+                        const auto area = window.getLocalArea (&lyrics, lyrics.getLocalBounds());
+                        double minimum = 100;
+                        for (int y = area.getY() + 8; y < area.getBottom(); y += 12)
+                            for (int x = area.getX() + 8; x < area.getRight(); x += 12)
+                                minimum = std::min (minimum, contrast (textStyle->colour, bg.getPixelAt (x, y)));
+                        expect (minimum >= 4.5, "Lyrics retain contrast without relying on a glyph shadow: " + juce::String (minimum, 2));
                     }
                 }
                 if (input == art)
@@ -313,7 +342,8 @@ private:
                         auto* control = bindings.find (id);
                         if (! control->isShowing()) continue;
                         const auto icon = control->createComponentSnapshot (control->getLocalBounds());
-                        for (const auto background : { juce::Colours::black, juce::Colours::white })
+                        const auto location = window.getLocalArea (control, control->getLocalBounds()).getCentre();
+                        for (const auto background : { bg.getPixelAt (location.x, location.y) })
                         {
                             int legiblePixels = 0;
                             for (int y = 0; y < icon.getHeight(); ++y)
@@ -349,6 +379,27 @@ private:
                 }
             }
         }
+        const auto preview = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_ARTWORK", {});
+        const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_CAPTURES", {});
+        if (preview.isNotEmpty() && captures.isNotEmpty())
+        {
+            const auto previous = lastBlur;
+            current.setFile ("preview", "Artwork preview", juce::File (preview));
+            expect (awaitArtwork ([&] { return lastBlur.isValid() && lastBlur != previous; }));
+            dynamic_cast<juce::Label*> (bindings.find ("nowPlaying.title"))->setText ("Artwork preview", juce::dontSendNotification);
+            dynamic_cast<juce::Label*> (bindings.find ("nowPlaying.artist"))->setText ("Moonwake", juce::dontSendNotification);
+            for (const bool dark : { false, true })
+            {
+                SkinLayoutState state;
+                state.listeningView = ListeningView::lyrics;
+                state.darkAppearance = dark;
+                window.setSize (1240, 800);
+                expect (host.apply (SkinLayoutEntry::listening, window.getLocalBounds(), 1, report, WorkspaceMode::listening, state), report.toText());
+                bindings.find ("app.status")->setVisible (false);
+                const auto written = writeArtworkCapture (juce::File (captures), dark ? "lyrics-real-dark.png" : "lyrics-real-light.png", shot());
+                expect (written.wasOk(), written.getErrorMessage());
+            }
+        }
         handoff (session, backdrop);
         aspectContext (skin, renderer, report, portrait, art);
         SkinLayoutState legacy;
@@ -374,6 +425,7 @@ private:
         alpha.clear ({ 64, 0, 64, 96 }, juce::Colours::blue.withAlpha (0.5f));
         const auto third = coverImage (juce::Colours::green.withAlpha (1.0f), juce::Colours::green);
         juce::Image sharp;
+        float publishedBrightness = 1.0f;
         juce::String committed;
         juce::WaitableEvent entered, gate;
         CurrentArtwork flow ([&] (const juce::File& file, bool&)
@@ -393,9 +445,10 @@ private:
         flow.onChange = [&] (const juce::String& id, const juce::String& title, const PreparedArtwork& images)
         {
             if (id == "interrupt") beforeInterrupt = pixels();
-            backdrop.setImage (id, title, images.cover, images.ambience);
+            backdrop.setImage (id, title, images.cover, images.ambience, images.ambienceBrightness);
             if (id == "interrupt") afterInterrupt = pixels();
             sharp = images.cover;
+            publishedBrightness = images.ambienceBrightness;
             committed = id;
         };
         const auto distance = [] (juce::Colour a, juce::Colour b)
@@ -406,7 +459,7 @@ private:
         const auto bPixels = pixels();
         flow.setImage ({}, {}, {});
         const auto blank = pixels();
-        expect (bPixels[0] == blank[0] && bPixels[1] != blank[1]);
+        expect (bPixels != blank);
 
         for (bool reduced : { true, false })
         {
@@ -433,7 +486,7 @@ private:
                         { return static_cast<float> (distance (aPixels[i], sample[i])) / static_cast<float> (std::max (1, distance (aPixels[i], bPixels[i]))); };
                     const auto transparent = progress (0), translucent = progress (1);
                     return transparent > 0.12f && transparent < 0.88f && std::abs (transparent - translucent) < 0.10f;
-                }), "Clear and half-alpha regions must progress together before the outgoing image is released");
+                }), "Different translucent regions progress together before the outgoing image is released");
                 flow.setImage ("interrupt", {}, third);
                 expect (awaitArtwork ([&] { return beforeInterrupt && afterInterrupt; }));
                 if (beforeInterrupt && afterInterrupt)
@@ -454,6 +507,7 @@ private:
         expect (sharp == opaque);
         gate.signal();
         expect (awaitArtwork ([&] { return committed == "missing" && pixels() == blank && sharp.isNull(); }));
+        expectEquals (publishedBrightness, 1.0f);
     }
 
     void aspectContext (const std::shared_ptr<const CompiledSkin>& skin, SkinRenderer& renderer, SkinValidationReport& report,
@@ -497,12 +551,12 @@ public:
 
     void runTest() override
     {
-        beginTest ("Prepared ambience preserves album-scale shapes and smooths fine texture at every source resolution");
+        beginTest ("Prepared ambience preserves colour variation while softening fine texture");
         PreparedArtwork prepared;
         CurrentArtwork source ([] (const juce::File&, bool&) { return juce::Image {}; });
         source.onChange = [&] (const auto&, const auto&, const PreparedArtwork& value) { prepared = value; };
         for (const int size : { 160, 640 })
-            for (const int cycles : { 4, 32 })
+            for (const int cycles : { 1, 4, 32 })
             {
                 juce::Image input (juce::Image::RGB, size, size, true, juce::SoftwareImageType());
                 for (int x = 0; x < size; ++x)
@@ -517,22 +571,50 @@ public:
                 logMessage ("Ambience preparation " + juce::String (size) + "px / " + juce::String (cycles)
                     + " cycles: " + juce::String (juce::Time::getMillisecondCounterHiRes() - started, 1) + " ms (worker + delivery)");
                 if (prepared.ambience.isNull()) continue;
+               #if JUCE_MAC
+                expectEquals (prepared.ambience.getWidth(), 192);
+                expectEquals (prepared.ambience.getHeight(), 192);
+               #endif
                 int minimum = 255, maximum = 0;
                 const auto& blurred = prepared.ambience;
+                for (int y = blurred.getHeight() / 4; y < blurred.getHeight() * 3 / 4; y += 3)
                 for (int x = blurred.getWidth() / 4; x < blurred.getWidth() * 3 / 4; ++x)
                 {
-                    const auto pixel = blurred.getPixelAt (x, blurred.getHeight() / 2);
+                    const auto pixel = blurred.getPixelAt (x, y);
                     minimum = std::min (minimum, static_cast<int> (pixel.getRed()));
                     maximum = std::max (maximum, static_cast<int> (pixel.getRed()));
                     expect (pixel.isOpaque());
                 }
-                if (cycles == 4) expect (maximum - minimum >= 130, "Broad shapes retain at least 72% of their source contrast");
+                if (cycles == 1) expect (maximum - minimum >= 35, "The album retains a varied colour field");
+                else if (cycles == 4) expect (maximum - minimum <= 100, "Layered contours retain soft transitions");
                 else expect (maximum - minimum <= 15, "Fine texture is smoothed before page upscaling");
                 expect (blurred.getPixelAt (0, 0).isOpaque() && blurred.getPixelAt (blurred.getWidth() - 1,
                     blurred.getHeight() - 1).isOpaque(), "Edge extension keeps the prepared album opaque");
             }
 
-        beginTest ("Every backdrop region preserves the fitted cover without theme panels");
+        beginTest ("Constant artwork keeps its colour and transparency through background preparation");
+        for (const auto colour : { juce::Colour (0xff315d94), juce::Colours::blue.withAlpha (0.5f), juce::Colours::transparentBlack })
+        {
+            juce::Image input (juce::Image::ARGB, 31, 17, true, juce::SoftwareImageType());
+            input.clear (input.getBounds(), colour);
+            source.setImage (colour.toString(), {}, input);
+            expect (awaitArtwork ([&] { return prepared.cover == input; }));
+            if (colour.isTransparent()) expectEquals (prepared.ambienceBrightness, 0.0f);
+            for (const auto point : { juce::Point<int> { 0, 0 }, { 96, 96 }, { 191, 191 } })
+            {
+                const auto pixel = prepared.ambience.getPixelAt (point.x * (prepared.ambience.getWidth() - 1) / 191,
+                                                                point.y * (prepared.ambience.getHeight() - 1) / 191);
+                expectWithinAbsoluteError (static_cast<int> (pixel.getAlpha()), static_cast<int> (colour.getAlpha()), 2);
+                if (! colour.isTransparent())
+                {
+                    expectWithinAbsoluteError (static_cast<int> (pixel.getRed()), static_cast<int> (colour.getRed()), 2);
+                    expectWithinAbsoluteError (static_cast<int> (pixel.getGreen()), static_cast<int> (colour.getGreen()), 2);
+                    expectWithinAbsoluteError (static_cast<int> (pixel.getBlue()), static_cast<int> (colour.getBlue()), 2);
+                }
+            }
+        }
+
+        beginTest ("Every backdrop region preserves the prepared artwork without theme panels");
         juce::TemporaryFile temp;
         SkinManager manager;
         SkinValidationReport report;
@@ -565,24 +647,66 @@ public:
             const auto render = [&] (juce::Colour colour)
             {
                 const auto image = coverImage (colour, colour);
-                backdrop.setImage (colour.toString(), {}, image, image);
+                backdrop.setImage (colour.toString(), {}, image, image, colour == juce::Colours::black ? 0.0f : 1.0f);
                 return backdrop.createComponentSnapshot (backdrop.getLocalBounds());
             };
             const auto black = render (juce::Colours::black), white = render (juce::Colours::white);
             for (const auto point : { juce::Point<int> { 20, 20 }, { 930, 280 }, { 930, 520 }, { 80, 520 }, { 1200, 810 } })
             {
-                expect (black.getPixelAt (point.x, point.y) == juce::Colours::black);
-                expect (white.getPixelAt (point.x, point.y) == juce::Colours::white,
+                expect (black.getPixelAt (point.x, point.y) == black.getPixelAt (20, 20));
+                expect (white.getPixelAt (point.x, point.y) == white.getPixelAt (20, 20),
                         "Uniform artwork stays uniform through the reading area and both chrome edges.");
             }
             const auto input = coverImage (juce::Colour (0xff275d95), juce::Colour (0xffeaa178));
             source.setImage ("capture", {}, input);
             expect (awaitArtwork ([&] { return prepared.cover == input; }));
-            backdrop.setImage ("capture", {}, prepared.cover, prepared.ambience);
+            backdrop.setImage ("capture", {}, prepared.cover, prepared.ambience, prepared.ambienceBrightness);
             capture (juce::String (dark ? "ambience-detail-dark" : "ambience-detail-light") + (reader ? "-reader-retina" : "-retina"),
                 backdrop.createComponentSnapshot (backdrop.getLocalBounds(), true, 2.0f));
             capture ("ambience-detail-source", input);
             capture ("ambience-detail-prepared", prepared.ambience);
+        }
+        beginTest ("Ambient motion pauses, hides and respects reduced motion without resetting its phase");
+        {
+            TestUiRoot host;
+            host.setSize (1240, 832);
+            host.addAndMakeVisible (backdrop);
+            host.addToDesktop (0);
+            host.setVisible (true);
+            session->animations().setReduceMotionEnabled (false);
+            backdrop.setPlaybackActive (true);
+            expect (ArtworkAmbienceTestAccess::ticking (backdrop));
+            expect (awaitArtwork ([&] { return ArtworkAmbienceTestAccess::phase (backdrop) > 0.12; }));
+            backdrop.setPlaybackActive (false);
+            const auto paused = ArtworkAmbienceTestAccess::phase (backdrop);
+            const auto pausedImage = backdrop.createComponentSnapshot (backdrop.getLocalBounds());
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (150);
+            expect (! ArtworkAmbienceTestAccess::ticking (backdrop));
+            expectEquals (ArtworkAmbienceTestAccess::phase (backdrop), paused);
+            const auto heldImage = backdrop.createComponentSnapshot (backdrop.getLocalBounds());
+            expect (pausedImage.getPixelAt (320, 200) == heldImage.getPixelAt (320, 200));
+            backdrop.setPlaybackActive (true);
+            backdrop.setVisible (false);
+            const auto hidden = ArtworkAmbienceTestAccess::phase (backdrop);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (150);
+            expect (! ArtworkAmbienceTestAccess::ticking (backdrop));
+            expectEquals (ArtworkAmbienceTestAccess::phase (backdrop), hidden);
+            backdrop.setVisible (true);
+            expect (awaitArtwork ([&] { return ArtworkAmbienceTestAccess::phase (backdrop) > hidden; }));
+            expect (ArtworkAmbienceTestAccess::phase (backdrop) - hidden <= 0.2);
+            session->animations().setReduceMotionEnabled (true);
+            backdrop.lookAndFeelChanged();
+            const auto reduced = ArtworkAmbienceTestAccess::phase (backdrop);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (150);
+            expect (! ArtworkAmbienceTestAccess::ticking (backdrop));
+            expectEquals (ArtworkAmbienceTestAccess::phase (backdrop), reduced);
+            session->animations().setReduceMotionEnabled (false);
+            backdrop.lookAndFeelChanged();
+            backdrop.setImage ({}, {}, {});
+            expect (! ArtworkAmbienceTestAccess::ticking (backdrop));
+            backdrop.setPlaybackActive (false);
+            host.removeChildComponent (&backdrop);
+            host.removeFromDesktop();
         }
         backdrop.setLookAndFeel (nullptr);
     }

@@ -80,17 +80,17 @@ juce::Image AlbumArtworkComponent::blendedAmbience (juce::Rectangle<float> bound
     return result;
 }
 
-void AlbumArtworkComponent::setImage (juce::String id, juce::String name, juce::Image cover, juce::Image blur)
+void AlbumArtworkComponent::setImage (juce::String id, juce::String name, juce::Image cover, juce::Image blur, float brightness)
 {
     const auto& source = cover.isValid() ? cover : blur;
     const double ratio = source.isValid() ? static_cast<double> (source.getWidth()) / source.getHeight() : 1.0;
     if (display == Display::ambience) cover = {};
-    if (stableId == id && title == name && artwork == cover && ambience == blur && juce::approximatelyEqual (aspectRatio, ratio)) return;
+    if (stableId == id && title == name && artwork == cover && ambience == blur
+        && juce::approximatelyEqual (ambienceBrightness, brightness) && juce::approximatelyEqual (aspectRatio, ratio)) return;
     aspectRatio = ratio;
     stableId = std::move (id);
     title = std::move (name);
     artwork = std::move (cover);
-    updateRotationTimer();
     if (ambience != blur)
     {
         auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
@@ -98,6 +98,7 @@ void AlbumArtworkComponent::setImage (juce::String id, juce::String name, juce::
             ? skin->pageFadeDurationFor (*this, SkinRenderTarget::artwork) : 0;
         const auto bounds = lastAmbienceBounds.isEmpty() ? getLocalBounds().toFloat() : lastAmbienceBounds;
         outgoing = duration > 0 ? blendedAmbience (bounds) : juce::Image {};
+        outgoingBrightness = outgoing.isValid() ? outgoingBrightness + (ambienceBrightness - outgoingBrightness) * blend : 0.0f;
         fade.cancel();
         ambience = std::move (blur);
         blend = duration > 0 ? 0.0f : 1.0f;
@@ -105,6 +106,8 @@ void AlbumArtworkComponent::setImage (juce::String id, juce::String name, juce::
             fade.start (0, 1, duration, [this] (float t) { blend = t; repaint(); },
                         [this] { outgoing = {}; });
     }
+    ambienceBrightness = brightness;
+    updateRotationTimer();
     repaint();
 }
 
@@ -121,13 +124,16 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
     context.bounds = getLocalBounds().toFloat();
     context.contentBounds = context.bounds;
     context.extraLookup = [hasTrack = stableId.isNotEmpty(),
-                           hasImage = artwork.isValid() || ambience.isValid() || outgoing.isValid(), ratio = aspectRatio, additional = extraContext] (
+                           hasImage = artwork.isValid() || ambience.isValid() || outgoing.isValid(), ratio = aspectRatio,
+                           brightness = outgoingBrightness + (ambienceBrightness - outgoingBrightness) * blend,
+                           additional = extraContext] (
                               std::string_view path)
         -> std::optional<SkinExpressionValue>
     {
         if (path == "artwork.hasTrack") return SkinExpressionValue (hasTrack);
         if (path == "artwork.hasImage") return SkinExpressionValue (hasImage);
         if (path == "artwork.aspectRatio") return SkinExpressionValue (ratio);
+        if (path == "artwork.ambienceBrightness") return SkinExpressionValue (static_cast<double> (brightness));
         return additional ? additional (path) : std::nullopt;
     };
     static_cast<void> (adapter->drawCustomSlot (
@@ -147,8 +153,17 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
             if (image.isValid())
             {
                 graphics.setOpacity (style->opacity);
-                graphics.drawImageTransformed (image, juce::RectanglePlacement (juce::RectanglePlacement::fillDestination)
-                    .getTransformToFit (image.getBounds().toFloat(), style->bounds), false);
+                auto transform = juce::RectanglePlacement (juce::RectanglePlacement::fillDestination)
+                    .getTransformToFit (image.getBounds().toFloat(), style->bounds);
+                if (display == Display::ambience)
+                {
+                    const auto centre = style->bounds.getCentre();
+                    transform = transform.followedBy (juce::AffineTransform::scale (1.18f, 1.18f, centre.x, centre.y))
+                        .followedBy (juce::AffineTransform::rotation (static_cast<float> (0.035 * std::sin (ambienceMotionSeconds * 0.07)), centre.x, centre.y))
+                        .translated (style->bounds.getWidth() * static_cast<float> (0.025 * std::sin (ambienceMotionSeconds * 0.11)),
+                                     style->bounds.getHeight() * static_cast<float> (0.025 * std::sin (ambienceMotionSeconds * 0.09)));
+                }
+                graphics.drawImageTransformed (image, transform, false);
             }
         }
     }
@@ -343,7 +358,7 @@ TapeMachineArtwork::Frame AlbumArtworkComponent::tapeFrame() const
 
 void AlbumArtworkComponent::visibilityChanged()
 {
-    if (isShowing()) updatePlaybackMotion (juce::Time::getMillisecondCounterHiRes());
+    if (display == Display::cover && isShowing()) updatePlaybackMotion (juce::Time::getMillisecondCounterHiRes());
     updateRotationTimer();
 }
 void AlbumArtworkComponent::parentHierarchyChanged() { updateRotationTimer(); }
@@ -354,6 +369,19 @@ void AlbumArtworkComponent::lookAndFeelChanged()
 
 void AlbumArtworkComponent::updateRotationTimer()
 {
+    if (display == Display::ambience)
+    {
+        const auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
+        const bool animate = playbackActive && ambience.isValid() && isShowing() && skin != nullptr
+            && ! skin->reduceMotionFor (*this, SkinRenderTarget::artwork);
+        if (animate && ! isTimerRunning())
+        {
+            lastRotationTick = juce::Time::getMillisecondCounterHiRes();
+            startTimerHz (15);
+        }
+        else if (! animate) stopTimer();
+        return;
+    }
     const auto animated = canAnimateArtwork();
     const auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
     if (display != Display::cover || artworkStyle == ArtworkStyle::cover
@@ -383,6 +411,13 @@ void AlbumArtworkComponent::timerCallback()
     updateRotationTimer();
     if (! isTimerRunning()) return;
     const auto now = juce::Time::getMillisecondCounterHiRes();
+    if (display == Display::ambience)
+    {
+        ambienceMotionSeconds += juce::jlimit (0.0, 0.2, (now - lastRotationTick) / 1000.0);
+        lastRotationTick = now;
+        repaint();
+        return;
+    }
     constexpr auto radiansPerMillisecond = juce::MathConstants<double>::twoPi / 3600.0;
     if (playbackActive)
         rotation = std::fmod (rotation + (now - lastRotationTick) * radiansPerMillisecond,
