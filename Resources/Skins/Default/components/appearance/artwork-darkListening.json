@@ -3,17 +3,6 @@
   "target": "artwork",
   "layers": [
     {
-      "id": "image-ambience",
-      "type": "roundedRect",
-      "frame": {
-        "anchor": "bounds",
-        "inset": 4
-      },
-      "radius": 24,
-      "opacity": 0.22,
-      "fill": "#00000000"
-    },
-    {
       "id": "sleeve",
       "type": "roundedRect",
       "frame": {

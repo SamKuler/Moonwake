@@ -614,7 +614,7 @@ public:
             }
         }
 
-        beginTest ("Every backdrop region preserves the prepared artwork without theme panels");
+        beginTest ("Deck covers keep a single frame independently of the prepared ambience cache");
         juce::TemporaryFile temp;
         SkinManager manager;
         SkinValidationReport report;
@@ -629,6 +629,31 @@ public:
             return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, style), &session->animations(),
                                                      session.get(), false, session.get() };
         }, renderer);
+        const auto sharp = coverImage (juce::Colour (0xff315d94), juce::Colour (0xff315d94));
+        const auto redAmbience = coverImage (juce::Colours::red, juce::Colours::red);
+        const auto blueAmbience = coverImage (juce::Colours::blue, juce::Colours::blue);
+        for (const auto* style : { "artwork.listening", "artwork.darkListening" })
+            for (const auto size : { juce::Point<int> (308, 308), juce::Point<int> (240, 308) })
+            {
+                AlbumArtworkComponent cover;
+                cover.setLookAndFeel (&adapter);
+                cover.getProperties().set (JuceSkinAdapter::styleProperty, style);
+                cover.setSize (size.x, size.y);
+                cover.setImage ("cover", {}, sharp, redAmbience);
+                const auto first = cover.createComponentSnapshot (cover.getLocalBounds());
+                cover.setImage ("cover", {}, sharp, blueAmbience);
+                const auto second = cover.createComponentSnapshot (cover.getLocalBounds());
+                int changed = 0;
+                for (int y = 0; y < size.y; ++y)
+                    for (int x = 0; x < size.x; ++x)
+                        if (first.getPixelAt (x, y) != second.getPixelAt (x, y)) ++changed;
+                expectEquals (changed, 0, juce::String (style) + " must not expose a second tinted frame around the cover");
+                expect (first.getPixelAt (size.x / 2, size.y / 2) == sharp.getPixelAt (80, 60),
+                        "The sharp cover remains visible");
+                cover.setLookAndFeel (nullptr);
+            }
+
+        beginTest ("Every backdrop region preserves the prepared artwork without theme panels");
         AlbumArtworkComponent backdrop (AlbumArtworkComponent::Display::ambience);
         backdrop.setLookAndFeel (&adapter);
         backdrop.setSize (1240, 832);
