@@ -18,7 +18,6 @@ public:
     bool needsRepair() const { return damaged; }
     const juce::String& storageError() const { return lastStorageError; }
     juce::Result remember (SearchHistoryEntry);
-    juce::Result remove (const SearchHistoryEntry&);
     juce::Result clear (const juce::String& scope);
     juce::Result setEnabled (bool);
 private:

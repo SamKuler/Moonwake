@@ -25,7 +25,7 @@ public:
         expect (paused.entries() == reopened.entries());
         expect (paused.clear ("local").wasOk());
         expect (paused.entries() == std::vector<SearchHistoryEntry> { online });
-        expect (paused.remove (online).wasOk());
+        expect (paused.clear ("online").wasOk());
         expect (SearchHistory (file).entries().empty());
 
         beginTest ("Older online searches retain their newest group and distinct providers");

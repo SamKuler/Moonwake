@@ -24,7 +24,7 @@ Online 曲目、曲库歌单和播放队列支持 Shift 范围选择、macOS Cmd
 
 远程曲目的加载进度显示在底部播放栏，播放错误使用全局提示。点击底栏封面可从任意页面返回 Now Playing，并恢复上次使用的 Artwork、Lyrics 或 Visualizer 视图。返回 Deck、浏览其他页面和重开应用均保留该选择；首次使用时进入 Now Playing。
 
-曲库和队列在输入时筛选，按 Return 保存查询。Online 搜索提交时保存，切换歌曲、艺人或专辑结果时更新同一条查询。点击搜索框旁的历史图标、在搜索框按 ↓，或从右键菜单打开 Recent searches。选择一条查询即可恢复搜索及其范围。Delete a search 删除单条记录，Clear library searches 等操作清空当前范围，Pause recording in all views 暂停所有搜索历史的记录。
+曲库和队列在输入时筛选，按 Return 保存查询。Online 搜索提交时保存，切换歌曲、艺人或专辑结果时更新同一条查询。点击搜索框旁的历史图标、在搜索框按 ↓，或从右键菜单打开 Recent searches。选择一条查询即可恢复搜索及其范围。Clear library searches 等操作清空当前范围，Pause recording in all views 暂停所有搜索历史的记录。
 
 ## 本地文件夹
 
