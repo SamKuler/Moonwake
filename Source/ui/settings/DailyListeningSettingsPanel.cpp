@@ -75,6 +75,15 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
     controls.push_back ({ "settings.desktop.sizeValue", &desktopSizeValue });
     desktopSize.setTitle ("Text size");
     desktopSizeValue.setTitle ("Text size value");
+    controls.push_back ({ "settings.desktop.lineSpacingLabel", &desktopLineSpacingLabel });
+    controls.push_back ({ "settings.desktop.lineSpacing", &desktopLineSpacing });
+    controls.push_back ({ "settings.desktop.lineSpacingValue", &desktopLineSpacingValue });
+    desktopLineSpacingLabel.setText ("Line spacing", juce::dontSendNotification);
+    desktopLineSpacing.setTitle ("Desktop lyrics line spacing");
+    controls.push_back ({ "settings.desktop.reset", &desktopReset });
+    desktopReset.setTitle ("Reset desktop lyrics appearance to the skin");
+    desktopReset.setTooltip ("Reset font, text size and line spacing to the current skin");
+    desktopReset.onClick = [this] { changeLyrics ([] (auto& p) { p.appearance = {}; }); };
     controls.push_back ({ "settings.desktop.opacityLabel", &desktopOpacityLabel });
     desktopOpacityLabel.setText ("Opacity", juce::dontSendNotification);
     desktopOpacityLabel.setTitle ("Opacity");
@@ -240,9 +249,11 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
     {
         changeLyrics ([&family] (auto& p) { p.appearance.fontFamily = family; });
     };
-    prepareSlider (desktopSize, 80, 160, 1, "%");
+    prepareSlider (desktopSize, 8, 96, 0.5, " pt");
+    prepareSlider (desktopLineSpacing, 0, 80, 0.5, " pt");
     prepareSlider (desktopOpacity, 25, 100, 1, "%");
-    desktopSize.onValueChange = [this] { changeLyrics ([this] (auto& p) { p.appearance.textScale = static_cast<float> (desktopSize.getValue() / 100.0); }); };
+    desktopSize.onValueChange = [this] { changeLyrics ([this] (auto& p) { p.appearance.textSizePoints = static_cast<float> (desktopSize.getValue()); }); };
+    desktopLineSpacing.onValueChange = [this] { changeLyrics ([this] (auto& p) { p.appearance.lineGapPoints = static_cast<float> (desktopLineSpacing.getValue()); }); };
     desktopOpacity.onValueChange = [this] { changeLyrics ([this] (auto& p) { p.opacity = static_cast<float> (desktopOpacity.getValue() / 100.0); }); };
     desktopLines.addItemList ({ "1 line", "2 lines", "3 lines" }, 1);
     desktopLines.onChange = [this] { changeLyrics ([this] (auto& p) { p.lines = desktopLines.getSelectedId(); }); };
@@ -419,7 +430,9 @@ void DailyListeningSettingsPanel::refreshSliderValues()
 {
     playbackOverlapValue.setText (playbackOverlap.getTextFromValue (playbackOverlap.getValue()), juce::dontSendNotification);
     playbackTempoValue.setText (playbackTempo.getTextFromValue (playbackTempo.getValue()), juce::dontSendNotification);
-    desktopSizeValue.setText (desktopSize.getTextFromValue (desktopSize.getValue()), juce::dontSendNotification);
+    const auto& appearance = lyrics.preferences().appearance;
+    desktopSizeValue.setText (appearance.textSizePoints ? desktopSize.getTextFromValue (*appearance.textSizePoints) : "Follow Skin", juce::dontSendNotification);
+    desktopLineSpacingValue.setText (appearance.lineGapPoints ? desktopLineSpacing.getTextFromValue (*appearance.lineGapPoints) : "Follow Skin", juce::dontSendNotification);
     desktopOpacityValue.setText (desktopOpacity.getTextFromValue (desktopOpacity.getValue()), juce::dontSendNotification);
     desktopWidthValue.setText (desktopWidth.getTextFromValue (desktopWidth.getValue()), juce::dontSendNotification);
     playbackOverlapValue.setEnabled (playbackOverlap.isEnabled());
@@ -459,7 +472,12 @@ void DailyListeningSettingsPanel::refresh()
     desktopPreview.setDisplayedCueCount (lyric.lines);
     desktopPreview.setAnnotationsVisible (lyric.translation, lyric.romanization);
     desktopPreview.setContentOpacity (lyric.opacity);
-    desktopSize.setValue (lyric.appearance.textScale * 100, juce::dontSendNotification);
+    const auto metrics = desktopPreview.getAppearanceMetrics();
+    if (lyric.appearance.textSizePoints || metrics)
+        desktopSize.setValue (lyric.appearance.textSizePoints.value_or (metrics ? metrics->textSizePoints : 0.0f), juce::dontSendNotification);
+    if (lyric.appearance.lineGapPoints || metrics)
+        desktopLineSpacing.setValue (lyric.appearance.lineGapPoints.value_or (metrics ? metrics->lineGapPoints : 0.0f), juce::dontSendNotification);
+    desktopReset.setEnabled (lyric.appearance != LyricsAppearance {});
     desktopOpacity.setValue (lyric.opacity * 100, juce::dontSendNotification);
     desktopLines.setSelectedId (lyric.lines, juce::dontSendNotification);
     const auto& prefs = desktop.preferences();

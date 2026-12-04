@@ -580,6 +580,31 @@ public:
             expectWithinAbsoluteError (parts[1].y - parts[0].height, component.lineGap * 0.25f, 0.01f);
             expectWithinAbsoluteError (component.rows[1].y - component.rows[0].y - component.rows[0].height, component.lineGap, 0.01f);
             expect (component.createComponentSnapshot (component.getLocalBounds()).isValid());
+            component.setAppearance ({ {}, 1.5f, 1.8f, 32.0f, 12.0f });
+            expectWithinAbsoluteError (component.lineGap, 12.0f, 0.01f);
+            for (int part = 0; part < 3; ++part)
+            {
+                const auto context = component.contextFor (0, { 0, 0, 280, 100 }, part);
+                const auto style = adapter.slotTextStyleFor (component, SkinRenderTarget::lyrics,
+                    component.slotFor (component.rows[0].parts[static_cast<size_t> (part)].role), context);
+                expect (style.has_value());
+                if (style) expectWithinAbsoluteError (style->font.getHeight(), 32.0f * baseSizes[static_cast<size_t> (part)] / baseSizes[0], 0.01f);
+            }
+            const auto previousStyle = component.getProperties()[JuceSkinAdapter::styleProperty];
+            for (const auto* presentation : { "lyrics.document", "lyrics.immersive", "lyrics.desktop" })
+            {
+                component.getProperties().set (JuceSkinAdapter::styleProperty, presentation);
+                component.lookAndFeelChanged();
+                const auto metrics = component.getAppearanceMetrics();
+                expect (metrics.has_value(), presentation);
+                if (metrics)
+                {
+                    expectWithinAbsoluteError (metrics->textSizePoints, 32.0f, 0.01f);
+                    expectWithinAbsoluteError (metrics->lineGapPoints, 12.0f, 0.01f);
+                }
+            }
+            component.getProperties().set (JuceSkinAdapter::styleProperty, previousStyle);
+            component.lookAndFeelChanged();
             component.setAppearance ({});
             expectWithinAbsoluteError (component.lineGap, baseGap, 0.01f);
             component.setDocument (document);

@@ -14,6 +14,9 @@ public:
     void bind (SkinComponentBindings&, SkinValidationReport&);
     void setAppearance (LyricsAppearance);
     void commitPendingChanges();
+    void refresh();
+    void setAnnotationsVisible (bool translation, bool romanization);
+    std::function<juce::Result (bool)> onTranslationChanged, onRomanizationChanged;
     [[nodiscard]] juce::Label& headingControl() noexcept { return heading; }
     std::function<void (const LyricsAppearance&)> onAppearancePreview;
     std::function<juce::Result (const LyricsAppearance&)> onAppearanceChanged;
@@ -22,7 +25,7 @@ private:
     friend class LyricsAppearancePanelTests;
     void choose (const juce::String&);
     void updateControls();
-    void sliderChanged();
+    void sliderChanged (juce::Slider&);
     void timerCallback() override;
 
     LyricsAppearance appearance, committed;
@@ -30,6 +33,7 @@ private:
     juce::Label fontLabel;
     juce::Slider textSize, lineSpacing;
     bool dragging = false;
+    juce::ToggleButton translation { "Show translation" }, romanization { "Show romanization" };
     juce::TextButton reset { "Follow Skin" };
     LyricsFontPicker fontPicker;
     LyricsComponent preview;

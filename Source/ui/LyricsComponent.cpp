@@ -128,7 +128,9 @@ void LyricsComponent::setSeekEnabled (bool enabled)
 
 void LyricsComponent::setFontFamily (juce::String family)
 {
-    setAppearance ({ std::move (family), textScale, lineSpacingScale });
+    auto next = getAppearance();
+    next.fontFamily = std::move (family);
+    setAppearance (next);
 }
 
 void LyricsComponent::setAppearance (LyricsAppearance next)
@@ -141,6 +143,8 @@ void LyricsComponent::setAppearance (LyricsAppearance next)
     fontFamily = std::move (next.fontFamily);
     textScale = next.textScale;
     lineSpacingScale = next.lineSpacingScale;
+    textSizePoints = next.textSizePoints;
+    lineGapPoints = next.lineGapPoints;
     if (annotationTransition) annotationTransition->finish();
     rebuildRows();
     repaint();
@@ -266,7 +270,36 @@ SkinRenderContext LyricsComponent::contextFor (int index, juce::Rectangle<float>
             && index < static_cast<int> (document->lines.size()) ? document->lines[static_cast<size_t> (index)].timeSeconds : 0.0;
         return extraContext ? extraContext (path) : std::nullopt;
     };
+    applyTextSize (context);
     return context;
+}
+
+void LyricsComponent::applyTextSize (SkinRenderContext& context) const
+{
+    if (! textSizePoints) return;
+    auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
+    if (! adapter) return;
+    auto original = context;
+    original.textScale = 1.0f;
+    const auto lookup = original.extraLookup;
+    original.extraLookup = [lookup] (std::string_view path) -> std::optional<SkinExpressionValue>
+    {
+        if (path == "line.role") return juce::String ("original");
+        return lookup ? lookup (path) : std::nullopt;
+    };
+    if (const auto style = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, "line.text", original))
+        context.textScale = *textSizePoints / style->font.getHeight();
+}
+
+std::optional<LyricsComponent::AppearanceMetrics> LyricsComponent::getAppearanceMetrics() const
+{
+    auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
+    if (! adapter) return std::nullopt;
+    const auto context = contextFor (-1, getLocalBounds().toFloat());
+    const auto controls = adapter->controlStyleFor (*this, SkinRenderTarget::lyrics, context);
+    const auto style = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, "line.text", context);
+    if (! controls || ! controls->lineGap || ! style) return std::nullopt;
+    return AppearanceMetrics { style->font.getHeight(), lineGapPoints.value_or (*controls->lineGap * lineSpacingScale) };
 }
 
 void LyricsComponent::rebuildRows()
@@ -278,7 +311,7 @@ void LyricsComponent::rebuildRows()
     const auto controls = adapter->controlStyleFor (*this, SkinRenderTarget::lyrics, contextFor (-1, getLocalBounds().toFloat()));
     if (! controls || ! controls->padding || ! controls->lineGap || ! controls->followAnchor || ! controls->followDurationMs) return;
     padding = *controls->padding;
-    lineGap = *controls->lineGap * lineSpacingScale;
+    lineGap = lineGapPoints.value_or (*controls->lineGap * lineSpacingScale);
     followAnchor = *controls->followAnchor;
     followDurationMs = *controls->followDurationMs;
     inactiveBlurRadius = controls->inactiveBlurRadius.value_or (0.0f);
@@ -331,6 +364,7 @@ void LyricsComponent::rebuildRows()
                     if (path == "line.active") return selected;
                     return lookup (path);
                 };
+                applyTextSize (context);
                 if (const auto style = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, slotFor (segment.role), context))
                 {
                     const juce::detail::ShapedText shaped (segment.text, juce::detail::ShapedText::Options {}
@@ -364,7 +398,7 @@ void LyricsComponent::rebuildRows()
 
 void LyricsComponent::rebuildEdgeMasks (float requestedHeight)
 {
-    const auto height = compact() ? 0.0f : juce::jmin (requestedHeight * textScale, static_cast<float> (getHeight()) * 0.25f);
+    const auto height = compact() ? 0.0f : juce::jmin (requestedHeight * contextFor (-1, getLocalBounds().toFloat()).textScale, static_cast<float> (getHeight()) * 0.25f);
     if (juce::approximatelyEqual (height, edgeFadeHeight)
         && (height <= 0 || topEdgeMask.getHeight() == getHeight())) return;
     edgeFadeHeight = height;
@@ -474,7 +508,7 @@ void LyricsComponent::applyWordAnimation (SkinRenderContext& context, int index,
     const auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
     const auto reduceMotion = adapter && adapter->reduceMotionFor (*this, SkinRenderTarget::lyrics);
     const float minimumOpacity = displayedCueCount > 0 ? 0.7f : 0.4f;
-    const auto lift = reduceMotion || displayedCueCount > 0 ? 0.0f : 3.0f * textScale;
+    const auto lift = reduceMotion || displayedCueCount > 0 ? 0.0f : 3.0f * context.textScale;
     context.primaryGlyphOutset = lift;
     context.primaryGlyphStyle = [this, index, textOffset, lift, minimumOpacity] (int character)
     {
@@ -510,6 +544,7 @@ void LyricsComponent::drawPart (juce::Graphics& graphics, int index, int part,
             if (path == "line.active") return false;
             return lookup (path);
         };
+        applyTextSize (context);
     }
     if (! inactive && segment.role == Role::original) applyWordAnimation (context, index);
     if (! compact() && displayedCueCount == 0)
@@ -665,8 +700,9 @@ void LyricsComponent::paint (juce::Graphics& graphics)
     if (rows.empty())
     {
         juce::Graphics::ScopedSaveState saved (graphics);
-        graphics.addTransform (juce::AffineTransform::scale (textScale));
-        auto context = contextFor (-1, getLocalBounds().toFloat().reduced (padding) / textScale);
+        const auto scale = contextFor (-1, getLocalBounds().toFloat()).textScale;
+        graphics.addTransform (juce::AffineTransform::scale (scale));
+        auto context = contextFor (-1, getLocalBounds().toFloat().reduced (padding) / scale);
         context.textScale = 1.0f;
         context.primaryText = statusTitle;
         context.secondaryText = statusDetail;
@@ -676,8 +712,11 @@ void LyricsComponent::paint (juce::Graphics& graphics)
             const auto title = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, "empty.title", context);
             const auto detail = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, "empty.detail", context);
             if (title && detail)
-                graphics.addTransform (juce::AffineTransform::translation (0,
-                    juce::jmax (0.0f, detail->bounds.getY() - title->bounds.getBottom()) * (lineSpacingScale - 1.0f)));
+            {
+                const auto gap = juce::jmax (0.0f, detail->bounds.getY() - title->bounds.getBottom());
+                const auto adjusted = lineGapPoints ? *lineGapPoints / scale : gap * lineSpacingScale;
+                graphics.addTransform (juce::AffineTransform::translation (0, adjusted - gap));
+            }
             adapter->drawCustomSlot (graphics, *this, SkinRenderTarget::lyrics, "empty.detail", SkinRenderTarget::label, context);
         }
         return;

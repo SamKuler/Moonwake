@@ -64,6 +64,9 @@ private:
     juce::Label desktopSizeLabel;
     juce::Slider desktopSize;
     juce::Label desktopSizeValue;
+    juce::Label desktopLineSpacingLabel, desktopLineSpacingValue;
+    juce::Slider desktopLineSpacing;
+    juce::TextButton desktopReset { "Follow Skin" };
     juce::Label desktopOpacityLabel;
     juce::Slider desktopOpacity;
     juce::Label desktopOpacityValue;

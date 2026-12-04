@@ -19,31 +19,45 @@ LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin)
     };
     textSizeLabel.setText ("Text size", juce::dontSendNotification);
     lineSpacingLabel.setText ("Line spacing", juce::dontSendNotification);
-    textSize.setRange (80.0, 160.0, 1.0);
-    lineSpacing.setRange (50.0, 200.0, 1.0);
+    textSize.setRange (8.0, 96.0, 0.5);
+    lineSpacing.setRange (0.0, 80.0, 0.5);
     textSize.setTitle ("Lyrics text size");
     lineSpacing.setTitle ("Lyrics line spacing");
-    textSize.setDescription ("Percentage of the skin's text size. Arrow keys adjust; double-click resets to 100 percent.");
-    lineSpacing.setDescription ("Percentage of the skin's line spacing. Arrow keys adjust; double-click resets to 100 percent.");
+    textSize.setDescription ("Original lyric text size in points.");
+    lineSpacing.setDescription ("Space between lyric lines in points.");
     for (auto* slider : { &textSize, &lineSpacing })
     {
         slider->setSliderStyle (juce::Slider::LinearHorizontal);
         slider->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        slider->setTextValueSuffix ("%");
-        slider->setDoubleClickReturnValue (true, 100.0);
-        slider->onValueChange = [this] { sliderChanged(); };
+        slider->setTextValueSuffix (" pt");
+        slider->onValueChange = [this, slider] { sliderChanged (*slider); };
         slider->onDragStart = [this, slider] { dragging = slider->isMouseButtonDown(); if (dragging) stopTimer(); };
-        slider->onDragEnd = [this]
+        slider->onDragEnd = [this, slider]
         {
             if (dragging)
             {
-                sliderChanged();
+                sliderChanged (*slider);
                 dragging = false;
                 commitPendingChanges();
             }
             else if (appearance != committed) startTimer (250);
         };
     }
+    translation.setTitle ("Show translation");
+    romanization.setTitle ("Show romanization");
+    translation.onClick = [this]
+    {
+        const auto enabled = translation.getToggleState();
+        if (onTranslationChanged && onTranslationChanged (enabled).failed()) translation.setToggleState (! enabled, juce::dontSendNotification);
+        preview.setAnnotationsVisible (translation.getToggleState(), romanization.getToggleState());
+    };
+    romanization.onClick = [this]
+    {
+        const auto enabled = romanization.getToggleState();
+        if (onRomanizationChanged && onRomanizationChanged (enabled).failed()) romanization.setToggleState (! enabled, juce::dontSendNotification);
+        preview.setAnnotationsVisible (translation.getToggleState(), romanization.getToggleState());
+    };
+    setAnnotationsVisible (true, true);
     preview.setTitle ("Lyrics font preview");
     preview.setDescription ("Lyrics in your preferred languages. Scroll to view more samples.");
     preview.setDocument (makeLyricsFontPreview (preferredFontPreviewLanguages()));
@@ -63,7 +77,7 @@ void LyricsAppearancePanel::addTo (juce::Component& parent)
     for (auto* component : std::initializer_list<juce::Component*> {
              &heading, &reset, &preview,
              &textSizeLabel, &textSizeValue, &textSize, &lineSpacingLabel, &lineSpacingValue, &lineSpacing,
-             &fontLabel, &fontPicker })
+             &fontLabel, &fontPicker, &translation, &romanization })
         parent.addAndMakeVisible (component);
 }
 
@@ -73,6 +87,7 @@ void LyricsAppearancePanel::bind (SkinComponentBindings& bindings, SkinValidatio
              { "heading", &heading }, { "reset", &reset }, { "preview", &preview },
              { "textSizeLabel", &textSizeLabel }, { "textSizeValue", &textSizeValue }, { "textSize", &textSize },
              { "fontLabel", &fontLabel }, { "font", &fontPicker },
+             { "translation", &translation }, { "romanization", &romanization },
              { "lineSpacingLabel", &lineSpacingLabel }, { "lineSpacingValue", &lineSpacingValue }, { "lineSpacing", &lineSpacing } })
         bindings.bind ("settings.appearance.lyrics." + juce::String (id), *component, report);
 }
@@ -89,17 +104,30 @@ void LyricsAppearancePanel::updateControls()
 {
     preview.setAppearance (appearance);
     fontPicker.setSelectedFamily (appearance.fontFamily);
-    textSize.setValue (juce::roundToInt (appearance.textScale * 100), juce::dontSendNotification);
-    lineSpacing.setValue (juce::roundToInt (appearance.lineSpacingScale * 100), juce::dontSendNotification);
-    textSizeValue.setText (juce::String (juce::roundToInt (appearance.textScale * 100)) + "%", juce::dontSendNotification);
-    lineSpacingValue.setText (juce::String (juce::roundToInt (appearance.lineSpacingScale * 100)) + "%", juce::dontSendNotification);
+    const auto metrics = preview.getAppearanceMetrics();
+    if (appearance.textSizePoints || metrics)
+        textSize.setValue (appearance.textSizePoints.value_or (metrics ? metrics->textSizePoints : 0.0f), juce::dontSendNotification);
+    if (appearance.lineGapPoints || metrics)
+        lineSpacing.setValue (appearance.lineGapPoints.value_or (metrics ? metrics->lineGapPoints : 0.0f), juce::dontSendNotification);
+    textSizeValue.setText (appearance.textSizePoints ? textSize.getTextFromValue (*appearance.textSizePoints) : "Follow Skin", juce::dontSendNotification);
+    lineSpacingValue.setText (appearance.lineGapPoints ? lineSpacing.getTextFromValue (*appearance.lineGapPoints) : "Follow Skin", juce::dontSendNotification);
     reset.setEnabled (appearance != LyricsAppearance {});
 }
 
-void LyricsAppearancePanel::sliderChanged()
+void LyricsAppearancePanel::refresh() { updateControls(); }
+
+void LyricsAppearancePanel::setAnnotationsVisible (bool showTranslation, bool showRomanization)
 {
-    const LyricsAppearance next { appearance.fontFamily, static_cast<float> (textSize.getValue() / 100.0),
-                                  static_cast<float> (lineSpacing.getValue() / 100.0) };
+    translation.setToggleState (showTranslation, juce::dontSendNotification);
+    romanization.setToggleState (showRomanization, juce::dontSendNotification);
+    preview.setAnnotationsVisible (showTranslation, showRomanization);
+}
+
+void LyricsAppearancePanel::sliderChanged (juce::Slider& slider)
+{
+    auto next = appearance;
+    if (&slider == &textSize) next.textSizePoints = static_cast<float> (slider.getValue());
+    else next.lineGapPoints = static_cast<float> (slider.getValue());
     if (next == appearance) return;
     appearance = next;
     updateControls();

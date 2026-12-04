@@ -25,21 +25,21 @@ public:
 
         beginTest ("Dragging previews every change and persists once when the gesture ends");
         panel.dragging = true;
-        for (int size : { 110, 125, 140 }) panel.textSize.setValue (size, juce::sendNotificationSync);
+        for (int size : { 24, 30, 36 }) panel.textSize.setValue (size, juce::sendNotificationSync);
         expectEquals (commits, 0);
         expect (! panel.isTimerRunning());
-        expectWithinAbsoluteError (live.textScale, 1.4f, 0.0001f);
+        expectWithinAbsoluteError (live.textSizePoints.value_or (0.0f), 36.0f, 0.0001f);
         expect (panel.preview.getAppearance() == live);
         panel.textSize.onDragEnd();
         expectEquals (commits, 1);
         expect (saved == live);
 
         beginTest ("Keyboard changes are combined while the preview updates immediately");
-        panel.lineSpacing.setValue (150, juce::sendNotificationSync);
-        panel.lineSpacing.setValue (175, juce::sendNotificationSync);
+        panel.lineSpacing.setValue (12, juce::sendNotificationSync);
+        panel.lineSpacing.setValue (18, juce::sendNotificationSync);
         expectEquals (commits, 1);
         expect (panel.isTimerRunning());
-        expectWithinAbsoluteError (live.lineSpacingScale, 1.75f, 0.0001f);
+        expectWithinAbsoluteError (live.lineGapPoints.value_or (-1.0f), 18.0f, 0.0001f);
         panel.timerCallback();
         expectEquals (commits, 2);
         expect (! panel.isTimerRunning());
@@ -53,18 +53,28 @@ public:
         expect (! panel.reset.isEnabled());
 
         beginTest ("A failed commit restores both controls and the live lyric preview");
-        const LyricsAppearance previous { {}, 1.25f, 1.4f };
+        const LyricsAppearance previous { {}, 1.25f, 1.4f, 32.0f, 14.0f };
         panel.setAppearance (previous);
         panel.onAppearanceChanged = [] (const LyricsAppearance&) { return juce::Result::fail ("Storage unavailable"); };
-        panel.textSize.setValue (155, juce::sendNotificationSync);
-        expectWithinAbsoluteError (live.textScale, 1.55f, 0.0001f);
+        panel.textSize.setValue (38, juce::sendNotificationSync);
+        expectWithinAbsoluteError (live.textSizePoints.value_or (0.0f), 38.0f, 0.0001f);
         panel.commitPendingChanges();
         expect (live == previous && panel.preview.getAppearance() == previous);
-        expectWithinAbsoluteError (panel.textSize.getValue(), 125.0, 0.001);
-        expectWithinAbsoluteError (panel.lineSpacing.getValue(), 140.0, 0.001);
+        expectWithinAbsoluteError (panel.textSize.getValue(), 32.0, 0.001);
+        expectWithinAbsoluteError (panel.lineSpacing.getValue(), 14.0, 0.001);
         panel.reset.onClick();
         expect (live == previous && panel.preview.getAppearance() == previous);
         expect (panel.reset.isEnabled());
+
+        beginTest ("Annotation controls update the preview and restore visibility after a failed save");
+        panel.setAnnotationsVisible (true, false);
+        panel.onTranslationChanged = [] (bool) { return juce::Result::fail ("Storage unavailable"); };
+        panel.translation.setToggleState (false, juce::sendNotificationSync);
+        expect (panel.translation.getToggleState() && panel.preview.isTranslationVisible());
+        bool savedRomanization = false;
+        panel.onRomanizationChanged = [&] (bool value) { savedRomanization = value; return juce::Result::ok(); };
+        panel.romanization.setToggleState (true, juce::sendNotificationSync);
+        expect (savedRomanization && panel.preview.isRomanizationVisible());
 
         beginTest ("ComboBox popovers remain exposed above nested focus containers and reopen after dismissal");
         {

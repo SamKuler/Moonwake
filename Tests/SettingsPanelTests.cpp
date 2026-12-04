@@ -5,6 +5,8 @@
 #include "ui/settings/PluginSettingsPanel.h"
 #include "ui/settings/SkinLibraryPanel.h"
 #include "ui/settings/SettingsSkinContext.h"
+#include "ui/settings/LyricsAppearancePanel.h"
+#include "ui/settings/DailyListeningSettingsPanel.h"
 #include "ui/SkinLayoutHost.h"
 #include "ui/PresetControls.h"
 #include "ui/LoudnessControls.h"
@@ -22,6 +24,14 @@
 
 namespace
 {
+
+class PanelDesktopBackend final : public DesktopBackend
+{
+public:
+    bool install (int, DesktopShortcut) override { return true; }
+    void remove (int) override {}
+    void refresh() override {}
+};
 
 class PanelAudioBackend final : public IAudioDeviceBackend
 {
@@ -1363,6 +1373,14 @@ public:
             PluginSettingsPanel plugins (controller, &foundationSkin.adapter);
             MusicDirectoriesPanel music (foundationSkin.adapter);
             SkinLibraryPanel skins (manager, &foundationSkin.adapter);
+            LyricsAppearancePanel lyricAppearance (foundationSkin.adapter);
+            DesktopIntegration desktop (rootDirectory.getChildFile ("desktop.xml"), "0.13.0-dev", {},
+                [] (DesktopIntegration&) { return std::make_unique<PanelDesktopBackend>(); });
+            auto desktopPreferences = desktop.preferences();
+            desktopPreferences.weekly = false;
+            desktop.change (desktopPreferences);
+            DesktopLyricsWindow desktopLyrics (foundationSkin.adapter);
+            DailyListeningSettingsPanel daily (controller, desktop, desktopLyrics, foundationSkin.adapter);
             TestUiRoot root;
             juce::Label title;
             juce::TextButton close { "Close" };
@@ -1391,6 +1409,8 @@ public:
             music.addTo (root);
             plugins.addTo (root);
             skins.addTo (root);
+            lyricAppearance.addTo (root);
+            daily.addTo (root);
 
             SkinComponentBindings bindings;
             std::vector<std::unique_ptr<juce::Component>> chromeControls;
@@ -1421,6 +1441,8 @@ public:
             music.bind (bindings, report);
             plugins.bind (bindings, report);
             skins.bind (bindings, report);
+            lyricAppearance.bind (bindings, report);
+            daily.bind (bindings, report);
             double progress = 0;
             for (const auto& descriptor : PlayerComponentCatalog::descriptors())
                 if (! bindings.find (descriptor.id))
@@ -1825,7 +1847,7 @@ public:
                 for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
                     for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
                         for (const bool dark : { false, true })
-                        for (const auto section : { SettingsSection::plugins, SettingsSection::appearance, SettingsSection::loudness })
+                        for (const auto section : { SettingsSection::plugins, SettingsSection::appearance, SettingsSection::desktop, SettingsSection::loudness })
                             for (const bool active : { false, true })
                 {
                     root.setSize (size.x, size.y);
@@ -1835,6 +1857,8 @@ public:
                     state.darkAppearance = dark;
                     SkinValidationReport result;
                     expect (host.apply (SkinLayoutEntry::settings, root.getLocalBounds(), 1.0f, result, workspace, state), result.toText());
+                    lyricAppearance.refresh();
+                    daily.refresh();
                     const auto bounds = [&] (const char* id)
                     {
                         auto* control = bindings.find (id);

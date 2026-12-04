@@ -1817,6 +1817,8 @@ void MainComponent::resized()
         if (pluginCombo.isVisible() || pluginChooser.isVisible()) pluginFilters.clearHiddenFilters();
         if (requestedEntry == SkinLayoutEntry::settings)
         {
+            lyricsAppearancePanel.refresh();
+            if (dailySettings) dailySettings->refresh();
             pluginSettingsPanel.filters.clearHiddenFilters();
             pluginSettingsPanel.refreshScanState();
             if (musicSourcesPanel.isVisible()) musicSourcesPanel.resized();

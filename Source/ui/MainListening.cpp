@@ -164,6 +164,21 @@ void MainComponent::initialiseListeningControls()
     lyricsView.setAnnotationsVisible (lyricsService->isTranslationVisible(), lyricsService->isRomanizationVisible());
     lyricsView.setAppearance (lyricsService->getAppearance());
     lyricsAppearancePanel.setAppearance (lyricsService->getAppearance());
+    lyricsAppearancePanel.setAnnotationsVisible (lyricsService->isTranslationVisible(), lyricsService->isRomanizationVisible());
+    lyricsAppearancePanel.onTranslationChanged = [this] (bool enabled)
+    {
+        const auto result = lyricsService->setTranslationVisible (enabled);
+        setStatusError (StatusFeedback::ErrorSource::lyricsPreferences, result.getErrorMessage());
+        lyricsView.setAnnotationsVisible (lyricsService->isTranslationVisible(), lyricsService->isRomanizationVisible());
+        return result;
+    };
+    lyricsAppearancePanel.onRomanizationChanged = [this] (bool enabled)
+    {
+        const auto result = lyricsService->setRomanizationVisible (enabled);
+        setStatusError (StatusFeedback::ErrorSource::lyricsPreferences, result.getErrorMessage());
+        lyricsView.setAnnotationsVisible (lyricsService->isTranslationVisible(), lyricsService->isRomanizationVisible());
+        return result;
+    };
     lyricsAppearancePanel.onAppearancePreview = [this] (const LyricsAppearance& appearance) { lyricsView.setAppearance (appearance); };
     lyricsAppearancePanel.onAppearanceChanged = [this] (const LyricsAppearance& appearance)
     {
@@ -1012,8 +1027,12 @@ void MainComponent::showLyricsActions()
                         : safe->lyricsService->setRomanizationVisible (! safe->lyricsService->isRomanizationVisible());
                     safe->setStatusError (StatusFeedback::ErrorSource::lyricsPreferences, result.getErrorMessage());
                     if (result.wasOk())
+                    {
                         safe->lyricsView.setAnnotationsVisible (safe->lyricsService->isTranslationVisible(),
                                                                safe->lyricsService->isRomanizationVisible());
+                        safe->lyricsAppearancePanel.setAnnotationsVisible (safe->lyricsService->isTranslationVisible(),
+                                                                          safe->lyricsService->isRomanizationVisible());
+                    }
                     break;
                 }
                 default: break;

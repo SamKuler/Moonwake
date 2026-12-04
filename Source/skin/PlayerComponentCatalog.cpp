@@ -546,6 +546,10 @@ const std::vector<SkinComponentDescriptor>& catalog()
              descriptor.dimensions = SkinComponentDimensions { 180, 28, 240, 28 }; return descriptor; }(),
         [] { auto descriptor = version013Descriptor (makeDescriptor ("settings.appearance.lyrics.lineSpacing", Kind::linearSlider));
              descriptor.dimensions = SkinComponentDimensions { 180, 28, 240, 28 }; return descriptor; }(),
+        [] { auto descriptor = version013Descriptor (makeDescriptor ("settings.appearance.lyrics.translation", Kind::toggleButton));
+             descriptor.dimensions = SkinComponentDimensions { 140, 28, 240, 32 }; return descriptor; }(),
+        [] { auto descriptor = version013Descriptor (makeDescriptor ("settings.appearance.lyrics.romanization", Kind::toggleButton));
+             descriptor.dimensions = SkinComponentDimensions { 140, 28, 240, 32 }; return descriptor; }(),
         [] { auto descriptor = version013Descriptor (makeIconDescriptor ("settings.appearance.lyrics.reset", "reload"));
              descriptor.dimensions = SkinComponentDimensions { 28, 28, 32, 32 }; return descriptor; }(),
         [] { auto descriptor = version013Descriptor (makeDescriptor ("settings.appearance.lyrics.preview", Kind::lyrics, {}, {}, {}, {
@@ -606,6 +610,14 @@ const std::vector<SkinComponentDescriptor>& catalog()
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
         [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.size", Kind::linearSlider), SettingsSection::desktop));
              value.dimensions = SkinComponentDimensions { 140, 28, 240, 32 }; return value; }(),
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.lineSpacingLabel", Kind::label), SettingsSection::desktop));
+             value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.lineSpacing", Kind::linearSlider), SettingsSection::desktop));
+             value.dimensions = SkinComponentDimensions { 140, 28, 240, 32 }; return value; }(),
+        [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.desktop.lineSpacingValue", "right"));
+             value.dimensions = SkinComponentDimensions { 48, 20, 88, 20 }; return value; }(),
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeIconDescriptor ("settings.desktop.reset", "reload"), SettingsSection::desktop));
+             value.dimensions = SkinComponentDimensions { 28, 28, 32, 32 }; return value; }(),
         [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.opacityLabel", Kind::label), SettingsSection::desktop));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
         [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.opacity", Kind::linearSlider), SettingsSection::desktop));

@@ -243,6 +243,8 @@ struct LyricsService::Impl final : private juce::Timer
             if (json["fontFamily"].isString()) appearance.fontFamily = json["fontFamily"].toString().trim();
             if (json["textScale"].isDouble() || json["textScale"].isInt()) appearance.textScale = static_cast<float> (json["textScale"]);
             if (json["lineSpacingScale"].isDouble() || json["lineSpacingScale"].isInt()) appearance.lineSpacingScale = static_cast<float> (json["lineSpacingScale"]);
+            if (json["textSizePoints"].isDouble() || json["textSizePoints"].isInt()) appearance.textSizePoints = static_cast<float> (json["textSizePoints"]);
+            if (json["lineGapPoints"].isDouble() || json["lineGapPoints"].isInt()) appearance.lineGapPoints = static_cast<float> (json["lineGapPoints"]);
             appearance = appearance.normalised();
         }
         startTimer (50);
@@ -751,6 +753,8 @@ struct LyricsService::Impl final : private juce::Timer
         value->setProperty ("fontFamily", nextAppearance.fontFamily);
         value->setProperty ("textScale", nextAppearance.textScale);
         value->setProperty ("lineSpacingScale", nextAppearance.lineSpacingScale);
+        if (nextAppearance.textSizePoints) value->setProperty ("textSizePoints", *nextAppearance.textSizePoints);
+        if (nextAppearance.lineGapPoints) value->setProperty ("lineGapPoints", *nextAppearance.lineGapPoints);
         const auto saved = writeJson (root.getChildFile ("settings.json"), juce::var (value));
         if (saved.wasOk())
         {

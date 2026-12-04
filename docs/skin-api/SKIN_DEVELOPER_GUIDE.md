@@ -1566,11 +1566,11 @@ artwork renderer 还可声明一个顶层 `roundedRect` layer，ID 为 `image-am
 
 `lyrics` renderer 必须提供 `controlStyle`：`padding` 为正文左右内边距，`lineGap` 为歌词段落之间的逻辑像素间距，`followAnchor` 为当前歌词顶边在视口高度中的比例，`followDurationMs` 为跟随滚动时间；0 表示立即定位。应用的减少动态效果设置会关闭跟随动画。超出单次 renderer 的 maxLines 时，应用分段绘制完整正文并保留原时间戳。当前行变化不重新压缩字体，换行按对应 label slot 的字体、字号与宽度计算；行高预留普通和 selected 样式中的较大值，避免逐行跳动。
 
-应用 0.12.0 起可声明 `edgeFadeHeight`，表示正文视口上下边缘的透明渐隐高度，单位为逻辑像素，范围为 0–256。宿主按用户的歌词字号比例缩放渐隐高度，并将实际高度限制为视口高度的四分之一。上下两端使用平滑的透明度曲线，在完全透明和完全不透明处均以零斜率衔接；只有对应方向仍有正文内容时才渐隐该边缘。渐隐作用于歌词文字，透出其后的皮肤背景；空态与 `line` 呈现保持完整显示。省略或设为 0 时保留直接裁切行为，兼容既有 Skin API 1 包。使用该字段的包需声明 `minAppVersion: "0.12.0"` 或更高，越界沿用 `RENDER004`，类型错误沿用 `RENDER005`／`RENDER006`。
+应用 0.12.0 起可声明 `edgeFadeHeight`，表示正文视口上下边缘的透明渐隐高度，单位为逻辑像素，范围为 0–256。宿主按解析后的原文字号相对皮肤字号的比例缩放渐隐高度，并将实际高度限制为视口高度的四分之一。上下两端使用平滑的透明度曲线，在完全透明和完全不透明处均以零斜率衔接；只有对应方向仍有正文内容时才渐隐该边缘。渐隐作用于歌词文字，透出其后的皮肤背景；空态与 `line` 呈现保持完整显示。省略或设为 0 时保留直接裁切行为，兼容既有 Skin API 1 包。使用该字段的包需声明 `minAppVersion: "0.12.0"` 或更高，越界沿用 `RENDER004`，类型错误沿用 `RENDER005`／`RENDER006`。
 
 应用 0.13.0 起可声明 `inactiveBlurRadius`，指定正文非当前歌词的最大高斯虚化半径，单位为逻辑像素。自动跟随时，虚化程度随歌词距跟随锚点的距离连续变化；当前行清晰，鼠标指向、键盘浏览和手动滚动时提供清晰文字。宿主缓存可见段落的虚化图像，并在段落离开视口后释放。省略或设为 0 时保持清晰正文。
 
-歌词字体可由用户在歌词操作菜单中选择本机已安装的字族。用户选择覆盖原文、译文、读音、迷你歌词以及空态标题和说明的字族；字重、字距和后备字族继续来自对应 label slot。用户字号比例应用于这些文字，行距比例应用于段落和空态标题与说明之间的间隔。空态文本框随字号等比缩放，保留皮肤指定的相对位置。宿主使用同一字体解析结果进行测量、换行、清晰绘制与虚化缓存，恢复 Follow Skin 后使用完整的皮肤字体配置。
+歌词字体可由用户在歌词操作菜单中选择本机已安装的字族。用户选择覆盖原文、译文、读音、迷你歌词以及空态标题和说明的字族；字重、字距和后备字族继续来自对应 label slot。用户指定的绝对 pt 字号应用于原文，译文、读音与空态文字按其相对原文的皮肤字号比例缩放；绝对 pt 行间距应用于歌词段落及空态标题和说明之间的间隔。旧偏好继续使用原有字号与行距倍率，编辑相应尺寸后改用绝对值。空态文本框随字号等比缩放，保留皮肤指定的相对位置。宿主使用同一字体解析结果进行测量、换行、清晰绘制与虚化缓存，恢复 Follow Skin 后使用完整的皮肤字体配置。
 
 内置歌词使用稳定的字体、字号与换行尺寸，通过平滑滚动、亮度和虚化过渡标识当前行。首句在原位置渐显，后续切行沿正文方向移动；减少动态效果时直接定位到当前行。
 
@@ -1931,7 +1931,7 @@ Studio 可直接绑定 effects.chain 及添加插件组件，和 Output／Mixer 
 
 `output.title` 为可选 label，提供应用拥有的 Output 标题。它使用标准 label context 与 16px 最小高度，无键盘焦点。`settings.appearance.modeLabel` 同样为只读标签；`settings.appearance.mode` 使用标准 comboBox context，最小尺寸 60 × 28，位于皮肤包列表之前。`view.darkAppearance` 始终反映解析后的实际明暗状态，系统外观变化仅在选择“跟随系统”时生效。工具栏的 `player.appearance` 将当前外观切换为显式亮色或暗色。
 
-应用 0.13.0 起提供 Appearance 歌词外观设置。字体来自系统已安装字族，字号与行距分别按皮肤定义乘以用户比例。字号范围为 80–160%，行距范围为 50–200%，默认均为 100%。字号同时作用于原文、译文和读音的测量、换行与绘制；行距作用于歌词行与注释之间的间隙。拖动即时预览并在松手时保存，键盘连续调整在停顿 250ms 后合并保存。Follow Skin 通过一次原子保存恢复字族、字号与行距，保存失败恢复上一组偏好。
+应用 0.13.0 起提供 Appearance 歌词外观设置。字体来自系统已安装字族，原文字号范围为 8–96 pt，歌词行间距范围为 0–80 pt，步长均为 0.5 pt。pt 为界面逻辑点；用户设置的原文字号与行间距同时作用于测量、换行和绘制，各歌词呈现使用同一绝对值。译文和读音保留皮肤定义的字号比例，文档视图的注释间距为歌词行间距的四分之一。默认显示 Follow Skin，尺寸随当前皮肤解析。旧偏好的相对倍率继续生效；编辑某个尺寸后，该项保存为绝对 pt。拖动即时预览并在松手时保存，键盘连续调整在停顿 250ms 后合并保存。Follow Skin 通过一次原子保存重置字族与尺寸，保存失败恢复上一组偏好。翻译与读音开关复用主歌词显示偏好，并与歌词菜单同步。
 
 | Component ID | Kind | 最小尺寸 | 状态与用途 |
 |---|---|---|---|
@@ -1939,15 +1939,16 @@ Studio 可直接绑定 effects.chain 及添加插件组件，和 Output／Mixer 
 | `settings.appearance.lyrics.fontLabel` | label | 0 × 16 | Font 字段标签 |
 | `settings.appearance.lyrics.font` | comboBox | 180 × 32 | 收起状态显示当前字体；主动打开应用窗口内的字体选择弹层 |
 | `settings.appearance.lyrics.textSizeLabel` / `settings.appearance.lyrics.lineSpacingLabel` | label | 0 × 16 | Text size / Line spacing 字段标签 |
-| `settings.appearance.lyrics.textSizeValue` / `settings.appearance.lyrics.lineSpacingValue` | label | 0 × 16 | 当前百分比，右对齐 |
-| `settings.appearance.lyrics.textSize` | linearSlider | 180 × 28 | 80–160%，步长 1%；双击恢复 100% |
-| `settings.appearance.lyrics.lineSpacing` | linearSlider | 180 × 28 | 50–200%，步长 1%；双击恢复 100% |
-| `settings.appearance.lyrics.reset` | textButton | 104 × 32 | 恢复全部歌词外观为 Follow Skin；三项均默认时 disabled |
+| `settings.appearance.lyrics.textSizeValue` / `settings.appearance.lyrics.lineSpacingValue` | label | 0 × 16 | 当前 pt 值或 Follow Skin，右对齐 |
+| `settings.appearance.lyrics.textSize` | linearSlider | 180 × 28 | 8–96 pt，步长 0.5 pt |
+| `settings.appearance.lyrics.lineSpacing` | linearSlider | 180 × 28 | 0–80 pt，步长 0.5 pt |
+| `settings.appearance.lyrics.reset` | textButton | 28 × 28 | 恢复字族、字号与行间距为 Follow Skin；外观均默认时 disabled |
+| `settings.appearance.lyrics.translation` / `settings.appearance.lyrics.romanization` | toggleButton | 140 × 28 | 显示翻译 / 读音，与主歌词菜单同步 |
 | `settings.appearance.lyrics.preview` | lyrics | 240 × 160 | 控件下方整行预览，按用户语言排列并可滚动 |
 
 字体选择器通过 `font.search`（textEditor）与 `font.list`（table）slots 指定弹层内容样式，背景使用所在 Settings 布局的 popupMenu renderer。弹层高度最高 320px，列表内部滚动；输入搜索不会自动选择第一项。Down / Return 从搜索进入列表，方向键浏览，Return 或单击确认，Escape 或外部点击关闭。页面入口只定位 Lyrics 标题，用户主动打开字体弹层时才聚焦搜索。
 
-弹层中的搜索与列表由字体选择器管理。列表使用标准 table context 和 `row.surface` / `cell.title` slots，无匹配状态沿用 `cell.title`。预览复用完整的 `line.text` / `line.translation` / `line.romanization` / `empty.title` / `empty.detail` slots；内置样式关闭非当前行模糊。macOS 语言顺序来自系统偏好，同一语言的地区变体去重，中文保留简繁差异；缺少内置样本文案的语言显示系统返回的语言本名及数字。默认布局的焦点顺序为恢复按钮、字体选择器、字号、行距、预览，每项声明唯一正数 `focusOrder`。Foundation 与完整第三方示例提供相同设置入口。
+弹层中的搜索与列表由字体选择器管理。列表使用标准 table context 和 `row.surface` / `cell.title` slots，无匹配状态沿用 `cell.title`。预览复用完整的 `line.text` / `line.translation` / `line.romanization` / `empty.title` / `empty.detail` slots；内置样式关闭非当前行模糊。macOS 语言顺序来自系统偏好，同一语言的地区变体去重，中文保留简繁差异；缺少内置样本文案的语言显示系统返回的语言本名及数字。默认布局的焦点顺序为恢复按钮、字体选择器、字号、行距、翻译、读音、预览，每项声明唯一正数 `focusOrder`。Foundation 与完整第三方示例提供相同设置入口。
 
 `player.mini.options` 为可选 textButton（应用 0.12.0 起），语义图标为 `more`，最小点击区域为 28 × 28，支持标准按钮状态和唯一正数 `focusOrder`。应用提供封面展开、置顶、明暗及打开完整歌词的菜单，菜单使用当前布局的 popupMenu renderer。内置 Mini 将次要操作收进此菜单；既有 `player.pin`、`player.appearance`、`player.mini.expand` 和歌词控件保持可用。完整示例的 Mini 展示此入口。
 
@@ -2767,6 +2768,10 @@ macOS 的 View 菜单提供桌面歌词、解锁与分析视图；Playback 菜�
 | settings.desktop.preview | lyrics | Desktop lyrics preview | 240×160 |
 | settings.desktop.sizeLabel | label | Text size | 64×20 |
 | settings.desktop.size | linearSlider | Text size | 140×28 |
+| settings.desktop.lineSpacingLabel | label | Line spacing | 64×20 |
+| settings.desktop.lineSpacing | linearSlider | Line spacing | 140×28 |
+| settings.desktop.lineSpacingValue | label | 当前 pt 值或 Follow Skin | 48×20 |
+| settings.desktop.reset | textButton | Follow Skin | 28×28 |
 | settings.desktop.opacityLabel | label | Opacity | 64×20 |
 | settings.desktop.opacity | linearSlider | Opacity | 140×28 |
 | settings.desktop.linesLabel | label | Visible lines | 64×20 |
@@ -2828,6 +2833,6 @@ macOS 的 View 菜单提供桌面歌词、解锁与分析视图；Playback 菜�
 
 `library.overview.history` 与 `library.search.history` 使用现有本地历史；在线目录内部 `online.history` 使用在线历史，恢复来源、目录提供方、查询与搜索分组。历史菜单提供单项删除、清空及记录开关。`online.changeSearch` 仅在当前搜索成功且结果为空时出现，点击后聚焦并选择查询；加载及失败状态沿用状态栏和重试操作。两者复用 `onlineCatalog` 的 `action.icon`、`action.secondary` 与 `action` slots，内部焦点依次经过查询、历史、搜索和结果区。
 
-`settings.desktop.font` 与主歌词字体控件共用可搜索字体列表，偏好独立保存。可选 slots 为 `font.search: textEditor`、`font.list: table`；省略时使用所在皮肤的同类通用 renderer。`settings.desktop.preview` 使用 `lyrics.desktop` renderer，提供可选 label slots：`line.text`、`line.translation`、`line.romanization`、`empty.title`、`empty.detail`。预览放在译文与读音开关后，显示固定样例，跟随字号、行数、译文、读音和内容透明度；透明度与布局 alpha 相乘。预览是只读内容，跳过 Tab 焦点及定位交互。内置布局在预览外使用 `surface.desktopPreview`，背景读取 `colors.desktopPreviewBackground`，使浅色外观下的桌面白色文字保持可读；真实桌面窗口继续使用透明背景。
+`settings.desktop.font` 与主歌词字体控件共用可搜索字体列表，偏好独立保存。两个面板均提供字体、绝对 pt 字号、绝对 pt 行间距、Follow Skin、翻译与读音开关，尺寸范围和重置语义一致。桌面窗口另有透明度、可见行数、置顶、位置锁定和鼠标穿透配置；重置外观保留这些配置与注释开关。可选 slots 为 `font.search: textEditor`、`font.list: table`；省略时使用所在皮肤的同类通用 renderer。`settings.desktop.preview` 使用 `lyrics.desktop` renderer，提供可选 label slots：`line.text`、`line.translation`、`line.romanization`、`empty.title`、`empty.detail`。预览放在译文与读音开关后，显示固定样例，跟随字号、行间距、行数、译文、读音和内容透明度；透明度与布局 alpha 相乘。预览是只读内容，跳过 Tab 焦点及定位交互。内置布局在预览外使用 `surface.desktopPreview`，背景读取 `colors.desktopPreviewBackground`，使浅色外观下的桌面白色文字保持可读；真实桌面窗口继续使用透明背景。
 
 WebDAV 表单标明必填 Name 与 Server，测试、浏览和保存保持文字操作。未保存编辑按连接保留在内存，切换连接恢复对应草稿；保存后进入目录浏览，再选择导入。正在测试或浏览时修改连接参数会取消该请求并清除旧结果。凭据继续使用现有安全存储路径。

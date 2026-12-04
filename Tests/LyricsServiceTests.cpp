@@ -833,10 +833,23 @@ public:
             expect (service.getFontFamily().isEmpty());
         }
 
+        beginTest ("Legacy relative appearance preferences remain relative until edited");
+        {
+            const auto legacyCache = directory.getChildFile ("legacy-appearance");
+            expect (legacyCache.createDirectory().wasOk());
+            expect (legacyCache.getChildFile ("settings.json").replaceWithText (
+                R"({"fontFamily":"Georgia","textScale":1.25,"lineSpacingScale":1.5})"));
+            LyricsService legacy (legacyCache, http);
+            const auto appearance = legacy.getAppearance();
+            expectWithinAbsoluteError (appearance.textScale, 1.25f, 0.001f);
+            expectWithinAbsoluteError (appearance.lineSpacingScale, 1.5f, 0.001f);
+            expect (! appearance.textSizePoints && ! appearance.lineGapPoints);
+        }
+
         beginTest ("Appearance preferences save atomically, survive visibility updates and reset together");
         {
             const auto appearanceCache = directory.getChildFile ("appearance-settings");
-            const LyricsAppearance selected { "Georgia", 1.35f, 1.7f };
+            const LyricsAppearance selected { "Georgia", 1.35f, 1.7f, 31.5f, 12.0f };
             {
                 LyricsService service (appearanceCache, http);
                 expect (service.setAppearance (selected).wasOk());

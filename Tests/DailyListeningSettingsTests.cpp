@@ -171,6 +171,7 @@ public:
             preview.getProperties().set (JuceSkinAdapter::styleProperty, "lyrics.desktop");
             preview.setLookAndFeel (&adapter);
             preview.setSize (400, 184);
+            slider ("settings.desktop.lineSpacing").setValue (12.5, juce::sendNotificationSync);
             slider ("settings.desktop.opacity").setValue (100, juce::sendNotificationSync);
             lyrics.refreshSkin();
             auto* desktopView = lyrics.getContentComponent();
@@ -194,7 +195,8 @@ public:
                         maximum = juce::jmax (maximum, static_cast<int> (image.getPixelAt (x, y).getAlpha()));
                 return static_cast<double> (maximum);
             };
-            slider ("settings.desktop.size").setValue (137, juce::sendNotificationSync);
+            slider ("settings.desktop.size").setValue (32, juce::sendNotificationSync);
+            slider ("settings.desktop.lineSpacing").setValue (12.5, juce::sendNotificationSync);
             slider ("settings.desktop.opacity").setValue (100, juce::sendNotificationSync);
             constexpr auto layoutAlpha = 0.75f;
             preview.setAlpha (layoutAlpha);
@@ -207,16 +209,17 @@ public:
             panel.refresh();
             expectWithinAbsoluteError (preview.getAlpha(), layoutAlpha, 0.01f);
             expectWithinAbsoluteError (maximumInkAlpha(), referenceInk * 0.62, 3.0);
-            expectEquals (label ("settings.desktop.sizeValue").getText(), juce::String ("137%"));
+            expectEquals (label ("settings.desktop.sizeValue").getText(), slider ("settings.desktop.size").getTextFromValue (32));
             expectEquals (label ("settings.desktop.opacityValue").getText(), juce::String ("62%"));
             combo ("settings.desktop.lines").setSelectedId (3, juce::sendNotificationSync);
             toggle ("settings.desktop.translation").setToggleState (false, juce::sendNotificationSync);
             toggle ("settings.desktop.romanization").setToggleState (true, juce::sendNotificationSync);
             expectEquals (lyrics.preferences().lines, 3);
-            expectWithinAbsoluteError (lyrics.preferences().appearance.textScale, 1.37f, 0.001f);
+            expectWithinAbsoluteError (lyrics.preferences().appearance.textSizePoints.value_or (0.0f), 32.0f, 0.001f);
             expectWithinAbsoluteError (lyrics.preferences().opacity, 0.62f, 0.001f);
             expect (! lyrics.preferences().translation && lyrics.preferences().romanization);
             expect (preview.getAppearance() == lyrics.preferences().appearance);
+            expectWithinAbsoluteError (lyrics.preferences().appearance.lineGapPoints.value_or (-1.0f), 12.5f, 0.001f);
             expect (! preview.isTranslationVisible() && preview.isRomanizationVisible());
             expect (controller.getDesktopLyricsPreferences() == lyrics.preferences());
             const auto stateFile = directory.getChildFile ("player.xml");
@@ -228,7 +231,17 @@ public:
             expect (loaded.desktopLyrics == lyrics.preferences());
             chooseDesktopFont ("Follow Skin");
             expect (lyrics.preferences().appearance.fontFamily.isEmpty() && preview.getFontFamily().isEmpty());
-            expectWithinAbsoluteError (lyrics.preferences().appearance.textScale, 1.37f, 0.001f);
+            expectWithinAbsoluteError (lyrics.preferences().appearance.textSizePoints.value_or (0.0f), 32.0f, 0.001f);
+
+            beginTest ("Follow Skin clears desktop appearance while preserving window and annotation preferences");
+            const auto beforeReset = lyrics.preferences();
+            button ("settings.desktop.reset").onClick();
+            auto expectedReset = beforeReset;
+            expectedReset.appearance = {};
+            expect (lyrics.preferences() == expectedReset);
+            expect (preview.getAppearance() == LyricsAppearance {});
+            expect (! button ("settings.desktop.reset").isEnabled());
+            expect (controller.getDesktopLyricsPreferences() == expectedReset);
 
             beginTest ("External lyrics and playback changes refresh controls without writing over shared state");
             auto external = lyrics.preferences();

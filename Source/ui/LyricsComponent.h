@@ -30,7 +30,9 @@ public:
     void setFontFamily (juce::String);
     void setAppearance (LyricsAppearance);
     void setContentOpacity (float);
-    [[nodiscard]] LyricsAppearance getAppearance() const { return { fontFamily, textScale, lineSpacingScale }; }
+    [[nodiscard]] LyricsAppearance getAppearance() const { return { fontFamily, textScale, lineSpacingScale, textSizePoints, lineGapPoints }; }
+    struct AppearanceMetrics { float textSizePoints, lineGapPoints; };
+    [[nodiscard]] std::optional<AppearanceMetrics> getAppearanceMetrics() const;
     [[nodiscard]] const juce::String& getFontFamily() const noexcept { return fontFamily; }
     [[nodiscard]] bool isTranslationVisible() const noexcept { return showTranslation; }
     [[nodiscard]] bool isRomanizationVisible() const noexcept { return showRomanization; }
@@ -78,6 +80,7 @@ private:
     [[nodiscard]] int visibleLineAt (double seconds) const;
     [[nodiscard]] float maximumScroll() const;
     void rebuildRows();
+    void applyTextSize (SkinRenderContext&) const;
     void rebuildEdgeMasks (float height);
     void drawPart (juce::Graphics&, int row, int part, juce::Rectangle<float>, bool inactive = false);
     void drawBlurredPart (juce::Graphics&, int row, int part, juce::Rectangle<float>, float amount);
@@ -94,6 +97,7 @@ private:
     juce::String statusTitle, statusDetail, documentTrackIdentity;
     juce::String fontFamily;
     float textScale = 1.0f, lineSpacingScale = 1.0f;
+    std::optional<float> textSizePoints, lineGapPoints;
     float contentOpacity = 1.0f;
     mutable std::vector<SkinResolvedFontFace> fontFaces;
     double playbackPosition = 0, playbackEndPosition = 0;

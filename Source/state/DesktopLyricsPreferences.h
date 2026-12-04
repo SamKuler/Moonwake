@@ -35,6 +35,9 @@ struct DesktopLyricsPreferences
         put ("opacity", opacity);
         put ("font", appearance.fontFamily);
         put ("size", appearance.textScale);
+        put ("lineSpacing", appearance.lineSpacingScale);
+        if (appearance.textSizePoints) put ("textSizePoints", *appearance.textSizePoints);
+        if (appearance.lineGapPoints) put ("lineGapPoints", *appearance.lineGapPoints);
         put ("bounds", bounds.toString());
         return tree;
     }
@@ -53,6 +56,9 @@ struct DesktopLyricsPreferences
         if (std::isfinite (alpha)) p.opacity = juce::jlimit (0.25f, 1.0f, alpha);
         p.appearance.fontFamily = tree["font"].toString();
         p.appearance.textScale = tree.getProperty ("size", 1.0);
+        p.appearance.lineSpacingScale = tree.getProperty ("lineSpacing", 1.0);
+        if (tree.hasProperty ("textSizePoints")) p.appearance.textSizePoints = static_cast<float> (tree["textSizePoints"]);
+        if (tree.hasProperty ("lineGapPoints")) p.appearance.lineGapPoints = static_cast<float> (tree["lineGapPoints"]);
         p.appearance = p.appearance.normalised();
         p.bounds = juce::Rectangle<int>::fromString (tree["bounds"].toString());
         return p;

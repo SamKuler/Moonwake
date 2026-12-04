@@ -3,11 +3,10 @@
 #include "skin/SkinCompiler.h"
 #include <juce_core/juce_core.h>
 
-class DesktopLyricsTests final : public juce::UnitTest
+class DesktopLyricsPreferencesTests final : public juce::UnitTest
 {
 public:
-    DesktopLyricsTests() : UnitTest ("DesktopLyrics", "lyrics") {}
-
+    DesktopLyricsPreferencesTests() : UnitTest ("Desktop lyrics preferences", "lyrics") {}
     void runTest() override
     {
         beginTest ("A saved desktop layout survives XML serialization");
@@ -17,7 +16,7 @@ public:
         prior.romanization = true;
         prior.lines = 3;
         prior.opacity = 0.5f;
-        prior.appearance = { "Arial", 1.4f, 1.0f };
+        prior.appearance = { "Arial", 1.4f, 1.6f, 32.0f, 12.5f };
         prior.bounds = { -960, 70, 550, 120 };
         juce::TemporaryFile temporary (".xml");
         auto xml = prior.toTree().createXml();
@@ -39,6 +38,7 @@ public:
         expectWithinAbsoluteError (next.opacity, prior.opacity, 0.001f);
         expectWithinAbsoluteError (next.appearance.textScale, prior.appearance.textScale, 0.001f);
         expectEquals (next.appearance.fontFamily, prior.appearance.fontFamily);
+        expect (next.appearance == prior.appearance);
         expect (next.bounds == prior.bounds);
 
         beginTest ("Attached displays retain placement and removed or smaller displays recover fully");
@@ -50,7 +50,29 @@ public:
         const auto defaults = DesktopLyricsPreferences::fromTree ({});
         expect (! defaults.open && ! defaults.locked && defaults.pinned);
         expectEquals (defaults.lines, 2);
+        expect (! defaults.appearance.textSizePoints && ! defaults.appearance.lineGapPoints);
+        auto legacy = prior.toTree();
+        legacy.removeProperty ("textSizePoints", nullptr);
+        legacy.removeProperty ("lineGapPoints", nullptr);
+        legacy.removeProperty ("lineSpacing", nullptr);
+        const auto legacyPreferences = DesktopLyricsPreferences::fromTree (legacy);
+        expectWithinAbsoluteError (legacyPreferences.appearance.textScale, 1.4f, 0.001f);
+        expectWithinAbsoluteError (legacyPreferences.appearance.lineSpacingScale, 1.0f, 0.001f);
+        expect (! legacyPreferences.appearance.textSizePoints && ! legacyPreferences.appearance.lineGapPoints);
 
+
+    }
+};
+
+static DesktopLyricsPreferencesTests desktopLyricsPreferencesTests;
+
+class DesktopLyricsTests final : public juce::UnitTest
+{
+public:
+    DesktopLyricsTests() : UnitTest ("DesktopLyrics", "lyrics") {}
+
+    void runTest() override
+    {
         beginTest ("Desktop lyrics follow the shared track clock across seeks and track switches");
         SkinValidationReport report;
         const auto package = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
