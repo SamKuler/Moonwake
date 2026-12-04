@@ -498,9 +498,11 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AppIcon.svg")
 if (APPLE)
     # Copy updated artwork into the bundle before the link step signs it.
+    get_target_property(MOONWAKE_ICON_FILE Moonwake JUCE_ICON_FILE)
+    get_filename_component(MOONWAKE_ICON_NAME "${MOONWAKE_ICON_FILE}" NAME)
     set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AppIcon.svg"
-        "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/Icon.icns")
+        "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/${MOONWAKE_ICON_NAME}")
 endif()
 
 target_sources(Moonwake
