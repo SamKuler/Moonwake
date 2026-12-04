@@ -1,5 +1,6 @@
 #include "skin/SkinBuiltInPackages.h"
 #include "skin/SkinCompiler.h"
+#include "skin/SkinCompatibilityChecker.h"
 #include "skin/SkinComponentBindings.h"
 #include "skin/SkinLayoutEngine.h"
 #include "skin/SkinRenderer.h"
@@ -41,16 +42,19 @@ std::optional<SkinPackage> embedded (
     return SkinPackage::fromEmbedded (std::move (id), std::move (files), report);
 }
 
-void useLegacyDeck (juce::var layout)
+void useLegacyDeck (juce::var layout, juce::StringRef componentVersion)
 {
     layout.getDynamicObject()->removeProperty ("listeningViews");
+    const auto maximumVersion = *SkinSemVersion::parse (componentVersion);
     const auto prune = [&] (auto&& self, juce::var node) -> void
     {
         if (auto* children = node.getProperty ("children", {}).getArray())
             for (int i = children->size(); --i >= 0;)
             {
                 const auto child = children->getReference (i);
-                if (child["component"].toString() == "player.view.visualizer" || child["component"].toString() == "library.online") children->remove (i);
+                const auto* descriptor = PlayerComponentCatalog::find (child["component"].toString());
+                const auto introduced = descriptor ? SkinSemVersion::parse (descriptor->minimumAppVersion) : std::nullopt;
+                if (introduced && *introduced > maximumVersion) children->remove (i);
                 else self (self, child);
             }
         if (node.hasProperty ("child")) self (self, node["child"]);
@@ -825,7 +829,7 @@ public:
                 {
                     auto layout = juce::JSON::parse (foundationPackage.readText (path, legacyReport));
                     layout.getDynamicObject()->removeProperty ("breakpoints");
-                    useLegacyDeck (layout);
+                    useLegacyDeck (layout, "0.9.0");
                     layout.getDynamicObject()->removeProperty ("settingsSections");
                     const auto prune = [&] (auto&& self, juce::var node) -> void
                     {
@@ -841,13 +845,8 @@ public:
                             {
                                 const auto child = children->getReference (i);
                                 const auto component = child.getProperty ("component", {}).toString();
-                                const auto* descriptor = PlayerComponentCatalog::find (component);
-                                const auto introduced = juce::StringArray::fromTokens (
-                                    descriptor ? descriptor->minimumAppVersion : juce::String {}, ".", {});
-                                const auto newerComponent = introduced[0].getIntValue() > 0 || introduced[1].getIntValue() > 9;
                                 if (child.getProperty ("id", {}).toString() == "lyrics-column"
                                     || child["id"].toString() == "settings-navigation" || child["id"].toString() == "settings-content-device-row-input"
-                                    || newerComponent
                                     || component == "settings.sources.panel" || component.startsWith ("lyrics.") || component.startsWith ("settings.audio.input")
                                     || component == "player.fullscreen"
                                     || component == "player.mini") children->remove (i);
@@ -1094,7 +1093,7 @@ public:
         {
             SkinValidationReport report;
             auto layout = juce::JSON::parse (foundationPackage.readText ("layouts/listening.json", report));
-            useLegacyDeck (layout);
+            useLegacyDeck (layout, "0.11.0");
             auto* when = new juce::DynamicObject();
             when->setProperty ("state", condition);
             auto* branch = new juce::DynamicObject();
@@ -1174,7 +1173,7 @@ public:
             SkinValidationReport report;
             auto layout = juce::JSON::parse (foundationPackage.readText ("layouts/listening.json", report));
             layout.getDynamicObject()->removeProperty ("breakpoints");
-            useLegacyDeck (layout);
+            useLegacyDeck (layout, "0.12.0");
             auto* header = layout["root"]["children"][0]["children"][0]["children"].getArray();
             if (! header) { expect (false); return; }
             header->getReference (0).getDynamicObject()->setProperty ("visibleWhen", condition);
@@ -1267,7 +1266,7 @@ public:
                     SkinValidationReport report;
                     auto layout = juce::JSON::parse (foundationPackage.readText ("layouts/listening.json", report));
                     layout.getDynamicObject()->removeProperty ("breakpoints");
-                    useLegacyDeck (layout);
+                    useLegacyDeck (layout, "0.11.0");
                     const auto split = juce::String (location) != "legacy";
                     if (split)
                     {
@@ -1550,7 +1549,14 @@ public:
                             if (entry == SkinLayoutEntry::settings)
                             {
                                 for (const auto section : definition.settingsSections)
-                                    require (("settings.section." + juce::String (settingsSectionName (section).data())).toRawUTF8());
+                                {
+                                    const auto id = "settings.section." + juce::String (settingsSectionName (section).data());
+                                    const auto group = settingsSectionGroup (section);
+                                    if (group == section || group == settingsSectionGroup (state.settingsSection))
+                                        require (id.toRawUTF8());
+                                    else
+                                        expect (layout->component (id) == nullptr, id + " belongs to an inactive settings group");
+                                }
                                 const std::array<const char*, settingsSectionNames.size()> controls { "settings.audio.device", "output.calibration", "settings.loudness.mode",
                                     "settings.music.directories", "settings.plugins.knownList", "settings.skins.library", "settings.sources.panel", "settings.playback.mode", "settings.desktop.visible", "settings.shortcuts.playPause", "settings.about.version" };
                                 require (controls[static_cast<size_t> (state.settingsSection)]);
