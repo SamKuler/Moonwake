@@ -128,7 +128,10 @@ public:
             item.button.cell.lineBreakMode = NSLineBreakByTruncatingTail;
             NSFont* font = item.button.font;
             if (! font) font = [NSFont menuBarFontOfSize:0];
-            item.length = std::min<CGFloat> (prefs.captionWidth, std::ceil ([text sizeWithAttributes:@{NSFontAttributeName:font}].width) + 32);
+            item.button.imagePosition = text.length ? NSImageLeft : NSImageOnly;
+            item.length = text.length
+                ? std::min<CGFloat> (prefs.captionWidth, std::ceil ([text sizeWithAttributes:@{NSFontAttributeName:font}].width) + 32)
+                : NSSquareStatusItemLength;
             auto menu = item.menu;
             [menu itemWithTag:0].title = s.playing ? @"Pause" : @"Play";
             [menu itemWithTag:0].enabled = s.canPlayPause;
