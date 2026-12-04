@@ -6,7 +6,7 @@ macOS 的 **View → Show / Hide Desktop Lyrics** 打开独立歌词窗口。主
 
 **Settings → Appearance → Desktop & Menu Bar** 提供字体、大小、透明度、显示行数、翻译、读音、置顶、位置锁定和鼠标穿透选项。字体选择支持搜索、键盘选择与 Follow Skin；页内预览同步反映桌面字号、透明度、行数和注音设置。主歌词与桌面歌词分别保存显示偏好。歌词窗口的右键菜单保留快捷调整。窗口位置与显示偏好保存在应用状态中。**View → Unlock Desktop Lyrics** 始终可以恢复窗口操作，菜单栏也提供解锁入口。
 
-**Settings → Appearance → Desktop & Menu Bar** 配置菜单栏显示，**Settings → Shortcuts** 配置全局快捷键。macOS 的 Moonwake 菜单和 Command+, 均可打开应用设置。菜单栏可显示图标、歌曲或当前歌词，文字宽度为 80–360 pt，较长文字截断。菜单中的播放、上一首和下一首遵循当前来源的控制能力；系统音频监听时向提供歌曲信息的源播放器发送命令。
+**Settings → Appearance → Desktop & Menu Bar** 配置菜单栏显示，**Settings → Shortcuts** 配置全局快捷键。macOS 的 Moonwake 菜单和 Command+, 均可打开应用设置。菜单栏可显示图标、歌曲或当前歌词，文字宽度为 80–360 pt。超宽歌名和歌词在固定区域内缓慢往返滚动，两端短暂停留；内容变化后从开头显示，系统开启减少动态效果时保持静态截断。菜单中的播放、上一首和下一首遵循当前来源的控制能力；系统音频监听时向提供歌曲信息的源播放器发送命令。
 
 默认全局快捷键使用 Control、Option、Command 三个修饰键：
 

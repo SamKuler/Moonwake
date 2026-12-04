@@ -1,13 +1,17 @@
 #import <Cocoa/Cocoa.h>
 #import <Carbon/Carbon.h>
 #include "DesktopIntegration.h"
+#import "MenuBarCaption_mac.h"
 
-@interface MWDesktopTarget : NSObject
+@interface MWDesktopTarget : NSObject <NSMenuDelegate>
 @property (copy) void (^action)(NSInteger);
+@property (copy) void (^menuTracking)(BOOL);
 - (void)invoke:(id)sender;
 @end
 @implementation MWDesktopTarget
 - (void)invoke:(id)sender { if (_action) _action ([sender tag]); }
+- (void)menuWillOpen:(NSMenu*)menu { if (_menuTracking) _menuTracking (YES); }
+- (void)menuDidClose:(NSMenu*)menu { if (_menuTracking) _menuTracking (NO); }
 @end
 
 namespace
@@ -79,6 +83,10 @@ public:
     {
         target = [MWDesktopTarget new];
         target.action = ^(NSInteger tag) { invoke (tag); };
+        target.menuTracking = ^(BOOL tracking) { [caption setMenuTracking:tracking]; };
+        motionObserver = [NSWorkspace.sharedWorkspace.notificationCenter
+            addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
+            object:nil queue:nil usingBlock:^(NSNotification*) { refresh(); }];
         EventTypeSpec type {kEventClassKeyboard, kEventHotKeyPressed};
         InstallEventHandler (GetApplicationEventTarget(), handle, 1, &type, this, &handler);
     }
@@ -86,6 +94,8 @@ public:
     {
         endCapture();
         target.action = nil;
+        target.menuTracking = nil;
+        [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:motionObserver];
         if (item) [[NSStatusBar systemStatusBar] removeStatusItem:item];
         if (handler) RemoveEventHandler (handler);
     }
@@ -115,6 +125,7 @@ public:
         {
             [[NSStatusBar systemStatusBar] removeStatusItem:item];
             item = nil;
+            caption = nil;
         }
         if (item)
         {
@@ -132,6 +143,8 @@ public:
             item.length = text.length
                 ? std::min<CGFloat> (prefs.captionWidth, std::ceil ([text sizeWithAttributes:@{NSFontAttributeName:font}].width) + 32)
                 : NSSquareStatusItemLength;
+            [caption updateForButton:item.button text:text
+                reduceMotion:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion];
             auto menu = item.menu;
             [menu itemWithTag:0].title = s.playing ? @"Pause" : @"Play";
             [menu itemWithTag:0].enabled = s.canPlayPause;
@@ -200,7 +213,10 @@ private:
         item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
         item.button.image = [NSImage imageWithSystemSymbolName:@"waveform" accessibilityDescription:@"Moonwake"];
         item.button.imagePosition = NSImageLeft;
+        caption = [[MWMenuBarCaption alloc] initWithFrame:NSZeroRect];
+        [item.button addSubview:caption];
         NSMenu* menu = [NSMenu new];
+        menu.delegate = target;
         menu.autoenablesItems = NO;
         for (NSInteger i = 0; i < 8; ++i)
         {
@@ -221,7 +237,8 @@ private:
     EventHotKeyRef keys[5]{};
     MWDesktopTarget* target = nil;
     NSStatusItem* item = nil;
-    id monitor = nil, resignObserver = nil;
+    MWMenuBarCaption* caption = nil;
+    id monitor = nil, resignObserver = nil, motionObserver = nil;
 };
 }
 std::unique_ptr<DesktopBackend> makeDesktopBackend (DesktopIntegration& d) { return std::make_unique<MacDesktop> (d); }
