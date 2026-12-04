@@ -21,7 +21,7 @@ public:
     void showSettings (SettingsSection section = SettingsSection::audio) { if (content) content->showSettings (section); }
     bool isPlaybackActionEnabled (DesktopAction action) const { return content && content->isPlaybackActionEnabled (action); }
     void performPlaybackAction (DesktopAction action) { if (content) content->performPlaybackAction (action); }
-    void showDesktopSettings() { if (content) content->showDesktopSettings(); }
+    void showLyricsSettings() { if (content) content->showLyricsSettings(); }
     void checkForUpdates() { if (content) content->checkForUpdates(); }
     void showVideoOptions() { if (content) content->showVideoOptions(); }
     void showTransitionOptions() { if (content) content->showTransitionOptions(); }

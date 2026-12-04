@@ -356,7 +356,7 @@ std::shared_ptr<SkinSession> SkinManager::sessionForSourcePage (SkinLayoutEntry 
             const auto& sections = it->second.settingsSections;
             const auto supports = [&] (SettingsSection value)
             { return std::find (sections.begin(), sections.end(), value) != sections.end(); };
-            if (supports (section) && supports (SettingsSection::playback) && supports (SettingsSection::desktop)
+            if (supports (section) && supports (SettingsSection::playback) && supports (SettingsSection::lyrics) && supports (SettingsSection::menuBar)
                 && supports (SettingsSection::shortcuts) && supports (SettingsSection::about)) return preferred;
         }
     }

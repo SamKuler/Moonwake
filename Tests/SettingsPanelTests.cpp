@@ -1783,7 +1783,8 @@ public:
                                 for (const auto& [parent, childSection] : std::array {
                                          std::pair { SettingsSection::audio, SettingsSection::calibration },
                                          std::pair { SettingsSection::audio, SettingsSection::loudness },
-                                         std::pair { SettingsSection::appearance, SettingsSection::desktop } })
+                                         std::pair { SettingsSection::appearance, SettingsSection::lyrics },
+                                         std::pair { SettingsSection::appearance, SettingsSection::menuBar } })
                                 {
                                     auto& parentButton = sectionButtons[static_cast<size_t> (parent)];
                                     auto& childButton = sectionButtons[static_cast<size_t> (childSection)];
@@ -1797,12 +1798,14 @@ public:
                                     childButton.onClick();
                                     expect (navigationState.settingsSection == childSection && parentButton.isVisible() && childButton.isVisible());
                                     const auto panel = childSection == SettingsSection::calibration ? "output.calibration"
-                                        : childSection == SettingsSection::loudness ? "settings.loudness.mode" : "settings.desktop.visible";
+                                        : childSection == SettingsSection::loudness ? "settings.loudness.mode"
+                                        : childSection == SettingsSection::menuBar ? "settings.menuBar.enabled" : "settings.desktop.visible";
                                     expect (bindings.find (panel)->isVisible() && ! bindings.find (panel)->getBounds().isEmpty(), panel);
-                                    if (childSection == SettingsSection::desktop)
+                                    if (childSection == SettingsSection::lyrics)
                                     {
                                         expect (bindings.find ("settings.desktop.lyricsHeading")->isVisible());
-                                        expect (bindings.find ("settings.desktop.menuHeading")->isVisible());
+                                        expect (bindings.find ("settings.appearance.lyrics.heading")->isVisible());
+                                        expect (! bindings.find ("settings.menuBar.heading")->isVisible());
                                     }
                                     parentButton.onClick();
                                     expect (navigationState.settingsSection == parent && childButton.isVisible());
@@ -1847,7 +1850,7 @@ public:
                 for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
                     for (const auto workspace : { WorkspaceMode::studio, WorkspaceMode::listening })
                         for (const bool dark : { false, true })
-                        for (const auto section : { SettingsSection::plugins, SettingsSection::appearance, SettingsSection::desktop, SettingsSection::loudness })
+                        for (const auto section : { SettingsSection::plugins, SettingsSection::appearance, SettingsSection::lyrics, SettingsSection::menuBar, SettingsSection::loudness })
                             for (const bool active : { false, true })
                 {
                     root.setSize (size.x, size.y);
@@ -1864,6 +1867,34 @@ public:
                         auto* control = bindings.find (id);
                         return root.getLocalArea (control, control->getLocalBounds());
                     };
+                    if (section == SettingsSection::lyrics)
+                    {
+                        std::vector<juce::Rectangle<int>> playerGeometry;
+                        for (const bool desktopEditor : { false, true })
+                        {
+                            const juce::String editorPrefix = desktopEditor ? "settings.desktop." : "settings.appearance.lyrics.";
+                            const auto origin = bounds ((editorPrefix + "font").toRawUTF8()).getPosition();
+                            std::vector<juce::Rectangle<int>> geometry;
+                            for (const auto* suffix : { "font", "textSize", "lineSpacing", "translation", "romanization", "preview" })
+                            {
+                                const auto name = desktopEditor && juce::String (suffix) == "textSize" ? "size" : suffix;
+                                geometry.push_back (bounds ((editorPrefix + name).toRawUTF8()).translated (-origin.x, -origin.y));
+                            }
+                            if (! desktopEditor) playerGeometry = geometry;
+                            else expect (playerGeometry == geometry, "Both lyric editors keep the same form geometry");
+                        }
+                        expect (bounds ("settings.appearance.lyrics.preview").getBottom() <= bounds ("settings.desktop.lyricsHeading").getY());
+                        expect (bounds ("settings.desktop.visible").getBottom() <= bounds ("settings.desktop.font").getY());
+                        expect (bindings.find ("settings.desktop.visible")->getExplicitFocusOrder()
+                            < bindings.find ("settings.desktop.font")->getExplicitFocusOrder());
+                        expect (! bindings.find ("settings.menuBar.enabled")->isVisible());
+                    }
+                    else if (section == SettingsSection::appearance || section == SettingsSection::menuBar)
+                    {
+                        expect (! bindings.find ("settings.appearance.lyrics.font")->isVisible());
+                        expect (! bindings.find ("settings.desktop.visible")->isVisible());
+                        expect (bindings.find ("settings.menuBar.enabled")->isVisible() == (section == SettingsSection::menuBar));
+                    }
                     const juce::String prefix = section == SettingsSection::plugins ? "settings.plugins."
                         : section == SettingsSection::appearance ? "settings.skins." : "settings.loudness.";
                     for (const auto& descriptor : PlayerComponentCatalog::descriptors())

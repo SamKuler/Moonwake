@@ -120,8 +120,20 @@
                   {
                     "id": "settings-navigation-desktop",
                     "type": "component",
-                    "component": "settings.section.desktop",
+                    "component": "settings.section.lyrics",
                     "focusOrder": 17,
+                    "height": 30,
+                    "shrink": 0,
+                    "visibleWhen": "view.settingsGroup == 'appearance'",
+                    "margin": {
+                      "left": 12
+                    }
+                  },
+                  {
+                    "id": "settings-navigation-desktop-menu-bar",
+                    "type": "component",
+                    "component": "settings.section.menuBar",
+                    "focusOrder": 18,
                     "height": 30,
                     "shrink": 0,
                     "visibleWhen": "view.settingsGroup == 'appearance'",
@@ -133,7 +145,7 @@
                     "id": "settings-navigation-shortcuts",
                     "type": "component",
                     "component": "settings.section.shortcuts",
-                    "focusOrder": 18,
+                    "focusOrder": 19,
                     "height": 30,
                     "shrink": 0
                   },
@@ -141,7 +153,7 @@
                     "id": "settings-navigation-about",
                     "type": "component",
                     "component": "settings.section.about",
-                    "focusOrder": 19,
+                    "focusOrder": 20,
                     "height": 30,
                     "shrink": 0
                   }
@@ -204,7 +216,7 @@
                               "style": "comboBox.default",
                               "grow": 1,
                               "height": 32,
-                              "focusOrder": 111
+                              "focusOrder": 112
                             },
                             {
                               "id": "settings-content-audio-section-preset-actions",
@@ -214,7 +226,7 @@
                               "width": 92,
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 112
+                              "focusOrder": 113
                             }
                           ]
                         },
@@ -243,7 +255,7 @@
                                   "type": "component",
                                   "component": "settings.audio.input",
                                   "style": "comboBox.default",
-                                  "focusOrder": 113,
+                                  "focusOrder": 114,
                                   "grow": 1,
                                   "height": 32
                                 },
@@ -251,7 +263,7 @@
                                   "id": "settings-content-device-row-input-toggle",
                                   "type": "component",
                                   "component": "settings.audio.inputToggle",
-                                  "focusOrder": 115,
+                                  "focusOrder": 116,
                                   "width": 200,
                                   "shrink": 0,
                                   "height": 32,
@@ -284,7 +296,7 @@
                               "width": 200,
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 116
+                              "focusOrder": 117
                             },
                             {
                               "id": "settings-content-audio-section-system-playback-description",
@@ -321,7 +333,7 @@
                               "type": "component",
                               "component": "settings.audio.device",
                               "style": "comboBox.default",
-                              "focusOrder": 117,
+                              "focusOrder": 118,
                               "grow": 1,
                               "height": 32
                             },
@@ -329,7 +341,7 @@
                               "id": "settings-audio-configure",
                               "type": "component",
                               "component": "settings.audio.deviceConfiguration",
-                              "focusOrder": 118,
+                              "focusOrder": 119,
                               "width": 32,
                               "shrink": 0,
                               "height": 32,
@@ -351,7 +363,7 @@
                               "type": "component",
                               "component": "settings.audio.sampleRate",
                               "style": "comboBox.default",
-                              "focusOrder": 119,
+                              "focusOrder": 120,
                               "width": 200,
                               "shrink": 0,
                               "height": 32
@@ -361,7 +373,7 @@
                               "type": "component",
                               "component": "settings.audio.bufferSize",
                               "style": "comboBox.default",
-                              "focusOrder": 120,
+                              "focusOrder": 121,
                               "width": 200,
                               "shrink": 0,
                               "height": 32
@@ -371,7 +383,7 @@
                               "type": "component",
                               "component": "settings.audio.channelLayout",
                               "style": "comboBox.default",
-                              "focusOrder": 121,
+                              "focusOrder": 122,
                               "grow": 1,
                               "height": 32
                             }
@@ -383,7 +395,7 @@
                           "type": "component",
                           "component": "settings.audio.routing",
                           "style": "channelMap.routing",
-                          "focusOrder": 122,
+                          "focusOrder": 123,
                           "height": 164,
                           "shrink": 0,
                           "visibleWhen": "not view.systemPlaybackActive"
@@ -424,7 +436,7 @@
                               "width": 92,
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 123
+                              "focusOrder": 124
                             }
                           ]
                         },
@@ -439,7 +451,7 @@
                               "type": "component",
                               "component": "output.calibration",
                               "style": "outputCalibration.default",
-                              "focusOrder": 124,
+                              "focusOrder": 125,
                               "anchors": {
                                 "left": 0,
                                 "right": 0,
@@ -512,7 +524,7 @@
                                   "style": "comboBox.default",
                                   "width": 144,
                                   "height": 32,
-                                  "focusOrder": 125
+                                  "focusOrder": 126
                                 },
                                 {
                                   "id": "loudness-1-settings-loudness-targetLabel",
@@ -529,7 +541,7 @@
                                   "style": "comboBox.default",
                                   "width": 132,
                                   "height": 32,
-                                  "focusOrder": 126
+                                  "focusOrder": 127
                                 }
                               ]
                             },
@@ -539,7 +551,7 @@
                               "component": "settings.loudness.preventClipping",
                               "style": "toggleButton.sourceEnabled",
                               "height": 32,
-                              "focusOrder": 127,
+                              "focusOrder": 128,
                               "width": 212,
                               "shrink": 0
                             }
@@ -568,7 +580,7 @@
                               "style": "textButton.default",
                               "width": 136,
                               "height": 32,
-                              "focusOrder": 128,
+                              "focusOrder": 129,
                               "visibleWhen": "not view.settingsTaskActive"
                             },
                             {
@@ -578,7 +590,7 @@
                               "style": "textButton.default",
                               "width": 88,
                               "height": 32,
-                              "focusOrder": 129,
+                              "focusOrder": 130,
                               "visibleWhen": "view.settingsTaskActive"
                             }
                           ],
@@ -625,7 +637,7 @@
                               "type": "component",
                               "component": "settings.plugins.reconfigurationTransition",
                               "style": "comboBox.default",
-                              "focusOrder": 136,
+                              "focusOrder": 137,
                               "width": 260,
                               "minWidth": 240,
                               "height": 32
@@ -654,7 +666,7 @@
                               "type": "component",
                               "component": "settings.plugins.enableVst3",
                               "style": "toggleButton.sourceEnabled",
-                              "focusOrder": 137,
+                              "focusOrder": 138,
                               "width": 80,
                               "shrink": 0,
                               "height": 32
@@ -664,7 +676,7 @@
                               "type": "component",
                               "component": "settings.plugins.enableAu",
                               "style": "toggleButton.sourceEnabled",
-                              "focusOrder": 138,
+                              "focusOrder": 139,
                               "width": 68,
                               "shrink": 0,
                               "height": 32
@@ -687,7 +699,7 @@
                               "type": "component",
                               "component": "settings.plugins.scanFolder",
                               "style": "textButton.iconNeutral",
-                              "focusOrder": 139,
+                              "focusOrder": 140,
                               "width": 32,
                               "shrink": 0,
                               "height": 32
@@ -696,7 +708,7 @@
                               "id": "settings-plugins-custom",
                               "type": "component",
                               "component": "settings.plugins.customDirectories",
-                              "focusOrder": 140,
+                              "focusOrder": 141,
                               "grow": 1,
                               "height": 32
                             },
@@ -704,7 +716,7 @@
                               "id": "settings-plugins-remove-folder",
                               "type": "component",
                               "component": "settings.plugins.removeDirectory",
-                              "focusOrder": 141,
+                              "focusOrder": 142,
                               "width": 32,
                               "shrink": 0,
                               "height": 32,
@@ -731,7 +743,7 @@
                               "id": "settings-plugins-scan-scope",
                               "type": "component",
                               "component": "settings.plugins.scanScope",
-                              "focusOrder": 142,
+                              "focusOrder": 143,
                               "width": 176,
                               "shrink": 0,
                               "height": 32
@@ -741,7 +753,7 @@
                               "type": "component",
                               "component": "settings.plugins.scanAll",
                               "style": "textButton.iconNeutral",
-                              "focusOrder": 143,
+                              "focusOrder": 144,
                               "width": 32,
                               "shrink": 0,
                               "height": 32,
@@ -752,7 +764,7 @@
                               "type": "component",
                               "component": "settings.plugins.cancel",
                               "style": "textButton.iconNeutral",
-                              "focusOrder": 144,
+                              "focusOrder": 145,
                               "width": 32,
                               "shrink": 0,
                               "height": 32,
@@ -802,7 +814,7 @@
                               "type": "component",
                               "component": "settings.plugins.filter",
                               "style": "textEditor.default",
-                              "focusOrder": 145,
+                              "focusOrder": 146,
                               "grow": 1,
                               "height": 32
                             },
@@ -811,7 +823,7 @@
                               "type": "component",
                               "component": "settings.plugins.typeFilter",
                               "style": "comboBox.default",
-                              "focusOrder": 146,
+                              "focusOrder": 147,
                               "width": 132,
                               "shrink": 0,
                               "height": 32
@@ -821,7 +833,7 @@
                               "type": "component",
                               "component": "settings.plugins.manufacturerFilter",
                               "style": "comboBox.default",
-                              "focusOrder": 147,
+                              "focusOrder": 148,
                               "width": 200,
                               "shrink": 0,
                               "height": 32
@@ -831,7 +843,7 @@
                               "type": "component",
                               "component": "settings.plugins.formatFilter",
                               "style": "comboBox.default",
-                              "focusOrder": 148,
+                              "focusOrder": 149,
                               "width": 132,
                               "shrink": 0,
                               "height": 32
@@ -846,7 +858,7 @@
                           "type": "component",
                           "component": "settings.plugins.knownList",
                           "style": "pluginList.default",
-                          "focusOrder": 149,
+                          "focusOrder": 150,
                           "height": 220,
                           "shrink": 0
                         }
@@ -891,7 +903,7 @@
                               "type": "component",
                               "component": "settings.skins.import",
                               "style": "textButton.iconNeutral",
-                              "focusOrder": 150,
+                              "focusOrder": 151,
                               "width": 32,
                               "shrink": 0,
                               "height": 32
@@ -901,7 +913,7 @@
                               "type": "component",
                               "component": "settings.skins.remove",
                               "style": "textButton.iconNeutral",
-                              "focusOrder": 151,
+                              "focusOrder": 152,
                               "width": 32,
                               "shrink": 0,
                               "height": 32
@@ -911,7 +923,7 @@
                               "type": "component",
                               "component": "settings.skins.preview",
                               "style": "textButton.iconNeutral",
-                              "focusOrder": 152,
+                              "focusOrder": 153,
                               "width": 32,
                               "shrink": 0,
                               "height": 32,
@@ -922,7 +934,7 @@
                               "type": "component",
                               "component": "settings.skins.cancelPreview",
                               "style": "textButton.default",
-                              "focusOrder": 153,
+                              "focusOrder": 154,
                               "width": 116,
                               "shrink": 0,
                               "height": 32,
@@ -933,7 +945,7 @@
                               "type": "component",
                               "component": "settings.skins.apply",
                               "style": "textButton.primary",
-                              "focusOrder": 154,
+                              "focusOrder": 155,
                               "width": 76,
                               "shrink": 0,
                               "height": 32,
@@ -944,7 +956,7 @@
                               "type": "component",
                               "component": "settings.skins.actions",
                               "style": "textButton.iconNeutral",
-                              "focusOrder": 155,
+                              "focusOrder": 156,
                               "width": 32,
                               "shrink": 0,
                               "height": 32
@@ -966,7 +978,7 @@
                           "type": "component",
                           "component": "settings.skins.library",
                           "style": "skinList.default",
-                          "focusOrder": 156,
+                          "focusOrder": 157,
                           "presentation": "fitRows",
                           "minHeight": 56,
                           "maxHeight": 224,
@@ -1008,7 +1020,7 @@
                                   "style": "comboBox.default",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 157,
+                                  "focusOrder": 158,
                                   "grow": 1
                                 }
                               ]
@@ -1040,7 +1052,7 @@
                                       "style": "comboBox.default",
                                       "height": 32,
                                       "grow": 1,
-                                      "focusOrder": 158
+                                      "focusOrder": 159
                                     },
                                     {
                                       "id": "settings-content-appearance-section-theme-field-8",
@@ -1050,7 +1062,7 @@
                                       "height": 32,
                                       "width": 104,
                                       "shrink": 0,
-                                      "focusOrder": 159,
+                                      "focusOrder": 160,
                                       "visibleWhen": "view.customAccent"
                                     }
                                   ]
@@ -1061,205 +1073,6 @@
                           "height": 54,
                           "gap": 24,
                           "shrink": 0
-                        },
-                        {
-                          "id": "settings-content-appearance-section-lyrics",
-                          "type": "column",
-                          "gap": 12,
-                          "shrink": 0,
-                          "children": [
-                            {
-                              "id": "settings-content-appearance-section-lyrics-heading-row",
-                              "type": "row",
-                              "gap": 16,
-                              "height": 32,
-                              "shrink": 0,
-                              "children": [
-                                {
-                                  "id": "settings-content-appearance-section-lyrics-heading",
-                                  "type": "component",
-                                  "component": "settings.appearance.lyrics.heading",
-                                  "style": "label.settingsGroup",
-                                  "height": 32,
-                                  "shrink": 0,
-                                  "grow": 1
-                                },
-                                {
-                                  "id": "settings-content-appearance-section-lyrics-reset",
-                                  "type": "component",
-                                  "component": "settings.appearance.lyrics.reset",
-                                  "style": "textButton.iconNeutral",
-                                  "height": 32,
-                                  "shrink": 0,
-                                  "width": 32,
-                                  "focusOrder": 160
-                                }
-                              ]
-                            },
-                            {
-                              "id": "settings-content-appearance-section-lyrics-fields",
-                              "type": "row",
-                              "height": 56,
-                              "shrink": 0,
-                              "gap": 24,
-                              "children": [
-                                {
-                                  "id": "settings-content-appearance-section-lyrics-fields-font",
-                                  "type": "column",
-                                  "grow": 1,
-                                  "gap": 4,
-                                  "children": [
-                                    {
-                                      "id": "settings-content-appearance-section-lyrics-fields-font-label",
-                                      "type": "component",
-                                      "component": "settings.appearance.lyrics.fontLabel",
-                                      "style": "label.muted",
-                                      "height": 20,
-                                      "shrink": 0
-                                    },
-                                    {
-                                      "id": "settings-content-appearance-section-lyrics-fields-font-select",
-                                      "type": "component",
-                                      "component": "settings.appearance.lyrics.font",
-                                      "style": "comboBox.lyricsFont",
-                                      "height": 32,
-                                      "shrink": 0,
-                                      "focusOrder": 161
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "settings-content-appearance-section-lyrics-fields-textSize",
-                                  "type": "column",
-                                  "grow": 1,
-                                  "gap": 4,
-                                  "children": [
-                                    {
-                                      "id": "settings-content-appearance-section-lyrics-fields-textSize-label-row",
-                                      "type": "row",
-                                      "gap": 12,
-                                      "height": 20,
-                                      "shrink": 0,
-                                      "children": [
-                                        {
-                                          "id": "settings-content-appearance-section-lyrics-fields-textSize-label",
-                                          "type": "component",
-                                          "component": "settings.appearance.lyrics.textSizeLabel",
-                                          "style": "label.muted",
-                                          "height": 20,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
-                                          "id": "settings-content-appearance-section-lyrics-fields-textSize-value",
-                                          "type": "component",
-                                          "component": "settings.appearance.lyrics.textSizeValue",
-                                          "style": "label.default",
-                                          "height": 20,
-                                          "shrink": 0,
-                                          "width": 88
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "settings-content-appearance-section-lyrics-fields-textSize-slider",
-                                      "type": "component",
-                                      "component": "settings.appearance.lyrics.textSize",
-                                      "style": "linearSlider.default",
-                                      "height": 32,
-                                      "shrink": 0,
-                                      "focusOrder": 162
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "settings-content-appearance-section-lyrics-fields-lineSpacing",
-                                  "type": "column",
-                                  "grow": 1,
-                                  "gap": 4,
-                                  "children": [
-                                    {
-                                      "id": "settings-content-appearance-section-lyrics-fields-lineSpacing-label-row",
-                                      "type": "row",
-                                      "gap": 12,
-                                      "height": 20,
-                                      "shrink": 0,
-                                      "children": [
-                                        {
-                                          "id": "settings-content-appearance-section-lyrics-fields-lineSpacing-label",
-                                          "type": "component",
-                                          "component": "settings.appearance.lyrics.lineSpacingLabel",
-                                          "style": "label.muted",
-                                          "height": 20,
-                                          "shrink": 0,
-                                          "grow": 1
-                                        },
-                                        {
-                                          "id": "settings-content-appearance-section-lyrics-fields-lineSpacing-value",
-                                          "type": "component",
-                                          "component": "settings.appearance.lyrics.lineSpacingValue",
-                                          "style": "label.default",
-                                          "height": 20,
-                                          "shrink": 0,
-                                          "width": 88
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "id": "settings-content-appearance-section-lyrics-fields-lineSpacing-slider",
-                                      "type": "component",
-                                      "component": "settings.appearance.lyrics.lineSpacing",
-                                      "style": "linearSlider.default",
-                                      "height": 32,
-                                      "shrink": 0,
-                                      "focusOrder": 163
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
-                              "id": "settings-content-appearance-section-lyrics-annotations",
-                              "type": "row",
-                              "height": 32,
-                              "gap": 16,
-                              "shrink": 0,
-                              "children": [
-                                {
-                                  "id": "settings-content-appearance-section-lyrics-annotations-translation",
-                                  "type": "component",
-                                  "component": "settings.appearance.lyrics.translation",
-                                  "style": "toggleButton.sourceEnabled",
-                                  "height": 32,
-                                  "grow": 1,
-                                  "shrink": 0,
-                                  "focusOrder": 164
-                                },
-                                {
-                                  "id": "settings-content-appearance-section-lyrics-annotations-romanization",
-                                  "type": "component",
-                                  "component": "settings.appearance.lyrics.romanization",
-                                  "style": "toggleButton.sourceEnabled",
-                                  "height": 32,
-                                  "grow": 1,
-                                  "shrink": 0,
-                                  "focusOrder": 165
-                                }
-                              ]
-                            },
-                            {
-                              "id": "settings-content-appearance-section-lyrics-fields-preview",
-                              "type": "component",
-                              "component": "settings.appearance.lyrics.preview",
-                              "style": "lyrics.lyricsAppearance",
-                              "height": 192,
-                              "shrink": 0,
-                              "focusOrder": 166
-                            }
-                          ],
-                          "margin": {
-                            "top": 12
-                          }
                         }
                       ],
                       "style": "surface.default",
@@ -1309,7 +1122,7 @@
                                   "style": "comboBox.default",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 502,
+                                  "focusOrder": 503,
                                   "grow": 1
                                 }
                               ]
@@ -1363,7 +1176,7 @@
                                   "style": "linearSlider.default",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 503,
+                                  "focusOrder": 504,
                                   "grow": 1
                                 }
                               ]
@@ -1417,7 +1230,7 @@
                                   "style": "linearSlider.default",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 504,
+                                  "focusOrder": 505,
                                   "grow": 1
                                 }
                               ]
@@ -1440,73 +1253,440 @@
                       "shrink": 0,
                       "gap": 14,
                       "padding": 20,
-                      "visibleWhen": "view.settingsSection == 'desktop'",
+                      "visibleWhen": "view.settingsSection == 'lyrics'",
                       "children": [
                         {
                           "id": "settings-content-sections-daily-settings-desktop-heading",
                           "type": "component",
-                          "component": "settings.desktop.heading",
+                          "component": "settings.lyrics.heading",
                           "style": "label.title",
                           "height": 32,
                           "shrink": 0
                         },
                         {
-                          "id": "settings-content-sections-daily-settings-desktop-lyricsHeading-row",
-                          "type": "row",
-                          "height": 32,
-                          "shrink": 0,
-                          "gap": 16,
-                          "children": [
-                            {
-                              "id": "settings-content-sections-daily-settings-desktop-lyricsHeading",
-                              "type": "component",
-                              "component": "settings.desktop.lyricsHeading",
-                              "style": "label.settingsGroup",
-                              "height": 32,
-                              "shrink": 0,
-                              "margin": {
-                                "top": 12
-                              },
-                              "grow": 1
-                            },
-                            {
-                              "id": "settings-content-sections-daily-settings-desktop-lyricsHeading-reset",
-                              "type": "component",
-                              "component": "settings.desktop.reset",
-                              "style": "textButton.iconNeutral",
-                              "height": 32,
-                              "width": 32,
-                              "shrink": 0,
-                              "focusOrder": 505
-                            }
-                          ]
-                        },
-                        {
-                          "id": "settings-content-sections-daily-desktop-row-0-field",
+                          "id": "settings-content-appearance-section-lyrics",
                           "type": "column",
-                          "gap": 6,
+                          "gap": 12,
                           "shrink": 0,
                           "children": [
                             {
-                              "id": "settings-content-sections-daily-desktop-row-0",
+                              "id": "settings-content-appearance-section-lyrics-heading-row",
                               "type": "row",
-                              "gap": 8,
+                              "gap": 16,
                               "height": 32,
                               "shrink": 0,
                               "children": [
                                 {
-                                  "id": "settings-content-sections-daily-settings-desktop-visible",
+                                  "id": "settings-content-appearance-section-lyrics-heading",
                                   "type": "component",
-                                  "component": "settings.desktop.visible",
-                                  "style": "toggleButton.sourceEnabled",
+                                  "component": "settings.appearance.lyrics.heading",
+                                  "style": "label.settingsGroup",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 506,
                                   "grow": 1
+                                },
+                                {
+                                  "id": "settings-content-appearance-section-lyrics-reset",
+                                  "type": "component",
+                                  "component": "settings.appearance.lyrics.reset",
+                                  "style": "textButton.iconNeutral",
+                                  "height": 32,
+                                  "shrink": 0,
+                                  "width": 32,
+                                  "focusOrder": 161
                                 }
                               ]
+                            },
+                            {
+                              "id": "settings-content-appearance-section-lyrics-fields",
+                              "type": "row",
+                              "height": 56,
+                              "shrink": 0,
+                              "gap": 24,
+                              "children": [
+                                {
+                                  "id": "settings-content-appearance-section-lyrics-fields-font",
+                                  "type": "column",
+                                  "grow": 1,
+                                  "gap": 4,
+                                  "children": [
+                                    {
+                                      "id": "settings-content-appearance-section-lyrics-fields-font-label",
+                                      "type": "component",
+                                      "component": "settings.appearance.lyrics.fontLabel",
+                                      "style": "label.muted",
+                                      "height": 20,
+                                      "shrink": 0
+                                    },
+                                    {
+                                      "id": "settings-content-appearance-section-lyrics-fields-font-select",
+                                      "type": "component",
+                                      "component": "settings.appearance.lyrics.font",
+                                      "style": "comboBox.lyricsFont",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "focusOrder": 162
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "settings-content-appearance-section-lyrics-fields-textSize",
+                                  "type": "column",
+                                  "grow": 1,
+                                  "gap": 4,
+                                  "children": [
+                                    {
+                                      "id": "settings-content-appearance-section-lyrics-fields-textSize-label-row",
+                                      "type": "row",
+                                      "gap": 12,
+                                      "height": 20,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "settings-content-appearance-section-lyrics-fields-textSize-label",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.textSizeLabel",
+                                          "style": "label.muted",
+                                          "height": 20,
+                                          "shrink": 0,
+                                          "grow": 1
+                                        },
+                                        {
+                                          "id": "settings-content-appearance-section-lyrics-fields-textSize-value",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.textSizeValue",
+                                          "style": "label.default",
+                                          "height": 20,
+                                          "shrink": 0,
+                                          "width": 88
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "settings-content-appearance-section-lyrics-fields-textSize-slider",
+                                      "type": "component",
+                                      "component": "settings.appearance.lyrics.textSize",
+                                      "style": "linearSlider.default",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "focusOrder": 163
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "settings-content-appearance-section-lyrics-fields-lineSpacing",
+                                  "type": "column",
+                                  "grow": 1,
+                                  "gap": 4,
+                                  "children": [
+                                    {
+                                      "id": "settings-content-appearance-section-lyrics-fields-lineSpacing-label-row",
+                                      "type": "row",
+                                      "gap": 12,
+                                      "height": 20,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "settings-content-appearance-section-lyrics-fields-lineSpacing-label",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.lineSpacingLabel",
+                                          "style": "label.muted",
+                                          "height": 20,
+                                          "shrink": 0,
+                                          "grow": 1
+                                        },
+                                        {
+                                          "id": "settings-content-appearance-section-lyrics-fields-lineSpacing-value",
+                                          "type": "component",
+                                          "component": "settings.appearance.lyrics.lineSpacingValue",
+                                          "style": "label.default",
+                                          "height": 20,
+                                          "shrink": 0,
+                                          "width": 88
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "settings-content-appearance-section-lyrics-fields-lineSpacing-slider",
+                                      "type": "component",
+                                      "component": "settings.appearance.lyrics.lineSpacing",
+                                      "style": "linearSlider.default",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "focusOrder": 164
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "id": "settings-content-appearance-section-lyrics-annotations",
+                              "type": "row",
+                              "height": 32,
+                              "gap": 16,
+                              "shrink": 0,
+                              "children": [
+                                {
+                                  "id": "settings-content-appearance-section-lyrics-annotations-translation",
+                                  "type": "component",
+                                  "component": "settings.appearance.lyrics.translation",
+                                  "style": "toggleButton.sourceEnabled",
+                                  "height": 32,
+                                  "grow": 1,
+                                  "shrink": 0,
+                                  "focusOrder": 165
+                                },
+                                {
+                                  "id": "settings-content-appearance-section-lyrics-annotations-romanization",
+                                  "type": "component",
+                                  "component": "settings.appearance.lyrics.romanization",
+                                  "style": "toggleButton.sourceEnabled",
+                                  "height": 32,
+                                  "grow": 1,
+                                  "shrink": 0,
+                                  "focusOrder": 166
+                                }
+                              ]
+                            },
+                            {
+                              "id": "settings-content-appearance-section-lyrics-fields-preview",
+                              "type": "component",
+                              "component": "settings.appearance.lyrics.preview",
+                              "style": "lyrics.lyricsAppearance",
+                              "height": 192,
+                              "shrink": 0,
+                              "focusOrder": 167
                             }
-                          ]
+                          ],
+                          "margin": {
+                            "top": 12
+                          }
+                        },
+                        {
+                          "id": "settings-content-sections-daily-desktop-lyrics",
+                          "type": "column",
+                          "gap": 12,
+                          "shrink": 0,
+                          "children": [
+                            {
+                              "id": "settings-content-sections-daily-desktop-lyrics-heading-row",
+                              "type": "row",
+                              "gap": 16,
+                              "height": 32,
+                              "shrink": 0,
+                              "children": [
+                                {
+                                  "id": "settings-content-sections-daily-desktop-lyrics-heading",
+                                  "type": "component",
+                                  "component": "settings.desktop.lyricsHeading",
+                                  "style": "label.settingsGroup",
+                                  "height": 32,
+                                  "shrink": 0,
+                                  "grow": 1
+                                },
+                                {
+                                  "id": "settings-content-sections-daily-desktop-lyrics-reset",
+                                  "type": "component",
+                                  "component": "settings.desktop.reset",
+                                  "style": "textButton.iconNeutral",
+                                  "height": 32,
+                                  "shrink": 0,
+                                  "width": 32,
+                                  "focusOrder": 507
+                                }
+                              ]
+                            },
+                            {
+                              "id": "settings-content-sections-daily-desktop-row-0-field",
+                              "type": "column",
+                              "gap": 6,
+                              "shrink": 0,
+                              "children": [
+                                {
+                                  "id": "settings-content-sections-daily-desktop-row-0",
+                                  "type": "row",
+                                  "gap": 8,
+                                  "height": 32,
+                                  "shrink": 0,
+                                  "children": [
+                                    {
+                                      "id": "settings-content-sections-daily-settings-desktop-visible",
+                                      "type": "component",
+                                      "component": "settings.desktop.visible",
+                                      "style": "toggleButton.sourceEnabled",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "focusOrder": 506,
+                                      "grow": 1
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "id": "settings-content-sections-daily-desktop-lyrics-fields",
+                              "type": "row",
+                              "height": 56,
+                              "shrink": 0,
+                              "gap": 24,
+                              "children": [
+                                {
+                                  "id": "settings-content-sections-daily-desktop-lyrics-fields-font",
+                                  "type": "column",
+                                  "grow": 1,
+                                  "gap": 4,
+                                  "children": [
+                                    {
+                                      "id": "settings-content-sections-daily-desktop-lyrics-fields-font-label",
+                                      "type": "component",
+                                      "component": "settings.desktop.fontLabel",
+                                      "style": "label.muted",
+                                      "height": 20,
+                                      "shrink": 0
+                                    },
+                                    {
+                                      "id": "settings-content-sections-daily-desktop-lyrics-fields-font-select",
+                                      "type": "component",
+                                      "component": "settings.desktop.font",
+                                      "style": "comboBox.lyricsFont",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "focusOrder": 508
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "settings-content-sections-daily-desktop-lyrics-fields-textSize",
+                                  "type": "column",
+                                  "grow": 1,
+                                  "gap": 4,
+                                  "children": [
+                                    {
+                                      "id": "settings-content-sections-daily-desktop-lyrics-fields-textSize-label-row",
+                                      "type": "row",
+                                      "gap": 12,
+                                      "height": 20,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "settings-content-sections-daily-desktop-lyrics-fields-textSize-label",
+                                          "type": "component",
+                                          "component": "settings.desktop.sizeLabel",
+                                          "style": "label.muted",
+                                          "height": 20,
+                                          "shrink": 0,
+                                          "grow": 1
+                                        },
+                                        {
+                                          "id": "settings-content-sections-daily-desktop-lyrics-fields-textSize-value",
+                                          "type": "component",
+                                          "component": "settings.desktop.sizeValue",
+                                          "style": "label.default",
+                                          "height": 20,
+                                          "shrink": 0,
+                                          "width": 88
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "settings-content-sections-daily-desktop-lyrics-fields-textSize-slider",
+                                      "type": "component",
+                                      "component": "settings.desktop.size",
+                                      "style": "linearSlider.default",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "focusOrder": 509
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "settings-content-sections-daily-desktop-lyrics-fields-lineSpacing",
+                                  "type": "column",
+                                  "grow": 1,
+                                  "gap": 4,
+                                  "children": [
+                                    {
+                                      "id": "settings-content-sections-daily-desktop-lyrics-fields-lineSpacing-label-row",
+                                      "type": "row",
+                                      "gap": 12,
+                                      "height": 20,
+                                      "shrink": 0,
+                                      "children": [
+                                        {
+                                          "id": "settings-content-sections-daily-desktop-lyrics-fields-lineSpacing-label",
+                                          "type": "component",
+                                          "component": "settings.desktop.lineSpacingLabel",
+                                          "style": "label.muted",
+                                          "height": 20,
+                                          "shrink": 0,
+                                          "grow": 1
+                                        },
+                                        {
+                                          "id": "settings-content-sections-daily-desktop-lyrics-fields-lineSpacing-value",
+                                          "type": "component",
+                                          "component": "settings.desktop.lineSpacingValue",
+                                          "style": "label.default",
+                                          "height": 20,
+                                          "shrink": 0,
+                                          "width": 88
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "settings-content-sections-daily-desktop-lyrics-fields-lineSpacing-slider",
+                                      "type": "component",
+                                      "component": "settings.desktop.lineSpacing",
+                                      "style": "linearSlider.default",
+                                      "height": 32,
+                                      "shrink": 0,
+                                      "focusOrder": 510
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "id": "settings-content-sections-daily-desktop-lyrics-annotations",
+                              "type": "row",
+                              "height": 32,
+                              "gap": 16,
+                              "shrink": 0,
+                              "children": [
+                                {
+                                  "id": "settings-content-sections-daily-desktop-lyrics-annotations-translation",
+                                  "type": "component",
+                                  "component": "settings.desktop.translation",
+                                  "style": "toggleButton.sourceEnabled",
+                                  "height": 32,
+                                  "grow": 1,
+                                  "shrink": 0,
+                                  "focusOrder": 511
+                                },
+                                {
+                                  "id": "settings-content-sections-daily-desktop-lyrics-annotations-romanization",
+                                  "type": "component",
+                                  "component": "settings.desktop.romanization",
+                                  "style": "toggleButton.sourceEnabled",
+                                  "height": 32,
+                                  "grow": 1,
+                                  "shrink": 0,
+                                  "focusOrder": 512
+                                }
+                              ]
+                            },
+                            {
+                              "id": "settings-content-sections-daily-desktop-lyrics-fields-preview",
+                              "type": "component",
+                              "component": "settings.desktop.preview",
+                              "style": "lyrics.lyricsAppearance",
+                              "height": 192,
+                              "shrink": 0,
+                              "focusOrder": 513
+                            }
+                          ],
+                          "margin": {
+                            "top": 12
+                          }
                         },
                         {
                           "id": "settings-content-sections-daily-desktop-row-1-field",
@@ -1528,7 +1708,7 @@
                                   "style": "toggleButton.sourceEnabled",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 507,
+                                  "focusOrder": 514,
                                   "grow": 1
                                 }
                               ]
@@ -1555,7 +1735,7 @@
                                   "style": "toggleButton.sourceEnabled",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 508,
+                                  "focusOrder": 515,
                                   "grow": 1
                                 }
                               ]
@@ -1582,150 +1762,7 @@
                                   "style": "toggleButton.sourceEnabled",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 509,
-                                  "grow": 1
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "id": "settings-content-sections-daily-desktop-row-4-field",
-                          "type": "column",
-                          "gap": 6,
-                          "shrink": 0,
-                          "children": [
-                            {
-                              "id": "settings-content-sections-daily-settings-desktop-fontLabel",
-                              "type": "component",
-                              "component": "settings.desktop.fontLabel",
-                              "style": "label.default",
-                              "height": 20,
-                              "shrink": 0
-                            },
-                            {
-                              "id": "settings-content-sections-daily-desktop-row-4",
-                              "type": "row",
-                              "gap": 8,
-                              "height": 32,
-                              "shrink": 0,
-                              "children": [
-                                {
-                                  "id": "settings-content-sections-daily-settings-desktop-font",
-                                  "type": "component",
-                                  "component": "settings.desktop.font",
-                                  "style": "comboBox.lyricsFont",
-                                  "height": 32,
-                                  "shrink": 0,
-                                  "focusOrder": 510,
-                                  "grow": 1
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "id": "settings-content-sections-daily-desktop-row-5-field",
-                          "type": "column",
-                          "gap": 6,
-                          "shrink": 0,
-                          "children": [
-                            {
-                              "id": "settings-content-sections-daily-settings-desktop-sizeLabel-header",
-                              "type": "row",
-                              "height": 20,
-                              "shrink": 0,
-                              "gap": 8,
-                              "children": [
-                                {
-                                  "id": "settings-content-sections-daily-settings-desktop-sizeLabel",
-                                  "type": "component",
-                                  "component": "settings.desktop.sizeLabel",
-                                  "style": "label.default",
-                                  "height": 20,
-                                  "shrink": 0,
-                                  "grow": 1
-                                },
-                                {
-                                  "id": "settings-content-sections-daily-settings-desktop-sizeLabel-value",
-                                  "type": "component",
-                                  "component": "settings.desktop.sizeValue",
-                                  "style": "label.default",
-                                  "height": 20,
-                                  "shrink": 0,
-                                  "width": 88
-                                }
-                              ]
-                            },
-                            {
-                              "id": "settings-content-sections-daily-desktop-row-5",
-                              "type": "row",
-                              "gap": 8,
-                              "height": 32,
-                              "shrink": 0,
-                              "children": [
-                                {
-                                  "id": "settings-content-sections-daily-settings-desktop-size",
-                                  "type": "component",
-                                  "component": "settings.desktop.size",
-                                  "style": "linearSlider.default",
-                                  "height": 32,
-                                  "shrink": 0,
-                                  "focusOrder": 511,
-                                  "grow": 1
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "id": "settings-content-sections-daily-desktop-row-5-field-line-spacing",
-                          "type": "column",
-                          "gap": 6,
-                          "shrink": 0,
-                          "children": [
-                            {
-                              "id": "settings-content-sections-daily-settings-desktop-sizeLabel-header-line-spacing",
-                              "type": "row",
-                              "height": 20,
-                              "shrink": 0,
-                              "gap": 8,
-                              "children": [
-                                {
-                                  "id": "settings-content-sections-daily-settings-desktop-sizeLabel-line-spacing",
-                                  "type": "component",
-                                  "component": "settings.desktop.lineSpacingLabel",
-                                  "style": "label.default",
-                                  "height": 20,
-                                  "shrink": 0,
-                                  "grow": 1
-                                },
-                                {
-                                  "id": "settings-content-sections-daily-settings-desktop-sizeLabel-value-line-spacing",
-                                  "type": "component",
-                                  "component": "settings.desktop.lineSpacingValue",
-                                  "style": "label.default",
-                                  "height": 20,
-                                  "shrink": 0,
-                                  "width": 88
-                                }
-                              ]
-                            },
-                            {
-                              "id": "settings-content-sections-daily-desktop-row-5-line-spacing",
-                              "type": "row",
-                              "gap": 8,
-                              "height": 32,
-                              "shrink": 0,
-                              "children": [
-                                {
-                                  "id": "settings-content-sections-daily-settings-desktop-size-line-spacing",
-                                  "type": "component",
-                                  "component": "settings.desktop.lineSpacing",
-                                  "style": "linearSlider.default",
-                                  "height": 32,
-                                  "shrink": 0,
-                                  "focusOrder": 512,
+                                  "focusOrder": 516,
                                   "grow": 1
                                 }
                               ]
@@ -1779,7 +1816,7 @@
                                   "style": "linearSlider.default",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 513,
+                                  "focusOrder": 517,
                                   "grow": 1
                                 }
                               ]
@@ -1814,98 +1851,30 @@
                                   "style": "comboBox.default",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 514,
+                                  "focusOrder": 518,
                                   "grow": 1
                                 }
                               ]
                             }
                           ]
-                        },
-                        {
-                          "id": "settings-content-sections-daily-desktop-row-8-field",
-                          "type": "column",
-                          "gap": 6,
-                          "shrink": 0,
-                          "children": [
-                            {
-                              "id": "settings-content-sections-daily-desktop-row-8",
-                              "type": "row",
-                              "gap": 8,
-                              "height": 32,
-                              "shrink": 0,
-                              "children": [
-                                {
-                                  "id": "settings-content-sections-daily-settings-desktop-translation",
-                                  "type": "component",
-                                  "component": "settings.desktop.translation",
-                                  "style": "toggleButton.sourceEnabled",
-                                  "height": 32,
-                                  "shrink": 0,
-                                  "focusOrder": 515,
-                                  "grow": 1
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "id": "settings-content-sections-daily-desktop-row-9-field",
-                          "type": "column",
-                          "gap": 6,
-                          "shrink": 0,
-                          "children": [
-                            {
-                              "id": "settings-content-sections-daily-desktop-row-9",
-                              "type": "row",
-                              "gap": 8,
-                              "height": 32,
-                              "shrink": 0,
-                              "children": [
-                                {
-                                  "id": "settings-content-sections-daily-settings-desktop-romanization",
-                                  "type": "component",
-                                  "component": "settings.desktop.romanization",
-                                  "style": "toggleButton.sourceEnabled",
-                                  "height": 32,
-                                  "shrink": 0,
-                                  "focusOrder": 516,
-                                  "grow": 1
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "id": "settings-content-sections-daily-settings-desktop-preview-surface",
-                          "type": "stack",
-                          "style": "surface.desktopPreview",
-                          "minWidth": 240,
-                          "minHeight": 160,
-                          "height": 184,
-                          "shrink": 0,
-                          "children": [
-                            {
-                              "id": "settings-content-sections-daily-settings-desktop-preview",
-                              "type": "component",
-                              "component": "settings.desktop.preview",
-                              "style": "lyrics.desktop",
-                              "minWidth": 240,
-                              "minHeight": 160,
-                              "shrink": 0,
-                              "grow": 1
-                            }
-                          ]
-                        },
+                        }
+                      ]
+                    },
+                    {
+                      "id": "settings-content-sections-daily-desktop-menu-bar",
+                      "type": "column",
+                      "shrink": 0,
+                      "gap": 14,
+                      "padding": 20,
+                      "visibleWhen": "view.settingsSection == 'menuBar'",
+                      "children": [
                         {
                           "id": "settings-content-sections-daily-settings-desktop-menuHeading",
                           "type": "component",
-                          "component": "settings.desktop.menuHeading",
-                          "style": "label.settingsGroup",
+                          "component": "settings.menuBar.heading",
+                          "style": "label.title",
                           "height": 32,
-                          "shrink": 0,
-                          "margin": {
-                            "top": 12
-                          }
+                          "shrink": 0
                         },
                         {
                           "id": "settings-content-sections-daily-desktop-row-10-field",
@@ -1923,11 +1892,11 @@
                                 {
                                   "id": "settings-content-sections-daily-settings-desktop-menuEnabled",
                                   "type": "component",
-                                  "component": "settings.desktop.menuEnabled",
+                                  "component": "settings.menuBar.enabled",
                                   "style": "toggleButton.sourceEnabled",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 517,
+                                  "focusOrder": 519,
                                   "grow": 1
                                 }
                               ]
@@ -1943,7 +1912,7 @@
                             {
                               "id": "settings-content-sections-daily-settings-desktop-captionLabel",
                               "type": "component",
-                              "component": "settings.desktop.captionLabel",
+                              "component": "settings.menuBar.captionLabel",
                               "style": "label.default",
                               "height": 20,
                               "shrink": 0
@@ -1958,11 +1927,11 @@
                                 {
                                   "id": "settings-content-sections-daily-settings-desktop-caption",
                                   "type": "component",
-                                  "component": "settings.desktop.caption",
+                                  "component": "settings.menuBar.caption",
                                   "style": "comboBox.default",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 518,
+                                  "focusOrder": 520,
                                   "grow": 1
                                 }
                               ]
@@ -1985,7 +1954,7 @@
                                 {
                                   "id": "settings-content-sections-daily-settings-desktop-widthLabel",
                                   "type": "component",
-                                  "component": "settings.desktop.widthLabel",
+                                  "component": "settings.menuBar.widthLabel",
                                   "style": "label.default",
                                   "height": 20,
                                   "shrink": 0,
@@ -1994,7 +1963,7 @@
                                 {
                                   "id": "settings-content-sections-daily-settings-desktop-widthLabel-value",
                                   "type": "component",
-                                  "component": "settings.desktop.widthValue",
+                                  "component": "settings.menuBar.widthValue",
                                   "style": "label.default",
                                   "height": 20,
                                   "shrink": 0,
@@ -2012,11 +1981,11 @@
                                 {
                                   "id": "settings-content-sections-daily-settings-desktop-width",
                                   "type": "component",
-                                  "component": "settings.desktop.width",
+                                  "component": "settings.menuBar.width",
                                   "style": "linearSlider.default",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 519,
+                                  "focusOrder": 521,
                                   "grow": 1
                                 }
                               ]
@@ -2026,7 +1995,7 @@
                         {
                           "id": "settings-content-sections-daily-settings-desktop-status",
                           "type": "component",
-                          "component": "settings.desktop.status",
+                          "component": "settings.menuBar.status",
                           "style": "label.muted",
                           "height": 48,
                           "shrink": 0
@@ -2064,7 +2033,7 @@
                               "style": "textButton.iconNeutral",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 520,
+                              "focusOrder": 522,
                               "width": 32
                             }
                           ]
@@ -2101,7 +2070,7 @@
                               "style": "textButton.iconNeutral",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 521,
+                              "focusOrder": 523,
                               "width": 32
                             },
                             {
@@ -2111,7 +2080,7 @@
                               "style": "textButton.iconNeutral",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 522,
+                              "focusOrder": 524,
                               "width": 32
                             }
                           ]
@@ -2148,7 +2117,7 @@
                               "style": "textButton.iconNeutral",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 523,
+                              "focusOrder": 525,
                               "width": 32
                             },
                             {
@@ -2158,7 +2127,7 @@
                               "style": "textButton.iconNeutral",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 524,
+                              "focusOrder": 526,
                               "width": 32
                             }
                           ]
@@ -2195,7 +2164,7 @@
                               "style": "textButton.iconNeutral",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 525,
+                              "focusOrder": 527,
                               "width": 32
                             },
                             {
@@ -2205,7 +2174,7 @@
                               "style": "textButton.iconNeutral",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 526,
+                              "focusOrder": 528,
                               "width": 32
                             }
                           ]
@@ -2242,7 +2211,7 @@
                               "style": "textButton.iconNeutral",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 527,
+                              "focusOrder": 529,
                               "width": 32
                             },
                             {
@@ -2252,7 +2221,7 @@
                               "style": "textButton.iconNeutral",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 528,
+                              "focusOrder": 530,
                               "width": 32
                             }
                           ]
@@ -2289,7 +2258,7 @@
                               "style": "textButton.iconNeutral",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 529,
+                              "focusOrder": 531,
                               "width": 32
                             },
                             {
@@ -2299,7 +2268,7 @@
                               "style": "textButton.iconNeutral",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 530,
+                              "focusOrder": 532,
                               "width": 32
                             }
                           ]
@@ -2345,7 +2314,7 @@
                               "style": "textButton.iconNeutral",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 531,
+                              "focusOrder": 533,
                               "width": 32
                             }
                           ]
@@ -2378,7 +2347,7 @@
                                   "style": "toggleButton.sourceEnabled",
                                   "height": 32,
                                   "shrink": 0,
-                                  "focusOrder": 532,
+                                  "focusOrder": 534,
                                   "grow": 1
                                 }
                               ]
@@ -2401,7 +2370,7 @@
                           "style": "textEditor.default",
                           "height": 200,
                           "shrink": 0,
-                          "focusOrder": 533
+                          "focusOrder": 535
                         },
                         {
                           "id": "settings-content-sections-daily-about-links",
@@ -2417,7 +2386,7 @@
                               "style": "textButton.iconNeutral",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 534,
+                              "focusOrder": 536,
                               "width": 32
                             },
                             {
@@ -2427,7 +2396,7 @@
                               "style": "textButton.iconNeutral",
                               "height": 32,
                               "shrink": 0,
-                              "focusOrder": 535,
+                              "focusOrder": 537,
                               "width": 32
                             }
                           ]
@@ -2445,7 +2414,7 @@
                 "visibleWhen": "view.settingsSection == 'sources'",
                 "grow": 1,
                 "style": "musicSources.default",
-                "focusOrder": 109
+                "focusOrder": 110
               }
             ]
           }
@@ -2483,7 +2452,7 @@
         "width": 32,
         "height": 32,
         "shrink": 0,
-        "focusOrder": 536
+        "focusOrder": 538
       }
     ]
   },
@@ -2498,7 +2467,8 @@
     "sources",
     "plugins",
     "appearance",
-    "desktop",
+    "lyrics",
+    "menuBar",
     "shortcuts",
     "about"
   ]

@@ -38,7 +38,7 @@ std::optional<SkinSettingsTaskControls> SkinSettingsTaskControls::forSection (Se
         case SettingsSection::loudness: return SkinSettingsTaskControls { "settings.loudness.analyze", "settings.loudness.cancel" };
         case SettingsSection::appearance: return SkinSettingsTaskControls { "settings.skins.preview", "settings.skins.cancelPreview", "settings.skins.apply" };
         case SettingsSection::audio: case SettingsSection::calibration: case SettingsSection::sources:
-        case SettingsSection::playback: case SettingsSection::desktop: case SettingsSection::shortcuts: case SettingsSection::about: return {};
+        case SettingsSection::playback: case SettingsSection::lyrics: case SettingsSection::menuBar: case SettingsSection::shortcuts: case SettingsSection::about: return {};
     }
     return {};
 }
@@ -123,7 +123,7 @@ std::vector<SkinLayoutState> skinLayoutStateSamples (const std::set<juce::String
         expand (&SkinLayoutState::settingsSection, std::array { SettingsSection::audio,
             SettingsSection::calibration, SettingsSection::loudness, SettingsSection::music,
             SettingsSection::plugins, SettingsSection::appearance, SettingsSection::sources,
-            SettingsSection::playback, SettingsSection::desktop, SettingsSection::shortcuts, SettingsSection::about });
+            SettingsSection::playback, SettingsSection::lyrics, SettingsSection::menuBar, SettingsSection::shortcuts, SettingsSection::about });
     if (paths.contains ("view.settingsTaskActive"))
     {
         const auto idle = states;

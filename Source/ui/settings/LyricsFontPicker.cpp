@@ -187,6 +187,28 @@ void LyricsFontPicker::setSelectedFamily (juce::String family)
     if (popup && popup->isVisible()) filter();
 }
 
+void LyricsFontPicker::mouseDown (const juce::MouseEvent& event)
+{
+    resetting = event.mods.isLeftButtonDown() && (event.mods.isAltDown() || event.mods.isCommandDown());
+    if (resetting)
+    {
+        dismissPopup();
+        if (onFamilyChosen) onFamilyChosen ({});
+    }
+    else juce::ComboBox::mouseDown (event);
+}
+
+void LyricsFontPicker::mouseDrag (const juce::MouseEvent& event)
+{
+    if (! resetting) juce::ComboBox::mouseDrag (event);
+}
+
+void LyricsFontPicker::mouseUp (const juce::MouseEvent& event)
+{
+    if (! resetting) juce::ComboBox::mouseUp (event);
+    resetting = false;
+}
+
 void LyricsFontPicker::filter()
 {
     juce::StringArray matches;

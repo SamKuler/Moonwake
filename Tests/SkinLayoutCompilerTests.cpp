@@ -177,7 +177,8 @@ public:
                 for (const auto& [parent, childSection] : std::array {
                          std::pair { SettingsSection::audio, SettingsSection::calibration },
                          std::pair { SettingsSection::audio, SettingsSection::loudness },
-                         std::pair { SettingsSection::appearance, SettingsSection::desktop },
+                         std::pair { SettingsSection::appearance, SettingsSection::lyrics },
+                         std::pair { SettingsSection::appearance, SettingsSection::menuBar },
                          std::pair { SettingsSection::sources, SettingsSection::music } })
                 {
                     const auto childId = "settings.section." + juce::String (settingsSectionName (childSection).data());
@@ -199,13 +200,13 @@ public:
             SkinValidationReport flatReport;
             expect (compileLayout (flat, SkinLayoutEntry::settings, flatReport).has_value(), flatReport.toText());
 
-            for (const auto* id : { "settings.section.desktop", "settings.section.appearance" })
+            for (const auto* id : { "settings.section.lyrics", "settings.section.menuBar", "settings.section.appearance" })
             {
                 auto inaccessible = original.clone();
                 editNavigation (editNavigation, inaccessible, [id] (auto& node)
                 {
                     if (node.getProperty ("component").toString() == id)
-                        node.setProperty ("visibleWhen", "view.settingsSection == 'desktop'");
+                        node.setProperty ("visibleWhen", "view.settingsSection == 'lyrics'");
                 });
                 SkinValidationReport unreachable;
                 expect (! compileLayout (inaccessible, SkinLayoutEntry::settings, unreachable)

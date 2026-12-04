@@ -77,6 +77,9 @@ public:
             host.setVisible (true);
             DailyListeningSettingsPanel panel (controller, desktop, lyrics, adapter);
             panel.addTo (host);
+            panel.setActiveSection (SettingsSection::lyrics);
+            LyricsAppearancePanel mainAppearance (adapter);
+            mainAppearance.addTo (host);
             for (auto* child : host.getChildren()) child->setBounds (0, 0, 300, 40);
             auto combo = [&] (const char* id) -> juce::ComboBox& { return control<juce::ComboBox> (host, id); };
             auto slider = [&] (const char* id) -> juce::Slider& { return control<juce::Slider> (host, id); };
@@ -129,7 +132,8 @@ public:
             beginTest ("Desktop font search commits through the keyboard and updates the inline lyrics");
             auto& preview = control<LyricsComponent> (host, "settings.desktop.preview");
             expect (preview.hasTranslation() && preview.hasRomanization());
-            expect (! preview.getWantsKeyboardFocus());
+            auto& mainPreview = control<LyricsComponent> (host, "settings.appearance.lyrics.preview");
+            expect (preview.getWantsKeyboardFocus() == mainPreview.getWantsKeyboardFocus());
             expect (! lyrics.isOnDesktop());
             auto families = juce::Font::findAllTypefaceNames();
             families.sort (true);
@@ -167,48 +171,55 @@ public:
             }
             expect (! lyrics.isOnDesktop());
 
-            beginTest ("Desktop lyric edits update the window and application persistence together");
-            preview.getProperties().set (JuceSkinAdapter::styleProperty, "lyrics.desktop");
-            preview.setLookAndFeel (&adapter);
-            preview.setSize (400, 184);
-            slider ("settings.desktop.lineSpacing").setValue (12.5, juce::sendNotificationSync);
-            slider ("settings.desktop.opacity").setValue (100, juce::sendNotificationSync);
-            lyrics.refreshSkin();
-            auto* desktopView = lyrics.getContentComponent();
-            desktopView->setSize (preview.getWidth(), preview.getHeight());
-            lyrics.project (makeDesktopLyricsFontPreview (preferredFontPreviewLanguages()), {}, 0.0, 0.0, {}, {});
-            const auto previewFrame = preview.createComponentSnapshot (preview.getLocalBounds());
-            const auto desktopFrame = desktopView->createComponentSnapshot (desktopView->getLocalBounds());
-            int mismatchedPixels = 0;
-            for (int y = 0; y < previewFrame.getHeight(); ++y)
-                for (int x = 0; x < previewFrame.getWidth(); ++x)
-                    if (previewFrame.getPixelAt (x, y) != desktopFrame.getPixelAt (x, y)) ++mismatchedPixels;
-            expectEquals (mismatchedPixels, 0, "The settings sample and desktop window paint the same text with identical preferences");
-            const auto maximumInkAlpha = [&]
-            {
-                juce::Image image (juce::Image::ARGB, preview.getWidth(), preview.getHeight(), true);
-                juce::Graphics graphics (image);
-                preview.paintEntireComponent (graphics, false);
-                int maximum = 0;
-                for (int y = 0; y < image.getHeight(); ++y)
-                    for (int x = 0; x < image.getWidth(); ++x)
-                        maximum = juce::jmax (maximum, static_cast<int> (image.getPixelAt (x, y).getAlpha()));
-                return static_cast<double> (maximum);
-            };
+            beginTest ("The shared editor retains pending edits during desktop preference refreshes");
+            const auto previousAppearance = lyrics.preferences().appearance;
             slider ("settings.desktop.size").setValue (32, juce::sendNotificationSync);
             slider ("settings.desktop.lineSpacing").setValue (12.5, juce::sendNotificationSync);
-            slider ("settings.desktop.opacity").setValue (100, juce::sendNotificationSync);
-            constexpr auto layoutAlpha = 0.75f;
-            preview.setAlpha (layoutAlpha);
-            const auto referenceInk = maximumInkAlpha();
-            expect (referenceInk > 0.0, "The desktop skin must draw the sample");
-            slider ("settings.desktop.opacity").setValue (62, juce::sendNotificationSync);
-            // The layout host reapplies the component alpha when attaching its placements.
-            preview.setAlpha (layoutAlpha);
-            expectWithinAbsoluteError (maximumInkAlpha(), referenceInk * 0.62, 3.0);
+            expectWithinAbsoluteError (preview.getAppearance().textSizePoints.value_or (0.0f), 32.0f, 0.001f);
+            expect (lyrics.preferences().appearance == previousAppearance);
             panel.refresh();
-            expectWithinAbsoluteError (preview.getAlpha(), layoutAlpha, 0.01f);
-            expectWithinAbsoluteError (maximumInkAlpha(), referenceInk * 0.62, 3.0);
+            expectWithinAbsoluteError (slider ("settings.desktop.size").getValue(), 32.0, 0.001);
+            expectWithinAbsoluteError (preview.getAppearance().lineGapPoints.value_or (0.0f), 12.5f, 0.001f);
+            slider ("settings.desktop.opacity").setValue (62, juce::sendNotificationSync);
+            expect (lyrics.preferences().appearance == previousAppearance);
+            const auto beforeCommit = controller.getStateRevision();
+            panel.setActiveSection (SettingsSection::appearance);
+            expectEquals (controller.getStateRevision(), beforeCommit + 1);
+            panel.setActiveSection (SettingsSection::lyrics);
+            expectWithinAbsoluteError (lyrics.preferences().appearance.textSizePoints.value_or (0.0f), 32.0f, 0.001f);
+            expect (mainPreview.getAppearance() == LyricsAppearance {});
+
+            beginTest ("Both lyric editors render the same document with matching appearance and annotations");
+            mainAppearance.setAppearance (lyrics.preferences().appearance);
+            mainAppearance.setAnnotationsVisible (lyrics.preferences().translation, lyrics.preferences().romanization);
+            for (auto* view : { &preview, &mainPreview })
+            {
+                view->getProperties().set (JuceSkinAdapter::styleProperty, "lyrics.document");
+                view->setLookAndFeel (&adapter);
+                view->setSize (500, 360);
+            }
+            const auto framesDiffer = [] (const juce::Image& first, const juce::Image& second)
+            {
+                for (int y = 0; y < first.getHeight(); ++y)
+                    for (int x = 0; x < first.getWidth(); ++x)
+                        if (first.getPixelAt (x, y) != second.getPixelAt (x, y)) return true;
+                return false;
+            };
+            const auto sharedFrame = preview.createComponentSnapshot (preview.getLocalBounds());
+            expect (! framesDiffer (sharedFrame, mainPreview.createComponentSnapshot (mainPreview.getLocalBounds())));
+            slider ("settings.desktop.opacity").setValue (45, juce::sendNotificationSync);
+            combo ("settings.desktop.lines").setSelectedId (1, juce::sendNotificationSync);
+            expectWithinAbsoluteError (lyrics.getAlpha(), 0.45f, 0.001f);
+            expect (! framesDiffer (sharedFrame, preview.createComponentSnapshot (preview.getLocalBounds())));
+            slider ("settings.desktop.opacity").setValue (62, juce::sendNotificationSync);
+            toggle ("settings.desktop.translation").setToggleState (false, juce::sendNotificationSync);
+            const auto untranslatedFrame = preview.createComponentSnapshot (preview.getLocalBounds());
+            expect (framesDiffer (sharedFrame, untranslatedFrame));
+            toggle ("settings.desktop.romanization").setToggleState (true, juce::sendNotificationSync);
+            expect (framesDiffer (untranslatedFrame, preview.createComponentSnapshot (preview.getLocalBounds())));
+            mainAppearance.setAnnotationsVisible (false, true);
+            expect (! framesDiffer (preview.createComponentSnapshot (preview.getLocalBounds()),
+                                    mainPreview.createComponentSnapshot (mainPreview.getLocalBounds())));
             expectEquals (label ("settings.desktop.sizeValue").getText(), slider ("settings.desktop.size").getTextFromValue (32));
             expectEquals (label ("settings.desktop.opacityValue").getText(), juce::String ("62%"));
             combo ("settings.desktop.lines").setSelectedId (3, juce::sendNotificationSync);
@@ -259,12 +270,12 @@ public:
             expectEquals (combo ("settings.playback.mode").getSelectedId(), 1);
 
             beginTest ("Menu bar and update preferences use the shared persistent desktop service");
-            combo ("settings.desktop.caption").setSelectedId (3, juce::sendNotificationSync);
-            slider ("settings.desktop.width").setValue (278, juce::sendNotificationSync);
-            toggle ("settings.desktop.menuEnabled").setToggleState (false, juce::sendNotificationSync);
+            combo ("settings.menuBar.caption").setSelectedId (3, juce::sendNotificationSync);
+            slider ("settings.menuBar.width").setValue (278, juce::sendNotificationSync);
+            toggle ("settings.menuBar.enabled").setToggleState (false, juce::sendNotificationSync);
             toggle ("settings.about.weekly").setToggleState (true, juce::sendNotificationSync);
-            expect (! combo ("settings.desktop.caption").isEnabled());
-            expect (! slider ("settings.desktop.width").isEnabled());
+            expect (! combo ("settings.menuBar.caption").isEnabled());
+            expect (! slider ("settings.menuBar.width").isEnabled());
             {
                 DesktopIntegration reopened (directory.getChildFile ("desktop.xml"), "0.13.0-dev", {},
                     [] (DesktopIntegration&) { return std::make_unique<SettingsDesktopBackend>(); });
@@ -278,18 +289,18 @@ public:
             prefs.caption = DesktopPreferences::Caption::song;
             desktop.change (prefs);
             panel.refresh();
-            expect (toggle ("settings.desktop.menuEnabled").getToggleState());
+            expect (toggle ("settings.menuBar.enabled").getToggleState());
             expect (! toggle ("settings.about.weekly").getToggleState());
-            expectEquals (combo ("settings.desktop.caption").getSelectedId(), 2);
+            expectEquals (combo ("settings.menuBar.caption").getSelectedId(), 2);
 
             beginTest ("Caption width drag keeps stored width until release while keyboard edits commit immediately");
-            auto& width = slider ("settings.desktop.width");
+            auto& width = slider ("settings.menuBar.width");
             const auto storedWidth = desktop.preferences().captionWidth;
             width.onDragStart();
             width.setValue (225, juce::sendNotificationSync);
-            expectEquals (label ("settings.desktop.widthValue").getText(), juce::String ("225 pt"));
+            expectEquals (label ("settings.menuBar.widthValue").getText(), juce::String ("225 pt"));
             panel.refresh();
-            expectEquals (label ("settings.desktop.widthValue").getText(), juce::String ("225 pt"));
+            expectEquals (label ("settings.menuBar.widthValue").getText(), juce::String ("225 pt"));
             expectEquals (desktop.preferences().captionWidth, storedWidth);
             expectWithinAbsoluteError (width.getValue(), 225.0, 0.001);
             width.onDragEnd();
@@ -373,7 +384,7 @@ public:
             beginTest ("Leaving shortcut settings cancels capture and preserves its previous binding");
             button ("settings.shortcuts.next").onClick();
             expectEquals (desktop.recordingIndex(), 2);
-            panel.setActiveSection (SettingsSection::desktop);
+            panel.setActiveSection (SettingsSection::lyrics);
             expectEquals (desktop.recordingIndex(), -1);
             expect (! backend->capture);
             expect (desktop.preferences().shortcuts == DesktopPreferences::defaults);
@@ -396,7 +407,7 @@ public:
             juce::Component failureHost;
             failurePanel.addTo (failureHost);
             auto& weekly = control<juce::ToggleButton> (failureHost, "settings.about.weekly");
-            auto& storageStatus = control<juce::Label> (failureHost, "settings.desktop.status");
+            auto& storageStatus = control<juce::Label> (failureHost, "settings.menuBar.status");
             weekly.setToggleState (false, juce::sendNotificationSync);
             expect (! failing.preferences().weekly);
             expect (failing.error().isNotEmpty());

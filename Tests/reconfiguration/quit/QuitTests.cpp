@@ -66,7 +66,7 @@ public:
     void showMusicSources() {}
     void toggleDesktopLyrics() {}
     void unlockDesktopLyrics() {}
-    void showDesktopSettings() {}
+    void showLyricsSettings() {}
     void showSettings (SettingsSection = SettingsSection::audio) {}
     void performPlaybackAction (DesktopAction) {}
     bool isPlaybackActionEnabled (DesktopAction) const { return false; }

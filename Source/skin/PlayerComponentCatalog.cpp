@@ -90,6 +90,10 @@ SkinComponentDescriptor makeDescriptor (
         else if (result.id.startsWith ("settings.plugins.")) result.requiredSettingsSection = SettingsSection::plugins;
         else if (result.id.startsWith ("settings.skins.")) result.requiredSettingsSection = SettingsSection::appearance;
     }
+    if (result.id.startsWith ("settings.appearance.lyrics.") || result.id.startsWith ("settings.desktop."))
+        result.requiredSettingsSection = SettingsSection::lyrics;
+    else if (result.id.startsWith ("settings.menuBar."))
+        result.requiredSettingsSection = SettingsSection::menuBar;
     return result;
 }
 
@@ -559,12 +563,13 @@ const std::vector<SkinComponentDescriptor>& catalog()
              descriptor.dimensions = SkinComponentDimensions { 240, 160, 400, 192 }; return descriptor; }(),
         makeLabelDescriptor ("settings.title"),
         version013Descriptor (makeDescriptor ("settings.section.playback", Kind::textButton)),
-        version013Descriptor (makeDescriptor ("settings.section.desktop", Kind::textButton)),
+        version013Descriptor (makeDescriptor ("settings.section.lyrics", Kind::textButton)),
+        version013Descriptor (makeDescriptor ("settings.section.menuBar", Kind::textButton)),
         version013Descriptor (makeDescriptor ("settings.section.shortcuts", Kind::textButton)),
         version013Descriptor (makeDescriptor ("settings.section.about", Kind::textButton)),
         [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.playback.heading", Kind::label), SettingsSection::playback));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.heading", Kind::label), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.lyrics.heading", Kind::label), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
         [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.shortcuts.heading", Kind::label), SettingsSection::shortcuts));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
@@ -584,65 +589,65 @@ const std::vector<SkinComponentDescriptor>& catalog()
              value.dimensions = SkinComponentDimensions { 140, 28, 240, 32 }; return value; }(),
         [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.playback.status", Kind::label), SettingsSection::playback));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.lyricsHeading", Kind::label), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.lyricsHeading", Kind::label), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.visible", Kind::toggleButton), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.visible", Kind::toggleButton), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 64, 28, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.pinned", Kind::toggleButton), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.pinned", Kind::toggleButton), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 64, 28, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.locked", Kind::toggleButton), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.locked", Kind::toggleButton), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 64, 28, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.clickThrough", Kind::toggleButton), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.clickThrough", Kind::toggleButton), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 64, 28, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.fontLabel", Kind::label), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.fontLabel", Kind::label), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
         [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.font", Kind::comboBox, {}, {}, {}, {
                  Slot { "font.search", "textEditor", false }, Slot { "font.list", "table", false }
-             }), SettingsSection::desktop));
-             value.dimensions = SkinComponentDimensions { 140, 28, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeReadOnlyDescriptor ("settings.desktop.preview", Kind::lyrics, {
+             }), SettingsSection::lyrics));
+             value.dimensions = SkinComponentDimensions { 180, 32, 280, 32 }; return value; }(),
+        [] { auto value = version013Descriptor (makeDescriptor ("settings.desktop.preview", Kind::lyrics, {}, {}, {}, {
                  Slot { "line.text", "label", false }, Slot { "line.translation", "label", false },
                  Slot { "line.romanization", "label", false }, Slot { "empty.title", "label", false },
                  Slot { "empty.detail", "label", false }
              }));
-             value.dimensions = SkinComponentDimensions { 240, 160, 400, 184 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.sizeLabel", Kind::label), SettingsSection::desktop));
-             value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.size", Kind::linearSlider), SettingsSection::desktop));
-             value.dimensions = SkinComponentDimensions { 140, 28, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.lineSpacingLabel", Kind::label), SettingsSection::desktop));
-             value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.lineSpacing", Kind::linearSlider), SettingsSection::desktop));
-             value.dimensions = SkinComponentDimensions { 140, 28, 240, 32 }; return value; }(),
+             value.dimensions = SkinComponentDimensions { 240, 160, 400, 192 }; return value; }(),
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.sizeLabel", Kind::label), SettingsSection::lyrics));
+             value.dimensions = SkinComponentDimensions { 64, 20, 80, 20 }; return value; }(),
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.size", Kind::linearSlider), SettingsSection::lyrics));
+             value.dimensions = SkinComponentDimensions { 180, 28, 240, 28 }; return value; }(),
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.lineSpacingLabel", Kind::label), SettingsSection::lyrics));
+             value.dimensions = SkinComponentDimensions { 64, 20, 80, 20 }; return value; }(),
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.lineSpacing", Kind::linearSlider), SettingsSection::lyrics));
+             value.dimensions = SkinComponentDimensions { 180, 28, 240, 28 }; return value; }(),
         [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.desktop.lineSpacingValue", "right"));
              value.dimensions = SkinComponentDimensions { 48, 20, 88, 20 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeIconDescriptor ("settings.desktop.reset", "reload"), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeIconDescriptor ("settings.desktop.reset", "reload"), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 28, 28, 32, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.opacityLabel", Kind::label), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.opacityLabel", Kind::label), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.opacity", Kind::linearSlider), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.opacity", Kind::linearSlider), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 140, 28, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.linesLabel", Kind::label), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.linesLabel", Kind::label), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.lines", Kind::comboBox), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.lines", Kind::comboBox), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 140, 28, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.translation", Kind::toggleButton), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.translation", Kind::toggleButton), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 64, 28, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.romanization", Kind::toggleButton), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.romanization", Kind::toggleButton), SettingsSection::lyrics));
              value.dimensions = SkinComponentDimensions { 64, 28, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.menuHeading", Kind::label), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.menuBar.heading", Kind::label), SettingsSection::menuBar));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.menuEnabled", Kind::toggleButton), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.menuBar.enabled", Kind::toggleButton), SettingsSection::menuBar));
              value.dimensions = SkinComponentDimensions { 64, 28, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.captionLabel", Kind::label), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.menuBar.captionLabel", Kind::label), SettingsSection::menuBar));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.caption", Kind::comboBox), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.menuBar.caption", Kind::comboBox), SettingsSection::menuBar));
              value.dimensions = SkinComponentDimensions { 140, 28, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.widthLabel", Kind::label), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.menuBar.widthLabel", Kind::label), SettingsSection::menuBar));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.width", Kind::linearSlider), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.menuBar.width", Kind::linearSlider), SettingsSection::menuBar));
              value.dimensions = SkinComponentDimensions { 140, 28, 240, 32 }; return value; }(),
-        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.desktop.status", Kind::label), SettingsSection::desktop));
+        [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.menuBar.status", Kind::label), SettingsSection::menuBar));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
         [] { auto value = version013Descriptor (makeSectionDescriptor (makeDescriptor ("settings.shortcuts.playPauseLabel", Kind::label), SettingsSection::shortcuts));
              value.dimensions = SkinComponentDimensions { 64, 20, 240, 32 }; return value; }(),
@@ -696,7 +701,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.playback.tempoValue", "right")); value.dimensions = SkinComponentDimensions { 48, 20, 64, 20 }; return value; }(),
         [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.desktop.sizeValue", "right")); value.dimensions = SkinComponentDimensions { 48, 20, 64, 20 }; return value; }(),
         [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.desktop.opacityValue", "right")); value.dimensions = SkinComponentDimensions { 48, 20, 64, 20 }; return value; }(),
-        [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.desktop.widthValue", "right")); value.dimensions = SkinComponentDimensions { 48, 20, 64, 20 }; return value; }(),
+        [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.menuBar.widthValue", "right")); value.dimensions = SkinComponentDimensions { 48, 20, 64, 20 }; return value; }(),
         [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.shortcuts.playPauseValue", "right")); value.dimensions = SkinComponentDimensions { 96, 24, 168, 32 }; return value; }(),
         [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.shortcuts.previousValue", "right")); value.dimensions = SkinComponentDimensions { 96, 24, 168, 32 }; return value; }(),
         [] { auto value = version013Descriptor (makeLabelDescriptor ("settings.shortcuts.nextValue", "right")); value.dimensions = SkinComponentDimensions { 96, 24, 168, 32 }; return value; }(),

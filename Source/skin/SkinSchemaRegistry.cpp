@@ -541,7 +541,7 @@ juce::var layoutSchema()
     auto listeningViews = arraySchema (enumSchema ({ "deck", "artwork", "lyrics", "visualizer" }), 1, 4);
     listeningViews.getDynamicObject()->setProperty ("uniqueItems", true);
     properties.getDynamicObject()->setProperty ("listeningViews", listeningViews);
-    auto settingsSections = arraySchema (enumSchema ({ "audio", "calibration", "loudness", "music", "plugins", "appearance", "sources", "playback", "desktop", "shortcuts", "about" }), 3, 11);
+    auto settingsSections = arraySchema (enumSchema ({ "audio", "calibration", "loudness", "music", "plugins", "appearance", "sources", "playback", "lyrics", "menuBar", "shortcuts", "about" }), 3, 12);
     settingsSections.getDynamicObject()->setProperty ("uniqueItems", true);
     properties.getDynamicObject()->setProperty ("settingsSections", settingsSections);
     properties.getDynamicObject()->setProperty ("root", reference ("#/$defs/node"));

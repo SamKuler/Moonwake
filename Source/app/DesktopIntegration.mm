@@ -137,12 +137,9 @@ public:
             item.button.title = text;
             item.button.toolTip = text.length ? text : @"Moonwake";
             item.button.cell.lineBreakMode = NSLineBreakByTruncatingTail;
-            NSFont* font = item.button.font;
-            if (! font) font = [NSFont menuBarFontOfSize:0];
             item.button.imagePosition = text.length ? NSImageLeft : NSImageOnly;
-            item.length = text.length
-                ? std::min<CGFloat> (prefs.captionWidth, std::ceil ([text sizeWithAttributes:@{NSFontAttributeName:font}].width) + 32)
-                : NSSquareStatusItemLength;
+            item.length = prefs.caption == DesktopPreferences::Caption::icon
+                ? NSSquareStatusItemLength : prefs.captionWidth;
             [caption updateForButton:item.button text:text
                 reduceMotion:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion];
             auto menu = item.menu;
@@ -221,7 +218,7 @@ private:
         for (NSInteger i = 0; i < 8; ++i)
         {
             if (i == 3 || i == 6) [menu addItem:[NSMenuItem separatorItem]];
-            NSString* title = i < 5 ? actions()[static_cast<NSUInteger> (i)] : i == 5 ? @"Unlock Desktop Lyrics" : @"Settings…";
+            NSString* title = i < 5 ? actions()[static_cast<NSUInteger> (i)] : i == 5 ? @"Unlock Desktop Lyrics" : @"Menu Bar Settings…";
             NSMenuItem* entry = [menu addItemWithTitle:title action:@selector(invoke:) keyEquivalent:@""];
             entry.target = target;
             entry.tag = i;

@@ -1,12 +1,13 @@
 #include "LyricsAppearancePanel.h"
 #include "LyricsFontPreview.h"
 
-LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin)
-    : fontPicker (skin)
+LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin, Location placement)
+    : location (placement), fontPicker (skin)
 {
-    heading.setText ("Lyrics", juce::dontSendNotification);
+    heading.setText (location == Location::desktop ? "Desktop Lyrics" : "Player Lyrics", juce::dontSendNotification);
     fontLabel.setText ("Font", juce::dontSendNotification);
     fontPicker.setTitle ("Lyrics font");
+    fontPicker.setTooltip ("Option-click or Command-click: Follow Skin");
     fontPicker.onFamilyChosen = [this] (const juce::String& selected) { choose (selected); };
     reset.setTitle ("Reset lyrics appearance to the skin");
     reset.setTooltip ("Reset font, text size and line spacing to the current skin");
@@ -23,13 +24,15 @@ LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin)
     lineSpacing.setRange (0.0, 80.0, 0.5);
     textSize.setTitle ("Lyrics text size");
     lineSpacing.setTitle ("Lyrics line spacing");
-    textSize.setDescription ("Original lyric text size in points.");
-    lineSpacing.setDescription ("Space between lyric lines in points.");
+    textSize.setDescription ("Original lyric text size in points. Option-click or Command-click follows the skin.");
+    lineSpacing.setDescription ("Space between lyric lines in points. Option-click or Command-click follows the skin.");
     for (auto* slider : { &textSize, &lineSpacing })
     {
         slider->setSliderStyle (juce::Slider::LinearHorizontal);
         slider->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         slider->setTextValueSuffix (" pt");
+        slider->setTooltip ("Option-click or Command-click: Follow Skin");
+        slider->onFollowSkin = [this, slider] { followSkin (*slider); };
         slider->onValueChange = [this, slider] { sliderChanged (*slider); };
         slider->onDragStart = [this, slider] { dragging = slider->isMouseButtonDown(); if (dragging) stopTimer(); };
         slider->onDragEnd = [this, slider]
@@ -63,6 +66,7 @@ LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin)
     preview.setDocument (makeLyricsFontPreview (preferredFontPreviewLanguages()));
     preview.setPlaybackPosition (0.0);
     preview.setSeekEnabled (false);
+    for (const auto& [id, component] : controls()) component->setComponentID (componentID (id));
     setAppearance ({});
 }
 
@@ -71,25 +75,33 @@ LyricsAppearancePanel::~LyricsAppearancePanel()
     stopTimer();
 }
 
+std::array<std::pair<const char*, juce::Component*>, 13> LyricsAppearancePanel::controls()
+{
+    return {{ { "heading", &heading }, { "reset", &reset }, { "preview", &preview },
+              { "textSizeLabel", &textSizeLabel }, { "textSizeValue", &textSizeValue }, { "textSize", &textSize },
+              { "fontLabel", &fontLabel }, { "font", &fontPicker },
+              { "translation", &translation }, { "romanization", &romanization },
+              { "lineSpacingLabel", &lineSpacingLabel }, { "lineSpacingValue", &lineSpacingValue }, { "lineSpacing", &lineSpacing } }};
+}
+
+juce::String LyricsAppearancePanel::componentID (const char* name) const
+{
+    juce::String suffix (name);
+    if (location == Location::appearance) return "settings.appearance.lyrics." + suffix;
+    if (suffix == "heading") suffix = "lyricsHeading";
+    else if (suffix.startsWith ("textSize")) suffix = "size" + suffix.substring (8);
+    return "settings.desktop." + suffix;
+}
+
 void LyricsAppearancePanel::addTo (juce::Component& parent)
 {
     fontPicker.setPopupBoundsRoot (parent);
-    for (auto* component : std::initializer_list<juce::Component*> {
-             &heading, &reset, &preview,
-             &textSizeLabel, &textSizeValue, &textSize, &lineSpacingLabel, &lineSpacingValue, &lineSpacing,
-             &fontLabel, &fontPicker, &translation, &romanization })
-        parent.addAndMakeVisible (component);
+    for (const auto& [id, component] : controls()) parent.addAndMakeVisible (component);
 }
 
 void LyricsAppearancePanel::bind (SkinComponentBindings& bindings, SkinValidationReport& report)
 {
-    for (const auto& [id, component] : std::initializer_list<std::pair<const char*, juce::Component*>> {
-             { "heading", &heading }, { "reset", &reset }, { "preview", &preview },
-             { "textSizeLabel", &textSizeLabel }, { "textSizeValue", &textSizeValue }, { "textSize", &textSize },
-             { "fontLabel", &fontLabel }, { "font", &fontPicker },
-             { "translation", &translation }, { "romanization", &romanization },
-             { "lineSpacingLabel", &lineSpacingLabel }, { "lineSpacingValue", &lineSpacingValue }, { "lineSpacing", &lineSpacing } })
-        bindings.bind ("settings.appearance.lyrics." + juce::String (id), *component, report);
+    for (const auto& [id, component] : controls()) bindings.bind (componentID (id), *component, report);
 }
 
 void LyricsAppearancePanel::setAppearance (LyricsAppearance next)
@@ -116,6 +128,12 @@ void LyricsAppearancePanel::updateControls()
 
 void LyricsAppearancePanel::refresh() { updateControls(); }
 
+void LyricsAppearancePanel::refreshAppearance (LyricsAppearance next)
+{
+    if (dragging || appearance != committed || next.normalised() == committed) refresh();
+    else setAppearance (std::move (next));
+}
+
 void LyricsAppearancePanel::setAnnotationsVisible (bool showTranslation, bool showRomanization)
 {
     translation.setToggleState (showTranslation, juce::dontSendNotification);
@@ -133,6 +151,19 @@ void LyricsAppearancePanel::sliderChanged (juce::Slider& slider)
     updateControls();
     if (onAppearancePreview) onAppearancePreview (appearance);
     if (! dragging) startTimer (250);
+}
+
+void LyricsAppearancePanel::followSkin (juce::Slider& slider)
+{
+    auto next = appearance;
+    if (&slider == &textSize) { next.textSizePoints.reset(); next.textScale = 1.0f; }
+    else { next.lineGapPoints.reset(); next.lineSpacingScale = 1.0f; }
+    if (next == appearance) return;
+    appearance = next;
+    dragging = false;
+    updateControls();
+    if (onAppearancePreview) onAppearancePreview (appearance);
+    commitPendingChanges();
 }
 
 void LyricsAppearancePanel::timerCallback() { commitPendingChanges(); }

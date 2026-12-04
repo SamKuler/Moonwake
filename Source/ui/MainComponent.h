@@ -81,7 +81,7 @@ public:
     void showMusicSources();
     void toggleDesktopLyrics();
     void unlockDesktopLyrics();
-    void showDesktopSettings();
+    void showLyricsSettings();
     void showSettings (SettingsSection section = SettingsSection::audio);
     bool isPlaybackActionEnabled (DesktopAction action) const;
     void performPlaybackAction (DesktopAction action) { performDesktopAction (action); }

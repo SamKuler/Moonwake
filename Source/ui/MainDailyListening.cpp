@@ -10,7 +10,7 @@ void MainComponent::initialiseDailyListening()
     {
         controller.setDesktopLyricsPreferences (desktopLyrics->preferences());
     };
-    desktopLyrics->onOpenSettings = [this] { showDesktopSettings(); };
+    desktopLyrics->onOpenSettings = [this] { showLyricsSettings(); };
     refreshDesktopSkin();
     auto version = juce::String (MoonwakeIdentity::version);
    #if ! MOONWAKE_RELEASE_BUILD
@@ -62,7 +62,11 @@ void MainComponent::showSettings (SettingsSection section)
     resized();
 }
 
-void MainComponent::showDesktopSettings() { showSettings (SettingsSection::desktop); }
+void MainComponent::showLyricsSettings()
+{
+    showSettings (SettingsSection::lyrics);
+    if (auto* control = skinBindings.find ("settings.desktop.visible")) skinLayoutHost.revealComponent (*control);
+}
 
 void MainComponent::checkForUpdates()
 {
@@ -85,7 +89,7 @@ bool MainComponent::isPlaybackActionEnabled (DesktopAction action) const
 
 void MainComponent::performDesktopAction (DesktopAction action)
 {
-    if (action == DesktopAction::settings) { showDesktopSettings(); return; }
+    if (action == DesktopAction::settings) { showSettings (SettingsSection::menuBar); return; }
     if (action == DesktopAction::about) { showSettings (SettingsSection::about); return; }
     if (action == DesktopAction::showMain)
     {

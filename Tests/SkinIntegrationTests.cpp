@@ -1558,7 +1558,7 @@ public:
                                         expect (layout->component (id) == nullptr, id + " belongs to an inactive settings group");
                                 }
                                 const std::array<const char*, settingsSectionNames.size()> controls { "settings.audio.device", "output.calibration", "settings.loudness.mode",
-                                    "settings.music.directories", "settings.plugins.knownList", "settings.skins.library", "settings.sources.panel", "settings.playback.mode", "settings.desktop.visible", "settings.shortcuts.playPause", "settings.about.version" };
+                                    "settings.music.directories", "settings.plugins.knownList", "settings.skins.library", "settings.sources.panel", "settings.playback.mode", "settings.desktop.visible", "settings.menuBar.enabled", "settings.shortcuts.playPause", "settings.about.version" };
                                 require (controls[static_cast<size_t> (state.settingsSection)]);
                                 if (state.settingsSection == SettingsSection::audio)
                                 {

@@ -61,7 +61,7 @@ Moonwake 是 macOS 优先的音乐播放器，支持本地文件、WebDAV、在�
 1. 将音频文件或文件夹拖入窗口。自动扫描目录在 **Settings → Music Sources → Folders** 中添加。
 2. 在 Library 双击曲目播放，通过队列按钮查看待播歌曲。
 3. 在 **Settings → Audio** 选择输出设备；在 **Settings → Plug-ins** 扫描效果器。
-4. 桌面歌词和菜单栏选项位于 **Settings → Appearance → Desktop & Menu Bar**。
+4. 歌词设置位于 **Settings → Appearance → Lyrics**，菜单栏设置位于 **Settings → Appearance → Menu Bar**。
 
 详细操作见[日常聆听](docs/daily-listening.md)和[音乐来源](docs/music-sources.md)。
 

@@ -12,6 +12,9 @@ public:
     void setSelectedFamily (juce::String);
     using juce::ComboBox::keyPressed;
     void showPopup() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
 
     std::function<void (const juce::String&)> onFamilyChosen;
 
@@ -29,6 +32,7 @@ private:
     JuceSkinAdapter& adapter;
     juce::Component::SafePointer<juce::Component> uiRoot;
     juce::String selectedFamily;
+    bool resetting = false;
     juce::StringArray families;
     juce::TextEditor search;
     std::unique_ptr<FontList> list;

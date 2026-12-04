@@ -4,7 +4,7 @@
 #include "app/DesktopIntegration.h"
 #include "ui/DesktopLyricsWindow.h"
 #include "skin/SkinComponentBindings.h"
-#include "LyricsFontPicker.h"
+#include "LyricsAppearancePanel.h"
 
 class DailyListeningSettingsPanel final : private juce::Timer
 {
@@ -42,7 +42,7 @@ private:
     bool refreshing = false;
     juce::Slider* draggedSlider = nullptr;
     juce::Label playbackHeading;
-    juce::Label desktopHeading;
+    juce::Label lyricsHeading;
     juce::Label shortcutsHeading;
     juce::Label aboutHeading;
     juce::Label playbackModeLabel;
@@ -54,29 +54,17 @@ private:
     juce::Slider playbackTempo;
     juce::Label playbackTempoValue;
     juce::Label playbackStatus;
-    juce::Label desktopLyricsHeading;
+    LyricsAppearancePanel lyricsAppearance;
     juce::ToggleButton desktopVisible;
     juce::ToggleButton desktopPinned;
     juce::ToggleButton desktopLocked;
     juce::ToggleButton desktopClickThrough;
-    juce::Label desktopFontLabel;
-    LyricsFontPicker desktopFont;
-    juce::Label desktopSizeLabel;
-    juce::Slider desktopSize;
-    juce::Label desktopSizeValue;
-    juce::Label desktopLineSpacingLabel, desktopLineSpacingValue;
-    juce::Slider desktopLineSpacing;
-    juce::TextButton desktopReset { "Follow Skin" };
     juce::Label desktopOpacityLabel;
     juce::Slider desktopOpacity;
     juce::Label desktopOpacityValue;
     juce::Label desktopLinesLabel;
     juce::ComboBox desktopLines;
-    juce::ToggleButton desktopTranslation;
-    juce::ToggleButton desktopRomanization;
-    LyricsComponent desktopPreview;
-    LyricsAppearance previewAppearance;
-    juce::Label desktopMenuHeading;
+    juce::Label menuBarHeading;
     juce::ToggleButton desktopMenuEnabled;
     juce::Label desktopCaptionLabel;
     juce::ComboBox desktopCaption;

@@ -1,4 +1,5 @@
 #include "ui/settings/LyricsAppearancePanel.h"
+#include "ui/settings/LyricsFontPreview.h"
 #include "fixtures/TestComponentPeer.h"
 #include <algorithm>
 
@@ -23,12 +24,31 @@ public:
             return juce::Result::ok();
         };
 
+        beginTest ("Preview cues keep original text and annotations together without repeated translations");
+        for (const auto& languages : { juce::StringArray { "zh-CN", "en-US" }, juce::StringArray { "en-US" },
+                                      juce::StringArray { "ja-JP", "en" }, juce::StringArray { "ko-KR", "fr" } })
+        {
+            const auto sample = makeLyricsFontPreview (languages);
+            expectEquals (static_cast<int> (sample->lines.size()), 2);
+            expect (sample->plainText.isEmpty());
+            for (const auto& cue : sample->lines)
+            {
+                expect (cue.text.isNotEmpty() && cue.translation.isNotEmpty() && cue.romanization.isNotEmpty());
+                for (const auto& other : sample->lines) expect (cue.translation != other.text);
+            }
+            expect (sample->lines[0].text != sample->lines[1].text);
+            expect (sample->lines[0].translation != sample->lines[1].translation);
+        }
+
         beginTest ("Dragging previews every change and persists once when the gesture ends");
         panel.dragging = true;
         for (int size : { 24, 30, 36 }) panel.textSize.setValue (size, juce::sendNotificationSync);
         expectEquals (commits, 0);
         expect (! panel.isTimerRunning());
         expectWithinAbsoluteError (live.textSizePoints.value_or (0.0f), 36.0f, 0.0001f);
+        expect (panel.preview.getAppearance() == live);
+        panel.refreshAppearance ({});
+        expectWithinAbsoluteError (panel.textSize.getValue(), 36.0, 0.001);
         expect (panel.preview.getAppearance() == live);
         panel.textSize.onDragEnd();
         expectEquals (commits, 1);
@@ -40,6 +60,9 @@ public:
         expectEquals (commits, 1);
         expect (panel.isTimerRunning());
         expectWithinAbsoluteError (live.lineGapPoints.value_or (-1.0f), 18.0f, 0.0001f);
+        panel.refreshAppearance (saved);
+        expectWithinAbsoluteError (panel.lineSpacing.getValue(), 18.0, 0.001);
+        expect (panel.isTimerRunning());
         panel.timerCallback();
         expectEquals (commits, 2);
         expect (! panel.isTimerRunning());
@@ -65,6 +88,52 @@ public:
         panel.reset.onClick();
         expect (live == previous && panel.preview.getAppearance() == previous);
         expect (panel.reset.isEnabled());
+
+        beginTest ("Modifier clicks restore each field without dragging or changing other overrides");
+        for (const auto location : { LyricsAppearancePanel::Location::appearance, LyricsAppearancePanel::Location::desktop })
+        {
+            LyricsAppearancePanel editor (adapter, location);
+            const LyricsAppearance customized { "Georgia", 1.25f, 1.4f, 32.0f, 14.0f };
+            editor.setAppearance (customized);
+            LyricsAppearance persisted;
+            int writes = 0;
+            editor.onAppearanceChanged = [&] (const LyricsAppearance& next)
+            {
+                persisted = next;
+                ++writes;
+                return juce::Result::ok();
+            };
+            const auto resetGesture = [] (juce::Component& control, int modifier)
+            {
+                const auto now = juce::Time::getCurrentTime();
+                const juce::MouseEvent event { juce::Desktop::getInstance().getMainMouseSource(), { 10, 10 },
+                    juce::ModifierKeys::leftButtonModifier | modifier, 0, 0, 0, 0, 0,
+                    &control, &control, now, { 10, 10 }, now, 1, false };
+                control.mouseDown (event);
+                control.mouseDrag (event);
+                control.mouseUp (event);
+            };
+            resetGesture (editor.textSize, juce::ModifierKeys::altModifier);
+            expectEquals (writes, 1);
+            expect (! persisted.textSizePoints && juce::exactlyEqual (persisted.textScale, 1.0f));
+            expect (persisted.fontFamily == customized.fontFamily && persisted.lineGapPoints == customized.lineGapPoints);
+            expect (editor.preview.getAppearance() == persisted && ! editor.isTimerRunning());
+            resetGesture (editor.lineSpacing, juce::ModifierKeys::commandModifier);
+            expectEquals (writes, 2);
+            expect (! persisted.lineGapPoints && juce::exactlyEqual (persisted.lineSpacingScale, 1.0f));
+            resetGesture (editor.fontPicker, juce::ModifierKeys::commandModifier);
+            expectEquals (writes, 3);
+            expect (persisted == LyricsAppearance {} && ! editor.fontPicker.isPopupActive());
+            expect (! editor.reset.isEnabled());
+            resetGesture (editor.textSize, juce::ModifierKeys::altModifier);
+            expectEquals (writes, 3);
+
+            editor.setAppearance (customized);
+            editor.onAppearanceChanged = [] (const LyricsAppearance&) { return juce::Result::fail ("Storage unavailable"); };
+            resetGesture (editor.textSize, juce::ModifierKeys::altModifier);
+            expect (editor.preview.getAppearance() == customized);
+            expectWithinAbsoluteError (editor.textSize.getValue(), 32.0, 0.001);
+        }
 
         beginTest ("Annotation controls update the preview and restore visibility after a failed save");
         panel.setAnnotationsVisible (true, false);

@@ -43,13 +43,15 @@ juce::StringArray exactIds()
         "settings.appearance.lyrics.textSizeLabel", "settings.appearance.lyrics.textSizeValue",
         "settings.appearance.lyrics.lineSpacingLabel", "settings.appearance.lyrics.lineSpacingValue",
         "settings.appearance.lyrics.textSize", "settings.appearance.lyrics.lineSpacing",
+        "settings.appearance.lyrics.translation", "settings.appearance.lyrics.romanization",
         "settings.appearance.lyrics.reset", "settings.appearance.lyrics.preview",
         "settings.title", "settings.section.playback",
-        "settings.section.desktop",
+        "settings.section.lyrics",
+        "settings.section.menuBar",
         "settings.section.shortcuts",
         "settings.section.about",
         "settings.playback.heading",
-        "settings.desktop.heading",
+        "settings.lyrics.heading",
         "settings.shortcuts.heading",
         "settings.about.heading",
         "settings.playback.modeLabel",
@@ -69,19 +71,23 @@ juce::StringArray exactIds()
         "settings.desktop.preview",
         "settings.desktop.sizeLabel",
         "settings.desktop.size",
+        "settings.desktop.lineSpacingLabel",
+        "settings.desktop.lineSpacing",
+        "settings.desktop.lineSpacingValue",
+        "settings.desktop.reset",
         "settings.desktop.opacityLabel",
         "settings.desktop.opacity",
         "settings.desktop.linesLabel",
         "settings.desktop.lines",
         "settings.desktop.translation",
         "settings.desktop.romanization",
-        "settings.desktop.menuHeading",
-        "settings.desktop.menuEnabled",
-        "settings.desktop.captionLabel",
-        "settings.desktop.caption",
-        "settings.desktop.widthLabel",
-        "settings.desktop.width",
-        "settings.desktop.status",
+        "settings.menuBar.heading",
+        "settings.menuBar.enabled",
+        "settings.menuBar.captionLabel",
+        "settings.menuBar.caption",
+        "settings.menuBar.widthLabel",
+        "settings.menuBar.width",
+        "settings.menuBar.status",
         "settings.shortcuts.playPauseLabel",
         "settings.shortcuts.playPause",
         "settings.shortcuts.playPauseClear",
@@ -110,7 +116,7 @@ juce::StringArray exactIds()
         "settings.playback.tempoValue",
         "settings.desktop.sizeValue",
         "settings.desktop.opacityValue",
-        "settings.desktop.widthValue",
+        "settings.menuBar.widthValue",
         "settings.shortcuts.playPauseValue",
         "settings.shortcuts.previousValue",
         "settings.shortcuts.nextValue",
@@ -176,19 +182,23 @@ public:
 
     void runTest() override
     {
-        beginTest ("Lyrics appearance exposes a compact selector and relative metric controls");
+        beginTest ("Lyrics appearance exposes compact selectors, absolute size controls and keyboard previews");
         {
-            const auto* selector = PlayerComponentCatalog::find ("settings.appearance.lyrics.font");
-            expect (selector != nullptr);
-            if (selector != nullptr)
+            for (const auto* id : { "settings.appearance.lyrics.font", "settings.desktop.font" })
             {
-                expect (selector->kind == SkinComponentKind::comboBox && selector->interactive);
-                expect (slotsOf (selector->id) == std::map<juce::String, juce::String> {
-                    { "font.search", "textEditor" }, { "font.list", "table" } });
-                expect (selector->dimensions.has_value());
-                if (selector->dimensions) expect (selector->dimensions->minimumWidth >= 180.0f);
+                const auto* selector = PlayerComponentCatalog::find (id);
+                expect (selector != nullptr);
+                if (selector != nullptr)
+                {
+                    expect (selector->kind == SkinComponentKind::comboBox && selector->interactive);
+                    expect (slotsOf (selector->id) == std::map<juce::String, juce::String> {
+                        { "font.search", "textEditor" }, { "font.list", "table" } });
+                    expect (selector->dimensions.has_value());
+                    if (selector->dimensions) expect (selector->dimensions->minimumWidth >= 180.0f);
+                }
             }
-            for (const auto* id : { "settings.appearance.lyrics.textSize", "settings.appearance.lyrics.lineSpacing" })
+            for (const auto* id : { "settings.appearance.lyrics.textSize", "settings.appearance.lyrics.lineSpacing",
+                                    "settings.desktop.size", "settings.desktop.lineSpacing" })
                 if (const auto* slider = PlayerComponentCatalog::find (id))
                 {
                     expect (slider->kind == SkinComponentKind::linearSlider && slider->interactive);
@@ -196,6 +206,12 @@ public:
                         && slider->dimensions->minimumHeight >= 28.0f);
                 }
                 else expect (false, id);
+            for (const auto* id : { "settings.appearance.lyrics.preview", "settings.desktop.preview" })
+            {
+                const auto* preview = PlayerComponentCatalog::find (id);
+                expect (preview != nullptr && preview->kind == SkinComponentKind::lyrics && preview->interactive
+                    && preview->requiredSettingsSection == SettingsSection::lyrics, id);
+            }
         }
 
         beginTest ("freezes the exact Skin API 1 ID list and unique descriptor table");
@@ -406,8 +422,9 @@ public:
                 { "settings.playback.overlapValue", "right" },
                 { "settings.playback.tempoValue", "right" },
                 { "settings.desktop.sizeValue", "right" },
+                { "settings.desktop.lineSpacingValue", "right" },
                 { "settings.desktop.opacityValue", "right" },
-                { "settings.desktop.widthValue", "right" },
+                { "settings.menuBar.widthValue", "right" },
                 { "queue.count", "right" },
                 { "library.count", "right" },
                 { "app.deviceStatus", "right" },
@@ -454,6 +471,7 @@ public:
                 { "settings.about.release", "externalLink" },
                 { "settings.about.download", "import" },
                 { "settings.appearance.lyrics.reset", "reload" },
+                { "settings.desktop.reset", "reload" },
                 { "settings.open", "settings" }, { "library.add", "add" }, { "library.online", "globe" },
                 { "library.newPlaylist", "playlistAdd" },
                 { "lyrics.toggle", "lyrics" }, { "lyrics.actions", "more" }, { "artwork.actions", "more" },

@@ -1287,7 +1287,7 @@ component 省略 style 时从第 3 步开始。container 或 visual 的 style �
 | view.customAccent | boolean，0.13.0。外观分区使用自选强调色 | false |
 | view.skinError | boolean，0.13.0。皮肤操作有待处理的错误 | false |
 | view.releaseNotesAvailable | boolean，0.13.0。更新检查结果包含非空白发布说明 | false |
-| view.settingsSection | string：audio、calibration、loudness、music、plugins、appearance，0.13.0 起增加 sources、playback、desktop、shortcuts、about | audio |
+| view.settingsSection | string：audio、calibration、loudness、music、plugins、appearance，0.13.0 起增加 sources、playback、lyrics、menuBar、shortcuts、about | audio |
 | view.settingsGroup | string：当前分类所属导航组；calibration、loudness 对应 audio，desktop 对应 appearance，music 对应 sources，其余与 settingsSection 相同；0.13.0 起提供 | audio |
 | view.effectsBrowserOpen | boolean，插件选择面板 | false |
 | view.miniExpanded | boolean，mini 封面展开状态 | false |
@@ -1323,9 +1323,9 @@ Listening 与 immersive 布局可声明 `listeningViews` 数组，支持值为 `
 
 mini 布局可声明 `expandedSize`，格式与 `preferredSize` 一致，数值须满足根节点最小尺寸及显式声明的最大尺寸，冲突报告 `LAYOUT019`。`player.mini.expand` 切换该尺寸与 `preferredSize`，布局通过 `view.miniExpanded` 选择对应 root。进入 mini 时保留工作区、页面、Listening 视图、队列与播放状态；恢复动作返回进入前的普通窗口或全屏形态。普通窗口的外边界单独保存。Esc 顺序为关闭当前覆盖面板、恢复 mini、退出全屏、返回 Deck；可见的模态编辑器先处理自身退出。
 
-Settings 布局可声明 `settingsSections` 数组，至少包含 audio、plugins、appearance，并保留可达的 Settings 退出入口。顶级分类的 `settings.section.*` 按钮在所有分类状态中保持可见。`calibration`、`loudness` 属于 `audio` 组，`desktop` 属于 `appearance` 组，`music` 属于 `sources` 组；声明父组时，子项入口在父组页面及该组的所有子页面中保持可见，其他组中可以收起。父组未声明时，该子项按顶级入口验证。始终显示所有入口的扁平导航同样有效。既有 Audio、Plugins、Appearance 必需组件按选中分类验证；calibration 要求 `output.calibration`，loudness 要求 `settings.loudness.mode` 与 `settings.loudness.target`，music 要求 `settings.music.directories` 与 `settings.music.add`。省略字段的旧 Settings 布局继续采用整页必需组件规则。
+Settings 布局可声明 `settingsSections` 数组，至少包含 audio、plugins、appearance，并保留可达的 Settings 退出入口。顶级分类的 `settings.section.*` 按钮在所有分类状态中保持可见。`calibration`、`loudness` 属于 `audio` 组，`lyrics`、`menuBar` 属于 `appearance` 组，`music` 属于 `sources` 组；声明父组时，子项入口在父组页面及该组的所有子页面中保持可见，其他组中可以收起。父组未声明时，该子项按顶级入口验证。始终显示所有入口的扁平导航同样有效。既有 Audio、Plugins、Appearance 必需组件按选中分类验证；calibration 要求 `output.calibration`，loudness 要求 `settings.loudness.mode` 与 `settings.loudness.target`，music 要求 `settings.music.directories` 与 `settings.music.add`。省略字段的旧 Settings 布局继续采用整页必需组件规则。
 
-分组条件可使用 `"visibleWhen": "view.settingsGroup == 'appearance'"`，并通过 `"margin": { "left": 12 }` 为 `settings.section.desktop` 入口设置缩进。点击 Appearance 后即可发现该入口；选中 desktop 后 Appearance 父入口继续可达。分组由应用计算，`view.settingsSection` 保留实际子页面值，表单状态与配置存储沿用对应分类。
+分组条件可使用 `"visibleWhen": "view.settingsGroup == 'appearance'"`，并通过 `"margin": { "left": 12 }` 为 `settings.section.lyrics` 和 `settings.section.menuBar` 入口设置缩进。Appearance 页面管理皮肤、主题和强调色；Lyrics 子页面集中管理 Player Lyrics 与 Desktop Lyrics，Menu Bar 子页面配置菜单栏。子页面中的 Appearance 父入口持续可达。分组由应用计算，`view.settingsSection` 保留实际子页面值，表单状态与配置存储沿用对应分类。
 
 内置皮肤将本地目录管理归入 Sources 的 Folders 标签，使用既有目录配置与扫描任务。`musicSources` 的可选 `folders` slot 指向 `directoryList` renderer；省略时使用默认目录 renderer。添加、扫描、取消和移除操作沿用 Sources 的 action 样式与控件尺寸。旧 `music` 分类及 `settings.music.*` 组件仍供第三方布局使用。
 
@@ -1931,11 +1931,11 @@ Studio 可直接绑定 effects.chain 及添加插件组件，和 Output／Mixer 
 
 `output.title` 为可选 label，提供应用拥有的 Output 标题。它使用标准 label context 与 16px 最小高度，无键盘焦点。`settings.appearance.modeLabel` 同样为只读标签；`settings.appearance.mode` 使用标准 comboBox context，最小尺寸 60 × 28，位于皮肤包列表之前。`view.darkAppearance` 始终反映解析后的实际明暗状态，系统外观变化仅在选择“跟随系统”时生效。工具栏的 `player.appearance` 将当前外观切换为显式亮色或暗色。
 
-应用 0.13.0 起提供 Appearance 歌词外观设置。字体来自系统已安装字族，原文字号范围为 8–96 pt，歌词行间距范围为 0–80 pt，步长均为 0.5 pt。pt 为界面逻辑点；用户设置的原文字号与行间距同时作用于测量、换行和绘制，各歌词呈现使用同一绝对值。译文和读音保留皮肤定义的字号比例，文档视图的注释间距为歌词行间距的四分之一。默认显示 Follow Skin，尺寸随当前皮肤解析。旧偏好的相对倍率继续生效；编辑某个尺寸后，该项保存为绝对 pt。拖动即时预览并在松手时保存，键盘连续调整在停顿 250ms 后合并保存。Follow Skin 通过一次原子保存重置字族与尺寸，保存失败恢复上一组偏好。翻译与读音开关复用主歌词显示偏好，并与歌词菜单同步。
+应用 0.13.0 起提供 Appearance → Lyrics 歌词外观设置。字体来自系统已安装字族，原文字号范围为 8–96 pt，歌词行间距范围为 0–80 pt，步长均为 0.5 pt。pt 为界面逻辑点；用户设置的原文字号与行间距同时作用于测量、换行和绘制，各歌词呈现使用同一绝对值。译文和读音保留皮肤定义的字号比例，文档视图的注释间距为歌词行间距的四分之一。默认显示 Follow Skin，尺寸随当前皮肤解析。旧偏好的相对倍率继续生效；编辑某个尺寸后，该项保存为绝对 pt。拖动即时预览并在松手时保存，键盘连续调整在停顿 250ms 后合并保存。Follow Skin 通过一次原子保存重置字族与尺寸，保存失败恢复上一组偏好。按住 Option 或 Command 单击字体选择器、字号滑块或行间距滑块，将对应单项恢复为 Follow Skin，保留其他外观设置。翻译与读音开关复用主歌词显示偏好，并与歌词菜单同步。
 
 | Component ID | Kind | 最小尺寸 | 状态与用途 |
 |---|---|---|---|
-| `settings.appearance.lyrics.heading` | label | 0 × 16 | Lyrics 分区标题，无键盘焦点 |
+| `settings.appearance.lyrics.heading` | label | 0 × 16 | Player Lyrics 分区标题，无键盘焦点 |
 | `settings.appearance.lyrics.fontLabel` | label | 0 × 16 | Font 字段标签 |
 | `settings.appearance.lyrics.font` | comboBox | 180 × 32 | 收起状态显示当前字体；主动打开应用窗口内的字体选择弹层 |
 | `settings.appearance.lyrics.textSizeLabel` / `settings.appearance.lyrics.lineSpacingLabel` | label | 0 × 16 | Text size / Line spacing 字段标签 |
@@ -1944,11 +1944,11 @@ Studio 可直接绑定 effects.chain 及添加插件组件，和 Output／Mixer 
 | `settings.appearance.lyrics.lineSpacing` | linearSlider | 180 × 28 | 0–80 pt，步长 0.5 pt |
 | `settings.appearance.lyrics.reset` | textButton | 28 × 28 | 恢复字族、字号与行间距为 Follow Skin；外观均默认时 disabled |
 | `settings.appearance.lyrics.translation` / `settings.appearance.lyrics.romanization` | toggleButton | 140 × 28 | 显示翻译 / 读音，与主歌词菜单同步 |
-| `settings.appearance.lyrics.preview` | lyrics | 240 × 160 | 控件下方整行预览，按用户语言排列并可滚动 |
+| `settings.appearance.lyrics.preview` | lyrics | 240 × 160 | 控件下方整行预览，包含原文、译文与读音，可滚动 |
 
-字体选择器通过 `font.search`（textEditor）与 `font.list`（table）slots 指定弹层内容样式，背景使用所在 Settings 布局的 popupMenu renderer。弹层高度最高 320px，列表内部滚动；输入搜索不会自动选择第一项。Down / Return 从搜索进入列表，方向键浏览，Return 或单击确认，Escape 或外部点击关闭。页面入口只定位 Lyrics 标题，用户主动打开字体弹层时才聚焦搜索。
+字体选择器通过 `font.search`（textEditor）与 `font.list`（table）slots 指定弹层内容样式，背景使用所在 Settings 布局的 popupMenu renderer。弹层高度最高 320px，列表内部滚动；输入搜索不会自动选择第一项。Down / Return 从搜索进入列表，方向键浏览，Return 或单击确认，Escape 或外部点击关闭。页面入口定位到 Player Lyrics 或桌面显示开关，用户主动打开字体弹层时才聚焦搜索。
 
-弹层中的搜索与列表由字体选择器管理。列表使用标准 table context 和 `row.surface` / `cell.title` slots，无匹配状态沿用 `cell.title`。预览复用完整的 `line.text` / `line.translation` / `line.romanization` / `empty.title` / `empty.detail` slots；内置样式关闭非当前行模糊。macOS 语言顺序来自系统偏好，同一语言的地区变体去重，中文保留简繁差异；缺少内置样本文案的语言显示系统返回的语言本名及数字。默认布局的焦点顺序为恢复按钮、字体选择器、字号、行距、翻译、读音、预览，每项声明唯一正数 `focusOrder`。Foundation 与完整第三方示例提供相同设置入口。
+弹层中的搜索与列表由字体选择器管理。列表使用标准 table context 和 `row.surface` / `cell.title` slots，无匹配状态沿用 `cell.title`。预览复用完整的 `line.text` / `line.translation` / `line.romanization` / `empty.title` / `empty.detail` slots；内置样式关闭非当前行模糊。两处歌词设置使用同一份样例与文档呈现。样例含两条不同歌词，每条包含原文、译文与读音；显示开关直接控制对应注释。macOS 语言选择来自系统偏好，同一语言的地区变体去重，中文保留简繁差异。原文优先采用偏好中带读音样例的语言，译文采用另一项支持的偏好语言；缺省使用中文原文与英文译文。默认布局的焦点顺序为恢复按钮、字体选择器、字号、行距、翻译、读音、预览，每项声明唯一正数 `focusOrder`。Foundation 与完整第三方示例提供相同设置入口。
 
 `player.mini.options` 为可选 textButton（应用 0.12.0 起），语义图标为 `more`，最小点击区域为 28 × 28，支持标准按钮状态和唯一正数 `focusOrder`。应用提供封面展开、置顶、明暗及打开完整歌词的菜单，菜单使用当前布局的 popupMenu renderer。内置 Mini 将次要操作收进此菜单；既有 `player.pin`、`player.appearance`、`player.mini.expand` 和歌词控件保持可用。完整示例的 Mini 展示此入口。
 
@@ -2444,7 +2444,7 @@ Suggestion: add one visible component node with component "library.add".
 
 ## 20. Skin Tool
 
-布局与截图预览支持 `--listening-view deck|artwork|lyrics`、`--artwork-style cover|vinyl|tapeMachine`、`--settings-section audio|calibration|loudness|music|plugins|appearance`、`--effects-browser-open`、`--mini-expanded`、`--fullscreen`、`--controls-hidden` 、`--dark-appearance` 和 `--live-input`。既有 `--queue-open` 与 `--lyrics-open` 保持独立。immersive 预览自动设置全屏状态。
+布局与截图预览支持 `--listening-view deck|artwork|lyrics`、`--artwork-style cover|vinyl|tapeMachine`、`--settings-section audio|calibration|loudness|music|plugins|appearance|sources|playback|lyrics|menuBar|shortcuts|about`、`--effects-browser-open`、`--mini-expanded`、`--fullscreen`、`--controls-hidden` 、`--dark-appearance` 和 `--live-input`。既有 `--queue-open` 与 `--lyrics-open` 保持独立。immersive 预览自动设置全屏状态。
 
 `--artwork-style` 为 `layout` 与 `snapshot` 设置 `view.artworkStyle`，默认值为 `cover`。搭配 `--listening-view artwork` 可预览对应的 Artwork 页面，`tapeMachine` 选择 Tape Machine 布局。
 
@@ -2737,18 +2737,18 @@ Default 的 Artwork 与 Lyrics 页面使用封面生成的氛围图铺满窗口�
 
 ### 桌面聆听入口
 
-macOS 的 View 菜单提供桌面歌词、解锁与分析视图；Playback 菜单提供播放操作与当前歌曲视频，Help 菜单提供更新检查。持久化配置集中在应用 Settings。桌面歌词使用独立 `lyrics.desktop` renderer 和共享歌词文档；窗口尺寸、显示行数、字体与透明度属于显示偏好。歌词选项与 mini 播放器选项提供对应入口。菜单栏和全局快捷键在应用 Settings 的 Appearance → Desktop & Menu Bar、Shortcuts 分区配置，使用当前皮肤控件。
+macOS 的 View 菜单提供桌面歌词、解锁与分析视图；Playback 菜单提供播放操作与当前歌曲视频，Help 菜单提供更新检查。持久化配置集中在应用 Settings。桌面歌词使用独立 `lyrics.desktop` renderer 和共享歌词文档；窗口尺寸、显示行数、字体与透明度属于显示偏好。歌词选项与 mini 播放器选项提供对应入口。菜单栏和全局快捷键在应用 Settings 的 Appearance → Menu Bar、Shortcuts 分区配置，使用当前皮肤控件。
 
 ### 日常聆听设置分区
 
-`settingsSections` 新增 `playback`、`desktop`、`shortcuts`、`about`。对应导航组件为 `settings.section.playback`、`settings.section.desktop`、`settings.section.shortcuts`、`settings.section.about`，kind 为 `textButton`，支持 normal、focused、selected、disabled 状态。内置导航提供 Playback、Audio、Music Sources、Plug-ins、Appearance、Shortcuts、About & Updates 七个顶级组。Audio 展开 Calibration 与 Loudness；Appearance 展开 Desktop & Menu Bar，页面分为 Desktop Lyrics 与 Menu Bar 两段。原生桌面设置入口直接打开这一 Appearance 子页面。各分区内容进入可滚动区域，分类导航先于表单控件取得焦点。Foundation 提供完整分区。第三方设置页缺少这些分区时，应用设置使用 Foundation 布局，以保持所有配置可达。
+`settingsSections` 包含 `playback`、`lyrics`、`menuBar`、`shortcuts`、`about`。对应导航组件为 `settings.section.playback`、`settings.section.lyrics`、`settings.section.menuBar`、`settings.section.shortcuts`、`settings.section.about`，kind 为 `textButton`，支持 normal、focused、selected、disabled 状态。内置导航提供 Playback、Audio、Music Sources、Plug-ins、Appearance、Shortcuts、About & Updates 七个顶级组。Audio 展开 Calibration 与 Loudness；Appearance 展开 Lyrics 与 Menu Bar。Appearance 页面管理皮肤、主题和强调色。Lyrics 页面依次显示 Player Lyrics 与 Desktop Lyrics；Desktop Lyrics 的 Show desktop lyrics 位于字体和尺寸控件之前，窗口选项位于编辑器之后。Menu Bar 页面提供显示开关、Caption 和固定 Caption width。原生桌面歌词设置入口定位到 Lyrics 页的桌面显示开关，菜单栏设置入口打开 Menu Bar 页。各分区内容进入可滚动区域，分类导航先于表单控件取得焦点。Foundation 提供完整分区。
 
 配置控件属于普通 Skin API 类型，沿用所在布局的 renderer。所有标签与可访问性名称由应用提供。表单支持键盘导航，快捷键录制在失焦、离开快捷键页或按 Esc 时取消。以下控件均为 API 1 的可选组件；交互控件支持 focused 和 disabled，按钮与勾选项还支持 selected，标签表示只读信息。
 
 | 组件 ID | kind | 可访问性名称 | 最小尺寸 |
 |---|---|---|---|
 | settings.playback.heading | label | Playback | 64×20 |
-| settings.desktop.heading | label | Desktop & Menu Bar | 64×20 |
+| settings.lyrics.heading | label | Lyrics | 64×20 |
 | settings.shortcuts.heading | label | Shortcuts | 64×20 |
 | settings.about.heading | label | About Moonwake | 64×20 |
 | settings.playback.modeLabel | label | Song transition | 64×20 |
@@ -2767,9 +2767,9 @@ macOS 的 View 菜单提供桌面歌词、解锁与分析视图；Playback 菜�
 | settings.desktop.font | comboBox | Font | 140×28 |
 | settings.desktop.preview | lyrics | Desktop lyrics preview | 240×160 |
 | settings.desktop.sizeLabel | label | Text size | 64×20 |
-| settings.desktop.size | linearSlider | Text size | 140×28 |
+| settings.desktop.size | linearSlider | Text size | 180×28 |
 | settings.desktop.lineSpacingLabel | label | Line spacing | 64×20 |
-| settings.desktop.lineSpacing | linearSlider | Line spacing | 140×28 |
+| settings.desktop.lineSpacing | linearSlider | Line spacing | 180×28 |
 | settings.desktop.lineSpacingValue | label | 当前 pt 值或 Follow Skin | 48×20 |
 | settings.desktop.reset | textButton | Follow Skin | 28×28 |
 | settings.desktop.opacityLabel | label | Opacity | 64×20 |
@@ -2778,13 +2778,13 @@ macOS 的 View 菜单提供桌面歌词、解锁与分析视图；Playback 菜�
 | settings.desktop.lines | comboBox | Visible lines | 140×28 |
 | settings.desktop.translation | toggleButton | Show translation | 64×28 |
 | settings.desktop.romanization | toggleButton | Show romanization | 64×28 |
-| settings.desktop.menuHeading | label | Menu Bar | 64×20 |
-| settings.desktop.menuEnabled | toggleButton | Show Moonwake in the menu bar | 64×28 |
-| settings.desktop.captionLabel | label | Caption | 64×20 |
-| settings.desktop.caption | comboBox | Caption | 140×28 |
-| settings.desktop.widthLabel | label | Maximum caption width | 64×20 |
-| settings.desktop.width | linearSlider | Maximum caption width | 140×28 |
-| settings.desktop.status | label | 由当前状态提供 | 64×20 |
+| settings.menuBar.heading | label | Menu Bar | 64×20 |
+| settings.menuBar.enabled | toggleButton | Show Moonwake in the menu bar | 64×28 |
+| settings.menuBar.captionLabel | label | Caption | 64×20 |
+| settings.menuBar.caption | comboBox | Caption | 140×28 |
+| settings.menuBar.widthLabel | label | Caption width | 64×20 |
+| settings.menuBar.width | linearSlider | Caption width | 140×28 |
+| settings.menuBar.status | label | 由当前状态提供 | 64×20 |
 | settings.shortcuts.playPauseLabel | label | Play / pause | 64×20 |
 | settings.shortcuts.playPause | textButton | Play / pause | 28×28 |
 | settings.shortcuts.playPauseClear | textButton | Clear | 28×28 |
@@ -2813,7 +2813,7 @@ macOS 的 View 菜单提供桌面歌词、解锁与分析视图；Playback 菜�
 | settings.playback.tempoValue | label | 对应滑块的当前数值与单位 | 48×20 |
 | settings.desktop.sizeValue | label | 对应滑块的当前数值与单位 | 48×20 |
 | settings.desktop.opacityValue | label | 对应滑块的当前数值与单位 | 48×20 |
-| settings.desktop.widthValue | label | 对应滑块的当前数值与单位 | 48×20 |
+| settings.menuBar.widthValue | label | 对应滑块的当前数值与单位 | 48×20 |
 
 设置页中的明确动作采用现有图标：快捷键编辑为 `edit`，清除为 `close`，恢复和检查更新为 `reload`，官方页面为 `externalLink`，下载为 `import`。`iconPresentation` 为 `only`，点击区域最小 28×28，内置布局为 32×32。应用提供完整操作名称与 tooltip。快捷键组合通过以下只读标签显示；录制期间显示输入提示，按钮的 selected 状态对应正在录制。
 
@@ -2827,12 +2827,12 @@ macOS 的 View 菜单提供桌面歌词、解锁与分析视图；Playback 菜�
 
 ### 日常操作的状态与布局一致性
 
-页面导航、窗口标题及分组标题使用 Title Case，例如 Desktop & Menu Bar、Music Sources、About & Updates。说明、错误和复选框句子使用 sentence case；品牌、缩写和用户内容保留原写法。应用拥有可见文案和可访问性名称，组件 ID 与持久化键保持稳定。
+页面导航、窗口标题及分组标题使用 Title Case，例如 Player Lyrics、Desktop Lyrics、Menu Bar、Music Sources、About & Updates。说明、错误和复选框句子使用 sentence case；品牌、缩写和用户内容保留原写法。应用拥有可见文案和可访问性名称，组件 ID 与持久化键保持稳定。
 
 新增的历史、空态恢复和通知操作控件保持可选，使用应用拥有的可访问名称；图标按钮提供 tooltip。交互控件沿用 normal、hover、pressed、focused、disabled 状态，单层焦点反馈使用所属布局 renderer。旧包省略新入口时继续使用已有键盘、上下文菜单与导航行为。
 
 `library.overview.history` 与 `library.search.history` 使用现有本地历史；在线目录内部 `online.history` 使用在线历史，恢复来源、目录提供方、查询与搜索分组。历史菜单提供单项删除、清空及记录开关。`online.changeSearch` 仅在当前搜索成功且结果为空时出现，点击后聚焦并选择查询；加载及失败状态沿用状态栏和重试操作。两者复用 `onlineCatalog` 的 `action.icon`、`action.secondary` 与 `action` slots，内部焦点依次经过查询、历史、搜索和结果区。
 
-`settings.desktop.font` 与主歌词字体控件共用可搜索字体列表，偏好独立保存。两个面板均提供字体、绝对 pt 字号、绝对 pt 行间距、Follow Skin、翻译与读音开关，尺寸范围和重置语义一致。桌面窗口另有透明度、可见行数、置顶、位置锁定和鼠标穿透配置；重置外观保留这些配置与注释开关。可选 slots 为 `font.search: textEditor`、`font.list: table`；省略时使用所在皮肤的同类通用 renderer。`settings.desktop.preview` 使用 `lyrics.desktop` renderer，提供可选 label slots：`line.text`、`line.translation`、`line.romanization`、`empty.title`、`empty.detail`。预览放在译文与读音开关后，显示固定样例，跟随字号、行间距、行数、译文、读音和内容透明度；透明度与布局 alpha 相乘。预览是只读内容，跳过 Tab 焦点及定位交互。内置布局在预览外使用 `surface.desktopPreview`，背景读取 `colors.desktopPreviewBackground`，使浅色外观下的桌面白色文字保持可读；真实桌面窗口继续使用透明背景。
+`settings.desktop.font` 与主歌词设置复用同一编辑器，偏好独立保存。字体、绝对 pt 字号、绝对 pt 行间距、Follow Skin、翻译与读音开关采用相同的排列、保存行为和预览。默认布局依次提供恢复按钮，字体、字号与行距一行，翻译与读音一行，以及整行预览。桌面窗口的显示、置顶、位置锁定、鼠标穿透、透明度和可见行数放在共用编辑器之后，作用于真实桌面窗口；重置外观保留这些配置与注释开关。可选 slots 为 `font.search: textEditor`、`font.list: table`；省略时使用所在皮肤的同类通用 renderer。`settings.desktop.preview` 与主歌词预览使用相同的文档 renderer，提供可选 label slots：`line.text`、`line.translation`、`line.romanization`、`empty.title`、`empty.detail`。预览响应字体、字号、间距与注释开关，支持滚轮和键盘浏览，定位播放始终关闭。该控件声明唯一正数 `focusOrder`，键盘浏览入口位于注释开关之后。真实桌面窗口继续使用 `lyrics.desktop` 与透明背景。
 
 WebDAV 表单标明必填 Name 与 Server，测试、浏览和保存保持文字操作。未保存编辑按连接保留在内存，切换连接恢复对应草稿；保存后进入目录浏览，再选择导入。正在测试或浏览时修改连接参数会取消该请求并清除旧结果。凭据继续使用现有安全存储路径。

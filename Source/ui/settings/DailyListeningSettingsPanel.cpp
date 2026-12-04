@@ -1,5 +1,4 @@
 #include "DailyListeningSettingsPanel.h"
-#include "LyricsFontPreview.h"
 
 namespace
 {
@@ -14,14 +13,14 @@ void prepareSlider (juce::Slider& slider, double low, double high, double interv
 
 DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, DesktopIntegration& d,
                                                          DesktopLyricsWindow& l, JuceSkinAdapter& adapter)
-    : controller (c), desktop (d), lyrics (l), desktopFont (adapter)
+    : controller (c), desktop (d), lyrics (l), lyricsAppearance (adapter, LyricsAppearancePanel::Location::desktop)
 {
     controls.push_back ({ "settings.playback.heading", &playbackHeading });
     playbackHeading.setText ("Playback", juce::dontSendNotification);
     playbackHeading.setTitle ("Playback");
-    controls.push_back ({ "settings.desktop.heading", &desktopHeading });
-    desktopHeading.setText ("Desktop & Menu Bar", juce::dontSendNotification);
-    desktopHeading.setTitle ("Desktop & Menu Bar");
+    controls.push_back ({ "settings.lyrics.heading", &lyricsHeading });
+    lyricsHeading.setText ("Lyrics", juce::dontSendNotification);
+    lyricsHeading.setTitle ("Lyrics");
     controls.push_back ({ "settings.shortcuts.heading", &shortcutsHeading });
     shortcutsHeading.setText ("Shortcuts", juce::dontSendNotification);
     shortcutsHeading.setTitle ("Shortcuts");
@@ -48,9 +47,6 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
     playbackTempo.setTitle ("Maximum tempo adjustment");
     playbackTempoValue.setTitle ("Maximum tempo adjustment value");
     controls.push_back ({ "settings.playback.status", &playbackStatus });
-    controls.push_back ({ "settings.desktop.lyricsHeading", &desktopLyricsHeading });
-    desktopLyricsHeading.setText ("Desktop Lyrics", juce::dontSendNotification);
-    desktopLyricsHeading.setTitle ("Desktop Lyrics");
     controls.push_back ({ "settings.desktop.visible", &desktopVisible });
     desktopVisible.setButtonText ("Show desktop lyrics");
     desktopVisible.setTitle ("Show desktop lyrics");
@@ -63,27 +59,6 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
     controls.push_back ({ "settings.desktop.clickThrough", &desktopClickThrough });
     desktopClickThrough.setButtonText ("Pass clicks through to other windows");
     desktopClickThrough.setTitle ("Pass clicks through to other windows");
-    controls.push_back ({ "settings.desktop.fontLabel", &desktopFontLabel });
-    desktopFontLabel.setText ("Font", juce::dontSendNotification);
-    desktopFontLabel.setTitle ("Font");
-    controls.push_back ({ "settings.desktop.font", &desktopFont });
-    desktopFont.setTitle ("Desktop lyrics font");
-    controls.push_back ({ "settings.desktop.sizeLabel", &desktopSizeLabel });
-    desktopSizeLabel.setText ("Text size", juce::dontSendNotification);
-    desktopSizeLabel.setTitle ("Text size");
-    controls.push_back ({ "settings.desktop.size", &desktopSize });
-    controls.push_back ({ "settings.desktop.sizeValue", &desktopSizeValue });
-    desktopSize.setTitle ("Text size");
-    desktopSizeValue.setTitle ("Text size value");
-    controls.push_back ({ "settings.desktop.lineSpacingLabel", &desktopLineSpacingLabel });
-    controls.push_back ({ "settings.desktop.lineSpacing", &desktopLineSpacing });
-    controls.push_back ({ "settings.desktop.lineSpacingValue", &desktopLineSpacingValue });
-    desktopLineSpacingLabel.setText ("Line spacing", juce::dontSendNotification);
-    desktopLineSpacing.setTitle ("Desktop lyrics line spacing");
-    controls.push_back ({ "settings.desktop.reset", &desktopReset });
-    desktopReset.setTitle ("Reset desktop lyrics appearance to the skin");
-    desktopReset.setTooltip ("Reset font, text size and line spacing to the current skin");
-    desktopReset.onClick = [this] { changeLyrics ([] (auto& p) { p.appearance = {}; }); };
     controls.push_back ({ "settings.desktop.opacityLabel", &desktopOpacityLabel });
     desktopOpacityLabel.setText ("Opacity", juce::dontSendNotification);
     desktopOpacityLabel.setTitle ("Opacity");
@@ -96,39 +71,25 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
     desktopLinesLabel.setTitle ("Visible lines");
     controls.push_back ({ "settings.desktop.lines", &desktopLines });
     desktopLines.setTitle ("Visible lines");
-    controls.push_back ({ "settings.desktop.translation", &desktopTranslation });
-    desktopTranslation.setButtonText ("Show translation");
-    desktopTranslation.setTitle ("Show translation");
-    controls.push_back ({ "settings.desktop.romanization", &desktopRomanization });
-    desktopRomanization.setButtonText ("Show romanization");
-    desktopRomanization.setTitle ("Show romanization");
-    controls.push_back ({ "settings.desktop.preview", &desktopPreview });
-    desktopPreview.setTitle ("Desktop lyrics preview");
-    desktopPreview.setDescription ("Sample lyrics using the current desktop lyrics appearance.");
-    desktopPreview.setSeekEnabled (false);
-    desktopPreview.setWantsKeyboardFocus (false);
-    desktopPreview.setInterceptsMouseClicks (false, false);
-    desktopPreview.setDisplayedCueCount (DesktopLyricsPreferences {}.lines);
-    desktopPreview.setDocument (makeDesktopLyricsFontPreview (preferredFontPreviewLanguages()), {}, 0.0);
-    controls.push_back ({ "settings.desktop.menuHeading", &desktopMenuHeading });
-    desktopMenuHeading.setText ("Menu Bar", juce::dontSendNotification);
-    desktopMenuHeading.setTitle ("Menu Bar");
-    controls.push_back ({ "settings.desktop.menuEnabled", &desktopMenuEnabled });
+    controls.push_back ({ "settings.menuBar.heading", &menuBarHeading });
+    menuBarHeading.setText ("Menu Bar", juce::dontSendNotification);
+    menuBarHeading.setTitle ("Menu Bar");
+    controls.push_back ({ "settings.menuBar.enabled", &desktopMenuEnabled });
     desktopMenuEnabled.setButtonText ("Show Moonwake in the menu bar");
     desktopMenuEnabled.setTitle ("Show Moonwake in the menu bar");
-    controls.push_back ({ "settings.desktop.captionLabel", &desktopCaptionLabel });
+    controls.push_back ({ "settings.menuBar.captionLabel", &desktopCaptionLabel });
     desktopCaptionLabel.setText ("Caption", juce::dontSendNotification);
     desktopCaptionLabel.setTitle ("Caption");
-    controls.push_back ({ "settings.desktop.caption", &desktopCaption });
+    controls.push_back ({ "settings.menuBar.caption", &desktopCaption });
     desktopCaption.setTitle ("Caption");
-    controls.push_back ({ "settings.desktop.widthLabel", &desktopWidthLabel });
-    desktopWidthLabel.setText ("Maximum caption width", juce::dontSendNotification);
-    desktopWidthLabel.setTitle ("Maximum caption width");
-    controls.push_back ({ "settings.desktop.width", &desktopWidth });
-    controls.push_back ({ "settings.desktop.widthValue", &desktopWidthValue });
-    desktopWidth.setTitle ("Maximum caption width");
-    desktopWidthValue.setTitle ("Maximum caption width value");
-    controls.push_back ({ "settings.desktop.status", &desktopStatus });
+    controls.push_back ({ "settings.menuBar.widthLabel", &desktopWidthLabel });
+    desktopWidthLabel.setText ("Caption width", juce::dontSendNotification);
+    desktopWidthLabel.setTitle ("Caption width");
+    controls.push_back ({ "settings.menuBar.width", &desktopWidth });
+    controls.push_back ({ "settings.menuBar.widthValue", &desktopWidthValue });
+    desktopWidth.setTitle ("Caption width");
+    desktopWidthValue.setTitle ("Caption width value");
+    controls.push_back ({ "settings.menuBar.status", &desktopStatus });
     controls.push_back ({ "settings.shortcuts.playPauseLabel", &shortcutsPlayPauseLabel });
     shortcutsPlayPauseLabel.setText ("Play / pause", juce::dontSendNotification);
     shortcutsPlayPauseLabel.setTitle ("Play / pause");
@@ -245,15 +206,22 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
     commitSlider (playbackOverlap, [this] { changeTransition ([this] (auto& p) { p.overlapSeconds = playbackOverlap.getValue(); }); });
     commitSlider (playbackTempo, [this] { changeTransition ([this] (auto& p) { p.maximumTempoChangePercent = playbackTempo.getValue(); }); });
 
-    desktopFont.onFamilyChosen = [this] (const juce::String& family)
+    lyricsAppearance.onAppearanceChanged = [this] (const LyricsAppearance& appearance)
     {
-        changeLyrics ([&family] (auto& p) { p.appearance.fontFamily = family; });
+        changeLyrics ([&appearance] (auto& p) { p.appearance = appearance; });
+        return juce::Result::ok();
     };
-    prepareSlider (desktopSize, 8, 96, 0.5, " pt");
-    prepareSlider (desktopLineSpacing, 0, 80, 0.5, " pt");
+    lyricsAppearance.onTranslationChanged = [this] (bool enabled)
+    {
+        changeLyrics ([enabled] (auto& p) { p.translation = enabled; });
+        return juce::Result::ok();
+    };
+    lyricsAppearance.onRomanizationChanged = [this] (bool enabled)
+    {
+        changeLyrics ([enabled] (auto& p) { p.romanization = enabled; });
+        return juce::Result::ok();
+    };
     prepareSlider (desktopOpacity, 25, 100, 1, "%");
-    desktopSize.onValueChange = [this] { changeLyrics ([this] (auto& p) { p.appearance.textSizePoints = static_cast<float> (desktopSize.getValue()); }); };
-    desktopLineSpacing.onValueChange = [this] { changeLyrics ([this] (auto& p) { p.appearance.lineGapPoints = static_cast<float> (desktopLineSpacing.getValue()); }); };
     desktopOpacity.onValueChange = [this] { changeLyrics ([this] (auto& p) { p.opacity = static_cast<float> (desktopOpacity.getValue() / 100.0); }); };
     desktopLines.addItemList ({ "1 line", "2 lines", "3 lines" }, 1);
     desktopLines.onChange = [this] { changeLyrics ([this] (auto& p) { p.lines = desktopLines.getSelectedId(); }); };
@@ -261,8 +229,6 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
     desktopPinned.onClick = [this] { changeLyrics ([this] (auto& p) { p.pinned = desktopPinned.getToggleState(); }); };
     desktopLocked.onClick = [this] { changeLyrics ([this] (auto& p) { p.locked = desktopLocked.getToggleState(); }); };
     desktopClickThrough.onClick = [this] { changeLyrics ([this] (auto& p) { p.clickThrough = desktopClickThrough.getToggleState(); }); };
-    desktopTranslation.onClick = [this] { changeLyrics ([this] (auto& p) { p.translation = desktopTranslation.getToggleState(); }); };
-    desktopRomanization.onClick = [this] { changeLyrics ([this] (auto& p) { p.romanization = desktopRomanization.getToggleState(); }); };
     desktopClickThrough.setTooltip ("Use Settings or the menu bar to restore mouse interaction.");
     desktopCaption.addItemList ({ "Icon only", "Current song", "Current lyric" }, 1);
     prepareSlider (desktopWidth, 80, 360, 1, " pt");
@@ -333,24 +299,27 @@ DailyListeningSettingsPanel::DailyListeningSettingsPanel (PlayerController& c, D
 
 DailyListeningSettingsPanel::~DailyListeningSettingsPanel()
 {
+    lyricsAppearance.commitPendingChanges();
     stopTimer();
     desktop.cancelShortcutRecording();
 }
 
 void DailyListeningSettingsPanel::addTo (juce::Component& parent)
 {
-    desktopFont.setPopupBoundsRoot (parent);
+    lyricsAppearance.addTo (parent);
     for (const auto& control : controls) parent.addAndMakeVisible (*control.component);
 }
 
 void DailyListeningSettingsPanel::bind (SkinComponentBindings& bindings, SkinValidationReport& report)
 {
+    lyricsAppearance.bind (bindings, report);
     for (const auto& control : controls) static_cast<void> (bindings.bind (control.id, *control.component, report));
 }
 
 void DailyListeningSettingsPanel::setActiveSection (std::optional<SettingsSection> section)
 {
     if (activeSection == section) return;
+    if (activeSection == SettingsSection::lyrics) lyricsAppearance.commitPendingChanges();
     activeSection = section;
     if (section != SettingsSection::shortcuts) desktop.cancelShortcutRecording();
     if (section == SettingsSection::shortcuts || section == SettingsSection::about) startTimer (200);
@@ -430,9 +399,6 @@ void DailyListeningSettingsPanel::refreshSliderValues()
 {
     playbackOverlapValue.setText (playbackOverlap.getTextFromValue (playbackOverlap.getValue()), juce::dontSendNotification);
     playbackTempoValue.setText (playbackTempo.getTextFromValue (playbackTempo.getValue()), juce::dontSendNotification);
-    const auto& appearance = lyrics.preferences().appearance;
-    desktopSizeValue.setText (appearance.textSizePoints ? desktopSize.getTextFromValue (*appearance.textSizePoints) : "Follow Skin", juce::dontSendNotification);
-    desktopLineSpacingValue.setText (appearance.lineGapPoints ? desktopLineSpacing.getTextFromValue (*appearance.lineGapPoints) : "Follow Skin", juce::dontSendNotification);
     desktopOpacityValue.setText (desktopOpacity.getTextFromValue (desktopOpacity.getValue()), juce::dontSendNotification);
     desktopWidthValue.setText (desktopWidth.getTextFromValue (desktopWidth.getValue()), juce::dontSendNotification);
     playbackOverlapValue.setEnabled (playbackOverlap.isEnabled());
@@ -461,23 +427,8 @@ void DailyListeningSettingsPanel::refresh()
     desktopPinned.setToggleState (lyric.pinned, juce::dontSendNotification);
     desktopLocked.setToggleState (lyric.locked, juce::dontSendNotification);
     desktopClickThrough.setToggleState (lyric.clickThrough, juce::dontSendNotification);
-    desktopTranslation.setToggleState (lyric.translation, juce::dontSendNotification);
-    desktopRomanization.setToggleState (lyric.romanization, juce::dontSendNotification);
-    desktopFont.setSelectedFamily (lyric.appearance.fontFamily);
-    if (previewAppearance != lyric.appearance)
-    {
-        previewAppearance = lyric.appearance;
-        desktopPreview.setAppearance (previewAppearance);
-    }
-    desktopPreview.setDisplayedCueCount (lyric.lines);
-    desktopPreview.setAnnotationsVisible (lyric.translation, lyric.romanization);
-    desktopPreview.setContentOpacity (lyric.opacity);
-    const auto metrics = desktopPreview.getAppearanceMetrics();
-    if (lyric.appearance.textSizePoints || metrics)
-        desktopSize.setValue (lyric.appearance.textSizePoints.value_or (metrics ? metrics->textSizePoints : 0.0f), juce::dontSendNotification);
-    if (lyric.appearance.lineGapPoints || metrics)
-        desktopLineSpacing.setValue (lyric.appearance.lineGapPoints.value_or (metrics ? metrics->lineGapPoints : 0.0f), juce::dontSendNotification);
-    desktopReset.setEnabled (lyric.appearance != LyricsAppearance {});
+    lyricsAppearance.refreshAppearance (lyric.appearance);
+    lyricsAppearance.setAnnotationsVisible (lyric.translation, lyric.romanization);
     desktopOpacity.setValue (lyric.opacity * 100, juce::dontSendNotification);
     desktopLines.setSelectedId (lyric.lines, juce::dontSendNotification);
     const auto& prefs = desktop.preferences();
