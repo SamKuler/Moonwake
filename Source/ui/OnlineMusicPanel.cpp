@@ -40,7 +40,8 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
     {
         sources.setSearchGroup (searchGroup.getSelectedId());
         if (displayedPage && displayedPage->action == "search")
-            query.record ({ "online", sourceId, providerId, displayedPage->input, juce::String (searchGroup.getSelectedId()) });
+            query.record ({ "online", displayedPage->sourceId, displayedPage->provider,
+                            displayedPage->input, juce::String (searchGroup.getSelectedId()) });
         updateSearchGroup();
         updateActions();
     };
@@ -87,8 +88,8 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
     query.history = &sources.searchHistory();
     query.historyScope = "online";
     history.setComponentID ("online.history");
-    history.setTitle ("Recent online searches");
-    history.setTooltip ("Open recent searches with their catalogue and result type");
+    history.setTitle (query.recentSearchesTitle());
+    history.setTooltip (query.recentSearchesTitle());
     history.onClick = [this] { query.showHistory (&history); };
     reviseSearch.setComponentID ("online.changeSearch");
     reviseSearch.setTitle ("Change search");
@@ -98,7 +99,7 @@ OnlineMusicPanel::OnlineMusicPanel (PlayerController& owner, JuceSkinAdapter& sk
         query.grabKeyboardFocus();
         query.selectAll();
     };
-    query.setTooltip ("Press Down for search history");
+    query.setTooltip ("Down for history.");
     query.onHistoryEdited = [this] (const juce::Result&)
     {
         actionFeedback.clear();

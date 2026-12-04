@@ -1480,6 +1480,13 @@ moonwake.register({name:'Browse fixture',version:'1',providers:[
         {
             groups->setSelectedId (group, juce::sendNotificationSync);
             expectEquals (albumList->getListBoxModel()->getNumRows(), 3);
+            const auto& recent = api.searchHistory().entries();
+            expectEquals (static_cast<int> (std::count_if (recent.begin(), recent.end(), [&] (const auto& entry)
+            {
+                return entry.scope == "online" && entry.source == sourceId
+                    && entry.provider == "rich" && entry.query == "namesakes";
+            })), 1);
+            expect (! recent.empty() && recent.front() == SearchHistoryEntry { "online", sourceId, "rich", "namesakes", juce::String (group) });
         }
         albumList->getListBoxModel()->returnKeyPressed (2);
         if (! completed()) return;

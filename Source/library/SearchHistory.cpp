@@ -8,6 +8,12 @@ juce::File backupOf (const juce::File& file)
     return file.getSiblingFile (file.getFileName() + ".bak");
 }
 
+bool sameSearch (const SearchHistoryEntry& a, const SearchHistoryEntry& b)
+{
+    return a.scope == b.scope && a.source == b.source && a.provider == b.provider
+        && a.query.equalsIgnoreCase (b.query) && (a.scope == "online" || a.filter == b.filter);
+}
+
 bool readHistory (const juce::File& file, std::vector<SearchHistoryEntry>& entries, bool& enabled)
 {
     juce::var data;
@@ -19,8 +25,12 @@ bool readHistory (const juce::File& file, std::vector<SearchHistoryEntry>& entri
     {
         for (const auto* key : { "scope", "source", "provider", "query", "filter" })
             if (! row[key].isString()) return false;
-        loaded.push_back ({ row["scope"].toString(), row["source"].toString(), row["provider"].toString(),
-                            row["query"].toString(), row["filter"].toString() });
+        SearchHistoryEntry entry { row["scope"].toString(), row["source"].toString(), row["provider"].toString(),
+                                   row["query"].toString(), row["filter"].toString() };
+        // Older files stored a separate online entry for every result group, newest first.
+        if (entry.scope != "online" || std::none_of (loaded.begin(), loaded.end(),
+            [&entry] (const auto& saved) { return sameSearch (entry, saved); }))
+            loaded.push_back (std::move (entry));
     }
     entries = std::move (loaded);
     enabled = static_cast<bool> (data["enabled"]);
@@ -34,7 +44,7 @@ SearchHistory::SearchHistory (juce::File target) : file (std::move (target))
     if (! file.exists() && ! backup.exists()) return;
     if (readHistory (file, recent, recording)) return;
     damaged = true;
-    lastStorageError = "Search history needs repair. Open its menu to clear history or change recording.";
+    lastStorageError = "Open Recent Searches to repair search history.";
     recording = false;
     damagedBackup = backup.exists() && ! readHistory (backup, recent, recording);
 }
@@ -96,8 +106,7 @@ juce::Result SearchHistory::remember (SearchHistoryEntry entry)
     entry.query = entry.query.trim();
     if (! recording || entry.query.isEmpty()) return juce::Result::ok();
     auto rows = recent;
-    std::erase_if (rows, [&] (const auto& e) { return e.scope == entry.scope && e.source == entry.source
-        && e.provider == entry.provider && e.query.equalsIgnoreCase (entry.query) && e.filter == entry.filter; });
+    std::erase_if (rows, [&entry] (const auto& saved) { return sameSearch (entry, saved); });
     rows.insert (rows.begin(), std::move (entry));
     if (rows.size() > 100) rows.resize (100);
     if (recent == rows && lastStorageError.isEmpty()) return juce::Result::ok();

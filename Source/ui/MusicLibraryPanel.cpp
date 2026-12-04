@@ -133,8 +133,8 @@ MusicLibraryPanel::MusicLibraryPanel (PlayerController& owner, JuceSkinAdapter& 
     gridSearch.setTextToShowWhenEmpty ("Search playlists", adapter.findColour (juce::TextEditor::textColourId));
     configureCollectionHistory (gridSearch);
     gridSearch.onTextChange = [this] { grid.setQuery (gridSearch.getText()); updateVisibility(); };
-    overviewHistory.setTitle ("Recent searches");
-    overviewHistory.setTooltip ("Open recent searches");
+    overviewHistory.setTitle (gridSearch.recentSearchesTitle());
+    overviewHistory.setTooltip (gridSearch.recentSearchesTitle());
     overviewHistory.onClick = [this] { gridSearch.showHistory (&overviewHistory); };
     grid.onArtworkReadFailure = [this] (const juce::File& file)
         { if (onArtworkReadFailure) onArtworkReadFailure (file); };
@@ -371,12 +371,21 @@ void MusicLibraryPanel::configureCollectionHistory (SearchHistoryEditor& editor)
     if (&editor != &gridSearch) collectionSearch = &editor;
     editor.history = &controller.musicSources().searchHistory();
     editor.historyScope = "local";
-    editor.setTooltip ("Press Down for search history");
+    editor.setTooltip ("Return to save. Down for history.");
     editor.describe = [this] (const auto& entry)
     {
+        if (entry.source == "overview")
+        {
+            if (entry.filter.startsWith ("folders:") && juce::File::isAbsolutePath (entry.filter.substring (8)))
+                return juce::File (entry.filter.substring (8)).getFileName();
+            return entry.filter.substring (0, 1).toUpperCase() + entry.filter.substring (1);
+        }
+        if (entry.source != "collection") return juce::String {};
         for (const auto& collection : collectionItems)
-            if (entry.source == "collection" && collection.id == entry.filter) return collection.name;
-        return entry.filter;
+            if (collection.id == entry.filter) return collection.name;
+        if (entry.filter.startsWith ("folder:") && juce::File::isAbsolutePath (entry.filter.substring (7)))
+            return juce::File (entry.filter.substring (7)).getFileName();
+        return juce::String ("Unavailable collection");
     };
     editor.onReturnKey = [this, &editor]
     {

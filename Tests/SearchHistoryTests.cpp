@@ -28,6 +28,28 @@ public:
         expect (paused.remove (online).wasOk());
         expect (SearchHistory (file).entries().empty());
 
+        beginTest ("Older online searches retain their newest group and distinct providers");
+        const auto older = fixture.getFile().getChildFile ("older.json");
+        expect (older.replaceWithText (R"json({
+            "enabled": true,
+            "entries": [
+                {"scope":"online","source":"catalogue","provider":"archive","query":"Viola","filter":"3"},
+                {"scope":"online","source":"catalogue","provider":"archive","query":"viola","filter":"1"},
+                {"scope":"online","source":"catalogue","provider":"other","query":"Viola","filter":"1"},
+                {"scope":"local","source":"overview","provider":"","query":"Viola","filter":"albums"},
+                {"scope":"local","source":"overview","provider":"","query":"Viola","filter":"artists"}
+            ]
+        })json"));
+        SearchHistory migrated (older);
+        auto latest = online;
+        latest.filter = "3";
+        const SearchHistoryEntry other { "online", "catalogue", "other", "Viola", "1" };
+        const SearchHistoryEntry albums { "local", "overview", {}, "Viola", "albums" };
+        const SearchHistoryEntry artists { "local", "overview", {}, "Viola", "artists" };
+        expect (migrated.entries() == std::vector<SearchHistoryEntry> { latest, other, albums, artists });
+        expect (migrated.remember (online).wasOk());
+        expect (SearchHistory (older).entries() == std::vector<SearchHistoryEntry> { online, other, albums, artists });
+
         beginTest ("Corrupt history keeps the last good entries, blocks automatic writes, and repairs on explicit disable");
         expect (paused.setEnabled (true).wasOk());
         expect (paused.remember (online).wasOk());

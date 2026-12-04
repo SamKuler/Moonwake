@@ -686,8 +686,6 @@ MainComponent::MainComponent()
         if (entry.scope == "queue") librarySearchEditor.setText (entry.query);
         else restoreCollectionSearch (entry);
     };
-    librarySearchHistoryButton.setTitle ("Recent searches");
-    librarySearchHistoryButton.setTooltip ("Open recent searches");
     librarySearchHistoryButton.onClick = [this] { librarySearchEditor.showHistory (&librarySearchHistoryButton); };
 
     calibrationTitleLabel.setText ("Speaker Calibration", juce::dontSendNotification);
@@ -1851,6 +1849,8 @@ void MainComponent::resized()
     listeningPresetControls.restoreEditingState (listeningEdit);
     effectPresetControls.restoreEditingState (effectEdit);
     librarySearchEditor.historyScope = libraryPages ? "local" : "queue";
+    librarySearchHistoryButton.setTitle (librarySearchEditor.recentSearchesTitle());
+    librarySearchHistoryButton.setTooltip (librarySearchEditor.recentSearchesTitle());
     librarySearchHistoryButton.setVisible (librarySearchEditor.isVisible()
         && librarySearchHistoryButton.getParentComponent() != this
         && librarySearchHistoryButton.getParentComponent() != nullptr
