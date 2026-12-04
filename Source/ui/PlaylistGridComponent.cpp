@@ -73,7 +73,6 @@ public:
         setName (collection.name);
         setComponentID (collection.id);
         setTitle (collection.name);
-        setTooltip (collection.name + "\n" + collection.subtitle + "\n" + summaryText (collection));
         cover.setImage (collection.id, collection.name, {});
         repaint();
     }

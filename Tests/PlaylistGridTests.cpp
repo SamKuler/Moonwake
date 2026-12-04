@@ -132,6 +132,25 @@ public:
                 expect (content->getChildComponent (2)->getY() > content->getChildComponent (0)->getY());
             }
 
+            beginTest ("collection cards do not show a tooltip over their cover or metadata");
+            if (viewport != nullptr)
+            {
+                auto* card = viewport->getViewedComponent()->findChildWithID ("playlist:0");
+                expect (card != nullptr);
+                if (card != nullptr)
+                {
+                    const auto coverCentre = card->getChildComponent (0)->getBounds().getCentre();
+                    const juce::Point<int> metadataCentre (coverCentre.x, card->getHeight() - 12);
+                    for (const auto point : { coverCentre, metadataCentre })
+                    {
+                        auto* hovered = card->getComponentAt (point);
+                        expect (hovered == card);
+                        auto* tooltipClient = dynamic_cast<juce::TooltipClient*> (hovered);
+                        expect (tooltipClient == nullptr || tooltipClient->getTooltip().isEmpty());
+                    }
+                }
+            }
+
             beginTest ("query filters names and subtitles and a card dispatches its stable collection ID");
             grid.setQuery (" EVENING ");
             expectEquals (grid.visibleCollectionCount(), 2);
@@ -194,11 +213,11 @@ public:
                     expect (focusedCard != nullptr && focusedCard->hasKeyboardFocus (true));
                     if (focusedCard != nullptr)
                         expectEquals (focusedCard->getComponentID(), juce::String ("playlist:40"));
-                    collections[40].trackCount = 7;
+                    collections[40].name = "Collection 40 Renamed";
                     grid.setCollections (collections, {});
                     expect (focusedCard != nullptr && focusedCard->hasKeyboardFocus (true));
-                    if (auto* focusedButton = dynamic_cast<juce::Button*> (focusedCard.getComponent()))
-                        expect (focusedButton->getTooltip().contains ("7 songs"));
+                    if (focusedCard != nullptr)
+                        expectEquals (focusedCard->getTitle(), collections[40].name);
                     juce::String opened;
                     grid.onOpenCollection = [&] (juce::String id) { opened = std::move (id); };
                     expect (host.getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::returnKey)));
