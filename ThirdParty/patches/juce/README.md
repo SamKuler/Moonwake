@@ -2,7 +2,7 @@
 
 上游固定为 JUCE 9.0.6，commit `654bdbc7a9db0dae90849b44abe91f339e9f0768`。
 
-`cmake/PreparePatchedJuce.cmake` 从本地 Git 对象导出源码，并依次应用四份补丁：
+`cmake/PreparePatchedJuce.cmake` 从本地 Git 对象导出源码，按以下顺序应用补丁。
 
 1. `654bdbc7-vst3-restart-lifecycle.patch`：VST3 主动重配置的 defer/proceed 生命周期、原生返回码与永久退休。
 2. `654bdbc7-graph-render-status.patch`：实际渲染结果与单调序列 revision，复用上游 sequence exchange。

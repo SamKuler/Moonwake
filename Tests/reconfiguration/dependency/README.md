@@ -8,7 +8,7 @@ cmake --build build-dependency -j 6
 ctest --test-dir build-dependency --output-on-failure
 ```
 
-准备器使用固定本地 JUCE Git 对象和正式两份 patch。`dependency-preparation` 验证导出、缓存复用、准备器/patch/许可 provenance 散列，以及错误 patch 的拒绝。patch 字节变化也隔离 JUCE binary 目录，包含 nested juceaide 配置。
+准备器使用固定的本地 JUCE Git 对象和构建清单中的全部补丁。`dependency-preparation` 验证导出、缓存复用、准备器与补丁及许可的散列，并检查错误补丁能否被拒绝。补丁内容变化会隔离 JUCE 构建目录及其嵌套的 juceaide 配置。
 
 `dependency-scanner` 在独立进程发现原生 VST3 ABI fixture。`dependency-contract` 覆盖 defer 的零操作边界、同栈重入、后台 ingress、两个实例、精确原生返回码、可选 setProcessing、实际布局兼容、同值 latency、无 handler 兼容及永久退休。
 

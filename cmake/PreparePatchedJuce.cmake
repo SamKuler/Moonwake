@@ -16,7 +16,11 @@ function(moonwake_prepare_patched_juce out)
     set(commit "654bdbc7a9db0dae90849b44abe91f339e9f0768")
     set(url "https://github.com/juce-framework/JUCE.git")
     set(preparer "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/PreparePatchedJuce.cmake")
-    set(patches 654bdbc7-vst3-restart-lifecycle.patch 654bdbc7-graph-render-status.patch 654bdbc7-manifest-jobserver.patch 654bdbc7-font-compatibility.patch)
+    set(patches
+        654bdbc7-vst3-restart-lifecycle.patch
+        654bdbc7-graph-render-status.patch
+        654bdbc7-manifest-jobserver.patch
+        654bdbc7-font-compatibility.patch)
     file(SHA256 "${preparer}" preparer_sha)
     set(identity "${commit}\n${preparer_sha}\n")
     set(patch_json "")
@@ -58,15 +62,18 @@ function(moonwake_prepare_patched_juce out)
         endif()
         file(ARCHIVE_EXTRACT INPUT "${staging}/juce.tar" DESTINATION "${staging}/source")
         file(REMOVE "${staging}/juce.tar")
+        # The pinned archive contains CRLF sources. Match them against LF patches
+        # with the same conversion rules on every build host.
+        set(apply_patch "${GIT_EXECUTABLE}" -C "${staging}/source" -c core.autocrlf=input apply)
         foreach(patch IN LISTS patches)
             execute_process(COMMAND "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${staging}"
-                "${GIT_EXECUTABLE}" -C "${staging}/source" apply --check "${PREP_PATCH_DIR}/${patch}"
+                ${apply_patch} --check "${PREP_PATCH_DIR}/${patch}"
                 RESULT_VARIABLE status ERROR_VARIABLE error)
             if(NOT status EQUAL 0)
                 message(FATAL_ERROR "JUCE patch check failed (${patch}): ${error}")
             endif()
             execute_process(COMMAND "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${staging}"
-                "${GIT_EXECUTABLE}" -C "${staging}/source" apply --whitespace=nowarn "${PREP_PATCH_DIR}/${patch}"
+                ${apply_patch} --whitespace=nowarn "${PREP_PATCH_DIR}/${patch}"
                 RESULT_VARIABLE status ERROR_VARIABLE error)
             if(NOT status EQUAL 0)
                 message(FATAL_ERROR "JUCE patch application failed (${patch}): ${error}")
