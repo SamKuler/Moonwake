@@ -592,6 +592,58 @@ public:
             expect (root.deleteRecursively());
         }
 
+        beginTest ("CSV playlist import and TXT playback drop retain source order and repeated audio");
+        {
+            const auto root = importFixtureDirectory();
+            expect (root.createDirectory());
+            const auto first = root.getChildFile ("First, mix.wav");
+            const auto second = root.getChildFile ("Second.wav");
+            const auto missing = root.getChildFile ("Missing.wav");
+            expect (writeImportWav (first, "First track"));
+            expect (writeImportWav (second, "Second track"));
+            const auto csv = root.getChildFile ("Imported.csv");
+            expect (csv.replaceWithText ("Track Name,Path\nSecond,Second.wav\nFirst,\"First, mix.wav\"\n"
+                                         "Missing title,Missing.wav\nSecond,Second.wav\n"));
+            LibraryImportService service;
+            bool completed = false;
+            expect (service.startPlaylist (csv, {}, [&] (LibraryImportResult result)
+            {
+                expect (result.playlistImport);
+                expect (result.error.isEmpty(), result.error);
+                expectEquals (result.playlistName, juce::String ("Imported"));
+                expectEquals (result.tracks.size(), size_t { 4 });
+                if (result.tracks.size() == 4)
+                {
+                    expect (result.tracks[0].ok && result.tracks[0].track.file == second);
+                    expect (result.tracks[1].ok && result.tracks[1].track.file == first);
+                    expect (! result.tracks[2].ok && result.tracks[2].track.file == missing);
+                    expectEquals (result.tracks[2].track.title, juce::String ("Missing title"));
+                    expect (result.tracks[3].ok && result.tracks[3].track.file == second);
+                }
+                completed = true;
+            }));
+            expect (dispatchImportUntil ([&] { return completed; }));
+
+            const auto txt = root.getChildFile ("Dropped.txt");
+            expect (txt.replaceWithText ("First, mix.wav\nSecond.wav\nFirst, mix.wav\n"));
+            completed = false;
+            expect (service.start ({ txt }, {}, [&] (LibraryImportResult result)
+            {
+                expect (! result.playlistImport);
+                expect (result.skippedPaths.isEmpty());
+                expectEquals (result.tracks.size(), size_t { 3 });
+                if (result.tracks.size() == 3)
+                {
+                    expect (result.tracks[0].track.file == first);
+                    expect (result.tracks[1].track.file == second);
+                    expect (result.tracks[2].track.file == first);
+                }
+                completed = true;
+            }, LibraryImportService::InputPurpose::playback));
+            expect (dispatchImportUntil ([&] { return completed; }));
+            expect (root.deleteRecursively());
+        }
+
         beginTest ("destroyed playlist importer cannot publish prepared tracks after joining its worker");
         {
             const auto root = importFixtureDirectory();

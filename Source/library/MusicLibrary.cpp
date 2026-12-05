@@ -220,12 +220,13 @@ bool MusicLibrary::replaceTrackAt (size_t index, TrackItem replacement, juce::St
     return true;
 }
 
-juce::String MusicLibrary::createPlaylist (juce::String name)
+juce::String MusicLibrary::createPlaylist (juce::String name, const std::vector<juce::String>& trackIds)
 {
     name = name.trim();
     if (name.isEmpty()) return {};
     SavedPlaylist playlist;
     playlist.name = std::move (name);
+    playlist.entries = makePlaylistEntries (trackIds);
     playlist.createdAtMs = playlist.updatedAtMs = juce::Time::currentTimeMillis();
     playlists.push_back (std::move (playlist));
     return playlists.back().id;
@@ -283,18 +284,27 @@ bool MusicLibrary::movePlaylist (const juce::String& id, int toIndex)
     return true;
 }
 
+std::vector<PlaylistEntry> MusicLibrary::makePlaylistEntries (const std::vector<juce::String>& trackIds)
+{
+    if (std::any_of (trackIds.begin(), trackIds.end(), [&] (const auto& id) { return getTrack (id) == nullptr; }))
+        return {};
+    std::vector<PlaylistEntry> entries;
+    entries.reserve (trackIds.size());
+    for (const auto& id : trackIds)
+    {
+        includeTrackInLibrary (id);
+        entries.push_back ({ juce::Uuid().toString(), id });
+    }
+    return entries;
+}
+
 std::vector<PlaylistEntry> MusicLibrary::addToPlaylist (
     const juce::String& playlistId, const std::vector<juce::String>& trackIds, int insertIndex)
 {
     auto* playlist = editablePlaylist (playlistId);
-    if (playlist == nullptr || playlist->smartRules.has_value() || trackIds.empty() || std::any_of (trackIds.begin(), trackIds.end(),
-        [&] (const auto& id) { return getTrack (id) == nullptr; })) return {};
-    std::vector<PlaylistEntry> added;
-    for (const auto& id : trackIds)
-    {
-        includeTrackInLibrary (id);
-        added.push_back ({ juce::Uuid().toString(), id });
-    }
+    if (playlist == nullptr || playlist->smartRules.has_value()) return {};
+    auto added = makePlaylistEntries (trackIds);
+    if (added.empty()) return {};
     const auto index = insertIndex < 0 ? static_cast<int> (playlist->entries.size())
                                       : juce::jmin (insertIndex, static_cast<int> (playlist->entries.size()));
     playlist->entries.insert (playlist->entries.begin() + index, added.begin(), added.end());

@@ -25,6 +25,12 @@ if (NOT EXISTS "${licenses_dir}/libebur128/COPYING")
     message (FATAL_ERROR "Expected libebur128 license notice in ${licenses_dir}/libebur128/COPYING")
 endif()
 
+file(SHA256 "${CMAKE_CURRENT_LIST_DIR}/../ThirdParty/ashaduri-csv-parser/LICENSE" csv_license_expected)
+file(SHA256 "${licenses_dir}/ashaduri-csv-parser/LICENSE" csv_license_actual)
+if (NOT csv_license_actual STREQUAL csv_license_expected)
+    message(FATAL_ERROR "CSV Parser license differs from pinned source")
+endif()
+
 if (CHANNEL STREQUAL "OPENSOURCE")
     if (NOT EXISTS "${licenses_dir}/juce/LICENSE.md")
         message (FATAL_ERROR "Expected JUCE provenance LICENSE.md in ${licenses_dir}/juce/LICENSE.md")

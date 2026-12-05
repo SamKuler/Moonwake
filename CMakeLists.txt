@@ -370,6 +370,7 @@ set(MOONWAKE_SOURCES
     Source/library/SmartPlaylistRules.cpp
     Source/library/MusicDirectoryScanService.cpp
     Source/playlist/PlaylistFile.cpp
+    Source/playlist/SpotifyPlaylistFile.cpp
     Source/library/LibraryFilter.cpp
     Source/library/LibraryReadBatch.cpp
     Source/library/LibraryImportService.cpp
@@ -541,7 +542,9 @@ add_custom_command(TARGET Moonwake POST_BUILD
         -P "${MOONWAKE_BUNDLE_NOTICES_SCRIPT}"
     VERBATIM)
 
-target_include_directories(Moonwake SYSTEM PRIVATE ThirdParty/signalsmith-stretch)
+target_include_directories(Moonwake SYSTEM PRIVATE
+    ThirdParty/signalsmith-stretch
+    ThirdParty/ashaduri-csv-parser/include)
 target_include_directories(Moonwake
     PRIVATE
         Source
@@ -632,6 +635,9 @@ if (APPLE)
         "${MOONWAKE_INFO_PLIST}"
         "${MOONWAKE_SCANNER_INFO_PLIST}" "$<TARGET_FILE:MoonwakeSourceRunner>" "${MOONWAKE_RUNNER_INFO_PLIST}")
     target_sources(Moonwake PRIVATE ThirdParty/libebur128/COPYING)
+    set_source_files_properties(ThirdParty/ashaduri-csv-parser/LICENSE
+        PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/licenses/ashaduri-csv-parser")
+    target_sources(Moonwake PRIVATE ThirdParty/ashaduri-csv-parser/LICENSE)
     set_source_files_properties(ThirdParty/signalsmith-stretch/LICENSE.txt
         PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/licenses/signalsmith-stretch")
     set_source_files_properties(ThirdParty/signalsmith-stretch/signalsmith-linear/LICENSE.txt
@@ -731,6 +737,10 @@ elseif (WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/libebur128/queue/COPYING"
             "$<TARGET_FILE_DIR:Moonwake>/licenses/libebur128/queue-COPYING"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Moonwake>/licenses/ashaduri-csv-parser"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/ashaduri-csv-parser/LICENSE"
+            "$<TARGET_FILE_DIR:Moonwake>/licenses/ashaduri-csv-parser/LICENSE"
         DEPENDS MoonwakePluginScanner
         VERBATIM
     )
@@ -785,6 +795,7 @@ add_executable(MoonwakeTests
         Source/library/SmartPlaylistRules.cpp
         Source/library/MusicDirectoryScanService.cpp
         Source/playlist/PlaylistFile.cpp
+        Source/playlist/SpotifyPlaylistFile.cpp
         Source/library/LibraryFilter.cpp
         Source/library/LibraryReadBatch.cpp
         Source/library/LibraryImportService.cpp
@@ -945,6 +956,7 @@ add_executable(MoonwakeTests
         Tests/SmartPlaylistRulesTests.cpp
         Tests/MusicDirectoryScanServiceTests.cpp
         Tests/PlaylistFileTests.cpp
+        Tests/SpotifyPlaylistFileTests.cpp
         Tests/PlaylistModelTests.cpp
         Tests/PluginManagerTests.cpp
         Tests/PluginFormatIntegrationTests.cpp
@@ -997,7 +1009,9 @@ add_executable(MoonwakeTests
         Tests/NowPlayingFormatDisplayTests.cpp
 )
 
-target_include_directories(MoonwakeTests SYSTEM PRIVATE ThirdParty/signalsmith-stretch)
+target_include_directories(MoonwakeTests SYSTEM PRIVATE
+    ThirdParty/signalsmith-stretch
+    ThirdParty/ashaduri-csv-parser/include)
 target_include_directories(MoonwakeTests
     PRIVATE
         Source

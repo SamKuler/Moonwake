@@ -41,23 +41,28 @@ LibraryImportService::~LibraryImportService()
 bool LibraryImportService::start (juce::Array<juce::File> inputs,
                                   ProgressCallback progress,
                                   CompletionCallback completion,
-                                  InputPurpose purpose)
+                                  InputPurpose purpose,
+                                  std::vector<TrackItem> playlistLibrary)
 {
-    return startImport (std::move (inputs), {}, purpose, std::move (progress), std::move (completion));
+    return startImport (std::move (inputs), {}, purpose, std::move (progress), std::move (completion),
+                        std::move (playlistLibrary));
 }
 
 bool LibraryImportService::startPlaylist (juce::File playlistFile,
                                           ProgressCallback progress,
-                                          CompletionCallback completion)
+                                          CompletionCallback completion,
+                                          std::vector<TrackItem> playlistLibrary)
 {
-    return startImport ({}, std::move (playlistFile), InputPurpose::library, std::move (progress), std::move (completion));
+    return startImport ({}, std::move (playlistFile), InputPurpose::library, std::move (progress),
+                        std::move (completion), std::move (playlistLibrary));
 }
 
 bool LibraryImportService::startImport (juce::Array<juce::File> inputs,
                                        juce::File playlistFile,
                                        InputPurpose purpose,
                                        ProgressCallback progress,
-                                       CompletionCallback completion)
+                                       CompletionCallback completion,
+                                       std::vector<TrackItem> playlistLibrary)
 {
     if ((inputs.isEmpty() && playlistFile == juce::File()) || ! completion)
         return false;
@@ -74,6 +79,7 @@ bool LibraryImportService::startImport (juce::Array<juce::File> inputs,
 
     pendingInputs = std::move (inputs);
     pendingPlaylistFile = std::move (playlistFile);
+    pendingPlaylistLibrary = std::move (playlistLibrary);
     inputPurpose = purpose;
     progressCallback = std::move (progress);
     completionCallback = std::move (completion);
@@ -82,6 +88,7 @@ bool LibraryImportService::startImport (juce::Array<juce::File> inputs,
     {
         pendingInputs.clear();
         pendingPlaylistFile = juce::File {};
+        pendingPlaylistLibrary.clear();
         progressCallback = {};
         completionCallback = {};
         completionPending->store (false);
@@ -106,7 +113,8 @@ juce::Array<juce::File> LibraryImportService::collectAudioFiles (
     const std::atomic_bool* cancelled,
     juce::StringArray* skippedPaths,
     LibraryDiscoveryLimits limits,
-    InputPurpose purpose)
+    InputPurpose purpose,
+    std::span<const TrackItem> playlistLibrary)
 {
     std::set<juce::String> seen;
     juce::Array<juce::File> files;
@@ -145,11 +153,11 @@ juce::Array<juce::File> LibraryImportService::collectAudioFiles (
     {
         if (isCancelled() || safetyLimitReached)
             break;
-        if (input.existsAsFile())
+        if (nativeFilesystem::isRegularFile (input))
         {
-            if (purpose == InputPurpose::playback && input.hasFileExtension ("m3u;m3u8"))
+            if (purpose == InputPurpose::playback && PlaylistFile::supports (input))
             {
-                const auto playlist = PlaylistFile::read (input);
+                const auto playlist = PlaylistFile::read (input, playlistLibrary);
                 if (skippedPaths != nullptr)
                 {
                     if (! playlist.ok()) skippedPaths->add (playlist.error);
@@ -233,7 +241,7 @@ juce::Array<juce::File> LibraryImportService::collectAudioFiles (
 
 bool LibraryImportService::isSupportedAudioFile (const juce::File& file)
 {
-    return file.existsAsFile() && isSupportedAudioExtension (file.getFileExtension());
+    return isSupportedAudioExtension (file.getFileExtension()) && nativeFilesystem::isRegularFile (file);
 }
 
 namespace
@@ -275,9 +283,10 @@ void LibraryImportService::run()
         result.playlistName = pendingPlaylistFile.getFileNameWithoutExtension();
         if (! cancellationRequested->load())
         {
-            playlist = PlaylistFile::read (pendingPlaylistFile);
+            playlist = PlaylistFile::read (pendingPlaylistFile, pendingPlaylistLibrary);
             result.error = playlist.error;
             result.playlistWarnings = playlist.warnings;
+            result.playlistGroups = std::move (playlist.groups);
             for (const auto& entry : playlist.entries)
                 files.add (entry.file);
         }
@@ -285,8 +294,9 @@ void LibraryImportService::run()
     else
     {
         files = collectAudioFiles (
-            pendingInputs, cancellationRequested.get(), &result.skippedPaths, {}, inputPurpose);
+            pendingInputs, cancellationRequested.get(), &result.skippedPaths, {}, inputPurpose, pendingPlaylistLibrary);
     }
+    pendingPlaylistLibrary.clear();
     result.tracks.reserve (static_cast<size_t> (files.size()));
 
     if (threadShouldExit() || cancellationRequested->load())

@@ -1,4 +1,5 @@
 #include "TrackTagReader.h"
+#include "TrackMetadataText.h"
 
 #include <array>
 #include <cstring>
@@ -60,8 +61,7 @@ bool readBytes (juce::InputStream& input, size_t count, std::vector<unsigned cha
 
 void addArtist (juce::StringArray& result, juce::String name)
 {
-    name = name.substring (0, 1024).trim().replaceCharacters ("\r\n\t", "   ");
-    while (name.contains ("  ")) name = name.replace ("  ", " ");
+    name = moonwake::compactTrackMetadataWhitespace (name.substring (0, 1024));
     if (name.isNotEmpty() && result.size() < 128)
         result.addIfNotAlreadyThere (name);
 }

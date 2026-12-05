@@ -2,6 +2,7 @@
 
 #include "TrackItem.h"
 
+#include <span>
 #include <vector>
 
 struct PlaylistFileEntry
@@ -11,11 +12,19 @@ struct PlaylistFileEntry
     double durationSeconds = -1.0;
 };
 
+struct PlaylistFileGroup
+{
+    juce::String name;
+    size_t firstEntry = 0;
+    size_t count = 0;
+};
+
 struct PlaylistFileReadResult
 {
     std::vector<PlaylistFileEntry> entries;
     juce::StringArray warnings;
     juce::String error;
+    std::vector<PlaylistFileGroup> groups;
 
     [[nodiscard]] bool ok() const noexcept { return error.isEmpty(); }
 };
@@ -26,10 +35,13 @@ public:
     static constexpr size_t maximumFileBytes = 16 * 1024 * 1024;
     static constexpr size_t maximumEntries = 100000;
 
-    // UTF-8 filesystem paths and local file:// URLs. Missing files remain entries;
-    // remote references are skipped with warnings. Fatal errors return no entries.
-    // These operations perform I/O.
-    [[nodiscard]] static PlaylistFileReadResult read (const juce::File&);
+    [[nodiscard]] static bool supports (const juce::File&);
+    [[nodiscard]] static bool usesLibraryMetadata (const juce::File&);
+    [[nodiscard]] static juce::String importWildcard();
+
+    // Local paths and file URLs can remain as unavailable entries. Metadata rows
+    // require a unique library match. These operations perform I/O.
+    [[nodiscard]] static PlaylistFileReadResult read (const juce::File&, std::span<const TrackItem> library = {});
 
     [[nodiscard]] static bool writeM3u8 (const juce::File& target,
                                        const std::vector<TrackItem>& tracks,

@@ -2,10 +2,12 @@
 
 #include "library/TrackMetadataReader.h"
 #include "library/ArtworkStore.h"
+#include "playlist/PlaylistFile.h"
 
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <span>
 #include <vector>
 
 struct LibraryImportProgress
@@ -26,6 +28,7 @@ struct LibraryImportResult
     juce::StringArray artworkWarnings;
     juce::StringArray playlistWarnings;
     juce::String playlistName;
+    std::vector<PlaylistFileGroup> playlistGroups;
     juce::String error;
     bool playlistImport = false;
     bool cancelled = false;
@@ -51,10 +54,12 @@ public:
     bool start (juce::Array<juce::File> inputs,
                 ProgressCallback,
                 CompletionCallback,
-                InputPurpose = InputPurpose::library);
+                InputPurpose = InputPurpose::library,
+                std::vector<TrackItem> playlistLibrary = {});
     bool startPlaylist (juce::File playlistFile,
                         ProgressCallback,
-                        CompletionCallback);
+                        CompletionCallback,
+                        std::vector<TrackItem> playlistLibrary = {});
     void cancel();
     [[nodiscard]] bool isRunning() const noexcept;
 
@@ -63,19 +68,21 @@ public:
         const std::atomic_bool* cancelled = nullptr,
         juce::StringArray* skippedPaths = nullptr,
         LibraryDiscoveryLimits limits = {},
-        InputPurpose = InputPurpose::library);
+        InputPurpose = InputPurpose::library,
+        std::span<const TrackItem> playlistLibrary = {});
     [[nodiscard]] static juce::String audioFileWildcard();
     static bool isSupportedAudioExtension (const juce::String&);
     [[nodiscard]] static bool isSupportedAudioFile (const juce::File&);
 
 private:
     bool startImport (juce::Array<juce::File>, juce::File playlistFile, InputPurpose,
-                      ProgressCallback, CompletionCallback);
+                      ProgressCallback, CompletionCallback, std::vector<TrackItem> playlistLibrary);
     void run() override;
     void postProgress (LibraryImportProgress) const;
 
     juce::Array<juce::File> pendingInputs;
     juce::File pendingPlaylistFile;
+    std::vector<TrackItem> pendingPlaylistLibrary;
     InputPurpose inputPurpose = InputPurpose::library;
     ProgressCallback progressCallback;
     CompletionCallback completionCallback;

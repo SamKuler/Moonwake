@@ -1,6 +1,11 @@
 #include "playlist/PlaylistFile.h"
+#include "fixtures/FileAlias.h"
 
 #include <limits>
+
+#if JUCE_MAC || JUCE_LINUX
+ #include <sys/stat.h>
+#endif
 
 namespace
 {
@@ -296,6 +301,285 @@ public:
             expect (! PlaylistFile::writeM3u8 (playlist, hugeTitle, true, error));
             expect (error.contains ("16 MiB"));
             expectEquals (playlist.loadFileAsString(), juce::String ("original playlist\n"));
+        }
+
+        beginTest ("CSV path columns decode quoted records and preserve order and duplicates");
+        {
+            const auto csv = root.getChildFile ("paths.CSV");
+           #if JUCE_WINDOWS
+            const auto special = root.getChildFile ("Evening, mix.wav");
+           #else
+            const auto special = root.getChildFile ("Evening, \"mix\"\nPt 2.wav");
+           #endif
+            expect (special.replaceWithText ("audio"));
+            const auto quotedPath = "\"" + special.getFileName().replace ("\"", "\"\"") + "\"";
+            const auto contents = juce::String::fromUTF8 ("\xef\xbb\xbf")
+                + "\" Track Name \",File_Path,Unused\r\n\"Evening, pt. 2\"," + quotedPath + ",,\r\n"
+                + "Missing," + missing.getFileName() + ",\r\n\r\n"
+                + "Missing path,,\r\nRepeat," + quotedPath + ",\r\n";
+            expect (csv.replaceWithData (contents.toRawUTF8(), contents.getNumBytesAsUTF8()));
+            const auto result = PlaylistFile::read (csv);
+            expect (result.ok(), result.error);
+            expectEquals (result.warnings.size(), 2);
+            expectEquals (result.entries.size(), size_t { 3 });
+            if (result.entries.size() == 3)
+            {
+                expect (result.entries[0].file == special);
+                expectEquals (result.entries[0].title, juce::String ("Evening, pt. 2"));
+                expect (result.entries[1].file == missing);
+                expect (result.entries[2].file == special);
+            }
+            expect (csv.replaceWithText (quotedPath + "\n" + quotedPath, false, false, nullptr));
+            const auto headerless = PlaylistFile::read (csv);
+            expect (headerless.ok(), headerless.error);
+            expectEquals (headerless.entries.size(), size_t { 2 });
+            if (headerless.entries.size() == 2)
+                for (const auto& entry : headerless.entries) expect (entry.file == special);
+
+            expect (csv.replaceWithText ("Path\n" + quotedPath + "\n\"unfinished\n"));
+            const auto malformed = PlaylistFile::read (csv);
+            expect (! malformed.ok());
+            expect (malformed.entries.empty());
+            expect (csv.replaceWithText ("Path\r\n\r\n"));
+            const auto empty = PlaylistFile::read (csv);
+            expect (empty.ok(), empty.error);
+            expect (empty.entries.empty());
+        }
+
+        beginTest ("TXT treats one line as one path and keeps repeated spaces and leading hash characters");
+        {
+            const auto hash = root.getChildFile ("#note  part  2.wav");
+            expect (hash.replaceWithText ("audio"));
+            const auto txt = root.getChildFile ("paths.txt");
+            const auto contents = juce::String::fromUTF8 ("\xef\xbb\xbf") + "\r\n"
+                + hash.getFileName() + "\r\n"
+                + juce::URL (existing).toString (true) + "\r\n"
+                + hash.getFileName();
+            expect (txt.replaceWithData (contents.toRawUTF8(), contents.getNumBytesAsUTF8()));
+            const auto result = PlaylistFile::read (txt);
+            expect (result.ok(), result.error);
+            expect (result.warnings.isEmpty());
+            expectEquals (result.entries.size(), size_t { 3 });
+            if (result.entries.size() == 3)
+            {
+                expect (result.entries[0].file == hash);
+                expect (result.entries[1].file == existing);
+                expect (result.entries[2].file == hash);
+            }
+        }
+
+        beginTest ("Spotify-style CSV and Apple Music UTF-16 TXT metadata resolve uniquely with album disambiguation");
+        {
+            TrackItem original { existing, juce::String::fromUTF8 (u8"月光 🎵"), 22.0 };
+            original.artist = "Artist, Jr. / Guest";
+            original.artists = { "Artist, Jr.", "Guest" };
+            original.album = "Original";
+            auto remaster = original;
+            remaster.file = root.getChildFile ("remaster.wav");
+            remaster.album = "Remaster";
+            expect (remaster.file.replaceWithText ("audio"));
+            const std::vector library { original, remaster };
+
+            const auto csv = root.getChildFile ("export.csv");
+            expect (csv.replaceWithText (juce::String::fromUTF8 (
+                u8"Track URI,Track Name,Artist Name(s),Album Name,ISRC\r\n"
+                u8"spotify:track:example,月光 🎵,\"Artist\\, Jr., Guest\",Remaster,EXAMPLE\r\n"
+                u8"spotify:track:example,月光 🎵,\"Artist\\, Jr., Guest\",,EXAMPLE\r\n"
+                u8"spotify:track:absent,Missing,Artist,Original,EXAMPLE\r\n"
+                u8"spotify:track:example,月光 🎵,\"Artist\\, Jr., Guest\",Remaster,EXAMPLE")));
+            const auto csvResult = PlaylistFile::read (csv, library);
+            expect (csvResult.ok(), csvResult.error);
+            expectEquals (csvResult.warnings.size(), 2);
+            expectEquals (csvResult.entries.size(), size_t { 2 });
+            for (const auto& entry : csvResult.entries) expect (entry.file == remaster.file);
+
+            const auto txt = root.getChildFile ("Exported from Music.txt");
+            expect (txt.replaceWithText (juce::String::fromUTF8 (
+                u8"Name\tArtist\tComposer\tAlbum\tGrouping\tLocation\r"
+                u8"月光 🎵\tARTIST, JR. / GUEST\t\tOriginal\t\t\r"
+                u8"月光 🎵\tArtist, Jr. / Guest\t\tRemaster\t\t\r"
+                u8"Missing\tArtist\t\tOriginal\t\t\r"), true, true, nullptr));
+            const auto txtResult = PlaylistFile::read (txt, library);
+            expect (txtResult.ok(), txtResult.error);
+            expectEquals (txtResult.warnings.size(), 1);
+            expectEquals (txtResult.entries.size(), size_t { 2 });
+            if (txtResult.entries.size() == 2)
+            {
+                expect (txtResult.entries[0].file == original.file);
+                expect (txtResult.entries[1].file == remaster.file);
+            }
+        }
+
+        beginTest ("Localized text exports are parsed as tables or rejected before creating file references");
+        {
+            TrackItem track { existing, "Evening Song", 22.0 };
+            track.artist = "Local Artist";
+            track.album = "Live Album";
+            const auto text = root.getChildFile ("Localized.txt");
+            expect (text.replaceWithText ("Nom\tArtiste\tAlbum\nEvening Song\tLocal Artist\tLive Album\n"));
+            const auto french = PlaylistFile::read (text, std::span (&track, 1));
+            expect (french.ok(), french.error);
+            expect (french.warnings.isEmpty());
+            expectEquals (french.entries.size(), size_t { 1 });
+            if (french.entries.size() == 1) expect (french.entries.front().file == existing);
+
+            const auto chineseContent = juce::String::fromUTF8 (u8"名称\t艺人\t专辑\t位置\n")
+                + "Evening Song\tLocal Artist\tLive Album\t\nLocation row\t\t\t" + existing.getFileName() + "\n";
+            expect (text.replaceWithText (chineseContent, true, true, nullptr));
+            const auto chinese = PlaylistFile::read (text, std::span (&track, 1));
+            expect (chinese.ok(), chinese.error);
+            expect (chinese.warnings.isEmpty());
+            expectEquals (chinese.entries.size(), size_t { 2 });
+            for (const auto& entry : chinese.entries) expect (entry.file == existing);
+
+            expect (text.replaceWithText ("Name column\tCreator column\tSchema 1.0\n"
+                                          "Evening Song\tLocal Artist\tLive Album\n"));
+            const auto unknown = PlaylistFile::read (text, std::span (&track, 1));
+            expect (! unknown.ok());
+            expect (unknown.entries.empty());
+        }
+
+       #if ! JUCE_WINDOWS
+        beginTest ("A path containing a tab stays a single literal reference");
+        {
+            const auto path = root.getChildFile ("Side\tA.wav");
+            expect (path.replaceWithText ("audio"));
+            const auto text = root.getChildFile ("Literal path.txt");
+            expect (text.replaceWithText (path.getFileName() + "\nSide\tB.wav\n"));
+            const auto result = PlaylistFile::read (text);
+            expect (result.ok(), result.error);
+            expectEquals (result.entries.size(), size_t { 2 });
+            if (result.entries.size() == 2)
+            {
+                expect (result.entries[0].file == path);
+                expect (result.entries[1].file == root.getChildFile ("Side\tB.wav"));
+            }
+
+            expect (text.replaceWithText ("./Side\tB.wav\n" + path.getFileName() + "\n"));
+            const auto explicitPath = PlaylistFile::read (text);
+            expect (explicitPath.ok(), explicitPath.error);
+            expectEquals (explicitPath.entries.size(), size_t { 2 });
+            if (explicitPath.entries.size() == 2)
+            {
+                expect (explicitPath.entries[0].file == root.getChildFile ("Side\tB.wav"));
+                expect (explicitPath.entries[1].file == path);
+            }
+        }
+       #endif
+
+       #if JUCE_MAC || JUCE_LINUX
+        beginTest ("Playlists skip named pipes while retaining links to regular files and missing references");
+        {
+            const auto fifo = root.getChildFile ("pipe.wav");
+            expectEquals (::mkfifo (fifo.getFullPathName().toRawUTF8(), 0600), 0);
+            const auto alias = root.getChildFile ("alias.wav");
+            expect (createTestFileAlias (existing, alias));
+            const auto csv = root.getChildFile ("Special files.csv");
+            expect (csv.replaceWithText ("Path\npipe.wav\nalias.wav\n" + missing.getFileName() + "\n"));
+            const auto result = PlaylistFile::read (csv);
+            expect (result.ok(), result.error);
+            expectEquals (result.warnings.size(), 2);
+            expectEquals (result.entries.size(), size_t { 2 });
+            if (result.entries.size() == 2)
+            {
+                expect (result.entries[0].file == alias);
+                expect (result.entries[1].file == missing);
+            }
+        }
+       #endif
+
+        beginTest ("Metadata matching uses the same whitespace rules as the local track reader");
+        {
+            TrackItem track { existing, juce::String::fromUTF8 (u8"Été Live"), 22.0 };
+            track.artist = "Local Artist";
+            track.album = "Live Album";
+            const auto csv = root.getChildFile ("Normalise.csv");
+           #if JUCE_MAC
+            const auto title = juce::String::fromUTF8 (u8"E\u0301te\u0301  Live");
+           #else
+            const auto title = juce::String::fromUTF8 (u8"Été  Live");
+           #endif
+            expect (csv.replaceWithText ("Title,Artist,Album\n\"" + title + "\",\"Local   Artist\",\"Live\tAlbum\"\n"));
+            const auto result = PlaylistFile::read (csv, std::span (&track, 1));
+            expect (result.ok(), result.error);
+            expect (result.warnings.isEmpty());
+            expectEquals (result.entries.size(), size_t { 1 });
+            if (result.entries.size() == 1) expect (result.entries.front().file == existing);
+        }
+
+        beginTest ("Apple Music XML preserves named groups, referenced order and nonlocal metadata matches");
+        {
+            TrackItem libraryTrack { existing, "Cloud track", 22.0 };
+            libraryTrack.artist = "Artist";
+            libraryTrack.album = "Album";
+            const auto localMusic = root.getChildFile ("Local song.flac");
+            expect (localMusic.replaceWithText ("audio"));
+            const auto xml = root.getChildFile ("Export.xml");
+            const auto contents = juce::String (R"xml(<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>Tracks</key><dict>
+        <key>10</key><dict><key>Name</key><string>Local song</string>
+            <key>Location</key><string>LOCAL_URL</string></dict>
+        <key>20</key><dict><key>Name</key><string>Cloud track</string>
+            <key>Artist</key><string>Artist</string><key>Album</key><string>Album</string></dict>
+    </dict>
+    <key>Playlists</key><array>
+        <dict><key>Name</key><string>Library</string><key>Master</key><true/></dict>
+        <dict><key>Name</key><string>Folder</string><key>Folder</key><true/></dict>
+        <dict><key>Name</key><string>First &amp; second</string><key>Playlist Items</key><array>
+            <dict><key>Track ID</key><integer>20</integer></dict>
+            <dict><key>Track ID</key><integer>10</integer></dict>
+            <dict><key>Track ID</key><integer>20</integer></dict>
+            <dict><key>Track ID</key><integer>42</integer></dict>
+        </array></dict>
+        <dict><key>Name</key><string>Empty</string></dict>
+        <dict><key>Name</key><string>Last</string><key>Playlist Items</key><array>
+            <dict><key>Track ID</key><integer>10</integer></dict>
+        </array></dict>
+    </array>
+</dict></plist>)xml").replace ("LOCAL_URL", juce::URL (localMusic).toString (true));
+            expect (xml.replaceWithText (contents));
+            const auto result = PlaylistFile::read (xml, std::span (&libraryTrack, 1));
+            expect (result.ok(), result.error);
+            expectEquals (result.warnings.size(), 1);
+            expectEquals (result.groups.size(), size_t { 3 });
+            expectEquals (result.entries.size(), size_t { 4 });
+            if (result.groups.size() == 3 && result.entries.size() == 4)
+            {
+                expectEquals (result.groups[0].name, juce::String ("First & second"));
+                expectEquals (result.groups[0].count, size_t { 3 });
+                expectEquals (result.groups[1].firstEntry, size_t { 3 });
+                expectEquals (result.groups[1].count, size_t { 0 });
+                expectEquals (result.groups[2].firstEntry, size_t { 3 });
+                expectEquals (result.groups[2].count, size_t { 1 });
+                expect (result.entries[0].file == existing);
+                expect (result.entries[1].file == localMusic);
+                expect (result.entries[2].file == existing);
+                expect (result.entries[3].file == localMusic);
+            }
+        }
+
+        beginTest ("An empty structured document does not create a playlist while a named empty Spotify playlist does");
+        {
+            for (const auto* filename : { "empty.xml", "empty.json" })
+            {
+                const auto file = root.getChildFile (filename);
+                expect (file.create().wasOk());
+                const auto result = PlaylistFile::read (file);
+                expect (! result.ok());
+                expect (result.groups.empty());
+            }
+
+            const auto spotify = root.getChildFile ("Playlist1.json");
+            expect (spotify.replaceWithText (R"({"playlists":[]})"));
+            expect (! PlaylistFile::read (spotify).ok());
+            expect (spotify.replaceWithText (R"({"playlists":[{"name":"Empty","items":[]}]})"));
+            const auto result = PlaylistFile::read (spotify);
+            expect (result.ok(), result.error);
+            expect (result.entries.empty());
+            expectEquals (result.groups.size(), size_t { 1 });
+            if (result.groups.size() == 1) expectEquals (result.groups.front().name, juce::String ("Empty"));
         }
 
         expect (root.deleteRecursively());

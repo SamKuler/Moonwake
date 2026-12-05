@@ -1,6 +1,8 @@
 #include "TrackMetadataReader.h"
 #include "audio/AudioFormatName.h"
 #include "audio/ObjectAudioReader.h"
+#include "platform/FilesystemPath.h"
+#include "TrackMetadataText.h"
 #include "TrackTagReader.h"
 
 #include "library/ArtworkExtractor.h"
@@ -25,11 +27,7 @@ juce::String normaliseKey (juce::String key)
 
 juce::String sanitiseMetadataText (juce::String value)
 {
-    value = value.substring (0, 1024).trim()
-                 .replaceCharacters ("\r\n\t", "   ");
-    while (value.contains ("  "))
-        value = value.replace ("  ", " ");
-    return value;
+    return moonwake::compactTrackMetadataWhitespace (value.substring (0, 1024));
 }
 
 juce::String valueForAliases (const juce::StringPairArray& metadata,
@@ -225,9 +223,12 @@ TrackMetadataResult TrackMetadataReader::read (const juce::File& file,
                              : file.getFileName();
     result.track.available = false;
 
-    if (! file.existsAsFile())
+    const auto status = nativeFilesystem::fileStatus (file);
+    if (! std::filesystem::is_regular_file (status))
     {
-        result.error = "Audio file not found: " + file.getFullPathName();
+        result.error = (status.type() == std::filesystem::file_type::not_found ? "Audio file not found: "
+                                                                              : "Not a readable audio file: ")
+                     + file.getFullPathName();
         return result;
     }
 

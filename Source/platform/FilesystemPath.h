@@ -23,4 +23,15 @@ namespace nativeFilesystem
     return juce::File (juce::String::fromUTF8 (path.c_str()));
 #endif
 }
+
+[[nodiscard]] inline std::filesystem::file_status fileStatus (const juce::File& file)
+{
+    std::error_code error;
+    return std::filesystem::status (toNativePath (file), error);
+}
+
+[[nodiscard]] inline bool isRegularFile (const juce::File& file)
+{
+    return std::filesystem::is_regular_file (fileStatus (file));
+}
 } // namespace nativeFilesystem

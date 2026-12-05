@@ -275,29 +275,49 @@ juce::String PlayerController::importPreparedPlaylist (juce::String name,
                                                        std::vector<TrackMetadataResult> prepared,
                                                        juce::String* warningMessage)
 {
+    std::vector<PreparedPlaylist> playlists;
+    playlists.push_back ({ std::move (name), std::move (prepared) });
+    return importPreparedPlaylists (std::move (playlists), warningMessage);
+}
+
+juce::String PlayerController::importPreparedPlaylists (std::vector<PreparedPlaylist> playlists,
+                                                        juce::String* warningMessage)
+{
     if (warningMessage != nullptr) warningMessage->clear();
-    if (name.trim().isEmpty())
+    if (playlists.empty()) return {};
+    juce::StringArray artworkCandidates;
+    if (std::any_of (playlists.begin(), playlists.end(), [] (const auto& item) { return item.name.trim().isEmpty(); }))
     {
-        juce::StringArray artworkCandidates;
-        for (const auto& metadata : prepared) artworkCandidates.add (metadata.track.artworkCacheKey);
+        for (const auto& item : playlists)
+            for (const auto& metadata : item.tracks) artworkCandidates.add (metadata.track.artworkCacheKey);
         discardUnreferencedArtwork (artworkCandidates);
         lastStatusMessage = "Enter a playlist name.";
         return {};
     }
+
     synchronizePlayback();
-    juce::StringArray warnings, artworkCandidates;
-    std::vector<juce::String> ids;
-    for (auto& metadata : prepared) ids.push_back (storePreparedLibraryTrack (metadata, warnings, artworkCandidates));
-    const auto id = library.createPlaylist (std::move (name));
-    library.addToPlaylist (id, ids);
+    juce::StringArray warnings;
+    juce::String firstId;
+    size_t entryCount = 0;
+    for (auto& item : playlists)
+    {
+        std::vector<juce::String> ids;
+        ids.reserve (item.tracks.size());
+        for (auto& metadata : item.tracks)
+            ids.push_back (storePreparedLibraryTrack (metadata, warnings, artworkCandidates));
+        auto id = library.createPlaylist (std::move (item.name), ids);
+        if (firstId.isEmpty()) firstId = std::move (id);
+        entryCount += ids.size();
+    }
     refreshQueueMetadata();
     ++stateRevision;
     discardUnreferencedArtwork (artworkCandidates);
     auto playbackWarning = refreshUpcomingPlayback() ? juce::String {} : " " + lastStatusMessage;
     if (! warnings.isEmpty()) playbackWarning += " Artwork warnings: " + warnings.joinIntoString (", ");
     if (warningMessage != nullptr) *warningMessage = playbackWarning.trim();
-    lastStatusMessage = "Imported playlist with " + juce::String (static_cast<int> (ids.size())) + " entries." + playbackWarning;
-    return id;
+    const auto destination = playlists.size() == 1 ? juce::String ("playlist") : juce::String (playlists.size()) + " playlists";
+    lastStatusMessage = "Imported " + destination + " with " + juce::String (entryCount) + " entries." + playbackWarning;
+    return firstId;
 }
 
 juce::String PlayerController::createSavedPlaylist (juce::String name)

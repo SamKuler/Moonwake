@@ -51,7 +51,7 @@ public:
     juce::String upsertTrack (TrackItem);
     bool replaceTrack (const juce::String& id, TrackItem);
 
-    juce::String createPlaylist (juce::String name);
+    juce::String createPlaylist (juce::String name, const std::vector<juce::String>& trackIds = {});
     juce::String createSmartPlaylist (juce::String name, SmartPlaylistRules);
     bool setSmartPlaylistRules (const juce::String& id, SmartPlaylistRules);
     juce::String materializeSmartPlaylist (const juce::String& id, juce::String name,
@@ -98,5 +98,6 @@ private:
     void includeTrackInLibrary (const juce::String& id);
     bool replaceTrackAt (size_t index, TrackItem, juce::String fileIdentity);
     SavedPlaylist* editablePlaylist (const juce::String& id);
+    std::vector<PlaylistEntry> makePlaylistEntries (const std::vector<juce::String>& trackIds);
     bool validEntries (const std::vector<PlaylistEntry>&) const;
 };

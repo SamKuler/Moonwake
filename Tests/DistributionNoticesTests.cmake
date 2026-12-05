@@ -6,6 +6,7 @@ set(notice "${root}/Resources/Licenses/APPSTORE_THIRD_PARTY_NOTICES.md")
 file(REMOVE_RECURSE "${BUNDLE_DIR}")
 file(MAKE_DIRECTORY "${licenses}/libebur128")
 file(COPY "${root}/ThirdParty/libebur128/COPYING" DESTINATION "${licenses}/libebur128")
+file(COPY "${root}/ThirdParty/ashaduri-csv-parser/LICENSE" DESTINATION "${licenses}/ashaduri-csv-parser")
 
 function(verify_bundle channel expected_success)
     execute_process(COMMAND "${CMAKE_COMMAND}"

@@ -1093,6 +1093,37 @@ public:
             expectEquals (restored.getPlaylist().getSelectedTrack()->id, snapshot.playlist.getSelectedTrack()->id);
         }
 
+        beginTest ("batch import keeps distinct named playlists, repeats and entry order");
+        {
+            PlayerController controller (std::make_unique<LibraryAudioBackend>());
+            const auto firstId = controller.importPreparedPlaylists ({
+                { "First", { reader.read (a), reader.read (b), reader.read (a) } },
+                { "Empty", {} },
+                { "Last", { reader.read (b), reader.read (a) } }
+            });
+            const auto& library = controller.getLibrary();
+            const auto& imported = library.getPlaylists();
+            expectEquals (imported.size(), static_cast<size_t> (3));
+            if (imported.size() == 3)
+            {
+                expectEquals (imported[0].id, firstId);
+                expectEquals (imported[0].name, juce::String ("First"));
+                expectEquals (imported[1].name, juce::String ("Empty"));
+                expectEquals (imported[2].name, juce::String ("Last"));
+                expect (imported[1].entries.empty());
+                const auto trackIds = [] (const SavedPlaylist& playlist)
+                {
+                    juce::StringArray ids;
+                    for (const auto& entry : playlist.entries) ids.add (entry.trackId);
+                    return ids;
+                };
+                const auto aId = idFor (controller, a);
+                const auto bId = idFor (controller, b);
+                expect (trackIds (imported[0]) == juce::StringArray { aId, bId, aId });
+                expect (trackIds (imported[2]) == juce::StringArray { bId, aId });
+            }
+        }
+
         beginTest ("failed playlist reimports retain restored unavailable metadata and discard unused staged artwork");
         {
             const auto audioFile = root.getChildFile ("tagged-missing.wav");

@@ -99,8 +99,14 @@ public:
                                       const juce::String& targetCollectionId,
                                       juce::String* warningMessage = nullptr);
     bool playDroppedTracks (std::vector<TrackMetadataResult>, juce::String* warningMessage = nullptr);
+    struct PreparedPlaylist
+    {
+        juce::String name;
+        std::vector<TrackMetadataResult> tracks;
+    };
     juce::String importPreparedPlaylist (juce::String name, std::vector<TrackMetadataResult>,
                                         juce::String* warningMessage = nullptr);
+    juce::String importPreparedPlaylists (std::vector<PreparedPlaylist>, juce::String* warningMessage = nullptr);
     juce::String createSavedPlaylist (juce::String name);
     juce::String createSmartPlaylist (juce::String name, const SmartPlaylistRules&);
     bool updateSmartPlaylist (const juce::String& id, juce::String name, const SmartPlaylistRules&);

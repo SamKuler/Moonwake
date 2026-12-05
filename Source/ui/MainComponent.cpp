@@ -2485,7 +2485,7 @@ void MainComponent::chooseFiles()
 {
     fileChooser = std::make_unique<juce::FileChooser> ("Add music files or folders",
                                                        juce::File{},
-                                                       LibraryImportService::audioFileWildcard() + ";*.m3u;*.m3u8");
+                                                       LibraryImportService::audioFileWildcard() + ";" + PlaylistFile::importWildcard());
 
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode
                                   | juce::FileBrowserComponent::canSelectFiles
@@ -2516,7 +2516,7 @@ bool MainComponent::isInterestedInFileDrag (const juce::StringArray& files)
     for (const auto& path : files)
     {
         const juce::File file (path);
-        if (file.isDirectory() || LibraryImportService::isSupportedAudioFile (file) || file.hasFileExtension ("m3u;m3u8"))
+        if (file.isDirectory() || LibraryImportService::isSupportedAudioFile (file) || PlaylistFile::supports (file))
             return true;
     }
     return false;
@@ -2687,12 +2687,13 @@ void MainComponent::startLibraryImport (juce::Array<juce::File> files, LibraryIm
             ? (musicLibraryPanel.page() == MusicLibraryPanel::Page::overview ? juce::String ("all")
                                                                            : controller.getLibraryCollectionId())
             : juce::String ("queue");
-        juce::Array<juce::File> audioFiles;
+        juce::Array<juce::File> audioFiles, playlists;
         for (const auto& file : files)
-            if (file.hasFileExtension ("m3u;m3u8"))
-                pendingLibraryImports.push_back ({ {}, file, target, {} });
+            if (PlaylistFile::supports (file) && ! file.isDirectory()) playlists.add (file);
             else audioFiles.add (file);
         if (! audioFiles.isEmpty()) pendingLibraryImports.push_back ({ std::move (audioFiles), {}, target, {} });
+        for (const auto& playlist : playlists)
+            pendingLibraryImports.push_back ({ {}, playlist, target, {} });
     }
     if (hasNewFiles && musicDirectoryScanService.isRunning())
     {
@@ -2735,19 +2736,35 @@ void MainComponent::startLibraryImport (juce::Array<juce::File> files, LibraryIm
             }
             else if (result.playlistImport)
             {
-                const auto id = safeThis->controller.importPreparedPlaylist (result.playlistName, std::move (result.tracks), &message);
-                error = id.isEmpty();
+                juce::String firstPlaylistId;
+                if (result.playlistGroups.empty())
+                    firstPlaylistId = safeThis->controller.importPreparedPlaylist (result.playlistName, std::move (result.tracks), &message);
+                else
+                {
+                    std::vector<PlayerController::PreparedPlaylist> playlists;
+                    playlists.reserve (result.playlistGroups.size());
+                    for (auto& group : result.playlistGroups)
+                    {
+                        const auto first = result.tracks.begin() + static_cast<std::ptrdiff_t> (group.firstEntry);
+                        const auto end = first + static_cast<std::ptrdiff_t> (group.count);
+                        playlists.push_back ({ std::move (group.name), { std::make_move_iterator (first), std::make_move_iterator (end) } });
+                    }
+                    firstPlaylistId = safeThis->controller.importPreparedPlaylists (std::move (playlists), &message);
+                }
+                error = firstPlaylistId.isEmpty();
                 if (error) message = safeThis->controller.getLastStatusMessage();
                 if (! error && safeThis->musicLibraryPanel.isActive()
                     && safeThis->musicLibraryPanel.page() == MusicLibraryPanel::Page::collection
                     && safeThis->controller.getLibraryCollectionId() == request.collectionId)
-                    safeThis->musicLibraryPanel.selectCollection ("playlist:" + id);
+                    safeThis->musicLibraryPanel.selectCollection ("playlist:" + firstPlaylistId);
             }
             else safeThis->controller.importPreparedTracks (std::move (result.tracks), request.collectionId, &message);
             for (const auto* warnings : { &result.skippedPaths, &result.artworkWarnings, &result.playlistWarnings })
                 if (! warnings->isEmpty())
                     message += " " + warnings->joinIntoString (" ");
             if (message.isNotEmpty()) safeThis->showStatus (message.trim(), true);
+            else if (result.playlistImport && ! error)
+                safeThis->showStatus (safeThis->controller.getLastStatusMessage(), false);
             safeThis->refreshPlaylist();
             safeThis->updateTransportState();
         }
@@ -2759,9 +2776,13 @@ void MainComponent::startLibraryImport (juce::Array<juce::File> files, LibraryIm
             safeThis->dispatchQueuedTransportCommands();
         });
     };
+    std::vector<TrackItem> playlistLibrary;
+    if (PlaylistFile::usesLibraryMetadata (request.playlistFile)
+        || std::any_of (request.files.begin(), request.files.end(), PlaylistFile::usesLibraryMetadata))
+        playlistLibrary = controller.getLibrary().getTracks();
     const auto started = request.playlistFile != juce::File()
-        ? libraryImportService.startPlaylist (request.playlistFile, progress, completion)
-        : libraryImportService.start (request.files, progress, completion, request.purpose);
+        ? libraryImportService.startPlaylist (request.playlistFile, progress, completion, std::move (playlistLibrary))
+        : libraryImportService.start (request.files, progress, completion, request.purpose, std::move (playlistLibrary));
     if (! started)
     {
         setLibraryImportRunning (false);
@@ -2777,7 +2798,7 @@ void MainComponent::startLibraryImport (juce::Array<juce::File> files, LibraryIm
 
 void MainComponent::choosePlaylistImport()
 {
-    fileChooser = std::make_unique<juce::FileChooser> ("Import playlist", juce::File{}, "*.m3u;*.m3u8");
+    fileChooser = std::make_unique<juce::FileChooser> ("Import playlist", juce::File{}, PlaylistFile::importWildcard());
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
         | juce::FileBrowserComponent::canSelectMultipleItems,
         [safeThis = juce::Component::SafePointer<MainComponent> (this)] (const juce::FileChooser& chooser)
