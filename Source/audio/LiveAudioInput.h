@@ -20,6 +20,7 @@ struct LiveInputStatus
     double sampleRate = 0.0;
     int channels = 0;
     uint64_t underruns = 0, overruns = 0;
+    bool waitingForInput = false;
 };
 
 // Control methods and status snapshots run on the message thread. AudioSource

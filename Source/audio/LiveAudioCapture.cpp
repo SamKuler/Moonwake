@@ -80,6 +80,32 @@ public:
 
     juce::String start() override
     {
+#if JUCE_MAC
+        switch (microphoneAccess (true))
+        {
+            case MicrophoneAccess::pending: awaitingPermission = true; return {};
+            case MicrophoneAccess::denied:  sink.failed (CaptureFailure::inputPermission); return {};
+            case MicrophoneAccess::granted: break;
+        }
+#endif
+        return startDevice();
+    }
+
+#if JUCE_MAC
+    bool waiting() const noexcept override { return awaitingPermission; }
+    void poll() override
+    {
+        if (! awaitingPermission) return;
+        const auto access = microphoneAccess (false);
+        if (access == MicrophoneAccess::pending) return;
+        awaitingPermission = false;
+        if (access == MicrophoneAccess::denied) sink.failed (CaptureFailure::inputPermission);
+        else if (startDevice().isNotEmpty()) sink.failed (CaptureFailure::deviceError);
+    }
+#endif
+
+    juce::String startDevice()
+    {
         stopping.store (false);
         startedOnce.store (false);
         type->addListener (this);
@@ -162,6 +188,9 @@ private:
     CaptureFormat formatValue;
     std::atomic_bool stopping { true }, startedOnce { false };
     bool listening = false;
+#if JUCE_MAC
+    bool awaitingPermission = false;
+#endif
 };
 } // namespace
 

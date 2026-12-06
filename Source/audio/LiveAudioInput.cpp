@@ -29,6 +29,7 @@ juce::String failureMessage (moonwake::live::CaptureFailure failure)
         case Failure::none:          return {};
         case Failure::deviceStopped: return "Audio input stopped. Check its connection and start the input again.";
         case Failure::deviceError:   return "Audio input failed. Check input permissions and device settings, then start it again.";
+        case Failure::inputPermission: return juce::String::fromUTF8 ("Microphone access is off. Allow Moonwake in System Settings → Privacy & Security → Microphone to monitor this input.");
         case Failure::formatChanged: return "The input audio format changed. Start the input again to use the new format.";
         case Failure::unsupportedOutput: return juce::String::fromUTF8 ("This live input requires an output at 8–384 kHz with a smaller audio buffer. Choose a compatible output rate and buffer size, then start the input again.");
         case Failure::cleanupFailed: return "System audio could not stop completely. Quit Moonwake to release audio capture and restore source sound.";
@@ -115,6 +116,7 @@ public:
     {
         stopTimer();
         accepting.store (false);
+        disableRender();
         if (capture != nullptr)
         {
             const auto stopError = capture->stop();
@@ -122,7 +124,6 @@ public:
                 lastError = lastError.isEmpty() ? stopError : lastError + " " + stopError;
             capture.reset();
         }
-        disableRender();
         active.store (false);
     }
 
@@ -149,7 +150,8 @@ public:
     {
         serviceFailure();
         return { isActive(), inputName, lastError, inputFormat.sampleRate,
-                 inputFormat.channels, underruns.load(), overruns.load() };
+                 inputFormat.channels, underruns.load(), overruns.load(),
+                 capture && capture->waiting() };
     }
 
     void prepare (int blockSize, double rate)

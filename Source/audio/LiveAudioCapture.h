@@ -17,7 +17,8 @@ enum class CaptureFailure
     formatChanged,
     invalidBuffer,
     cleanupFailed,
-    unsupportedOutput
+    unsupportedOutput,
+    inputPermission
 };
 
 struct CaptureFormat
@@ -50,12 +51,15 @@ public:
     virtual juce::String stop() = 0;
     // Called on the control thread to validate deferred native property changes.
     virtual void poll() {}
+    virtual bool waiting() const noexcept { return false; }
 };
 
 std::vector<LiveInputDevice> inputDevices();
 std::unique_ptr<LiveAudioCapture> openCapture (const juce::String& id, CaptureSink&,
                                              juce::String& error);
 #if JUCE_MAC
+enum class MicrophoneAccess { pending, granted, denied };
+MicrophoneAccess microphoneAccess (bool requestIfNeeded);
 bool systemAudioAvailable() noexcept;
 std::unique_ptr<LiveAudioCapture> openSystemAudioCapture (CaptureSink&, juce::String& error);
 #endif

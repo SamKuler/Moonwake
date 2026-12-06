@@ -18,8 +18,9 @@ mkdir -p "$output_dir"
 staging_dir="$(mktemp -d "$output_dir/.moonwake-package.XXXXXX")"
 trap 'rm -rf "$staging_dir"' EXIT
 mkdir "$staging_dir/payload"
-ditto "$app_bundle" "$staging_dir/payload/Moonwake.app"
 staged_app="$staging_dir/payload/Moonwake.app"
+ditto "$app_bundle" "$staged_app"
+python3 "$repo_root/scripts/verify-macos-audio-permissions.py" "$staged_app"
 load_commands="$(otool -L "$staged_app/Contents/MacOS/Moonwake")"
 if [[ "$load_commands" == *"@rpath/libooa.0.dylib ("* ]]; then
     if [[ $# -ne 4 ]]; then

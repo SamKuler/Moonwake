@@ -281,7 +281,6 @@ if (APPLE)
     target_compile_definitions(MoonwakeSourceRunner PRIVATE JUCE_USE_CURL=0)
     target_link_libraries(MoonwakeSourceRunner PRIVATE juce::juce_core MoonwakeSourceBridgeResource
         "-framework JavaScriptCore" "-framework Foundation" "-framework Security" z ${MOONWAKE_SOURCE_HTTP_LIBRARIES})
-
 endif()
 
 juce_add_plugin(MoonwakeHostingFixture
@@ -469,11 +468,15 @@ juce_add_gui_app(Moonwake
     ICON_BIG "Resources/AppIcon.svg"
     VERSION "${PROJECT_VERSION}"
     BUILD_VERSION "${PROJECT_VERSION}"
+    HARDENED_RUNTIME_ENABLED TRUE
+    HARDENED_RUNTIME_OPTIONS com.apple.security.cs.disable-library-validation com.apple.security.device.audio-input
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "Moonwake uses your microphone or audio interface for live input monitoring and effects."
     PLIST_TO_MERGE [=[<plist><dict>
+        <key>NSMotionUsageDescription</key>
+        <string>Moonwake uses headphone motion to keep the sound field in place as you turn your head.</string>
         <key>NSAudioCaptureUsageDescription</key>
         <string>Moonwake processes system audio through your effect chain and plays it through your selected output.</string>
-        <key>NSMicrophoneUsageDescription</key>
-        <string>Moonwake uses your selected audio input for live effect processing.</string>
         <key>NSLocalNetworkUsageDescription</key>
         <string>Moonwake connects to the WebDAV music servers you configure on your local network.</string>
         <key>NSAppTransportSecurity</key>
@@ -626,14 +629,13 @@ add_dependencies(Moonwake MoonwakePluginScanner)
 
 if (APPLE)
     add_dependencies(Moonwake MoonwakeSourceRunner)
-    get_target_property(MOONWAKE_RUNNER_INFO_PLIST MoonwakeSourceRunner MACOSX_BUNDLE_INFO_PLIST)
+    set(moonwake_helpers MoonwakePluginScanner MoonwakeSourceRunner)
+    set(moonwake_bundle "$<TARGET_BUNDLE_DIR:Moonwake>")
+    set(moonwake_helpers_dir "${moonwake_bundle}/Contents/Helpers")
     get_target_property(MOONWAKE_INFO_PLIST Moonwake MACOSX_BUNDLE_INFO_PLIST)
-    get_target_property(MOONWAKE_SCANNER_INFO_PLIST MoonwakePluginScanner MACOSX_BUNDLE_INFO_PLIST)
-    # Bundle metadata changes must also re-embed the helper and refresh both signatures.
+    get_target_property(moonwake_entitlements Moonwake XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS)
     set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS
-        "$<TARGET_FILE:MoonwakePluginScanner>"
-        "${MOONWAKE_INFO_PLIST}"
-        "${MOONWAKE_SCANNER_INFO_PLIST}" "$<TARGET_FILE:MoonwakeSourceRunner>" "${MOONWAKE_RUNNER_INFO_PLIST}")
+        "${MOONWAKE_INFO_PLIST}" "${moonwake_entitlements}")
     target_sources(Moonwake PRIVATE ThirdParty/libebur128/COPYING)
     set_source_files_properties(ThirdParty/ashaduri-csv-parser/LICENSE
         PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/licenses/ashaduri-csv-parser")
@@ -672,21 +674,41 @@ if (APPLE)
         "-framework CoreAudioKit"
         "-framework MediaPlayer"
     )
+    set(MOONWAKE_SIGNING_IDENTITY "" CACHE STRING
+        "Local macOS code signing identity (full certificate name or SHA-1 fingerprint)")
     option(MOONWAKE_ADHOC_SIGN_LOCAL_BUILDS
-        "Ad-hoc sign local Moonwake bundles after embedding the scanner helper" ON)
-    add_custom_command(TARGET Moonwake POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory
-            "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers"
-        COMMAND ${CMAKE_COMMAND} -E rm -rf
-            "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakePluginScanner.app"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "$<TARGET_BUNDLE_DIR:MoonwakePluginScanner>"
-            "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakePluginScanner.app"
-        COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakeSourceRunner.app"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_BUNDLE_DIR:MoonwakeSourceRunner>"
-            "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakeSourceRunner.app"
-        VERBATIM
-    )
+        "Ad-hoc sign local Moonwake bundles when no signing identity is configured" ON)
+    set(moonwake_signer "${MOONWAKE_SIGNING_IDENTITY}")
+    if (moonwake_signer STREQUAL "")
+        if (MOONWAKE_ADHOC_SIGN_LOCAL_BUILDS)
+            set(moonwake_signer "-")
+        endif()
+    elseif (moonwake_signer STREQUAL "-")
+        message(FATAL_ERROR "For ad-hoc signing, leave MOONWAKE_SIGNING_IDENTITY empty.")
+    endif()
+    if (NOT moonwake_signer STREQUAL "")
+        # Xcode's automatic signing would replace the post-build signature and request a timestamp.
+        set_target_properties(Moonwake ${moonwake_helpers}
+            PROPERTIES XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO)
+        if (MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER)
+            set_target_properties(MediaRemoteAdapter PROPERTIES XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO)
+        endif()
+    endif()
+    # Re-run the post-build steps when switching identities in an existing build tree.
+    set(moonwake_signing_config "${CMAKE_CURRENT_BINARY_DIR}/generated/MoonwakeSigner.txt")
+    file(CONFIGURE OUTPUT "${moonwake_signing_config}" CONTENT "@moonwake_signer@\n" @ONLY)
+    set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS "${moonwake_signing_config}")
+    foreach(helper IN LISTS moonwake_helpers)
+        # Re-embed and re-sign whenever a helper's executable or bundle metadata changes.
+        get_target_property(helper_plist ${helper} MACOSX_BUNDLE_INFO_PLIST)
+        set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:${helper}>" "${helper_plist}")
+        set(helper_bundle "${moonwake_helpers_dir}/${helper}.app")
+        list(APPEND moonwake_embedded_helpers "${helper_bundle}")
+        add_custom_command(TARGET Moonwake POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "${helper_bundle}"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_BUNDLE_DIR:${helper}>" "${helper_bundle}"
+            VERBATIM)
+    endforeach()
     if (MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER)
         add_custom_command(TARGET Moonwake POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory
@@ -706,23 +728,19 @@ if (APPLE)
                 "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/mediaremote-adapter.pl"
             VERBATIM)
     endif()
-    if (MOONWAKE_ADHOC_SIGN_LOCAL_BUILDS)
+    if (NOT moonwake_signer STREQUAL "")
+        set(moonwake_codesign /usr/bin/codesign --force --timestamp=none --sign "${moonwake_signer}")
         if (MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER)
+            set(moonwake_adapter "${moonwake_bundle}/Contents/Frameworks/MediaRemoteAdapter.framework")
             add_custom_command(TARGET Moonwake POST_BUILD
-                COMMAND /usr/bin/codesign --force --sign - --timestamp=none
-                    "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/MediaRemoteAdapter.framework"
-                VERBATIM
-            )
+                COMMAND ${moonwake_codesign} "${moonwake_adapter}"
+                VERBATIM)
         endif()
         add_custom_command(TARGET Moonwake POST_BUILD
-            COMMAND /usr/bin/codesign --force --sign - --timestamp=none
-                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakePluginScanner.app"
-            COMMAND /usr/bin/codesign --force --sign - --options runtime --timestamp=none
-                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Helpers/MoonwakeSourceRunner.app"
-            COMMAND /usr/bin/codesign --force --sign - --timestamp=none
-                "$<TARGET_BUNDLE_DIR:Moonwake>"
-            VERBATIM
-        )
+            COMMAND ${moonwake_codesign} "${moonwake_helpers_dir}/MoonwakePluginScanner.app"
+            COMMAND ${moonwake_codesign} --options runtime "${moonwake_helpers_dir}/MoonwakeSourceRunner.app"
+            COMMAND ${moonwake_codesign} --options runtime --entitlements "${moonwake_entitlements}" "${moonwake_bundle}"
+            VERBATIM)
     endif()
 elseif (WIN32)
     add_custom_target(MoonwakeDeployScanner
@@ -1120,10 +1138,26 @@ endif()
 set_tests_properties(MoonwakeTests PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
 )
-if (APPLE AND MOONWAKE_ADHOC_SIGN_LOCAL_BUILDS)
+if (APPLE AND NOT moonwake_signer STREQUAL "")
     add_test(NAME MoonwakeBundleSignature
         COMMAND /usr/bin/codesign --verify --deep --strict --verbose=2
-            "$<TARGET_BUNDLE_DIR:Moonwake>")
+            "${moonwake_bundle}")
+    add_test(NAME MoonwakeBundleSignatureAudioPermissions
+        COMMAND /usr/bin/python3 "${CMAKE_CURRENT_SOURCE_DIR}/scripts/verify-macos-audio-permissions.py"
+            "${moonwake_bundle}")
+    if (NOT MOONWAKE_SIGNING_IDENTITY STREQUAL "")
+        string(LENGTH "${moonwake_signer}" signer_length)
+        if (signer_length EQUAL 40 AND moonwake_signer MATCHES "^[0-9A-Fa-f]+$")
+            set(signer_requirement "certificate leaf = H\"${moonwake_signer}\"")
+        else()
+            string(REPLACE "\\" "\\\\" signer_name "${moonwake_signer}")
+            string(REPLACE "\"" "\\\"" signer_name "${signer_name}")
+            set(signer_requirement "certificate leaf[subject.CN] = \"${signer_name}\"")
+        endif()
+        add_test(NAME MoonwakeBundleSignatureIdentity
+            COMMAND /usr/bin/codesign --verify --strict --test-requirement "=${signer_requirement}"
+                "${moonwake_bundle}" ${moonwake_embedded_helpers} ${moonwake_adapter})
+    endif()
 endif()
 if (APPLE)
     add_test(NAME MoonwakeDocumentRole

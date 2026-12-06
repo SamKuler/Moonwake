@@ -28,7 +28,7 @@ public:
             expectEquals (juce::String (MoonwakeIdentity::scannerBundleId),
                           juce::String ("com.samkuler.moonwake.scanner"));
             expectEquals (juce::String (MoonwakeIdentity::version),
-                          juce::String ("0.13.0"));
+                          juce::String ("0.14.0"));
             expectEquals (juce::String (MoonwakeIdentity::skinApiName),
                           juce::String ("Moonwake Skin API"));
             expectEquals (MoonwakeIdentity::skinApiVersion, 1);
@@ -54,14 +54,15 @@ public:
 
         beginTest ("uses the platform's application-data location");
         {
-            const auto root = ProductPaths::applicationDataRoot();
+            const auto platformRoot = ProductPaths::defaultApplicationDataRoot (MoonwakeIdentity::applicationSupportLeaf);
 #if JUCE_MAC
-            expect (root.getFullPathName().endsWith (
+            expect (platformRoot.getFullPathName().endsWith (
                 "Library/Application Support/Moonwake"));
 #else
-            expect (root == juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+            expect (platformRoot == juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                               .getChildFile ("Moonwake"));
 #endif
+            const auto root = ProductPaths::applicationDataRoot();
             expect (ProductPaths::installedSkinsRoot().getParentDirectory() == root);
             expectEquals (ProductPaths::installedSkinsRoot().getFileName(),
                           juce::String ("Skins"));

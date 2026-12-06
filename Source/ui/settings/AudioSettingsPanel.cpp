@@ -589,6 +589,7 @@ void AudioSettingsPanel::refreshLiveInputStatus()
     if (selected)
     {
         if (status.error.isNotEmpty()) text = status.error;
+        else if (status.waitingForInput) text = juce::String::fromUTF8 ("Waiting for microphone access…");
         else if (status.active)
             text = "Listening / " + sampleRateLabel (status.sampleRate) + " / "
                 + juce::String (status.channels) + " channels";

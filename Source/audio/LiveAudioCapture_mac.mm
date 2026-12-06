@@ -1,6 +1,7 @@
 #include "LiveAudioCapture.h"
 
 #if JUCE_MAC
+#import <AVFoundation/AVFoundation.h>
 #import <CoreAudio/CoreAudio.h>
 #import <CoreAudio/CATapDescription.h>
 #import <CoreAudio/AudioHardwareTapping.h>
@@ -14,6 +15,17 @@
 
 namespace moonwake::live
 {
+MicrophoneAccess microphoneAccess (bool requestIfNeeded)
+{
+    const auto status = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+    if (status == AVAuthorizationStatusAuthorized) return MicrophoneAccess::granted;
+    if (status != AVAuthorizationStatusNotDetermined) return MicrophoneAccess::denied;
+    // The capture polls on the control thread. Stopping it also cancels the pending start.
+    if (requestIfNeeded)
+        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL) {}];
+    return MicrophoneAccess::pending;
+}
+
 namespace
 {
 AudioObjectPropertyAddress address (AudioObjectPropertySelector selector,

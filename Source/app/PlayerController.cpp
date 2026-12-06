@@ -297,7 +297,8 @@ bool PlayerController::setPlaying (bool shouldPlay)
             const auto error = audioEngine.startLiveInput (selectedAudioInput.id);
             reportedLiveInputError = error;
             pendingLiveInputError = error;
-            lastStatusMessage = error.isNotEmpty() ? error : "Listening to " + selectedAudioInput.name;
+            lastStatusMessage = error.isNotEmpty() ? error : (audioEngine.getLiveInputStatus().waitingForInput
+                ? "Starting " : "Listening to ") + selectedAudioInput.name;
             ++stateRevision;
             return error.isEmpty();
         }
