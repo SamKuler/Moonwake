@@ -560,6 +560,36 @@ public:
     AudioOutputTransactionTests() : UnitTest ("AudioOutputTransactions", "audio") {}
     void runTest() override
     {
+        beginTest ("Restoring the output and loading a track stay silent until an explicit playback request");
+        {
+            juce::TemporaryFile audio (".wav");
+            writeAudio (audio.getFile(), false);
+            auto backend = std::make_unique<OfflineAudioDeviceBackend>();
+            auto* device = backend.get();
+            PlayerController player (std::move (backend));
+            expect (player.setOutputLayout (OutputLayout::fiveOne).isEmpty());
+            expect (player.setOutputLayout (OutputLayout::stereo).isEmpty());
+            player.addFiles ({ audio.getFile() });
+            juce::AudioBuffer<float> output (2, 256);
+            device->render (output);
+            expect (! player.isPlaying() && output.getMagnitude (0, 256) == 0.f);
+            expect (player.setPlaying (true));
+            device->render (output);
+            expect (output.getMagnitude (0, 256) > 0.f && output.getMagnitude (1, 0, 256) > 0.f);
+        }
+        beginTest ("Calibration plays only on the selected output channel");
+        {
+            auto backend = std::make_unique<OfflineAudioDeviceBackend>();
+            auto* device = backend.get();
+            AudioEngine engine (std::move (backend));
+            expect (engine.initialise().isEmpty());
+            expect (engine.setCalibrationTestSignal ({}).isEmpty());
+            const CalibrationTestSignal tone { CalibrationTestSignal::Kind::sine, juce::AudioChannelSet::left, -30.0f, 1000.0 };
+            expect (engine.setCalibrationTestSignal (tone).isEmpty());
+            juce::AudioBuffer<float> output (2, 256);
+            device->render (output);
+            expect (output.getMagnitude (0, 0, 256) > 0.f && output.getMagnitude (1, 0, 256) == 0.f);
+        }
         for (const auto pluginFails : { false, true })
         {
             beginTest (pluginFails ? "failed staged effect preparation preserves the old delay history"

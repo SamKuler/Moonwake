@@ -585,7 +585,9 @@ bool PlayerController::refreshUpcomingPlayback (const PlaylistPlaybackPlan* publ
     failedPlaybackItems.clear();
     preloadPlanKey.clear();
     refreshRemotePreloads();
-    if (playbackCoordinator.getIntent() == TransportIntent::playing)
+    // A new tail can extend an exhausted queue. Fresh loads start only after
+    // the caller has committed its selection and stopped calibration.
+    if (expected.finished && playbackCoordinator.getIntent() == TransportIntent::playing)
         audioEngine.play();
     return true;
 }

@@ -748,11 +748,13 @@ bool PlayerController::removeCollectionEntries (const juce::String& collection,
     if (collection == "queue") synchronizePlayback();
     auto undo = captureCollectionEdit (collection);
     bool changed = false;
+    bool pausedForRemoval = false;
     if (collection == "queue")
     {
         const auto loaded = playbackCoordinator.getLoadedTrackId();
         if (loaded.isNotEmpty() && std::find (ids.begin(), ids.end(), loaded) != ids.end())
         {
+            pausedForRemoval = audioEngine.isPlaying();
             audioEngine.pause();
             const AudioEngine::ScopedPlaybackEdit edit (audioEngine);
             synchronizePlayback (audioEngine.getPlaybackProgress(), true, nullptr);
@@ -774,6 +776,9 @@ bool PlayerController::removeCollectionEntries (const juce::String& collection,
     recordCollectionEdit (std::move (undo));
     ++stateRevision;
     if (collection == "queue" && ! finishQueueEdit()) return false;
+    // The fade can cross a track boundary. Only a surviving occurrence retains play intent.
+    if (pausedForRemoval && playbackCoordinator.getIntent() == TransportIntent::playing)
+        audioEngine.play();
     lastStatusMessage = "Entries removed.";
     return true;
 }
