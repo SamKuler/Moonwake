@@ -129,6 +129,36 @@ public:
 
     void runTest() override
     {
+        beginTest ("a busy plug-in defers the complete insert chain without blocking audio");
+        {
+            EffectGraph graph;
+            graph.prepareToPlay (48000.0, 64, juce::AudioChannelSet::stereo());
+            juce::String error;
+            expect (graph.addProcessor (1, std::make_unique<TestEffect> (2.0f), error), error);
+            expect (graph.addProcessor (2, std::make_unique<TestEffect> (3.0f), error), error);
+            if (auto* plugin = graph.getProcessor (2))
+            {
+                juce::MidiBuffer midi;
+                auto buffer = signal (2);
+                juce::WaitableEvent locked, rendered;
+                bool releasedAfterRender = false;
+                std::thread editor ([&]
+                {
+                    const juce::ScopedLock lock (plugin->getCallbackLock());
+                    locked.signal();
+                    releasedAfterRender = rendered.wait (2000);
+                });
+                locked.wait();
+                const auto busy = graph.processBlock (buffer, midi);
+                rendered.signal();
+                editor.join();
+                expect (releasedAfterRender && ! busy.processed);
+                expectEquals (buffer.getSample (0, 0), 1.0f);
+                expect (graph.processBlock (buffer, midi).processed);
+                expectEquals (buffer.getSample (0, 0), 6.0f);
+            }
+        }
+
         beginTest ("failed plug-in preparation rolls back insertion and preserves the live chain");
         for (const auto& layout : { juce::AudioChannelSet::stereo(), juce::AudioChannelSet::create5point1(),
                                   juce::AudioChannelSet::create5point1point2(), juce::AudioChannelSet::create7point1point2() })
@@ -154,6 +184,35 @@ public:
             expect (graph.setProcessorOrder ({ 1, 2 }));
             expect (graph.removeProcessor (2));
             expect (graph.clearProcessors());
+        }
+
+        beginTest ("bypassing a scoped latent insert removes its compensation from every channel");
+        {
+            EffectGraph graph;
+            graph.prepareToPlay (48000, 64, juce::AudioChannelSet::stereo());
+            juce::String error;
+            expect (graph.addProcessor (7, std::make_unique<TestEffect> (2.0f, true, 0.0f, false, 32),
+                                       error, { juce::AudioChannelSet::left }), error);
+            juce::MidiBuffer midi;
+            const auto checkImpulse = [&] (int latency, float left)
+            {
+                expectEquals (graph.getLatencySamples(), latency);
+                juce::AudioBuffer<float> pcm (2, 64);
+                pcm.clear();
+                pcm.setSample (0, 0, 1.0f);
+                pcm.setSample (1, 0, 1.0f);
+                expect (graph.processBlock (pcm, midi).processed);
+                for (int i = 0; i < pcm.getNumSamples(); ++i)
+                {
+                    expectEquals (pcm.getSample (0, i), i == latency ? left : 0.0f);
+                    expectEquals (pcm.getSample (1, i), i == latency ? 1.0f : 0.0f);
+                }
+            };
+            checkImpulse (32, 2.0f);
+            expect (graph.setBypassed (7, true));
+            checkImpulse (0, 1.0f);
+            expect (graph.setBypassed (7, false));
+            checkImpulse (32, 2.0f);
         }
 
         beginTest ("failed scope and output preparation restore processor layout and routing");

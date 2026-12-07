@@ -1,4 +1,5 @@
 #include "audio/OutputCalibrationProcessor.h"
+#include "audio/ConsoleStripProcessor.h"
 
 #include <juce_core/juce_core.h>
 #include <cmath>
@@ -184,4 +185,236 @@ public:
         }
     }
 } outputCalibrationTests;
+
+class ChannelStripAudioTests final : public juce::UnitTest
+{
+public:
+    ChannelStripAudioTests() : UnitTest ("ChannelStripAudio", "audio") {}
+
+    void runTest() override
+    {
+        for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne,
+                                  OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo,
+                                  OutputLayout::nineOneSix })
+        {
+            beginTest ("per-speaker boost and bypass in " + toString (layout));
+            const auto speakers = toAudioChannelSet (layout);
+            const auto index = speakers.size() - 1;
+            OutputChannelCalibration calibration { speakers.getTypeOfChannel (index) };
+            calibration.equalizer.bands[2].gainDb = 12.0;
+            OutputCalibrationProcessor processor;
+            processor.setCalibration (speakers, { calibration });
+            processor.prepare (48000.0);
+            juce::AudioBuffer<float> block (speakers.size(), 4800);
+            const auto runTone = [&]
+            {
+                fillTone (block, 1000.0);
+                juce::UnitTestAllocationChecker allocations (*this);
+                processor.process (block);
+            };
+            runTone();
+            constexpr auto dryRms = 0.03535534f;
+            const auto boostedRms = dryRms * juce::Decibels::decibelsToGain (12.0f);
+            expectWithinAbsoluteError (block.getRMSLevel (index, 2400, 2400), boostedRms, 0.00005f);
+            for (int channel = 0; channel < index; ++channel)
+                expectWithinAbsoluteError (block.getRMSLevel (channel, 2400, 2400), dryRms, 0.000001f);
+
+            calibration.equalizer.bypassed = true;
+            processor.setCalibration (speakers, { calibration });
+            runTone();
+            expectWithinAbsoluteError (block.getSample (index, 12), boostedRms * std::sqrt (2.0f), 0.003f);
+            expectWithinAbsoluteError (block.getRMSLevel (index, 1200, 3600), dryRms, 0.000001f);
+            for (int sample = 960; sample < block.getNumSamples(); ++sample)
+                expectEquals (block.getSample (index, sample), block.getSample (0, sample));
+        }
+
+        beginTest ("shelves alter their frequency regions and leave the opposite ends flat");
+        {
+            const auto measure = [] (size_t band, double frequency, double gain, double stimulus)
+            {
+                OutputChannelCalibration calibration { juce::AudioChannelSet::left };
+                calibration.equalizer.bands[band].frequencyHz = frequency;
+                calibration.equalizer.bands[band].gainDb = gain;
+                OutputCalibrationProcessor processor;
+                processor.setCalibration (juce::AudioChannelSet::stereo(), { calibration });
+                processor.prepare (48000.0);
+                juce::AudioBuffer<float> block (2, 4800);
+                fillTone (block, stimulus);
+                processor.process (block);
+                return juce::Decibels::gainToDecibels (block.getRMSLevel (0, 2400, 2400)
+                    / block.getRMSLevel (1, 2400, 2400));
+            };
+            expectWithinAbsoluteError (measure (0, 500.0, -12.0, 60.0), -12.0f, 0.05f);
+            expectWithinAbsoluteError (measure (0, 500.0, -12.0, 12000.0), 0.0f, 0.05f);
+            expectWithinAbsoluteError (measure (4, 3000.0, 9.0, 12000.0), 9.0f, 0.05f);
+            expectWithinAbsoluteError (measure (4, 3000.0, 9.0, 60.0), 0.0f, 0.05f);
+        }
+
+        beginTest ("the displayed EQ response uses the device Nyquist limit and bypass is flat");
+        {
+            OutputEqualizer settings;
+            settings.bands[4] = { 20000.0, 6.0, 0.707, OutputEqType::highShelf };
+            const auto response = calculateOutputEqualizerResponse (settings, 32000.0);
+            expectEquals (response.nyquistHz, 16000.0);
+            expectWithinAbsoluteError (response.points.front().gainDb, 0.0f, 0.0001f);
+            expectWithinAbsoluteError (response.points.back().gainDb, 6.0f, 0.0001f);
+            settings.bypassed = true;
+            const auto bypassed = calculateOutputEqualizerResponse (settings, 32000.0);
+            for (const auto& point : bypassed.points) expectEquals (point.gainDb, 0.0f);
+        }
+
+        beginTest ("a narrow high-frequency band shows its full boost at the effective center");
+        {
+            OutputEqualizer settings;
+            settings.bands[2] = { 20000.0, 18.0, 10.0 };
+            const auto response = calculateOutputEqualizerResponse (settings, 32000.0);
+            const auto peak = std::ranges::max_element (response.points, {}, &OutputEqualizerResponse::Point::gainDb);
+            expectWithinAbsoluteError (peak->frequencyHz, 15680.0, 0.001);
+            expectWithinAbsoluteError (peak->gainDb, 18.0f, 0.001f);
+        }
+
+        beginTest ("Live filter types and individual bypass agree in the strip, room and response curve");
+        {
+            ConsoleChannelState channel;
+            ConsoleStripProcessor strip (1, 48000.0, channel);
+            OutputChannelCalibration speaker { juce::AudioChannelSet::left };
+            OutputCalibrationProcessor room;
+            room.prepare (48000.0);
+            juce::AudioBuffer<float> tone (1, 4800);
+            const auto check = [&] (double frequency, float expectedDb)
+            {
+                speaker.equalizer = channel.equalizer;
+                room.setCalibration (juce::AudioChannelSet::stereo(), { speaker });
+                strip.setParameters (channel, 48000.0);
+                const auto response = calculateOutputEqualizerResponse (channel.equalizer, 48000.0);
+                const auto nearest = std::ranges::min_element (response.points, {}, [frequency] (const auto& point)
+                    { return std::abs (point.frequencyHz - frequency); });
+                expectWithinAbsoluteError (nearest->gainDb, expectedDb, 0.04f);
+                const auto measure = [&] (auto process)
+                {
+                    fillTone (tone, frequency);
+                    const auto dry = tone.getRMSLevel (0, 2400, 2400);
+                    {
+                        juce::UnitTestAllocationChecker allocations (*this);
+                        process();
+                    }
+                    const auto measured = juce::Decibels::gainToDecibels (tone.getRMSLevel (0, 2400, 2400) / dry);
+                    expectWithinAbsoluteError (measured, expectedDb, 0.04f);
+                };
+                measure ([&] { room.process (tone); });
+                for (const bool dry : { false, true })
+                    measure ([&] { strip.processEq (tone, dry); });
+            };
+            auto& band = channel.equalizer.bands[1];
+            band = { 1000.0, 12.0, 0.707, OutputEqType::lowShelf };
+            check (100.0, 12.0f);
+            band.type = OutputEqType::highShelf;
+            check (100.0, 0.0f);
+            check (10000.0, 12.0f);
+            band = { 1000.0, 0.0, 0.707, OutputEqType::highPass };
+            check (1000.0, -3.01f);
+            check (10000.0, 0.0f);
+            band.type = OutputEqType::lowPass;
+            check (1000.0, -3.01f);
+            check (100.0, 0.0f);
+            channel.equalizer.bands[0] = { 1000.0, 6.0, 0.707, OutputEqType::peak };
+            check (1000.0, 2.99f);
+            band.bypassed = true;
+            check (1000.0, 6.0f);
+            channel.equalizer.bypassed = true;
+            check (1000.0, 0.0f);
+            channel.equalizer.bypassed = false;
+            check (1000.0, 6.0f);
+        }
+
+        beginTest ("Changing filter type fades the old tail without feeding it into the new filter");
+        {
+            ConsoleChannelState channel;
+            channel.equalizer.bands[3] = { 18000.0, 0.0, 0.707, OutputEqType::lowPass };
+            ConsoleStripProcessor strip (2, 48000.0, channel);
+            juce::AudioBuffer<float> samples (2, 2048);
+            samples.clear();
+            samples.setSample (0, 2047, 0.5f);
+            strip.processEq (samples, false);
+            channel.equalizer.bands[3] = { 20.0, 0.0, 0.707, OutputEqType::highPass };
+            strip.setParameters (channel, 48000.0);
+            samples.clear();
+            {
+                juce::UnitTestAllocationChecker allocations (*this);
+                strip.processEq (samples, false);
+            }
+            const auto tail = samples.getMagnitude (0, 0, 960);
+            expect (tail > 0.0f && tail < 0.5f);
+            expectEquals (samples.getMagnitude (0, 960, 1088), 0.0f);
+            expectEquals (samples.getMagnitude (1, 0, 2048), 0.0f);
+        }
+
+        beginTest ("live trim and EQ boosts keep sine and pink noise tests below full scale");
+        for (const auto kind : { CalibrationTestSignal::Kind::sine, CalibrationTestSignal::Kind::pinkNoise })
+        {
+            const auto speakers = juce::AudioChannelSet::stereo();
+            OutputChannelCalibration calibration { juce::AudioChannelSet::left };
+            OutputCalibrationProcessor processor;
+            processor.setCalibration (speakers, { calibration });
+            processor.prepare (48000.0);
+            processor.setTestSignal ({ kind, calibration.channel, -12.0f, 1000.0 });
+            juce::AudioBuffer<float> block (2, 4800);
+            expect (processor.renderTestSignal (block));
+            processor.process (block);
+
+            calibration.trimDb = 12.0f;
+            for (auto& band : calibration.equalizer.bands)
+                band = { 1000.0, 18.0, 0.707 };
+            processor.setCalibration (speakers, { calibration });
+            for (int pass = 0; pass < 3; ++pass)
+            {
+                {
+                    juce::UnitTestAllocationChecker allocations (*this);
+                    expect (processor.renderTestSignal (block));
+                    processor.process (block);
+                }
+                const auto peak = block.getMagnitude (0, 0, block.getNumSamples());
+                expect (peak <= 1.0f && peak > 0.95f);
+                expectEquals (block.getMagnitude (1, 0, block.getNumSamples()), 0.0f);
+            }
+
+            processor.stopTestSignal();
+            fillTone (block, 1000.0);
+            expect (! processor.renderTestSignal (block));
+            processor.process (block);
+            expect (block.getMagnitude (0, 2400, 2400) > 1.0f);
+        }
+
+        beginTest ("test tone follows speaker EQ and switching back to music clears the filter tail");
+        {
+            OutputChannelCalibration calibration { juce::AudioChannelSet::left };
+            calibration.equalizer.bands[2].gainDb = 12.0;
+            OutputCalibrationProcessor processor;
+            processor.setCalibration (juce::AudioChannelSet::stereo(), { calibration });
+            processor.prepare (48000.0);
+            processor.setTestSignal ({ CalibrationTestSignal::Kind::sine, calibration.channel, -30.0f, 1000.0 });
+            juce::AudioBuffer<float> block (2, 4800);
+            expect (processor.renderTestSignal (block));
+            processor.process (block);
+            expectWithinAbsoluteError (block.getRMSLevel (0, 2400, 2400),
+                juce::Decibels::decibelsToGain (-18.0f) / std::sqrt (2.0f), 0.00005f);
+            expectEquals (block.getMagnitude (1, 0, 4800), 0.0f);
+
+            processor.stopTestSignal();
+            block.clear();
+            expect (! processor.renderTestSignal (block));
+            processor.process (block);
+            expectEquals (block.getMagnitude (0, 240, 4560), 0.0f);
+        }
+    }
+
+private:
+    static void fillTone (juce::AudioBuffer<float>& buffer, double frequency)
+    {
+        const auto phaseStep = juce::MathConstants<double>::twoPi * frequency / 48000.0;
+        for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+            for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
+                buffer.setSample (channel, sample, static_cast<float> (0.05 * std::sin (phaseStep * sample)));
+    }
+} channelStripAudioTests;
 }

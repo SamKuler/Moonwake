@@ -45,6 +45,7 @@ public:
     void suspendReconfiguration() noexcept { ++reconfigurationSuspensions; }
     void resumeReconfiguration();
     uint64_t getConfigurationEpoch() const noexcept { return wetEpoch.load(); }
+    uint64_t getPublishedRevision() const noexcept { return graph.getPublishedRenderRevision(); }
     [[nodiscard]] int getLatencySamples() const noexcept;
     [[nodiscard]] juce::String takeReconfigurationError();
     [[nodiscard]] bool retireRestartHandlers() noexcept;
@@ -58,6 +59,7 @@ public:
                        std::unique_ptr<juce::AudioProcessor> processor,
                        juce::String& errorMessage,
                        EffectScope scope = {});
+    bool replaceProcessor (int slotId, std::unique_ptr<juce::AudioProcessor>, juce::String& errorMessage);
     bool removeProcessor (int slotId);
     bool clearProcessors();
     bool moveProcessor (int fromIndex, int toIndex);
@@ -84,8 +86,12 @@ private:
         EffectScope scope;
         bool restartFailed = false;
         int adoptedLatency = 0;
+        bool bypassed = false;
+        bool suspendedForBypass = false;
     };
 
+    bool installProcessor (int slotId, std::unique_ptr<juce::AudioProcessor>, juce::String& errorMessage,
+                           EffectScope scope, bool replacing);
     bool rebuildConnections();
     bool rebuildGraph();
     void recordConfiguration (bool clearHistory = false);
@@ -108,7 +114,7 @@ private:
                                 juce::AudioProcessor::BusesLayout& busesLayout) const;
     [[nodiscard]] std::vector<SlotNode>::iterator findSlot (int slotId);
     [[nodiscard]] std::vector<SlotNode>::const_iterator findSlot (int slotId) const;
-    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override;
     void audioProcessorChanged (juce::AudioProcessor*,
                                 const juce::AudioProcessorListener::ChangeDetails&) override;
     void timerCallback() override;
@@ -142,4 +148,5 @@ private:
     std::atomic_bool stateCaptureRequested { false };
     std::atomic<int> activeProcessCallbacks { 0 };
     std::atomic_bool latencyChanged { false };
+    std::atomic_bool parameterChanged { false };
 };

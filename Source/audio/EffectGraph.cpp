@@ -101,6 +101,11 @@ void EffectGraph::audioProcessorChanged (
         latencyChanged.store (true, std::memory_order_release);
 }
 
+void EffectGraph::audioProcessorParameterChanged (juce::AudioProcessor*, int, float)
+{
+    parameterChanged.store (true, std::memory_order_release);
+}
+
 void EffectGraph::setReconfigurationCallbacks (ReconfigurationCallbacks callbacks)
 {
     reconfiguration = std::move (callbacks);
@@ -174,6 +179,13 @@ void EffectGraph::timerCallback()
 
     finishCompletedReconfiguration();
     if (controlDepth != 0 || activeRestarts != 0) return;
+    if (parameterChanged.exchange (false))
+    {
+        for (const auto& slot : slots)
+            if (const auto bypass = slot.node->isBypassed(); bypass != slot.bypassed)
+                if (! setBypassed (slot.slotId, bypass))
+                    reconfigurationError = "The plug-in bypass change could not be applied to the effect path.";
+    }
     // Ordinary edits retained during restoring become normal handoffs after completion.
     publishConfiguration();
     if (latencyChanged.exchange (false) && hasUnadoptedLatency()) latencyChanged.store (true);
@@ -266,6 +278,21 @@ EffectGraph::RenderResult EffectGraph::processBlock (juce::AudioBuffer<float>& b
         std::atomic<int>& count;
         ~ActiveCallbackScope() { count.fetch_sub (1); }
     } active { activeProcessCallbacks };
+    if (buffer.getNumChannels() != currentChannelLayout.size()) return {};
+    // JUCE locks each plug-in recursively while rendering. Admit the whole
+    // chain before touching PCM so a busy editor cannot stall the device.
+    size_t locked = 0;
+    const juce::ScopeGuard releasePluginLocks { [&]
+    {
+        while (locked > 0)
+            slots[--locked].node->getProcessor()->getCallbackLock().exit();
+    } };
+    for (const auto& slot : slots)
+    {
+        if (! slot.node->getProcessor()->getCallbackLock().tryEnter())
+            return {};
+        ++locked;
+    }
     const auto epoch = wetEpoch.load();
     auto adoption = adoptionRequiredRevision.load();
     const auto result = graph.processBlockIfCurrent (buffer, midi, std::max (requiredRevision, adoption));
@@ -423,18 +450,37 @@ bool EffectGraph::addProcessor (int slotId,
                                 juce::String& errorMessage,
                                 EffectScope scope)
 {
-    errorMessage.clear();
-    if (slotId <= 0 || processor == nullptr || findSlot (slotId) != slots.end())
-    {
-        errorMessage = "Invalid or duplicate effect slot.";
-        return false;
-    }
+    return installProcessor (slotId, std::move (processor), errorMessage, std::move (scope), false);
+}
 
+bool EffectGraph::replaceProcessor (int slotId, std::unique_ptr<juce::AudioProcessor> processor,
+                                    juce::String& errorMessage)
+{
+    return installProcessor (slotId, std::move (processor), errorMessage, {}, true);
+}
+
+bool EffectGraph::installProcessor (int slotId, std::unique_ptr<juce::AudioProcessor> processor,
+                                    juce::String& errorMessage, EffectScope scope, bool replacing)
+{
+    errorMessage.clear();
     const ScopedEdit edit (*this);
     if (! edit)
     {
-        errorMessage = "Timed out while preparing the effect graph for insertion.";
+        errorMessage = "Timed out while preparing the effect graph.";
         return false;
+    }
+    const auto position = findSlot (slotId);
+    if (slotId <= 0 || processor == nullptr || replacing != (position != slots.end()))
+    {
+        errorMessage = replacing ? "The effect slot is no longer available." : "Invalid or duplicate effect slot.";
+        return false;
+    }
+    const auto index = static_cast<size_t> (std::distance (slots.begin(), position));
+    std::optional<SlotNode> previous;
+    if (replacing)
+    {
+        previous = *position;
+        scope = previous->scope;
     }
     try
     {
@@ -455,14 +501,29 @@ bool EffectGraph::addProcessor (int slotId,
         return false;
     }
 
+    if (previous && node->isBypassed() != previous->bypassed)
+        node->setBypassed (previous->bypassed);
     node->getProcessor()->addListener (this);
-    slots.push_back ({ slotId, node, std::move (scope) });
+    const bool bypassed = node->isBypassed();
+    const bool suspend = bypassed && ! node->getProcessor()->isSuspended();
+    if (suspend) node->getProcessor()->suspendProcessing (true);
+    SlotNode candidate { slotId, node, std::move (scope), false, 0, bypassed, suspend };
+    if (previous) slots[index] = std::move (candidate);
+    else slots.push_back (std::move (candidate));
     if (auto* plugin = dynamic_cast<juce::AudioPluginInstance*> (node->getProcessor()))
         static_cast<void> (juce::VST3PluginFormatHeadless::setRestartHandler (*plugin, this));
     if (rebuildConnections())
+    {
+        if (previous)
+        {
+            graph.removeNode (previous->node->nodeID, juce::AudioProcessorGraph::UpdateKind::async);
+            retireNode (std::move (previous->node));
+        }
         return true;
+    }
 
-    slots.pop_back();
+    if (previous) slots[index] = std::move (*previous);
+    else slots.pop_back();
     retireNode (node);
     graph.removeNode (node->nodeID, juce::AudioProcessorGraph::UpdateKind::none);
     const auto restored = rebuildConnections();
@@ -586,12 +647,38 @@ bool EffectGraph::setProcessorOrder (const std::vector<int>& orderedSlotIds)
 
 bool EffectGraph::setBypassed (int slotId, bool shouldBypass)
 {
+    const ScopedEdit edit (*this);
+    if (! edit) return false;
     const auto position = findSlot (slotId);
     if (position == slots.end())
         return false;
 
-    position->node->setBypassed (shouldBypass);
-    return true;
+    if (position->node->isBypassed() != shouldBypass)
+        position->node->setBypassed (shouldBypass);
+    if (position->bypassed == shouldBypass) return true;
+    const bool previous = std::exchange (position->bypassed, shouldBypass);
+    if (rebuildConnections())
+    {
+        // JUCE also schedules disconnected nodes. Stop a bypassed processor
+        // while retaining its native instance and editor.
+        auto& processor = *position->node->getProcessor();
+        if (shouldBypass && ! processor.isSuspended())
+        {
+            processor.suspendProcessing (true);
+            position->suspendedForBypass = true;
+        }
+        else if (! shouldBypass && position->suspendedForBypass)
+        {
+            processor.suspendProcessing (false);
+            position->suspendedForBypass = false;
+        }
+        return true;
+    }
+    position->bypassed = previous;
+    position->node->setBypassed (previous);
+    if (! rebuildConnections())
+        processingReady.store (false, std::memory_order_release);
+    return false;
 }
 
 bool EffectGraph::setChannelLayout (const juce::AudioChannelSet& channelLayout,
@@ -790,6 +877,7 @@ bool EffectGraph::rebuildConnections()
         sources.push_back ({ inputNode->nodeID, channel });
     for (const auto& slot : slots)
     {
+        if (slot.bypassed) continue;
         const auto count = slot.scope.empty() ? currentChannelLayout.size()
                                               : static_cast<int> (slot.scope.size());
         for (int channel = 0; channel < count; ++channel)
@@ -872,6 +960,8 @@ bool EffectGraph::configureProcessor (juce::AudioProcessor& processor, const Eff
             : scope.size() == 1 ? juce::String ("mono") : juce::String ("stereo");
         errorMessage = processor.getName() + " cannot process the requested " + requested
             + " effect scope.";
+        if ((scope.empty() ? static_cast<size_t> (currentChannelLayout.size()) : scope.size()) == 1)
+            errorMessage += " Choose a mono-compatible plug-in or insert this effect on a stereo bus.";
         return false;
     }
 
