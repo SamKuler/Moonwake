@@ -14,6 +14,8 @@ struct OutputMeterReadings
     double integratedLufs = -std::numeric_limits<double>::infinity();
     // Linear amplitudes. Peaks release at 20 dB/s; RMS uses a 300 ms window.
     std::array<float, maximumOutputChannels> samplePeak {}, rms {}, truePeak {}, maxTruePeak {};
+    // Rectified VU detector, calibrated to 1 for a sustained full-scale sine.
+    std::array<float, maximumOutputChannels> vu {};
     int channels = 0;
     double measuredSeconds = 0.0;
     bool available = false;
@@ -35,7 +37,7 @@ public:
     // relabel an already-rendered block as audio from the new measurement.
     [[nodiscard]] uint64_t beginBlock() const noexcept;
     void push (const juce::AudioBuffer<float>&, int startSample, int numSamples,
-               uint64_t blockEpoch, const std::array<float, maximumOutputChannels>* channelWeights = nullptr) noexcept;
+               uint64_t blockEpoch) noexcept;
     // Control/UI thread only; never called by the audio producer.
     [[nodiscard]] OutputMeterReadings getReadings() const;
 

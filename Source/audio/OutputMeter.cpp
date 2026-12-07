@@ -2,13 +2,13 @@
 
 #include "audio/Ebur128Support.h"
 
+#include <juce_dsp/juce_dsp.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <mutex>
 #include <vector>
-
-
 
 struct OutputMeter::Impl final : juce::Thread
 {
@@ -34,17 +34,75 @@ struct OutputMeter::Impl final : juce::Thread
         readingsEpoch = publishedEpoch;
     }
 
+    struct Detector
+    {
+        juce::dsp::IIR::Filter<double> needle;
+        double sum = 0.0, correction = 0.0;
+
+        void reset()
+        {
+            needle.reset();
+            sum = correction = 0.0;
+        }
+
+        void addEnergy (double delta)
+        {
+            // Neumaier compensation keeps the quiet samples when a loud one leaves the window.
+            const auto total = sum + delta;
+            correction += std::abs (sum) >= std::abs (delta) ? (sum - total) + delta : (delta - total) + sum;
+            sum = total;
+        }
+
+        void updateRms (double sample, double& oldestSquare)
+        {
+            addEnergy (-oldestSquare);
+            oldestSquare = sample * sample;
+            addEnergy (oldestSquare);
+        }
+
+        float updateVu (const float* samples, size_t frames)
+        {
+            double value = 0.0;
+            for (size_t i = 0; i < frames; ++i)
+                value = needle.processSample (std::abs (samples[i]));
+            return static_cast<float> (std::max (0.0, value) * juce::MathConstants<double>::halfPi);
+        }
+
+        float rms (size_t frames) const
+        {
+            return static_cast<float> (std::sqrt (std::max (0.0, sum + correction) / static_cast<double> (frames)));
+        }
+    };
+
     void run() override
     {
+        const juce::ScopedNoDenormals noDenormals;
         ebur128_state* state = nullptr;
         uint64_t activeEpoch = 0;
         OutputMeterReadings current;
-        std::vector<double> rmsHistory;
-        std::array<double, maximumOutputChannels> rmsSums {};
+        const auto rate = static_cast<unsigned long> (std::llround (sampleRate));
+        const auto count = static_cast<size_t> (channels);
+        const auto rmsFrames = static_cast<size_t> (std::round (sampleRate * 0.3));
+        std::vector<double> rmsHistory (rmsFrames * count);
         size_t rmsIndex = 0;
-        const auto rmsFrames = static_cast<size_t> (std::max (1.0, std::round (sampleRate * 0.3)));
-        uint64_t measuredFrames = 0, queryFrames = 0;
-        const auto queryInterval = static_cast<uint64_t> (std::max (1.0, sampleRate * 0.05));
+        std::array<Detector, maximumOutputChannels> detectors;
+        // Interpolation before rectification reduces phase-dependent error at high frequencies.
+        juce::AudioBuffer<float> planar (channels, static_cast<int> (packetFrames));
+        using Interpolator = juce::dsp::Oversampling<float>;
+        Interpolator vuInput (count, rate < 96000 ? 2 : rate < 192000 ? 1 : 0, Interpolator::filterHalfBandFIREquiripple);
+        vuInput.initProcessing (packetFrames);
+        const auto vuRate = sampleRate * static_cast<double> (vuInput.getOversamplingFactor());
+        // Second-order VU movement: 99% travel in 300 ms with 1.25% overshoot.
+        const auto movement = juce::dsp::IIR::Coefficients<double>::makeLowPass (vuRate, 2.150487675, 0.615220315);
+        for (size_t c = 0; c < count; ++c) detectors[c].needle.coefficients = movement;
+
+        // Match libebur128's integer 100 ms blocks, including rates not divisible by ten.
+        const uint64_t blockFrames = (rate + 5) / 10;
+        uint64_t measuredFrames = 0, nextQuery = 0;
+        // libebur128 exposes the maximum of each call, without a sample position.
+        // Anchor those maxima to a 1 ms grid independent of the device callback size.
+        const auto peakFrames = std::max<size_t> (1, (rate + 500) / 1000);
+        const auto peakRelease = static_cast<float> (std::pow (10.0, -static_cast<double> (peakFrames) / sampleRate));
 
         while (! threadShouldExit())
         {
@@ -57,24 +115,24 @@ struct OutputMeter::Impl final : juce::Thread
                 while (stale != writeIndex.load (std::memory_order_acquire)
                        && packets[stale % queueCapacity].epoch < requestedEpoch)
                     readIndex.store (++stale, std::memory_order_release);
-                const std::lock_guard libraryLock (MoonwakeEbu::ebur128WorkerMutex());
-                if (state != nullptr) ebur128_destroy (&state);
-                state = ebur128_init (static_cast<unsigned> (channels),
-                                     static_cast<unsigned long> (std::llround (sampleRate)),
-                                     EBUR128_MODE_S | EBUR128_MODE_I
-                                         | EBUR128_MODE_TRUE_PEAK | EBUR128_MODE_HISTOGRAM);
-                if (state != nullptr)
-                    for (int channel = 0; channel < channels; ++channel)
-                        ebur128_set_channel (state, static_cast<unsigned> (channel),
-                                             channelMap[static_cast<size_t> (channel)]);
+                {
+                    const std::lock_guard libraryLock (MoonwakeEbu::ebur128WorkerMutex());
+                    if (state != nullptr) ebur128_destroy (&state);
+                    state = ebur128_init (static_cast<unsigned> (channels), rate, EBUR128_MODE_S | EBUR128_MODE_I
+                                          | EBUR128_MODE_TRUE_PEAK | EBUR128_MODE_HISTOGRAM);
+                    if (state != nullptr)
+                        for (size_t c = 0; c < count; ++c)
+                            ebur128_set_channel (state, static_cast<unsigned> (c), channelMap[c]);
+                }
                 activeEpoch = requestedEpoch;
                 current = {};
                 current.channels = channels;
                 current.available = state != nullptr;
-                measuredFrames = queryFrames = 0;
-                rmsIndex = 0;
-                rmsSums.fill (0.0);
-                rmsHistory.assign (rmsFrames * static_cast<size_t> (channels), 0.0);
+                measuredFrames = rmsIndex = 0;
+                nextQuery = (blockFrames + 1) / 2;
+                vuInput.reset();
+                for (size_t c = 0; c < count; ++c) detectors[c].reset();
+                std::fill (rmsHistory.begin(), rmsHistory.end(), 0.0);
                 publish (current, activeEpoch);
             }
 
@@ -84,65 +142,78 @@ struct OutputMeter::Impl final : juce::Thread
                 wait (2);
                 continue;
             }
-            const auto& packet = packets[read % queueCapacity];
+            auto& packet = packets[read % queueCapacity];
             // A reset may arrive between reading the epoch and the queue head.
             // Leave newer audio in place until its state has been initialized.
             if (packet.epoch > activeEpoch) continue;
             if (packet.epoch == activeEpoch && state != nullptr)
             {
-                const std::lock_guard libraryLock (MoonwakeEbu::ebur128WorkerMutex());
-                const auto result = ebur128_add_frames_float (state, packet.samples.data(), packet.frames);
-                current.available = result == EBUR128_SUCCESS;
-                if (current.available)
+                auto* const* vuChannels = planar.getArrayOfWritePointers();
+                for (size_t frame = 0; frame < packet.frames; ++frame)
                 {
-                    for (size_t frame = 0; frame < packet.frames; ++frame)
+                    for (size_t c = 0; c < count; ++c)
                     {
-                        for (int channel = 0; channel < channels; ++channel)
-                        {
-                            const auto c = static_cast<size_t> (channel);
-                            const auto sample = static_cast<double> (packet.samples[frame * static_cast<size_t> (channels) + c]);
-                            auto& old = rmsHistory[rmsIndex * static_cast<size_t> (channels) + c];
-                            rmsSums[c] += sample * sample - old;
-                            old = sample * sample;
-                        }
-                        rmsIndex = (rmsIndex + 1) % rmsFrames;
+                        auto& value = packet.samples[frame * count + c];
+                        if (! std::isfinite (value)) value = 0.0f;
+                        vuChannels[c][frame] = value;
+                        detectors[c].updateRms (value, rmsHistory[rmsIndex * count + c]);
                     }
-                    measuredFrames += packet.frames;
-                    queryFrames += packet.frames;
-                    current.measuredSeconds = static_cast<double> (measuredFrames) / sampleRate;
-                    const auto release = static_cast<float> (std::pow (10.0, -static_cast<double> (packet.frames) / sampleRate));
-                    for (int channel = 0; channel < channels; ++channel)
-                    {
-                        const auto c = static_cast<size_t> (channel);
-                        double samplePeak = 0.0, truePeak = 0.0, maxTruePeak = 0.0;
-                        ebur128_prev_sample_peak (state, static_cast<unsigned> (channel), &samplePeak);
-                        ebur128_prev_true_peak (state, static_cast<unsigned> (channel), &truePeak);
-                        ebur128_true_peak (state, static_cast<unsigned> (channel), &maxTruePeak);
-                        current.samplePeak[c] = std::max (current.samplePeak[c] * release, static_cast<float> (samplePeak));
-                        current.truePeak[c] = std::max (current.truePeak[c] * release, static_cast<float> (truePeak));
-                        current.maxTruePeak[c] = static_cast<float> (maxTruePeak);
-                        current.rms[c] = static_cast<float> (std::sqrt (std::max (0.0, rmsSums[c]) / static_cast<double> (rmsFrames)));
-                    }
-                    if (queryFrames >= queryInterval)
-                    {
-                        queryFrames = 0;
-                        // Do not display zero-padded partial windows as complete measurements.
-                        if (current.measuredSeconds >= 0.4)
-                        {
-                            ebur128_loudness_momentary (state, &current.momentaryLufs);
-                            ebur128_loudness_global (state, &current.integratedLufs);
-                        }
-                        if (current.measuredSeconds >= 3.0)
-                            ebur128_loudness_shortterm (state, &current.shortTermLufs);
-                    }
-                    publish (current, activeEpoch);
+                    if (++rmsIndex == rmsFrames) rmsIndex = 0;
                 }
-                else
+                const auto input = juce::dsp::AudioBlock<const float> (planar).getSubBlock (0, packet.frames);
+                const auto oversampled = vuInput.processSamplesUp (input);
+                for (size_t c = 0; c < count; ++c)
                 {
-                    current = {};
-                    current.channels = channels;
-                    publish (current, activeEpoch);
+                    current.rms[c] = detectors[c].rms (rmsFrames);
+                    current.vu[c] = detectors[c].updateVu (oversampled.getChannelPointer (c), oversampled.getNumSamples());
                 }
+
+                {
+                    const std::lock_guard libraryLock (MoonwakeEbu::ebur128WorkerMutex());
+                    for (size_t offset = 0; offset < packet.frames;)
+                    {
+                        const auto phase = static_cast<size_t> (measuredFrames % peakFrames);
+                        const auto untilQuery = static_cast<size_t> (nextQuery - measuredFrames);
+                        const auto frames = std::min ({ packet.frames - offset, peakFrames - phase, untilQuery });
+                        current.available = ebur128_add_frames_float (state, packet.samples.data() + offset * count, frames) == EBUR128_SUCCESS;
+                        if (! current.available)
+                        {
+                            current = {};
+                            current.channels = channels;
+                            break;
+                        }
+                        for (size_t c = 0; c < count; ++c)
+                        {
+                            double sample = 0.0, peak = 0.0;
+                            ebur128_prev_sample_peak (state, static_cast<unsigned> (c), &sample);
+                            ebur128_prev_true_peak (state, static_cast<unsigned> (c), &peak);
+                            if (phase == 0)
+                            {
+                                current.samplePeak[c] *= peakRelease;
+                                current.truePeak[c] *= peakRelease;
+                            }
+                            current.samplePeak[c] = std::max (current.samplePeak[c], static_cast<float> (sample));
+                            current.truePeak[c] = std::max (current.truePeak[c], static_cast<float> (peak));
+                            current.maxTruePeak[c] = std::max (current.maxTruePeak[c], static_cast<float> (peak));
+                        }
+                        offset += frames;
+                        measuredFrames += frames;
+                        if (measuredFrames == nextQuery)
+                        {
+                            if (measuredFrames >= 4 * blockFrames)
+                            {
+                                ebur128_loudness_momentary (state, &current.momentaryLufs);
+                                if (measuredFrames % blockFrames == 0)
+                                    ebur128_loudness_global (state, &current.integratedLufs);
+                            }
+                            if (measuredFrames >= 30 * blockFrames)
+                                ebur128_loudness_shortterm (state, &current.shortTermLufs);
+                            nextQuery += measuredFrames % blockFrames == 0 ? (blockFrames + 1) / 2 : blockFrames / 2;
+                        }
+                    }
+                }
+                current.measuredSeconds = static_cast<double> (measuredFrames) / sampleRate;
+                publish (current, activeEpoch);
             }
             readIndex.store (read + 1, std::memory_order_release);
         }
@@ -205,7 +276,7 @@ uint64_t OutputMeter::beginBlock() const noexcept
 }
 
 void OutputMeter::push (const juce::AudioBuffer<float>& source, int startSample, int numSamples,
-                        uint64_t blockEpoch, const std::array<float, maximumOutputChannels>* channelWeights) noexcept
+                        uint64_t blockEpoch) noexcept
 {
     if (impl->channels <= 0 || numSamples <= 0) return;
     if (blockEpoch != impl->epoch.load (std::memory_order_acquire)) return;
@@ -228,7 +299,7 @@ void OutputMeter::push (const juce::AudioBuffer<float>& source, int startSample,
                                     ? source.getReadPointer (channel, startSample + offset) : nullptr;
             for (size_t frame = 0; frame < packet.frames; ++frame)
                 packet.samples[frame * static_cast<size_t> (impl->channels) + static_cast<size_t> (channel)]
-                    = input != nullptr ? input[frame] * (channelWeights != nullptr ? (*channelWeights)[static_cast<size_t> (channel)] : 1.0f) : 0.0f;
+                    = input != nullptr ? input[frame] : 0.0f;
         }
         impl->writeIndex.store (write + 1, std::memory_order_release);
         offset += static_cast<int> (packet.frames);

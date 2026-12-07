@@ -1,22 +1,6 @@
 #include "audio/LoudnessComparison.h"
 #include <cmath>
 
-LoudnessComparison::LoudnessComparison()
-{
-    for (auto& weight : channelWeights) weight.store (1.0f, std::memory_order_relaxed);
-}
-
-void LoudnessComparison::setChannelWeights (const std::array<float, maximumOutputChannels>& weights) noexcept
-{
-    bool changed = false;
-    for (size_t ch = 0; ch < weights.size(); ++ch)
-    {
-        changed = changed || std::abs (channelWeights[ch].load (std::memory_order_relaxed) - weights[ch]) > 0.000001f;
-        channelWeights[ch].store (weights[ch], std::memory_order_relaxed);
-    }
-    if (changed) reset();
-}
-
 void LoudnessComparison::initialiseMeters()
 {
     if (meters != nullptr || sampleRate <= 0.0) return;
@@ -77,10 +61,8 @@ void LoudnessComparison::push (const juce::AudioBuffer<float>& dry, const juce::
                                int samples, Block block) noexcept
 {
     if (! captureRequested.load (std::memory_order_acquire) || block.generation == 0 || block.generation != generation.load (std::memory_order_acquire)) return;
-    std::array<float, maximumOutputChannels> weights;
-    for (size_t ch = 0; ch < weights.size(); ++ch) weights[ch] = channelWeights[ch].load (std::memory_order_relaxed);
-    meters->dry.push (dry, 0, samples, block.dry, &weights);
-    meters->wet.push (wet, 0, samples, block.wet, &weights);
+    meters->dry.push (dry, 0, samples, block.dry);
+    meters->wet.push (wet, 0, samples, block.wet);
 }
 
 LoudnessComparisonStatus LoudnessComparison::update()

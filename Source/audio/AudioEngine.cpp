@@ -882,13 +882,6 @@ void AudioEngine::updateOutputChannelMixTargets()
         if (const auto index = channels.getChannelIndexForType (mix.channel); index >= 0)
             targets[static_cast<size_t> (index)] = mix.muted || (hasSolo && ! mix.solo) ? 0.0f : mix.gain;
     effectProcessingSource.setChannelGainTargets (targets);
-    for (const auto& setting : outputCalibration)
-        if (const auto index = channels.getChannelIndexForType (setting.channel); index >= 0)
-            targets[static_cast<size_t> (index)] *= juce::Decibels::decibelsToGain (setting.trimDb);
-    for (int channel = 0; channel < channels.size(); ++channel)
-        if (static_cast<size_t> (channel) >= outputRouting.size() || outputRouting[static_cast<size_t> (channel)] < 0)
-            targets[static_cast<size_t> (channel)] = 0.0f;
-    effectProcessingSource.comparison.setChannelWeights (targets);
 }
 
 std::vector<OutputChannelCalibration> AudioEngine::getOutputCalibration() const

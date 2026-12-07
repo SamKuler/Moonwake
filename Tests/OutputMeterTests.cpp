@@ -77,6 +77,87 @@ public:
             expectWithinAbsoluteError (reading.measuredSeconds, 3.2, 0.0001);
         }
 
+        beginTest ("VU follows the rectified signal with its own rise and overshoot at multiple rates");
+        for (const int rate : { 44100, 48000, 96000, 192000 })
+        {
+            OutputMeter meter;
+            const auto stereo = juce::AudioChannelSet::stereo();
+            meter.prepare (rate, stereo);
+            const auto advance = [&] (double seconds)
+            {
+                expect (feedTone (meter, stereo, seconds, 0.5f, 0, 1000.0, 0.0, rate));
+                const auto reading = meter.getReadings();
+                expectEquals (reading.vu[1], 0.0f);
+                return reading.vu[0] / 0.5f;
+            };
+            const float attack = advance (0.03);
+            expect (attack > 0.05f && attack < 0.09f);
+            expectWithinAbsoluteError (advance (0.27), 0.99f, 0.004f);
+            const float peak = advance (0.10);
+            expect (peak > 1.009f && peak < 1.016f);
+            expectWithinAbsoluteError (advance (0.60), 1.f, 0.002f);
+            expectWithinAbsoluteError (meter.getReadings().rms[0], 0.5f / std::sqrt (2.f), 0.00001f);
+            meter.reset();
+            expect (feedTone (meter, stereo, 0.03, 0.0f, 0, 1000.0, 0.0, rate));
+            expectEquals (meter.getReadings().vu[0], 0.f);
+        }
+
+        beginTest ("A high sine tone retains its VU indication across sampling phases");
+        for (const auto rate : { 44100, 48000, 96000 })
+        {
+            const auto layout = juce::AudioChannelSet::mono();
+            OutputMeter meter;
+            meter.prepare (rate, layout);
+            for (const double phase : { 0.0, juce::MathConstants<double>::pi / 4.0 })
+            {
+                meter.reset();
+                expect (feedTone (meter, layout, 1.0, 0.5f, 0, 12000, phase, rate));
+                const auto reading = meter.getReadings();
+                expectWithinAbsoluteError (juce::Decibels::gainToDecibels (reading.vu[0] / 0.5f), 0.0f, 0.15f);
+            }
+        }
+
+        beginTest ("Equal RMS sine and square waves give distinct VU readings");
+        {
+            OutputMeter meter;
+            meter.prepare (testRate, juce::AudioChannelSet::stereo());
+            juce::AudioBuffer<float> block (2, 4800);
+            for (int i = 0; i < block.getNumSamples(); ++i)
+            {
+                block.setSample (0, i, 0.5f * static_cast<float> (std::sin (juce::MathConstants<double>::twoPi * i / 48)));
+                // At 100 Hz the band-limited square's edges contribute little to the mean absolute value.
+                block.setSample (1, i, (i % 480 < 240 ? 0.5f : -0.5f) / std::sqrt (2.0f));
+            }
+            for (int i = 0; i < 10; ++i) meter.push (block, 0, block.getNumSamples(), meter.beginBlock());
+            expect (awaitSeconds (meter, 1.0));
+            const auto value = meter.getReadings();
+            expectWithinAbsoluteError (value.rms[0], value.rms[1], 1.e-6f);
+            expectWithinAbsoluteError (value.vu[0], 0.5f, 0.001f);
+            expectWithinAbsoluteError (value.vu[1], 0.55536f, 0.001f);
+        }
+
+        beginTest ("RMS recovers after invalid samples and retains quiet audio after a loud window");
+        {
+            OutputMeter meter;
+            const auto mono = juce::AudioChannelSet::mono();
+            meter.prepare (testRate, mono);
+            juce::AudioBuffer<float> samples (1, 14400);
+            std::fill_n (samples.getWritePointer (0), samples.getNumSamples(), 1.f);
+            meter.push (samples, 0, samples.getNumSamples(), meter.beginBlock());
+            expect (feedTone (meter, mono, 0.6, 1.e-6f));
+            expect (awaitSeconds (meter, 0.9));
+            expectWithinAbsoluteError (meter.getReadings().rms[0], 1.e-6f / std::sqrt (2.f), 0.001e-6f);
+            samples.setSample (0, 0, std::numeric_limits<float>::quiet_NaN());
+            samples.setSample (0, 1, std::numeric_limits<float>::infinity());
+            meter.push (samples, 0, 2, meter.beginBlock());
+            expect (feedTone (meter, mono, 1.0, 0.1f));
+            expect (awaitSeconds (meter, 1.9 + 2.0 / testRate));
+            const auto active = meter.getReadings();
+            expectWithinAbsoluteError (active.rms[0], 0.1f / std::sqrt (2.f), 1.e-6f);
+            expectWithinAbsoluteError (active.vu[0], 0.1f, 0.001f);
+            expectWithinAbsoluteError (active.momentaryLufs, -23.0, 0.12);
+        }
+
         beginTest ("momentary and short-term require complete windows; silent input has no finite LUFS");
         {
             OutputMeter meter;
@@ -244,4 +325,88 @@ public:
 };
 
 OutputMeterTests outputMeterTests;
+
+class OutputTruePeakTests final : public juce::UnitTest
+{
+public:
+    OutputTruePeakTests() : UnitTest ("OutputTruePeak", "audio") {}
+
+    void runTest() override
+    {
+        beginTest ("A 20 dB/s peak release follows elapsed audio time across callback sizes");
+        for (int chunk : { 16, 127, 512 })
+        {
+            OutputMeter meter;
+            meter.prepare (testRate, juce::AudioChannelSet::mono());
+            juce::AudioBuffer<float> signal (1, 2400);
+            signal.clear();
+            signal.setSample (0, 0, 1.0f);
+            for (int i = 0; i < signal.getNumSamples(); i += chunk)
+                meter.push (signal, i, juce::jmin (chunk, signal.getNumSamples() - i), meter.beginBlock());
+            expect (awaitSeconds (meter, 0.05));
+            const auto result = meter.getReadings();
+            expectWithinAbsoluteError (juce::Decibels::gainToDecibels (result.samplePeak[0]), -1.0f, 0.03f);
+            expectWithinAbsoluteError (juce::Decibels::gainToDecibels (result.truePeak[0]), -1.0f, 0.03f);
+            expectEquals (result.maxTruePeak[0], 1.0f);
+        }
+
+        beginTest ("A true peak cannot fall below its sample peak at a release boundary");
+        for (const auto rate : { 48000, 192000 })
+        {
+            OutputMeter meter;
+            meter.prepare (rate, juce::AudioChannelSet::mono());
+            const int boundary = rate / 1000;
+            juce::AudioBuffer<float> signal (1, boundary + 1);
+            signal.clear();
+            signal.setSample (0, boundary - 1, 1.001f);
+            meter.push (signal, 0, signal.getNumSamples(), meter.beginBlock());
+            expect (awaitSeconds (meter, static_cast<double> (signal.getNumSamples()) / rate));
+            const auto result = meter.getReadings();
+            expectEquals (result.maxTruePeak[0], 1.001f);
+            expect (result.truePeak[0] >= result.samplePeak[0] && result.maxTruePeak[0] >= result.truePeak[0]);
+        }
+
+        beginTest ("Inter-sample overs spanning callbacks stay on their original output");
+        for (const auto rate : { 44100, 96000 })
+        {
+            const auto layout = toAudioChannelSet (rate == 44100 ? OutputLayout::fiveOne : OutputLayout::sevenOneTwo);
+            const int channel = rate == 44100 ? layout.getChannelIndexForType (juce::AudioChannelSet::LFE) : layout.size() - 1;
+            OutputMeter meter;
+            meter.prepare (rate, layout);
+            juce::AudioBuffer<float> signal (layout.size(), 1024);
+            signal.clear();
+            signal.setSample (channel, 511, 0.9f);
+            signal.setSample (channel, 512, 0.9f);
+            meter.push (signal, 0, 512, meter.beginBlock());
+            meter.push (signal, 512, 512, meter.beginBlock());
+            expect (awaitSeconds (meter, 1024.0 / rate));
+            const auto result = meter.getReadings();
+            const auto c = static_cast<size_t> (channel);
+            expect (result.samplePeak[c] <= 0.9f && result.truePeak[c] > 1.0f);
+            expect (result.maxTruePeak[c] > 1.1f && result.maxTruePeak[c] >= result.truePeak[c]);
+            for (int i = 0; i < layout.size(); ++i)
+                if (i != channel) expectEquals (result.maxTruePeak[static_cast<size_t> (i)], 0.0f);
+        }
+
+        beginTest ("Non-finite samples cannot poison held peaks or mask a later finite over");
+        {
+            OutputMeter meter;
+            meter.prepare (testRate, juce::AudioChannelSet::stereo());
+            juce::AudioBuffer<float> signal (2, 1024);
+            signal.clear();
+            signal.setSample (0, 0, std::numeric_limits<float>::infinity());
+            signal.setSample (0, 1, std::numeric_limits<float>::quiet_NaN());
+            signal.setSample (1, 0, 0.75f);
+            signal.setSample (0, 513, 1.25f);
+            meter.push (signal, 0, signal.getNumSamples(), meter.beginBlock());
+            expect (awaitSeconds (meter, 1024.0 / testRate));
+            const auto result = meter.getReadings();
+            expect (result.truePeak[0] > 1.0f && result.truePeak[0] <= 1.25f);
+            expectEquals (result.maxTruePeak[0], 1.25f);
+            expectEquals (result.maxTruePeak[1], 0.75f);
+        }
+    }
+};
+
+OutputTruePeakTests outputTruePeakTests;
 } // namespace

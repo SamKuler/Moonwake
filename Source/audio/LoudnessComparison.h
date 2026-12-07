@@ -15,8 +15,6 @@ struct LoudnessComparisonStatus
 class LoudnessComparison final
 {
 public:
-    LoudnessComparison();
-    void setChannelWeights (const std::array<float, maximumOutputChannels>&) noexcept;
     struct Block { uint64_t generation = 0, dry = 0, wet = 0; };
     void prepare (double sampleRate, const juce::AudioChannelSet&);
     void release();
@@ -37,6 +35,5 @@ private:
     juce::AudioChannelSet layout;
     std::atomic_bool enabled { false }, measuring { false }, captureRequested { false };
     std::atomic<uint64_t> generation { 2 };
-    std::array<std::atomic<float>, maximumOutputChannels> channelWeights;
     std::atomic<float> dryTarget { 1.0f }, wetTarget { 1.0f };
 };
