@@ -1,0 +1,17 @@
+HRTF Measurements of a KEMAR Dummy-Head Microphone
+Bill Gardner and Keith Martin, MIT Media Laboratory, 1994
+Copyright 1994 by the MIT Media Laboratory.
+
+The authors allow unrestricted use of these data free of charge, with
+attribution required in research and commercial applications.
+https://sound.media.mit.edu/resources/KEMAR.html
+
+Source archive (diffuse-field equalized, 44.1 kHz)
+https://sound.media.mit.edu/resources/KEMAR/diffuse.zip
+SHA-256 a48e73137390626ef1e45d1de6a4d98530c6aa570e71b40f7c4442241ed5fa22
+
+KemarDiffuse.inc contains the original samples from all 368 stereo WAV
+files, sorted by elevation and then azimuth in degrees. Each response
+stores 128 signed 16-bit samples per ear, left first. Moonwake adds a
+fractional arrival time for alignment, measured at the first crossing
+of 10 percent of each ear's peak absolute amplitude by linear interpolation.
