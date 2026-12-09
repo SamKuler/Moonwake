@@ -3,6 +3,9 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import shlex
+import subprocess
+import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -10,6 +13,94 @@ from unittest.mock import patch
 
 
 PACKAGE = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/object-audio-package.py"))
+
+
+@unittest.skipUnless(sys.platform == "darwin", "Requires Mach-O tools")
+class DeploymentTargetTests(unittest.TestCase):
+    def test_host_relinks_with_replacement_library_without_shipping_absolute_bitcode_paths(self):
+        with tempfile.TemporaryDirectory(prefix="Moonwake host ") as directory:
+            root = Path(directory).resolve()
+            target = "Player"
+            kit = root / "relink"
+            link = root / "CMakeFiles/Moonwake.dir/link.txt"
+            link.parent.mkdir(parents=True)
+            source = root / "main.c"
+            source.write_text("extern int value(void); int main(void) { return value(); }")
+
+            def compile_archive(folder, value):
+                subprocess.run(["xcrun", "clang", "-x", "c", "-c", "-", "-o", "value.o"],
+                               input=f"int value(void) {{ return {value}; }}", text=True, cwd=folder, check=True)
+                subprocess.run(["xcrun", "ar", "rcs", "libvalue.a", "value.o"], cwd=folder, check=True)
+
+            compile_archive(root, 7)
+            subprocess.run(["xcrun", "clang", "-flto", "-c", source, "-o", "main.o"], cwd=root, check=True)
+            args = ["clang", "-flto", "-Wl,-object_path_lto,Moonwake.lto.o", "main.o", "libvalue.a", "-o", target]
+            subprocess.run(["xcrun", *args], cwd=root, check=True)
+            self.assertEqual(subprocess.run([root / target]).returncode, 7)
+            link.write_text(shlex.join(args))
+            staged = PACKAGE["stage_link"](root, target, "host", kit, {})
+            self.assertFalse(any(bytes(root) in f.read_bytes() for f in kit.rglob("*") if f.is_file()))
+            PACKAGE["check_build_paths"](kit.rglob("*"), [root])
+            with self.assertRaisesRegex(ValueError, "main.o"):
+                PACKAGE["check_build_paths"]([root / "main.o"], [root])
+            compile_archive(kit / "inputs/host", 19)
+            (kit / "output").mkdir()
+            subprocess.run(["xcrun", "clang++", *staged], cwd=kit, check=True)
+            self.assertEqual(subprocess.run([kit / "output/Moonwake"]).returncode, 19)
+
+    def test_minimum_version_of_each_link_input(self):
+        with tempfile.TemporaryDirectory(prefix="Moonwake SDK ") as directory:
+            root = Path(directory)
+            module = Path(__file__).resolve().parents[1] / "cmake/CheckMacOSDeployment.cmake"
+            check = root / "check.cmake"
+            check.write_text(f'include("{module}")\nmoonwake_check_macos_deployment("${{library}}")\n')
+
+            def accepts(library):
+                result = subprocess.run(["cmake", "-DCMAKE_OSX_ARCHITECTURES=arm64",
+                                         "-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0", f"-Dlibrary={root / library}",
+                                         "-P", check], capture_output=True, text=True)
+                return result.returncode == 0
+
+            for name, version in (("older", "13.0"), ("same", "14.0"), ("newer", "14.1")):
+                subprocess.run(["xcrun", "clang", "-target", f"arm64-apple-macos{version}", "-x", "c",
+                                "-c", "-", "-o", name + ".o"], input=f"int {name} = 1;", text=True,
+                               cwd=root, check=True)
+            subprocess.run(["xcrun", "ar", "rcs", "sdk.a", "older.o", "same.o"], cwd=root, check=True)
+            self.assertTrue(accepts("sdk.a"))
+            subprocess.run(["xcrun", "ar", "rcs", "sdk.a", "newer.o"], cwd=root, check=True)
+            self.assertFalse(accepts("sdk.a"))
+            for name, version, supported in (("same", "14.0", True), ("newer", "14.1", False)):
+                subprocess.run(["xcrun", "clang", "-target", f"arm64-apple-macos{version}", "-dynamiclib",
+                                name + ".o", "-o", "sdk.dylib"], cwd=root, check=True)
+                self.assertEqual(accepts("sdk.dylib"), supported)
+
+
+class SdkRelinkTests(unittest.TestCase):
+    def test_only_linked_and_verified_sdk_archives_enter_the_kit(self):
+        with tempfile.TemporaryDirectory(prefix="Moonwake relink ") as directory:
+            root = Path(directory)
+            link = root / "CMakeFiles/ooa_shared.dir/link.txt"
+            link.parent.mkdir(parents=True)
+            lib = root / "oar/lib"
+            lib.mkdir(parents=True)
+            archive = lib / "liboar.a"
+            archive.write_bytes(b"verified archive")
+            hashes = {"lib/liboar.a": hashlib.sha256(archive.read_bytes()).hexdigest(),
+                      "lib/unused.a": hashlib.sha256(b"unused").hexdigest()}
+            optional = PACKAGE["sdk_archives"]({"OOA_OAR_PREFIX": root / "oar"},
+                                               {"oar": {"artifacts_sha256": hashes}})
+            target = PACKAGE["DYLIB"]
+            link.write_text(f'clang++ "{archive}" -o {target}')
+            args = (root, target, "core", root / "kit", {}, optional)
+            command = PACKAGE["stage_link"](*args)
+            self.assertEqual((root / "kit" / command[0]).read_bytes(), archive.read_bytes())
+            self.assertEqual(len(list((root / "kit").rglob("*.a"))), 1)
+            archive.write_bytes(b"changed archive")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                PACKAGE["stage_link"](*args)
+            link.write_text(f'clang++ "{root / "unlisted.a"}" -o {target}')
+            with self.assertRaisesRegex(ValueError, "Unmapped link input"):
+                PACKAGE["stage_link"](*args)
 
 
 class JuceMaterialsTests(unittest.TestCase):
@@ -31,7 +122,8 @@ class JuceMaterialsTests(unittest.TestCase):
             "cacheKey": "fixture",
             "upstream": {"url": "https://github.com/juce-framework/JUCE.git", "commit": "a" * 40},
             "preparer": material("PreparePatchedJuce.cmake", b"recipe"),
-            "patches": [material("patches/restart.patch", b"restart"), material("patches/graph.patch", b"graph")],
+            "patches": [material("patches/restart.patch", b"restart"), material("patches/graph.patch", b"graph"),
+                        material("patches/output.patch", b"playback")],
             "license": material("LICENSE.md", b"license"),
         }
         self.write_receipt()
@@ -58,6 +150,11 @@ class JuceMaterialsTests(unittest.TestCase):
     def test_missing_patch_leaves_no_partial_kit(self):
         (self.source / self.receipt["patches"][1]["path"]).unlink()
         self.assert_rejected(FileNotFoundError, "graph.patch")
+
+    def test_duplicate_patch_leaves_no_partial_kit(self):
+        self.receipt["patches"].append(self.receipt["patches"][0])
+        self.write_receipt()
+        self.assert_rejected(ValueError, "distinct JUCE patches")
 
     def test_changed_recipe_leaves_no_partial_kit(self):
         (self.source / self.receipt["preparer"]["path"]).write_bytes(b"different recipe")

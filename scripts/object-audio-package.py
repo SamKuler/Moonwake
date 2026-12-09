@@ -48,12 +48,42 @@ def copy(source, destination):
     shutil.copyfile(source, destination)
 
 
+def check_build_paths(files, roots):
+    """Check the actual files shipped to the user, including compiler and linker records."""
+    directories = {directory for root in roots for directory in (root.absolute(), root.resolve())}
+    prefixes = [bytes(path) + b"/" for path in directories if path != path.parent]
+    for path in files:
+        if path.is_file():
+            contents = path.read_bytes()
+            require(not any(prefix in contents for prefix in prefixes),
+                    f"Local build path embedded in {path.name}")
+
+
 def cache(build):
     pattern = re.compile(r"^(\w+):\w+=(.*)$", re.MULTILINE)
     return dict(pattern.findall((build / "CMakeCache.txt").read_text()))
 
 
-def stage_link(build, target, label, kit, external):
+def sdk_archives(core, sdk):
+    """Index optional SDK archives by their installed path and recorded digest."""
+    archives = {}
+    if "adm" in sdk:
+        prefix = Path(core["OOA_ADM_PREFIX"])
+        for group in ("adm", "expat"):
+            path = prefix / "lib" / f"lib{group}.a"
+            archives[path.resolve()] = ("inputs/adm/" + path.name, sdk[group]["linked_archive_sha256"])
+    for group in ("iamf", "oar"):
+        if group not in sdk:
+            continue
+        prefix = Path(core[f"OOA_{group.upper()}_PREFIX"])
+        for name, sha in sdk[group]["artifacts_sha256"].items():
+            path = Path(name)
+            if path.parent == Path("lib") and path.suffix == ".a":
+                archives[(prefix / path).resolve()] = (f"inputs/{group}/{path.name}", sha)
+    return archives
+
+
+def stage_link(build, target, label, kit, external, optional=None):
     """Retain the inputs used by the Release linker. Rebind the platform SDK at relink time."""
     cmake_target = "ooa_shared" if label == "core" else "Moonwake"
     link_file = build / "CMakeFiles" / (cmake_target + ".dir") / "link.txt"
@@ -66,6 +96,11 @@ def stage_link(build, target, label, kit, external):
     require(len(links) == 1, f"Unable to locate a single linker invocation for {target}")
     args = links[0][1:]
     output = args.index("-o") + 1
+    lto_flag = "-Wl,-object_path_lto,"
+    host_lto = label == "host" and "-flto" in args
+    if host_lto:
+        require(any(arg.startswith(lto_flag) for arg in args),
+                "Rebuild Moonwake Release to generate the native host object for relinking")
     result = []
     seen = set()
     for index, arg in enumerate(args):
@@ -74,16 +109,31 @@ def stage_link(build, target, label, kit, external):
             result.append("output/" + (SONAME if label == "core" else "Moonwake"))
         elif arg == "@rpath/" + SONAME:
             result.append(arg)
+        elif host_lto and arg.startswith(lto_flag):
+            name = arg.removeprefix(lto_flag)
+            require(re.fullmatch(r"Moonwake(?:-[\w]+)?\.lto\.o", name), f"Invalid host object: {name}")
+            relative = Path("inputs/host") / name
+            copy(build / name, kit / relative)
+            # Keep the preceding -Xarch selector for a universal build.
+            result.append("-Wl," + str(relative))
+        elif host_lto and path.suffix == ".o" and not arg.startswith("-"):
+            # All Moonwake translation units are merged into the native LTO object.
+            continue
         elif arg.startswith("-"):
             require("/" not in arg or arg == "-Wl,-rpath,@executable_path/../Frameworks",
                     f"Unsupported path in link flag: {arg}")
             result.append(arg)
-        elif (build / path).resolve() in external:
-            src = (build / path).resolve()
+        elif (src := (build / path).resolve()) in external:
             relative = external[src]
             seen.add(src)
             if not relative.startswith("output/"):
                 copy(src, kit / relative)
+            result.append(relative)
+        elif optional and src in optional:
+            # An SDK can install more archives than the linker uses (e.g. Abseil).
+            relative, sha = optional[src]
+            copy(src, kit / relative)
+            checked(kit / relative, sha)
             result.append(relative)
         elif arg.endswith(".tbd") and ".sdk/usr/lib/" in arg:
             result.append("@SDK@/usr/lib/" + arg.split(".sdk/usr/lib/", 1)[1])
@@ -129,7 +179,7 @@ def stage_juce(app, kit):
     preparer, patches, license_file = receipt["preparer"], receipt["patches"], receipt["license"]
     require(preparer["path"] == "PreparePatchedJuce.cmake" and license_file["path"] == "LICENSE.md",
             "Unexpected JUCE preparer or license path")
-    require(len(patches) == 2 and len({p["path"] for p in patches}) == 2, "Expected two distinct JUCE patches")
+    require(patches and len({p["path"] for p in patches}) == len(patches), "Expected distinct JUCE patches")
     for patch in patches:
         path = Path(patch["path"])
         require(path.parent == Path("patches") and path.suffix == ".patch" and str(path) == patch["path"],
@@ -199,7 +249,7 @@ def collect_inputs(a, kit):
         sha = sdk["libear"]["patches_sha256"][name]
         copy(checked(src / "third_party/libear" / name, sha), kit / "third_party/libear" / name)
     core_inputs[(src / "cmake/ooa.exports").resolve()] = "inputs/core/ooa.exports"
-    commands = {"core": stage_link(a.core_build, DYLIB, "core", kit, core_inputs)}
+    commands = {"core": stage_link(a.core_build, DYLIB, "core", kit, core_inputs, sdk_archives(core, sdk))}
     host_inputs = dict(ffinputs)
     imported = Path(host["OpenObjectAudio_DIR"]).resolve().parents[1] / DYLIB
     checked(imported, digest(ooa))
@@ -213,6 +263,8 @@ def collect_inputs(a, kit):
     save(kit / "manifest.json", {"distribution": "local evaluation", "sdk": sdk,
                                 "host": {"JUCE": juce}, "Moonwake_sha256": digest(built), "FFmpeg": ff_public,
                                 "dynamic_dependencies": names[1:]})
+    check_build_paths([built, ooa, *kit.rglob("*")],
+                      [Path.home(), HERE.parent, a.host_build, a.core_build, src, ff, core_ff, ear, kiss])
     save(kit / "sha256.json", {str(p.relative_to(kit)): digest(p) for p in sorted(kit.rglob("*")) if p.is_file()})
 
 

@@ -119,6 +119,12 @@ if (MOONWAKE_OBJECT_AUDIO)
         endif()
         target_link_libraries(MoonwakeAv INTERFACE "${path}")
     endforeach()
+    if(APPLE)
+        get_target_property(ooa_binary OOA::ooa LOCATION)
+        include(cmake/CheckMacOSDeployment.cmake)
+        get_target_property(ffmpeg_archives MoonwakeAv INTERFACE_LINK_LIBRARIES)
+        moonwake_check_macos_deployment("${ooa_binary}" ${ffmpeg_archives})
+    endif()
     set(MOONWAKE_DEMUX_SOURCE Source/audio/ObjectAudioInput.cpp)
 endif()
 
@@ -574,7 +580,6 @@ if (MOONWAKE_OBJECT_AUDIO)
     if (APPLE)
         file(READ "${OpenObjectAudio_NOTICES_DIR}/manifest.json" ooa_manifest)
         string(JSON expected GET "${ooa_manifest}" OpenObjectAudio sha256)
-        get_target_property(ooa_binary OOA::ooa LOCATION)
         file(SHA256 "${ooa_binary}" actual)
         if (NOT actual STREQUAL expected)
             message(FATAL_ERROR "Installed OpenObjectAudio library differs from its SDK manifest")
@@ -591,7 +596,26 @@ if (MOONWAKE_OBJECT_AUDIO)
         set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS "${OpenObjectAudio_NOTICES_DIR}/manifest.json"
             "${CMAKE_CURRENT_SOURCE_DIR}/docs/object-audio-packaging.md")
         set_target_properties(Moonwake PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "@executable_path/../Frameworks")
+        # Retain the host after LTO, before FFmpeg is linked. LLVM bitcode records
+        # absolute source filenames even when compiler prefix maps are enabled.
+        set(moonwake_lto_outputs)
+        if(CMAKE_BUILD_TYPE STREQUAL "Release" AND CMAKE_GENERATOR MATCHES "^(Ninja|Unix Makefiles)$")
+            set(moonwake_lto_outputs BYPRODUCTS)
+            target_link_options(Moonwake PRIVATE -Wl,-S)
+            list(LENGTH CMAKE_OSX_ARCHITECTURES arch_count)
+            if(arch_count GREATER 1)
+                foreach(arch IN LISTS CMAKE_OSX_ARCHITECTURES)
+                    list(APPEND moonwake_lto_outputs "Moonwake-${arch}.lto.o")
+                    target_link_options(Moonwake PRIVATE
+                        "SHELL:-Xarch_${arch} -Wl,-object_path_lto,Moonwake-${arch}.lto.o")
+                endforeach()
+            else()
+                list(APPEND moonwake_lto_outputs Moonwake.lto.o)
+                target_link_options(Moonwake PRIVATE -Wl,-object_path_lto,Moonwake.lto.o)
+            endif()
+        endif()
         add_custom_command(TARGET Moonwake POST_BUILD
+            ${moonwake_lto_outputs}
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks"
             COMMAND ${CMAKE_COMMAND} -E rm -rf
                 "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/object-audio"
