@@ -3,6 +3,8 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include "audio/ChannelRouter.h"
+#include "audio/ObjectScene.h"
+#include "audio/OutputLayout.h"
 
 struct PreparedAudioFormat
 {
@@ -20,6 +22,7 @@ class PreparedAudioReader
 public:
     virtual ~PreparedAudioReader() = default;
     virtual PreparedAudioFormat format() const = 0;
+    virtual std::shared_ptr<const ObjectAudio::SceneTimeline> objectTimeline() const { return {}; }
     virtual juce::String error() const = 0;
     virtual PreparedRead read (juce::AudioBuffer<float>&, juce::int64 frame, int count) = 0;
 };
@@ -35,7 +38,13 @@ public:
     ChannelMappedAudioSource (std::shared_ptr<PreparedAudioReader>, juce::AudioChannelSet);
     static juce::AudioChannelSet getUsableSourceLayout (juce::AudioFormatReader& reader);
     bool hasRenderedTarget() const { return prepared && prepared->format().targetSpecific; }
-    PreparedRead readBlock (const juce::AudioSourceChannelInfo&);
+    std::shared_ptr<const ObjectAudio::SceneTimeline> objectTimeline() const
+    {
+        return prepared ? prepared->objectTimeline() : nullptr;
+    }
+    // Optionally append the decoded input in canonical order after the routed channels.
+    PreparedRead readBlock (const juce::AudioSourceChannelInfo&, bool retainInput = false);
+    int inputPlaneCount() const noexcept { return std::min (sourceLayout.size(), maximumOutputChannels); }
     juce::String error() const;
 
     void prepareToPlay (int samplesPerBlockExpected, double sampleRate) override;
@@ -62,6 +71,7 @@ private:
     juce::AudioChannelSet sourceLayout;
     juce::AudioChannelSet destinationLayout;
     std::shared_ptr<juce::AudioFormatReader> reader;
+    std::array<int, maximumOutputChannels> inputOrder {};
     juce::AudioBuffer<float> scratchBuffer;
     juce::int64 nextReadPosition = 0;
     bool readFailed = false;

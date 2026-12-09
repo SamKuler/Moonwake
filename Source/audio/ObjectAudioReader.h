@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/ObjectScene.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <atomic>
 
@@ -13,6 +14,7 @@ struct Opened
     bool objectScene = false;
     int sourceChannels = 0;
     juce::String programme;
+    std::shared_ptr<SceneTimeline> timeline;
 };
 
 // Inspects seekable input on a worker. Ordinary formats use the supplied JUCE manager.

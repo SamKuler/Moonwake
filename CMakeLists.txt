@@ -86,6 +86,17 @@ if (MOONWAKE_IS_APPSTORE_BUILD AND MOONWAKE_OBJECT_AUDIO)
 endif()
 if (MOONWAKE_OBJECT_AUDIO)
     find_package(OpenObjectAudio 0.2.0 EXACT CONFIG REQUIRED)
+    # 7.1.4 and 9.1.6 shipped under the same SDK version and ABI minor.
+    include(CMakePushCheckState)
+    include(CheckCXXSourceCompiles)
+    cmake_push_check_state(RESET)
+    set(CMAKE_REQUIRED_LIBRARIES OOA::ooa)
+    unset(MOONWAKE_OOA_HAS_916 CACHE)
+    check_cxx_source_compiles("#include <ooa/ooa.h>
+        int main() { return OOA_9_1_6; }" MOONWAKE_OOA_HAS_916)
+    cmake_pop_check_state()
+    set_property(SOURCE Source/audio/ObjectAudioReader.cpp Tests/ObjectAudioPlaybackTests.cpp Tests/NativeHeadphoneTests.cpp
+        APPEND PROPERTY COMPILE_DEFINITIONS MOONWAKE_OOA_HAS_916=$<BOOL:${MOONWAKE_OOA_HAS_916}>)
     set(MOONWAKE_FFMPEG_PREFIX "" CACHE PATH "File-I/O prefix from the OpenObjectAudio FFmpeg 9.0.2 build")
     if (NOT EXISTS "${MOONWAKE_FFMPEG_PREFIX}/ooa-backend.json")
         message(FATAL_ERROR "Set MOONWAKE_FFMPEG_PREFIX to the pinned FFmpeg file-I/O SDK.")
@@ -130,6 +141,7 @@ endif()
 
 set(MOONWAKE_MUSIC_SOURCE_FILES
     Source/audio/ObjectAudioReader.cpp
+    Source/audio/ObjectScene.cpp
     ${MOONWAKE_DEMUX_SOURCE}
     Source/app/PlayerMusicSources.cpp
     Source/library/OnlineMusicCatalog.cpp

@@ -1,4 +1,5 @@
 #include "ChannelMappedAudioSource.h"
+#include "SpatialChannels.h"
 
 ChannelMappedAudioSource::ChannelMappedAudioSource (std::unique_ptr<juce::AudioFormatReader> readerToUse,
                                                     juce::AudioChannelSet destinationLayoutToUse)
@@ -27,6 +28,12 @@ ChannelMappedAudioSource::ChannelMappedAudioSource (const ChannelMappedAudioSour
 
 void ChannelMappedAudioSource::prepareToPlay (int samplesPerBlockExpected, double)
 {
+    const auto* speakers = Spatial::speakerLayout (sourceLayout);
+    for (int ch = 0; ch < inputPlaneCount(); ++ch)
+    {
+        const auto role = Spatial::speakerRole (sourceLayout, sourceLayout.getTypeOfChannel (ch));
+        inputOrder[static_cast<size_t> (ch)] = speakers ? speakers->channels.getChannelIndexForType (role) : ch;
+    }
     scratchBuffer.setSize (sourceLayout.size(),
                            juce::jmax (1, samplesPerBlockExpected),
                            false,
@@ -43,7 +50,7 @@ void ChannelMappedAudioSource::getNextAudioBlock (const juce::AudioSourceChannel
     static_cast<void> (readBlock (bufferToFill));
 }
 
-PreparedRead ChannelMappedAudioSource::readBlock (const juce::AudioSourceChannelInfo& bufferToFill)
+PreparedRead ChannelMappedAudioSource::readBlock (const juce::AudioSourceChannelInfo& bufferToFill, bool retainInput)
 {
     if (bufferToFill.buffer == nullptr || bufferToFill.numSamples <= 0)
         return PreparedRead::ready;
@@ -78,6 +85,10 @@ PreparedRead ChannelMappedAudioSource::readBlock (const juce::AudioSourceChannel
                               destinationLayout,
                               destinationOffset,
                               chunkSize);
+        if (retainInput)
+            for (int ch = 0; ch < inputPlaneCount(); ++ch)
+                bufferToFill.buffer->copyFrom (destinationLayout.size() + inputOrder[static_cast<size_t> (ch)], destinationOffset,
+                                                scratchBuffer, ch, 0, chunkSize);
         nextReadPosition += chunkSize;
         destinationOffset += chunkSize;
         samplesRemaining -= chunkSize;
