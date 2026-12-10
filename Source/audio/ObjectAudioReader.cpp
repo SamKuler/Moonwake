@@ -1,6 +1,7 @@
 #include "audio/ObjectAudioReader.h"
 
 #if MOONWAKE_OBJECT_AUDIO
+#include "audio/NativeHeadphoneFeed.h"
 #include "audio/ObjectAudioInput.h"
 #include "playlist/TrackFileIdentity.h"
 #include <ooa/ooa.h>
@@ -17,6 +18,7 @@ using Set = juce::AudioChannelSet;
 using Frame = std::unique_ptr<ooa_frame, decltype (ooa_api_v1::frame_release)>;
 using Decoder = std::unique_ptr<ooa_decoder, decltype (ooa_api_v1::decoder_destroy)>;
 using Renderer = std::unique_ptr<ooa_renderer, decltype (ooa_api_v1::renderer_destroy)>;
+using Timeline = ObjectAudio::SceneTimeline;
 
 template <class T> T sized()
 {
@@ -45,6 +47,12 @@ uint32_t layoutId (const Set& layout)
     if (layout == Set::create7point1point2()) return OOA_7_1_2_TOP_SIDE;
     if (layout == Set::create5point1point4()) return OOA_5_1_4;
     if (layout == Set::create7point1point4()) return OOA_7_1_4;
+#if MOONWAKE_OOA_HAS_916
+    if (layout == Set::create9point1point6()) return OOA_9_1_6;
+#else
+    if (layout == Set::create9point1point6())
+        throw std::runtime_error ("9.1.6 requires a build with native OpenObjectAudio 9.1.6 support.");
+#endif
     throw std::runtime_error ("Unsupported object-audio speaker layout: " + layout.getDescription().toStdString());
 }
 Set::ChannelType channelType (uint32_t role)
@@ -61,6 +69,8 @@ Set::ChannelType channelType (uint32_t role)
         case OOA_SIDE_RIGHT: return Set::rightSurroundSide;
         case OOA_REAR_LEFT: return Set::leftSurroundRear;
         case OOA_REAR_RIGHT: return Set::rightSurroundRear;
+        case OOA_WIDE_LEFT: return Set::wideLeft;
+        case OOA_WIDE_RIGHT: return Set::wideRight;
         case OOA_TOP_SIDE_LEFT: return Set::topSideLeft;
         case OOA_TOP_SIDE_RIGHT: return Set::topSideRight;
         case OOA_TOP_FRONT_LEFT: return Set::topFrontLeft;
@@ -72,8 +82,25 @@ Set::ChannelType channelType (uint32_t role)
     }
 }
 
+void retainSamples (juce::AudioBuffer<float>& buffer, int64_t start, int64_t begin, int64_t end, int& written)
+{
+    const auto from = static_cast<int> (begin - start);
+    const auto count = static_cast<int> (end - begin);
+    if (from != written)
+        for (int c = 0; c < buffer.getNumChannels(); ++c)
+            std::memmove (buffer.getWritePointer (c, written), buffer.getReadPointer (c, from),
+                          sizeof (float) * static_cast<size_t> (count));
+    written += count;
+}
+
 class Cursor
 {
+    struct SpeakerOutput
+    {
+        Renderer renderer { nullptr, api().renderer_destroy };
+        std::vector<int> permutation;
+    };
+
 public:
     Cursor (ObjectAudio::Input& source, uint32_t playbackIntent, const Set& destination)
         : input (source), intent (playbackIntent), target (destination)
@@ -139,21 +166,66 @@ public:
         return i;
     }
 
+    void publish (Timeline& timeline, const ooa_frame* frame, const ooa_frame_info& description,
+                  int64_t readerStart, std::span<const Timeline::Interval> kept)
+    {
+        // Only a new epoch needs historical endpoints. Reapplying the initial
+        // snapshot on every frame would restart a ramp interrupted by an update.
+        const bool first = sceneEpoch != description.epoch;
+        sceneEpoch = description.epoch;
+        std::vector<Timeline::Update> updates;
+        std::vector<ooa_update_view> bound;
+        if (captureHeadphones) bound.reserve (description.update_count);
+        for (uint32_t i = 0; i < description.update_count; ++i)
+        {
+            auto change = sized<ooa_update_view>();
+            check (api().frame_update (frame, i, &change), "scene update");
+            if (change.kind != OOA_OAMD_NATIVE || ! change.absolute_time_known || ! change.slot_known
+                || (! first && change.activation != OOA_UPDATE))
+                continue;
+            if (captureHeadphones) bound.push_back (change);
+            if (change.slot.kind != OOA_OAMD_DYNAMIC) continue;
+
+            // Each OAMD update contains all slots. An empty set ends previously active positions.
+            if (updates.empty() || updates.back().sample != change.begin_sample)
+                updates.push_back ({ change.begin_sample, change.ramp_samples, {} });
+            const auto* state = change.effective_state;
+            if (! state || ! state->active || ! state->position_known) continue;
+            const auto& p = state->position;
+            updates.back().active.push_back ({ change.element_id, change.slot.dynamic_ordinal,
+                { static_cast<float> (p.x), static_cast<float> (p.y), static_cast<float> (p.z) } });
+        }
+        timeline.append (readerStart, description.epoch, updates, kept);
+        if (! captureHeadphones) return;
+        try
+        {
+            if (! virtualSpeakers.renderer)
+                createRenderer (virtualSpeakers, description.profile, toAudioChannelSet (headphoneLayout));
+            auto headphones = std::make_shared<ObjectAudio::HeadphoneFrame>();
+            headphones->start = readerStart;
+            headphones->layout = headphoneLayout;
+            auto& speakers = headphones->speakers;
+            const auto output = render (virtualSpeakers, frame, description, speakers);
+            int written = 0;
+            for (auto [begin, end] : kept)
+                retainSamples (speakers, output.start_sample, begin, end, written);
+            speakers.setSize (speakers.getNumChannels(), written, true, false, true);
+            nativeFeed.render (api(), frame, description, bound, kept, *headphones);
+            if (written > 0) timeline.appendHeadphones (std::move (headphones));
+        }
+        catch (const std::runtime_error& e)
+        {
+            // A failed optional renderer cannot resume mid-epoch. Keep delivering the primary render.
+            juce::Logger::writeToLog (juce::String ("Object headphone rendering unavailable: ") + e.what());
+            captureHeadphones = false;
+            virtualSpeakers.renderer.reset();
+        }
+    }
+
     ooa_render_result process (const ooa_frame* f, const ooa_frame_info& info, juce::AudioBuffer<float>& audio)
     {
         if (info.sample_count > INT_MAX) throw std::runtime_error ("Audio frame is too large.");
-        audio.setSize (target.size(), static_cast<int> (info.sample_count), false, false, true);
-        std::vector<float*> planes;
-        for (const auto index : permutation) planes.push_back (audio.getWritePointer (index));
-        auto buffer = sized<ooa_audio_buffer>();
-        buffer.channel_count = static_cast<uint32_t> (planes.size());
-        buffer.planes = planes.data();
-        buffer.frame_capacity = info.sample_count;
-        auto out = sized<ooa_render_result>();
-        check (api().renderer_process (renderer.get(), f, &buffer, &out), "render", true);
-        if (out.output_frames > info.sample_count)
-            throw std::runtime_error ("Renderer returned an invalid frame extent.");
-        return out;
+        return render (primary, f, info, audio);
     }
 
     unsigned rate = 0;
@@ -161,11 +233,29 @@ public:
     Set baseLayout;
     std::vector<int> baseOrder;
 private:
-    void check (ooa_status status, const char* operation, bool fromRenderer = false)
+    ooa_render_result render (SpeakerOutput& output, const ooa_frame* f, const ooa_frame_info& info,
+                              juce::AudioBuffer<float>& audio)
+    {
+        audio.setSize (static_cast<int> (output.permutation.size()), static_cast<int> (info.sample_count), false, false, true);
+        std::array<float*, maximumOutputChannels> planes;
+        for (size_t i = 0; i < output.permutation.size(); ++i)
+            planes[i] = audio.getWritePointer (output.permutation[i]);
+        auto buffer = sized<ooa_audio_buffer>();
+        buffer.channel_count = static_cast<uint32_t> (output.permutation.size());
+        buffer.planes = planes.data();
+        buffer.frame_capacity = info.sample_count;
+        auto out = sized<ooa_render_result>();
+        check (api().renderer_process (output.renderer.get(), f, &buffer, &out), "render", output.renderer.get());
+        if (out.output_frames > info.sample_count)
+            throw std::runtime_error ("Renderer returned an invalid frame extent.");
+        return out;
+    }
+
+    void check (ooa_status status, const char* operation, const ooa_renderer* renderer = nullptr)
     {
         if (status == OOA_OK) return;
         auto d = sized<ooa_diagnostic>();
-        const auto has = fromRenderer && renderer ? api().renderer_diagnostic (renderer.get(), &d)
+        const auto has = renderer ? api().renderer_diagnostic (renderer, &d)
                         : decoder ? api().decoder_diagnostic (decoder.get(), &d) : OOA_INVALID_STATE;
         auto message = std::string ("Object audio ") + operation + " failed (" + std::to_string (status) + ")";
         if (has == OOA_OK)
@@ -179,11 +269,38 @@ private:
     }
     void drain()
     {
+        // OOA room renderers have no output tail. The decoder delivers the QMF tail as frames.
+        virtualSpeakers.renderer.reset();
+        auto& renderer = primary.renderer;
         if (! renderer) return;
         auto out = sized<ooa_render_result>();
         const auto result = api().renderer_drain (renderer.get(), &out);
-        if (result != OOA_END) check (result, "renderer drain", true);
+        if (result != OOA_END) check (result, "renderer drain", renderer.get());
         renderer.reset();
+    }
+    void createRenderer (SpeakerOutput& output, uint32_t profile, const Set& layout)
+    {
+        auto rc = sized<ooa_render_config>();
+        rc.profile = profile;
+        rc.epoch = epoch;
+        rc.sample_rate = rate;
+        rc.layout = layoutId (layout);
+        rc.native_profile_known = 1;
+        rc.native_profile = OOA_NATIVE_RENDER_OOA_ROOM_V1;
+        ooa_renderer* r = nullptr;
+        check (api().renderer_create (&rc, &r), "renderer creation");
+        output.renderer.reset (r);
+        auto& permutation = output.permutation;
+        permutation.clear();
+        for (int i = 0; i < layout.size(); ++i)
+        {
+            auto view = sized<ooa_speaker_view>();
+            check (api().renderer_speaker (r, static_cast<uint32_t> (i), &view), "target speaker", r);
+            const auto index = layout.getChannelIndexForType (channelType (view.speaker.role));
+            if (index < 0 || std::find (permutation.begin(), permutation.end(), index) != permutation.end())
+                throw std::runtime_error ("Renderer does not match the requested physical speaker identities.");
+            permutation.push_back (index);
+        }
     }
     void configure()
     {
@@ -214,25 +331,18 @@ private:
         if (intent == OOA_COMPLETE_SCENE)
         {
             drain();
-            auto rc = sized<ooa_render_config>();
-            rc.profile = c.profile;
-            rc.epoch = epoch;
-            rc.sample_rate = rate;
-            rc.layout = layoutId (target);
-            rc.native_profile_known = 1;
-            rc.native_profile = OOA_NATIVE_RENDER_OOA_ROOM_V1;
-            ooa_renderer* r = nullptr;
-            check (api().renderer_create (&rc, &r), "renderer creation");
-            renderer.reset (r);
-            permutation.clear();
-            for (int i = 0; i < target.size(); ++i)
+            createRenderer (primary, c.profile, target);
+            captureHeadphones = target == Set::stereo();
+            if (captureHeadphones)
             {
-                auto view = sized<ooa_speaker_view>();
-                check (api().renderer_speaker (r, static_cast<uint32_t> (i), &view), "target speaker", true);
-                const auto index = target.getChannelIndexForType (channelType (view.speaker.role));
-                if (index < 0 || std::find (permutation.begin(), permutation.end(), index) != permutation.end())
-                    throw std::runtime_error ("Renderer does not match the requested physical speaker identities.");
-                permutation.push_back (index);
+                const auto fallback = nativeFeed.configure ({ c.slots, c.slot_count });
+#if MOONWAKE_OOA_HAS_916
+                // 7.1.4 is the largest named target with an ISF matrix.
+                headphoneLayout = fallback == ObjectAudio::NativeFallback::isf
+                                ? OutputLayout::sevenOneFour : OutputLayout::nineOneSix;
+#else
+                juce::ignoreUnused (fallback);
+#endif
             }
         }
         check (api().decoder_accept_config (decoder.get(), c.config_id, epoch), "accept configuration");
@@ -241,12 +351,14 @@ private:
     uint32_t intent;
     Set target;
     Decoder decoder { nullptr, api().decoder_destroy };
-    Renderer renderer { nullptr, api().renderer_destroy };
-    uint64_t epoch = 1;
+    SpeakerOutput primary, virtualSpeakers;
+    ObjectAudio::detail::NativeHeadphoneFeed nativeFeed;
+    OutputLayout headphoneLayout = OutputLayout::sevenOneFour;
+    bool captureHeadphones = false;
+    uint64_t epoch = 1, sceneEpoch = 0;
     bool configured = false, finished = false;
     ObjectAudio::Packet packet;
     size_t packetOffset = 0;
-    std::vector<int> permutation;
 };
 
 struct Description
@@ -286,10 +398,10 @@ class Reader final : public juce::AudioFormatReader
 {
 public:
     Reader (std::unique_ptr<juce::InputStream> owner, std::unique_ptr<ObjectAudio::Input> media,
-            Description d, Set target, std::function<void (juce::String)> report)
+            Description d, Set target, std::function<void (juce::String)> report, const std::shared_ptr<Timeline>& scene)
         : AudioFormatReader (owner.release(), d.name), inputFile (std::move (media)),
           desc (std::move (d)), layout (desc.scene ? std::move (target) : desc.baseLayout),
-          reportError (std::move (report))
+          reportError (std::move (report)), timeline (scene)
     {
         sampleRate = desc.rate;
         lengthInSamples = desc.samples;
@@ -351,6 +463,7 @@ private:
     bool fill()
     {
         available = consumed = 0;
+        const auto scene = timeline.lock();
         while (! ended)
         {
             auto frame = cursor->next();
@@ -383,14 +496,15 @@ private:
             const auto first = valid.begin_known ? valid.begin : 0;
             const auto last = valid.end_known ? valid.end : count;
             if (first > last || last > count) throw std::runtime_error ("Invalid decoded sample range.");
+            std::vector<Timeline::Interval> kept;
             inputFile->visit (start + first, start + last, [&] (int64_t a, int64_t b)
             {
-                const auto n = static_cast<int> (b - a);
-                for (int c = 0; c < layout.size(); ++c)
-                    std::memmove (output.getWritePointer (c, available), output.getReadPointer (c, static_cast<int> (a - start)),
-                                  sizeof (float) * static_cast<size_t> (n));
-                available += n;
+                if (scene) kept.push_back ({ a, b });
+                retainSamples (output, start, a, b, available);
             });
+            // Rendered time already includes the codec delay. Apply the identical
+            // retained intervals to metadata before releasing the borrowed frame.
+            if (scene) cursor->publish (*scene, frame.get(), info, position, kept);
             if (available != 0) return true;
         }
         return false;
@@ -400,6 +514,7 @@ private:
     Description desc;
     Set layout;
     std::function<void (juce::String)> reportError;
+    std::weak_ptr<Timeline> timeline;
     juce::AudioBuffer<float> output;
     int64_t position = 0;
     int consumed = 0, available = 0;
@@ -429,8 +544,9 @@ static Opened openInput (juce::AudioFormatManager& formats, std::unique_ptr<juce
             result.programme = media->programme();
             result.sourceChannels = desc.sourceChannels;
             result.objectScene = desc.scene;
+            if (desc.scene) result.timeline = std::make_shared<SceneTimeline> (desc.rate);
             result.reader = std::make_unique<Reader> (std::move (stream), std::move (media), std::move (desc), target,
-                                                       std::move (reportError));
+                                                       std::move (reportError), result.timeline);
             return result;
         }
     }

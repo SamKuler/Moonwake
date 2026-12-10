@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Moonwake VERSION 0.13.0 LANGUAGES C CXX)
+project(Moonwake VERSION 0.14.0 LANGUAGES C CXX)
+include(cmake/SpatialAudio.cmake)
 
 option(MOONWAKE_RELEASE_BUILD "Identify an official release rather than a development build" OFF)
 add_compile_definitions(MOONWAKE_RELEASE_BUILD=$<BOOL:${MOONWAKE_RELEASE_BUILD}>)
@@ -27,8 +28,10 @@ if (APPLE)
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set_source_files_properties(Source/skin/SkinSession.cpp
         PROPERTIES LANGUAGE OBJCXX COMPILE_FLAGS "-fobjc-arc")
-    set(MOONWAKE_MAC_SOURCES Source/ui/NativeWindowAppearance.mm Source/library/MacEmbeddedArtworkReader.mm Source/ui/PluginEditorNativeClip.mm Source/audio/LiveAudioCapture_mac.mm Source/ui/ArtworkAmbience_mac.mm)
-    set_source_files_properties(Source/ui/ArtworkAmbience_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    set(MOONWAKE_MAC_SOURCES Source/ui/NativeWindowAppearance.mm Source/library/MacEmbeddedArtworkReader.mm Source/ui/PluginEditorNativeClip.mm
+        Source/audio/LiveAudioCapture_mac.mm Source/ui/ArtworkAmbience_mac.mm)
+    set_source_files_properties(Tests/HeadTrackingTests.mm
+        Source/ui/ArtworkAmbience_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set(MOONWAKE_NOW_PLAYING_SOURCE Source/app/MacNowPlayingBridge.mm)
     set(MOONWAKE_SYSTEM_PLAYBACK_SOURCE Source/audio/SystemPlayback_mac.mm Source/audio/SystemMediaAsset_mac.mm)
     set_source_files_properties(${MOONWAKE_SYSTEM_PLAYBACK_SOURCE} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
@@ -535,6 +538,7 @@ target_sources(Moonwake
         ${MOONWAKE_SOURCES}
         ${MOONWAKE_MAC_APP_SOURCES}
 )
+moonwake_add_spatial_audio(Moonwake)
 
 if (APPLE)
     set(MOONWAKE_BUNDLED_LICENSES_DIR "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses")
@@ -1067,6 +1071,7 @@ add_executable(MoonwakeTests
         Tests/NowPlayingCoordinatorTests.cpp
         Tests/NowPlayingFormatDisplayTests.cpp
 )
+moonwake_add_spatial_audio(MoonwakeTests)
 
 target_include_directories(MoonwakeTests SYSTEM PRIVATE
     ThirdParty/signalsmith-stretch
@@ -1149,6 +1154,7 @@ endif()
 
 if (APPLE)
     target_sources(MoonwakeTests PRIVATE Tests/fixtures/VisualiserWindowMac.mm Tests/SystemMediaAssetTests.mm Tests/MenuBarCaptionTests.mm)
+    target_sources(MoonwakeTests PRIVATE Tests/HeadTrackingTests.mm)
     set_source_files_properties(Tests/SystemMediaAssetTests.mm Tests/MenuBarCaptionTests.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     # Native popup menus require an application bundle and an active GUI host.
     set_target_properties(MoonwakeTests PROPERTIES
@@ -1163,6 +1169,7 @@ if (APPLE)
         ${MOONWAKE_SOURCE_HTTP_LIBRARIES}
         "-framework Security"
         "-framework AudioToolbox"
+        "-framework AppKit"
         "-framework AVFoundation"
         "-framework CoreMedia"
         "-framework CoreImage"
