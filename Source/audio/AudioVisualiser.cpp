@@ -22,6 +22,17 @@ constexpr uint64_t generationStep = 1024, enabled = 512;
 using InputSample = std::array<float, Snapshot::maxChannels>;
 using Powers = std::array<float, n / 2 + 1>;
 
+juce::StringArray channelLabelsFor (const juce::AudioChannelSet& layout)
+{
+    juce::StringArray labels;
+    for (auto channel : layout.getChannelTypes())
+    {
+        if (labels.size() == Snapshot::maxChannels) break;
+        labels.add (juce::AudioChannelSet::getAbbreviatedChannelTypeName (channel));
+    }
+    return labels;
+}
+
 bool isDual (VisualiserChannelMode mode)
 {
     return mode == VisualiserChannelMode::leftRight || mode == VisualiserChannelMode::midSide;
@@ -78,6 +89,7 @@ std::array<Signal, 2> signalsFor (VisualiserInput input)
 struct Packet
 {
     uint64_t epoch = 0, position = 0;
+    uint32_t sourceRevision = 0;
     int count = 0;
     std::array<std::array<float, packetFrames>, Snapshot::maxChannels> channels;
 };
@@ -89,17 +101,24 @@ struct FrameAnalysis
     std::array<std::array<float, n>, Snapshot::maxChannels> ring {};
     std::array<std::array<float, n * 2>, Snapshot::maxChannels> frequency {};
     int cursor = 0, warmup = 0;
-    uint64_t samples = 0, nextFrame = 0, frameNumber = 0;
+    uint64_t samples = 0, nextWindow = 0, windowNumber = 0;
+    uint64_t windowsPerRow = 1;
     std::array<InputSample, Snapshot::rawCapacity> raw {};
-    std::array<InputSample, Snapshot::trailCapacity> trail {};
+    struct TrailPoint { uint64_t position; InputSample values; };
+    std::array<TrailPoint, Snapshot::trailCapacity> trail {};
     uint64_t trailWritten = 0;
-    int trailStride = 1;
+    int trailPeriod = Snapshot::trailSlice;
 
     void clear (double rate)
     {
         cursor = warmup = 0;
-        samples = frameNumber = nextFrame = trailWritten = 0;
-        trailStride = std::max (1, static_cast<int> (std::ceil (2.0 * rate / Snapshot::trailCapacity)));
+        samples = windowNumber = nextWindow = trailWritten = 0;
+        // Keep the original observation span when one FFT covers a display interval.
+        // Longer intervals need multiple overlapping Hann windows to avoid blind spots.
+        const auto hop = rate / Snapshot::framesPerSecond;
+        windowsPerRow = hop <= n ? 1 : static_cast<uint64_t> (std::ceil (hop / (n / 2)));
+        constexpr int slices = Snapshot::trailCapacity / Snapshot::trailSlice;
+        trailPeriod = std::max (Snapshot::trailSlice, static_cast<int> (std::ceil (2.0 * rate / slices)));
     }
 
     template<class Ring> static void readRing (const Ring& source, uint64_t written, VisualiserInput input,
@@ -111,17 +130,20 @@ struct FrameAnalysis
             result[i] = projectSample (source[static_cast<size_t> ((written - count + i) % source.size())], input);
     }
 
-    bool append (const InputSample& values, int channels, double rate)
+    bool append (const InputSample& values, int channels, double rate, uint64_t position)
     {
         raw[samples % raw.size()] = values;
-        if (samples % static_cast<unsigned> (trailStride) == 0) trail[trailWritten++ % trail.size()] = values;
+        // Preserve local phase in each 3D slice. Uniform decimation can sample only zero crossings.
+        if (samples % static_cast<unsigned> (trailPeriod) < Snapshot::trailSlice)
+            trail[trailWritten++ % trail.size()] = { position, values };
         for (int ch = 0; ch < channels; ++ch)
             ring[static_cast<size_t> (ch)][static_cast<size_t> (cursor)] = values[static_cast<size_t> (ch)];
         cursor = (cursor + 1) % n;
         ++samples;
         warmup = std::min (n, warmup + 1);
-        if (warmup < n || samples < nextFrame) return false;
-        nextFrame = n + static_cast<uint64_t> (std::llround (static_cast<double> (++frameNumber) * rate / Snapshot::framesPerSecond));
+        if (warmup < n || samples < nextWindow) return false;
+        nextWindow = n + static_cast<uint64_t> (std::llround (static_cast<double> (++windowNumber) * rate
+                                      / static_cast<double> (Snapshot::framesPerSecond * windowsPerRow)));
         return true;
     }
 
@@ -147,6 +169,16 @@ static_assert (captureBytes < 16 * 1024 * 1024);
 
 struct AudioVisualiser::Impl
 {
+    struct SourceFormat
+    {
+        uint32_t revision = 0;
+        uint16_t layout = 0;
+        uint8_t channels = 0;
+        bool discrete = false;
+    };
+    static_assert (std::atomic<SourceFormat>::is_always_lock_free);
+    std::atomic<SourceFormat> sourceFormat {};
+    uint32_t sourceRevision = 0;
     std::atomic<uint64_t> ticket { 0 };
     uint64_t generation = 0, nextEpoch = 0;
     bool active = false, stopping = false;
@@ -164,7 +196,7 @@ struct AudioVisualiser::Impl
         VisualiserInput requested, input;
         size_t references = 1;
         Snapshot current;
-        uint64_t firstSample = 0, latestFrameEnd = 0, captureNextSample = 0;
+        uint64_t firstSample = 0, latestSpectrumStart = 0, captureNextSample = 0;
         std::array<float, 2> lo {}, hi {};
         uint32_t measuredSamples = 0;
         std::vector<VisualiserHistoryRow> rows = std::vector<VisualiserHistoryRow> (historyCapacity);
@@ -187,7 +219,7 @@ struct AudioVisualiser::Impl
         double maximumHz = 20000;
         int count = 0;
         bool combineChannels = false;
-        uint64_t revision = 1, firstFrameEnd = 0;
+        uint64_t revision = 1, firstSample = 0;
         std::array<std::array<float, Snapshot::curveBands>, 2> powers {}, afterCapture {};
     };
     std::map<PeakToken, PeakHold> peakHolds;
@@ -215,9 +247,11 @@ struct AudioVisualiser::Impl
         if (input.mode == VisualiserChannelMode::right) return valid (input.pair.right);
         return valid (input.pair.left) && valid (input.pair.right) && input.pair.left != input.pair.right;
     }
-    void configureStream (Stream& stream)
+    void configureStream (Stream& stream, bool preserveSubscription = false)
     {
         stream.input = stream.requested;
+        if (sourceRevision != 0 && channelLabels.size() == 1 && stream.requested == VisualiserInput {})
+            stream.input.mode = VisualiserChannelMode::left;
         stream.current.inputAvailable = available (stream.input);
         stream.current.pair = stream.input.pair;
         stream.current.inputMode = stream.input.mode;
@@ -225,11 +259,10 @@ struct AudioVisualiser::Impl
         stream.current.channelLabels = channelLabels;
         stream.current.epoch = ++nextEpoch;
         stream.current.droppedFrames = 0;
-        stream.firstSample = producerPosition.load();
-        stream.latestFrameEnd = 0;
+        if (! preserveSubscription) stream.firstSample = producerPosition.load();
+        stream.latestSpectrumStart = 0;
         stream.current.spectrumPower.fill (0);
         stream.current.spectrumPowerSecondary.fill (0);
-        stream.current.xy = {};
         stream.current.correlation = 0;
         for (auto& row : stream.rows) row = {};
         stream.valid = stream.written = 0;
@@ -245,7 +278,7 @@ struct AudioVisualiser::Impl
         peak.powers = {};
         peak.afterCapture = {};
         const auto& stream = streams.at (peak.input);
-        if (stream.latestFrameEnd >= peak.firstFrameEnd)
+        if (stream.latestSpectrumStart >= peak.firstSample)
         {
             const auto first = std::span (peak.powers[0]).first (static_cast<size_t> (peak.count));
             if (peak.combineChannels)
@@ -256,7 +289,7 @@ struct AudioVisualiser::Impl
                 peak.bank.project (stream.current.spectrumPower, first);
                 peak.bank.project (stream.current.spectrumPowerSecondary, std::span (peak.powers[1]).first (static_cast<size_t> (peak.count)));
             }
-            if (stream.latestFrameEnd >= stream.captureNextSample + n) peak.afterCapture = peak.powers;
+            if (stream.latestSpectrumStart >= stream.captureNextSample) peak.afterCapture = peak.powers;
         }
     }
     void resetContinuousSamples()
@@ -264,31 +297,47 @@ struct AudioVisualiser::Impl
         for (auto& [token, stream] : streams)
         {
             juce::ignoreUnused (token);
-            stream.latestFrameEnd = 0;
+            stream.latestSpectrumStart = 0;
             stream.current.spectrumPower.fill (0);
             stream.current.spectrumPowerSecondary.fill (0);
-            stream.current.xy = {};
             stream.current.correlation = 0;
             stream.clearExtrema();
         }
+        spectra.clear();
         dsp.clear (sampleRate);
+    }
+    void clearHistory (bool preserveSubscriptions)
+    {
+        received = false;
+        for (auto& [token, stream] : streams)
+        {
+            juce::ignoreUnused (token);
+            configureStream (stream, preserveSubscriptions);
+        }
+        for (auto& [token, peak] : peakHolds)
+        {
+            juce::ignoreUnused (token);
+            peak.bank.prepare (sampleRate, peak.maximumHz, peak.scale, peak.count);
+            peak.powers = {};
+            peak.afterCapture = {};
+        }
+        resetContinuousSamples();
+    }
+    void syncInput()
+    {
+        const auto format = sourceFormat.load();
+        if (sourceRevision == format.revision) return;
+        sourceRevision = format.revision;
+        channelLabels = format.channels == 0 ? juce::StringArray {}
+            : channelLabelsFor (format.discrete ? juce::AudioChannelSet::discreteChannels (format.channels)
+                                                : toAudioChannelSet (static_cast<OutputLayout> (format.layout)));
+        // Packets of the new track may already be queued when the worker sees the change.
+        clearHistory (true);
     }
     void renew (bool resetHistory = true)
     {
         ++generation;
-        if (resetHistory)
-        {
-            received = false;
-            for (auto& [token, stream] : streams) { juce::ignoreUnused (token); configureStream (stream); }
-            for (auto& [token, peak] : peakHolds)
-            {
-                juce::ignoreUnused (token);
-                peak.bank.prepare (sampleRate, peak.maximumHz, peak.scale, peak.count);
-                peak.powers = {};
-                peak.afterCapture = {};
-            }
-            resetContinuousSamples();
-        }
+        if (resetHistory) clearHistory (false);
         restartPending = ! resetHistory;
         ticket.store (! active || sampleRate <= 0 ? 0 : generation * generationStep + enabled
                      + static_cast<unsigned> (channelLabels.size()));
@@ -296,13 +345,20 @@ struct AudioVisualiser::Impl
     }
     struct Spectrum
     {
-        Powers power {};
-        std::shared_ptr<const VisualiserHistoryRow::Spectrum> compressed;
+        Powers power {}, accumulated {};
+        uint64_t firstEnd = 0, lastEnd = 0;
+        int windows = 0;
+        std::shared_ptr<VisualiserHistoryRow::Spectrum> compressed;
     };
-    Spectrum measureSignal (Signal signal) const
+    std::map<Signal, Spectrum> spectra;
+
+    const Spectrum& measureSignal (Signal signal, uint64_t end, bool publish)
     {
-        Spectrum result;
-        auto compressed = std::make_shared<VisualiserHistoryRow::Spectrum>();
+        auto& result = spectra[signal];
+        if (result.lastEnd == end) return result;
+        result.lastEnd = end;
+        if (result.windows++ == 0) result.firstEnd = end;
+        if (publish) result.compressed = std::make_shared<VisualiserHistoryRow::Spectrum>();
         const auto& a = dsp.frequency[static_cast<size_t> (signal[1])];
         const auto& b = dsp.frequency[static_cast<size_t> (signal[2])];
         for (int k = 0; k <= n / 2; ++k)
@@ -318,39 +374,35 @@ struct AudioVisualiser::Impl
             const float factor = (k == 0 || k == n / 2 ? 1.f : 2.f) / n;
             const float power = (real * real + imaginary * imaginary) * factor * factor;
             result.power[index] = power;
-            if (power >= VisualiserHistoryRow::floorPower)
+            result.accumulated[index] += power;
+            if (!publish) continue;
+
+            // Average linear powers before history quantisation. Peak hold uses each
+            // simultaneous pair of FFTs independently, before this time reduction.
+            const auto mean = result.accumulated[index] / static_cast<float> (result.windows);
+            result.accumulated[index] = mean;
+            if (mean >= VisualiserHistoryRow::floorPower)
             {
-                const auto db = juce::Decibels::gainToDecibels (std::sqrt (power), VisualiserHistoryRow::floorDb);
-                (*compressed)[index] = static_cast<uint8_t> (1 + std::lround (std::clamp (1.f - db / VisualiserHistoryRow::floorDb, 0.f, 1.f) * 254));
+                const auto db = juce::Decibels::gainToDecibels (std::sqrt (mean), VisualiserHistoryRow::floorDb);
+                (*result.compressed)[index] = static_cast<uint8_t> (1 + std::lround (std::clamp (1.f - db / VisualiserHistoryRow::floorDb, 0.f, 1.f) * 254));
             }
         }
-        result.compressed = std::move (compressed);
         return result;
     }
     void measure (uint64_t end)
     {
         dsp.transform (channelLabels.size());
-        std::map<Signal, Spectrum> spectra;
+        const bool publish = (dsp.windowNumber - 1) % dsp.windowsPerRow == 0;
         for (auto& [token, stream] : streams)
         {
             if (! stream.current.inputAvailable || end < stream.firstSample + n) continue;
             const auto signals = signalsFor (stream.input);
-            for (const auto& signal : signals)
-                if (! spectra.contains (signal)) spectra.emplace (signal, measureSignal (signal));
-            const auto& a = spectra.at (signals[0]);
-            const auto& b = spectra.at (signals[1]);
-            auto& out = stream.current;
-            out.spectrumPower = a.power;
-            out.spectrumPowerSecondary = b.power;
-            auto& row = stream.rows[static_cast<size_t> (stream.written)];
-            row = { a.compressed, isDual (stream.input.mode) ? b.compressed : nullptr,
-                    stream.lo, stream.hi, stream.measuredSamples, static_cast<double> (end - firstPosition) / sampleRate };
-            stream.clearExtrema();
-            stream.latestFrameEnd = end;
+            const auto& a = measureSignal (signals[0], end, publish);
+            const auto& b = measureSignal (signals[1], end, publish);
             for (auto& [peakToken, peak] : peakHolds)
             {
                 juce::ignoreUnused (peakToken);
-                if (peak.input != token || peak.count == 0 || end < peak.firstFrameEnd) continue;
+                if (peak.input != token || peak.count == 0 || end - n < peak.firstSample) continue;
                 const size_t channels = peak.combineChannels ? 1 : 2;
                 for (size_t channel = 0; channel < channels; ++channel)
                 {
@@ -368,13 +420,29 @@ struct AudioVisualiser::Impl
                     }
                 }
             }
+            if (!publish) continue;
+            // A newly subscribed channel can share a signal with an older subscription.
+            const auto start = std::min (a.firstEnd, b.firstEnd) - n;
+            if (start < stream.firstSample) continue;
+            auto& out = stream.current;
+            out.spectrumPower = a.accumulated;
+            out.spectrumPowerSecondary = b.accumulated;
+            auto& row = stream.rows[static_cast<size_t> (stream.written)];
+            row = { a.compressed, isDual (stream.input.mode) ? b.compressed : nullptr,
+                    stream.lo, stream.hi, stream.measuredSamples, static_cast<uint32_t> (end - start),
+                    static_cast<double> (end - firstPosition) / sampleRate };
+            stream.clearExtrema();
+            stream.latestSpectrumStart = start;
             stream.written = (stream.written + 1) % historyCapacity;
             stream.valid = std::min (stream.valid + 1, out.historySeconds * Snapshot::framesPerSecond);
         }
+        if (publish) spectra.clear();
     }
     void consume (const Packet& p)
     {
         if (p.epoch != ticket.load() || p.epoch == 0) return;
+        syncInput();
+        if (p.sourceRevision != sourceRevision) return;
         if (! received) firstPosition = p.position;
         else if (p.position != expectedPosition)
         {
@@ -411,7 +479,7 @@ struct AudioVisualiser::Impl
                 }
                 ++stream.measuredSamples;
             }
-            if (dsp.append (values, channelLabels.size(), sampleRate)) measure (position + 1);
+            if (dsp.append (values, channelLabels.size(), sampleRate, position)) measure (position + 1);
         }
     }
     Snapshot snapshot (InputToken token, uint64_t nextInputSample) const
@@ -428,15 +496,16 @@ struct AudioVisualiser::Impl
         if (! result.inputAvailable) return result;
         const auto available = expectedPosition > stream.firstSample ? expectedPosition - stream.firstSample : 0;
         FrameAnalysis::readRing (dsp.raw, dsp.samples, stream.input, result.raw, available);
-        const auto tail = dsp.samples > 0 ? (dsp.samples - 1) % static_cast<unsigned> (dsp.trailStride) : 0;
-        const auto trailAvailable = available > tail ? (available - tail - 1) / static_cast<unsigned> (dsp.trailStride) + 1 : 0;
-        FrameAnalysis::readRing (dsp.trail, dsp.trailWritten, stream.input, result.trail, trailAvailable);
-        result.trailStride = dsp.trailStride;
-        if (received && dsp.samples > 0)
+        const auto countTrail = std::min<uint64_t> (dsp.trailWritten, dsp.trail.size());
+        result.trail.reserve (static_cast<size_t> (countTrail));
+        for (auto i = dsp.trailWritten - countTrail; i < dsp.trailWritten; ++i)
         {
-            result.rawEndSeconds = static_cast<double> (expectedPosition - firstPosition - 1) / sampleRate;
-            result.trailEndSeconds = result.rawEndSeconds - static_cast<double> (tail) / sampleRate;
+            const auto& point = dsp.trail[i % dsp.trail.size()];
+            if (point.position >= stream.firstSample)
+                result.trail.push_back ({ point.position, projectSample (point.values, stream.input) });
         }
+        if (received && dsp.samples > 0)
+            result.rawEndSeconds = static_cast<double> (expectedPosition - firstPosition - 1) / sampleRate;
         const auto count = std::min (result.raw.size(), static_cast<size_t> (n));
         double cross = 0, ll = 0, rr = 0;
         for (size_t i = result.raw.size() - count; i < result.raw.size(); ++i)
@@ -447,8 +516,6 @@ struct AudioVisualiser::Impl
             rr += static_cast<double> (r) * r;
         }
         result.correlation = ll * rr > 0 ? static_cast<float> (cross / std::sqrt (ll * rr)) : 0.f;
-        const auto xyCount = std::min (result.xy.size(), result.raw.size());
-        std::copy_n (result.raw.end() - static_cast<std::ptrdiff_t> (xyCount), xyCount, result.xy.begin());
         result.history.reserve (static_cast<size_t> (stream.valid));
         const auto start = (stream.written - stream.valid + historyCapacity) % historyCapacity;
         for (int i = 0; i < stream.valid; ++i)
@@ -487,12 +554,7 @@ AudioVisualiser::~AudioVisualiser() = default;
 void AudioVisualiser::prepare (double rate, const juce::AudioChannelSet& layout)
 {
     std::lock_guard lock (impl->mutex);
-    juce::StringArray labels;
-    for (auto channel : layout.getChannelTypes())
-    {
-        if (labels.size() == Snapshot::maxChannels) break;
-        labels.add (juce::AudioChannelSet::getAbbreviatedChannelTypeName (channel));
-    }
+    auto labels = channelLabelsFor (layout);
     rate = labels.isEmpty() ? 0.0 : rate;
     const bool rateChanged = ! juce::exactlyEqual (impl->sampleRate, rate);
     const auto previousLabels = impl->channelLabels;
@@ -528,6 +590,20 @@ void AudioVisualiser::prepare (double rate, const juce::AudioChannelSet& layout)
         impl->renew (false);
     }
 }
+void AudioVisualiser::prepareInput (double rate)
+{
+    std::lock_guard lock (impl->mutex);
+    impl->sampleRate = rate;
+    impl->channelLabels.clear();
+    impl->sourceFormat.store ({});
+    impl->sourceRevision = 0;
+    impl->renew();
+}
+void AudioVisualiser::changeInput (OutputLayout layout, int channels, bool discrete) noexcept
+{
+    const auto revision = impl->sourceFormat.load().revision + 1;
+    impl->sourceFormat.store ({ revision, static_cast<uint16_t> (layout), static_cast<uint8_t> (channels), discrete });
+}
 void AudioVisualiser::release() { prepare (0, {}); }
 void AudioVisualiser::reset() { std::lock_guard lock (impl->mutex); impl->renew(); }
 
@@ -556,7 +632,7 @@ AudioVisualiser::PeakToken AudioVisualiser::addPeakHold (VisualiserScale scale, 
     const auto token = impl->nextPeakToken++;
     auto& peak = impl->peakHolds[token];
     peak.input = input;
-    peak.firstFrameEnd = firstSample + n;
+    peak.firstSample = firstSample;
     impl->configurePeak (peak, scale, maximumHz, bands, combineChannels);
     return token;
 }
@@ -572,7 +648,7 @@ uint64_t AudioVisualiser::clearPeakHold (PeakToken token)
     std::lock_guard lock (impl->mutex);
     auto& peak = impl->peakHolds.at (token);
     peak.powers = peak.afterCapture;
-    peak.firstFrameEnd = impl->streams.at (peak.input).captureNextSample + n;
+    peak.firstSample = impl->streams.at (peak.input).captureNextSample;
     return ++peak.revision;
 }
 void AudioVisualiser::removePeakHold (PeakToken token)
@@ -594,7 +670,7 @@ void AudioVisualiser::configure (VisualiserChannelPair pair, int seconds)
     stream.current.historySeconds = std::clamp (seconds, 1, Snapshot::maxHistorySeconds);
     stream.valid = std::min (stream.valid, stream.current.historySeconds * Snapshot::framesPerSecond);
     const VisualiserInput next { pair, stream.requested.mode };
-    if (next == stream.input) return;
+    if (next == stream.requested) return;
     stream.requested = next;
     impl->configureStream (stream);
     for (auto& [token, peak] : impl->peakHolds)
@@ -607,8 +683,9 @@ uint64_t AudioVisualiser::beginBlock() const noexcept { return impl->ticket.load
 void AudioVisualiser::push (const juce::AudioBuffer<float>& buffer, int start, int count, uint64_t epoch) noexcept
 {
     if (epoch == 0) return;
-    const auto channels = static_cast<int> (epoch & 31);
-    if (channels > buffer.getNumChannels()) return;
+    const auto source = impl->sourceFormat.load();
+    const auto channels = source.revision == 0 ? static_cast<int> (epoch & 31) : source.channels;
+    if (channels == 0 || channels > buffer.getNumChannels()) return;
     const auto first = impl->producerPosition.fetch_add (static_cast<unsigned> (count));
     for (int offset = 0; offset < count; offset += packetFrames)
     {
@@ -616,6 +693,7 @@ void AudioVisualiser::push (const juce::AudioBuffer<float>& buffer, int start, i
         if (! write.blockSize1) return;
         auto& p = impl->packets[static_cast<size_t> (write.startIndex1)];
         p.epoch = epoch;
+        p.sourceRevision = source.revision;
         p.position = first + static_cast<unsigned> (offset);
         p.count = std::min (packetFrames, count - offset);
         for (int ch = 0; ch < channels; ++ch)
@@ -625,6 +703,7 @@ void AudioVisualiser::push (const juce::AudioBuffer<float>& buffer, int start, i
 AudioVisualiserSnapshot AudioVisualiser::snapshot (InputToken input) const
 {
     std::lock_guard lock (impl->mutex);
+    impl->syncInput();
     return impl->snapshot (input, impl->producerPosition.load());
 }
 AudioVisualiserSnapshot AudioVisualiser::capture (InputToken input)
@@ -635,6 +714,7 @@ AudioVisualiserSnapshot AudioVisualiser::capture (InputToken input)
 std::vector<AudioVisualiserSnapshot> AudioVisualiser::captureInputs (std::span<const InputToken> inputs)
 {
     std::lock_guard lock (impl->mutex);
+    impl->syncInput();
     const auto boundary = impl->producerPosition.load();
     std::vector<AudioVisualiserSnapshot> frames;
     frames.reserve (inputs.size());

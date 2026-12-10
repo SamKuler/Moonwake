@@ -91,6 +91,7 @@ private:
     std::vector<uint8_t> heights;
     VisualiserFilterBank historyBank;
     VisualiserOptions cachedOptions;
+    VisualiserTap cachedTap = VisualiserTap::output;
     double cachedRate = -1, lastSeconds = -1;
     uint64_t epoch = 0, dropped = 0;
     int nextColumn = 0, columns = 0, dragPanel = -1;

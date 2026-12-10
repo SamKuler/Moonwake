@@ -2,6 +2,7 @@
 #include "MainComponent.h"
 
 #include "EffectRackLayout.h"
+#include "NativeWindowAppearance.h"
 #include "NowPlayingFormatDisplay.h"
 #include "OutputLayoutMenu.h"
 #include "RackIconButton.h"
@@ -553,6 +554,11 @@ MainComponent::MainComponent()
     {
         skinFallbackDiagnostic.setMessage (skinReport.toText());
     }
+
+    WindowDrag::enableFor (*this);
+    for (auto* heading : { &appEyebrowLabel, &titleLabel, &nowPlayingEyebrowLabel,
+                           &effectRackTitleLabel, &settingsTitleLabel })
+        WindowDrag::enableFor (*heading);
 
     appEyebrowLabel.setText ("by Sam Kuler", juce::dontSendNotification);
     appEyebrowLabel.setJustificationType (juce::Justification::centredLeft);

@@ -10,6 +10,8 @@ public:
                             bool allowTrack = false);
     ~AudioVisualiserToolbar() override;
     void refresh();
+    void setPageTap (std::optional<VisualiserTap>);
+    std::function<void (VisualiserTap)> onPageTap;
     void setPanelActions (std::function<void (VisualiserPlot)> add, std::function<void()> freezeAll,
                           std::function<void()> clearAll, std::function<bool()> allFrozen);
     void showAddPanelMenu (juce::Component* anchor = nullptr);
@@ -27,11 +29,12 @@ private:
     const juce::Component& owner;
     const bool allowTrack;
     juce::ToggleButton freeze { "Freeze" };
-    juce::TextButton clear { "Clear" }, window { "Open window" }, addPanel { "Add panel" };
+    juce::TextButton clear { "Clear" }, window { "Open window" }, addPanel { "Add panel" }, tapButton;
     std::function<void (VisualiserPlot)> add;
     std::function<void (VisualiserPlot)> createWindow;
     std::function<void()> freezeAll, clearAll;
     std::function<bool()> allFrozen;
+    std::optional<VisualiserTap> pageTap = VisualiserTap::output;
     juce::Label trackLabel, status;
     juce::String windowIcon = "openWindow", rateText, fullStatus;
 };

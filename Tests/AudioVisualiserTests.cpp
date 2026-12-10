@@ -406,6 +406,7 @@ public:
         {
             VisualiserOptions options;
             options.stereo = static_cast<StereoMode> (stored);
+            options.tap = stored % 2 == 0 ? VisualiserTap::input : VisualiserTap::output;
             const auto tree = storeVisualiserPreferences (options);
             expect (readVisualiserPreferences (tree) == options);
         }
@@ -509,6 +510,99 @@ public:
                 expectWithinAbsoluteError (envelope.peak(), i == 28 ? 0.9f : 0.2f, 1.e-6f);
                 expect (! envelope.rows.empty() && envelope.rows.front().seconds > envelope.beginning);
             }
+        }
+        beginTest ("High-rate history and peak hold include a short tone between display frames");
+        for (const auto rate : { 192000, 384000 })
+        {
+            AudioVisualiser analyser;
+            analyser.prepare (rate, juce::AudioChannelSet::stereo());
+            analyser.setActive (true);
+            const auto hold = analyser.addPeakHold (VisualiserScale::linear, 0, 128);
+            const int hop = rate / 30;
+            juce::AudioBuffer<float> pcm (2, n + hop);
+            pcm.clear();
+            for (int i = 0; i < 1280; ++i)
+                pcm.setSample (0, n + 128 + i, static_cast<float> (0.8 * std::sin (juce::MathConstants<double>::twoPi * 7500 * i / rate)));
+            analyser.push (pcm, 0, pcm.getNumSamples(), analyser.beginBlock());
+            const auto frame = waitFor (analyser, static_cast<double> (n + hop) / rate);
+            expectEquals (frame.history.size(), size_t { 2 });
+            if (frame.history.size() != 2) continue;
+            const auto& row = frame.history.back();
+            expectEquals (static_cast<int> (row.sampleCount), hop);
+            expect (row.maximum[0] > 0.79f && row.minimum[0] < -0.79f);
+            const auto peak = peakBands (frame, hold);
+            const auto band = static_cast<size_t> (7500 * 256 / rate);
+            expect (peak.size() > band && peak[band] > 0.001f, "Peak hold missed the tone at " + juce::String (rate));
+            const auto bin = static_cast<size_t> (7500 * n / rate);
+            expect (frame.spectrumPower[bin] > 0.0001f, "Live spectrum missed the tone at " + juce::String (rate));
+            expect (row.spectrum && (*row.spectrum)[bin] > 0,
+                    "Spectrogram missed the tone at " + juce::String (rate));
+            expect (row.spectrumSecondary && std::ranges::all_of (*row.spectrumSecondary, [] (auto v) { return v == 0; }));
+        }
+
+        beginTest ("Clear excludes overlapping high-rate windows from live levels, history and reconfigured peaks");
+        {
+            AudioVisualiser analyser;
+            analyser.prepare (192000, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (analyser);
+            AudioVisualiserDisplay display (feed);
+            struct Consumer : AudioVisualiserDisplay::Consumer { void displayChanged() override {} } consumer;
+            display.setVisible (consumer, true);
+            juce::AudioBuffer<float> pcm (2, 6400);
+            pcm.clear();
+            for (int i = 0; i < n; ++i)
+                pcm.setSample (0, i, static_cast<float> (std::sin (juce::MathConstants<double>::twoPi * i / 32)));
+            analyser.push (pcm, 0, n, analyser.beginBlock());
+            waitFor (analyser, n / 192000.0);
+            feed.poll();
+            display.clear();
+            pcm.clear();
+            analyser.push (pcm, 0, 6400, analyser.beginBlock());
+            const auto latest = waitFor (analyser, (n + 6400) / 192000.0);
+            expectEquals (latest.history.size(), size_t { 2 });
+            feed.poll();
+            auto options = display.options();
+            options.peakHold = true;
+            display.setOptions (options);
+            feed.poll();
+            expect (display.history().empty());
+            expectEquals (*std::ranges::max_element (display.spectrum()), 0.f);
+            expectEquals (*std::ranges::max_element (display.peakSpectrum()), 0.f);
+            analyser.push (pcm, 0, 6400, analyser.beginBlock());
+            waitFor (analyser, (n + 12800) / 192000.0);
+            feed.poll();
+            expectEquals (display.history().size(), size_t { 1 });
+            display.setVisible (consumer, false);
+        }
+
+        beginTest ("Narrow Mel filters resolve broadband power without empty stripes");
+        for (const auto rate : { 48000, 192000, 384000 })
+        {
+            std::array<float, n / 2 + 1> bins;
+            bins.fill (1.0f);
+            VisualiserFilterBank bank;
+            std::array<float, 256> levels;
+            bank.prepare (rate, 2000, VisualiserScale::mel, 256);
+            bank.project (bins, levels);
+            const auto holes = std::ranges::count_if (levels, [] (float v) { return v <= 0.0f; });
+            expectEquals (static_cast<int> (holes), 0, "Unmeasured bands at " + juce::String (rate));
+            float sum = 0;
+            for (const auto power : levels) sum += power;
+            const auto expected = static_cast<float> (2000.0 * n / rate / 1.5);
+            expectWithinAbsoluteError (sum, expected, expected * 0.02f);
+        }
+
+        beginTest ("Interpolated bins respect the selected frequency limits");
+        {
+            std::array<float, n / 2 + 1> bins {};
+            bins[0] = 1.0f;
+            bins[43] = 1.0f; // 2015.625 Hz at 192 kHz.
+            std::array<float, 1024> display;
+            VisualiserFilterBank bank;
+            bank.prepare (192000, 2000, VisualiserScale::logarithmic, 1024);
+            bank.project (bins, display);
+            expectEquals (display.front(), 0.0f);
+            expectEquals (display.back(), 0.0f);
         }
         beginTest ("Frequency coordinates and Mel filter power");
         for (double maximum : { 1500.0, 20000.0, 22050.0 })
@@ -639,7 +733,7 @@ public:
             }
             expect (peakBands (after, peakToken)[b] >= peakBands (frame, peakToken)[b]);
             expect (juce::exactlyEqual (after.correlation, 0.f) && juce::exactlyEqual (*std::max_element (after.spectrumPower.begin(), after.spectrumPower.end()), 0.f));
-            expect (std::all_of (after.xy.begin(), after.xy.end(), [] (const auto& x) { return juce::exactlyEqual (x[0], 0.f) && juce::exactlyEqual (x[1], 0.f); }));
+            expect (std::all_of (after.raw.begin(), after.raw.end(), [] (const auto& x) { return juce::exactlyEqual (x[0], 0.f) && juce::exactlyEqual (x[1], 0.f); }));
             (void) source.capture();
             (void) source.clearPeakHold (peakToken);
             (void) source.clearPeakHold (otherPeak);
@@ -757,7 +851,7 @@ public:
             phaseScope.push (tone, 0, n, phaseScope.beginBlock());
             const auto frame = waitFor (phaseScope, n / 48000.0);
             float low = 1, high = -1, offAxis = 0;
-            for (const auto& xy : frame.xy)
+            for (const auto& xy : frame.raw)
             {
                 const auto side = xy[1] * static_cast<float> (polarity);
                 low = std::min (low, (xy[0] + side) / 2);
@@ -888,7 +982,11 @@ public:
         expectEquals (static_cast<int> (s.raw.size()), Snapshot::rawCapacity);
         expectEquals (static_cast<int> (s.trail.size()), Snapshot::trailCapacity);
         expectWithinAbsoluteError (s.rawEndSeconds, (frames - 1) / 3000.0, 1.e-8);
-        expect (s.rawEndSeconds - s.trailEndSeconds < s.trailStride / 3000.0);
+        if (! s.trail.empty())
+        {
+            expectEquals (s.trail.front().position, static_cast<uint64_t> (frames - Snapshot::trailCapacity));
+            expectEquals (s.trail.back().position, static_cast<uint64_t> (frames - 1));
+        }
     }
 };
 static AudioVisualiserTests audioVisualiserTests;

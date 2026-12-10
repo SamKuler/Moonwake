@@ -95,9 +95,10 @@ public:
             return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, style),
                 &session->animations(), session.get(), false, session.get() };
         }, renderer);
-        AudioVisualiser analyser;
+        AudioVisualiser analyser, input;
         analyser.prepare (48000, juce::AudioChannelSet::stereo());
-        AudioVisualiserFeed feed (analyser);
+        input.prepare (48000, juce::AudioChannelSet::stereo());
+        AudioVisualiserFeed feed (analyser, &input);
         DashboardTestRoot host;
         host.setLookAndFeel (&adapter);
         AudioVisualiserDashboard dashboard (feed, adapter);
@@ -152,17 +153,70 @@ public:
             }
             feedSignal (analyser, feed, 440);
             const auto capture = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_DASHBOARD_CAPTURES", {});
-            if (capture.isNotEmpty())
+            const auto save = [&] (const juce::String& suffix)
             {
+                if (capture.isEmpty()) return;
                 const juce::File folder (capture);
                 expect (folder.createDirectory().wasOk());
-                auto stream = folder.getChildFile ("dashboard-" + juce::String (dark ? "dark-" : "light-") + juce::String (size.x) + ".png").createOutputStream();
+                auto stream = folder.getChildFile ("dashboard-" + juce::String (dark ? "dark-" : "light-") + juce::String (size.x) + suffix + ".png").createOutputStream();
                 expect (stream && stream->setPosition (0) && stream->truncate().wasOk() && juce::PNGImageFormat().writeImageToStream (host.createComponentSnapshot (host.getLocalBounds()), *stream));
+            };
+            save ({});
+            auto* tap = dashboardButton (*dashboard.toolbar(), "Visualizer source (Output)");
+            expect (tap && tap->isShowing() && tap->getWidth() >= 32);
+            if (tap)
+            {
+                const auto bounds = tap->getBounds();
+                for (auto* sibling : dashboard.toolbar()->getChildren())
+                    if (sibling != tap && sibling->isVisible()) expect (! bounds.intersects (sibling->getBounds()));
+                const auto panels = dashboard.panels();
+                tap->onClick();
+                expect (input.beginBlock() != 0 && analyser.beginBlock() == 0);
+                feedSignal (input, feed, 1800);
+                expect (! feed.snapshot (VisualiserTap::input).history.empty() && tap->getBounds() == bounds);
+                save ("-input");
+                tap->onClick();
+                expect (input.beginBlock() == 0 && analyser.beginBlock() != 0);
+                expect (dashboard.panels() == panels);
+                expectEquals (notifications, 2, "One persisted edit per page action");
+                notifications = 0;
+                if (capture.isNotEmpty())
+                {
+                    auto inputPlot = makeVisualiserPanel (VisualiserPlot::spectrum);
+                    inputPlot.options.tap = VisualiserTap::input;
+                    dashboard.setPanels ({ inputPlot, makeVisualiserPanel (VisualiserPlot::spectrum) });
+                    feedSignal (input, feed, 1800);
+                    feedSignal (analyser, feed, 440);
+                    save ("-mixed");
+                    dashboard.setPanels (panels);
+                }
             }
+        }
+
+        beginTest ("A mixed page and a detached display retain independent sources");
+        {
+            auto before = makeVisualiserPanel (VisualiserPlot::spectrum);
+            auto after = makeVisualiserPanel (VisualiserPlot::waveform);
+            before.options.tap = VisualiserTap::input;
+            dashboard.setPanels ({ before, after });
+            AudioVisualiserDisplay detached (feed);
+            auto* mixed = dashboardButton (*dashboard.toolbar(), "Visualizer source (Mixed)");
+            expect (mixed && mixed->isShowing());
+            expect (dashboard.panels()[0].options.tap == VisualiserTap::input
+                    && dashboard.panels()[1].options.tap == VisualiserTap::output);
+            expect (input.beginBlock() != 0 && analyser.beginBlock() != 0);
+            auto* tools = dashboard.toolbar();
+            tools->onPageTap (VisualiserTap::input);
+            expect (detached.tap() == VisualiserTap::output);
+            expect (dashboard.panels()[1].options.tap == VisualiserTap::input);
+            expect (dashboardButton (*tools, "Visualizer source (Input)") != nullptr);
+            expectEquals (notifications, 1);
+            notifications = 0;
         }
 
         beginTest ("Duplicate panels have stable independent settings, type changes, and copied window requests");
         auto initial = makeVisualiserPanel (VisualiserPlot::spectrogram);
+        initial.options.tap = VisualiserTap::input;
         initial.options.spectrogram = SpectrogramMode::waterfall;
         initial.options.palettes[0] = SignalPalette::inferno;
         initial.options.waterfallCamera = { 0.5f, 0.3f, 1.2f };

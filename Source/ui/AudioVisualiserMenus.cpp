@@ -39,6 +39,20 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
         }
         menu.addSubMenu (name, group);
     };
+    if (shared.hasInput())
+    {
+        juce::PopupMenu sources;
+        const auto addTap = [&] (const juce::String& label, VisualiserTap tap)
+        {
+            sources.addItem (label, true, shared.tap() == tap, [safe, tap]
+            {
+                if (safe && safe->isEnabled()) safe->shared.selectTap (tap);
+            });
+        };
+        addTap ("Input before processing", VisualiserTap::input);
+        addTap ("Master output", VisualiserTap::output);
+        menu.addSubMenu ("Signal source", sources);
+    }
     const auto& labels = shared.availableChannels();
     const auto pair = shared.availablePair();
     const auto labelFor = [&] (int channel)
@@ -71,12 +85,12 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
         for (size_t i = 0; i < names.size(); ++i)
         {
             const auto mode = static_cast<VisualiserChannelMode> (i);
-            choice (input, names[i], opts.input.mode == mode, [=] (auto& next) { next.input.pair = pair; next.input.mode = mode; },
+            choice (input, names[i], data.inputMode == mode, [=] (auto& next) { next.input.pair = pair; next.input.mode = mode; },
                     ! labels.isEmpty() && (labels.size() > 1 || mode == VisualiserChannelMode::left));
         }
         juce::PopupMenu singles;
         for (int channel = 0; channel < labels.size(); ++channel)
-            choice (singles, labels[channel], opts.input.mode == VisualiserChannelMode::left && pair.left == channel,
+            choice (singles, labels[channel], data.inputMode == VisualiserChannelMode::left && pair.left == channel,
                 [=] (auto& next)
                 {
                     next.input.mode = VisualiserChannelMode::left;
@@ -84,9 +98,9 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
                     if (next.input.pair.right == channel) std::swap (next.input.pair.left, next.input.pair.right);
                     else next.input.pair.left = channel;
                 });
-        input.addSubMenu ("Single output channel", singles, ! labels.isEmpty());
+        input.addSubMenu ("Single channel", singles, ! labels.isEmpty());
     }
-    menu.addSubMenu ("Input channels", input);
+    menu.addSubMenu ("Panel channels", input);
     menu.addSeparator();
     if (panel == 0)
     {

@@ -5,6 +5,20 @@ namespace
 double melCoordinate (double hz) { return 2595.0 * std::log10 (1.0 + hz / 700.0); }
 constexpr int fftSize = AudioVisualiserSnapshot::fftSize;
 
+// Integrate the two linear sides of a Mel triangle over a bin's frequency interval.
+double melBinWeight (double low, double centre, double high, int bin)
+{
+    const auto area = [bin] (double a, double b, bool rising)
+    {
+        const auto left = std::max (a, bin - 0.5);
+        const auto right = std::min (b, bin + 0.5);
+        if (right <= left) return 0.0;
+        const auto mid = (left + right) * 0.5;
+        return (right - left) * (rising ? mid - a : b - mid) / (b - a);
+    };
+    return area (low, centre, true) + area (centre, high, false);
+}
+
 float historyBinPower (const std::shared_ptr<const VisualiserHistoryRow::Spectrum>& bins, int index)
 {
     static const auto power = []
@@ -51,17 +65,29 @@ void VisualiserFilterBank::prepare (double rate, double maximum, VisualiserScale
     const auto binAt = [=] (double position) { return visualiserFrequency (position, maximum, scale) * fftSize / rate; };
     const VisualiserBandAxis axis { scale, count };
     const double halfSupport = axis.spacing() * (mel ? 1.0 : 0.5);
+    const auto firstBin = std::ceil (binAt (0.0));
+    const auto finalBin = std::floor (maximum * fftSize / rate);
+    if (firstBin > finalBin) return;
+    // A triangle narrower than a bin can fall entirely between bin centres.
+    // Use the same integration rule across the bank so adjacent weights add up.
+    const bool integrate = mel && binAt (axis.spacing()) < 1.0;
+    const double radius = integrate ? 0.5 : 0.0;
     for (int i = 0; i < count; ++i)
     {
         const double position = axis.centre (i);
         const double low = binAt (position - halfSupport), high = binAt (position + halfSupport);
         const double centre = binAt (position);
-        const int first = static_cast<int> (std::ceil (low));
-        const int last = std::min (fftSize / 2 + 1, i == count - 1 ? static_cast<int> (std::floor (high)) + 1 : static_cast<int> (std::ceil (high)));
-        bands.push_back ({ first, last, static_cast<float> (centre), weights.size() });
+        const int first = static_cast<int> (std::ceil (low - radius));
+        const int last = i == count - 1 ? static_cast<int> (finalBin) + 1
+                                        : std::min (static_cast<int> (finalBin) + 1, static_cast<int> (std::ceil (high + radius)));
+        bands.push_back ({ first, last, static_cast<float> (std::clamp (centre, firstBin, finalBin)), weights.size() });
         if (mel)
             for (int k = first; k < last; ++k)
-                weights.push_back (static_cast<float> (std::max (0.0, std::min ((k - low) / (centre - low), (high - k) / (high - centre))) * ((fftSize - 1.0) / (1.5 * fftSize))));
+            {
+                const auto weight = integrate ? melBinWeight (low, centre, high, k)
+                    : std::max (0.0, std::min ((k - low) / (centre - low), (high - k) / (high - centre)));
+                weights.push_back (static_cast<float> (weight * ((fftSize - 1.0) / (1.5 * fftSize))));
+            }
     }
 }
 

@@ -3,6 +3,7 @@
 #include "audio/OutputLayout.h"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -34,7 +35,8 @@ struct VisualiserHistoryRow
     // Immutable bins are shared by signal projections, live frames and frozen displays.
     std::shared_ptr<const Spectrum> spectrum, spectrumSecondary;
     std::array<float, 2> minimum {}, maximum {};
-    uint32_t sampleCount = 0;
+    uint32_t sampleCount = 0;     // New waveform samples since the preceding row.
+    uint32_t spectrumSamples = 0; // Full sample span of the overlapping analysis windows.
     double seconds = 0.0;
 };
 
@@ -63,12 +65,16 @@ struct AudioVisualiserSnapshot
     std::array<float, fftSize / 2 + 1> spectrumPower {}, spectrumPowerSecondary {};
     static constexpr int curveBands = 1024, melBands = 256;
     std::vector<VisualiserPeakSnapshot> peakHolds;
-    std::array<std::array<float, 2>, 256> xy {};
-    static constexpr int rawCapacity = 32768, trailCapacity = 16384;
+    static constexpr int rawCapacity = 32768, trailCapacity = 16384, trailSlice = 64;
     using StereoSample = std::array<float, 2>;
-    std::vector<StereoSample> raw, trail; // Chronological, contiguous since the last packet gap.
-    int trailStride = 1;
-    double rawEndSeconds = 0, trailEndSeconds = 0;
+    struct TrailSample { uint64_t position; StereoSample value; };
+    std::vector<StereoSample> raw; // Contiguous since the last packet gap.
+    std::vector<TrailSample> trail; // Chronological runs of consecutive samples.
+    double rawEndSeconds = 0;
+    [[nodiscard]] uint64_t rawEndPosition() const
+    {
+        return streamStartSample + static_cast<uint64_t> (std::llround (rawEndSeconds * sampleRate)) + 1;
+    }
     float correlation = 0.0f;
     std::vector<VisualiserHistoryRow> history; // Oldest first.
 };
@@ -103,6 +109,10 @@ public:
     [[nodiscard]] std::vector<AudioVisualiserSnapshot> captureInputs (std::span<const InputToken>);
 
 private:
+    friend class SourceMonitor;
+    // A file boundary can change the input layout within one device callback.
+    void prepareInput (double sampleRate);
+    void changeInput (OutputLayout layout, int channels, bool discrete) noexcept;
     struct Impl;
     std::unique_ptr<Impl> impl;
 };

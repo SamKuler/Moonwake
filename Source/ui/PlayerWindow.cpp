@@ -1,5 +1,6 @@
 #include "PlayerWindow.h"
 #include "UiMotionImage.h"
+#include "NativeWindowAppearance.h"
 
 PlayerWindow::PlayerWindow (juce::String name)
     : DocumentWindow (std::move (name), juce::Desktop::getInstance().getDefaultLookAndFeel()
@@ -11,7 +12,8 @@ PlayerWindow::PlayerWindow (juce::String name)
    #endif
     content = new MainComponent();
    #if JUCE_MAC
-    content->addMouseListener (this, false);
+    WindowDrag::enableFor (*this);
+    content->addMouseListener (this, true);
    #endif
     content->onPresentationRequested = [this] (auto mode) { present (mode); };
     content->presentationIntent = [this]
@@ -96,11 +98,10 @@ void PlayerWindow::moved() { rememberNormalBounds(); }
 void PlayerWindow::mouseDown (const juce::MouseEvent& event)
 {
    #if JUCE_MAC
-    if (content != nullptr && content->usesIntegratedTitleBar() && ! isFullScreen()
-        && event.mods.isLeftButtonDown()
-        && (event.eventComponent == this || event.eventComponent == content))
+    if (content != nullptr && content->usesIntegratedTitleBar())
     {
-        beginNativeWindowDrag();
+        if (! isFullScreen() && WindowDrag::canStart (*event.eventComponent, event.mods))
+            beginNativeWindowDrag();
         return;
     }
    #endif

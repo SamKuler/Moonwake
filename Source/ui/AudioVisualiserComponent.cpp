@@ -95,8 +95,8 @@ void AudioVisualiserComponent::refreshStyles()
         style = *resolved;
     }
     settings.setTitle (getName() + " options");
-    auto tooltip = settings.getTitle() + "\nInput: " + shared.inputCaption();
-    if (currentPlot == VisualiserPlot::stereo)
+    auto tooltip = settings.getTitle() + (shared.tap() == VisualiserTap::input ? "\nInput  " : "\nOutput  ") + shared.inputCaption();
+    if (currentPlot == VisualiserPlot::stereo && shared.signalCount() == 2)
     {
         if (opts.stereo == StereoMode::midSide)
             tooltip += "\nVertical: equal signals. Horizontal: opposite polarity. M = (first + second) / 2; S = (first - second) / 2. Positive S points left.";
@@ -133,8 +133,14 @@ void AudioVisualiserComponent::displayChanged()
     const auto update = [&]
     {
         opts = next;
-        refreshStyles();
-        if (! juce::exactlyEqual (cachedRate, data.sampleRate) || epoch != data.epoch || dropped != data.droppedFrames
+        // A new input or a recreated polar history can reuse the previous revision number.
+        const bool streamChanged = cachedTap != shared.tap() || epoch != data.epoch;
+        if (streamChanged || cachedOptions.input != opts.input || cachedOptions.stereo != opts.stereo
+            || ! juce::exactlyEqual (cachedRate, data.sampleRate))
+            refreshStyles();
+        if (streamChanged || cachedOptions.stereo != opts.stereo || cachedOptions.input != opts.input)
+            polarSampleImage = {};
+        if (! juce::exactlyEqual (cachedRate, data.sampleRate) || streamChanged || dropped != data.droppedFrames
             || cachedOptions.historyFrequency != opts.historyFrequency || cachedOptions.palettes[0] != opts.palettes[0]
             || cachedOptions.historySeconds != opts.historySeconds || cachedOptions.input != opts.input
             || cachedOptions.separateSpectrogramChannels != opts.separateSpectrogramChannels)
@@ -145,10 +151,11 @@ void AudioVisualiserComponent::displayChanged()
                              o.overviewSeconds, o.scopeMs, o.amplitude, o.stereo, o.input, o.overlay,
                              o.separateSpectrogramChannels, o.separateSpectrumChannels);
         };
-        const bool newLayout = onReadoutLayoutChanged && (epoch != data.epoch || ! juce::exactlyEqual (cachedRate, data.sampleRate)
+        const bool newLayout = onReadoutLayoutChanged && (streamChanged || ! juce::exactlyEqual (cachedRate, data.sampleRate)
                                                            || geometry (cachedOptions) != geometry (opts));
         cachedRate = data.sampleRate;
         cachedOptions = opts;
+        cachedTap = shared.tap();
         epoch = data.epoch;
         dropped = data.droppedFrames;
         if (newLayout) onReadoutLayoutChanged();
@@ -191,7 +198,8 @@ juce::Point<int> AudioVisualiserComponent::minimumPlotSize()
     const auto header = plotHeader (i).toFloat().withSizeKeepingCentre (512, 32);
     const auto title = adapter.slotTextStyleFor (*this, target, "plot.title", contextFor (header));
     const auto font = title ? title->font : getLookAndFeel().getPopupMenuFont();
-    const int titleWidth = juce::GlyphArrangement::getStringWidthInt (font, visualiserPlotTitles[i])
+    const auto titleText = juce::String (visualiserPlotTitles[i]) + (shared.hasInput() ? " / Output" : "");
+    const int titleWidth = juce::GlyphArrangement::getStringWidthInt (font, titleText)
         + juce::roundToInt (title ? title->horizontalInset : 0.f);
     const auto action = sourceActionWidth (adapter, settings, 32)
         + (onExpand ? 2 + sourceActionWidth (adapter, expand, 32) : 0);
@@ -498,7 +506,10 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
     const auto padding = style.padding.value_or (10);
     area = area.reduced (padding, 0).withTrimmedBottom (padding);
     area.removeFromTop (32);
-    drawCaption (g, "plot.title", visualiserPlotTitles[i], header.withRight (static_cast<float> (settings.getX()) - 2));
+    auto title = juce::String (visualiserPlotTitles[i]);
+    if (shared.hasInput())
+        title += shared.tap() == VisualiserTap::input ? " / Input" : " / Output";
+    drawCaption (g, "plot.title", title, header.withRight (static_cast<float> (settings.getX()) - 2));
     const float lineHeight = axisLineHeight();
     auto footer = area.removeFromBottom (lineHeight + 4).withTrimmedTop (4);
     area.removeFromBottom (lineHeight * 0.5f);
@@ -590,18 +601,20 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
                 { axis.getCentreX(), area.getCentreY() + (1.f - 2.f * static_cast<float> (tick.position)) * halfHeight }));
     }
 
-    if (i == 3 && isPolarStereoMode (opts.stereo))
+    if (i == 3 && (isPolarStereoMode (opts.stereo) || opts.stereo == StereoMode::fan))
     {
         const auto polar = polarPlotBounds (area);
         const auto levelTick = [&] (const juce::String& label, float amplitude)
         {
             caption (label, axis.withHeight (lineHeight).withCentre ({ axis.getCentreX(), polar.getBottom() - amplitude * polar.getHeight() }));
         };
-        levelTick ("0 dBFS", 1.f);
-        if (polar.getHeight() * 0.25f >= lineHeight + axisGap)
+        const bool fan = opts.stereo == StereoMode::fan;
+        levelTick (fan ? "100%" : "0 dBFS", 1.f);
+        if (fan) levelTick ("0%", 0.f);
+        if (polar.getHeight() * (fan ? std::sqrt (0.5f) - 0.5f : 0.25f) >= lineHeight + axisGap)
         {
-            levelTick ("-6", 0.5f);
-            levelTick ("-12", 0.25f);
+            levelTick (fan ? "50%" : "-6", fan ? std::sqrt (0.5f) : 0.5f);
+            levelTick (fan ? "25%" : "-12", fan ? 0.5f : 0.25f);
         }
     }
 
@@ -685,12 +698,21 @@ void AudioVisualiserComponent::drawPanel (juce::Graphics& g, int id)
     if (! g.reduceClipRegion (area.toNearestInt())) return;
     if (! shared.snapshot().inputAvailable)
     {
-        caption ("Selected input unavailable", area.withHeight (lineHeight).withCentre (area.getCentre()));
+        caption (shared.snapshot().channelLabels.isEmpty()
+                     ? (shared.tap() == VisualiserTap::input ? "Waiting for input" : "Waiting for output")
+                     : "Channel unavailable", area.withHeight (lineHeight).withCentre (area.getCentre()));
         return;
     }
-    if (shared.history().empty())
+    if (currentPlot == VisualiserPlot::stereo && shared.signalCount() != 2)
     {
-        caption (shared.isFrozen() ? "Resume to collect output" : "Waiting for output", area.withHeight (lineHeight).withCentre (area.getCentre()));
+        caption ("Two channels required", area.withHeight (lineHeight).withCentre (area.getCentre()));
+        return;
+    }
+    const bool usesSamples = currentPlot == VisualiserPlot::stereo
+                          || (currentPlot == VisualiserPlot::waveform && opts.waveform == WaveformMode::scope);
+    if (usesSamples ? shared.raw().empty() : shared.history().empty())
+    {
+        caption (shared.isFrozen() ? "Resume to collect audio" : "Waiting for audio", area.withHeight (lineHeight).withCentre (area.getCentre()));
         return;
     }
     if (i == 0 && threeD)
@@ -838,28 +860,36 @@ void AudioVisualiserComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<
             const auto visible = VisualiserEnvelope::visible (shared.history(), data.sampleRate, opts.overviewSeconds);
             if (visible.rows.empty()) continue;
             const auto beginning = visible.beginning;
-            const auto first = visible.rows.begin();
             const auto xAt = [&] (double t)
             {
                 return r.getX() + r.getWidth() * static_cast<float> ((std::max (beginning, t) - beginning) / opts.overviewSeconds);
             };
             juce::Path envelope;
-            envelope.preallocateSpace (static_cast<int> (visible.rows.end() - first) * 12 + 8);
-            for (auto it = first; it != visible.rows.end(); ++it)
+            envelope.preallocateSpace (static_cast<int> (visible.rows.size()) * 12 + 8);
+            // A missing capture interval has no measured extrema to interpolate.
+            for (auto first = visible.rows.begin(); first != visible.rows.end();)
             {
-                const auto x = xAt (it->seconds - it->sampleCount / data.sampleRate);
-                const auto y = amplitudeY (it->maximum[c]);
-                if (it == first) envelope.startNewSubPath (x, y); else envelope.lineTo (x, y);
-                envelope.lineTo (xAt (it->seconds), y);
+                auto end = first;
+                do
+                {
+                    const auto x = xAt (end->seconds - end->sampleCount / data.sampleRate);
+                    const auto y = amplitudeY (end->maximum[c]);
+                    if (end == first) envelope.startNewSubPath (x, y); else envelope.lineTo (x, y);
+                    envelope.lineTo (xAt (end->seconds), y);
+                    ++end;
+                }
+                while (end != visible.rows.end()
+                       && std::llround ((end->seconds - (end - 1)->seconds) * data.sampleRate) == end->sampleCount);
+                for (auto it = end; it != first;)
+                {
+                    --it;
+                    const auto y = amplitudeY (it->minimum[c]);
+                    envelope.lineTo (xAt (it->seconds), y);
+                    envelope.lineTo (xAt (it->seconds - it->sampleCount / data.sampleRate), y);
+                }
+                envelope.closeSubPath();
+                first = end;
             }
-            for (auto it = visible.rows.end(); it != first;)
-            {
-                --it;
-                const auto y = amplitudeY (it->minimum[c]);
-                envelope.lineTo (xAt (it->seconds), y);
-                envelope.lineTo (xAt (it->seconds - it->sampleCount / data.sampleRate), y);
-            }
-            envelope.closeSubPath();
             const auto ink = traceColour (2, c != 0);
             g.setColour (ink.withMultipliedAlpha (opts.overlay ? 0.16f : 0.25f));
             g.fillPath (envelope);

@@ -34,3 +34,9 @@ inline std::unique_ptr<juce::Component> makeSkinTestControl (SkinComponentKind k
     }
     return {};
 }
+
+inline void hideTestNotification (const SkinComponentBindings& bindings)
+{
+    bindings.find ("app.status")->setVisible (false);
+    bindings.find ("app.statusActions")->setVisible (false);
+}

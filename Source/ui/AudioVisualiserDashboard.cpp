@@ -123,7 +123,7 @@ AudioVisualiserDashboard::AudioVisualiserDashboard (AudioVisualiserFeed& source,
                                                     AudioVisualiserToolbar* navigation)
     : feed (source), adapter (skin), navigationTools (navigation)
 {
-    setName ("Output visualizer");
+    setName ("Audio visualizer");
     setFocusContainerType (FocusContainerType::focusContainer);
     content.setFocusContainerType (FocusContainerType::focusContainer);
     addAndMakeVisible (viewport);
@@ -143,6 +143,7 @@ AudioVisualiserDashboard::AudioVisualiserDashboard (AudioVisualiserFeed& source,
     for (auto* tools : { localTools.get(), navigationTools })
         if (tools)
         {
+            tools->onPageTap = [this] (VisualiserTap tap) { setPageTap (tap); };
             tools->setPanelActions ([this] (auto plot) { addPanel (plot); },
                 [this] { toggleFreezeAll(); }, [this] { clearAll(); }, [this] { return allFrozen(); });
         }
@@ -154,7 +155,7 @@ AudioVisualiserDashboard::~AudioVisualiserDashboard()
     cancelPendingUpdate();
     content.removeComponentListener (this);
     for (auto* tools : { localTools.get(), navigationTools })
-        if (tools) { tools->setPanelActions ({}, {}, {}, {}); tools->setWindowCreationAction ({}); }
+        if (tools) { tools->onPageTap = {}; tools->setPanelActions ({}, {}, {}, {}); tools->setWindowCreationAction ({}); }
     tiles.clear();
     viewport.setViewedComponent (nullptr, false);
 }
@@ -238,6 +239,7 @@ void AudioVisualiserDashboard::setPanels (const std::vector<VisualiserPanelState
         tiles.push_back (std::move (tile));
     }
     previous.clear();
+    for (auto* tools : { localTools.get(), navigationTools }) if (tools) tools->setPageTap (pageTap());
     if (! tileWithId (expandedId)) expandedId.clear();
     resized();
     triggerAsyncUpdate();
@@ -247,7 +249,7 @@ void AudioVisualiserDashboard::notify()
 {
     if (restoring) return;
     if (onPanelsChanged) onPanelsChanged (state);
-    for (auto* tools : { localTools.get(), navigationTools }) if (tools) tools->refresh();
+    for (auto* tools : { localTools.get(), navigationTools }) if (tools) tools->setPageTap (pageTap());
 }
 
 void AudioVisualiserDashboard::beginPanelDrag (const juce::String& id, const juce::MouseEvent& event)
@@ -409,6 +411,7 @@ void AudioVisualiserDashboard::addPanel (VisualiserPlot plot)
     if (! isEnabled()) return;
     auto next = state;
     next.push_back (makeVisualiserPanel (plot));
+    next.back().options.tap = pageTap().value_or (VisualiserTap::output);
     transition.replace (viewport.getBounds(), [this, &next]
     {
         expandedId.clear();
@@ -481,6 +484,25 @@ bool AudioVisualiserDashboard::restoreGrid()
 bool AudioVisualiserDashboard::keyPressed (const juce::KeyPress& key)
 {
     return key == juce::KeyPress::escapeKey && restoreGrid();
+}
+
+std::optional<VisualiserTap> AudioVisualiserDashboard::pageTap() const
+{
+    if (tiles.empty()) return VisualiserTap::output;
+    const auto first = tiles.front()->display.tap();
+    for (const auto& tile : tiles)
+        if (tile->display.tap() != first) return std::nullopt;
+    return first;
+}
+
+void AudioVisualiserDashboard::setPageTap (VisualiserTap next)
+{
+    if (tiles.empty() || pageTap() == next || ! isEnabled()) return;
+    {
+        const juce::ScopedValueSetter<bool> guard (restoring, true);
+        for (auto& tile : tiles) tile->display.selectTap (next);
+    }
+    notify();
 }
 
 bool AudioVisualiserDashboard::allFrozen() const

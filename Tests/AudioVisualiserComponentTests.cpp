@@ -9,6 +9,7 @@
 #include "ui/SkinLayoutHost.h"
 #include "fixtures/SkinTestControl.h"
 #include "fixtures/NativeTestWindow.h"
+#include "fixtures/VisualiserTestAudio.h"
 
 #if JUCE_MAC
 #include "fixtures/VisualiserWindowMac.h"
@@ -39,9 +40,10 @@ T* controlAt (AudioVisualiserDashboard& panel, int order)
         if (auto* viewport = dynamic_cast<juce::Viewport*> (child))
             if (auto* content = viewport->getViewedComponent())
             {
-                int index = (order - 5) / 2;
+                const int panelOrder = 1 + (order - 5) / 2;
                 for (auto* item : content->getChildren())
-                    if (auto* plot = dynamic_cast<AudioVisualiserComponent*> (item); plot && index-- == 0)
+                    if (auto* plot = dynamic_cast<AudioVisualiserComponent*> (item);
+                        plot && plot->getExplicitFocusOrder() == panelOrder)
                         return controlAt<T> (*plot, order);
             }
     return nullptr;
@@ -111,6 +113,17 @@ public:
         const auto position = player.getCurrentPositionSeconds();
         const auto deviceChanges = device->setupChanges;
         auto& analyser = player.getVisualiser();
+        // Pace offline sweeps by the FFT worker's progress, keeping each burst within the PCM FIFO.
+        const auto pushSweep = [&] (const juce::AudioBuffer<float>& buffer, int block, int total, uint64_t epoch)
+        {
+            analyser.push (buffer, 0, buffer.getNumSamples(), epoch);
+            if ((block + 1) % 8 != 0 && block + 1 != total) return true;
+            const auto target = analyser.snapshot().nextInputSample;
+            const auto frame = VisualiserTestAudio::waitForSamples (analyser, target);
+            const bool ready = ! frame.raw.empty() && frame.rawEndPosition() >= target;
+            expect (ready, "FFT worker at sample " + juce::String (frame.rawEndPosition()) + " of " + juce::String (target));
+            return ready;
+        };
         VisualizerPage host;
         host.setLookAndFeel (&adapter);
         AudioVisualiserFeed feed (analyser);
@@ -183,7 +196,7 @@ public:
             host.setSize (bounds.getWidth(), bounds.getHeight());
             expect (layout.apply (SkinLayoutEntry::listening, bounds, 1, report, WorkspaceMode::listening, state), report.toText());
             // MainComponent presents the status overlay while a notice is active.
-            bindings.find ("app.status")->setVisible (false);
+            hideTestNotification (bindings);
             panel.refreshVisibility();
             auto* freezeControl = controlAt<juce::ToggleButton> (panel, 2);
             expect (freezeControl != nullptr);
@@ -210,7 +223,8 @@ public:
                 juce::AudioBuffer<float> audio (4, 4096);
                 audio.clear();
                 double phase = 0;
-                for (int block = 0; block < 180; ++block)
+                constexpr int sweepBlocks = 180;
+                for (int block = 0; block < sweepBlocks; ++block)
                 {
                     for (int j = 0; j < audio.getNumSamples(); ++j)
                     {
@@ -222,8 +236,7 @@ public:
                                 + 0.33 * std::sin (phase * 3.0 + ch) + 0.16 * std::sin (phase * 9.0)
                                 + 0.08 * std::sin (phase * 18.0))));
                     }
-                    analyser.push (audio, 0, audio.getNumSamples(), analyser.beginBlock());
-                    juce::Thread::sleep (2);
+                    if (! pushSweep (audio, block, sweepBlocks, analyser.beginBlock())) break;
                 }
             }
             juce::MessageManager::getInstance()->runDispatchLoopUntil (150);
@@ -340,7 +353,7 @@ public:
             {
                 input.systemMediaAvailable = media;
                 expect (layout.apply (SkinLayoutEntry::listening, host.getLocalBounds(), 1, report, WorkspaceMode::listening, input));
-                bindings.find ("app.status")->setVisible (false);
+                hideTestNotification (bindings);
                 expect (writePng (juce::File (layoutCaptureDirectory).getChildFile (media ? "nav-system-media.png" : "nav-live-monitor.png"),
                                   host.createComponentSnapshot (host.getLocalBounds())));
             }
@@ -441,7 +454,7 @@ public:
                 navTools.showWindowsMenu ([&] (auto plot) { windows.requestOpen (plot); }, isOpen);
             });
             const auto captures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_PLOT_WINDOW_CAPTURES", {});
-            const auto selectItem = [&] (juce::String name, bool checked = false)
+            const auto selectItem = [&] (juce::String name, std::function<bool()> completed, bool checked = false)
             {
                 auto* menu = juce::Component::getCurrentlyModalComponent();
                 if (menu && checked && name == "Waveform" && captures.isNotEmpty())
@@ -457,11 +470,14 @@ public:
                             break;
                         }
                 expect (pressed, "Activate menu item " + name);
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+                // PopupMenu dispatches the command asynchronously after leaving its modal state.
+                const auto timeout = juce::Time::getMillisecondCounterHiRes() + 2000.0;
+                while (pressed && ! completed() && juce::Time::getMillisecondCounterHiRes() < timeout)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
             };
             auto* menuButton = controlAt<juce::Button> (panel, 4);
             menuButton->onClick();
-            selectItem ("Waveform");
+            selectItem ("Waveform", [&] { return isOpen (VisualiserPlot::waveform); });
             expect (isOpen (VisualiserPlot::waveform));
             auto sourcePanels = panel.panels();
             sourcePanels[1].options.bands = 32;
@@ -469,7 +485,7 @@ public:
             panel.setPanels (sourcePanels);
             auto* spectrumOptions = controlAt<juce::Button> (panel, 7);
             spectrumOptions->onClick();
-            selectItem ("Open in window");
+            selectItem ("Open in window", [&] { return isOpen (VisualiserPlot::spectrum); });
             expect (isOpen (VisualiserPlot::spectrum));
             expect (open (VisualiserPlot::spectrum).state().panel.options == sourcePanels[1].options,
                     "Open in window copies the selected panel's configuration");
@@ -483,7 +499,7 @@ public:
             peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, time);
             peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, juce::ModifierKeys::rightButtonModifier, 0, 0, time + 1);
             peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, point, {}, 0, 0, time + 2);
-            selectItem ("Open in window");
+            selectItem ("Open in window", [&] { return isOpen (VisualiserPlot::spectrogram); });
             expect (isOpen (VisualiserPlot::spectrogram));
             std::array<AudioVisualiserWindow*, 4> opened;
             for (auto plot : visualiserPlots)
@@ -508,7 +524,7 @@ public:
                 expect (control && control->getWidth() >= 32 && control->getHeight() == 32);
             }
             menuButton->onClick();
-            selectItem ("Waveform", true);
+            selectItem ("Waveform", [&] { return windows.records().size() == 5; }, true);
             expectEquals (static_cast<int> (windows.records().size()), 5);
             const auto duplicateRecord = windows.records().back();
             expect (duplicateRecord.panel.plot == VisualiserPlot::waveform && duplicateRecord.panel.id != primaryIds[2]);
@@ -529,7 +545,8 @@ public:
             // Drive several seconds of real stereo PCM through the one analyser for both visual modes.
             for (auto* window : opened) window->setFrozen (false);
             juce::AudioBuffer<float> pcm (2, 1600);
-            for (int block = 0; block < 185; ++block)
+            constexpr int sweepBlocks = 185;
+            for (int block = 0; block < sweepBlocks; ++block)
             {
                 for (int n = 0; n < pcm.getNumSamples(); ++n)
                 {
@@ -539,19 +556,21 @@ public:
                     pcm.setSample (0, n, static_cast<float> (envelope * std::sin (phase) + 0.16 * std::sin (phase * 3)));
                     pcm.setSample (1, n, static_cast<float> (envelope * std::sin (phase + t) + 0.12 * std::sin (phase * 5)));
                 }
-                analyser.push (pcm, 0, pcm.getNumSamples(), epoch);
-                juce::Thread::sleep (2);
+                if (! pushSweep (pcm, block, sweepBlocks, epoch)) break;
             }
             juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
             feed.poll();
             const auto pageOptions = panel.panels();
             const auto historyOptions = opened[0]->state().panel.options;
             plotControl (0)->onClick();
-            selectItem ("Freeze this panel");
-            expect (opened[0]->isFrozen() && feed.snapshot().history.size() > 90);
+            selectItem ("Freeze this panel", [&] { return opened[0]->isFrozen(); });
+            expect (opened[0]->isFrozen(), "The spectrogram window freezes independently");
+            expect (feed.snapshot().history.size() > 90,
+                    "History rows after the sweep: " + juce::String (feed.snapshot().history.size())
+                    + ", dropped frames: " + juce::String (feed.snapshot().droppedFrames));
             for (size_t i = 1; i < opened.size(); ++i) expect (! opened[i]->isFrozen());
             plotControl (1)->onClick();
-            selectItem ("Discrete bands");
+            selectItem ("Discrete bands", [&] { return opened[1]->state().panel.options.spectrum == SpectrumMode::bars; });
             expect (opened[1]->state().panel.options.spectrum == SpectrumMode::bars);
             expect (opened[0]->state().panel.options == historyOptions && panel.panels() == pageOptions);
             expect (opened[2]->state().panel.options.spectrum == SpectrumMode::curve
@@ -594,11 +613,9 @@ public:
                 panel.refreshVisibility();
                 setPageFrozen (false);
                 for (auto* window : opened) window->setFrozen (false);
-                for (int block = 0; block < 1805; ++block)
-                {
-                    analyser.push (pcm, 0, pcm.getNumSamples(), epoch);
-                    juce::Thread::sleep (2);
-                }
+                constexpr int profileBlocks = 1805;
+                for (int block = 0; block < profileBlocks; ++block)
+                    if (! pushSweep (pcm, block, profileBlocks, epoch)) break;
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (120);
                 feed.poll();
                 setPageFrozen (true);
@@ -637,7 +654,7 @@ public:
             stereo.setBoundsConstrained (stereo.getBounds().translated (11, 13).withSize (412, 302));
             const auto stereoBounds = stereo.getBounds();
             plotControl (3)->onClick();
-            selectItem ("Keep window on top");
+            selectItem ("Keep window on top", [&] { return stereo.isAlwaysOnTop(); });
             expect (stereo.isAlwaysOnTop() && stereo.state().placement.pinned);
             stereo.toFront (true);
             plotControl (3)->grabKeyboardFocus();
@@ -713,7 +730,7 @@ public:
         resumed.clear();
         analyser.push (resumed, 0, resumed.getNumSamples(), analyser.beginBlock());
         juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
-        bindings.find ("app.status")->setVisible (false);
+        hideTestNotification (bindings);
         const auto stateCaptures = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_VISUALIZER_CAPTURES", {});
         if (stateCaptures.isNotEmpty())
             expect (writePng (juce::File (stateCaptures).getChildFile ("state-quiet.png"), host.createComponentSnapshot (host.getLocalBounds())));

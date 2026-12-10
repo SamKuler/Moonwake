@@ -46,6 +46,8 @@ private:
     void expandPanel (const juce::String&);
     void notify();
     void refreshPlotVisibility();
+    std::optional<VisualiserTap> pageTap() const;
+    void setPageTap (VisualiserTap);
     void toggleFreezeAll();
     void clearAll();
     bool allFrozen() const;

@@ -1,6 +1,7 @@
 #include "LiveAudioInput.h"
 #include "LiveAudioCapture.h"
 #include "ChannelRouter.h"
+#include "PlaybackInputTap.h"
 
 #include <juce_events/juce_events.h>
 #include <juce_dsp/juce_dsp.h>
@@ -44,6 +45,7 @@ class LiveAudioInput::Impl final : public moonwake::live::CaptureSink, private j
 {
 public:
     ~Impl() override { stop(); }
+    PlaybackInputTap* inputTap = nullptr;
 
     juce::String start (const juce::String& id, const juce::AudioChannelSet& layout)
     {
@@ -444,6 +446,13 @@ private:
                     ratio, scratch, resampled.getWritePointer (channel), frames);
             }
             readCursor.store (read + static_cast<uint64_t> (consumed), std::memory_order_release);
+            if (inputTap != nullptr)
+            {
+                if (inputFormat.channels > 2)
+                    inputTap->pushDiscreteInput (resampled, 0, frames, inputFormat.channels);
+                else
+                    inputTap->pushInput (resampled, 0, frames, inputFormat.channels == 1 ? OutputLayout::mono : OutputLayout::stereo);
+            }
             for (int destination = 0; destination < juce::jmin (outputLayout.size(), info.buffer->getNumChannels()); ++destination)
                 for (int source = 0; source < inputFormat.channels; ++source)
                 {
@@ -483,6 +492,7 @@ juce::String LiveAudioInput::start (const juce::String& id, const juce::AudioCha
     return impl->start (id, layout);
 }
 void LiveAudioInput::stop() { impl->stop(); }
+void LiveAudioInput::setInputTap (PlaybackInputTap* tap) noexcept { impl->inputTap = tap; }
 void LiveAudioInput::setOutputLayout (const juce::AudioChannelSet& layout) { impl->setOutputLayout (layout); }
 bool LiveAudioInput::isActive() const noexcept { return impl->isActive(); }
 LiveInputStatus LiveAudioInput::status() const { return impl->status(); }

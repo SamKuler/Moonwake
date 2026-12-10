@@ -6,6 +6,8 @@
 #include <memory>
 #include <vector>
 
+struct PlaybackInputTap;
+
 struct LiveInputDevice
 {
     juce::String id, name;
@@ -34,6 +36,7 @@ public:
     static std::vector<LiveInputDevice> availableDevices();
     juce::String start (const juce::String& id, const juce::AudioChannelSet& outputLayout);
     void stop();
+    void setInputTap (PlaybackInputTap*) noexcept;
     void setOutputLayout (const juce::AudioChannelSet&);
     bool isActive() const noexcept;
     LiveInputStatus status() const;

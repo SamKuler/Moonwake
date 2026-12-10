@@ -2,6 +2,7 @@
 
 #include "audio/VisualiserFrequencyScale.h"
 
+enum class VisualiserTap { output, input };
 enum class SignalPalette { theme, monochrome, ice, ember, violet, inferno, viridis, phosphor };
 enum class SpectrogramMode { flat, waterfall };
 enum class SpectrumMode { curve, bars };
@@ -36,6 +37,7 @@ struct FrequencyOptions
 
 struct VisualiserOptions
 {
+    VisualiserTap tap = VisualiserTap::output;
     VisualiserInput input;
     SpectrogramMode spectrogram = SpectrogramMode::flat;
     SpectrumMode spectrum = SpectrumMode::curve;
@@ -50,7 +52,7 @@ struct VisualiserOptions
     bool separateSpectrogramChannels = false, separateSpectrumChannels = false;
     bool operator== (const VisualiserOptions& other) const
     {
-        return input == other.input && spectrogram == other.spectrogram && spectrum == other.spectrum
+        return tap == other.tap && input == other.input && spectrogram == other.spectrogram && spectrum == other.spectrum
             && waveform == other.waveform && stereo == other.stereo
             && historyFrequency == other.historyFrequency && spectrumFrequency == other.spectrumFrequency
             && palettes == other.palettes && waterfallCamera == other.waterfallCamera && stereoCamera == other.stereoCamera

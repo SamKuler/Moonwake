@@ -25,6 +25,9 @@ public:
     void setBackgroundRecording (bool enabled) { feed.setBackgroundRecording (*this, enabled); }
     void copyPresentationFrom (const AudioVisualiserDisplay&);
     void clear();
+    [[nodiscard]] bool hasInput() const { return feed.hasInput(); }
+    [[nodiscard]] VisualiserTap tap() const { return feed.hasInput() ? preferences.tap : VisualiserTap::output; }
+    void selectTap (VisualiserTap tapToUse) { auto next = preferences; next.tap = tapToUse; setOptions (next); }
     void selectPair (VisualiserChannelPair pair) { auto next = preferences; next.input.pair = pair; setOptions (next); }
     void selectFirstChannel (int channel);
     void selectSecondChannel (int channel);
@@ -33,7 +36,7 @@ public:
     [[nodiscard]] juce::String signalLabel (int channel) const;
     [[nodiscard]] juce::String inputCaption() const;
     [[nodiscard]] juce::String pairCaption() const;
-    [[nodiscard]] const juce::StringArray& availableChannels() const { return feed.snapshot().channelLabels; }
+    [[nodiscard]] const juce::StringArray& availableChannels() const { return feed.snapshot (*this).channelLabels; }
     [[nodiscard]] VisualiserChannelPair availablePair() const { return feed.snapshot (*this).pair; }
     void setOptions (const VisualiserOptions&);
     void setTrack (const juce::String& title, const juce::String& artist) { feed.setTrack (title, artist); }
@@ -43,7 +46,7 @@ public:
     [[nodiscard]] const AudioVisualiserSnapshot& snapshot() const { return *frame; }
     [[nodiscard]] std::span<const VisualiserHistoryRow> history() const;
     [[nodiscard]] std::span<const AudioVisualiserSnapshot::StereoSample> raw() const;
-    [[nodiscard]] std::span<const AudioVisualiserSnapshot::StereoSample> trail() const;
+    [[nodiscard]] std::span<const AudioVisualiserSnapshot::TrailSample> trail() const;
     [[nodiscard]] std::span<const AudioVisualiserSnapshot::StereoSample> xy() const;
     [[nodiscard]] float correlation() const;
     [[nodiscard]] std::array<double, 64> fanRadii() const;
@@ -58,13 +61,12 @@ private:
     void sample();
     void notify();
     void updateSpectrum (bool rebuild);
+    void configurePeakHold();
     void updatePolar();
     VisualiserInput effectiveInput() const;
-    juce::String outputLabel (int channel) const;
-    void changeInput();
+    juce::String channelLabel (int channel) const;
+    void resetDisplay();
     [[nodiscard]] uint64_t clearBoundary() const;
-    [[nodiscard]] std::span<const AudioVisualiserSnapshot::StereoSample> clippedSamples
-        (const std::vector<AudioVisualiserSnapshot::StereoSample>&, double endSeconds, int stride) const;
     AudioVisualiserFeed& feed;
     std::shared_ptr<const AudioVisualiserSnapshot> frame;
     VisualiserOptions preferences;
@@ -73,7 +75,6 @@ private:
     std::unique_ptr<VisualiserPolarHistory> polar;
     std::array<std::array<float, AudioVisualiserSnapshot::curveBands>, 2> levels {}, peaks {};
     size_t bandCount = AudioVisualiserSnapshot::curveBands;
-    AudioVisualiser::PeakToken peakToken = 0;
     uint64_t peakRevision = 0, clearEpoch = 0, clearNextSample = 0;
     std::set<Consumer*> visible;
     juce::ListenerList<Consumer> observers;

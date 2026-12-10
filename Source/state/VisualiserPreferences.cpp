@@ -54,6 +54,7 @@ juce::ValueTree storeVisualiserPreferences (const VisualiserOptions& o)
 {
     juce::ValueTree t ("Visualiser");
     auto write = [&] (auto key, auto value) { t.setProperty (key, value, nullptr); };
+    write ("tap", static_cast<int> (o.tap));
     write ("inputLeft", o.input.pair.left);
     write ("inputRight", o.input.pair.right);
     write ("inputMode", static_cast<int> (o.input.mode));
@@ -99,6 +100,7 @@ juce::ValueTree storeVisualiserPreferences (const VisualiserOptions& o)
 VisualiserOptions readVisualiserPreferences (const juce::ValueTree& t)
 {
     VisualiserOptions o;
+    o.tap = enumChoice (t, "tap", o.tap, 2);
     o.input.pair.left = enumChoice (t, "inputLeft", 0, maximumOutputChannels);
     o.input.pair.right = enumChoice (t, "inputRight", 1, maximumOutputChannels);
     o.input.mode = enumChoice (t, "inputMode", o.input.mode, 6);

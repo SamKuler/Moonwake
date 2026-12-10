@@ -1,6 +1,7 @@
 #include "ui/VisualiserAxisTicks.h"
 #include <juce_graphics/juce_graphics.h>
 #include "ui/AudioVisualiserDisplay.h"
+#include "fixtures/VisualiserTestAudio.h"
 
 namespace
 {
@@ -12,19 +13,7 @@ struct PlotConsumer : AudioVisualiserDisplay::Consumer
     int updates = 0;
     void displayChanged() override { ++updates; }
 };
-Frame waitForSamples (AudioVisualiser& source, uint64_t nextSample)
-{
-    Frame frame;
-    for (int attempt = 0; attempt < 1000; ++attempt)
-    {
-        frame = source.snapshot();
-        if (! frame.raw.empty()
-            && frame.streamStartSample + static_cast<uint64_t> (std::llround (frame.rawEndSeconds * frame.sampleRate)) + 1 >= nextSample)
-            break;
-        juce::Thread::sleep (1);
-    }
-    return frame;
-}
+using VisualiserTestAudio::waitForSamples;
 void fillTone (juce::AudioBuffer<float>& pcm, double frequency, uint64_t first, float polarity = 1.f)
 {
     for (int i = 0; i < pcm.getNumSamples(); ++i)
@@ -61,6 +50,11 @@ public:
             source.push (pcm, 0, fftSamples, source.beginBlock());
             waitForSamples (source, fftSamples); feed.poll();
             frozen.setFrozen (true);
+            const auto fixedUpdates = frozenView.updates;
+            const auto liveUpdates = liveView.updates;
+            feed.poll();
+            expectEquals (frozenView.updates, fixedUpdates, "A held frame should not request a redraw on every poll");
+            expect (liveView.updates > liveUpdates);
             const auto* held = &frozen.snapshot();
             const auto before = source.snapshot();
             const auto oldTicket = source.beginBlock();

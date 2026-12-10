@@ -1,5 +1,6 @@
 #include "AudioVisualiserComponent.h"
 #include "VisualiserAxisTicks.h"
+#include "PlotCameraControls.h"
 
 namespace
 {
@@ -7,30 +8,66 @@ namespace
 class Projection
 {
 public:
-    Projection (juce::Rectangle<float> area, PlotCamera c)
+    Projection (juce::Rectangle<float> area, PlotCamera c, bool equalScale = false)
         : centre (area.getCentre()), width (area.getWidth() * 0.34f * c.zoom),
-          height (area.getHeight() * 0.32f * c.zoom), yaw (juce::AffineTransform::rotation (c.yaw)),
-          pitch (juce::AffineTransform::rotation (c.pitch)) {}
+          height (area.getHeight() * 0.32f * c.zoom), rotation (c)
+    {
+        if (equalScale) width = height = std::min (width, height);
+    }
     juce::Point<float> operator() (float x, float y, float z) const
     {
-        yaw.transformPoint (x, z);
-        pitch.transformPoint (y, z);
+        rotation.apply (x, y, z);
         return { centre.x + x * width, centre.y - y * height };
     }
 private:
     juce::Point<float> centre;
     float width, height;
-    juce::AffineTransform yaw, pitch;
+    PlotCameraControls::Rotation rotation;
 };
+
+void drawStereoTrace (juce::Graphics& g, std::span<const juce::Point<float>> points, float width)
+{
+    if (points.empty()) return;
+    // Joining decorrelated samples fills the plot with artificial diagonals. Compare
+    // point-to-point motion with the spread of this slice, independent of its zoom and offset.
+    juce::Point<float> mean;
+    for (const auto point : points) mean += point;
+    mean /= static_cast<float> (points.size());
+    float steps = 0.0f, spread = 0.0f;
+    auto previous = points.front();
+    for (const auto point : points)
+    {
+        steps += point.getDistanceSquaredFrom (previous);
+        spread += point.getDistanceSquaredFrom (mean);
+        previous = point;
+    }
+    if (juce::exactlyEqual (steps, 0.0f))
+    {
+        g.fillRect (juce::Rectangle<float> (width, width).withCentre (points.front()));
+        return;
+    }
+    if (steps >= spread)
+    {
+        for (const auto point : points)
+            g.fillRect (juce::Rectangle<float> (width, width).withCentre (point));
+        return;
+    }
+    juce::Path trace;
+    trace.startNewSubPath (points.front());
+    for (const auto point : points.subspan (1)) trace.lineTo (point);
+    g.strokePath (trace, juce::PathStrokeType (width, juce::PathStrokeType::curved));
+}
 
 template <class Format, class Measure, class Draw>
 void projectedAxisTicks (juce::Graphics& g, juce::Rectangle<float> bounds, juce::Line<float> axis,
                          float lineHeight, std::vector<juce::Rectangle<float>>& occupied,
-                         Format format, Measure measure, Draw draw)
+                         Format format, Measure measure, Draw draw, bool outside = false)
 {
     const auto delta = axis.getEnd() - axis.getStart();
     const float length = delta.getDistanceFromOrigin();
-    const auto normal = length > 0 ? juce::Point<float> (-delta.y, delta.x) / length : juce::Point<float> (0, 1);
+    auto normal = length > 0 ? juce::Point<float> (-delta.y, delta.x) / length : juce::Point<float> (0, 1);
+    const auto offset = axis.getStart() - bounds.getCentre();
+    if (outside && offset.x * normal.x + offset.y * normal.y < 0) normal = -normal;
     for (const double position : { 0.0, 1.0, 0.5, 0.25, 0.75 })
     {
         const auto point = axis.getStart() + delta * static_cast<float> (position);
@@ -38,41 +75,16 @@ void projectedAxisTicks (juce::Graphics& g, juce::Rectangle<float> bounds, juce:
         const auto text = format (position);
         const float width = measure (text);
         if (width > bounds.getWidth() || lineHeight > bounds.getHeight()) continue;
+        const auto inset = outside ? (std::abs (normal.x) * width + std::abs (normal.y) * lineHeight) * 0.5f
+                                   : lineHeight * 0.65f;
         const auto label = juce::Rectangle<float> (width, lineHeight)
-            .withCentre (point + normal * (lineHeight * 0.65f + 3)).constrainedWithin (bounds);
+            .withCentre (point + normal * (inset + 3)).constrainedWithin (bounds);
         if (std::any_of (occupied.begin(), occupied.end(), [&] (auto other) { return other.expanded (3).intersects (label); })) continue;
         occupied.push_back (label);
         juce::Graphics::ScopedSaveState state (g);
         draw (text, label);
     }
 }
-
-
-template <class Measure, class Draw>
-void relativeEnergyScale (juce::Graphics& g, juce::Rectangle<float> area, juce::Point<float> origin,
-                          float radius, float lineHeight, Measure measure, Draw draw)
-{
-    std::vector<juce::Rectangle<float>> labels;
-    for (const double energy : { 0.0, 1.0, 0.25, 0.5 })
-    {
-        const float distance = radius * static_cast<float> (std::sqrt (energy));
-        const auto text = visualiserNumberText (energy * 100) + "%";
-        const auto bounds = juce::Rectangle<float> (area.getX(), origin.y - distance - lineHeight * 0.5f,
-                                                    measure (text), lineHeight).constrainedWithin (area);
-        if (std::any_of (labels.begin(), labels.end(), [&] (auto other) { return other.expanded (2).intersects (bounds); })) continue;
-        labels.push_back (bounds);
-        if (distance > 0)
-        {
-            juce::Path arc;
-            arc.addCentredArc (origin.x, origin.y, distance, distance, 0,
-                              -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
-            g.strokePath (arc, juce::PathStrokeType (0.65f));
-        }
-        juce::Graphics::ScopedSaveState state (g);
-        draw (text, bounds);
-    }
-}
-
 }
 
 void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle<float> r, int channel)
@@ -92,24 +104,35 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
     }
     for (int s = 0; s < slices; ++s)
     {
-        const int age = (slices - 1 - s) * (columns - 1) / std::max (1, slices - 1);
-        const int column = (nextColumn - 1 - age + width) % width;
+        // Pool every column into one depth slice. Skipping columns hides short transients.
+        const int age = (slices - 1 - s) * columns / slices;
+        const int end = (slices - s) * columns / slices;
+        std::array<uint8_t, textureBands> strongestBins {};
+        for (int row = age; row < end; ++row)
+        {
+            const int column = (nextColumn - 1 - row + width) % width;
+            const auto* bins = heights.data() + (channel * width + column) * textureBands;
+            for (size_t b = 0; b < strongestBins.size(); ++b)
+                strongestBins[b] = std::max (strongestBins[b], bins[b]);
+        }
         const float z = 1 - 2.f * static_cast<float> (age) / static_cast<float> (std::max (1, width - 1));
         juce::Path line;
         float strongest = 0;
         bool aboveFloor = false;
+        auto previous = project (-1, -0.8f, z);
         for (int b = 0; b < textureBands; ++b)
         {
-            const auto offset = static_cast<size_t> ((channel * width + column) * textureBands + b);
-            const float level = heights[offset] / 255.f;
+            const float level = strongestBins[static_cast<size_t> (b)] / 255.f;
             strongest = std::max (strongest, level);
             const auto pt = project (static_cast<float> (2 * axis.centre (b) - 1), 2 * level - 0.8f, z);
             if (level > 0)
             {
-                if (! aboveFloor) line.startNewSubPath (pt); else line.lineTo (pt);
+                if (! aboveFloor) line.startNewSubPath (previous);
+                line.lineTo (pt);
                 aboveFloor = true;
             }
             else if (aboveFloor) { line.lineTo (pt); aboveFloor = false; }
+            previous = pt;
         }
         auto ink = energyColour (0, strongest);
         if (lightCanvas && (opts.palettes[0] == SignalPalette::inferno || opts.palettes[0] == SignalPalette::viridis))
@@ -138,9 +161,6 @@ void AudioVisualiserComponent::drawWaterfall (juce::Graphics& g, juce::Rectangle
 void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<float> r)
 {
     const auto& data = shared.snapshot();
-    const auto trail = shared.trail();
-    const auto xy = shared.xy();
-    if (data.channelLabels.size() < 2 || shared.history().empty()) return;
     auto square = r.withSizeKeepingCentre (std::min (r.getWidth(), r.getHeight()), std::min (r.getWidth(), r.getHeight()));
     auto centre = square.getCentre();
     float h = square.getHeight() * 0.45f;
@@ -148,36 +168,53 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
     const auto ink = traceColour (3);
     if (opts.stereo == StereoMode::trail)
     {
-        const Projection project (r.reduced (12, 8), opts.stereoCamera);
-        const auto axes = std::array { juce::Line<float> (project (-1, 0, 1), project (1, 0, 1)),
-                                      juce::Line<float> (project (0, -1, 1), project (0, 1, 1)),
-                                      juce::Line<float> (project (-0.95f, -0.8f, -1), project (-0.95f, -0.8f, 1)) };
+        const Projection project (r.reduced (12, 8), opts.stereoCamera, true);
+        const auto edge = project (-1, 0, 1).x <= project (-1, 0, -1).x ? 1.f : -1.f;
+        const auto axes = std::array { juce::Line<float> (project (-1, -1, 1), project (1, -1, 1)),
+                                      juce::Line<float> (project (-1, -1, edge), project (-1, 1, edge)),
+                                      juce::Line<float> (project (1, -1, -1), project (1, -1, 1)) };
         g.setColour (grid);
         for (auto axis : axes) g.drawLine (axis, 0.8f);
-        const double span = data.sampleRate * opts.trailMs / (1000.0 * data.trailStride);
-        const auto count = std::min (trail.size(), static_cast<size_t> (std::ceil (span)));
-        if (count < 2) return;
-
-        // Leave gaps between age slices so repeated cycles reveal the time axis.
-        // Inside each slice the line joins consecutive, timestamped stereo samples.
-        const int slices = std::min (32, static_cast<int> (count / 2));
-        const int sliceCount = std::max (1, static_cast<int> (count) / slices);
-        for (int j = 0; j < slices; ++j)
+        const auto raw = shared.raw();
+        const auto trail = shared.trail();
+        const auto end = data.rawEndPosition();
+        const auto rawStart = end - raw.size();
+        const auto first = trail.empty() ? rawStart : std::min (rawStart, trail.front().position);
+        const auto span = static_cast<uint64_t> (std::ceil (data.sampleRate * opts.trailMs / 1000.0));
+        const auto count = std::min (span, end - first);
+        constexpr uint64_t run = AudioVisualiserSnapshot::trailSlice;
+        const auto slices = std::min<uint64_t> (32, (count + run - 1) / run);
+        for (uint64_t j = 0; j < slices; ++j)
         {
-            const size_t end = (static_cast<size_t> (j) + 1) * (count - 1) / static_cast<size_t> (slices);
-            const auto points = static_cast<size_t> (std::min (64, std::max (2, sliceCount / 3)));
-            const auto first = end >= points ? end - points + 1 : 0;
-            juce::Path path;
-            for (auto i = first; i <= end; ++i)
+            const auto from = end - count + j * count / slices;
+            const auto until = end - count + (j + 1) * count / slices;
+            std::array<juce::Point<float>, run> points;
+            size_t used = 0;
+            const auto add = [&] (uint64_t position, const auto& sample)
             {
-                const auto sample = trail[trail.size() - count + i];
-                const float z = static_cast<float> (1.0 - 2 * (static_cast<double> (count - 1 - i) / span + (data.rawEndSeconds - data.trailEndSeconds) * 1000 / opts.trailMs));
+                const auto z = 1.f - 2.f * static_cast<float> (end - 1 - position) / static_cast<float> (span);
                 const auto pt = project (std::clamp (sample[0], -1.f, 1.f), std::clamp (sample[1], -1.f, 1.f), z);
-                if (i == first) path.startNewSubPath (pt); else path.lineTo (pt);
+                points[used++] = pt;
+            };
+            if (until > rawStart)
+            {
+                const auto length = std::min (run, until - std::max (from, rawStart));
+                for (auto i = until - length; i < until; ++i) add (i, raw[i - rawStart]);
             }
-            const float age = static_cast<float> (j + 1) / static_cast<float> (slices);
+            else
+            {
+                const auto stop = std::lower_bound (trail.begin(), trail.end(), until,
+                    [] (const auto& point, uint64_t time) { return point.position < time; });
+                auto begin = stop;
+                while (begin != trail.begin() && (begin - 1)->position >= from
+                       && (begin == stop || (begin - 1)->position + 1 == begin->position)
+                       && stop - begin < AudioVisualiserSnapshot::trailSlice)
+                    --begin;
+                for (auto point = begin; point != stop; ++point) add (point->position, point->value);
+            }
+            const float age = 1.f - static_cast<float> (end - until) / static_cast<float> (span);
             g.setColour (ink.withMultipliedAlpha (0.07f + 0.72f * age * age));
-            g.strokePath (path, juce::PathStrokeType (style.traceWidth.value_or (1.05f) * 0.85f, juce::PathStrokeType::curved));
+            drawStereoTrace (g, std::span (points).first (used), style.traceWidth.value_or (1.05f) * 0.85f);
         }
         std::vector<juce::Rectangle<float>> labels;
         const auto measure = [this] (const juce::String& text) { return axisTextWidth (text); };
@@ -187,7 +224,7 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
             g.setColour (grid);
             projectedAxisTicks (g, r, axes[i], axisLineHeight(), labels, [&] (double position)
                 { return i == 2 ? visualiserNumberText ((position - 1) * opts.trailMs) + " ms"
-                    : shared.signalLabel (static_cast<int> (i)) + " " + visualiserNumberText (2 * position - 1) + " FS"; }, measure, draw);
+                    : shared.signalLabel (static_cast<int> (i)) + " " + visualiserNumberText (2 * position - 1) + " FS"; }, measure, draw, true);
         }
         return;
     }
@@ -238,17 +275,18 @@ void AudioVisualiserComponent::drawStereo (juce::Graphics& g, juce::Rectangle<fl
         const float y = ms ? (sample[0] + sample[1]) * 0.5f : sample[1];
         return centre + juce::Point<float> (h * std::clamp (x, -1.f, 1.f), -h * std::clamp (y, -1.f, 1.f));
     };
+    const auto xy = shared.xy();
     if (xy.size() < 2) return;
-    constexpr size_t sections = 4;
-    for (size_t j = 0; j < sections; ++j)
+    // Bound the cost of stroking self-intersecting traces on dense, uncorrelated inputs.
+    constexpr size_t sectionLength = AudioVisualiserSnapshot::trailSlice;
+    for (size_t first = 0; first + 1 < xy.size(); first += sectionLength)
     {
-        const size_t first = j * (xy.size() - 1) / sections;
-        const size_t last = (j + 1) * (xy.size() - 1) / sections;
-        juce::Path trace;
-        trace.startNewSubPath (position (xy[first]));
-        for (size_t k = first + 1; k <= last; ++k) trace.lineTo (position (xy[k]));
-        g.setColour (ink.withMultipliedAlpha (0.32f + 0.2f * static_cast<float> (j)));
-        g.strokePath (trace, juce::PathStrokeType (style.traceWidth.value_or (1.05f), juce::PathStrokeType::curved));
+        const auto last = std::min (first + sectionLength, xy.size() - 1);
+        std::array<juce::Point<float>, sectionLength + 1> points;
+        for (auto k = first; k <= last; ++k) points[k - first] = position (xy[k]);
+        const auto age = static_cast<float> (last) / static_cast<float> (xy.size() - 1);
+        g.setColour (ink.withMultipliedAlpha (0.2f + 0.72f * age * age));
+        drawStereoTrace (g, std::span (points).first (last - first + 1), style.traceWidth.value_or (1.05f));
     }
 }
 
@@ -268,17 +306,13 @@ void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<flo
     const juce::Point<float> origin { plot.getCentreX(), plot.getBottom() };
     constexpr float pi = juce::MathConstants<float>::pi;
     g.setColour (grid);
-    if (opts.stereo == StereoMode::fan)
-        relativeEnergyScale (g, r, origin, radius, labelHeight,
-            [this] (const juce::String& text) { return axisTextWidth (text); },
-            [&] (const juce::String& text, juce::Rectangle<float> bounds) { drawCaption (g, "plot.axis", text, bounds); });
-    if (isPolarStereoMode (opts.stereo))
-        for (float amplitude : { 0.25f, 0.5f, 1.f })
-        {
-            juce::Path arc;
-            arc.addCentredArc (origin.x, origin.y, radius * amplitude, radius * amplitude, 0, -pi * 0.5f, pi * 0.5f, true);
-            g.strokePath (arc, juce::PathStrokeType (0.65f));
-        }
+    for (float level : { 0.25f, 0.5f, 1.f })
+    {
+        const auto distance = radius * (opts.stereo == StereoMode::fan ? std::sqrt (level) : level);
+        juce::Path arc;
+        arc.addCentredArc (origin.x, origin.y, distance, distance, 0, -pi * 0.5f, pi * 0.5f, true);
+        g.strokePath (arc, juce::PathStrokeType (0.65f));
+    }
     for (int i = 0; i <= 4; ++i)
     {
         const auto angle = (static_cast<float> (i) / 4.f - 0.5f) * pi;
@@ -288,8 +322,9 @@ void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<flo
         const auto label = i == 0 || i == 4 ? juce::String ("Anti") : i == 1 ? shared.signalLabel (0)
             : i == 3 ? shared.signalLabel (1) : juce::String ("M");
         const auto width = axisTextWidth (label);
+        const auto x = i == 0 ? edge.x - width * 0.5f - 2 : i == 4 ? edge.x + width * 0.5f + 2 : edge.x;
         drawCaption (g, "plot.axis", label,
-            juce::Rectangle<float> (width, labelHeight).withCentre ({ edge.x, edge.y - labelHeight * 0.6f }).constrainedWithin (r));
+            juce::Rectangle<float> (width, labelHeight).withCentre ({ x, edge.y - labelHeight * 0.6f }).constrainedWithin (r));
     }
     if (opts.stereo == StereoMode::fan)
     {
@@ -318,22 +353,40 @@ void AudioVisualiserComponent::drawPolar (juce::Graphics& g, juce::Rectangle<flo
     const auto& history = shared.polarHistory();
     if (opts.stereo == StereoMode::polarSample)
     {
-        if (polarSampleImage.isNull() || polarImageRevision != history.revision() || polarImageColour != ink)
+        // A sparse sample can be the only lit point in a whole row. Preserve its intensity
+        // when combining several history cells into a single display pixel.
+        constexpr auto sourceRadius = VisualiserPolarHistory::height - 1;
+        const auto size = std::min (juce::roundToInt (radius), sourceRadius);
+        const bool resize = polarSampleImage.getHeight() != size + 1;
+        if (resize || polarImageRevision != history.revision() || polarImageColour != ink)
         {
-            if (polarSampleImage.isNull())
-                polarSampleImage = juce::Image (juce::Image::ARGB, VisualiserPolarHistory::width, VisualiserPolarHistory::height, true, juce::SoftwareImageType());
-            juce::Image::BitmapData pixels (polarSampleImage, juce::Image::BitmapData::writeOnly);
+            if (resize)
+                polarSampleImage = juce::Image (juce::Image::ARGB, 2 * size + 1, size + 1, true, juce::SoftwareImageType());
+            else
+                polarSampleImage.clear (polarSampleImage.getBounds());
+            juce::Image::BitmapData pixels (polarSampleImage, juce::Image::BitmapData::readWrite);
             const auto& intensity = history.sampleIntensities();
             std::array<juce::Colour, 256> shades;
             for (size_t i = 0; i < shades.size(); ++i) shades[i] = ink.withMultipliedAlpha (static_cast<float> (i) / 255.f);
             for (int y = 0; y < VisualiserPolarHistory::height; ++y)
                 for (int x = 0; x < VisualiserPolarHistory::width; ++x)
-                    pixels.setPixelColour (x, y, shades[static_cast<size_t> (juce::roundToInt (255 * intensity[static_cast<size_t> (y * VisualiserPolarHistory::width + x)]))]);
+                {
+                    const auto value = intensity[static_cast<size_t> (y * VisualiserPolarHistory::width + x)];
+                    if (value <= 0.f) continue;
+                    const auto colour = shades[static_cast<size_t> (juce::roundToInt (255 * value))];
+                    const auto px = (x * size + sourceRadius / 2) / sourceRadius;
+                    const auto py = (y * size + sourceRadius / 2) / sourceRadius;
+                    if (colour.getAlpha() > pixels.getPixelColour (px, py).getAlpha())
+                        pixels.setPixelColour (px, py, colour);
+                }
             polarImageRevision = history.revision();
             polarImageColour = ink;
         }
-        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-        g.drawImage (polarSampleImage, juce::Rectangle<float> (origin.x - radius, origin.y - radius, 2 * radius, radius));
+        g.setOpacity (1.f);
+        if (radius <= sourceRadius)
+            g.drawImageAt (polarSampleImage, juce::roundToInt (origin.x) - size, juce::roundToInt (origin.y) - size);
+        else
+            g.drawImage (polarSampleImage, plot, juce::RectanglePlacement::stretchToFit);
     }
     else
     {
@@ -395,8 +448,8 @@ void AudioVisualiserComponent::mouseDrag (const juce::MouseEvent& e)
     if (! isEnabled() || dragPanel < 0) return;
     auto next = opts;
     auto& camera = dragPanel == 0 ? next.waterfallCamera : next.stereoCamera;
-    camera.yaw = std::remainder (dragOrigin.yaw + static_cast<float> (e.getDistanceFromDragStartX()) * 0.008f, juce::MathConstants<float>::twoPi);
-    camera.pitch = std::clamp (dragOrigin.pitch - static_cast<float> (e.getDistanceFromDragStartY()) * 0.008f, -1.5f, 1.5f);
+    PlotCameraControls::orbit (camera, dragOrigin, static_cast<float> (e.getDistanceFromDragStartX()),
+                               static_cast<float> (e.getDistanceFromDragStartY()));
     shared.setOptions (next);
 }
 void AudioVisualiserComponent::mouseUp (const juce::MouseEvent& e)
@@ -411,7 +464,7 @@ void AudioVisualiserComponent::mouseWheelMove (const juce::MouseEvent& e, const 
     if (panel < 0) { juce::Component::mouseWheelMove (e, wheel); return; }
     auto next = opts;
     auto& camera = panel == 0 ? next.waterfallCamera : next.stereoCamera;
-    camera.zoom = std::clamp (camera.zoom * std::exp (wheel.deltaY * 0.6f), 0.4f, 2.5f);
+    PlotCameraControls::zoom (camera, wheel.deltaY);
     shared.setOptions (next);
 }
 bool AudioVisualiserComponent::keyPressed (const juce::KeyPress& key)

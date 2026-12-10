@@ -1,4 +1,5 @@
 #include "ui/AudioVisualiserComponent.h"
+#include "audio/SourceMonitor.h"
 #include "fixtures/TestComponentPeer.h"
 #include "skin/SkinManager.h"
 #include "state/VisualiserPreferences.h"
@@ -30,6 +31,92 @@ public:
     VisualiserChannelTests() : UnitTest ("Visualiser channel displays", "audio") {}
     void runTest() override
     {
+        beginTest ("Concurrent source and Master displays isolate histories, channel pairs, freeze and peak tokens");
+        {
+            SourceMonitor source;
+            source.prepare (48000);
+            AudioVisualiser master;
+            master.prepare (48000, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (master, &source.visualiser());
+            AudioVisualiserDisplay live (feed), held (feed), surround (feed);
+            ChannelObserver first, second, third;
+            auto options = live.options();
+            options.peakHold = true;
+            options.stereo = StereoMode::polarSample;
+            live.setOptions (options);
+            surround.selectPair ({ 4, 5 });
+            live.setVisible (first, true);
+            held.setVisible (second, true);
+            surround.setVisible (third, true);
+            const auto pushSource = [&] (const juce::AudioBuffer<float>& pcm, OutputLayout layout)
+            {
+                source.beginBlock();
+                source.pushInput (pcm, 0, pcm.getNumSamples(), layout);
+                source.endBlock();
+            };
+            auto mix = channelSignal (2);
+            mix.applyGain (0.25f);
+            const auto original = channelSignal (6);
+            pushSource (original, OutputLayout::fiveOne);
+            expect (master.beginBlock() != 0 && source.visualiser().beginBlock() == 0);
+            master.push (mix, 0, mix.getNumSamples(), master.beginBlock());
+            awaitChannelFrame (live, feed);
+            expect (! live.history().empty() && ! surround.snapshot().inputAvailable);
+            const auto maximum = [] (const auto& values) { return *std::max_element (values.begin(), values.end()); };
+            const auto masterPeak = maximum (live.peakSpectrum());
+            expect (masterPeak > 0 && maximum (live.polarHistory().levels()) > 0);
+            held.setFrozen (true);
+            live.clear();
+            master.push (mix, 0, mix.getNumSamples(), master.beginBlock());
+            awaitChannelFrame (live, feed);
+            const auto* frozenMaster = &held.snapshot();
+            surround.selectTap (VisualiserTap::input);
+            expect (master.beginBlock() != 0 && source.visualiser().beginBlock() != 0);
+            expect (surround.snapshot().inputAvailable && surround.availableChannels().size() == 6);
+            expect (live.availableChannels().size() == 2 && ! live.history().empty());
+            expect (live.tap() == VisualiserTap::output && &held.snapshot() == frozenMaster);
+            pushSource (original, OutputLayout::fiveOne);
+            awaitChannelFrame (surround, feed);
+            expect (! surround.raw().empty());
+            if (! surround.raw().empty())
+                expectWithinAbsoluteError (surround.raw().back()[1], original.getSample (5, original.getNumSamples() - 1), 1.e-6f);
+            expectWithinAbsoluteError (maximum (live.peakSpectrum()), masterPeak, 1.e-5f);
+            live.selectTap (VisualiserTap::input);
+            expect (master.snapshot().peakHolds.empty());
+            expect (&held.snapshot() == frozenMaster && held.isFrozen() && held.tap() == VisualiserTap::output);
+            expect (live.availableChannels().size() == 6 && ! surround.history().empty());
+            pushSource (original, OutputLayout::fiveOne);
+            awaitChannelFrame (live, feed);
+            expectWithinAbsoluteError (maximum (live.peakSpectrum()), masterPeak * 16, 1.e-5f);
+            expect (readVisualiserPreferences (storeVisualiserPreferences (live.options())) == live.options());
+            held.setFrozen (false);
+            expect (&held.snapshot() != &live.snapshot() && held.availableChannels().size() == 2);
+            held.selectTap (VisualiserTap::input);
+            expect (&held.snapshot() == &live.snapshot());
+            expect (master.beginBlock() == 0 && source.visualiser().beginBlock() != 0);
+            live.clear();
+            expect (! held.history().empty() && ! surround.history().empty());
+            pushSource (channelSignal (1), OutputLayout::mono);
+            awaitChannelFrame (live, feed);
+            expect (live.signalCount() == 1 && live.availableChannels().size() == 1 && ! live.raw().empty());
+            expect (! surround.snapshot().inputAvailable && surround.raw().empty());
+            live.selectTap (VisualiserTap::output);
+            expect (master.beginBlock() != 0 && source.visualiser().beginBlock() != 0);
+            expect (source.visualiser().snapshot().peakHolds.empty());
+            expect (live.availableChannels().size() == 2 && held.availableChannels().size() == 1);
+            expect (surround.options().input.pair == VisualiserChannelPair { 4, 5 });
+            live.clear();
+            mix.clear();
+            master.push (mix, 0, mix.getNumSamples(), master.beginBlock());
+            awaitChannelFrame (live, feed);
+            expect (! live.history().empty() && juce::exactlyEqual (maximum (live.peakSpectrum()), 0.f));
+            expectEquals (live.snapshot().peakHolds.size(), size_t { 1 });
+            live.setVisible (first, false);
+            expect (master.beginBlock() == 0 && source.visualiser().beginBlock() != 0);
+            held.setVisible (second, false);
+            surround.setVisible (third, false);
+            expect (master.beginBlock() == 0 && source.visualiser().beginBlock() == 0);
+        }
         beginTest ("Independent panels retain actual channel pairs across stereo and surround layouts");
         for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })
         {
@@ -481,15 +568,18 @@ public:
         host.addToDesktop (0); host.setVisible (true); plot.refreshVisibility();
         expect (host.getPeer()->getNativeHandle() == nullptr);
         juce::AudioBuffer<float> pcm (6, 8192);
-        const auto capture = [&] (VisualiserChannelPair pair)
+        const auto capture = [&] (VisualiserChannelPair pair, int count = 8192)
         {
             display.setFrozen (false);
             display.selectPair (pair);
             display.clear();
-            analyser.push (pcm, 0, pcm.getNumSamples(), analyser.beginBlock());
-            awaitChannelFrame (display, feed);
+            analyser.push (pcm, 0, count, analyser.beginBlock());
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1000;
+            do { juce::Thread::sleep (1); feed.poll(); }
+            while (display.raw().size() < static_cast<size_t> (count)
+                   && juce::Time::getMillisecondCounterHiRes() < deadline);
             display.setFrozen (true);
-            expect (! display.history().empty());
+            expectEquals (display.raw().size(), static_cast<size_t> (count));
             return plot.createComponentSnapshot (plot.getLocalBounds());
         };
         {
@@ -603,6 +693,142 @@ public:
                     expect ((count * sumXY - sumX * sumY) * polarity < 0,
                             "XY is a rising diagonal for equal inputs and a falling diagonal for opposite inputs");
                 }
+            }
+        }
+        beginTest ("Image modes retain short bursts, zero-crossing tones and samples before FFT warmup");
+        const auto changedBounds = [] (const juce::Image& silence, const juce::Image& signal)
+        {
+            juce::Rectangle<int> changed;
+            for (int y = 70; y < signal.getHeight() - 40; ++y)
+                for (int x = 40; x < signal.getWidth() - 15; ++x)
+                    if (signal.getPixelAt (x, y) != silence.getPixelAt (x, y))
+                        changed = changed.getUnion ({ x, y, 1, 1 });
+            return changed;
+        };
+        for (const auto mode : { StereoMode::midSide, StereoMode::lissajous, StereoMode::trail })
+        {
+            auto options = display.options();
+            options.stereo = mode;
+            options.stereoCamera = { 0, 0, 1 };
+            display.setOptions (options);
+            const bool trail = mode == StereoMode::trail;
+            const int count = pcm.getNumSamples();
+            pcm.clear();
+            const auto silence = capture ({ 0, 1 }, count);
+            const auto start = trail ? 0 : count - 1500;
+            const auto end = trail ? count : start + 480;
+            const auto phase = trail ? static_cast<int> (display.snapshot().nextInputSample % 12) : 0;
+            for (int i = start; i < end; ++i)
+            {
+                const auto value = static_cast<float> (0.8 * std::sin (juce::MathConstants<double>::twoPi * (i - start + phase) / 12));
+                pcm.setSample (0, i, value);
+                pcm.setSample (1, i, value);
+            }
+            const auto signal = capture ({ 0, 1 }, count);
+            const auto extent = changedBounds (silence, signal);
+            if (trail)
+            {
+                bool matchesPcm = true;
+                float peak = 0;
+                const auto first = display.snapshot().rawEndPosition() - static_cast<uint64_t> (count);
+                for (const auto& sample : display.trail())
+                {
+                    if (sample.position < first || sample.position >= display.snapshot().rawEndPosition()
+                        || ! juce::exactlyEqual (sample.value[0], pcm.getSample (0, static_cast<int> (sample.position - first))))
+                        matchesPcm = false;
+                    peak = std::max (peak, std::abs (sample.value[0]));
+                }
+                expect (matchesPcm && peak > 0.79f);
+            }
+            expectWithinAbsoluteError (display.correlation(), 1.f, 1.e-6f);
+            expect (extent.getHeight() > 100);
+            expect (mode == StereoMode::midSide ? extent.getWidth() < 8 : extent.getWidth() > 100);
+        }
+        for (const auto mode : { StereoMode::midSide, StereoMode::lissajous, StereoMode::fan,
+                                 StereoMode::polarSample, StereoMode::polarLevel })
+        {
+            auto options = display.options();
+            options.stereo = mode;
+            display.setOptions (options);
+            pcm.clear();
+            const auto silence = capture ({ 0, 1 }, 128);
+            for (int i = 0; i < 128; ++i)
+            {
+                const float value = static_cast<float> (0.9 * std::sin (juce::MathConstants<double>::twoPi * i / 128));
+                pcm.setSample (0, i, value);
+                pcm.setSample (1, i, -value);
+            }
+            const auto signal = capture ({ 0, 1 }, 128);
+            const auto extent = changedBounds (silence, signal);
+            expectWithinAbsoluteError (display.correlation(), -1.f, 1.e-6f);
+            expect (extent.getWidth() > 100);
+            if (isPolarStereoMode (mode)) expect (extent.getHeight() < 5);
+        }
+        beginTest ("Equal and unequal output amplitudes retain their physical ratio in the front view");
+        for (const auto mode : { StereoMode::midSide, StereoMode::lissajous, StereoMode::trail })
+        {
+            auto options = display.options();
+            options.stereo = mode;
+            options.stereoCamera = { 0, 0, 1 };
+            display.setOptions (options);
+            pcm.clear();
+            const auto silence = capture ({ 0, 1 });
+            for (const auto quadrature : { false, true })
+            {
+                for (int i = 0; i < pcm.getNumSamples(); ++i)
+                {
+                    const auto angle = juce::MathConstants<double>::twoPi * i / 64;
+                    pcm.setSample (0, i, static_cast<float> (0.8 * std::sin (angle)));
+                    pcm.setSample (1, i, static_cast<float> (quadrature ? 0.8 * std::cos (angle) : 0.4 * std::sin (angle)));
+                }
+                const auto signal = capture ({ 0, 1 });
+                const auto extent = changedBounds (silence, signal);
+                expectWithinAbsoluteError (display.correlation(), quadrature ? 0.f : 1.f, 1.e-6f);
+                const auto ratio = quadrature ? 1.0 : mode == StereoMode::midSide ? 1.0 / 3 : 2.0;
+                expect (extent.getHeight() > 30);
+                expectWithinAbsoluteError (static_cast<double> (extent.getWidth()), ratio * extent.getHeight(), 4.0);
+            }
+        }
+        beginTest ("Independent sign changes retain four measured clusters without connecting diagonals");
+        for (const auto mode : { StereoMode::midSide, StereoMode::lissajous, StereoMode::trail })
+        {
+            auto options = display.options();
+            options.stereo = mode;
+            options.stereoCamera = { 0, 0, 1 };
+            display.setOptions (options);
+            pcm.clear();
+            const auto silence = capture ({ 0, 1 });
+            for (int i = 0; i < pcm.getNumSamples(); ++i)
+            {
+                pcm.setSample (0, i, (i & 1) ? 0.8f : -0.8f);
+                pcm.setSample (1, i, (i & 2) ? 0.8f : -0.8f);
+            }
+            const auto signal = capture ({ 0, 1 });
+            const auto extent = changedBounds (silence, signal);
+            int pixels = 0;
+            for (int y = extent.getY(); y < extent.getBottom(); ++y)
+                for (int x = extent.getX(); x < extent.getRight(); ++x)
+                    if (signal.getPixelAt (x, y) != silence.getPixelAt (x, y)) ++pixels;
+            expect (extent.getWidth() > 100 && extent.getHeight() > 100 && pixels < 64);
+        }
+        beginTest ("A narrow polar plot preserves the mono centre line");
+        {
+            auto options = display.options();
+            options.stereo = StereoMode::polarSample;
+            display.setOptions (options);
+            for (const int width : { 340, 341 })
+            {
+                plot.setSize (width, 180);
+                pcm.clear();
+                const auto silence = capture ({ 0, 1 });
+                for (int i = 0; i < pcm.getNumSamples(); ++i)
+                {
+                    const auto value = static_cast<float> (0.9 * std::sin (juce::MathConstants<double>::twoPi * i / 1024));
+                    pcm.setSample (0, i, value);
+                    pcm.setSample (1, i, value);
+                }
+                const auto extent = changedBounds (silence, capture ({ 0, 1 }));
+                expect (extent.getHeight() > 45 && extent.getWidth() == 1);
             }
         }
         host.setVisible (false); plot.refreshVisibility(); host.removeFromDesktop(); host.setLookAndFeel (nullptr);
@@ -797,6 +1023,93 @@ public:
             const auto name = mode == WaveformMode::overview ? "waveform-overview" : "waveform-scope";
             save (separate, juce::String (name) + "-separate"); save (overlay, juce::String (name) + "-overlay");
         }
+        const auto snapshot = [&] { return combinedPlot.createComponentSnapshot (combinedPlot.getLocalBounds()); };
+        const auto send = [&] (const juce::AudioBuffer<float>& audio)
+        {
+            analyser.push (audio, 0, audio.getNumSamples(), analyser.beginBlock());
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1000;
+            do { juce::Thread::sleep (1); feed.poll(); }
+            while ((combined.raw().empty() || combined.snapshot().rawEndPosition() != combined.snapshot().nextInputSample)
+                   && juce::Time::getMillisecondCounterHiRes() < deadline);
+            expectEquals (combined.snapshot().rawEndPosition(), combined.snapshot().nextInputSample);
+        };
+        beginTest ("Sample scope draws the first five milliseconds before a complete FFT exists");
+        combined.setFrozen (false);
+        options = combined.options();
+        options.scopeMs = 5;
+        combined.setOptions (options);
+        combined.clear();
+        juce::AudioBuffer<float> shortBlock (2, 240);
+        shortBlock.clear();
+        send (shortBlock);
+        const auto silentScope = snapshot();
+        for (int i = 0; i < 240; ++i)
+            shortBlock.setSample (0, i, static_cast<float> (0.8 * std::sin (juce::MathConstants<double>::twoPi * i / 48)));
+        send (shortBlock);
+        expect (combined.history().empty() && combined.raw().size() == 480);
+        expect (difference (silentScope, snapshot(), signalArea) > 500);
+
+        beginTest ("Peak envelope leaves missing audio blank between measured intervals");
+        options.waveform = WaveformMode::overview;
+        options.overviewSeconds = 1;
+        combined.setOptions (options);
+        const auto interrupted = [&] (bool tone)
+        {
+            analyser.reset();
+            juce::AudioBuffer<float> block (2, 12000);
+            block.clear();
+            if (tone)
+                for (int i = 0; i < block.getNumSamples(); ++i)
+                    block.setSample (0, i, i % 2 == 0 ? 0.8f : -0.8f);
+            send (block);
+            const auto old = analyser.beginBlock();
+            analyser.setActive (false);
+            analyser.setActive (true);
+            analyser.push (block, 0, block.getNumSamples(), old);
+            send (block);
+            expectEquals (combined.snapshot().droppedFrames, uint64_t { 12000 });
+            return snapshot();
+        };
+        const auto silentGap = interrupted (false);
+        const auto toneGap = interrupted (true);
+        expect (difference (silentGap, toneGap, { 555, 80, 90, 285 }) > 1000);
+        expectEquals (difference (silentGap, toneGap, { 410, 80, 70, 285 }), 0);
+
+        beginTest ("Waterfall preserves a transient between two displayed depth slices");
+        combinedPlot.setPlot (VisualiserPlot::spectrogram);
+        options.spectrogram = SpectrogramMode::waterfall;
+        options.historySeconds = 15;
+        options.waterfallCamera = { 0, 0, 1 };
+        combined.setOptions (options);
+        analyser.reset();
+        juce::AudioBuffer<float> block (2, 32000);
+        block.clear();
+        for (int i = 0; i < 23; ++i) send (block);
+        juce::AudioBuffer<float> tail (2, 4096 + 4 * 1600);
+        tail.clear();
+        send (tail);
+        const auto silence = snapshot();
+        // The newest four rows have ages 0..3. Age 2 contains the centre of the impulse.
+        block.setSize (2, 4 * 1600);
+        block.clear();
+        block.setSample (0, 1152, 1.0f);
+        send (block);
+        expectEquals (combined.snapshot().droppedFrames, uint64_t { 0 });
+        expect (difference (silence, snapshot(), signalArea) > 100);
+
+        beginTest ("Waterfall draws an isolated peak in the final visible frequency band");
+        options.historyFrequency = { VisualiserScale::linear, 0, 60 };
+        combined.setOptions (options);
+        analyser.reset();
+        pcm.setSize (2, 4096);
+        pcm.clear();
+        send (pcm);
+        const auto quiet = snapshot();
+        analyser.reset();
+        for (int i = 0; i < pcm.getNumSamples(); ++i)
+            pcm.setSample (0, i, static_cast<float> (std::sin (juce::MathConstants<double>::twoPi * 2046 * i / 4096)));
+        send (pcm);
+        expect (difference (quiet, snapshot(), signalArea) > 50);
         host.setVisible (false); combinedPlot.refreshVisibility(); singlePlot.refreshVisibility();
         host.removeFromDesktop(); host.setLookAndFeel (nullptr);
     }
