@@ -39,14 +39,14 @@ const std::map<juce::String, juce::String> pageText {
     { "transport.volumeValue", "0.0 dB" }, { "transport.title", "No track loaded" }, { "nowPlaying.title", "No track loaded" },
     { "effects.title", "Effect Chain" }, { "output.title", "Output" }, { "player.view.deck", "Deck" },
     { "player.view.lyrics", "Lyrics" }, { "player.view.artwork", "Artwork" }, { "player.view.visualizer", "Visualizer" },
-    { "queue.title", "Play Queue" }, { "settings.calibration.title", "Speaker Calibration" },
-    { "output.reset", "Reset calibration" }, { "settings.appearance.heading", "Appearance" }, { "settings.appearance.modeLabel", "Panel appearance" },
+    { "queue.title", "Play Queue" }, { "settings.calibration.title", "Channel Strip" },
+    { "output.reset", "Reset" }, { "settings.appearance.heading", "Appearance" }, { "settings.appearance.modeLabel", "Panel appearance" },
     { "settings.appearance.accentLabel", "Theme color" }, { "effects.add", "Add effect" },
     { "app.brand.title", "Moonwake" }, { "app.brand.eyebrow", "by Sam Kuler" },
     { "library.breadcrumb", "Online catalogue" }, { "settings.title", "Settings" },
     { "library.open", "Library" }, { "player.open", "Now Playing" }, { "library.online", "Online" },
     { "library.browseFavourites", "Favourites" }, { "library.back", "Back" }, { "settings.open", "Settings" },
-    { "settings.section.audio", "Audio" }, { "settings.section.calibration", "Calibration" },
+    { "settings.section.audio", "Audio" }, { "settings.section.calibration", "Channel Strip" },
     { "settings.section.music", "Music Folders" }, { "settings.section.sources", "Music Sources" },
     { "settings.section.loudness", "Loudness" }, { "settings.section.plugins", "Plug-ins" },
     { "settings.section.appearance", "Appearance" }
@@ -154,7 +154,7 @@ public:
                 : section == SettingsSection::loudness && loudness.taskButtons.isActive();
             expect (layout.apply (settings ? SkinLayoutEntry::settings : SkinLayoutEntry::online,
                 host.getLocalBounds(), 1, report, WorkspaceMode::listening, state, session), report.toText());
-            bindings.find ("app.status")->setVisible (false);
+            hideTestNotification (bindings);
             library.updateNavigation (true, ! settings);
             for (size_t i = 0; i < settingsSectionNames.size(); ++i)
                 dynamic_cast<juce::Button*> (bindings.find ("settings.section." + juce::String (settingsSectionNames[i].data())))
@@ -251,7 +251,7 @@ public:
             const bool listening = mode == WorkspaceMode::listening;
             expect (layout.apply (listening ? SkinLayoutEntry::listening : SkinLayoutEntry::studio,
                 host.getLocalBounds(), 1, report, mode, state, session), report.toText());
-            bindings.find ("app.status")->setVisible (false);
+            hideTestNotification (bindings);
             for (auto* id : { "workspace.listening", "workspace.studio" })
                 dynamic_cast<juce::Button*> (bindings.find (id))->setToggleState ((juce::String (id) == "workspace.listening") == listening, juce::dontSendNotification);
             capture (listening ? "listening-a" : "studio-b");
@@ -741,7 +741,7 @@ public:
             SkinLayoutState state; state.darkAppearance = dark;
             expect (layout.apply (SkinLayoutEntry::library, host.getLocalBounds(), 1, report,
                                   WorkspaceMode::listening, state, session), report.toText());
-            bindings.find ("app.status")->setVisible (false);
+            hideTestNotification (bindings);
             dynamic_cast<juce::Button*> (bindings.find ("library.browseAlbums"))->onClick();
             library.updateNavigation (true, true);
             const auto libraryToolbar = host.getLocalArea (bindings.find ("library.browsePlaylists"),
@@ -1182,6 +1182,11 @@ public:
         const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
         juce::ScopeGuard cleanup { [&] { root.deleteRecursively(); } };
         MusicSourceStore store (root.getChildFile ("sources.xml"));
+        WavServer server (4096);
+        MusicSourceConfiguration config;
+        config.webDavConnections.push_back ({ "fixture", "Fixture",
+            server.resource().url.toString (true).upToLastOccurrenceOf ("/", false, false) });
+        expect (store.save (config).wasOk());
         PagePlayer player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("art"), root.getChildFile ("audio"), store);
         auto& service = player.musicSources();
         SkinManager manager;
@@ -1242,6 +1247,55 @@ public:
         count->setSelectedId (1, juce::sendNotificationSync); settle();
         expect (store.load (saved).wasOk());
         expectEquals (saved.preloadTracks, 0);
+
+        beginTest ("Offline storage stays visible while cache maintenance updates its feedback");
+        TrackMetadataResult metadata;
+        metadata.ok = true;
+        metadata.track.title = "Recording";
+        metadata.track.source.kind = TrackSource::Kind::webdav;
+        metadata.track.source.connectionId = "fixture";
+        metadata.track.source.path = "music.wav";
+        player.addPreparedTracks ({ metadata });
+        const auto* imported = player.getLibrary().findTrackBySource (metadata.track.source);
+        expect (imported != nullptr);
+        if (! imported) return;
+        auto recording = *imported;
+        recording.libraryId = imported->id;
+        service.saveOffline ({ recording });
+        const auto settleOffline = [&]
+        {
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 4000.0;
+            while (service.view().offlineBusy && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            panel.refresh();
+            expect (! service.view().offlineBusy, service.view().offlineStatus);
+        };
+        settleOffline();
+        auto* downloads = named<SourceItemTable> (panel, "Offline WebDAV recordings");
+        auto* playOffline = named<juce::TextButton> (panel, "Play offline");
+        auto* removeOffline = named<juce::TextButton> (panel, "Remove offline copy");
+        auto* feedback = named<juce::Label> (panel, "Source task status");
+        expect (downloads && playOffline && removeOffline && feedback);
+        if (! downloads || ! playOffline || ! removeOffline || ! feedback) return;
+        expect (downloads->isVisible() && downloads->getTableListBoxModel()->getNumRows() == 1);
+        downloads->selectRow (0);
+        expect (playOffline->isEnabled() && removeOffline->isEnabled());
+        const auto completed = feedback->getText();
+        expect (completed.isNotEmpty() && completed.contains (service.view().offlineStatus));
+
+        clear->onClick();
+        panel.refresh();
+        expect (service.view().busy && service.view().offlineStatus.isEmpty());
+        expect (feedback->getText().isNotEmpty() && feedback->getText() != completed);
+        settle();
+        expect (downloads->isVisible() && downloads->getTableListBoxModel()->getNumRows() == 1);
+
+        removeOffline->onClick();
+        panel.refresh();
+        expect (! playOffline->isEnabled());
+        settleOffline();
+        expectEquals (downloads->getTableListBoxModel()->getNumRows(), 0);
+        expect (player.getLibrary().findTrackBySource (metadata.track.source) != nullptr);
     }
 };
 static MusicSourceCacheSettingsTests musicSourceCacheSettingsTests;

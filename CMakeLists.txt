@@ -155,6 +155,7 @@ set(MOONWAKE_MUSIC_SOURCE_FILES
     Source/sources/TrackSource.cpp
     Source/sources/SourceHttp.cpp
     Source/sources/WebDavClient.cpp
+    Source/sources/WebDavOfflineStore.cpp
     Source/sources/MusicSourceStore.cpp
     Source/sources/MusicSourceRuntime.cpp
     ${MOONWAKE_SOURCE_RESULT}

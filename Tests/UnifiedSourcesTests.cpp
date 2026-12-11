@@ -65,7 +65,7 @@ public:
         double progress = 0;
         const std::map<juce::String, juce::String> captions {
             { "settings.title", "Settings" }, { "settings.section.audio", "Audio" },
-            { "settings.section.calibration", "Calibration" }, { "settings.section.loudness", "Loudness" },
+            { "settings.section.calibration", "Channel Strip" }, { "settings.section.loudness", "Loudness" },
             { "settings.section.music", "Music Folders" }, { "settings.section.sources", "Music Sources" },
             { "settings.section.plugins", "Plug-ins" }, { "settings.section.appearance", "Appearance" },
             { "app.brand", "Moonwake" }, { "library.open", "Library" }, { "player.open", "Now Playing" }
@@ -90,7 +90,7 @@ public:
             SkinLayoutState state; state.settingsSection = SettingsSection::sources; state.darkAppearance = dark;
             expect (layout.apply (SkinLayoutEntry::settings, host.getLocalBounds(), 1, report, WorkspaceMode::listening, state, session), report.toText());
             sources.resized();
-            bindings.find ("app.status")->setVisible (false);
+            hideTestNotification (bindings);
             dynamic_cast<juce::Button*> (bindings.find ("settings.section.sources"))->setToggleState (true, juce::dontSendNotification);
         };
         auto* area = sourceControl<juce::ComboBox> (sources, "Music Sources");

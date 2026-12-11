@@ -3,10 +3,12 @@
 #include "library/WebDavLibraryImport.h"
 #include "lyrics/ExternalLyricsLookup.h"
 #include "sources/SourceScriptLimits.h"
+#include "sources/WebDavOfflineStore.h"
 
 #include <juce_cryptography/juce_cryptography.h>
 #include <condition_variable>
 #include <deque>
+#include <set>
 #include <thread>
 #if JUCE_MAC
  #include <fcntl.h>
@@ -309,12 +311,13 @@ struct PlayerMusicSources::Impl
             state.error = store.save (state.configuration).getErrorMessage();
         player.remotePlayback.cacheForMaintenance().setBudget (state.configuration.audioCacheBudget);
         player.remotePlayback.setResolver (resolver());
+        if (store.offlineAudioDirectory().isDirectory()) readOfflineIndex (true);
     }
     ~Impl()
     {
         *lifetime = true;
         if (lyricFlag) *lyricFlag = true;
-        for (auto* slot : { &foreground, &artwork })
+        for (auto* slot : { &foreground, &artwork, &offlineWorker })
         {
             auto worker = std::move (*slot);
             if (! worker) continue;
@@ -330,6 +333,97 @@ struct PlayerMusicSources::Impl
         {
             return service.resolve (config, track, info->get (config, track), cancelled, out);
         };
+    }
+    void updateOfflineView()
+    {
+        std::map<juce::String, juce::String> accounts;
+        for (const auto& connection : state.configuration.webDavConnections)
+            accounts.emplace (WebDavOfflineStore::accountKey (connection), connection.name);
+        state.offlineRecordings.clear();
+        for (const auto& [key, entry] : offlineEntries)
+        {
+            const auto account = accounts.find (entry.account);
+            const bool matchesAccount = account != accounts.end();
+            state.offlineRecordings.push_back ({ key,
+                matchesAccount ? entry.title : juce::String ("Saved WebDAV recording"),
+                matchesAccount ? account->second : juce::String ("Connection unavailable"), entry.bytes });
+        }
+        std::sort (state.offlineRecordings.begin(), state.offlineRecordings.end(), [] (const auto& a, const auto& b)
+        {
+            const auto order = a.title.compareNatural (b.title);
+            return order == 0 ? a.key < b.key : order < 0;
+        });
+        ++state.revision;
+    }
+    void assignOfflineEntries (std::vector<WebDavOfflineStore::Entry> entries)
+    {
+        offlineEntries.clear();
+        for (auto& entry : entries)
+        {
+            const auto key = entry.key;
+            offlineEntries.emplace (key, std::move (entry));
+        }
+    }
+    SourceWorker& offlineJobs()
+    {
+        if (! offlineWorker) offlineWorker = std::make_shared<SourceWorker>();
+        return *offlineWorker;
+    }
+    void readOfflineIndex (bool recover = false)
+    {
+        offlineJobs().start ([this, archive = WebDavOfflineStore (store), recover] (const Flag& flag)
+        {
+            const auto status = recover ? archive.recoverInterruptedWrites() : Status::ok();
+            auto stored = archive.entries();
+            post (flag, [this, entries = std::move (stored), status] () mutable
+            {
+                assignOfflineEntries (std::move (entries));
+                if (status.failed()) state.offlineStatus = status.getErrorMessage();
+                updateOfflineView();
+            });
+        });
+    }
+    const WebDavConnection* webDavConnection (const TrackSource& source) const
+    {
+        if (source.kind != TrackSource::Kind::webdav) return nullptr;
+        const auto& connections = state.configuration.webDavConnections;
+        const auto connection = byId (connections, source.connectionId);
+        return connection != connections.end() ? &*connection : nullptr;
+    }
+    juce::String offlineKey (const TrackSource& source) const
+    {
+        const auto* connection = webDavConnection (source);
+        return connection ? WebDavOfflineStore::trackKey (*connection, source) : juce::String {};
+    }
+    void resetSavedPreloads (const std::function<bool (const TrackSource&)>& affected)
+    {
+        player.remotePlayback.clearPreloads (affected);
+        player.preloadPlanKey.clear();
+        player.refreshRemotePreloads();
+    }
+    void finishOffline (std::vector<WebDavOfflineStore::Entry> entries, juce::String message,
+                        bool failed, const OfflineCompletion& completion)
+    {
+        assignOfflineEntries (std::move (entries));
+        state.offlineStatus = std::move (message);
+        state.offlineBusy = false;
+        state.offlineProgress = -1;
+        offlineBinding = {};
+        updateOfflineView();
+        if (completion) completion (state.offlineStatus, failed);
+    }
+    void cancelOffline()
+    {
+        if (! state.offlineBusy || state.offlineProgress < 0) return;
+        offlineWorker->cancel();
+        auto completed = std::exchange (offlineCompletion, {});
+        state.offlineBusy = false;
+        state.offlineProgress = -1;
+        state.offlineStatus = "Offline download cancelled.";
+        offlineBinding = {};
+        ++state.revision;
+        readOfflineIndex();
+        if (completed) completed (state.offlineStatus, false);
     }
     void endForeground()
     {
@@ -391,7 +485,9 @@ struct PlayerMusicSources::Impl
             *lyricFlag = true;
             lyricsBinding = {};
         }
+        if (offlineBinding && ! offlineBinding (next)) cancelOffline();
         auto previous = std::exchange (state.configuration, std::move (next));
+        updateOfflineView();
         const auto invalidated = [&] (const juce::String& sourceId, const juce::String& provider, const juce::String& digest)
         {
             const auto installed = byId (state.configuration.importedSources, sourceId);
@@ -567,7 +663,10 @@ struct PlayerMusicSources::Impl
     juce::StringArray history, collectionCursors, artistAlbumCursors;
     std::vector<NavigationEntry> navigationStack, forwardStack;
     std::shared_ptr<PublicInfoCache> publicInfo = std::make_shared<PublicInfoCache>();
-    std::shared_ptr<SourceWorker> foreground, artwork;
+    std::shared_ptr<SourceWorker> foreground, artwork, offlineWorker;
+    std::map<juce::String, WebDavOfflineStore::Entry> offlineEntries;
+    Binding offlineBinding;
+    OfflineCompletion offlineCompletion;
     Flag lyricFlag;
     Binding foregroundBinding, lyricsBinding, artworkBinding;
     std::optional<CatalogueOrigin> foregroundCatalogue;
@@ -580,6 +679,140 @@ PlayerMusicSources::~PlayerMusicSources() = default;
 const MusicSourceView& PlayerMusicSources::view() const noexcept { return impl->state; }
 SearchHistory& PlayerMusicSources::searchHistory() { return impl->searches; }
 void PlayerMusicSources::cancel() { impl->cancel(); }
+
+bool PlayerMusicSources::canSaveOffline (const TrackItem& track) const
+{
+    return track.libraryId.isNotEmpty() && impl->offlineKey (track.source).isNotEmpty();
+}
+
+juce::String PlayerMusicSources::savedOfflineKey (const TrackItem& track) const
+{
+    const auto key = impl->offlineKey (track.source);
+    const auto entry = impl->offlineEntries.find (key);
+    return entry != impl->offlineEntries.end() && entry->second.matches (track.source) ? key : juce::String {};
+}
+
+void PlayerMusicSources::saveOffline (const std::vector<TrackItem>& tracks, OfflineCompletion completion)
+{
+    if (impl->state.offlineBusy) return;
+    struct Selection
+    {
+        WebDavConnection connection;
+        TrackSource source;
+        juce::String libraryId, title;
+    };
+    std::vector<Selection> selection;
+    std::set<juce::String> keys;
+    std::vector<WebDavConnection> selectedConnections;
+    for (const auto& track : tracks)
+    {
+        const auto* connection = impl->webDavConnection (track.source);
+        if (! connection || track.libraryId.isEmpty()) continue;
+        auto key = WebDavOfflineStore::trackKey (*connection, track.source);
+        if (key.isEmpty() || ! keys.insert (key).second) continue;
+        selection.push_back ({ *connection, track.source, track.libraryId, track.title });
+        if (byId (selectedConnections, connection->id) == selectedConnections.end()) selectedConnections.push_back (*connection);
+    }
+    if (selection.empty()) return;
+    auto& state = impl->state;
+    state.offlineBusy = true;
+    state.offlineProgress = 0;
+    state.offlineStatus = juce::String::fromUTF8 ("Downloading WebDAV recordings…");
+    ++state.revision;
+    impl->offlineCompletion = std::move (completion);
+    impl->offlineBinding = [connections = std::move (selectedConnections)] (const MusicSourceConfiguration& config)
+    {
+        return std::all_of (connections.begin(), connections.end(), [&] (const auto& selected)
+        {
+            const auto live = byId (config.webDavConnections, selected.id);
+            return live != config.webDavConnections.end() && sameConnection (selected, *live);
+        });
+    };
+    impl->offlineJobs().start ([this, archive = WebDavOfflineStore (impl->store), credentials = impl->credentials,
+                                recordings = std::move (selection)] (const Flag& flag)
+    {
+        size_t saved = 0, processed = 0;
+        juce::String error;
+        for (const auto& item : recordings)
+        {
+            if (*flag) return;
+            const auto total = recordings.size();
+            const auto subtotal = processed;
+            auto progress = [&, subtotal, total, last = uint32_t {}] (juce::int64 bytes, juce::int64 expected) mutable
+            {
+                const auto now = juce::Time::getMillisecondCounter();
+                if (now - last < 150) return;
+                last = now;
+                post (flag, [this, subtotal, total, bytes, expected]
+                {
+                    auto& view = impl->state;
+                    view.offlineStatus = "Downloading WebDAV recording " + juce::String (subtotal + 1)
+                        + " of " + juce::String (total) + juce::String::fromUTF8 (" · ") + juce::File::descriptionOfSizeInBytes (bytes);
+                    const double fraction = expected > 0
+                        ? juce::jlimit (0.0, 1.0, static_cast<double> (bytes) / static_cast<double> (expected)) : 0.0;
+                    view.offlineProgress = (static_cast<double> (subtotal) + fraction) / static_cast<double> (total);
+                    ++view.revision;
+                });
+            };
+            auto status = archive.save (item.connection, item.source, item.libraryId, item.title, *credentials, *flag, progress);
+            if (status.wasOk()) ++saved;
+            else if (error.isEmpty())
+                error = item.title.isNotEmpty() ? item.title + juce::String::fromUTF8 (" · ") + status.getErrorMessage()
+                                                : status.getErrorMessage();
+            ++processed;
+        }
+        auto stored = archive.entries();
+        post (flag, [this, entries = std::move (stored), finished = std::move (recordings), saved, processed, error] () mutable
+        {
+            impl->resetSavedPreloads ([&] (const auto& source)
+            {
+                return std::any_of (finished.begin(), finished.end(), [&] (const auto& item)
+                    { return item.source.identity() == source.identity(); });
+            });
+            auto message = juce::String (saved) + " of " + juce::String (processed) + " WebDAV recordings available offline.";
+            if (error.isNotEmpty()) message += " " + error;
+            impl->finishOffline (std::move (entries), std::move (message), error.isNotEmpty(), std::exchange (impl->offlineCompletion, {}));
+        });
+    });
+}
+
+void PlayerMusicSources::removeOffline (const juce::String& key, OfflineCompletion completion)
+{
+    if (impl->state.offlineBusy) return;
+    impl->state.offlineBusy = true;
+    impl->state.offlineStatus = juce::String::fromUTF8 ("Removing offline audio…");
+    ++impl->state.revision;
+    impl->offlineJobs().start ([this, archive = WebDavOfflineStore (impl->store), key, done = std::move (completion)] (const Flag& flag)
+    {
+        const auto result = archive.remove (key);
+        auto stored = archive.entries();
+        post (flag, [this, entries = std::move (stored), result, key, done] () mutable
+        {
+            impl->resetSavedPreloads ([&] (const auto& source) { return impl->offlineKey (source) == key; });
+            impl->finishOffline (std::move (entries), result.wasOk() ? "Offline copy removed." : result.getErrorMessage(),
+                                 result.failed(), done);
+        });
+    });
+}
+
+void PlayerMusicSources::cancelOffline() { impl->cancelOffline(); }
+
+bool PlayerMusicSources::canPlayOffline (const juce::String& key) const
+{
+    if (impl->state.offlineBusy) return false;
+    const auto entry = impl->offlineEntries.find (key);
+    const auto* track = entry != impl->offlineEntries.end()
+        ? impl->player.library.getTrack (entry->second.libraryId) : nullptr;
+    return track && track->available && impl->offlineKey (track->source) == key && entry->second.matches (track->source);
+}
+
+void PlayerMusicSources::playOffline (const juce::String& key)
+{
+    if (canPlayOffline (key) && impl->player.playLibraryTracks ({ impl->offlineEntries.at (key).libraryId }))
+        impl->state.offlineStatus = juce::String::fromUTF8 ("Preparing offline playback…");
+    else impl->state.offlineStatus = "The matching library recording is unavailable.";
+    ++impl->state.revision;
+}
 
 void PlayerMusicSources::inspect (juce::File file)
 {
@@ -776,7 +1009,7 @@ juce::Result PlayerMusicSources::saveConnection (const WebDavDraft& draft)
     if (previous && ! sameConnection (*previous, connection))
         impl->player.refreshRemoteSources ([&] (const TrackSource& source)
             { return source.kind == TrackSource::Kind::webdav && source.connectionId == connection.id; },
-            previous->baseUrl != connection.baseUrl || previous->rootPath != connection.rootPath);
+            WebDavOfflineStore::accountKey (*previous) != WebDavOfflineStore::accountKey (connection));
     return impl->committedConnection ("WebDAV connection saved.", oldCredential != connection.credentialId ? oldCredential : juce::String {});
 }
 
@@ -1228,6 +1461,7 @@ juce::String PlayerMusicSources::audioPreloadStatus() const
 }
 void PlayerMusicSources::inspectAudioCache (bool clearUnused, bool restartPreloads)
 {
+    if (! impl->state.offlineBusy) impl->state.offlineStatus.clear();
     if (clearUnused) impl->player.remotePlayback.clearPreloads();
     impl->begin ([this, cache = impl->player.remotePlayback.cacheForMaintenance(),
                   cleanup = impl->player.remotePlayback.preloadCleanup(), clearUnused, restartPreloads] (const Flag& flag)

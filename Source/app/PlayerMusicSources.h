@@ -15,6 +15,12 @@ struct WebDavDraft
     std::optional<juce::String> password;
 };
 
+struct OfflineRecording
+{
+    juce::String key, title, connection;
+    juce::int64 bytes = 0;
+};
+
 struct MusicSourceView
 {
     MusicSourceConfiguration configuration;
@@ -28,6 +34,10 @@ struct MusicSourceView
     bool showingArtistAlbums = false;
     int processed = 0;
     std::optional<RemoteAudioCache::Usage> cacheUsage;
+    std::vector<OfflineRecording> offlineRecordings;
+    juce::String offlineStatus;
+    double offlineProgress = -1;
+    bool offlineBusy = false;
     uint64_t revision = 0;
     juce::String searchingQuery;
     bool canNavigateForward = false;
@@ -54,6 +64,14 @@ public:
     void cancel();
     juce::Result setAudioCacheBudget (juce::int64 bytes);
     void inspectAudioCache (bool clearUnused = false, bool restartPreloads = false);
+    using OfflineCompletion = std::function<void (const juce::String&, bool failed)>;
+    bool canSaveOffline (const TrackItem&) const;
+    juce::String savedOfflineKey (const TrackItem&) const;
+    void saveOffline (const std::vector<TrackItem>&, OfflineCompletion = {});
+    void removeOffline (const juce::String& key, OfflineCompletion = {});
+    void cancelOffline();
+    bool canPlayOffline (const juce::String& key) const;
+    void playOffline (const juce::String& key);
     juce::Result setAudioCachePolicy (bool cacheCurrentTrack, int preloadTracks);
     juce::String audioPreloadStatus() const;
     void inspect (juce::File script);

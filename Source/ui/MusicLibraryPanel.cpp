@@ -1,4 +1,5 @@
 #include "MusicLibraryPanel.h"
+#include "NativeWindowAppearance.h"
 #include "app/PlayerMusicSources.h"
 
 #include <algorithm>
@@ -11,6 +12,9 @@ namespace
 {
 constexpr int openCollectionAction = 50;
 constexpr int playCollectionAction = 51;
+constexpr int saveOfflineAction = 54;
+constexpr int removeOfflineAction = 55;
+constexpr int cancelOfflineAction = 56;
 constexpr int playlistDestinationAction = 1000;
 }
 
@@ -93,6 +97,7 @@ MusicLibraryPanel::MusicLibraryPanel (PlayerController& owner, JuceSkinAdapter& 
     actions.setTitle ("Collection actions");
     actions.setTooltip ("Collection actions");
     back.setTooltip ("Back to library");
+    WindowDrag::enableFor (breadcrumb);
     create.setTitle ("New playlist");
     create.setTooltip ("Create a playlist or smart playlist");
     actions.onClick = [this] { showActions(); };
@@ -311,7 +316,7 @@ void MusicLibraryPanel::updateVisibility()
                        juce::dontSendNotification);
         const auto searching = gridSearch.getText().trim().isNotEmpty();
         empty.setText (! searching ? "No " + subject + " yet\n"
-            + (category == "playlists" ? "Create a playlist or import an M3U file" : "Add music to build your library")
+            + (category == "playlists" ? "Create or import a playlist" : "Add music to build your library")
             : "No matching " + subject, juce::dontSendNotification);
         showEmpty = size == 0;
         if (searching) actionLabel = "Clear search";
@@ -552,6 +557,7 @@ juce::String MusicLibraryPanel::getCellTooltip (int row, int)
     {
         auto text = track->title + "\n" + track->artist + "\n" + controller.musicSources().locationDescription (*track);
         if (! track->available) text += "\nMissing";
+        if (controller.musicSources().savedOfflineKey (*track).isNotEmpty()) text += "\nAvailable offline";
         if (collectionId == "history")
             for (const auto& entry : controller.getLibrary().getPlayHistory())
                 if (entry.id == track->id) return text + "\nPlayed " + juce::Time (entry.playedAtMs).toString (true, true);
@@ -822,7 +828,7 @@ void MusicLibraryPanel::showActions()
         menu.addItem (20, "New playlist");
         menu.addItem (42, "New smart playlist...");
     }
-    menu.addItem (40, juce::String::fromUTF8 ("Import M3U / M3U8…"));
+    menu.addItem (40, juce::String::fromUTF8 ("Import playlist…"));
     menu.showMenuAsync (options,
         [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this] (int result)
         { if (safe != nullptr && result != 0) performAction (result, {}, {}, {}); });
@@ -887,17 +893,66 @@ bool MusicLibraryPanel::showTrackActions (const std::vector<TrackItem>& selected
         if (const auto* track = controller.getLibrary().getTrack (libraryIds.front()); track != nullptr && ! track->available)
             menu.addItem (8, juce::String::fromUTF8 ("Locate missing file…"));
 
+    auto& sources = controller.musicSources();
+    const auto canSave = std::any_of (selected.begin(), selected.end(), [&] (const auto& item)
+        { return sources.canSaveOffline (item) && sources.savedOfflineKey (item).isEmpty(); });
+    const auto singleSaved = selected.size() == 1 ? sources.savedOfflineKey (selected.front()) : juce::String {};
+    if (canSave || singleSaved.isNotEmpty())
+    {
+        menu.addSeparator();
+        if (canSave) menu.addItem (saveOfflineAction, selected.size() == 1 ? "Save offline" : "Save selected WebDAV tracks offline",
+                                    ! sources.view().offlineBusy);
+        if (singleSaved.isNotEmpty())
+            menu.addItem (removeOfflineAction, "Remove offline copy", ! sources.view().offlineBusy);
+    }
+    if (sources.view().offlineProgress >= 0) menu.addItem (cancelOfflineAction, "Cancel offline download");
+
     menu.showMenuAsync (options,
-        [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this, origin,
+        [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this, origin, singleSaved,
          ids = std::move (libraryIds), entries = std::move (entryIds), destinations = std::move (playlistIds)] (int result)
         {
             if (safe == nullptr || result == 0) return;
+            if (result == saveOfflineAction)
+            {
+                std::vector<TrackItem> recordings;
+                for (const auto& id : ids)
+                    if (const auto* track = controller.getLibrary().getTrack (id))
+                    {
+                        recordings.push_back (*track);
+                        recordings.back().libraryId = id;
+                    }
+                saveOffline (recordings);
+                return;
+            }
+            if (result == removeOfflineAction) { removeOffline (singleSaved); return; }
+            if (result == cancelOfflineAction) { controller.musicSources().cancelOffline(); return; }
             if (const auto index = result - playlistDestinationAction;
                 juce::isPositiveAndBelow (index, static_cast<int> (destinations.size())))
                 changed (controller.addTracksToSavedPlaylist (destinations[static_cast<size_t> (index)], ids));
             else performAction (result, ids, entries, origin);
         });
     return true;
+}
+
+void MusicLibraryPanel::saveOffline (const std::vector<TrackItem>& tracksToSave)
+{
+    auto& sources = controller.musicSources();
+    sources.saveOffline (tracksToSave, [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this]
+        (const auto& message, bool failed)
+        {
+            if (safe && onStatus) onStatus (message, failed);
+        });
+    if (onStatus && sources.view().offlineProgress >= 0)
+        onStatus (sources.view().offlineStatus, false);
+}
+
+void MusicLibraryPanel::removeOffline (const juce::String& key)
+{
+    controller.musicSources().removeOffline (key,
+        [safe = juce::Component::SafePointer<juce::ComboBox> (&collections), this] (const auto& message, bool failed)
+        {
+            if (safe && onStatus) onStatus (message, failed);
+        });
 }
 
 void MusicLibraryPanel::performAction (int action, const std::vector<juce::String>& ids,
@@ -1253,6 +1308,20 @@ void MusicLibraryPanel::showCollectionActions (const juce::String& id, const juc
         ? std::find_if (playlists.begin(), playlists.end(), [&savedId] (const auto& playlist) { return savedId == playlist.id; })
         : playlists.end();
     const auto hasSavedPlaylist = saved != playlists.end();
+    if (hasSavedPlaylist || id.startsWith ("album:"))
+    {
+        auto& sources = controller.musicSources();
+        const auto hasUnsaved = [&] (const auto& members)
+        {
+            return std::any_of (members.begin(), members.end(), [&] (const auto& track)
+                { return sources.canSaveOffline (track) && sources.savedOfflineKey (track).isEmpty(); });
+        };
+        const auto canSave = id == collectionId && ! filter.query().isEmpty()
+            ? hasUnsaved (libraryTracks (controller.getLibrary(), controller.getPlaylist(), id))
+            : hasUnsaved (rows);
+        if (canSave) menu.addItem (saveOfflineAction, "Save WebDAV tracks in collection offline", ! sources.view().offlineBusy);
+        if (sources.view().offlineProgress >= 0) menu.addItem (cancelOfflineAction, "Cancel offline download");
+    }
     if (hasSavedPlaylist)
     {
         menu.addSeparator();
@@ -1317,6 +1386,9 @@ void MusicLibraryPanel::showCollectionActions (const juce::String& id, const juc
             {
                 if (onExportPlaylist) onExportPlaylist (collectionTracks);
             }
+            else if (result == saveOfflineAction)
+                saveOffline (libraryTracks (controller.getLibrary(), controller.getPlaylist(), id));
+            else if (result == cancelOfflineAction) controller.musicSources().cancelOffline();
             else performAction (result, {}, {}, id);
         });
 }

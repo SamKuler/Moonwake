@@ -54,6 +54,7 @@ public:
     explicit MusicSourceStore (juce::File);
 
     [[nodiscard]] juce::File searchHistoryFile() const { return file.getSiblingFile ("Search History.json"); }
+    [[nodiscard]] juce::File offlineAudioDirectory() const { return file.getSiblingFile ("Offline Audio"); }
     [[nodiscard]] juce::File scriptsDirectory() const { return file.getSiblingFile ("Imported Scripts"); }
     [[nodiscard]] juce::Result load (MusicSourceConfiguration&) const;
     [[nodiscard]] juce::Result save (const MusicSourceConfiguration&) const;

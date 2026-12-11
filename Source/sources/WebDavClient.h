@@ -37,6 +37,7 @@ class WebDavClient
 public:
     // An empty path denotes the configured root. Directory paths have no trailing slash.
     [[nodiscard]] static std::optional<juce::String> normaliseRelativePath (const juce::String&);
+    [[nodiscard]] static juce::int64 lastModified (const juce::String& httpDate);
     [[nodiscard]] static juce::URL resourceUrl (const WebDavConnection&, const juce::String& encodedRelativePath);
     [[nodiscard]] static juce::Result addAuthorization (
         const WebDavConnection&, const SourceCredentials&, juce::StringPairArray&);

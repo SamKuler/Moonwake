@@ -253,7 +253,7 @@ moonwake.register({name:'Collection fixture',version:'1',providers:[
             SkinLayoutState state; state.darkAppearance = dark;
             expect (layout.apply (SkinLayoutEntry::online, host.getLocalBounds(), 1, report,
                                   WorkspaceMode::listening, state, session), report.toText());
-            bindings.find ("app.status")->setVisible (false);
+            hideTestNotification (bindings);
             panel.refresh();
         };
         beginTest ("Hidden Online refreshes leave source work idle and showing loads collections once");

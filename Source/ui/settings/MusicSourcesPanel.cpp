@@ -138,17 +138,41 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
     lyrics.setTooltip ("Use an extension for this provider, or match recordings in LRCLIB.");
     items.setTitle ("WebDAV directory");
     items.getViewport()->setScrollBarsShown (true, false);
-    items.rowCount = [this] { return static_cast<int> (displayedEntries.size()); };
+    items.rowCount = [this]
+    {
+        return static_cast<int> (area.getSelectedId() == cache ? displayedOffline.size() : displayedEntries.size());
+    };
     items.row = [this] (int i)
     {
+        if (area.getSelectedId() == cache)
+        {
+            const auto& recording = displayedOffline[static_cast<size_t> (i)];
+            const auto size = juce::File::descriptionOfSizeInBytes (recording.bytes);
+            return SourceItemTable::Row { recording.title, recording.connection, size, {},
+                                          recording.title + "\n" + recording.connection + "\n" + size };
+        }
         const auto& e = displayedEntries[static_cast<size_t> (i)];
         return SourceItemTable::Row { e.displayName, e.path, e.directory ? "Folder" : "File", {}, e.displayName + "\n" + e.path };
     };
     items.selectionChanged = [this]
     {
-        if (! updating) { updateDirectoryActions(); resized(); }
+        if (updating) return;
+        if (area.getSelectedId() == cache) updateOfflineActions();
+        else { updateDirectoryActions(); resized(); }
     };
-    items.activate = [this] (int) { drill(); };
+    items.activate = [this] (int i)
+    {
+        if (area.getSelectedId() == cache)
+        {
+            if (juce::isPositiveAndBelow (i, static_cast<int> (displayedOffline.size())))
+            {
+                const auto& key = displayedOffline[static_cast<size_t> (i)].key;
+                if (sources.canPlayOffline (key)) sources.playOffline (key);
+                refresh();
+            }
+        }
+        else drill();
+    };
     area.onChange = [this] { switchArea(); };
     connections.onChange = [this] { if (! updating) selectConnection(); };
     test.onClick = [this] { browse ({}, false); };
@@ -161,9 +185,30 @@ MusicSourcesPanel::MusicSourcesPanel (PlayerMusicSources& s, JuceSkinAdapter& sk
         const auto& path = sources.view().directory;
         browse (path.substring (0, juce::jmax (0, path.lastIndexOfChar ('/'))));
     };
-    open.onClick = [this] { drill(); };
-    add.onClick = [this] { importSelection(); };
-    cancel.onClick = [this] { sources.cancel(); resetWebDavListing(); refresh(); };
+    open.onClick = [this]
+    {
+        if (area.getSelectedId() == cache)
+        {
+            if (const auto* entry = offlineEntry()) sources.playOffline (entry->key);
+            refresh();
+        }
+        else drill();
+    };
+    add.onClick = [this]
+    {
+        if (area.getSelectedId() == cache)
+        {
+            if (const auto* entry = offlineEntry()) sources.removeOffline (entry->key);
+            refresh();
+        }
+        else importSelection();
+    };
+    cancel.onClick = [this]
+    {
+        if (area.getSelectedId() == cache && sources.view().offlineProgress >= 0) sources.cancelOffline();
+        else { sources.cancel(); resetWebDavListing(); }
+        refresh();
+    };
     installed.onChange = [this]
     { if (! updating) { extensionId = extensionIds[installed.getSelectedItemIndex()]; refresh(); } };
     inspect.setTitle ("Import extension");
@@ -366,6 +411,11 @@ bool MusicSourcesPanel::canImportSelection() const
 void MusicSourcesPanel::switchArea()
 {
     scroll.setViewPosition (0, 0);
+    if ((displayedContent.getIntValue() == cache) != (area.getSelectedId() == cache))
+    {
+        const juce::ScopedValueSetter<bool> guard (updating, true);
+        items.deselectAllRows();
+    }
     for (size_t i = 0; i < navigation.size(); ++i)
         navigation[i].setToggleState (area.getSelectedItemIndex() == static_cast<int> (i), juce::dontSendNotification);
     if (area.getSelectedId() != webDav && (tested || sources.isBrowsePending (pendingWebDavListing))) resetWebDavListing();
@@ -636,9 +686,37 @@ void MusicSourcesPanel::refreshContent()
     candidate.setText (replacementId.isEmpty() ? "Review extension" : "Review replacement", juce::dontSendNotification);
     accept.setButtonText (replacementId.isEmpty() ? "Install" : "Install replacement");
     updatePreferences();
-    updateDirectoryActions();
+    const bool isCache = area.getSelectedId() == cache;
+    if (isCache)
+    {
+        const auto selected = offlineEntry() ? offlineEntry()->key : juce::String {};
+        displayedOffline = v.offlineRecordings;
+        const auto next = std::find_if (displayedOffline.begin(), displayedOffline.end(),
+            [&] (const auto& item) { return item.key == selected; });
+        items.setTitle ("Offline WebDAV recordings");
+        items.getHeader().setColumnName (1, "Recording");
+        items.getHeader().setColumnName (2, "Connection");
+        items.getHeader().setColumnName (3, "Size");
+        items.updateContent();
+        if (next == displayedOffline.end()) items.deselectAllRows();
+        else items.selectRow (static_cast<int> (next - displayedOffline.begin()), true);
+        juce::int64 bytes = 0;
+        for (const auto& entry : displayedOffline) bytes += entry.bytes;
+        label (directory, displayedOffline.empty() ? "No saved WebDAV recordings"
+            : "Offline recordings" + juce::String::fromUTF8 (" · ") + juce::String (displayedOffline.size())
+                + juce::String::fromUTF8 (" · ") + juce::File::descriptionOfSizeInBytes (bytes));
+        updateOfflineActions();
+    }
+    else
+    {
+        items.setTitle ("WebDAV directory");
+        items.getHeader().setColumnName (1, "Item");
+        items.getHeader().setColumnName (2, "Path");
+        items.getHeader().setColumnName (3, "Type");
+        label (directory, fields[0].getText().trim() + "  /" + v.directory);
+        updateDirectoryActions();
+    }
     connectionActions.setEnabled (! v.busy && connectionId.isNotEmpty());
-    label (directory, fields[0].getText().trim() + "  /" + v.directory);
     juce::StringArray statusParts;
     const bool isWebDav = area.getSelectedId() == webDav;
     if (area.getSelectedId() == cache && completedBeforeCache.isNotEmpty()) statusParts.add (completedBeforeCache);
@@ -659,7 +737,10 @@ void MusicSourcesPanel::refreshContent()
             else if (browsing && ! canImportSelection()) statusParts.add (saveBeforeImport);
         }
     }
+    if (isCache && ! v.busy && v.error.isEmpty() && v.offlineStatus.isNotEmpty())
+        statusParts.insert (0, v.offlineStatus);
     label (status, statusParts.joinIntoString (" "));
+    progressValue = isCache ? v.offlineProgress : -1;
     if (v.cacheUsage)
         label (usage, juce::File::descriptionOfSizeInBytes (v.cacheUsage->used) + " used of "
             + juce::File::descriptionOfSizeInBytes (v.cacheUsage->limit) + juce::String::fromUTF8 (" · ")
@@ -672,18 +753,46 @@ void MusicSourcesPanel::updateDirectoryActions()
     const auto* selected = entry();
     const bool importable = canImportSelection();
     const bool needsSave = browsing && ! v.busy && v.error.isEmpty() && ! importable;
+    open.setButtonText ("Open folder");
+    open.setTitle ("Open folder");
+    open.setTooltip ("Open folder");
     open.setEnabled (! v.busy && selected && selected->directory);
     add.setEnabled (importable);
     add.setButtonText (selected ? "Import selection" : "Import current folder");
+    add.setTitle (add.getButtonText());
     add.setTooltip (needsSave ? saveBeforeImport : add.getButtonText());
     edit.setTooltip (needsSave ? "Edit or save this connection." : "Edit connection");
     up.setEnabled (! v.busy && v.directory.isNotEmpty());
+}
+
+const OfflineRecording* MusicSourcesPanel::offlineEntry() const
+{
+    const auto index = items.getSelectedRow();
+    return juce::isPositiveAndBelow (index, static_cast<int> (displayedOffline.size()))
+        ? &displayedOffline[static_cast<size_t> (index)] : nullptr;
+}
+
+void MusicSourcesPanel::updateOfflineActions()
+{
+    const auto* selected = offlineEntry();
+    open.setButtonText ("Play offline");
+    open.setTitle ("Play offline");
+    const bool playable = selected && sources.canPlayOffline (selected->key);
+    open.setTooltip (selected && ! playable && ! sources.view().offlineBusy
+        ? "A matching saved copy and library entry are required."
+        : "Play the selected recording from its saved copy");
+    open.setEnabled (playable);
+    add.setButtonText ("Remove offline copy");
+    add.setTitle ("Remove offline copy");
+    add.setTooltip ("Remove the local copy of the selected recording");
+    add.setEnabled (selected && ! sources.view().offlineBusy);
 }
 
 void MusicSourcesPanel::lookAndFeelChanged() { resized(); }
 void MusicSourcesPanel::applyStyles()
 {
     const auto target = SkinRenderTarget::musicSources;
+    const bool isCache = area.getSelectedId() == cache;
     for (auto* c : form.getChildren())
     {
         if (c == &folderContent) continue;
@@ -691,7 +800,7 @@ void MusicSourcesPanel::applyStyles()
             : dynamic_cast<juce::TextEditor*> (c) ? "field.editor" : dynamic_cast<juce::ComboBox*> (c) ? "selector"
             : c == &enabled ? "enabled" : c == &items ? "items" : "action";
         const char* glyph = c == &up ? "parentFolder" : c == &measure ? "reload"
-            : c == &edit ? "edit" : c == &open ? "folderOpen" : c == &inspect ? "import"
+            : c == &edit ? "edit" : c == &open && ! isCache ? "folderOpen" : c == &inspect ? "import"
             : c == &homepage ? "globe" : c == &updateLink ? "externalLink"
             : c == &extensionActions || c == &connectionActions ? "more" : nullptr;
         if (c == &cacheMode) adapter.applySlotStyle (*c, *this, target, "cache.mode", "selector");
@@ -702,9 +811,9 @@ void MusicSourcesPanel::applyStyles()
         else if (c == &extensionLabel || c == &assignments || c == &candidate || (c == &connectionLabel && connectionIds.size() == 1))
             adapter.applySlotStyle (*c, *this, target, "section", slot);
         else if (c == &updateNotice) adapter.applySlotStyle (*c, *this, target, "notice", slot);
-        else if (c == &save || c == &accept || c == &add)
+        else if (c == &save || c == &accept || c == (isCache ? &open : &add))
             adapter.applySlotStyle (*c, *this, target, "action.primary", slot);
-        else if (c == &test || c == &list || c == &dismiss || c == &clear)
+        else if (c == &test || c == &list || c == &dismiss || c == &clear || (isCache && c == &add))
             adapter.applySlotStyle (*c, *this, target, "action.secondary", slot);
         else if (std::any_of (navigation.begin(), navigation.end(), [c] (const auto& tab) { return c == &tab; }))
             adapter.applySlotStyle (*c, *this, target, "navigation", slot);
@@ -736,6 +845,7 @@ void MusicSourcesPanel::resized()
     const bool busy = sources.view().busy;
     const bool isFolders = area.getSelectedId() == folders;
     const bool isCache = area.getSelectedId() == cache;
+    const bool offlineDownload = isCache && sources.view().offlineProgress >= 0;
     const bool hasFeedback = ! isFolders && (isCache || busy || status.getText().isNotEmpty());
     const int feedbackHeight = juce::jmax (32, 18 + gap + 6);
     const int feedbackSpace = isFolders ? 0 : feedbackHeight + gap;
@@ -931,6 +1041,17 @@ void MusicSourcesPanel::resized()
         place (usage, usageLine);
         auto maintenance = line (32);
         actions (maintenance, { &clear });
+        y += groupGap;
+        place (directory, line (24));
+        if (! displayedOffline.empty())
+        {
+            items.setExplicitFocusOrder (++cacheFocus);
+            open.setExplicitFocusOrder (++cacheFocus);
+            add.setExplicitFocusOrder (++cacheFocus);
+            place (items, line (items.getHeaderHeight() + 5 * items.getRowHeight() + 2 * items.getOutlineThickness()));
+            auto offlineActions = line (32);
+            actions (offlineActions, { &open, &add });
+        }
     }
     if (area.getSelectedId() == extensions)
     {
@@ -959,12 +1080,13 @@ void MusicSourcesPanel::resized()
         const int cancelWidth = juce::jmin (sourceActionWidth (adapter, cancel, 32), bounds.getWidth() / 3);
         cancel.setBounds (bounds.removeFromRight (cancelWidth).withSizeKeepingCentre (cancelWidth, 32));
         bounds.removeFromRight (gap);
-        if (! isCache)
+        if (! isCache || offlineDownload)
         {
             progress.setBounds (bounds.removeFromLeft (18).withSizeKeepingCentre (18, 18));
             bounds.removeFromLeft (gap);
         }
         status.setBounds (bounds);
     }
-    cancel.setVisible (busy); progress.setVisible (busy && ! isCache);
+    cancel.setVisible (busy || offlineDownload);
+    progress.setVisible ((busy && ! isCache) || offlineDownload);
 }

@@ -85,6 +85,8 @@ private:
     bool showSelectedTrackActions (const juce::PopupMenu::Options&);
     bool showTrackActions (const std::vector<TrackItem>&, const juce::String& origin, const juce::PopupMenu::Options&);
     void showCollectionActions (const juce::String&, const juce::PopupMenu::Options&);
+    void saveOffline (const std::vector<TrackItem>&);
+    void removeOffline (const juce::String& key);
     void runEmptyAction();
     void performAction (int, const std::vector<juce::String>&, const std::vector<juce::String>&,
                         const juce::String&);

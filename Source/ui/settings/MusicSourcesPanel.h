@@ -41,6 +41,8 @@ private:
     void preferencesChanged();
     void updatePreferences();
     void updateDirectoryActions();
+    void updateOfflineActions();
+    const OfflineRecording* offlineEntry() const;
     void applyStyles();
     const ImportedMusicSource* extension() const;
     const WebDavEntry* entry() const;
@@ -75,6 +77,7 @@ private:
     PlayerMusicSources::BrowseRequest pendingWebDavListing;
     juce::String connectionFeedback, completedBeforeCache;
     std::vector<WebDavEntry> displayedEntries;
+    std::vector<OfflineRecording> displayedOffline;
     juce::String displayedContent;
     juce::Rectangle<int> contentBounds;
     UiContentTransition contentTransition { *this, adapter, SkinRenderTarget::musicSources };

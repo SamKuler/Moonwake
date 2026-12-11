@@ -199,7 +199,7 @@ WebDavListing parseListing (const juce::MemoryBlock& body, const juce::URL& url,
             if (const auto* etag = childNamed (prop, "getetag"))
                 entry.etag = text (etag);
             if (const auto* modified = childNamed (prop, "getlastmodified"))
-                entry.modifiedAtMs = modificationTime (text (modified));
+                entry.modifiedAtMs = WebDavClient::lastModified (text (modified));
         }
         if (! hasProperties)
             return failure (propertyStatus != 0
@@ -233,6 +233,16 @@ std::optional<juce::String> WebDavClient::normaliseRelativePath (const juce::Str
         joinPath (result, *segment);
     }
     return result;
+}
+
+juce::int64 WebDavClient::lastModified (const juce::String& httpDate)
+{
+#if JUCE_MAC
+    return modificationTime (httpDate);
+#else
+    juce::ignoreUnused (httpDate);
+    return 0;
+#endif
 }
 
 juce::URL WebDavClient::resourceUrl (const WebDavConnection& connection, const juce::String& encodedRelativePath)
