@@ -48,6 +48,7 @@ struct PlayerViewState
     double positionSeconds = 0.0;
     double lengthSeconds = 0.0;
     double seekRatio = 0.0;
+    double playbackRate = 1.0;
     double volume = 0.8;
 
     bool shuffleEnabled = false;

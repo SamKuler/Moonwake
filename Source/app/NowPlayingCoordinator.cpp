@@ -23,6 +23,7 @@ bool samePresentation (const NowPlayingSnapshot& left,
                                      right.durationSeconds)
         && left.hasTrack == right.hasTrack
         && left.playing == right.playing
+        && juce::approximatelyEqual (left.playbackRate, right.playbackRate)
         && left.canPlay == right.canPlay
         && left.canGoNext == right.canGoNext
         && left.canGoPrevious == right.canGoPrevious
@@ -113,6 +114,7 @@ NowPlayingSnapshot NowPlayingCoordinator::project (const PlayerViewState& state,
     result.queueCount = juce::jmax (0, state.playlistSize);
     result.hasTrack = state.selectedIndex >= 0 && state.selectedTrackId.isNotEmpty();
     result.playing = result.hasTrack && state.isPlaying;
+    result.playbackRate = state.playbackRate;
     result.canPlay = acceptDeferredCommands || state.canPlay;
     result.canGoPrevious = acceptDeferredCommands || state.canGoPrevious;
     result.canGoNext = acceptDeferredCommands || state.canGoNext;
@@ -147,7 +149,7 @@ bool NowPlayingCoordinator::shouldPublish (
     const auto elapsedSincePublication = juce::jmax (
         0.0, monotonicSeconds - lastPublishedAt);
     const auto systemPosition = lastPublished->elapsedSeconds
-                              + elapsedSincePublication;
+                              + elapsedSincePublication * lastPublished->playbackRate;
     const auto refreshInterval = bridge->getTimelineRefreshIntervalSeconds();
     return (std::isfinite (refreshInterval) && refreshInterval > 0.0
             && elapsedSincePublication >= refreshInterval)

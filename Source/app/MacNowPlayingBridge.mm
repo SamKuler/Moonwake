@@ -107,7 +107,7 @@ public:
             info[MPMediaItemPropertyPlaybackDuration] = @(snapshot.durationSeconds);
             info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(snapshot.elapsedSeconds);
             info[MPNowPlayingInfoPropertyPlaybackRate] =
-                @(snapshot.playing ? 1.0 : 0.0);
+                @(snapshot.playing ? snapshot.playbackRate : 0.0);
             info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = @1.0;
             info[MPNowPlayingInfoPropertyMediaType] =
                 @(MPNowPlayingInfoMediaTypeAudio);

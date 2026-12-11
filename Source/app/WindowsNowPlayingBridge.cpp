@@ -134,7 +134,7 @@ public:
             controls.IsPauseEnabled (snapshot.canPlay);
             controls.IsNextEnabled (snapshot.canGoNext);
             controls.IsPreviousEnabled (snapshot.canGoPrevious);
-            controls.PlaybackRate (1.0);
+            controls.PlaybackRate (snapshot.playbackRate);
 
             SystemMediaTransportControlsTimelineProperties timeline;
             const auto end = snapshot.hasTrack ? mediaTime (snapshot.durationSeconds) : TimeSpan{};

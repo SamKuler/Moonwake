@@ -3,9 +3,11 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "audio/ChannelMappedAudioSource.h"
+#include "audio/PlaybackInputTap.h"
 #include "audio/SystemMediaSource.h"
 #include "audio/SongTransition.h"
 #include "audio/OutputLayout.h"
+#include "audio/SpatialPanner.h"
 #include "playlist/TrackFileIdentity.h"
 
 #include <array>
@@ -63,6 +65,8 @@ struct AudioPlaybackProgress
     bool readError = false;
     bool buffering = false;
     bool targetSpecific = false;
+    bool stereoSource = false;
+    OutputLayout sourceLayout = OutputLayout::stereo;
 };
 
 struct AudioPreparationFailure
@@ -83,10 +87,18 @@ public:
 
     // Load, seek, clear and layout edits require the transport callback to be suspended.
     // Upcoming edits prepare and publish while the current audio continues.
+    void setInputTap (PlaybackInputTap* tap) noexcept { inputTap = tap; }
     bool loadPlan (AudioPlaybackPlan, double startSeconds = 0.0);
     bool setUpcoming (std::vector<AudioPlaybackItem>, int repeatFrom,
                       std::optional<AudioPlaybackProgress> expected = {});
     bool seekToSeconds (double);
+    Spatial::HeadTracking& headTracking() { return panner.tracking; }
+    void setSpatialSettings (Spatial::Settings settings) { panner.setSettings (settings); }
+    Spatial::Settings getSpatialSettings() const { return panner.getSettings(); }
+    Spatial::Monitor spatialMonitor() const noexcept;
+    void setDualMono (bool enabled) { dualMono.store (enabled); }
+    void setPlaybackRate (double rate) noexcept;
+    double getPlaybackRate() const noexcept { return requestedRate.load (std::memory_order_relaxed); }
     void setSongTransitionSettings (SongTransitionSettings);
     juce::String getSongTransitionStatus() const;
     bool transitionsEnabled() const { return transitionSettings.mode != SongTransitionMode::gapless; }
@@ -100,8 +112,12 @@ public:
     double outputSampleRate() const { return deviceSampleRate; }
     [[nodiscard]] bool isLoaded() const noexcept;
     [[nodiscard]] AudioPlaybackProgress progress() const noexcept;
+    // Presentation thread, using the same consumed PCM snapshot as progress().
+    [[nodiscard]] ObjectAudio::Scene objectScene() const;
     // Audio thread, immediately after rendering and inside the playback edit gate.
     [[nodiscard]] double getLastBlockStartPositionSeconds() const noexcept { return lastBlockStartPositionSeconds; }
+    // Offset of the final track boundary in the block, or -1 when the same track continues.
+    [[nodiscard]] int getLastBlockTrackStart() const noexcept { return lastBlockTrackStart; }
     std::vector<AudioPreparationFailure> drainPreparationFailures();
 
     void prepareToPlay (int samplesPerBlockExpected, double sampleRate) override;
@@ -118,6 +134,10 @@ private:
     struct Decoder;
     struct CachedTrack;
     struct NativeStream;
+    struct Varispeed;
+    int renderFrames (const juce::AudioSourceChannelInfo&);
+    std::unique_ptr<Varispeed> speed;
+    std::atomic<double> requestedRate { 1.0 };
     struct Boundary
     {
         juce::int64 streamOffset = 0;
@@ -128,6 +148,14 @@ private:
         long double renderedEnd = 0.0L;
         const std::atomic<float>* normalizationGain = nullptr;
         bool targetSpecific = false;
+        bool stereoSource = false;
+        uint8_t inputPlanes = 0;
+        OutputLayout sourceLayout = OutputLayout::stereo;
+
+        bool hasHeadphoneBed() const noexcept
+        {
+            return targetSpecific || (sourceLayout != OutputLayout::stereo && sourceLayout != OutputLayout::mono);
+        }
     };
 
     int useTimeSlice() override;
@@ -152,6 +180,7 @@ private:
     SongTransitionSettings transitionSettings;
     double deviceSampleRate = 44100.0;
     double lastBlockStartPositionSeconds = 0.0;
+    int lastBlockTrackStart = -1;
     static constexpr int bufferFrames = 65536;
     static constexpr int chunkFrames = 1024;
     std::array<std::unique_ptr<PlaybackBuffer>, 2> buffers;
@@ -159,6 +188,9 @@ private:
     std::atomic<uint64_t> bufferState { 0 };
     juce::AudioBuffer<float> renderBuffer { maximumOutputChannels, chunkFrames };
 
+    Spatial::Panner panner;
+    PlaybackInputTap* inputTap = nullptr;
+    std::atomic_bool dualMono { false };
     juce::SmoothedValue<float> normalizationRamp, incomingNormalizationRamp;
     std::optional<const std::atomic<float>*> incomingGainOwner;
     uint64_t normalizationToken = 0, normalizationGeneration = 0;

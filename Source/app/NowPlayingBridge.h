@@ -38,6 +38,7 @@ struct NowPlayingSnapshot
     bool canGoNext = false;
     bool canGoPrevious = false;
     bool canSeek = false;
+    double playbackRate = 1.0;
 };
 
 class NowPlayingBridge

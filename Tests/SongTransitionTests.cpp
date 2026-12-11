@@ -337,6 +337,32 @@ public:
         expect (largestStep < .0005f, juce::String (largestStep, 6));
         expectWithinAbsoluteError (previous, .4f, .001f);
         source.clear();
+
+        beginTest ("Spatial playback preserves incoming surround channels throughout a crossfade");
+        const auto surround = juce::AudioChannelSet::create5point1();
+        const auto rearChannel = surround.getChannelIndexForType (juce::AudioChannelSet::rightSurround);
+        AudioPlaybackItem surroundTrack { {}, 3 };
+        surroundTrack.openRemote = [surround] (auto) { return std::make_shared<PolyphonicPulseReader> (surround); };
+        Spatial::Settings point;
+        point.mode = Spatial::Mode::point;
+        source.setSpatialSettings (point);
+        source.setDestinationLayout (surround);
+        source.prepareToPlay (256, testRate);
+        expect (source.loadPlan ({{{silenceFile, 1}, surroundTrack}, -1}, 2.));
+        juce::AudioBuffer<float> output (surround.size(), 256);
+        juce::Thread::sleep (150);
+        const auto timeout = juce::Time::getMillisecondCounterHiRes() + 6000;
+        float incomingLevel = 0;
+        while (source.progress().positionSeconds < 9.8 && source.progress().token == 1
+               && juce::Time::getMillisecondCounterHiRes() < timeout)
+        {
+            source.getNextAudioBlock ({ &output, 0, 256 });
+            if (source.progress().token == 1)
+                incomingLevel = std::max (incomingLevel, output.getRMSLevel (rearChannel, 0, 256));
+            juce::Thread::sleep (1);
+        }
+        expect (incomingLevel > .06f, source.getSongTransitionStatus());
+        source.clear();
     }
 };
 static SongTransitionTests tests;

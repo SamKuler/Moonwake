@@ -312,6 +312,26 @@ public:
                                        40.0, 0.001);
         }
 
+        beginTest ("A rate change updates the system clock without redundant drift corrections");
+        {
+            auto bridge = std::make_unique<FakeNowPlayingBridge>();
+            auto* fake = bridge.get();
+            NowPlayingCoordinator coordinator (std::move (bridge));
+            auto state = selectedState();
+            state.isPlaying = true;
+            coordinator.update (state, 0.);
+            state.playbackRate = 1.35;
+            coordinator.update (state, 0.);
+            expectEquals (static_cast<int> (fake->publications.size()), 2);
+            expectWithinAbsoluteError (fake->publications.back().playbackRate, 1.35, .00001);
+            state.positionSeconds += 13.5;
+            coordinator.update (state, 10.);
+            expectEquals (static_cast<int> (fake->publications.size()), 2);
+            state.playbackRate = 1.;
+            coordinator.update (state, 10.);
+            expectEquals (static_cast<int> (fake->publications.size()), 3);
+        }
+
         beginTest ("forwards typed remote commands and resets publication state");
         {
             auto bridge = std::make_unique<FakeNowPlayingBridge>();
