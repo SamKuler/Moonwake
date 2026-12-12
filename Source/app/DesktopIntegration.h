@@ -1,6 +1,7 @@
 #pragma once
 #include "UpdateService.h"
 #include <array>
+#include <optional>
 
 enum class DesktopAction { playPause, previous, next, showMain, toggleLyrics, unlockLyrics, settings, about };
 struct DesktopSnapshot
@@ -32,6 +33,7 @@ public:
     virtual bool install (int index, DesktopShortcut) = 0;
     virtual void remove (int index) = 0;
     virtual void refresh() = 0;
+    virtual void advanceCaption (std::optional<double>) {}
     virtual bool supportsRecording() const { return false; }
     virtual bool beginCapture (std::function<void(std::optional<DesktopShortcut>)>) { return false; }
     virtual void endCapture() {}
@@ -44,7 +46,7 @@ public:
     DesktopIntegration (juce::File preferencesFile, juce::String version,
                         std::function<void(DesktopAction)>, Factory = {});
     ~DesktopIntegration() override;
-    void update (DesktopSnapshot);
+    void update (DesktopSnapshot, std::optional<double> lyricProgress = std::nullopt);
     void perform (DesktopAction);
     void showSettings();
     void checkForUpdates();
@@ -57,6 +59,7 @@ public:
     void change (DesktopPreferences);
     const DesktopPreferences& preferences() const { return prefs; }
     const DesktopSnapshot& snapshot() const { return state; }
+    std::optional<double> lyricProgress() const { return captionProgress; }
     const juce::String& installedVersion() const { return updates.installedVersion(); }
     const UpdateService::Result& release() const { return result; }
     const auto& shortcutsActive() const { return active; }
@@ -71,6 +74,7 @@ private:
     std::function<void(DesktopAction)> dispatch;
     DesktopPreferences prefs;
     DesktopSnapshot state;
+    std::optional<double> captionProgress;
     UpdateService::Result result;
     std::array<bool,5> active{};
     juce::String storageError, captureError;

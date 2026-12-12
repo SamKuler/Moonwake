@@ -1,17 +1,15 @@
 #import <Cocoa/Cocoa.h>
 #import <Carbon/Carbon.h>
+#import <QuartzCore/QuartzCore.h>
 #include "DesktopIntegration.h"
 #import "MenuBarCaption_mac.h"
 
-@interface MWDesktopTarget : NSObject <NSMenuDelegate>
+@interface MWDesktopTarget : NSObject
 @property (copy) void (^action)(NSInteger);
-@property (copy) void (^menuTracking)(BOOL);
 - (void)invoke:(id)sender;
 @end
 @implementation MWDesktopTarget
 - (void)invoke:(id)sender { if (_action) _action ([sender tag]); }
-- (void)menuWillOpen:(NSMenu*)menu { if (_menuTracking) _menuTracking (YES); }
-- (void)menuDidClose:(NSMenu*)menu { if (_menuTracking) _menuTracking (NO); }
 @end
 
 namespace
@@ -83,7 +81,6 @@ public:
     {
         target = [MWDesktopTarget new];
         target.action = ^(NSInteger tag) { invoke (tag); };
-        target.menuTracking = ^(BOOL tracking) { [caption setMenuTracking:tracking]; };
         motionObserver = [NSWorkspace.sharedWorkspace.notificationCenter
             addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
             object:nil queue:nil usingBlock:^(NSNotification*) { refresh(); }];
@@ -94,7 +91,6 @@ public:
     {
         endCapture();
         target.action = nil;
-        target.menuTracking = nil;
         [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:motionObserver];
         if (item) [[NSStatusBar systemStatusBar] removeStatusItem:item];
         if (handler) RemoveEventHandler (handler);
@@ -130,18 +126,16 @@ public:
         if (item)
         {
             const auto& s = service.snapshot();
-            auto captionText = prefs.caption == DesktopPreferences::Caption::lyric && s.lyric.isNotEmpty()
-                ? s.lyric : s.song;
+            const auto showLyric = prefs.caption == DesktopPreferences::Caption::lyric && s.lyric.isNotEmpty();
+            auto captionText = showLyric ? s.lyric : s.song;
             if (prefs.caption == DesktopPreferences::Caption::icon) captionText.clear();
             auto text = ns (captionText.replaceCharacters ("\r\n", "  ").trim());
-            item.button.title = text;
-            item.button.toolTip = text.length ? text : @"Moonwake";
-            item.button.cell.lineBreakMode = NSLineBreakByTruncatingTail;
-            item.button.imagePosition = text.length ? NSImageLeft : NSImageOnly;
-            item.length = prefs.caption == DesktopPreferences::Caption::icon
+            const auto length = prefs.caption == DesktopPreferences::Caption::icon
                 ? NSSquareStatusItemLength : prefs.captionWidth;
-            [caption updateForButton:item.button text:text
-                reduceMotion:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion];
+            if (! juce::exactlyEqual (item.length, length)) item.length = length;
+            const auto progress = showLyric ? service.lyricProgress() : std::nullopt;
+            [caption updateText:text reduceMotion:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion
+                  lyricProgress:progress ? @(*progress) : nil atTime:CACurrentMediaTime()];
             auto menu = item.menu;
             [menu itemWithTag:0].title = s.playing ? @"Pause" : @"Play";
             [menu itemWithTag:0].enabled = s.canPlayPause;
@@ -154,6 +148,10 @@ public:
             notice.hidden = release.status != UpdateService::Status::update;
             if (! notice.hidden) notice.title = ns (release.description());
         }
+    }
+    void advanceCaption (std::optional<double> progress) override
+    {
+        [caption advanceAtTime:CACurrentMediaTime() lyricProgress:progress ? @(*progress) : nil];
     }
     bool supportsRecording() const override { return true; }
     juce::String describe (DesktopShortcut k) const override
@@ -209,11 +207,8 @@ private:
     {
         item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
         item.button.image = [NSImage imageWithSystemSymbolName:@"waveform" accessibilityDescription:@"Moonwake"];
-        item.button.imagePosition = NSImageLeft;
-        caption = [[MWMenuBarCaption alloc] initWithFrame:NSZeroRect];
-        [item.button addSubview:caption];
+        caption = [[MWMenuBarCaption alloc] initWithButton:item.button];
         NSMenu* menu = [NSMenu new];
-        menu.delegate = target;
         menu.autoenablesItems = NO;
         for (NSInteger i = 0; i < 8; ++i)
         {

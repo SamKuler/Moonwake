@@ -27,7 +27,11 @@ struct SkinControlState
 
 struct SkinRenderContext
 {
-    struct GlyphStyle { float opacity = 1.0f, rise = 0.0f; };
+    struct GlyphStyle
+    {
+        juce::Range<int> characters;
+        float progress = 1.0f, pendingOpacity = 1.0f, rise = 0.0f;
+    };
     juce::Rectangle<float> bounds;
     juce::Rectangle<float> contentBounds;
     float scaleFactor = 1.0f;

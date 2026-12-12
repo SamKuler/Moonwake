@@ -59,8 +59,7 @@ int LyricsComponent::visibleLineAt (double seconds) const
     while (index >= 0)
     {
         const auto& line = document->lines[static_cast<size_t> (index)];
-        if (line.text.isNotEmpty() || line.originalBreak
-            || (line.translation.isEmpty() && line.romanization.isEmpty())
+        if (line.hasOriginalCue()
             || (showTranslation && line.translation.isNotEmpty())
             || (showRomanization && line.romanization.isNotEmpty())) break;
         --index;
@@ -77,8 +76,14 @@ void LyricsComponent::setPlaybackPosition (double seconds, const juce::String& t
     const auto next = visibleLineAt (seconds);
     if (activeLine == next)
     {
-        if (document && juce::isPositiveAndBelow (activeLine, static_cast<int> (document->lines.size()))
-            && (displayedCueCount > 0 || ! document->lines[static_cast<size_t> (activeLine)].words.empty())) repaint();
+        if (! document || ! juce::isPositiveAndBelow (activeLine, static_cast<int> (document->lines.size()))) return;
+        if (displayedCueCount > 0 || compact()) repaint();
+        else if (juce::isPositiveAndBelow (activeLine, static_cast<int> (rows.size())))
+        {
+            const auto& row = rows[static_cast<size_t> (activeLine)];
+            repaint (juce::Rectangle<float> (0, row.y - scrollPosition, static_cast<float> (getWidth()), row.height)
+                         .expanded (0, std::ceil (3 * appearance.textScale)).getSmallestIntegerContainer());
+        }
         return;
     }
     for (size_t index = 0; index < rows.size(); ++index)
@@ -133,18 +138,22 @@ void LyricsComponent::setFontFamily (juce::String family)
     setAppearance (next);
 }
 
-void LyricsComponent::setAppearance (LyricsAppearance next)
+void LyricsComponent::setAppearance (LyricsAppearance next, std::optional<AppearanceMetrics> previewDefaults)
 {
     next = next.normalised();
-    if (next.fontFamily != fontFamily && next.fontFamily.isNotEmpty()
+    if (next.fontFamily != appearance.fontFamily && next.fontFamily.isNotEmpty()
         && ! juce::Font::findAllTypefaceNames().contains (next.fontFamily)) next.fontFamily.clear();
-    if (getAppearance() == next) return;
-    if (fontFamily != next.fontFamily) fontFaces.clear();
-    fontFamily = std::move (next.fontFamily);
-    textScale = next.textScale;
-    lineSpacingScale = next.lineSpacingScale;
-    textSizePoints = next.textSizePoints;
-    lineGapPoints = next.lineGapPoints;
+    auto size = next.textSizePoints, gap = next.lineGapPoints;
+    if (previewDefaults)
+    {
+        if (! size) size = previewDefaults->textSizePoints * next.textScale;
+        if (! gap) gap = previewDefaults->lineGapPoints * next.lineSpacingScale;
+    }
+    if (appearance == next && size == textSizePoints && gap == lineGapPoints) return;
+    if (appearance.fontFamily != next.fontFamily) fontFaces.clear();
+    appearance = std::move (next);
+    textSizePoints = size;
+    lineGapPoints = gap;
     if (annotationTransition) annotationTransition->finish();
     rebuildRows();
     repaint();
@@ -161,8 +170,8 @@ juce::Font LyricsComponent::textFont (const SkinFontValue& requested, float size
 {
     auto effective = requested;
     effective.source.clear();
-    effective.families.removeString (fontFamily);
-    effective.families.insert (0, fontFamily);
+    effective.families.removeString (appearance.fontFamily);
+    effective.families.insert (0, appearance.fontFamily);
     const auto found = std::find_if (fontFaces.begin(), fontFaces.end(),
         [&] (const auto& face) { return face.matches (effective); });
     if (found != fontFaces.end()) return SkinFontResolver::makeFont (*found, size);
@@ -238,8 +247,8 @@ SkinRenderContext LyricsComponent::contextFor (int index, juce::Rectangle<float>
     context.state.focused = JuceSkinAdapter::hasVisibleKeyboardFocus (*this) && part <= 0
         && ((index >= 0 && index == focusedLine) || (index < 0 && rows.empty()));
     context.state.enabled = isEnabled();
-    context.textScale = textScale;
-    if (fontFamily.isNotEmpty())
+    context.textScale = appearance.textScale;
+    if (appearance.fontFamily.isNotEmpty())
         context.textFont = [this] (const SkinFontValue& font, float size) { return textFont (font, size); };
     auto role = Role::original;
     if (juce::isPositiveAndBelow (index, static_cast<int> (rows.size())))
@@ -299,7 +308,7 @@ std::optional<LyricsComponent::AppearanceMetrics> LyricsComponent::getAppearance
     const auto controls = adapter->controlStyleFor (*this, SkinRenderTarget::lyrics, context);
     const auto style = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, "line.text", context);
     if (! controls || ! controls->lineGap || ! style) return std::nullopt;
-    return AppearanceMetrics { style->font.getHeight(), lineGapPoints.value_or (*controls->lineGap * lineSpacingScale) };
+    return AppearanceMetrics { style->font.getHeight(), lineGapPoints.value_or (*controls->lineGap * appearance.lineSpacingScale) };
 }
 
 void LyricsComponent::rebuildRows()
@@ -311,10 +320,17 @@ void LyricsComponent::rebuildRows()
     const auto controls = adapter->controlStyleFor (*this, SkinRenderTarget::lyrics, contextFor (-1, getLocalBounds().toFloat()));
     if (! controls || ! controls->padding || ! controls->lineGap || ! controls->followAnchor || ! controls->followDurationMs) return;
     padding = *controls->padding;
-    lineGap = lineGapPoints.value_or (*controls->lineGap * lineSpacingScale);
+    lineGap = lineGapPoints.value_or (*controls->lineGap * appearance.lineSpacingScale);
     followAnchor = *controls->followAnchor;
     followDurationMs = *controls->followDurationMs;
-    inactiveBlurRadius = controls->inactiveBlurRadius.value_or (0.0f);
+    const auto radius = controls->inactiveBlurRadius.value_or (0.0f);
+    switch (appearance.blur)
+    {
+        case LyricsAppearance::Blur::off:      inactiveBlurRadius = 0; break;
+        case LyricsAppearance::Blur::subtle:   inactiveBlurRadius = radius * 0.45f; break;
+        case LyricsAppearance::Blur::standard:
+        case LyricsAppearance::Blur::deep:     inactiveBlurRadius = radius; break;
+    }
     rebuildEdgeMasks (controls->edgeFadeHeight.value_or (0.0f));
     if (! document) return;
     const auto makeRow = [&] (const juce::String& original, const juce::String& romanization, const juce::String& translation)
@@ -371,6 +387,7 @@ void LyricsComponent::rebuildRows()
                         .withFont (style->font).withWordWrapWidth (juce::jmax (1.0f, style->bounds.getWidth()))
                         .withTrailingWhitespacesShouldFit (false));
                     const auto lines = juce::jmax (size_t (1), shaped.getLineTextRanges().getRanges().size());
+                    segment.requiresBatches |= lines > static_cast<size_t> (style->maxLines);
                     segment.height = juce::jmax (segment.height, std::ceil (style->font.getHeight() * static_cast<float> (lines)));
                 }
             }
@@ -503,14 +520,32 @@ void LyricsComponent::applyWordAnimation (SkinRenderContext& context, int index,
 {
     if (index != activeLine || ! document
         || ! juce::isPositiveAndBelow (index, static_cast<int> (document->lines.size()))) return;
-    const auto& words = document->lines[static_cast<size_t> (index)].words;
-    if (words.empty()) return;
+    const auto& line = document->lines[static_cast<size_t> (index)];
+    const float pending = displayedCueCount > 0 ? 0.65f : 0.52f;
+    const auto count = context.primaryText.length();
+    // A very long cue can span multiple skin text layers. Keep one clock across the batches.
+    const auto localProgress = [count, textOffset] (juce::Range<int> characters, double fraction)
+    {
+        const auto visible = characters.getIntersectionWith ({ textOffset, textOffset + count });
+        const auto elapsed = fraction * characters.getLength() + characters.getStart() - visible.getStart();
+        return static_cast<float> (juce::jlimit (0.0, 1.0, elapsed / juce::jmax (1, visible.getLength())));
+    };
+    if (line.words.empty())
+    {
+        const auto cue = document->originalCueAt (playbackPosition, playbackEndPosition);
+        if (cue.line != &line || ! cue.progress) return;
+        const auto progress = localProgress ({ 0, line.text.length() }, *cue.progress);
+        context.primaryGlyphStyle = [progress, count, pending] (int)
+        {
+            return SkinRenderContext::GlyphStyle { { 0, count }, progress, pending };
+        };
+        return;
+    }
     const auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
     const auto reduceMotion = adapter && adapter->reduceMotionFor (*this, SkinRenderTarget::lyrics);
-    const float minimumOpacity = displayedCueCount > 0 ? 0.7f : 0.4f;
-    const auto lift = reduceMotion || displayedCueCount > 0 ? 0.0f : 3.0f * context.textScale;
+    const auto lift = reduceMotion || displayedCueCount > 0 ? 0.0f : 2.0f * context.textScale;
     context.primaryGlyphOutset = lift;
-    context.primaryGlyphStyle = [this, index, textOffset, lift, minimumOpacity] (int character)
+    context.primaryGlyphStyle = [this, index, textOffset, lift, pending, localProgress] (int character)
     {
         const auto& timedWords = document->lines[static_cast<size_t> (index)].words;
         const auto found = std::lower_bound (timedWords.begin(), timedWords.end(), character + textOffset,
@@ -521,8 +556,7 @@ void LyricsComponent::applyWordAnimation (SkinRenderContext& context, int index,
         const auto progress = duration > 0.0
             ? juce::jlimit (0.0, 1.0, (playbackPosition - found->startSeconds) / duration)
             : (playbackPosition >= found->startSeconds ? 1.0 : 0.0);
-        const auto eased = static_cast<float> (progress * progress * (3.0 - 2.0 * progress));
-        return SkinRenderContext::GlyphStyle { minimumOpacity + (1.0f - minimumOpacity) * eased,
+        return SkinRenderContext::GlyphStyle { found->characters - textOffset, localProgress (found->characters, progress), pending,
             lift * static_cast<float> (std::sin (juce::MathConstants<double>::pi * progress)) };
     };
 }
@@ -547,7 +581,7 @@ void LyricsComponent::drawPart (juce::Graphics& graphics, int index, int part,
         applyTextSize (context);
     }
     if (! inactive && segment.role == Role::original) applyWordAnimation (context, index);
-    if (! compact() && displayedCueCount == 0)
+    if (segment.requiresBatches)
         if (const auto textStyle = adapter->slotTextStyleFor (*this, SkinRenderTarget::lyrics, slot, context))
         {
             const juce::detail::ShapedText shaped (context.primaryText, juce::detail::ShapedText::Options {}
@@ -604,14 +638,15 @@ void LyricsComponent::drawBlurredPart (juce::Graphics& graphics, int index, int 
         segment.blurredText = juce::SoftwareImageType().convert (segment.blurredText);
         segment.blurredText.getPixelData()->applyGaussianBlurEffect (inactiveBlurRadius);
     }
+    const auto contrast = 1.0f - 0.36f * juce::jmin (1.0f, amount * 6.0f);
     if (amount < 0.998f)
     {
-        graphics.beginTransparencyLayer (1.0f - amount);
+        graphics.beginTransparencyLayer (contrast * (1.0f - amount));
         drawPart (graphics, index, part, bounds);
         graphics.endTransparencyLayer();
     }
     juce::Graphics::ScopedSaveState saved (graphics);
-    graphics.setOpacity (amount);
+    graphics.setOpacity (contrast * amount);
     graphics.drawImage (segment.blurredText, imageBounds);
 }
 
@@ -714,7 +749,7 @@ void LyricsComponent::paint (juce::Graphics& graphics)
             if (title && detail)
             {
                 const auto gap = juce::jmax (0.0f, detail->bounds.getY() - title->bounds.getBottom());
-                const auto adjusted = lineGapPoints ? *lineGapPoints / scale : gap * lineSpacingScale;
+                const auto adjusted = lineGapPoints ? *lineGapPoints / scale : gap * appearance.lineSpacingScale;
                 graphics.addTransform (juce::AffineTransform::translation (0, adjusted - gap));
             }
             adapter->drawCustomSlot (graphics, *this, SkinRenderTarget::lyrics, "empty.detail", SkinRenderTarget::label, context);
@@ -739,6 +774,10 @@ void LyricsComponent::paint (juce::Graphics& graphics)
     const auto width = juce::jmax (0.0f, static_cast<float> (getWidth()) - 2 * padding);
     const auto blurOutset = std::ceil (inactiveBlurRadius * 3.0f);
     const auto visibleBounds = getLocalBounds().toFloat().expanded (blurOutset);
+    const auto clip = graphics.getClipBounds().toFloat().expanded (std::max (blurOutset, 3.0f * appearance.textScale));
+    const auto anchor = static_cast<float> (getHeight()) * followAnchor;
+    const auto focusDistance = juce::jmax (1.0f, static_cast<float> (getHeight())
+        * (appearance.blur == LyricsAppearance::Blur::deep ? 0.27f : 0.44f));
     for (size_t i = 0; i < rows.size(); ++i)
     {
         auto& row = rows[i];
@@ -748,16 +787,16 @@ void LyricsComponent::paint (juce::Graphics& graphics)
             {
                 const auto& segment = row.parts[part];
                 const auto partBounds = bounds.withY (bounds.getY() + segment.y).withHeight (segment.height);
-                if (partBounds.intersects (visibleBounds))
+                if (partBounds.intersects (visibleBounds) && partBounds.intersects (clip))
                 {
                     const auto focusedLine = keyboardLine >= 0 ? keyboardLine : juce::jmax (0, activeLine);
                     const bool inspect = static_cast<int> (i) == hoveredLine
                         || (JuceSkinAdapter::hasVisibleKeyboardFocus (*this) && static_cast<int> (i) == focusedLine);
-                    const auto distance = std::abs (bounds.getY() - static_cast<float> (getHeight()) * followAnchor);
-                    const auto span = juce::jmax (1.0f, row.height + lineGap);
+                    const auto distance = std::abs (bounds.getY() - anchor);
+                    const auto t = juce::jlimit (0.0f, 1.0f, distance / focusDistance);
+                    const auto softness = t * t * (3.0f - 2.0f * t);
                     const auto amount = following && document->isSynced() && ! inspect
-                        ? 1.0f - focusActivation * (1.0f - std::sqrt (juce::jlimit (0.0f, 1.0f, distance / span)))
-                        : 0.0f;
+                        ? 1.0f - focusActivation * (1.0f - softness) : 0.0f;
                     drawBlurredPart (graphics, static_cast<int> (i), static_cast<int> (part), partBounds, amount);
                 }
             }

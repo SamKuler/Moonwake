@@ -4,7 +4,13 @@
 
 namespace
 {
-struct RegistrationState { std::set<int> installed; int removals{}; std::function<void(std::optional<DesktopShortcut>)> capture; };
+struct RegistrationState
+{
+    std::set<int> installed;
+    int removals{}, refreshes{};
+    std::function<void(std::optional<DesktopShortcut>)> capture;
+    std::vector<std::optional<double>> frames;
+};
 class FakeDesktop final : public DesktopBackend
 {
 public:
@@ -15,7 +21,8 @@ public:
         return state.installed.insert (index).second;
     }
     void remove (int index) override { state.installed.erase (index); ++state.removals; }
-    void refresh() override {}
+    void refresh() override { ++state.refreshes; }
+    void advanceCaption (std::optional<double> progress) override { state.frames.push_back (progress); }
     bool supportsRecording() const override { return true; }
     bool beginCapture (std::function<void(std::optional<DesktopShortcut>)> callback) override
     {
@@ -68,11 +75,50 @@ public:
             juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
         expectEquals (requests.load(), 1);
         expect (statuses == std::vector<Status> {Status::checking, Status::unpublished});
-        beginTest ("Clearing, conflicts, capability routing, restore, persistence and teardown");
         auto directory = juce::File (juce::String (std::filesystem::temp_directory_path().string()));
         juce::TemporaryFile file (directory.getChildFile ("desktop-preferences.xml"));
         RegistrationState registrations;
         auto factory = [&] (DesktopIntegration&) { return std::make_unique<FakeDesktop> (registrations); };
+        beginTest ("Menu bar progress follows paused seeks without rebuilding the menu or starting a timer");
+        {
+            juce::TemporaryFile settings (directory.getChildFile ("caption-preferences.xml"));
+            juce::ScopeGuard removeBackup { [&] { settings.getFile().getSiblingFile (settings.getFile().getFileName() + ".bak").deleteFile(); } };
+            RegistrationState events;
+            DesktopIntegration desktop (settings.getFile(), "1.0.0", {},
+                [&] (DesktopIntegration&) { return std::make_unique<FakeDesktop> (events); });
+            auto prefs = desktop.preferences();
+            prefs.weekly = false;
+            prefs.caption = DesktopPreferences::Caption::lyric;
+            desktop.change (prefs);
+            DesktopSnapshot snapshot;
+            snapshot.song = "Long title";
+            snapshot.lyric = "Current cue";
+            desktop.update (snapshot, 0.2);
+            const auto before = events.refreshes;
+            desktop.update (snapshot, 0.2);
+            desktop.update (snapshot, 0.7);
+            desktop.update (snapshot, 0.7);
+            desktop.update (snapshot, 0.1);
+            expectEquals (events.refreshes, before);
+            expect (events.frames == std::vector<std::optional<double>> { 0.7, 0.1 });
+            snapshot.lyric.clear();
+            desktop.update (snapshot);
+            desktop.update (snapshot);
+            expectEquals (events.frames.size(), size_t (2));
+            snapshot.playing = true;
+            desktop.update (snapshot);
+            desktop.update (snapshot);
+            expect (events.frames.size() == 3 && ! events.frames.back());
+            prefs.menuBar = false;
+            desktop.change (prefs);
+            const auto hidden = events.refreshes;
+            snapshot.lyric = "Another cue";
+            desktop.update (snapshot, 0.0);
+            desktop.update (snapshot, 0.5);
+            expectEquals (events.refreshes, hidden);
+            expectEquals (events.frames.size(), size_t (3));
+        }
+        beginTest ("Clearing, conflicts, capability routing, restore, persistence and teardown");
         int calls = 0;
         {
             DesktopIntegration desktop (file.getFile(), "1.0.0", [&] (DesktopAction) { ++calls; }, factory);

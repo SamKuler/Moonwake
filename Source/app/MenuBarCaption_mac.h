@@ -2,8 +2,10 @@
 
 #import <AppKit/AppKit.h>
 
-// A non-interactive text viewport layered over the native status button.
-@interface MWMenuBarCaption : NSView
-- (void)updateForButton:(NSButton*)button text:(NSString*)text reduceMotion:(BOOL)reduceMotion;
-- (void)setMenuTracking:(BOOL)tracking;
+// Leave the status button's view hierarchy and highlighted appearance to AppKit.
+@interface MWMenuBarCaption : NSObject
+- (instancetype)initWithButton:(NSButton*)button;
+- (void)updateText:(NSString*)text reduceMotion:(BOOL)reduceMotion
+     lyricProgress:(NSNumber*)progress atTime:(double)time;
+- (void)advanceAtTime:(double)time lyricProgress:(NSNumber*)progress;
 @end

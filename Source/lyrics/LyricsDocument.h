@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include <optional>
 #include <vector>
 
 struct LyricWord
@@ -16,6 +17,17 @@ struct LyricLine
     juce::String romanization {}, translation {};
     bool originalBreak = false;
     std::vector<LyricWord> words {};
+
+    [[nodiscard]] bool hasOriginalCue() const noexcept
+    {
+        return text.isNotEmpty() || originalBreak || (romanization.isEmpty() && translation.isEmpty());
+    }
+};
+
+struct OriginalLyricCue
+{
+    const LyricLine* line = nullptr;
+    std::optional<double> progress;
 };
 
 struct LyricsDocument
@@ -28,6 +40,7 @@ struct LyricsDocument
 
     [[nodiscard]] bool isSynced() const noexcept { return ! lines.empty(); }
     [[nodiscard]] int activeLineAt (double positionSeconds) const noexcept;
+    [[nodiscard]] OriginalLyricCue originalCueAt (double positionSeconds, double playbackEndSeconds) const noexcept;
 };
 
 juce::Result parseLyrics (const juce::String& text, LyricsDocument& document);

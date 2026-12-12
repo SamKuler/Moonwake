@@ -51,6 +51,25 @@ public:
             expectEquals (document.lines[1].translation, juce::String::fromUTF8 ("无对应原句"));
             expectWithinAbsoluteError (document.lines[1].timeSeconds, 2.0, 0.000001);
         }
+        beginTest ("Original cue progress follows playback across independent translations, breaks and seeks");
+        expect (parseLyricsBundle ({
+            "[00:01]First line\n[00:05]\n[00:07]<0,2000>Timed line\n[00:11]Last line",
+            "[00:02]Translation\n[00:06]Translation during break", {}, {} }, document).wasOk());
+        const auto expectCue = [&] (double position, const juce::String& line, double progress)
+        {
+            const auto cue = document.originalCueAt (position, 15.0);
+            expect (cue.line != nullptr);
+            if (cue.line != nullptr) expectEquals (cue.line->text, line);
+            expectWithinAbsoluteError (cue.progress.value_or (-1.0), progress, 0.000001);
+        };
+        expect (document.originalCueAt (0.0, 15.0).line == nullptr);
+        expectCue (3.0, "First line", 0.5);
+        expect (document.originalCueAt (6.0, 15.0).line == nullptr);
+        expectCue (8.0, "Timed line", 0.5);
+        expectCue (10.0, "Timed line", 1.0);
+        expectCue (13.0, "Last line", 0.5);
+        expectCue (1.0, "First line", 0.0);
+
         beginTest ("Enhanced LRC and LX word timing render readable original sentences");
         expect (parseLyrics ("[00:01.200]<00:01.200>Hello <00:01.700>world<00:02.100>", document).wasOk());
         expectEquals (document.lines.front().text, juce::String ("Hello world"));

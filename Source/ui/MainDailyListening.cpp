@@ -136,11 +136,15 @@ void MainComponent::updateDailyListening()
     DesktopSnapshot snapshot;
     snapshot.song = sameTrack ? lyricsTrack->title : juce::String {};
     if (sameTrack && lyricsTrack->artist.isNotEmpty()) snapshot.song += juce::String::fromUTF8 (" — ") + lyricsTrack->artist;
+    std::optional<double> lyricProgress;
     if (document && playback.seconds)
     {
-        const auto line = document->activeLineAt (*playback.seconds);
-        if (juce::isPositiveAndBelow (line, static_cast<int> (document->lines.size())))
-            snapshot.lyric = document->lines[static_cast<size_t> (line)].text;
+        const auto cue = document->originalCueAt (*playback.seconds, playback.endSeconds);
+        if (cue.line)
+        {
+            snapshot.lyric = cue.line->text;
+            lyricProgress = cue.progress;
+        }
     }
     snapshot.playing = state.isPlaying;
     snapshot.canPlayPause = state.canPlay;
@@ -159,14 +163,14 @@ void MainComponent::updateDailyListening()
         snapshot.canPlayPause = snapshot.canPrevious = snapshot.canNext = false;
     snapshot.lyricsVisible = desktopLyrics->preferences().open;
     snapshot.lyricsLocked = desktopLyrics->preferences().locked || desktopLyrics->preferences().clickThrough;
-    desktopIntegration->update (std::move (snapshot));
+    desktopIntegration->update (std::move (snapshot), lyricProgress);
    #if JUCE_MAC
     if (associatedVideo && videoAssociations)
     {
         const auto key = currentVideoKey();
         associatedVideo->update (key, videoAssociations->find (key), controller.getCurrentPositionSeconds(),
                                 ! state.liveInputSelected && controller.isPlaying() && ! state.loading,
-                                state.lengthSeconds);
+                                state.lengthSeconds, state.playbackRate);
     }
    #endif
 }

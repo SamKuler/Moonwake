@@ -961,26 +961,44 @@ void MainComponent::showLyricsActions()
     }
     menu.addItem (9, "Show translation", true, lyricsService->isTranslationVisible());
     menu.addItem (10, "Show pronunciation", true, lyricsService->isRomanizationVisible());
+    juce::PopupMenu blurMenu;
+    const auto blur = lyricsService->getAppearance().blur;
+    constexpr int firstBlur = 15;
+    for (const auto& [level, name] : { std::pair { LyricsAppearance::Blur::off, "Off" },
+                                       { LyricsAppearance::Blur::subtle, "Subtle" },
+                                       { LyricsAppearance::Blur::standard, "Standard" },
+                                       { LyricsAppearance::Blur::deep, "Deep" } })
+        blurMenu.addItem (firstBlur + static_cast<int> (level), name, true, level == blur);
+    menu.addSubMenu ("Background lyrics blur", blurMenu);
     menu.addItem (11, juce::String::fromUTF8 ("Lyrics Appearance…"));
-    menu.addItem (12, "Desktop Lyrics", true, desktopLyrics && desktopLyrics->preferences().open);
-    menu.addItem (13, juce::String::fromUTF8 ("Desktop Lyrics Settings…"));
-    menu.addItem (14, "Unlock Desktop Lyrics");
     menu.addSeparator();
-    menu.addItem (1, "Search LRCLIB...");
-    menu.addItem (2, "Import LRC or text...");
+    const bool synced = lyricsDocument && lyricsDocument->isSynced();
+    juce::PopupMenu timing;
+    timing.addItem (5, "Show lyrics earlier (+0.25 s)", synced);
+    timing.addItem (6, "Show lyrics later (-0.25 s)", synced);
+    timing.addItem (7, "Reset timing", ! juce::exactlyEqual (offset, 0.0));
+    menu.addSubMenu ("Timing  " + juce::String (offset, 2) + " s", timing, synced || ! juce::exactlyEqual (offset, 0.0));
+    menu.addItem (1, juce::String::fromUTF8 ("Search LRCLIB…"));
+    menu.addItem (2, juce::String::fromUTF8 ("Import LRC or text…"));
     menu.addItem (3, "Reload lyrics", ! lyricsLoading);
     menu.addItem (4, "Use automatic lyrics");
-    menu.addSeparator();
-    menu.addItem (98, "Timing: " + juce::String (offset, 2) + " s", false);
-    menu.addItem (5, "Show lyrics earlier (+0.25 s)", lyricsDocument && lyricsDocument->isSynced());
-    menu.addItem (6, "Show lyrics later (-0.25 s)", lyricsDocument && lyricsDocument->isSynced());
-    menu.addItem (7, "Reset timing", ! juce::exactlyEqual (offset, 0.0));
-    menu.addSeparator();
     menu.addItem (8, "Find online automatically", true, lyricsService->isOnlineLookupEnabled());
+    menu.addSeparator();
+    juce::PopupMenu desktopMenu;
+    desktopMenu.addItem (12, "Show desktop lyrics", true, desktopLyrics && desktopLyrics->preferences().open);
+    if (desktopLyrics && (desktopLyrics->preferences().locked || desktopLyrics->preferences().clickThrough))
+        desktopMenu.addItem (14, "Unlock desktop lyrics");
+    desktopMenu.addItem (13, juce::String::fromUTF8 ("Desktop Lyrics Settings…"));
+    menu.addSubMenu ("Desktop Lyrics", desktopMenu, desktopLyrics != nullptr);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&lyricsActionsButton),
         [safe = juce::Component::SafePointer<MainComponent> (this), track, offset, lookup] (int action)
         {
             if (! safe) return;
+            if (action >= firstBlur && action <= firstBlur + static_cast<int> (LyricsAppearance::Blur::deep))
+            {
+                safe->lyricsAppearancePanel.setBlur (static_cast<LyricsAppearance::Blur> (action - firstBlur));
+                return;
+            }
             switch (action)
             {
                 case 12: safe->toggleDesktopLyrics(); break;

@@ -75,10 +75,19 @@ public:
         expect (panel.preview.getAppearance() == saved);
         expect (! panel.reset.isEnabled());
 
+        beginTest ("Blur changes preserve typography and use the same commit and rollback as sliders");
+        panel.setBlur (LyricsAppearance::Blur::deep);
+        expect (saved.blur == LyricsAppearance::Blur::deep && live == saved);
+        expect (panel.reset.isEnabled());
+        panel.reset.onClick();
+        expect (saved.blur == LyricsAppearance::Blur::standard && live == saved);
+
         beginTest ("A failed commit restores both controls and the live lyric preview");
         const LyricsAppearance previous { {}, 1.25f, 1.4f, 32.0f, 14.0f };
         panel.setAppearance (previous);
         panel.onAppearanceChanged = [] (const LyricsAppearance&) { return juce::Result::fail ("Storage unavailable"); };
+        panel.setBlur (LyricsAppearance::Blur::off);
+        expect (live == previous && panel.preview.getAppearance() == previous);
         panel.textSize.setValue (38, juce::sendNotificationSync);
         expectWithinAbsoluteError (live.textSizePoints.value_or (0.0f), 38.0f, 0.0001f);
         panel.commitPendingChanges();
@@ -103,12 +112,12 @@ public:
                 ++writes;
                 return juce::Result::ok();
             };
-            const auto resetGesture = [] (juce::Component& control, int modifier)
+            const auto resetGesture = [] (juce::Component& control, int modifier, int clicks = 1)
             {
                 const auto now = juce::Time::getCurrentTime();
                 const juce::MouseEvent event { juce::Desktop::getInstance().getMainMouseSource(), { 10, 10 },
                     juce::ModifierKeys::leftButtonModifier | modifier, 0, 0, 0, 0, 0,
-                    &control, &control, now, { 10, 10 }, now, 1, false };
+                    &control, &control, now, { 10, 10 }, now, clicks, false };
                 control.mouseDown (event);
                 control.mouseDrag (event);
                 control.mouseUp (event);
@@ -128,6 +137,10 @@ public:
             resetGesture (editor.textSize, juce::ModifierKeys::altModifier);
             expectEquals (writes, 3);
 
+            editor.setAppearance (customized);
+            resetGesture (editor.lineSpacing, 0, 2);
+            expectEquals (writes, 4);
+            expect (! persisted.lineGapPoints && persisted.textSizePoints == customized.textSizePoints);
             editor.setAppearance (customized);
             editor.onAppearanceChanged = [] (const LyricsAppearance&) { return juce::Result::fail ("Storage unavailable"); };
             resetGesture (editor.textSize, juce::ModifierKeys::altModifier);

@@ -83,6 +83,32 @@ int LyricsDocument::activeLineAt (double positionSeconds) const noexcept
     return next == lines.begin() ? -1 : static_cast<int> (next - lines.begin() - 1);
 }
 
+OriginalLyricCue LyricsDocument::originalCueAt (double positionSeconds, double playbackEndSeconds) const noexcept
+{
+    auto index = activeLineAt (positionSeconds);
+    while (index >= 0 && ! lines[static_cast<size_t> (index)].hasOriginalCue()) --index;
+    if (index < 0) return {};
+
+    const auto current = lines.begin() + index;
+    if (current->text.isEmpty()) return {};
+
+    const auto next = std::find_if (current + 1, lines.end(), [] (const LyricLine& line)
+    {
+        return line.hasOriginalCue();
+    });
+    const auto start = current->timeSeconds;
+    auto end = next != lines.end() ? next->timeSeconds : playbackEndSeconds;
+    if (! current->words.empty())
+    {
+        const auto& word = current->words.back();
+        if (word.endSeconds > std::max (start, word.startSeconds) && (end <= start || word.endSeconds < end))
+            end = word.endSeconds;
+    }
+    return { &*current, end > start
+        ? std::optional { std::clamp ((positionSeconds - start) / (end - start), 0.0, 1.0) }
+        : std::nullopt };
+}
+
 namespace
 {
 juce::Result parseStream (const juce::String& input, LyricsDocument& document, bool allowEmpty)

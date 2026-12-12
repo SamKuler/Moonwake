@@ -5,7 +5,7 @@
 #include "ui/LyricsComponent.h"
 #include <array>
 
-class LyricsAppearancePanel final : private juce::Timer
+class LyricsAppearancePanel final : private juce::Timer, private juce::MouseListener
 {
 public:
     enum class Location { appearance, desktop };
@@ -15,6 +15,7 @@ public:
     void addTo (juce::Component&);
     void bind (SkinComponentBindings&, SkinValidationReport&);
     void setAppearance (LyricsAppearance);
+    void setBlur (LyricsAppearance::Blur);
     void commitPendingChanges();
     void refresh();
     void refreshAppearance (LyricsAppearance);
@@ -31,7 +32,8 @@ private:
         std::function<void()> onFollowSkin;
         void mouseDown (const juce::MouseEvent& event) override
         {
-            resetting = event.mods.isLeftButtonDown() && (event.mods.isAltDown() || event.mods.isCommandDown());
+            resetting = event.mods.isLeftButtonDown()
+                && (event.getNumberOfClicks() == 2 || event.mods.isAltDown() || event.mods.isCommandDown());
             if (resetting) { if (onFollowSkin) onFollowSkin(); }
             else juce::Slider::mouseDown (event);
         }
@@ -55,6 +57,8 @@ private:
     void sliderChanged (juce::Slider&);
     void followSkin (juce::Slider&);
     void timerCallback() override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
 
     const Location location;
     LyricsAppearance appearance, committed;
@@ -62,7 +66,7 @@ private:
     juce::Label fontLabel;
     SkinValueSlider textSize, lineSpacing;
     bool dragging = false;
-    juce::ToggleButton translation { "Show translation" }, romanization { "Show romanization" };
+    juce::ToggleButton translation { "Show translation" }, romanization { "Show pronunciation" };
     juce::TextButton reset { "Follow Skin" };
     LyricsFontPicker fontPicker;
     LyricsComponent preview;

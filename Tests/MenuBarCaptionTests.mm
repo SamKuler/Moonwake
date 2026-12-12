@@ -1,6 +1,6 @@
 #include <juce_core/juce_core.h>
+#include <cmath>
 #import "app/MenuBarCaption_mac.h"
-#import <QuartzCore/QuartzCore.h>
 
 namespace
 {
@@ -12,60 +12,79 @@ public:
     {
         @autoreleasepool
         {
+            [NSApplication sharedApplication];
             auto* button = [[NSStatusBarButton alloc] initWithFrame:NSMakeRect (0, 0, 140, 24)];
-            button.font = [NSFont menuBarFontOfSize:0];
+            NSFont* font = [NSFont menuBarFontOfSize:0];
+            button.font = font;
             button.image = [NSImage imageWithSystemSymbolName:@"waveform" accessibilityDescription:@"Moonwake"];
-            button.imagePosition = NSImageLeft;
-            button.cell.lineBreakMode = NSLineBreakByTruncatingTail;
-            auto* caption = [[MWMenuBarCaption alloc] initWithFrame:NSZeroRect];
-            [button addSubview:caption];
-            auto* label = static_cast<NSTextField*> (caption.subviews.firstObject);
-            const auto animation = [&] { return static_cast<CAKeyframeAnimation*> ([label.layer animationForKey:@"captionScroll"]); };
+            auto* symbol = button.image;
+            auto* caption = [[MWMenuBarCaption alloc] initWithButton:button];
             NSString* song = @"A long song title that needs to travel across the menu bar";
-
-            beginTest ("Overflow scrolls the complete text inside the native title area");
-            [caption updateForButton:button text:song reduceMotion:NO];
-            expect (! caption.hidden && animation() != nil);
-            expect ([label.stringValue isEqualToString:song]);
-            expect ([button.accessibilityLabel isEqualToString:song]);
-            expect ([caption hitTest:NSMakePoint (5, 5)] == nil);
-            expect (caption.layer.masksToBounds);
-            expect (NSContainsRect (button.bounds, caption.frame),
-                juce::String::fromUTF8 (NSStringFromRect (caption.frame).UTF8String));
-            auto* first = animation();
-            if (first != nil)
+            NSArray<NSView*>* children = [button.subviews copy];
+            const auto sameFrame = [this] (NSImage* a, NSImage* b)
             {
-                const double distance = -[first.values[2] doubleValue];
-                expect (distance > 0);
-                expectWithinAbsoluteError (distance, label.frame.size.width - 4 - caption.bounds.size.width, 0.001);
-                expectWithinAbsoluteError ([first.values.firstObject doubleValue], 0.0, 0.001);
-                expectWithinAbsoluteError ([first.values.lastObject doubleValue], 0.0, 0.001);
-                const double started = first.beginTime;
-                [caption updateForButton:button text:song reduceMotion:NO];
-                expectWithinAbsoluteError (animation().beginTime, started, 0.000001);
-            }
+                NSData* first = a.TIFFRepresentation;
+                NSData* second = b.TIFFRepresentation;
+                expect (first.length > 0 && second.length > 0);
+                return [first isEqualToData:second];
+            };
 
-            beginTest ("Lyric changes and width changes replace the scrolling content");
-            NSString* lyric = @"远方的灯光映在河面上，我们沿着长长的街道继续向前走";
-            [caption updateForButton:button text:lyric reduceMotion:NO];
-            expect ([label.stringValue isEqualToString:lyric] && animation() != nil);
+            beginTest ("An overflowing title scrolls on the native button and holds each endpoint");
+            button.imagePosition = NSImageLeft;
+            button.title = song;
+            const auto title = [button.cell titleRectForBounds:button.bounds];
+            const auto width = [song sizeWithAttributes:@{NSFontAttributeName:font}].width;
+            const auto halfCycle = 1.5 + (std::ceil (width) - NSWidth (title)) / 30.0;
+            [caption updateText:song reduceMotion:NO lyricProgress:nil atTime:0];
+            auto* head = button.image;
+            expect (head != symbol && [head isTemplate]);
+            expect ([button.subviews isEqualToArray:children]);
+            expect (head.size.width <= NSWidth (button.bounds) && head.size.width > NSWidth (title));
+            expect ([button.accessibilityLabel isEqualToString:song]);
+            [caption advanceAtTime:1.25 lyricProgress:nil];
+            expect (button.image == head);
+            [caption updateText:song reduceMotion:NO lyricProgress:nil atTime:1.25];
+            expect (button.image == head);
+            [caption advanceAtTime:halfCycle lyricProgress:nil];
+            auto* tail = button.image;
+            expect (! sameFrame (tail, head));
+            [caption advanceAtTime:halfCycle + 1.25 lyricProgress:nil];
+            expect (button.image == tail);
+            [caption advanceAtTime:2 * halfCycle lyricProgress:nil];
+            expect (sameFrame (button.image, head));
+
+            beginTest ("Lyric frames follow seeks and skip subpixel changes and the trailing hold");
+            NSString* lyric = @"远方的灯光映在河面上，我们沿着长长的街道继续向前走，等清晨的第一束光穿过山谷";
+            [caption updateText:lyric reduceMotion:NO lyricProgress:@0 atTime:0];
+            auto* first = button.image;
+            [caption advanceAtTime:1 lyricProgress:@0.00001];
+            expect (button.image == first);
+            [caption advanceAtTime:2 lyricProgress:@0.425];
+            auto* middle = button.image;
+            expect (! sameFrame (middle, first));
+            [caption advanceAtTime:3 lyricProgress:@0.85];
+            auto* last = button.image;
+            expect (! sameFrame (last, middle));
+            [caption advanceAtTime:4 lyricProgress:@0.99];
+            expect (button.image == last);
+            [caption advanceAtTime:5 lyricProgress:@0];
+            expect (sameFrame (button.image, first));
             button.frame = NSMakeRect (0, 0, 100, 24);
-            [caption updateForButton:button text:lyric reduceMotion:NO];
-            expectWithinAbsoluteError (-[animation().values[2] doubleValue],
-                label.frame.size.width - 4 - caption.bounds.size.width, 0.001);
+            [caption updateText:lyric reduceMotion:NO lyricProgress:@0.9 atTime:6];
+            expect (button.image.size.width < last.size.width);
 
-            beginTest ("Reduced motion, short captions and icon mode restore native static text");
-            [caption updateForButton:button text:lyric reduceMotion:YES];
-            expect (caption.hidden && animation() == nil);
-            expect ([button.title isEqualToString:lyric]);
-            NSColor* restoredColour = [button.attributedTitle attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:nil];
-            expect (restoredColour == nil || ! [restoredColour isEqual:NSColor.clearColor]);
-            [caption updateForButton:button text:lyric reduceMotion:NO];
-            expect (! caption.hidden && animation() != nil);
-            [caption updateForButton:button text:@"Moonwake" reduceMotion:NO];
-            expect (caption.hidden && animation() == nil);
-            [caption updateForButton:button text:@"" reduceMotion:NO];
-            expect (caption.hidden && animation() == nil && button.title.length == 0);
+            beginTest ("Reduced motion, short captions and icon mode use a static system button");
+            [caption updateText:lyric reduceMotion:YES lyricProgress:@0.9 atTime:7];
+            expect (button.image == symbol && [button.title isEqualToString:lyric]);
+            [caption advanceAtTime:8 lyricProgress:@0.5];
+            expect (button.image == symbol);
+            [caption updateText:lyric reduceMotion:NO lyricProgress:@0.9 atTime:9];
+            expect (button.image != symbol);
+            [caption updateText:@"Hi" reduceMotion:NO lyricProgress:nil atTime:10];
+            [caption advanceAtTime:20 lyricProgress:nil];
+            expect (button.image == symbol && [button.title isEqualToString:@"Hi"]);
+            [caption updateText:@"" reduceMotion:NO lyricProgress:nil atTime:21];
+            expect (button.image == symbol && button.title.length == 0 && button.imagePosition == NSImageOnly);
             expect ([button.accessibilityLabel isEqualToString:@"Moonwake"]);
         }
     }

@@ -10,7 +10,7 @@ LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin, Location pl
     fontPicker.setTooltip ("Option-click or Command-click: Follow Skin");
     fontPicker.onFamilyChosen = [this] (const juce::String& selected) { choose (selected); };
     reset.setTitle ("Reset lyrics appearance to the skin");
-    reset.setTooltip ("Reset font, text size and line spacing to the current skin");
+    reset.setTooltip (location == Location::desktop ? "Reset font, size and spacing" : "Reset font, size, spacing and blur");
     reset.onClick = [this]
     {
         appearance = {};
@@ -22,16 +22,21 @@ LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin, Location pl
     lineSpacingLabel.setText ("Line spacing", juce::dontSendNotification);
     textSize.setRange (8.0, 96.0, 0.5);
     lineSpacing.setRange (0.0, 80.0, 0.5);
+    textSize.setSkewFactorFromMidPoint (32.0);
+    lineSpacing.setSkewFactorFromMidPoint (18.0);
     textSize.setTitle ("Lyrics text size");
     lineSpacing.setTitle ("Lyrics line spacing");
-    textSize.setDescription ("Original lyric text size in points. Option-click or Command-click follows the skin.");
-    lineSpacing.setDescription ("Space between lyric lines in points. Option-click or Command-click follows the skin.");
+    textSize.setDescription ("Original lyric text size in points. Double-click to follow the skin.");
+    lineSpacing.setDescription ("Space between lyric lines in points. Double-click to follow the skin.");
     for (auto* slider : { &textSize, &lineSpacing })
     {
         slider->setSliderStyle (juce::Slider::LinearHorizontal);
         slider->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        slider->setTextValueSuffix (" pt");
-        slider->setTooltip ("Option-click or Command-click: Follow Skin");
+        slider->textFromValueFunction = [] (double points)
+        {
+            return juce::String (points, juce::exactlyEqual (points, std::floor (points)) ? 0 : 1) + " pt";
+        };
+        slider->setTooltip ("Double-click to follow the skin");
         slider->onFollowSkin = [this, slider] { followSkin (*slider); };
         slider->onValueChange = [this, slider] { sliderChanged (*slider); };
         slider->onDragStart = [this, slider] { dragging = slider->isMouseButtonDown(); if (dragging) stopTimer(); };
@@ -47,7 +52,7 @@ LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin, Location pl
         };
     }
     translation.setTitle ("Show translation");
-    romanization.setTitle ("Show romanization");
+    romanization.setTitle ("Show pronunciation");
     translation.onClick = [this]
     {
         const auto enabled = translation.getToggleState();
@@ -62,9 +67,10 @@ LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin, Location pl
     };
     setAnnotationsVisible (true, true);
     preview.setTitle ("Lyrics font preview");
-    preview.setDescription ("Lyrics in your preferred languages. Scroll to view more samples.");
+    preview.setDescription ("Move across the preview to scrub the first line. Scroll to see more.");
+    preview.addMouseListener (this, false);
     preview.setDocument (makeLyricsFontPreview (preferredFontPreviewLanguages()));
-    preview.setPlaybackPosition (0.0);
+    preview.setPlaybackPosition (0.999);
     preview.setSeekEnabled (false);
     for (const auto& [id, component] : controls()) component->setComponentID (componentID (id));
     setAppearance ({});
@@ -72,6 +78,7 @@ LyricsAppearancePanel::LyricsAppearancePanel (JuceSkinAdapter& skin, Location pl
 
 LyricsAppearancePanel::~LyricsAppearancePanel()
 {
+    preview.removeMouseListener (this);
     stopTimer();
 }
 
@@ -112,17 +119,54 @@ void LyricsAppearancePanel::setAppearance (LyricsAppearance next)
     updateControls();
 }
 
+void LyricsAppearancePanel::setBlur (LyricsAppearance::Blur next)
+{
+    if (appearance.blur == next) return;
+    appearance.blur = next;
+    updateControls();
+    if (onAppearancePreview) onAppearancePreview (appearance);
+    commitPendingChanges();
+}
+
+void LyricsAppearancePanel::mouseMove (const juce::MouseEvent& event)
+{
+    if (preview.isFollowing())
+        preview.setPlaybackPosition (juce::jlimit (0.0, 0.999, static_cast<double> (event.x) / juce::jmax (1, preview.getWidth())));
+}
+
+void LyricsAppearancePanel::mouseExit (const juce::MouseEvent&)
+{
+    preview.setPlaybackPosition (0.999);
+}
+
 void LyricsAppearancePanel::updateControls()
 {
-    preview.setAppearance (appearance);
     fontPicker.setSelectedFamily (appearance.fontFamily);
+    std::optional<LyricsComponent::AppearanceMetrics> defaults;
+    if (auto* skin = dynamic_cast<JuceSkinAdapter*> (&preview.getLookAndFeel()))
+    {
+        // The preview uses its own colours and padding but inherits the playback surface's typography.
+        juce::Component surface;
+        surface.getProperties().set (JuceSkinAdapter::styleProperty,
+            location == Location::desktop ? "lyrics.desktop" : "lyrics.document");
+        SkinRenderContext context;
+        context.bounds = context.contentBounds = preview.getLocalBounds().toFloat();
+        context.state.selected = true;
+        const auto style = skin->slotTextStyleFor (surface, SkinRenderTarget::lyrics, "line.text", context);
+        const auto controls = skin->controlStyleFor (surface, SkinRenderTarget::lyrics, context);
+        if (style && controls && controls->lineGap)
+            defaults = LyricsComponent::AppearanceMetrics { style->font.getHeight(), *controls->lineGap };
+    }
+    preview.setAppearance (appearance, defaults);
     const auto metrics = preview.getAppearanceMetrics();
-    if (appearance.textSizePoints || metrics)
-        textSize.setValue (appearance.textSizePoints.value_or (metrics ? metrics->textSizePoints : 0.0f), juce::dontSendNotification);
-    if (appearance.lineGapPoints || metrics)
-        lineSpacing.setValue (appearance.lineGapPoints.value_or (metrics ? metrics->lineGapPoints : 0.0f), juce::dontSendNotification);
-    textSizeValue.setText (appearance.textSizePoints ? textSize.getTextFromValue (*appearance.textSizePoints) : "Follow Skin", juce::dontSendNotification);
-    lineSpacingValue.setText (appearance.lineGapPoints ? lineSpacing.getTextFromValue (*appearance.lineGapPoints) : "Follow Skin", juce::dontSendNotification);
+    const auto display = [&] (juce::Label& label, juce::Slider& slider, std::optional<float> overrideValue, float resolved)
+    {
+        if (overrideValue || metrics) slider.setValue (overrideValue.value_or (resolved), juce::dontSendNotification);
+        label.setText (overrideValue || metrics ? slider.getTextFromValue (slider.getValue()) : "Auto", juce::dontSendNotification);
+        label.setTooltip (overrideValue ? "Custom value" : "Follows skin");
+    };
+    display (textSizeValue, textSize, appearance.textSizePoints, metrics ? metrics->textSizePoints : 0);
+    display (lineSpacingValue, lineSpacing, appearance.lineGapPoints, metrics ? metrics->lineGapPoints : 0);
     reset.setEnabled (appearance != LyricsAppearance {});
 }
 

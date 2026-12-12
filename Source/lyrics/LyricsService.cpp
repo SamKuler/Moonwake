@@ -245,6 +245,12 @@ struct LyricsService::Impl final : private juce::Timer
             if (json["lineSpacingScale"].isDouble() || json["lineSpacingScale"].isInt()) appearance.lineSpacingScale = static_cast<float> (json["lineSpacingScale"]);
             if (json["textSizePoints"].isDouble() || json["textSizePoints"].isInt()) appearance.textSizePoints = static_cast<float> (json["textSizePoints"]);
             if (json["lineGapPoints"].isDouble() || json["lineGapPoints"].isInt()) appearance.lineGapPoints = static_cast<float> (json["lineGapPoints"]);
+            if (json["blur"].isInt())
+            {
+                const int blur = json["blur"];
+                if (juce::isPositiveAndBelow (blur, static_cast<int> (LyricsAppearance::Blur::deep) + 1))
+                    appearance.blur = static_cast<LyricsAppearance::Blur> (blur);
+            }
             appearance = appearance.normalised();
         }
         startTimer (50);
@@ -755,6 +761,7 @@ struct LyricsService::Impl final : private juce::Timer
         value->setProperty ("lineSpacingScale", nextAppearance.lineSpacingScale);
         if (nextAppearance.textSizePoints) value->setProperty ("textSizePoints", *nextAppearance.textSizePoints);
         if (nextAppearance.lineGapPoints) value->setProperty ("lineGapPoints", *nextAppearance.lineGapPoints);
+        value->setProperty ("blur", static_cast<int> (nextAppearance.blur));
         const auto saved = writeJson (root.getChildFile ("settings.json"), juce::var (value));
         if (saved.wasOk())
         {

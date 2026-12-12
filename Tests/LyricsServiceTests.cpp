@@ -849,7 +849,7 @@ public:
         beginTest ("Appearance preferences save atomically, survive visibility updates and reset together");
         {
             const auto appearanceCache = directory.getChildFile ("appearance-settings");
-            const LyricsAppearance selected { "Georgia", 1.35f, 1.7f, 31.5f, 12.0f };
+            const LyricsAppearance selected { "Georgia", 1.35f, 1.7f, 31.5f, 12.0f, LyricsAppearance::Blur::subtle };
             {
                 LyricsService service (appearanceCache, http);
                 expect (service.setAppearance (selected).wasOk());

@@ -28,12 +28,12 @@ public:
     void setSeekEnabled (bool);
     void setAnnotationsVisible (bool translation, bool romanization);
     void setFontFamily (juce::String);
-    void setAppearance (LyricsAppearance);
-    void setContentOpacity (float);
-    [[nodiscard]] LyricsAppearance getAppearance() const { return { fontFamily, textScale, lineSpacingScale, textSizePoints, lineGapPoints }; }
     struct AppearanceMetrics { float textSizePoints, lineGapPoints; };
+    void setAppearance (LyricsAppearance, std::optional<AppearanceMetrics> previewDefaults = {});
+    void setContentOpacity (float);
+    [[nodiscard]] LyricsAppearance getAppearance() const { return appearance; }
     [[nodiscard]] std::optional<AppearanceMetrics> getAppearanceMetrics() const;
-    [[nodiscard]] const juce::String& getFontFamily() const noexcept { return fontFamily; }
+    [[nodiscard]] const juce::String& getFontFamily() const noexcept { return appearance.fontFamily; }
     [[nodiscard]] bool isTranslationVisible() const noexcept { return showTranslation; }
     [[nodiscard]] bool isRomanizationVisible() const noexcept { return showRomanization; }
     [[nodiscard]] bool hasTranslation() const;
@@ -69,6 +69,7 @@ private:
         Role role = Role::original;
         float y = 0, height = 0;
         juce::Image blurredText {};
+        bool requiresBatches = false;
     };
     struct Row { juce::String text; float y = 0, height = 0; std::vector<Part> parts; };
     [[nodiscard]] static const char* roleName (Role);
@@ -95,8 +96,7 @@ private:
     std::shared_ptr<const LyricsDocument> document;
     std::vector<Row> rows;
     juce::String statusTitle, statusDetail, documentTrackIdentity;
-    juce::String fontFamily;
-    float textScale = 1.0f, lineSpacingScale = 1.0f;
+    LyricsAppearance appearance;
     std::optional<float> textSizePoints, lineGapPoints;
     float contentOpacity = 1.0f;
     mutable std::vector<SkinResolvedFontFace> fontFaces;

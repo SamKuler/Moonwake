@@ -21,6 +21,27 @@ double meterPeakDecibels (double peak)
     return peak > 0.001 ? 20.0 * std::log10 (peak) : -60.0;
 }
 
+// A horizontal alpha mask keeps the same native glyphs on either side of the moving edge.
+// CoreGraphics would switch to outlines for a gradient fill, changing CJK hinting mid-word.
+const juce::Image& sweepMask (float pendingOpacity)
+{
+    static thread_local juce::Image mask;
+    static thread_local float cachedOpacity = -1;
+    if (! juce::exactlyEqual (pendingOpacity, cachedOpacity))
+    {
+        mask = juce::Image (juce::Image::SingleChannel, 256, 1, false);
+        juce::Image::BitmapData pixels (mask, juce::Image::BitmapData::writeOnly);
+        for (int x = 0; x < pixels.width; ++x)
+        {
+            const float t = juce::jlimit (0.0f, 1.0f, (static_cast<float> (x) - 123.5f) / 8.0f);
+            *pixels.getPixelPointer (x, 0) = static_cast<juce::uint8> (juce::roundToInt (
+                255.0f * (1.0f - (1.0f - pendingOpacity) * t * t * (3.0f - 2.0f * t))));
+        }
+        cachedOpacity = pendingOpacity;
+    }
+    return mask;
+}
+
 void drawShapedGlyphs (juce::Graphics& graphics, const juce::detail::ShapedText& text,
                        juce::AffineTransform transform,
                        const std::function<SkinRenderContext::GlyphStyle (int)>& glyphStyle = {},
@@ -28,32 +49,96 @@ void drawShapedGlyphs (juce::Graphics& graphics, const juce::detail::ShapedText&
 {
     const juce::Graphics::ScopedSaveState state (graphics);
     auto& context = graphics.getInternalContext();
-    text.accessTogetherWith ([&] (auto glyphs, auto positions, const auto& font, auto, auto)
+    const auto all = text.getSimpleShapedText().getGlyphs();
+    SkinRenderContext::GlyphStyle style;
+    float remaining = 0.0f;
+    text.accessTogetherWith ([&] (auto glyphs, auto positions, const auto& font, auto range, auto)
     {
         std::vector<uint16_t> ids;
         std::vector<juce::Point<float>> anchors;
         ids.reserve (glyphs.size());
         anchors.reserve (glyphs.size());
+        context.setFont (font);
+        const auto flush = [&]
+        {
+            if (ids.empty()) return;
+            context.drawGlyphs (ids, anchors, transform);
+            ids.clear();
+            anchors.clear();
+        };
+        const auto append = [&] (size_t first, size_t end)
+        {
+            for (size_t i = first; i < end; ++i)
+                if (! glyphs[i].isPlaceholderForLigature())
+                {
+                    ids.push_back (static_cast<uint16_t> (glyphs[i].glyphId));
+                    anchors.push_back (positions[i].translated (0, -style.rise));
+                }
+        };
+        float opacity = 1.0f;
+        if (glyphStyle) graphics.setColour (colour);
         for (size_t index = 0; index < glyphs.size(); ++index)
         {
-            // Ligature placeholders carry caret advances, not another drawable glyph.
-            if (glyphs[index].isPlaceholderForLigature()) continue;
+            const auto& glyph = glyphs[index];
+            size_t end = index + 1;
             if (glyphStyle)
             {
-                const juce::Graphics::ScopedSaveState glyphState (graphics);
-                const auto style = glyphStyle (static_cast<int> (glyphs[index].cluster));
-                graphics.setColour (colour.withMultipliedAlpha (style.opacity));
-                const std::array<uint16_t, 1> glyph { static_cast<uint16_t> (glyphs[index].glyphId) };
-                const std::array<juce::Point<float>, 1> anchor { positions[index].translated (0, -style.rise) };
-                context.setFont (font);
-                context.drawGlyphs (glyph, anchor, transform);
-                continue;
+                const auto character = static_cast<int> (glyph.cluster);
+                const auto first = static_cast<size_t> (range.getStart()) + index;
+                if (! style.characters.contains (character))
+                {
+                    style = glyphStyle (character);
+                    if (style.progress > 0 && style.progress < 1)
+                    {
+                        // Count advances across fallback font runs and wrapped lines, excluding trailing spaces.
+                        float width = 0, inkEnd = 0;
+                        for (size_t i = first; i < all.size() && style.characters.contains (static_cast<int> (all[i].cluster)); ++i)
+                        {
+                            width += all[i].advance.x;
+                            if (! all[i].isWhitespace()) inkEnd = width;
+                        }
+                        remaining = inkEnd * style.progress;
+                    }
+                }
+                auto next = style.progress >= 1 ? 1.0f : style.pendingOpacity;
+                if (style.progress > 0 && style.progress < 1)
+                {
+                    // Paint a combining sequence under one mask and include all ligature caret advances.
+                    float width = glyph.advance.x;
+                    while (end < glyphs.size() && (glyphs[end].cluster == glyph.cluster || glyphs[end].isPlaceholderForLigature()))
+                        width += glyphs[end++].advance.x;
+                    const float cut = remaining;
+                    remaining -= width;
+                    const bool crossing = cut > 0 && cut < width && ! glyph.isWhitespace();
+                    if (cut >= width) next = 1.0f;
+                    if (crossing)
+                    {
+                        flush();
+                        const auto x = positions[index].x - glyph.offset.x + cut + transform.getTranslationX();
+                        const juce::Graphics::ScopedSaveState clipped (graphics);
+                        const auto clip = graphics.getClipBounds().toFloat();
+                        const auto& mask = sweepMask (next);
+                        const float extent = 4.0f * juce::jmax (font.getHeight(), width);
+                        graphics.reduceClipRegion (mask, juce::AffineTransform::scale (
+                            extent / static_cast<float> (mask.getWidth()), clip.getHeight()).translated (x - extent * 0.5f, clip.getY()));
+                        graphics.setColour (colour);
+                        append (index, end);
+                        flush();
+                        index = end - 1;
+                        continue;
+                    }
+                }
+                if (! juce::exactlyEqual (opacity, next))
+                {
+                    flush();
+                    opacity = next;
+                    graphics.setColour (colour.withMultipliedAlpha (opacity));
+                }
             }
-            ids.push_back (static_cast<uint16_t> (glyphs[index].glyphId));
-            anchors.push_back (positions[index]);
+            append (index, end);
+            index = end - 1;
         }
-        context.setFont (font);
-        context.drawGlyphs (ids, anchors, transform);
+        flush();
     });
 }
 

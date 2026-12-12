@@ -1,5 +1,6 @@
 #include "DesktopIntegration.h"
 #include <charconv>
+#include <utility>
 
 namespace
 {
@@ -143,11 +144,20 @@ void DesktopIntegration::change (DesktopPreferences next)
     save();
     backend->refresh();
 }
-void DesktopIntegration::update (DesktopSnapshot s)
+void DesktopIntegration::update (DesktopSnapshot s, std::optional<double> lyricProgress)
 {
-    if (s == state) return;
-    state = std::move (s);
-    backend->refresh();
+    const auto previousProgress = std::exchange (captionProgress, lyricProgress);
+    const bool lyric = prefs.caption == DesktopPreferences::Caption::lyric && s.lyric.isNotEmpty();
+    if (s != state || (lyric && previousProgress.has_value() != captionProgress.has_value()))
+    {
+        state = std::move (s);
+        if (prefs.menuBar) backend->refresh();
+        return;
+    }
+    if (! prefs.menuBar || prefs.caption == DesktopPreferences::Caption::icon) return;
+    const auto progress = lyric ? captionProgress : std::nullopt;
+    if (progress ? progress != previousProgress : state.playing)
+        backend->advanceCaption (progress);
 }
 void DesktopIntegration::perform (DesktopAction a)
 {
