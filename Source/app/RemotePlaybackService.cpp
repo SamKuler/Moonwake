@@ -5,6 +5,7 @@
 #include "audio/ObjectAudioReader.h"
 #include "sources/MusicSourceStore.h"
 #include "sources/RemoteAudioInputStream.h"
+#include "sources/WebDavOfflineStore.h"
 #include <juce_events/juce_events.h>
 #include <condition_variable>
 #include <thread>
@@ -24,6 +25,7 @@ juce::Result resolveWebDav (const MusicSourceStore& store, const TrackSource& so
     if (found == config.webDavConnections.end()) return juce::Result::fail ("The WebDAV connection is unavailable.");
     resource.url = WebDavClient::resourceUrl (*found, source.path);
     resource.identity = source.identity();
+    resource.cacheScope = WebDavOfflineStore::accountKey (*found);
     resource.sizeBytes = source.sizeBytes;
     resource.version = source.etag;
     return WebDavClient::addAuthorization (*found, SourceCredentials {}, resource.headers);
@@ -89,6 +91,7 @@ struct Operation
     std::shared_ptr<RemoteStreamStatus> status = std::make_shared<RemoteStreamStatus>();
     AddressRenewals renewals;
     std::unique_ptr<juce::TimeSliceThread> objectDecoding;
+    std::shared_ptr<const ObjectAudio::SceneTimeline> timeline;
     std::unique_ptr<juce::BufferingAudioReader> pcm;
     std::shared_ptr<RemoteAudioDownload> bytes;
     bool systemMedia = false;
@@ -160,10 +163,15 @@ public:
                 operation->inputChanged.wait_for (lock, std::chrono::milliseconds (25));
                 continue;
             }
-            const auto size = operation->systemInput->getTotalLength();
+            const auto size = operation->bytes ? operation->systemInput->getTotalLength() : totalLength;
             if (offset < 0 || bytes < 0) return -1;
             if (offset >= size || bytes == 0) return 0;
-            // RemoteAudioCache produces this stream for every remote source.
+            if (! operation->bytes)
+            {
+                auto& input = *operation->systemInput;
+                if (! input.setPosition (offset)) return -1;
+                return input.read (destination, static_cast<int> (juce::jmin (juce::int64 (bytes), size - offset)));
+            }
             auto& input = static_cast<RemoteAudioInputStream&> (*operation->systemInput);
             const auto count = input.readAt (offset, destination, bytes, cancelled);
             if (cancelled && cancelled->load()) return -1;
@@ -211,6 +219,11 @@ class Lease final : public PreparedAudioReader
 public:
     explicit Lease (std::shared_ptr<Operation> o) : operation (std::move (o)) {}
     ~Lease() override { *operation->cancelled = true; }
+    std::shared_ptr<const ObjectAudio::SceneTimeline> objectTimeline() const override
+    {
+        const std::lock_guard lock (operation->mutex);
+        return operation->timeline;
+    }
     PreparedAudioFormat format() const override
     {
         const std::lock_guard lock (operation->metadata->mutex);
@@ -280,7 +293,13 @@ private:
 
 struct RemotePlaybackService::Worker
 {
-    Worker (juce::File root, MusicSourceStore store) : cache (std::move (root)), sources (std::move (store)) {}
+    Worker (juce::File root, MusicSourceStore store)
+        : cache (std::move (root)), sources (std::move (store)), offline (sources) {}
+
+    WebDavOfflineStore::Audio savedAudio (const TrackSource& source) const
+    {
+        return source.kind == TrackSource::Kind::webdav ? offline.open (source) : WebDavOfflineStore::Audio {};
+    }
     void stop()
     {
         {
@@ -413,21 +432,34 @@ struct RemotePlaybackService::Worker
         failedAudio.clear();
         RemoteAudioCache::OpenResult input;
         juce::String resolvedLocationHint;
-        if (job->source.kind == TrackSource::Kind::local)
+        auto saved = savedAudio (job->source);
+        const auto isLocalFile = job->source.kind == TrackSource::Kind::local;
+        const auto localBytes = isLocalFile || saved.stream != nullptr;
+        const juce::File file (isLocalFile ? job->source.path : saved.location);
+        if (localBytes)
         {
-            const juce::File file (job->source.path);
             resolvedLocationHint = file.getFullPathName();
             input.status = std::make_shared<RemoteStreamStatus>();
             input.representation.url = file.getFullPathName();
-            input.representation.length = file.getSize();
+            input.representation.length = isLocalFile ? file.getSize() : saved.bytes;
             input.representation.sourceVersion = file.getFullPathName();
             input.representation.strongTag = juce::String (file.getLastModificationTime().toMilliseconds());
+            input.stream = std::move (saved.stream);
+            if (job->systemMedia) job->systemExtension = file.getFileExtension().substring (1);
         }
         else
         {
+            // Reopening an indexed programme must check the provider's current
+            // resource against the original digest. Matching downloads can still be shared.
+            bool refreshAddress = job->representation.has_value();
+            if (! refreshAddress && job->metadata)
+            {
+                const std::lock_guard lock (job->metadata->mutex);
+                refreshAddress = job->metadata->format.programme.isNotEmpty();
+            }
             ResolvedMusicResource resource;
             auto result = resolve (job->source, job->resolver, job->resolverInstance, *job->cancelled,
-                                   resource, job->representation.has_value());
+                                   resource, refreshAddress);
             if (result.failed()) { failure (result.getErrorMessage()); return; }
             if (*job->cancelled) return;
             if (job->systemMedia)
@@ -463,23 +495,26 @@ struct RemotePlaybackService::Worker
                 else input.error = renewed.getErrorMessage();
             }
         }
-        if (job->source.isRemote() && ! input.stream) { failure (input.error); return; }
+        if (! localBytes && ! input.stream) { failure (input.error); return; }
         if (job->representation && ! job->representation->matches (input.representation))
         { failure ("The renewed address could not verify the original audio version and length."); return; }
         {
             const std::lock_guard lock (job->mutex);
             job->representation = input.representation;
             job->status = input.status;
-            if (input.stream) job->bytes = static_cast<RemoteAudioInputStream&> (*input.stream).session();
+            if (! localBytes) job->bytes = static_cast<RemoteAudioInputStream&> (*input.stream).session();
         }
         if (job->systemMedia)
         {
-            RemoteAudioCache::Usage usage;
-            if (const auto result = cache.inspectUsage (false, *job->cancelled, usage); result.failed())
-            { failure (result.getErrorMessage()); return; }
-            // Active representations stay pinned until the playback lease is released.
-            if (input.representation.length > usage.limit)
-            { failure ("The original audio exceeds the configured cache budget for system playback."); return; }
+            if (! localBytes)
+            {
+                RemoteAudioCache::Usage usage;
+                if (const auto result = cache.inspectUsage (false, *job->cancelled, usage); result.failed())
+                { failure (result.getErrorMessage()); return; }
+                // Active representations stay pinned until the playback lease is released.
+                if (input.representation.length > usage.limit)
+                { failure ("The original audio exceeds the configured cache budget for system playback."); return; }
+            }
             {
                 const std::lock_guard lock (job->mutex);
                 job->systemMime = input.mimeType;
@@ -491,23 +526,32 @@ struct RemotePlaybackService::Worker
         }
         const auto cancel = [flag = job->cancelled] { return flag->load(); };
         const auto report = [status = input.status] (juce::String message) { status->fail (std::move (message)); };
+        if (! localBytes)
+        {
+            // CoreAudio can retry a cancelled zero-byte ID3 read indefinitely.
+            // Give the decoder a payload-relative stream and keep original offsets for the cache and system player.
+            const auto result = skipLeadingID3Tags (input.stream);
+            if (cancel() || job->needsRenewal()) return;
+            if (const auto error = input.status->getError(); error.isNotEmpty()) { failure (error); return; }
+            if (result.failed()) { failure (result.getErrorMessage()); return; }
+        }
         const auto locationHint = input.representation.url.isNotEmpty() ? input.representation.url : resolvedLocationHint;
-        const auto sniffedFormat = job->source.kind == TrackSource::Kind::local
+        const auto sniffedFormat = isLocalFile
             ? juce::String {}
             : identifyAudioFormatFromStream (input.stream.get(), input.mimeType, locationHint, {});
-        auto opened = job->source.kind == TrackSource::Kind::local
-            ? ObjectAudio::open (formats, juce::File (job->source.path), job->layout, cancel, report)
+        if (cancel() || job->needsRenewal()) return;
+        auto opened = isLocalFile
+            ? ObjectAudio::open (formats, file, job->layout, cancel, report)
             : ObjectAudio::open (formats, std::move (input.stream), job->layout, cancel, report);
-        if (job->needsRenewal()) return;
+        if (cancel() || job->needsRenewal()) return;
         if (opened.error.isNotEmpty()) { failure (opened.error); return; }
         auto raw = std::move (opened.reader);
         if (const auto e = input.status->getError(); e.isNotEmpty()) { failure (e); return; }
         if (! raw || raw->numChannels == 0 || raw->numChannels > maximumOutputChannels
             || ! std::isfinite (raw->sampleRate) || raw->sampleRate <= 0 || raw->lengthInSamples <= 0)
         { failure ("The remote audio format or channel layout is unsupported."); return; }
-        const auto fallbackFormat = (job->source.kind == TrackSource::Kind::local
-                                     && normaliseAudioFormatName (raw->getFormatName()).isEmpty())
-            ? identifyAudioFormatFromFile (juce::File (job->source.path), {})
+        const auto fallbackFormat = (isLocalFile && normaliseAudioFormatName (raw->getFormatName()).isEmpty())
+            ? identifyAudioFormatFromFile (file, {})
             : sniffedFormat;
         const auto sourceFormat = resolvePlaybackFormatName (raw->getFormatName(), fallbackFormat);
         PreparedAudioFormat meta { ChannelMappedAudioSource::getUsableSourceLayout (*raw), raw->sampleRate, raw->lengthInSamples, opened.objectScene, opened.programme, sourceFormat, opened.sourceChannels };
@@ -537,6 +581,7 @@ struct RemotePlaybackService::Worker
             const std::lock_guard lock (job->mutex);
             job->representation = std::move (input.representation);
             job->status = input.status;
+            job->timeline = std::move (opened.timeline);
             job->pcm = std::move (reader);
         }
         rememberPrepared (job);
@@ -796,11 +841,12 @@ struct RemotePlaybackService::Worker
                 continue;
             }
             ResolvedMusicResource resource;
-            auto result = resolve (job->source, job->resolver, job->generation, *job->cancelled, resource);
-            job->holdingAudio = result.wasOk() && ! *job->cancelled;
+            const auto saved = savedAudio (job->source).stream != nullptr;
+            auto result = saved ? juce::Result::ok() : resolve (job->source, job->resolver, job->generation, *job->cancelled, resource);
+            job->holdingAudio = ! saved && result.wasOk() && ! *job->cancelled;
             auto opened = job->holdingAudio ? cache.open (std::move (resource), job->cancelled, {}, true)
                 : RemoteAudioCache::OpenResult {};
-            if (result.wasOk() && ! opened.stream) result = juce::Result::fail (opened.error.isNotEmpty() ? opened.error : "Preloading cancelled.");
+            if (! saved && result.wasOk() && ! opened.stream) result = juce::Result::fail (opened.error.isNotEmpty() ? opened.error : "Preloading cancelled.");
             job->input = std::move (opened.stream);
             if (job->input)
             {
@@ -849,6 +895,7 @@ struct RemotePlaybackService::Worker
     juce::String resolverInstance;
     RemoteAudioCache cache;
     MusicSourceStore sources;
+    WebDavOfflineStore offline;
     bool stopping = false;
     std::thread thread;
 };

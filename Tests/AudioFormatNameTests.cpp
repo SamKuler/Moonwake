@@ -193,6 +193,32 @@ public:
                           juce::String ("AAC"));
         }
 
+        beginTest ("A decoder can seek relative to non-MP3 audio after an ID3v2.4 footer");
+        {
+            const uint8_t bytes[] {
+                'I', 'D', '3', 4, 0, 0x10, 0, 0, 0, 0,
+                '3', 'D', 'I', 4, 0, 0x10, 0, 0, 0, 0,
+                0xff, 0xf1, 0x50, 0x80, 0x01, 0x5f, 0xfc, 0, 0, 1
+            };
+            std::unique_ptr<juce::InputStream> audio = std::make_unique<juce::MemoryInputStream> (bytes, sizeof (bytes), false);
+            expect (skipLeadingID3Tags (audio).wasOk());
+            expectEquals (audio->getTotalLength(), juce::int64 (10));
+            expect (audio->setPosition (9));
+            expectEquals (static_cast<int> (audio->readByte()), 1);
+            expect (audio->setPosition (0));
+            expectEquals (identifyAudioFormatFromStream (audio.get(), "audio/mpeg", "item.mp3", {}), juce::String ("AAC"));
+        }
+
+        beginTest ("A truncated or malformed tag cannot reach a decoder as a partial header");
+        {
+            for (const uint8_t size : std::array<uint8_t, 3> { 0, 127, 128 })
+            {
+                const uint8_t header[] { 'I', 'D', '3', 3, 0, 0, 0, 0, 0, size };
+                std::unique_ptr<juce::InputStream> stream = std::make_unique<juce::MemoryInputStream> (header, sizeof (header), false);
+                expect (skipLeadingID3Tags (stream).failed());
+            }
+        }
+
         beginTest ("maps MIME types and locations and reads streams within a bounded prefix");
         {
             expectEquals (identifyAudioFormatFromMimeType ("audio/mpeg; charset=binary"), juce::String ("MP3"));

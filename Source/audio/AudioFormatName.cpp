@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -11,6 +12,24 @@ namespace
 {
 using Bytes = std::span<const uint8_t>;
 constexpr size_t maxSniffBytes = 65536;
+constexpr size_t id3HeaderSize = 10;
+
+std::optional<size_t> leadingTagSize (Bytes data)
+{
+    if (data.size() < 3 || std::memcmp (data.data(), "ID3", 3) != 0)
+        return 0;
+    if (data.size() < id3HeaderSize || data[3] < 2 || data[3] > 4 || data[4] == 0xff)
+        return {};
+
+    size_t body = 0;
+    for (const auto byte : data.subspan (6, 4))
+    {
+        if (byte >= 0x80) return {};
+        body = (body << 7) | byte;
+    }
+    const auto footer = data[3] == 4 && (data[5] & 0x10) != 0 ? id3HeaderSize : 0;
+    return id3HeaderSize + body + footer;
+}
 
 bool hasBytes (Bytes data, size_t offset, size_t count) noexcept
 {
@@ -283,31 +302,41 @@ bool isGenericAudioDecoderFormat (const juce::String& formatName)
         || trimmed.equalsIgnoreCase (unresolvedAudioFormatName);
 }
 
+juce::Result skipLeadingID3Tags (std::unique_ptr<juce::InputStream>& stream)
+{
+    const auto length = stream->getTotalLength();
+    juce::int64 offset = 0;
+    for (;;)
+    {
+        std::array<uint8_t, id3HeaderSize> header {};
+        constexpr auto request = static_cast<int> (id3HeaderSize);
+        if (! stream->setPosition (offset) || stream->read (header.data(), request) != request)
+            return juce::Result::fail ("Could not read the remote audio header.");
+        const auto tag = leadingTagSize (header);
+        if (! tag || static_cast<juce::int64> (*tag) >= length - offset)
+            return juce::Result::fail ("Invalid or truncated ID3 metadata.");
+        if (*tag == 0) break;
+        offset += static_cast<juce::int64> (*tag);
+    }
+    if (offset > 0)
+        stream = std::make_unique<juce::SubregionStream> (stream.release(), offset, length - offset, true);
+    else
+        stream->setPosition (0);
+    return juce::Result::ok();
+}
+
 juce::String identifyAudioFormatFromBytes (const void* rawData, size_t size)
 {
     if (rawData == nullptr || size == 0)
         return {};
 
     Bytes data (static_cast<const uint8_t*> (rawData), size);
-    if (data.size() >= 3 && std::memcmp (data.data(), "ID3", 3) == 0)
+    for (;;)
     {
-        constexpr size_t headerSize = 10;
-        if (data.size() < headerSize || data[3] < 2 || data[3] > 4 || data[4] == 0xff)
-            return {};
-
-        size_t bodySize = 0;
-        for (const auto byte : data.subspan (6, 4))
-        {
-            if (byte >= 0x80)
-                return {};
-            bodySize = (bodySize << 7) | byte;
-        }
-
-        const auto footerSize = data[3] == 4 && (data[5] & 0x10) != 0 ? headerSize : 0;
-        const auto audioOffset = headerSize + bodySize + footerSize;
-        if (audioOffset >= data.size())
-            return {};
-        data = data.subspan (audioOffset);
+        const auto tag = leadingTagSize (data);
+        if (! tag || *tag >= data.size()) return {};
+        if (*tag == 0) break;
+        data = data.subspan (*tag);
     }
 
     if (hasBytes (data, 0, 12) && tagEquals (data, 0, "RIFF") && tagEquals (data, 8, "WAVE"))

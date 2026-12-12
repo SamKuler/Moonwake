@@ -16,6 +16,9 @@ bool isGenericAudioDecoderFormat (const juce::String& formatName);
 /** Sniffs audio container/codec names cross-platform from leading file or stream bytes. */
 juce::String identifyAudioFormatFromBytes (const void* data, size_t size);
 
+/** Exposes the audio following leading ID3v2 tags to a decoder, preserving the backing stream. */
+juce::Result skipLeadingID3Tags (std::unique_ptr<juce::InputStream>& stream);
+
 /** Maps an HTTP or source MIME type to a displayable audio format name. */
 juce::String identifyAudioFormatFromMimeType (const juce::String& mimeType);
 
