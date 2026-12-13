@@ -17,10 +17,10 @@
       "type": "roundedRect",
       "frame": {
         "x": {
-          "$expr": "bounds.width*0.5-5"
+          "$expr": "bounds.width*0.5 + 3.5785*min(bounds.width/107,bounds.height/126) - 5"
         },
         "y": {
-          "$expr": "bounds.height*0.5 + 16.4607426619*min(bounds.width/105,bounds.height/121)-10"
+          "$expr": "bounds.height*0.5 + 3.7984*min(bounds.width/107,bounds.height/126) - 10"
         },
         "width": 10,
         "height": 1.6
@@ -54,7 +54,7 @@
     "pressed": {
       "key.source": "assets/tape/unified/tape_key_front_aux_down.png",
       "key.tint": "#FFFFFF",
-      "state-lamp.transform.translateY": -1.2530889485731331
+      "state-lamp.transform.translateY": -0.268
     },
     "hover": {
       "key.tint": "#FFFFFF"
@@ -76,10 +76,10 @@
   "controlStyle": {
     "iconBounds": {
       "x": {
-        "$expr": "(bounds.width-18)*0.5"
+        "$expr": "bounds.width*0.5 + 3.5785*min(bounds.width/107,bounds.height/126) - 9.0"
       },
       "y": {
-        "$expr": "bounds.height*0.5 + 16.4607426619*min(bounds.width/105,bounds.height/121)-18*0.5"
+        "$expr": "bounds.height*0.5 + 3.7984*min(bounds.width/107,bounds.height/126) - 9.0"
       },
       "width": 18,
       "height": 18

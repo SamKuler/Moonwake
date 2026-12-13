@@ -11,16 +11,16 @@
       "source": "assets/tape/unified/tape_console_panel.png",
       "nineSlice": {
         "sourceInsets": {
-          "left": 13,
-          "top": 22,
-          "right": 13,
-          "bottom": 22
+          "left": 8,
+          "top": 0,
+          "right": 8,
+          "bottom": 16
         },
         "destinationInsets": {
-          "left": 3,
-          "top": 1,
-          "right": 3,
-          "bottom": 3
+          "left": 4,
+          "top": 0,
+          "right": 4,
+          "bottom": 8
         }
       }
     }

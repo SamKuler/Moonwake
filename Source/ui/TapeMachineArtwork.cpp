@@ -19,21 +19,46 @@ struct Layer
     std::vector<juce::Image> frames;
     Point pivot, anchor;
     float height = 0, pixelsPerUnit = 200;
-    double periodDegrees = 360, stepDegrees = 3;
+    double periodDegrees = 0, stepDegrees = 0;
     juce::var description;
+    mutable juce::Image interpolated;
 
     const juce::Image& frame (double value) const
     {
         if (frames.empty()) return image;
-        if (description["kind"].toString() == "linear-atlas")
+        if (periodDegrees <= 0)
         {
             const auto position = juce::jlimit (0.0, 1.0, value) * static_cast<double> (frames.size() - 1);
             return frames[static_cast<size_t> (std::llround (position))];
         }
         auto degrees = std::fmod (juce::radiansToDegrees (value), periodDegrees);
         if (degrees < 0) degrees += periodDegrees;
-        const auto index = static_cast<size_t> (std::llround (degrees / stepDegrees)) % frames.size();
-        return frames[index];
+        const auto phase = degrees / stepDegrees;
+        const auto index = static_cast<size_t> (phase);
+        const auto& a = frames[index % frames.size()];
+        const auto& b = frames[(index + 1) % frames.size()];
+        const auto amount = static_cast<juce::uint32> (std::lround ((phase - std::floor (phase)) * 256));
+        if (amount == 0) return a;
+        if (amount == 256) return b;
+
+        // The spindle, rim and specular highlights are fixed in camera space.
+        // Blend premultiplied pixels so both edges of each opening move together.
+        juce::Image::BitmapData from (a, juce::Image::BitmapData::readOnly);
+        juce::Image::BitmapData to (b, juce::Image::BitmapData::readOnly);
+        juce::Image::BitmapData dst (interpolated, juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < dst.height; ++y)
+        {
+            const auto* left = reinterpret_cast<const juce::PixelARGB*> (from.getLinePointer (y));
+            const auto* right = reinterpret_cast<const juce::PixelARGB*> (to.getLinePointer (y));
+            auto* result = reinterpret_cast<juce::PixelARGB*> (dst.getLinePointer (y));
+            for (int x = 0; x < dst.width; ++x)
+            {
+                auto pixel = left[x];
+                pixel.tween (right[x], amount);
+                result[x] = pixel;
+            }
+        }
+        return interpolated;
     }
 };
 
@@ -48,7 +73,11 @@ struct TapeAssets
         const auto projection = contract["projection"];
         sinElevation = static_cast<float> (projection["sinElevation"]);
         cosElevation = static_cast<float> (projection["cosElevation"]);
-        for (const auto* name : { "tape_deck_lower", "tape_front_kit", "tape_plate_left_atlas", "tape_plate_right_atlas",
+        targetY = static_cast<float> (projection["target"][1]);
+        targetZ = static_cast<float> (projection["target"][2]);
+        distance = static_cast<float> (projection["distance"]);
+        focal = static_cast<float> (projection["focalWorld"]);
+        for (const auto* name : { "tape_panel", "tape_deck_lower", "tape_front_kit", "tape_plate_left_atlas", "tape_plate_right_atlas",
                                  "tape_hub_left_atlas", "tape_hub_right_atlas", "tape_pack_top_left", "tape_pack_top_right",
                                  "tape_pack_side_left", "tape_pack_side_right", "tape_rear_material_left", "tape_rear_material_right" })
             load (name);
@@ -74,7 +103,7 @@ struct TapeAssets
         Layer layer;
         layer.image = juce::ImageFileFormat::loadFrom (data, static_cast<size_t> (size));
         layer.description = description;
-        if (description["scalePolicy"].toString() != "UV-mapped")
+        if (description.hasProperty ("worldAnchor") && description["scalePolicy"].toString() != "UV-mapped")
         {
             const auto pivot = description["pivotPixels"], anchor = description["worldAnchor"];
             layer.pivot = { static_cast<float> (pivot[0]), static_cast<float> (pivot[1]) };
@@ -91,6 +120,8 @@ struct TapeAssets
             {
                 layer.periodDegrees = static_cast<double> (description["periodDegrees"]);
                 layer.stepDegrees = static_cast<double> (description["stepDegrees"]);
+                layer.image = layer.image.convertedToFormat (juce::Image::ARGB);
+                layer.interpolated = juce::Image (juce::Image::ARGB, width, height, false);
             }
             layer.frames.reserve (static_cast<size_t> (count));
             for (int index = 0; index < count; ++index)
@@ -108,7 +139,13 @@ struct TapeAssets
     }
 
     Point project (Point plane, float height) const
-    { return { plane.x * units, -(plane.y * sinElevation + height * cosElevation) * units }; }
+    {
+        const auto dy = plane.y - targetY, dz = height - targetZ;
+        const auto scale = units * focal / (distance + dy * cosElevation - dz * sinElevation);
+        return { plane.x * scale, -(dy * sinElevation + dz * cosElevation) * scale };
+    }
+
+    Point eyeOnDeck() const { return { 0, targetY - distance * cosElevation }; }
 
     Point position (const char* name) const
     {
@@ -118,6 +155,14 @@ struct TapeAssets
 
     float dimension (const char* part, const char* value) const
     { return static_cast<float> (contract["physicalDimensions"][part][value]); }
+
+    juce::AffineTransform plane (Point centre, float height) const
+    {
+        const auto origin = project (centre, height);
+        const auto axis = [&] (Point d) { return (project (centre + d, height) - project (centre - d, height)) * .5f; };
+        const auto x = axis ({ 1, 0 }), y = axis ({ 0, -1 });
+        return { x.x, y.x, origin.x, x.y, y.y, origin.y };
+    }
 
     void draw (juce::Graphics& g, const char* name, double value = 0) const
     {
@@ -132,57 +177,86 @@ struct TapeAssets
 
     juce::var contract;
     std::map<juce::String, Layer> layers;
-    float sinElevation = 0.3090169944f, cosElevation = 0.9510565163f;
+    float sinElevation, cosElevation, targetY, targetZ, distance, focal;
 };
 
 void drawPack (juce::Graphics& g, const TapeAssets& art, Point centre, float radius, bool right)
 {
     const auto zTop = art.dimension ("tape", "topZ"), zBottom = art.dimension ("tape", "bottomZ");
-    const auto topCentre = art.project (centre, zTop);
+    // The wall ends at the two eye tangents. Its upper and lower edges have different
+    // projected centres, so a translated ellipse would expose gaps at the outer rim.
+    const auto density = g.getInternalContext().getPhysicalPixelScaleFactor();
+    const auto eye = art.eyeOnDeck() - centre;
+    const auto facing = std::atan2 (eye.y, eye.x);
+    const auto extent = std::acos (radius / eye.getDistanceFromOrigin());
+    const auto rim = [=] (float angle) { return centre + Point (std::cos (angle), std::sin (angle)) * radius; };
+    constexpr size_t segments = 80;
+    struct Edge { Point top, bottom; float u; };
+    std::array<Edge, segments + 1> edges;
+    juce::Path top, wall;
+    for (size_t i = 0; i <= segments; ++i)
+    {
+        const auto angle = extent * (2.0f * static_cast<float> (i) / segments - 1.0f);
+        const auto pt = rim (facing + angle);
+        auto& edge = edges[i];
+        edge = { art.project (pt, zTop), art.project (pt, zBottom), (1.0f + std::sin (angle)) * 0.5f };
+        // Let the two antialiased masks overlap by one device pixel along their shared edge.
+        const auto underlap = edge.top.translated (0, 1.0f / density);
+        if (i == 0)
+        {
+            wall.startNewSubPath (edge.top);
+            top.startNewSubPath (underlap);
+        }
+        else
+        {
+            wall.lineTo (edge.top);
+            top.lineTo (underlap);
+        }
+    }
+    for (auto it = edges.rbegin(); it != edges.rend(); ++it) wall.lineTo (it->bottom);
+    wall.closeSubPath();
+    for (size_t i = 1; i < segments; ++i)
+        top.lineTo (art.project (rim (facing + extent + (juce::MathConstants<float>::twoPi - 2 * extent)
+            * static_cast<float> (i) / segments), zTop));
+    top.closeSubPath();
     {
         juce::Graphics::ScopedSaveState surface (g);
-        juce::Path mask;
-        mask.addEllipse (topCentre.x - radius * units, topCentre.y - radius * units * art.sinElevation,
-                         radius * units * 2, radius * units * art.sinElevation * 2);
-        g.reduceClipRegion (mask);
+        g.reduceClipRegion (top);
         art.draw (g, right ? "tape_pack_top_right" : "tape_pack_top_left");
     }
     const auto& side = art.layer (right ? "tape_pack_side_right" : "tape_pack_side_left").image;
     if (side.isNull()) return;
-    const auto rx = radius * units, ry = rx * art.sinElevation;
-    const auto depth = (zTop - zBottom) * units * art.cosElevation;
-    const auto cx = topCentre.x, cy = topCentre.y;
-    constexpr float kappa = 0.55228475f;
-    juce::Path wall;
-    wall.startNewSubPath (cx - rx, cy);
-    wall.cubicTo (cx - rx, cy + kappa * ry, cx - kappa * rx, cy + ry, cx, cy + ry);
-    wall.cubicTo (cx + kappa * rx, cy + ry, cx + rx, cy + kappa * ry, cx + rx, cy);
-    wall.lineTo (cx + rx, cy + depth);
-    wall.cubicTo (cx + rx, cy + depth + kappa * ry, cx + kappa * rx, cy + depth + ry, cx, cy + depth + ry);
-    wall.cubicTo (cx - kappa * rx, cy + depth + ry, cx - rx, cy + depth + kappa * ry, cx - rx, cy + depth);
-    wall.closeSubPath();
-
     // A single coverage mask keeps antialiasing on the cylinder perimeter.
     // The material field varies continuously with surface normal and height.
-    const auto density = g.getInternalContext().getPhysicalPixelScaleFactor();
     const auto area = wall.getBounds().expanded (1 / density);
     const int width = static_cast<int> (std::ceil (area.getWidth() * density));
     const int height = static_cast<int> (std::ceil (area.getHeight() * density));
-    juce::Image field (juce::Image::RGB, width, height, false, juce::SoftwareImageType());
+    juce::Image field (juce::Image::RGB, width, height, true, juce::SoftwareImageType());
     {
         juce::Image::BitmapData source (side, juce::Image::BitmapData::readOnly);
         juce::Image::BitmapData target (field, juce::Image::BitmapData::writeOnly);
+        const auto px = area.getWidth() / static_cast<float> (width);
+        const auto py = area.getHeight() / static_cast<float> (height);
+        size_t next = 1;
         for (int x = 0; x < width; ++x)
         {
-            const auto worldX = area.getX() + (static_cast<float> (x) + 0.5f) * area.getWidth() / static_cast<float> (width);
-            const auto normalX = juce::jlimit (-1.0f, 1.0f, (worldX - cx) / rx);
-            const auto curveTop = cy + ry * std::sqrt (juce::jmax (0.0f, 1 - normalX * normalX));
-            const auto sourceX = (normalX + 1) * 0.5f * static_cast<float> (source.width - 1);
+            const auto worldX = area.getX() + (static_cast<float> (x) + 0.5f) * px;
+            while (next < segments && edges[next].top.x < worldX) ++next;
+            const auto& a = edges[next - 1];
+            const auto& b = edges[next];
+            const auto t = juce::jlimit (0.0f, 1.0f, (worldX - a.top.x) / (b.top.x - a.top.x));
+            const auto curveTop = std::lerp (a.top.y, b.top.y, t);
+            const auto depth = std::lerp (a.bottom.y, b.bottom.y, t) - curveTop;
+            const auto sourceX = std::lerp (a.u, b.u, t) * static_cast<float> (source.width - 1);
             const auto x0 = static_cast<int> (sourceX), x1 = juce::jmin (source.width - 1, x0 + 1);
             const auto fractionX = sourceX - static_cast<float> (x0);
-            for (int y = 0; y < height; ++y)
+            // Only shade the tape band. Include the steep silhouette at both tangent points.
+            const auto padding = 2.0f + std::abs (b.top.y - a.top.y) / (b.top.x - a.top.x) * px / py;
+            const auto firstRow = juce::jmax (0, static_cast<int> ((curveTop - area.getY()) / py - padding));
+            const auto lastRow = juce::jmin (height, static_cast<int> ((curveTop + depth - area.getY()) / py + padding) + 1);
+            for (int y = firstRow; y < lastRow; ++y)
             {
-                const auto worldY = area.getY() + (static_cast<float> (y) + 0.5f) * area.getHeight() / static_cast<float> (height);
+                const auto worldY = area.getY() + (static_cast<float> (y) + 0.5f) * py;
                 const auto sourceY = juce::jlimit (0.0f, 1.0f, (worldY - curveTop) / depth) * static_cast<float> (source.height - 1);
                 const auto y0 = static_cast<int> (sourceY), y1 = juce::jmin (source.height - 1, y0 + 1);
                 const auto upper = source.getPixelColour (x0, y0).interpolatedWith (source.getPixelColour (x1, y0), fractionX);
@@ -311,9 +385,15 @@ void TapeMachineArtwork::changeListenerCallback (juce::ChangeBroadcaster*)
     if (onReady) onReady();
 }
 
-void TapeMachineArtwork::draw (juce::Graphics& g, Rect bounds, const Frame& frame)
+TapeMachineArtwork::ControlPanel TapeMachineArtwork::controlPanel() const
 {
-    if (bounds.isEmpty()) return;
+    const auto& layer = resources->forDrawing().layer ("tape_panel");
+    return { layer.image, layer.description["layout"] };
+}
+
+TapeMachineArtwork::ReelPlanes TapeMachineArtwork::draw (juce::Graphics& g, Rect bounds, const Frame& frame, const juce::Image& reelLabel)
+{
+    if (bounds.isEmpty()) return {};
     const auto& art = resources->forDrawing();
     const auto& deck = art.layer ("tape_deck_lower");
     const auto visible = deck.description["visibleBounds"];
@@ -322,11 +402,13 @@ void TapeMachineArtwork::draw (juce::Graphics& g, Rect bounds, const Frame& fram
     const auto contentLeft = deckOrigin.x + static_cast<float> (visible[0]) * pixelScale;
     const auto contentWidth = static_cast<float> (visible[2]) * pixelScale;
     const auto contentBottom = deckOrigin.y + (static_cast<float> (visible[1]) + static_cast<float> (visible[3])) * pixelScale;
-    constexpr float contentTop = -202;
+    const auto& reel = art.layer ("tape_plate_left_atlas");
+    const auto contentTop = -units * static_cast<float> (reel.description["worldProjectionBounds"][3]);
     const auto scale = juce::jmin (bounds.getWidth() / contentWidth, bounds.getHeight() / (contentBottom - contentTop));
     juce::Graphics::ScopedSaveState saved (g);
-    g.addTransform (juce::AffineTransform::scale (scale).translated (
-        bounds.getCentreX() - (contentLeft + contentWidth * 0.5f) * scale, bounds.getBottom() - contentBottom * scale));
+    const auto placement = juce::AffineTransform::scale (scale).translated (
+        bounds.getCentreX() - (contentLeft + contentWidth * 0.5f) * scale, bounds.getBottom() - contentBottom * scale);
+    g.addTransform (placement);
     const auto left = art.position ("reel_left"), right = art.position ("reel_right");
     const auto leftRadius = static_cast<float> (tapeRadius (frame.progress, true) * 10);
     const auto rightRadius = static_cast<float> (tapeRadius (frame.progress, false) * 10);
@@ -337,9 +419,20 @@ void TapeMachineArtwork::draw (juce::Graphics& g, Rect bounds, const Frame& fram
     drawPack (g, art, right, rightRadius, true);
     art.draw (g, "tape_plate_left_atlas", frame.supplyAngle);
     art.draw (g, "tape_plate_right_atlas", frame.takeupAngle);
+    const auto plateZ = art.dimension ("reel", "plateZ");
+    if (reelLabel.isValid())
+    {
+        const auto half = static_cast<float> (reelLabel.getWidth()) * .5f;
+        g.drawImageTransformed (reelLabel, juce::AffineTransform::translation (-half, -half)
+            .scaled (reelLabelRadius / half).rotated (static_cast<float> (-frame.supplyAngle))
+            .followedBy (art.plane (left, plateZ + .026f)));
+    }
     art.draw (g, "tape_hub_left_atlas", frame.supplyAngle);
     art.draw (g, "tape_hub_right_atlas", frame.takeupAngle);
     art.draw (g, "tape_front_kit", frame.engagement);
+    const auto radius = juce::AffineTransform::scale (art.dimension ("reel", "radius"));
+    return { radius.followedBy (art.plane (left, plateZ)).followedBy (placement),
+             radius.followedBy (art.plane (right, plateZ)).followedBy (placement) };
 }
 
 double TapeMachineArtwork::tapeRadius (double progress, bool supply)

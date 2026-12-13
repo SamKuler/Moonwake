@@ -1,12 +1,12 @@
 """Export continuous tape material fields from one authoring scene."""
 import os,sys,runpy,math,json,struct,zlib,time
 import bpy,numpy as np
-from mathutils import Vector
+
 ROOT=os.path.dirname(os.path.abspath(__file__))
 OUT=os.path.join(ROOT,'shared-scene-v2');os.makedirs(OUT,exist_ok=True)
 sys.argv.append('--skip-preview')
 S=runpy.run_path(os.path.join(ROOT,'build_scene.py'))
-scene=S['scene'];camera=scene.camera;groups=S['groups'];theta=math.radians(18)
+scene=S['scene'];groups=S['groups'];projection=S['projection']
 scene.cycles.samples=40
 entries={}
 material_field_pass=False
@@ -27,12 +27,6 @@ def primary(objects):
             # Direct illumination reaches the tape independently of aperture phase.
             obj.visible_camera=False;obj.visible_shadow=False
 
-def projected_bounds(objects):
-    bpy.context.view_layer.update();deps=bpy.context.evaluated_depsgraph_get()
-    pts=[o.matrix_world @ Vector(p) for src in objects for o in [src.evaluated_get(deps)] for p in o.bound_box]
-    xs=[p.x for p in pts];qs=[p.y*math.sin(theta)+p.z*math.cos(theta) for p in pts]
-    return [min(xs),min(qs),max(xs),max(qs)]
-
 def read_pixels(path):
     image=bpy.data.images.load(path,check_existing=False);w,h=image.size[:]
     pixels=np.empty(w*h*4,dtype=np.float32);image.pixels.foreach_get(pixels)
@@ -40,17 +34,14 @@ def read_pixels(path):
     return pixels.reshape(h,w,4)
 
 def export(name,objects,anchor,ppu=200,extra=None):
-    x0,q0,x1,q1=projected_bounds(objects)
-    width=math.ceil((x1-x0)*ppu-1e-4)+32;height=math.ceil((q1-q0)*ppu-1e-4)+32
-    cx=(x0+x1)/2;cq=(q0+q1)/2;target=(cx,cq*math.sin(theta),cq*math.cos(theta))
-    S['setup_camera'](width,height,ppu,target);primary(objects)
+    frame=projection.frame(scene,projection.bounds(objects),anchor,ppu)
+    width,height=frame.pop('frameSize')
+    primary(objects)
     path=os.path.join(OUT,name+'.png');S['render'](path)
     rgba=read_pixels(path);yy,xx=np.where(rgba[:,:,3]>.005)
-    aq=anchor[1]*math.sin(theta)+anchor[2]*math.cos(theta)
-    entry={'file':name+'.png','kind':'projected-component','pixelSize':[width,height],'worldAnchor':anchor,
-           'pivotPixels':[width/2+ppu*(anchor[0]-cx),height/2-ppu*(aq-cq)],'exportPPU':ppu,
+    entry={**frame,'file':name+'.png','kind':'projected-component','pixelSize':[width,height],
            'visibleBounds':[int(xx.min()),int(height-1-yy.max()),int(xx.max()-xx.min()+1),int(yy.max()-yy.min()+1)],
-           'worldProjectionBounds':[x0,q0,x1,q1],'scalePolicy':'uniform','alpha':'straight',
+           'scalePolicy':'uniform','alpha':'straight',
            'lightingPolicy':'all authoring-scene secondary geometry and lights retained; primary visibility selects this layer'}
     if extra:entry.update(extra)
     if material_field_pass:
@@ -71,8 +62,10 @@ def write_png(path,rgba):
 def sample_world(rgba,entry,x,y,z):
     x=np.asarray(x);y=np.asarray(y);z=np.asarray(z)
     anchor=entry['worldAnchor'];pivot=entry['pivotPixels'];ppu=entry['exportPPU'];h,w=rgba.shape[:2]
-    fx=pivot[0]+ppu*(x-anchor[0])-.5
-    top_y=pivot[1]-ppu*((y-anchor[1])*math.sin(theta)+(z-anchor[2])*math.cos(theta))-.5
+    ax,aq=projection.project(*anchor)
+    px,pq=projection.project(x,y,z)
+    fx=pivot[0]+ppu*(px-ax)-.5
+    top_y=pivot[1]-ppu*(pq-aq)-.5
     fy=(h-1)-top_y
     ix=np.floor(fx).astype(int);iy=np.floor(fy).astype(int);tx=fx-ix;ty=fy-iy
     ix=np.clip(ix,0,w-2);iy=np.clip(iy,0,h-2)
@@ -87,12 +80,13 @@ for side,progress,cx in [('left',0,-2.47),('right',1,2.47)]:
         'use':'clip this fixed projected field to the instantaneous top ellipse; side pixels remain outside that clip'})
     u=np.linspace(-.999,.999,512);v=np.linspace(.015,.985,96)
     uu,vv=np.meshgrid(u,v)
-    x=cx+1.83*uu;y=1.52-1.83*np.sqrt(1-uu*uu);z=.79-.22*vv
+    bearing=math.atan2(projection.eye.y-1.52,-cx) + np.arcsin(uu)
+    x=cx+1.83*np.cos(bearing);y=1.52+1.83*np.sin(bearing);z=.79-.22*vv
     pixels=sample_world(rgba,entry,x,y,z);pixels[:,:,3]=1
     name='tape_pack_side_'+side;write_png(os.path.join(OUT,name+'.png'),pixels[::-1])
     entries[name]={'file':name+'.png','kind':'cylinder-sidewall-UV','pixelSize':[512,96],
         'worldAnchor':[cx,1.52-1.83,.68],'pivotPixels':[256,48],'visibleBounds':[0,0,512,96],'sourceExportPPU':320,'scalePolicy':'UV-mapped',
-        'u':'normal_x from -1 to +1','v':'image top z=0.79, image bottom z=0.57',
+        'u':'sine of angle from eye-facing normal','v':'image top z=0.79, image bottom z=0.57',
         'referenceRadiusWorld':1.83,'tapeTopZ':.79,'tapeBottomZ':.57,'heightScalePolicy':'fixed 0.22 world; radius changes horizontal/curved geometry only',
         'alpha':'opaque material field; runtime applies cylinder silhouette'}
     entries[name]['movingApertureShadowPolicy']=entry['movingApertureShadowPolicy']

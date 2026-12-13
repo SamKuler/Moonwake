@@ -14,7 +14,7 @@
       "font": {
         "$ref": "fonts.workspaceBody"
       },
-      "fontSize": 12,
+      "fontSize": 14,
       "color": {
         "$ref": "colors.tape.secondary"
       },

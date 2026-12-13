@@ -15,16 +15,19 @@ LAYERS = (
     'tape_hub_left_atlas', 'tape_hub_right_atlas',
     'tape_pack_top_left', 'tape_pack_top_right',
     'tape_pack_side_left', 'tape_pack_side_right',
-    'tape_rear_material_left', 'tape_rear_material_right',
+    'tape_rear_material_left', 'tape_rear_material_right', 'tape_panel',
 )
 
 
 def build(source, output):
-    divisor = 8
     contract = json.loads((source / 'asset-contract.json').read_text())
     contract['assets'] = {key: copy.deepcopy(contract['assets'][key]) for key in LAYERS}
     output.mkdir(parents=True, exist_ok=True)
     for key, entry in contract['assets'].items():
+        # Keep the fine key legends at one pixel per panel unit on the first paint.
+        divisor = entry['layout']['scale'] if key == 'tape_panel' else 8
+        if key == 'tape_panel':
+            entry['layout']['scale'] = 1
         with Image.open(source / entry['file']) as image:
             colour_info = dict(image.info)
             original = image.convert('RGBA')

@@ -549,11 +549,11 @@
         "y": 22
       },
       "color": {
-        "$ref": "colors.tape.active"
+        "$ref": "colors.tape.focus"
       },
-      "width": 1.2,
+      "width": 2,
       "cap": "butt",
-      "opacity": 0
+      "opacity": 1
     }
   ],
   "variants": {

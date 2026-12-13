@@ -24,7 +24,18 @@ public:
         bool hasPosition = false, playing = false;
     };
 
-    void draw (juce::Graphics&, juce::Rectangle<float>, const Frame&);
+    struct ControlPanel
+    {
+        juce::Image atlas;
+        juce::var layout;
+    };
+    [[nodiscard]] ControlPanel controlPanel() const;
+    static constexpr float panelHeight = 200.0f;
+    static constexpr double travelPerSecond = 0.24;
+    static constexpr float reelLabelRadius = 1.07f;
+    // Maps each unit disc to the painted flange in the caller's coordinates.
+    using ReelPlanes = std::array<juce::AffineTransform, 2>;
+    ReelPlanes draw (juce::Graphics&, juce::Rectangle<float>, const Frame&, const juce::Image& reelLabel = {});
     [[nodiscard]] static double tapeRadius (double progress, bool supply);
 
 private:

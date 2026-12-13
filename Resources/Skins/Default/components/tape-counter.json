@@ -23,6 +23,15 @@
           "bottom": 4
         }
       }
+    },
+    {
+      "id": "recess",
+      "type": "rect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 3
+      },
+      "fill": "#080A0CBA"
     }
   ]
 }

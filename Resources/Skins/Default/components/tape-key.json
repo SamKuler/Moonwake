@@ -50,10 +50,10 @@
   "controlStyle": {
     "iconBounds": {
       "x": {
-        "$expr": "(bounds.width-22)*0.5"
+        "$expr": "bounds.width*0.5 + 1.1476*min(bounds.width/170,bounds.height/152) - 11.0"
       },
       "y": {
-        "$expr": "bounds.height*0.5 + 20.5314146670*min(bounds.width/169,bounds.height/146)-22*0.5"
+        "$expr": "bounds.height*0.5 + 4.5883*min(bounds.width/170,bounds.height/152) - 11.0"
       },
       "width": 22,
       "height": 22

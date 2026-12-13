@@ -10,13 +10,13 @@
           "$expr": "(bounds.width - (min(20, bounds.width - 16)) - 16) / 2"
         },
         "y": {
-          "$expr": "bounds.height / 2 - 45.7386772618 * min(20, bounds.width - 16) / 63"
+          "$expr": "bounds.height / 2 - 63.5374 * min(20, bounds.width - 16) / 63"
         },
         "width": {
           "$expr": "min(20, bounds.width - 16)"
         },
         "height": {
-          "$expr": "127 * ((min(20, bounds.width - 16)) / 63)"
+          "$expr": "134 * ((min(20, bounds.width - 16)) / 63)"
         }
       },
       "source": "assets/tape/unified/tape_vu_toggle_up.png",
@@ -33,13 +33,13 @@
           "$expr": "(bounds.width - (min(20, bounds.width - 16)) - 16) / 2"
         },
         "y": {
-          "$expr": "bounds.height / 2 - 45.7386772618 * min(20, bounds.width - 16) / 63"
+          "$expr": "bounds.height / 2 - 63.5374 * min(20, bounds.width - 16) / 63"
         },
         "width": {
           "$expr": "min(20, bounds.width - 16)"
         },
         "height": {
-          "$expr": "127 * ((min(20, bounds.width - 16)) / 63)"
+          "$expr": "134 * ((min(20, bounds.width - 16)) / 63)"
         }
       },
       "source": "assets/tape/unified/tape_vu_toggle_middle.png",
@@ -56,13 +56,13 @@
           "$expr": "(bounds.width - (min(20, bounds.width - 16)) - 16) / 2"
         },
         "y": {
-          "$expr": "bounds.height / 2 - 45.7386772618 * min(20, bounds.width - 16) / 63"
+          "$expr": "bounds.height / 2 - 63.5374 * min(20, bounds.width - 16) / 63"
         },
         "width": {
           "$expr": "min(20, bounds.width - 16)"
         },
         "height": {
-          "$expr": "127 * ((min(20, bounds.width - 16)) / 63)"
+          "$expr": "134 * ((min(20, bounds.width - 16)) / 63)"
         }
       },
       "source": "assets/tape/unified/tape_vu_toggle_down.png",

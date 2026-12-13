@@ -5,18 +5,16 @@ import math
 def build_console(context):
     bpy, scene, groups = (context[key] for key in ('bpy', 'scene', 'groups'))
     box, cyl, ring = (context[key] for key in ('box', 'cyl', 'ring'))
-    face, cap, steel, dark, plastic, slotmat = (
-        context[key] for key in ('face', 'cap', 'steel', 'dark', 'plastic', 'slotmat'))
+    cap, steel, dark, plastic, slotmat = (
+        context[key] for key in ('cap', 'steel', 'dark', 'plastic', 'slotmat'))
     from mathutils import Matrix, Vector
 
-    theta = math.radians(18)
-    sine, cosine = math.sin(theta), math.cos(theta)
-    front_y, top_z = -2.73, -.22
-    top_q = front_y * sine + top_z * cosine
+    projection = context['projection']
+    front_y, top_z = projection.lip.y, projection.lip.z
+    top_q = projection.project(*projection.lip)[1]
 
-    obsolete = [obj for obj in scene.objects if obj.type == 'MESH' and (
-        str(obj.get('assetGroup', '')).startswith(('key_', 'export_key_', 'console_', 'bezel_', 'knob'))
-        or obj.name.startswith(('Front console rail', 'Dark console lower edge')))]
+    obsolete = [obj for obj in scene.objects if obj.type == 'MESH'
+                and str(obj.get('assetGroup', '')).startswith('key_')]
     removed_names = [obj.name for obj in obsolete]
     for obj in obsolete:
         bpy.data.objects.remove(obj, do_unlink=True)
@@ -24,7 +22,7 @@ def build_console(context):
         groups[name] = [obj for obj in scene.objects if obj.get('assetGroup') == name]
 
     def world_point(x, y):
-        return [(x - 500) / 100, front_y, top_z - y / (100 * cosine)]
+        return [(x - 500) / 100, front_y, top_z - y / 100]
 
     def projected_bounds(objects):
         bpy.context.view_layer.update()
@@ -33,33 +31,25 @@ def build_console(context):
                   for obj in objects for evaluated in [obj.evaluated_get(deps)]
                   for point in evaluated.bound_box]
         xs = [point.x for point in points]
-        qs = [point.y * sine + point.z * cosine for point in points]
+        qs = [point.z for point in points]
         return [min(xs), min(qs), max(xs), max(qs)]
 
     def align_projected(objects, rect):
         x, y, width, height = rect
         bounds = projected_bounds(objects)
         target_x = (x + width * .5 - 500) / 100
-        target_q = top_q - (y + height * .5) / 100
+        target_q = top_z - (y + height * .5) / 100
         delta = Vector((target_x - (bounds[0] + bounds[2]) * .5, 0,
-                        (target_q - (bounds[1] + bounds[3]) * .5) / cosine))
+                        (target_q - (bounds[1] + bounds[3]) * .5)))
         for obj in objects:
             obj.location += delta
         bpy.context.view_layer.update()
         return delta
 
-    # The panel top is the continuation of the front lip, with a small machined edge.
-    panel_group = 'console_panel'
-    panel_height = 2 / cosine
-    panel_centre = world_point(500, 100)
-    panel_centre[1] += .08
-    box('Console continuous front face', panel_centre,
-        (10, .16, panel_height), face, panel_group, .018)
-
     def bezel(name, rect):
         x, y, width, height = rect
         centre = world_point(x + width * .5, y + height * .5)
-        w, h, edge, depth = width / 100, height / (100 * cosine), .035, .035
+        w, h, edge, depth = width / 100, height / 100, .035, .035
         box(name + ' dark rebate', (centre[0], front_y - depth * .5, centre[2]),
             (w, depth, h), slotmat, name, .018)
         for side in (-1, 1):
@@ -94,7 +84,7 @@ def build_console(context):
         box(key_name + ' dark key recess', (0, 0, .17), (.67, .63, .07), slotmat, group, .025)
         keycap = box(key_name + ' moving keycap', (0, 0, .31), (.57, .53, .20), plastic, group, .028)
         scale_x = rect[2] / 100 / .76
-        scale_yz = rect[3] / 100 / (.72 * cosine + (.41 - .005) * sine)
+        scale_yz = rect[3] / 100 / .72
         origin = world_point(rect[0] + rect[2] * .5, rect[1] + rect[3] * .5)
         # Seat the metal key well on the control-bank rim face.
         origin[1] -= .056
@@ -143,9 +133,6 @@ def build_console(context):
     knob_anchor = [knob_origin[i] + shift[i] for i in range(3)]
 
     assets = {
-        'tape_console_panel': {'group': panel_group, 'worldAnchor': panel_centre,
-            'extra': {'scalePolicy': 'nine-slice', 'logicalReferenceSize': [1000, 200],
-                      'recommendedDestinationInsetsLogicalPixels': {'left': 3, 'top': 1, 'right': 3, 'bottom': 3}}},
         'tape_control_bezel': {'group': 'console_vu_left', 'worldAnchor': bezel_anchors['console_vu_left'],
             'extra': {'scalePolicy': 'nine-slice', 'logicalReferenceSize': [148, 87],
                       'recommendedDestinationInsetsLogicalPixels': {'left': 4, 'top': 4, 'right': 4, 'bottom': 4},
@@ -167,7 +154,19 @@ def build_console(context):
                           'faceCenterWorld': record['faceCenterUpWorld' if state == 'up' else 'faceCenterDownWorld']}}
 
     console_objects = [obj for name, objects in groups.items() if name.startswith('console_') for obj in objects]
+    # Assemble in panel coordinates, then tilt the complete surface towards the eye.
+    transform = projection.panel
+    bpy.context.view_layer.update()
+    for record in key_records.values():
+        for key in ('worldAnchor', 'capUpLocationWorld', 'faceCenterUpWorld', 'faceCenterDownWorld'):
+            record[key] = list(transform @ Vector(record[key]))
+        record['capDownTranslationWorld'] = list(transform.to_3x3() @ Vector(record['capDownTranslationWorld']))
+    for item in assets.values():
+        item['worldAnchor'] = list(transform @ Vector(item['worldAnchor']))
+        if 'faceCenterWorld' in item['extra']:
+            item['extra']['faceCenterWorld'] = list(transform @ Vector(item['extra']['faceCenterWorld']))
     for obj in console_objects:
+        obj.matrix_world = transform @ obj.matrix_world
         obj.hide_render = False
         obj.visible_camera = True
         obj.visible_diffuse = obj.visible_glossy = obj.visible_shadow = obj.visible_transmission = True

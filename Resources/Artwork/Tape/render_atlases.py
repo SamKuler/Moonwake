@@ -7,7 +7,8 @@ import sys
 import time
 
 import bpy
-from mathutils import Vector
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import projection
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--scene', required=True)
@@ -20,8 +21,6 @@ out = Path(args.output_dir)
 (out / 'frames').mkdir(parents=True, exist_ok=True)
 bpy.ops.wm.open_mainfile(filepath=str(Path(args.scene).resolve()))
 scene = bpy.context.scene
-camera = scene.camera
-theta = math.radians(18)
 scene.cycles.samples = 40
 scene.render.use_persistent_data = True
 if args.metal:
@@ -38,34 +37,6 @@ scene.render.image_settings.file_format = 'PNG'
 scene.render.image_settings.color_mode = 'RGBA'
 scene.render.image_settings.color_depth = '8'
 baseline = {o: (o.hide_render, o.visible_camera) for o in scene.objects if o.type == 'MESH'}
-
-
-def projected_bounds(objects):
-    bpy.context.view_layer.update()
-    deps = bpy.context.evaluated_depsgraph_get()
-    points = [obj.matrix_world @ Vector(v)
-              for original in objects for obj in [original.evaluated_get(deps)]
-              for v in obj.bound_box]
-    xs = [p.x for p in points]
-    qs = [p.y * math.sin(theta) + p.z * math.cos(theta) for p in points]
-    return [min(xs), min(qs), max(xs), max(qs)]
-
-
-def frame(rect, anchor):
-    x0, q0, x1, q1 = rect
-    width = math.ceil((x1 - x0) * args.ppu - 1e-4) + 32
-    height = math.ceil((q1 - q0) * args.ppu - 1e-4) + 32
-    cx, cq = (x0 + x1) / 2, (q0 + q1) / 2
-    target = Vector((cx, cq * math.sin(theta), cq * math.cos(theta)))
-    scene.render.resolution_x, scene.render.resolution_y = width, height
-    scene.render.resolution_percentage = 100
-    camera.data.ortho_scale = max(width, height) / args.ppu
-    camera.location = target + Vector((0, -20 * math.cos(theta), 20 * math.sin(theta)))
-    camera.rotation_euler = (target - camera.location).to_track_quat('-Z', 'Y').to_euler()
-    aq = anchor[1] * math.sin(theta) + anchor[2] * math.cos(theta)
-    return {'frameSize': [width, height], 'worldAnchor': anchor,
-            'pivotPixels': [width / 2 + args.ppu * (anchor[0] - cx), height / 2 - args.ppu * (aq - cq)],
-            'exportPPU': args.ppu, 'worldProjectionBounds': rect}
 
 
 def primary(objects):
@@ -96,8 +67,8 @@ for side in ('left', 'right'):
     handle = next(o for o in hub if o.name.startswith('Hub horizontal spindle grip'))
     for kind, period, columns in (('plate', 120, 8), ('hub', 180, 10)):
         group = parts[side][kind]
-        rect = projected_bounds(group)
-        entry = frame(rect, anchor)
+        rect = projection.bounds(group)
+        entry = projection.frame(scene, rect, anchor, args.ppu)
         count = round(period / args.step)
         rows = math.ceil(count / columns)
         asset_id = 'tape_' + kind + '_' + side + '_atlas'

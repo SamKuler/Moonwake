@@ -6,23 +6,24 @@ ROOT=os.path.dirname(os.path.abspath(__file__))
 OUT=os.path.join(ROOT,'vu-toggle-v1');os.makedirs(OUT,exist_ok=True)
 sys.argv.append('--skip-preview')
 S=runpy.run_path(os.path.join(ROOT,'build_scene.py'))
-scene=S['scene'];camera=scene.camera;groups=S['groups'];theta=math.radians(18);ppu=320
+scene=S['scene'];groups=S['groups'];projection=S['projection'];ppu=320
 scene.cycles.samples=48;scene.render.use_persistent_data=True
-group='vu_reference_toggle';x=0.0;panel_y=-2.73;z=-.22-1/math.cos(theta)
-origin=Vector((x,panel_y,z));rotation=Matrix.Translation(origin)@Matrix.Rotation(math.pi/2,4,'X')
+group='vu_reference_toggle';x=0.0;panel_y=projection.lip.y;z=projection.lip.z-1
+origin=projection.panel@Vector((x,panel_y,z))
+rotation=Matrix.Translation(origin)@Matrix.Rotation(math.pi/2-projection.elevation,4,'X')
 base=[]
 base.append(S['cyl']('VU toggle circular mounting washer',(0,0,.015),.085,.028,S['cap'],group,.006,128))
 base.append(S['cyl']('VU toggle mounting nut',(0,0,.040),.066,.036,S['steel'],group,.005,6))
 base.append(S['cyl']('VU toggle dark pivot socket',(0,0,.065),.046,.038,S['dark'],group,.006,128))
 bpy.context.view_layer.update()
 for obj in base:obj.matrix_world=rotation@obj.matrix_world
-pivot=Vector((x,panel_y-.078,z))
+pivot=projection.panel@Vector((x,panel_y-.078,z))
 bpy.ops.mesh.primitive_uv_sphere_add(segments=48,ring_count=24,radius=.038,location=pivot)
 ball=bpy.context.object;ball.name='VU toggle spherical pivot';S['register'](ball,S['steel'],group)
 for poly in ball.data.polygons:poly.use_smooth=True
 base.append(ball)
 
-direction=Vector((0,-1,0));length=.180;start=pivot+direction*.015
+direction=projection.panel.to_3x3()@Vector((0,-1,0));length=.180;start=pivot+direction*.015
 bpy.ops.mesh.primitive_cone_add(vertices=96,radius1=.018,radius2=.027,depth=length,location=start+direction*length/2)
 rod=bpy.context.object;rod.name='VU toggle tapered metal lever';rod.rotation_euler=direction.to_track_quat('Z','Y').to_euler()
 S['register'](rod,S['steel'],group);S['finish'](rod,.007)
@@ -39,20 +40,17 @@ def pose(angle_degrees):
     bpy.context.view_layer.update()
     return motion@tip_centre
 
-def bounds(objects):
-    deps=bpy.context.evaluated_depsgraph_get()
-    points=[o.matrix_world@Vector(v) for obj in objects for o in [obj.evaluated_get(deps)] for v in o.bound_box]
-    xs=[p.x for p in points];qs=[p.y*math.sin(theta)+p.z*math.cos(theta) for p in points]
-    return [min(xs),min(qs),max(xs),max(qs)]
+bounds=projection.bounds
 
 poses=[('up',40,-18),('middle',0,-12),('down',-40,-6)]
 rects=[]
 for _,angle,_ in poses:pose(angle);rects.append(bounds(groups[group]))
 rect=[min(r[0] for r in rects),min(r[1] for r in rects),max(r[2] for r in rects),max(r[3] for r in rects)]
-x0,q0,x1,q1=rect;pad=4;width=math.ceil((x1-x0)*ppu-1e-4)+pad*2;height=math.ceil((q1-q0)*ppu-1e-4)+pad*2
-cx=(x0+x1)/2;cq=(q0+q1)/2;target=Vector((cx,cq*math.sin(theta),cq*math.cos(theta)))
-S['setup_camera'](width,height,ppu,target)
-def pixel(point):return [width/2+ppu*(point[0]-cx),height/2-ppu*(point[1]*math.sin(theta)+point[2]*math.cos(theta)-cq)]
+width,height=projection.frame(scene,rect,list(pivot),ppu,pad=4)['frameSize']
+cx,cq=(rect[0]+rect[2])/2,(rect[1]+rect[3])/2
+def pixel(point):
+    px,q=projection.project(*point)
+    return [width/2+ppu*(px-cx),height/2-ppu*(q-cq)]
 def pixel_rect(r):
     a=[width/2+ppu*(r[0]-cx),height/2-ppu*(r[3]-cq)];b=[width/2+ppu*(r[2]-cx),height/2-ppu*(r[1]-cq)]
     return [a[0],a[1],b[0]-a[0],b[1]-a[1]]

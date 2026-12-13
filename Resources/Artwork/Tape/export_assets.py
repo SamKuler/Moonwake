@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 
+from pack_panel import pack_panel
+
 parser = argparse.ArgumentParser()
 parser.add_argument('--output-dir', required=True)
 parser.add_argument('--blender', default='blender')
@@ -16,15 +18,15 @@ source = Path(__file__).resolve().parent
 output = Path(args.output_dir).resolve()
 work = output / 'authoring'
 work.mkdir(parents=True, exist_ok=True)
-for name in ('build_scene.py', 'console_scene_setup.py', 'prepare_final_scene.py',
+for name in ('projection.py', 'build_scene.py', 'console_scene_setup.py', 'prepare_final_scene.py',
              'export_layers.py', 'export_console.py', 'crop_console.py',
              'render_atlases.py', 'pack_atlases.py', 'engagement_geometry.py',
-             'render_engagement.py', 'export_vu_toggle.py', 'build_joint_body.py'):
+             'render_engagement.py', 'export_vu_toggle.py', 'build_joint_body.py', 'render_panel.py'):
     shutil.copy2(source / name, work / name)
 
 
 def blender(script, *arguments):
-    command = [args.blender, '--background', '--python-exit-code', '1', '--python', str(script)]
+    command = [args.blender, '--background', '--factory-startup', '--python-exit-code', '1', '--python', str(script)]
     if arguments:
         command += ['--', *map(str, arguments)]
     subprocess.run(command, check=True)
@@ -34,7 +36,7 @@ blender(work / 'prepare_final_scene.py')
 scene = work / 'shared-scene-v2'
 blender(work / 'export_layers.py')
 # Console authoring writes alongside its script and its contract.
-for name in ('export_console.py', 'crop_console.py'):
+for name in ('projection.py', 'export_console.py', 'crop_console.py'):
     shutil.copy2(work / name, scene / name)
 blender(scene / 'export_console.py', scene / 'complete-scene.blend', scene / 'console-scene-contract.json')
 subprocess.run([sys.executable, str(scene / 'crop_console.py')], check=True)
@@ -45,6 +47,7 @@ subprocess.run([sys.executable, str(work / 'pack_atlases.py'), '--input-dir', st
 engagement = work / 'engagement-v1' / 'atlas'
 blender(work / 'render_engagement.py', '--output-dir', engagement,
         *(['--metal'] if args.metal else []))
+subprocess.run([sys.executable, str(work / 'build_joint_body.py'), '--input-dir', str(engagement)], check=True)
 subprocess.run([sys.executable, str(work / 'pack_atlases.py'), '--input-dir', str(engagement)], check=True)
 blender(work / 'export_vu_toggle.py')
 toggle = work / 'vu-toggle-v1'
@@ -54,6 +57,7 @@ groups = [(scene, json.loads((scene / 'layer-assets.json').read_text())),
           (scene, json.loads((scene / 'console-assets.json').read_text())['assets']),
           (atlas, json.loads((atlas / 'atlas-contract-packed.json').read_text())['assets']),
           (engagement, json.loads((engagement / 'atlas-contract-packed.json').read_text())['assets']),
+          (engagement, json.loads((engagement / 'body-assets.json').read_text())),
           (toggle, json.loads((toggle / 'vu-toggle-contract.json').read_text())['assets'])]
 manifest = {'schema': 'MoonwakeTapeAssetManifest/1', 'files': []}
 for folder, entries in groups:
@@ -63,17 +67,11 @@ for folder, entries in groups:
         shutil.copy2(folder / entry['file'], target)
         manifest['files'].append({'asset': asset_id, 'file': target.name,
                                   'sha256': hashlib.sha256(target.read_bytes()).hexdigest()})
-(output / 'asset-contract.json').write_text(json.dumps(contract, indent=2) + '\n')
-subprocess.run([sys.executable, str(work / 'build_joint_body.py'),
-                '--source', str(output / 'tape_console_panel.png'),
-                '--contract', str(output / 'asset-contract.json'),
-                '--output-dir', str(output)], check=True)
-body = json.loads((output / 'joint-body-contract.json').read_text())['assets']
-contract['assets'].update(body)
-for asset_id, entry in body.items():
-    target = output / entry['file']
-    manifest['files'].append({'asset': asset_id, 'file': target.name,
-                             'sha256': hashlib.sha256(target.read_bytes()).hexdigest()})
+panel = work / 'panel'
+blender(work / 'render_panel.py', '--output-dir', panel, *(['--metal'] if args.metal else []))
+entry = pack_panel(panel, output)
+contract['assets']['tape_panel'] = entry
+manifest['files'].append({'asset': 'tape_panel', 'file': entry['file'], 'sha256': entry['sha256']})
 (output / 'asset-contract.json').write_text(json.dumps(contract, indent=2) + '\n')
 subprocess.run([sys.executable, str(source / 'build_startup_assets.py'),
                 '--source-dir', str(output), '--output-dir', str(output / 'startup')], check=True)

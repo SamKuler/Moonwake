@@ -9,7 +9,26 @@
         "anchor": "bounds"
       },
       "fill": {
-        "$ref": "colors.tape.background"
+        "$ref": "gradients.tape.light"
+      }
+    },
+    {
+      "id": "floor",
+      "type": "rect",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "bounds.height - token.metrics.tapeRackBottomInset - 18"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": {
+          "$expr": "token.metrics.tapeRackBottomInset + 18"
+        }
+      },
+      "fill": {
+        "$ref": "gradients.tape.floor"
       }
     }
   ]

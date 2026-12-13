@@ -2,129 +2,134 @@
   "schema": "MoonwakeTapeAssetManifest/1",
   "files": [
     {
-      "asset": "tape_plate_left_atlas",
-      "file": "Resources/Artwork/Tape/tape_plate_left_atlas.png",
-      "sha256": "f4b3b9a2553edc998fa2bc71891ac9de7db1a13d6e0b5e55f0c22f06f22f2807"
-    },
-    {
-      "asset": "tape_hub_left_atlas",
-      "file": "Resources/Artwork/Tape/tape_hub_left_atlas.png",
-      "sha256": "57a54932cab52c4b26ba348297a8b4e622c0d3f3619fc8b918c7194bbe27cfbc"
-    },
-    {
-      "asset": "tape_plate_right_atlas",
-      "file": "Resources/Artwork/Tape/tape_plate_right_atlas.png",
-      "sha256": "5b8507e158245e92fb2da4bb717c14b6bee30102dc6ac342226168bde58b882d"
-    },
-    {
-      "asset": "tape_hub_right_atlas",
-      "file": "Resources/Artwork/Tape/tape_hub_right_atlas.png",
-      "sha256": "6adeaef88ffba1ab7949729d913db51b48fe18d5c1e005c3339874bcada6031b"
-    },
-    {
-      "asset": "tape_deck_lower",
-      "file": "Resources/Artwork/Tape/tape_deck_lower_engagement_atlas.png",
-      "sha256": "893866be75abbd0d47d3a9887ecf57c5c4cc098b84bd5058563067e912a917fc"
-    },
-    {
-      "asset": "tape_front_kit",
-      "file": "Resources/Artwork/Tape/tape_front_kit_engagement_atlas.png",
-      "sha256": "8d644ea555fde1e862d72b595675a59b001cbcc67e2b353f471d1470389fd900"
-    },
-    {
       "asset": "tape_pack_top_left",
-      "file": "Resources/Artwork/Tape/tape_pack_top_left.png",
-      "sha256": "0715f4568c6e81dcbd62a86c82cfea7724431fb5c9409499c47698859eba3717"
+      "file": "tape_pack_top_left.png",
+      "sha256": "39db0e178f0586ec7996e3530aedf2b2cee6182ba52290ab37754968bc988dc6"
     },
     {
       "asset": "tape_pack_side_left",
-      "file": "Resources/Artwork/Tape/tape_pack_side_left.png",
-      "sha256": "6791304e060ea6cfee5b31e13eabbc67f54a08e25deacfbf73cd50a64b5985d5"
+      "file": "tape_pack_side_left.png",
+      "sha256": "c533b365da5c19109c9fa8cbda9828bb4c7b724f8259ecbeadaaf8ea309b0ffc"
     },
     {
       "asset": "tape_pack_top_right",
-      "file": "Resources/Artwork/Tape/tape_pack_top_right.png",
-      "sha256": "66473ae13fd77b8454960d0570472566387a8bbd15fdf1dc8a51579041795b6e"
+      "file": "tape_pack_top_right.png",
+      "sha256": "44a5c5343473fb6dd0437926e347ec912bbe1cf23ca11dd6292bc571bc03ba0c"
     },
     {
       "asset": "tape_pack_side_right",
-      "file": "Resources/Artwork/Tape/tape_pack_side_right.png",
-      "sha256": "ddc118f5b044cecef3acad3256de3590dfecd94dd5aefdc517639affcc6d11b7"
+      "file": "tape_pack_side_right.png",
+      "sha256": "5a3dc44829f55566b8a15ba067648bc0b81d352931db354d040b41c36bfd1de9"
     },
     {
       "asset": "tape_rear_material_left",
-      "file": "Resources/Artwork/Tape/tape_rear_material_left.png",
-      "sha256": "a0f01651df8afd93fbbd164cba70db719cd460ee8c0fc65fe11eb6f956531fff"
+      "file": "tape_rear_material_left.png",
+      "sha256": "b1c9d9a64602ea83c376f7c33f640557e19b88678fe9d117664ea8e9fdefb379"
     },
     {
       "asset": "tape_rear_material_right",
-      "file": "Resources/Artwork/Tape/tape_rear_material_right.png",
-      "sha256": "3c47247c06430f805a4a49553324337f96f96214b0227e60cbe25de22a2d2171"
+      "file": "tape_rear_material_right.png",
+      "sha256": "17cf09725f3fe8c835ade4cead182cd6f058148ad080ef5598e5216fcd963bd1"
     },
     {
       "asset": "tape_console_panel",
-      "file": "Resources/Skins/Default/assets/tape/unified/tape_console_panel.png",
-      "sha256": "4f926fc43c11f47a53817dbbfd604163326618328bf2ebc22ada614a322825d6"
+      "file": "tape_console_panel.png",
+      "sha256": "ddd46aa8f73610103afb882a084f2ae9e24543e3ab9d33277e0fad116d0c427d"
     },
     {
       "asset": "tape_control_bezel",
-      "file": "Resources/Skins/Default/assets/tape/unified/tape_control_bezel.png",
-      "sha256": "2abe891bcb47429afd94954aa58edef1c14003f603d82db520127701a58e563b"
+      "file": "tape_control_bezel.png",
+      "sha256": "40c28e4cb18f0c89a63a4d2b29ae3757e13a831c3169bc0692d7a30806274567"
     },
     {
       "asset": "tape_knob_front",
-      "file": "Resources/Skins/Default/assets/tape/unified/tape_knob_front.png",
-      "sha256": "fcf4b342d0c3e3d25fb79254e0b790fe31c38554b9c2b001f7779709a8ce0260"
+      "file": "tape_knob_front.png",
+      "sha256": "05fbf4f59882492f00fa819429e1e44f2d454a4e073b349a05618157ccd56042"
     },
     {
       "asset": "tape_key_front_main_up",
-      "file": "Resources/Skins/Default/assets/tape/unified/tape_key_front_main_up.png",
-      "sha256": "9d1d86a42bc23c74abb19f16ec9f719ae355e58a144537eeb1dffb469b1dbb53"
+      "file": "tape_key_front_main_up.png",
+      "sha256": "47969cb0cfa2346cf3bd0067ecae924f32cb7957276d18786dcde14213791e0a"
     },
     {
       "asset": "tape_key_front_main_down",
-      "file": "Resources/Skins/Default/assets/tape/unified/tape_key_front_main_down.png",
-      "sha256": "1d87b57e0a5d2b64cc0f9337522736a74afbd8680aff137a411124662f120f96"
+      "file": "tape_key_front_main_down.png",
+      "sha256": "5aaeb743f5cbb3c19c890b6509e5b32f0d0a2164133284a7ceebfe5e386e4cda"
     },
     {
       "asset": "tape_key_front_play_up",
-      "file": "Resources/Skins/Default/assets/tape/unified/tape_key_front_play_up.png",
-      "sha256": "a351990bcef779df5a9bcf6e03e98fdad030f2754dc5651e8b8955011ac55471"
+      "file": "tape_key_front_play_up.png",
+      "sha256": "06440381cf098787c5f6366aaaf95f45fde00113096249a98241cb8e8fa9bf69"
     },
     {
       "asset": "tape_key_front_play_down",
-      "file": "Resources/Skins/Default/assets/tape/unified/tape_key_front_play_down.png",
-      "sha256": "33ecf73119402030721fa2211bba46e6509e27d132b25dc8a85874487969177d"
+      "file": "tape_key_front_play_down.png",
+      "sha256": "86521e24506cb889ec3e3be340b195f2271dcd2996c783b589d65fa2907badf9"
     },
     {
       "asset": "tape_key_front_aux_up",
-      "file": "Resources/Skins/Default/assets/tape/unified/tape_key_front_aux_up.png",
-      "sha256": "28ecd5647a0aec9a877c461166c1e0759ca108e28030b575041503999e994925"
+      "file": "tape_key_front_aux_up.png",
+      "sha256": "7fd5554f2633f7353772a4acfda1f630744dbd988086bcb63ae2eb4f1dbc6b1b"
     },
     {
       "asset": "tape_key_front_aux_down",
-      "file": "Resources/Skins/Default/assets/tape/unified/tape_key_front_aux_down.png",
-      "sha256": "023d615c74c899aaedb6c5093616f0d8593da0d84e5c752d0bfc86312e84ca2a"
+      "file": "tape_key_front_aux_down.png",
+      "sha256": "8604781493a905c9a5925579f3f3a43e5dcbb5705670be75348f732b3edc0bd6"
+    },
+    {
+      "asset": "tape_plate_left_atlas",
+      "file": "tape_plate_left_atlas.png",
+      "sha256": "101e205b34bd2b81fb51fa06f4cc046db0a3871e9d030ac714d9de25574d4aec"
+    },
+    {
+      "asset": "tape_hub_left_atlas",
+      "file": "tape_hub_left_atlas.png",
+      "sha256": "f36b162ceea9faf9a4bbc279be82ed3873f04b07b55ae341705f31fbc010788c"
+    },
+    {
+      "asset": "tape_plate_right_atlas",
+      "file": "tape_plate_right_atlas.png",
+      "sha256": "ab529176d700f4380e82709ba8969122d4674c3c6b8414a7a7a791970c9cdc76"
+    },
+    {
+      "asset": "tape_hub_right_atlas",
+      "file": "tape_hub_right_atlas.png",
+      "sha256": "1279f36bcd845a04f53e6c580ab900eeb5f365a1ef0474cc1c45f71b2634f69f"
+    },
+    {
+      "asset": "tape_deck_lower",
+      "file": "tape_deck_lower_engagement_atlas.png",
+      "sha256": "509218dfeb6e63e1ca51a5b4d3b301cf042e254b25601ee3183920ff003e5d79"
+    },
+    {
+      "asset": "tape_front_kit",
+      "file": "tape_front_kit_engagement_atlas.png",
+      "sha256": "f6d3c00d76c2fd9ce5728ffa566b3d1fa2fce95a0e607cea4d07452227b96020"
     },
     {
       "asset": "tape_vu_toggle_up",
-      "file": "Resources/Skins/Default/assets/tape/unified/tape_vu_toggle_up.png",
-      "sha256": "223ae26a9bc21c7634dd7cfd444b6ad74cccfd8f328c533ecee0b1edc754bbe2"
+      "file": "tape_vu_toggle_up.png",
+      "sha256": "0816cec740578602681328568118f775d16d20d6188e8c647b34c4f38f5edc10"
     },
     {
       "asset": "tape_vu_toggle_middle",
-      "file": "Resources/Skins/Default/assets/tape/unified/tape_vu_toggle_middle.png",
-      "sha256": "450501b7e4152a383763d0b38391555aec540b86e2991e96cac803ac95514d58"
+      "file": "tape_vu_toggle_middle.png",
+      "sha256": "c80f785afb29c342ef4fa205f3e18d6f8aa52fb739cef3773af37c58e2f52c04"
     },
     {
       "asset": "tape_vu_toggle_down",
-      "file": "Resources/Skins/Default/assets/tape/unified/tape_vu_toggle_down.png",
-      "sha256": "8dfb6119fc3fd2b85cce9dd2c14db9b9d04f72cb1a87693500fdce9f4b5f582c"
+      "file": "tape_vu_toggle_down.png",
+      "sha256": "3f33744b2fbc1a152f2c14b616f4a80fd2a703ffff421815698ec0cc757ce5ee"
     },
     {
       "asset": "tape_console_body",
-      "file": "Resources/Skins/Default/assets/tape/unified/tape_console_body.png",
-      "sha256": "c6879744e45ef2741539849d52634964b386e8bfe16233948d7b4c5a083ead54"
+      "file": "tape_console_body.png",
+      "sha256": "78adb5d0ae72eb373bb0c70f06f091f7178dde3131d36d96baba923f061de1c5"
+    },
+    {
+      "asset": "tape_panel",
+      "file": "tape_panel.png",
+      "sha256": "376700d8e87618089474e638e9357c55c830fe77226833129c6ca5a3e1d291c6"
     }
   ]
 }

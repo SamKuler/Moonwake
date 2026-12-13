@@ -14,7 +14,7 @@
       "font": {
         "$ref": "fonts.workspaceTitle"
       },
-      "fontSize": 16,
+      "fontSize": 19,
       "color": {
         "$ref": "colors.tape.ink"
       },

@@ -2,7 +2,8 @@ import bpy, math, json, os, sys
 from mathutils import Vector
 
 OUT=os.path.dirname(os.path.abspath(__file__))
-THETA=math.radians(18.0)
+sys.path.insert(0, OUT)
+import projection
 PPU=160
 bpy.ops.object.select_all(action='SELECT'); bpy.ops.object.delete(use_global=False)
 scene=bpy.context.scene
@@ -182,9 +183,28 @@ for name,x,down in [('key_front_up',-1.25,False),('key_front_down',-.37,True),('
         from mathutils import Matrix
         rotation=Matrix.Rotation(math.pi/2,4,'X')
         o.matrix_world=Matrix.Translation((x,-2.72,-.53)) @ rotation @ o.matrix_world
-box('Deck top',(0,.5,-.11),(10.0,6.3,.22),deck,'deck',.08)
-box('Front console rail',(0,-2.61,-.49),(10.0,.16,.79),face,'deck',.055)
-box('Dark console lower edge',(0,-2.61,-.89),(10.0,.18,.06),dark,'deck',.025)
+def chassis():
+    # The inclined face passes through the panel datum and meets the deck at z=0.
+    lip = projection.lip
+    bend_y = lip.y - lip.z * math.tan(projection.elevation)
+    bottom = projection.panel @ (lip - Vector((0, 0, projection.panel_height)))
+    profile = [(bend_y, 0), (bottom.y, bottom.z), (3.65, bottom.z), (3.65, 0)]
+    vertices = [(x, y, z) for x in (-5, 5) for y, z in profile]
+    faces = [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5),
+             (2, 3, 7, 6), (3, 0, 4, 7)]
+    mesh = bpy.data.meshes.new('Folded aluminium chassis')
+    mesh.from_pydata(vertices, [], faces)
+    shell = bpy.data.objects.new('Deck top and inclined face', mesh)
+    scene.collection.objects.link(shell)
+    finish(register(shell, deck, 'deck'), .075)
+    mesh.materials.append(face)
+    mesh.polygons[2].material_index = 1
+    bevel = shell.modifiers['Machined edge bevel']
+    bevel.material = 0
+    bevel.segments = 6
+    return shell
+
+housing = chassis()
 for x in [-4.75,4.75]:screw(x,-2.35,.008,'deck')
 
 def area(name,loc,power,size,color=(1,1,1),shape='DISK',size_y=None):
@@ -192,16 +212,21 @@ def area(name,loc,power,size,color=(1,1,1),shape='DISK',size_y=None):
     o.data.energy=power;o.data.shape=shape;o.data.size=size
     if size_y is not None:o.data.size_y=size_y
     o.data.color=color;o.rotation_euler=(Vector((0,0,.4))-o.location).to_track_quat('-Z','Y').to_euler()
+    return o
 area('Large neutral left softbox',(-4,-4,7),1800,5.0,(1,1,1),'RECTANGLE',3.0)
 area('Front vertical reflection card',(0,-7,3),180,7.5,(1,1,1),'RECTANGLE',1.3)
+# A full-width reflection follows the bend while the moving parts retain their key light.
+strip = area('Chassis strip softbox', (0,-3.9,5.8), 485, 14, shape='RECTANGLE', size_y=.75)
+receivers = bpy.data.collections.new('Aluminium housing')
+receivers.objects.link(housing)
+strip.light_linking.receiver_collection = receivers
 
-bpy.ops.object.camera_add();camera=bpy.context.object;camera.name='Shared 18 degree orthographic camera';camera.data.type='ORTHO'
+bpy.ops.object.camera_add()
+camera=bpy.context.object
+camera.name='Shared tape perspective camera'
 scene.camera=camera
 def setup_camera(width,height,ppu,target=(0,0,0)):
-    scene.render.resolution_x=width;scene.render.resolution_y=height
-    camera.data.ortho_scale=max(width,height)/ppu
-    camera.location=Vector(target)+Vector((0,-20*math.cos(THETA),20*math.sin(THETA)))
-    camera.rotation_euler=(Vector(target)-camera.location).to_track_quat('-Z','Y').to_euler()
+    projection.setup(scene,width,height,ppu,*projection.project(*target))
 def render(path):
     scene.render.filepath=path;bpy.ops.render.render(write_still=True)
 
@@ -285,7 +310,7 @@ if '--skip-preview' not in sys.argv:
         for o in groups[group]:o.hide_render=True
     bpy.ops.wm.save_as_mainfile(filepath=OUT+'/unified-tape-scene.blend')
     render(scene.render.filepath)
-metadata={'schema':'MoonwakeTapeAssets/1','projection':{'type':'orthographic','elevationDegrees':18,'sinElevation':math.sin(THETA),'cosElevation':math.cos(THETA),'pixelsPerWorldUnit':320,'previewPixelsPerWorldUnit':160,'worldAxes':{'x':'right','y':'toward machine back','z':'up'},'screenBasis':[[1,0,0],[0,-math.sin(THETA),-math.cos(THETA)]],'screenFormula':['originX + scale * worldX','originY - scale * (worldY * sinElevation + worldZ * cosElevation)']},'layout':{'reel_left':[-2.47,1.52,.85],'reel_right':[2.47,1.52,.85],'guide_tall':[-2.63,-1.25,0],'guide_short':[-3.55,-1.10,0],'guide_tall_right':[2.63,-1.25,0],'guide_short_right':[3.55,-1.10,0],'head':[0,-1.03,0],'roller':[-1.15,-1.48,0],'roller_right':[1.15,-1.48,0],'key_up':[-.45,-2.55,0],'key_down':[.45,-2.55,0],'key_front_up':[-1.25,-2.72,-.53],'key_front_down':[-.37,-2.72,-.53]},'physicalDimensions':{'guide_tall':{'radius':.34,'barrelContactRadius':.3196,'height':1.10},'guide_short':{'radius':.29,'barrelContactRadius':.2726,'height':.94},'roller':{'radius':.19,'height':1.08},'head':{'width':4.3,'height':1.165},'reel':{'radius':2.13,'plateZ':.85,'packRadiusMaximum':1.83,'packRadiusMinimum':.70,'packTopZ':.79,'packBottomZ':.57,'lowerPlateZ':.55},'tape':{'topZ':.79,'bottomZ':.57,'thicknessWorld':.006}},'colorManagement':{'workingSpace':'scene-linear Rec.709','outputSpace':'sRGB','viewTransform':'AgX','look':'AgX - Medium High Contrast','exposureEV':0,'alpha':'straight RGBA PNG'},'lighting':{'worldColorLinear':[.28,.31,.35],'worldStrength':.4,'lights':[{'name':o.name,'positionWorld':list(o.location),'energyWatts':o.data.energy,'colorLinear':list(o.data.color),'sizeWorld':o.data.size,'shape':o.data.shape,'sizeYWorld':o.data.size_y} for o in scene.objects if o.type=='LIGHT']},'assets':{}}
+metadata={'schema':'MoonwakeTapeAssets/1','projection':projection.contract(),'layout':{'reel_left':[-2.47,1.52,.85],'reel_right':[2.47,1.52,.85],'guide_tall':[-2.63,-1.25,0],'guide_short':[-3.55,-1.10,0],'guide_tall_right':[2.63,-1.25,0],'guide_short_right':[3.55,-1.10,0],'head':[0,-1.03,0],'roller':[-1.15,-1.48,0],'roller_right':[1.15,-1.48,0],'key_up':[-.45,-2.55,0],'key_down':[.45,-2.55,0],'key_front_up':[-1.25,-2.72,-.53],'key_front_down':[-.37,-2.72,-.53]},'physicalDimensions':{'guide_tall':{'radius':.34,'barrelContactRadius':.3196,'height':1.10},'guide_short':{'radius':.29,'barrelContactRadius':.2726,'height':.94},'roller':{'radius':.19,'height':1.08},'head':{'width':4.3,'height':1.165},'reel':{'radius':2.13,'plateZ':.85,'packRadiusMaximum':1.83,'packRadiusMinimum':.70,'packTopZ':.79,'packBottomZ':.57,'lowerPlateZ':.55},'tape':{'topZ':.79,'bottomZ':.57,'thicknessWorld':.006}},'colorManagement':{'workingSpace':'scene-linear Rec.709','outputSpace':'sRGB','viewTransform':'AgX','look':'AgX - Medium High Contrast','exposureEV':0,'alpha':'straight RGBA PNG'},'lighting':{'worldColorLinear':[.28,.31,.35],'worldStrength':.4,'lights':[{'name':o.name,'positionWorld':list(o.location),'energyWatts':o.data.energy,'colorLinear':list(o.data.color),'sizeWorld':o.data.size,'shape':o.data.shape,'sizeYWorld':o.data.size_y} for o in scene.objects if o.type=='LIGHT']},'assets':{}}
 metadata['schema']='MoonwakeTapeLayerContract/2'
 metadata['projection']['pixelsPerWorldUnit']=200
 metadata['layout']['guide_short']=[-4.15,-1.10,0]
@@ -296,6 +321,10 @@ metadata['physicalDimensions']['head'].update({'coverY':[-1.90,-1.80],'contactPl
 metadata['physicalDimensions']['tensionCarriage']={'travelWorld':.25,'pausedGuideY':-1.50,'engagedGuideY':-1.25,'axisWorld':[0,1,0]}
 metadata['lighting']['worldColorLinear']=[.22,.22,.22]
 metadata['lighting']['worldStrength']=.5
+for light in metadata['lighting']['lights']:
+    receiver = scene.objects[light['name']].light_linking.receiver_collection
+    if receiver:
+        light['receivers'] = [obj.name for obj in receiver.objects]
 if not os.path.exists(OUT+'/asset-contract.json'):
     with open(OUT+'/asset-contract.json','w') as f:json.dump(metadata,f,indent=2)
 print('MOONWAKE_PREVIEW_READY',scene.render.filepath,flush=True)

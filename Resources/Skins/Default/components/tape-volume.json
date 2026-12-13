@@ -10,7 +10,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.46*-0.7071067811865477"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*0.7071067811865475"
+          "$expr": "bounds.height*0.5+bounds.height*0.46*0.7071067811865475"
         }
       },
       "end": {
@@ -18,7 +18,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.4*-0.7071067811865477"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.4*0.7071067811865475"
+          "$expr": "bounds.height*0.5+bounds.height*0.4*0.7071067811865475"
         }
       },
       "color": {
@@ -35,7 +35,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.46*-0.9238795325112868"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*0.38268343236508967"
+          "$expr": "bounds.height*0.5+bounds.height*0.46*0.38268343236508967"
         }
       },
       "end": {
@@ -43,7 +43,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.425*-0.9238795325112868"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*0.38268343236508967"
+          "$expr": "bounds.height*0.5+bounds.height*0.425*0.38268343236508967"
         }
       },
       "color": {
@@ -60,7 +60,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.46*-1.0"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-1.2246467991473532e-16"
+          "$expr": "bounds.height*0.5+bounds.height*0.46*-1.2246467991473532e-16"
         }
       },
       "end": {
@@ -68,7 +68,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.425*-1.0"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*-1.2246467991473532e-16"
+          "$expr": "bounds.height*0.5+bounds.height*0.425*-1.2246467991473532e-16"
         }
       },
       "color": {
@@ -85,7 +85,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.46*-0.9238795325112867"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-0.3826834323650899"
+          "$expr": "bounds.height*0.5+bounds.height*0.46*-0.3826834323650899"
         }
       },
       "end": {
@@ -93,7 +93,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.4*-0.9238795325112867"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.4*-0.3826834323650899"
+          "$expr": "bounds.height*0.5+bounds.height*0.4*-0.3826834323650899"
         }
       },
       "color": {
@@ -110,7 +110,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.46*-0.7071067811865475"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-0.7071067811865476"
+          "$expr": "bounds.height*0.5+bounds.height*0.46*-0.7071067811865476"
         }
       },
       "end": {
@@ -118,7 +118,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.425*-0.7071067811865475"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*-0.7071067811865476"
+          "$expr": "bounds.height*0.5+bounds.height*0.425*-0.7071067811865476"
         }
       },
       "color": {
@@ -135,7 +135,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.46*-0.3826834323650897"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-0.9238795325112867"
+          "$expr": "bounds.height*0.5+bounds.height*0.46*-0.9238795325112867"
         }
       },
       "end": {
@@ -143,7 +143,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.425*-0.3826834323650897"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*-0.9238795325112867"
+          "$expr": "bounds.height*0.5+bounds.height*0.425*-0.9238795325112867"
         }
       },
       "color": {
@@ -160,7 +160,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.46*6.123233995736766e-17"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-1.0"
+          "$expr": "bounds.height*0.5+bounds.height*0.46*-1.0"
         }
       },
       "end": {
@@ -168,7 +168,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.4*6.123233995736766e-17"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.4*-1.0"
+          "$expr": "bounds.height*0.5+bounds.height*0.4*-1.0"
         }
       },
       "color": {
@@ -185,7 +185,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.46*0.38268343236508984"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-0.9238795325112867"
+          "$expr": "bounds.height*0.5+bounds.height*0.46*-0.9238795325112867"
         }
       },
       "end": {
@@ -193,7 +193,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.425*0.38268343236508984"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*-0.9238795325112867"
+          "$expr": "bounds.height*0.5+bounds.height*0.425*-0.9238795325112867"
         }
       },
       "color": {
@@ -210,7 +210,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.46*0.7071067811865476"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-0.7071067811865475"
+          "$expr": "bounds.height*0.5+bounds.height*0.46*-0.7071067811865475"
         }
       },
       "end": {
@@ -218,7 +218,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.425*0.7071067811865476"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*-0.7071067811865475"
+          "$expr": "bounds.height*0.5+bounds.height*0.425*-0.7071067811865475"
         }
       },
       "color": {
@@ -235,7 +235,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.46*0.9238795325112867"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*-0.3826834323650898"
+          "$expr": "bounds.height*0.5+bounds.height*0.46*-0.3826834323650898"
         }
       },
       "end": {
@@ -243,7 +243,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.4*0.9238795325112867"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.4*-0.3826834323650898"
+          "$expr": "bounds.height*0.5+bounds.height*0.4*-0.3826834323650898"
         }
       },
       "color": {
@@ -260,7 +260,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.46*1.0"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*0.0"
+          "$expr": "bounds.height*0.5+bounds.height*0.46*0.0"
         }
       },
       "end": {
@@ -268,7 +268,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.425*1.0"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*0.0"
+          "$expr": "bounds.height*0.5+bounds.height*0.425*0.0"
         }
       },
       "color": {
@@ -285,7 +285,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.46*0.9238795325112867"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*0.3826834323650898"
+          "$expr": "bounds.height*0.5+bounds.height*0.46*0.3826834323650898"
         }
       },
       "end": {
@@ -293,7 +293,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.425*0.9238795325112867"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.425*0.3826834323650898"
+          "$expr": "bounds.height*0.5+bounds.height*0.425*0.3826834323650898"
         }
       },
       "color": {
@@ -310,7 +310,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.46*0.7071067811865476"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.46*0.7071067811865475"
+          "$expr": "bounds.height*0.5+bounds.height*0.46*0.7071067811865475"
         }
       },
       "end": {
@@ -318,7 +318,7 @@
           "$expr": "bounds.width*0.5+bounds.width*0.4*0.7071067811865476"
         },
         "y": {
-          "$expr": "(bounds.height*0.5 + -4.2790291132*(min((bounds.width-16)/220,(bounds.height-16)/214)))+bounds.height*0.4*0.7071067811865475"
+          "$expr": "bounds.height*0.5+bounds.height*0.4*0.7071067811865475"
         }
       },
       "color": {
@@ -338,52 +338,37 @@
       "fit": "contain"
     },
     {
-      "id": "face-projection",
-      "type": "group",
-      "children": [
-        {
-          "id": "pointer",
-          "type": "line",
-          "start": {
-            "x": {
-              "$expr": "bounds.width*0.5"
-            },
-            "y": {
-              "$expr": "bounds.height*0.5 + 14.9766600758*(min((bounds.width-16)/220,(bounds.height-16)/214))-61.5709010838*(min((bounds.width-16)/220,(bounds.height-16)/214))"
-            }
-          },
-          "end": {
-            "x": {
-              "$expr": "bounds.width*0.5"
-            },
-            "y": {
-              "$expr": "bounds.height*0.5 + 14.9766600758*(min((bounds.width-16)/220,(bounds.height-16)/214))-31.8981776699*(min((bounds.width-16)/220,(bounds.height-16)/214))"
-            }
-          },
-          "color": "#E4E7DF",
-          "width": 1.6,
-          "cap": "round",
-          "transform": {
-            "rotation": {
-              "$expr": "-135+value.normalized*270"
-            },
-            "pivotX": {
-              "$expr": "bounds.width*0.5"
-            },
-            "pivotY": {
-              "$expr": "bounds.height*0.5 + 14.9766600758*(min((bounds.width-16)/220,(bounds.height-16)/214))"
-            }
-          }
+      "id": "pointer",
+      "type": "line",
+      "start": {
+        "x": {
+          "$expr": "bounds.width*0.5 + 5.8877*min((bounds.width-16)/222,(bounds.height-16)/221)"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5 + 3.2977*min((bounds.width-16)/222,(bounds.height-16)/221) - 62.633*min((bounds.width-16)/222,(bounds.height-16)/221)"
         }
-      ],
+      },
+      "end": {
+        "x": {
+          "$expr": "bounds.width*0.5 + 5.8877*min((bounds.width-16)/222,(bounds.height-16)/221)"
+        },
+        "y": {
+          "$expr": "bounds.height*0.5 + 3.2977*min((bounds.width-16)/222,(bounds.height-16)/221) - 32.062*min((bounds.width-16)/222,(bounds.height-16)/221)"
+        }
+      },
+      "color": "#E4E7DF",
+      "width": 1.6,
+      "cap": "round",
       "transform": {
+        "rotation": {
+          "$expr": "-135+value.normalized*270"
+        },
         "pivotX": {
-          "$expr": "bounds.width*0.5"
+          "$expr": "bounds.width*0.5 + 5.8877*min((bounds.width-16)/222,(bounds.height-16)/221)"
         },
         "pivotY": {
-          "$expr": "bounds.height*0.5 + 14.9766600758*(min((bounds.width-16)/220,(bounds.height-16)/214))"
-        },
-        "scaleY": 0.9510565162951535
+          "$expr": "bounds.height*0.5 + 3.2977*min((bounds.width-16)/222,(bounds.height-16)/221)"
+        }
       }
     },
     {

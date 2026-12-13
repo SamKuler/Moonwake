@@ -247,6 +247,8 @@ juce_add_binary_data(MoonwakeArtworkResources
         Resources/Artwork/Tape/startup/tape_pack_side_right_startup.png
         Resources/Artwork/Tape/startup/tape_rear_material_left_startup.png
         Resources/Artwork/Tape/startup/tape_rear_material_right_startup.png
+        Resources/Artwork/Tape/tape_panel.png
+        Resources/Artwork/Tape/startup/tape_panel_startup.png
 )
 
 target_compile_definitions(MoonwakeSkinResources

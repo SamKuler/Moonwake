@@ -10,30 +10,17 @@
           "$expr": "bounds.x + token.metrics.tapeRackSideInset"
         },
         "y": {
-          "$expr": "bounds.y + bounds.height - token.metrics.tapeRackBottomInset - token.metrics.tapeConsoleHeight - (bounds.width - token.metrics.tapeRackSideInset * 2) * token.metrics.tapeJointOverlapRatio"
+          "$expr": "bounds.y + bounds.height - token.metrics.tapeRackBottomInset - max(token.metrics.tapeConsoleHeight, (bounds.width - token.metrics.tapeRackSideInset * 2) / token.metrics.tapeConsoleAspect) - (bounds.width - token.metrics.tapeRackSideInset * 2) * token.metrics.tapeJointOverlapRatio"
         },
         "width": {
           "$expr": "bounds.width - token.metrics.tapeRackSideInset * 2"
         },
         "height": {
-          "$expr": "token.metrics.tapeConsoleHeight + (bounds.width - token.metrics.tapeRackSideInset * 2) * token.metrics.tapeJointOverlapRatio"
+          "$expr": "max(token.metrics.tapeConsoleHeight, (bounds.width - token.metrics.tapeRackSideInset * 2) / token.metrics.tapeConsoleAspect) + (bounds.width - token.metrics.tapeRackSideInset * 2) * token.metrics.tapeJointOverlapRatio"
         }
       },
       "source": "assets/tape/unified/tape_console_body.png",
-      "nineSlice": {
-        "sourceInsets": {
-          "left": 13,
-          "top": 0,
-          "right": 13,
-          "bottom": 22
-        },
-        "destinationInsets": {
-          "left": 3,
-          "top": 0,
-          "right": 3,
-          "bottom": 3
-        }
-      }
+      "fit": "fill"
     }
   ]
 }

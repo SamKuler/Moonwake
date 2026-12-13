@@ -19,7 +19,7 @@
       "font": {
         "$ref": "fonts.workspaceData"
       },
-      "fontSize": 11,
+      "fontSize": 13,
       "color": {
         "$ref": "colors.tape.mark"
       },
@@ -44,7 +44,7 @@
       "font": {
         "$ref": "fonts.workspaceData"
       },
-      "fontSize": 11,
+      "fontSize": 13,
       "color": {
         "$ref": "colors.tape.mark"
       },

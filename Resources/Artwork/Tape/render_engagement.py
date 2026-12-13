@@ -2,7 +2,8 @@
 import argparse,json,math,os,runpy,sys,time
 from pathlib import Path
 import bpy,numpy as np
-from mathutils import Vector
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import projection
 
 parser=argparse.ArgumentParser()
 parser.add_argument('--output-dir',default=str(Path(__file__).resolve().parent/'engagement-v1'/'atlas'))
@@ -12,7 +13,7 @@ root=Path(__file__).resolve().parent;out=Path(args.output_dir);(out/'frames').mk
 sys.argv.append('--skip-preview')
 S=runpy.run_path(str(root/'build_scene.py'))
 runpy.run_path(str(root/'engagement_geometry.py'))['add_tension_slots'](S)
-scene=S['scene'];camera=scene.camera;groups=S['groups'];theta=math.radians(18);ppu=200
+scene=S['scene'];groups=S['groups'];ppu=200
 scene.cycles.samples=40;scene.render.use_persistent_data=True
 scene.render.threads_mode='FIXED';scene.render.threads=6
 if args.metal:
@@ -30,25 +31,13 @@ def layer_objects(kind):
         return deck+lower+groups['tension_slots']
     return [o for name in ['guide_tall','guide_tall_right','guide_short','guide_short_right','roller','roller_right','head','tape_front'] for o in groups[name]]
 
-def bounds(objects):
-    bpy.context.view_layer.update();deps=bpy.context.evaluated_depsgraph_get()
-    pts=[o.matrix_world@Vector(v) for src in objects for o in [src.evaluated_get(deps)] for v in o.bound_box]
-    xs=[v.x for v in pts];qs=[v.y*math.sin(theta)+v.z*math.cos(theta) for v in pts]
-    return [min(xs),min(qs),max(xs),max(qs)]
-
-def set_frame(rect):
-    x0,q0,x1,q1=rect;w=math.ceil((x1-x0)*ppu-1e-4)+32;h=math.ceil((q1-q0)*ppu-1e-4)+32
-    cx=(x0+x1)/2;cq=(q0+q1)/2;target=Vector((cx,cq*math.sin(theta),cq*math.cos(theta)))
-    scene.render.resolution_x=w;scene.render.resolution_y=h;scene.render.resolution_percentage=100
-    camera.data.ortho_scale=max(w,h)/ppu
-    camera.location=target+Vector((0,-20*math.cos(theta),20*math.sin(theta)))
-    camera.rotation_euler=(target-camera.location).to_track_quat('-Z','Y').to_euler()
-    return [w,h],[w/2-ppu*cx,h/2+ppu*cq]
-
 def primary(objects):
     wanted=set(objects)
     for obj in scene.objects:
         if obj.type!='MESH':continue
+        # Skin controls are positioned at runtime. Their calibration meshes must not
+        # leave fixed shadows or reflections in the continuous enclosure.
+        obj.hide_render = str(obj.get('assetGroup', '')).startswith('console_')
         obj.visible_camera=obj in wanted
         obj.visible_diffuse=True;obj.visible_glossy=True;obj.visible_shadow=True;obj.visible_transmission=True
 
@@ -61,12 +50,17 @@ def visible_bounds(path):
 kinds=['tape_deck_lower','tape_front_kit'];rects={kind:[] for kind in kinds};states=[]
 for index in range(21):
     states.append(S['make_transport'](.5,index/20))
-    for kind in kinds:rects[kind].append(bounds(layer_objects(kind)))
+    for kind in kinds:rects[kind].append(projection.bounds(layer_objects(kind)))
 contract={'schema':'MoonwakeTapeEngagementExport/1','mechanism':'sliding tension-guide carriages',
     'motion':{'pausedY':-1.50,'engagedY':-1.25,'travelWorld':.25,'axisWorld':[0,1,0]},'assets':{},'states':states}
 for kind in kinds:
     union=[min(r[0] for r in rects[kind]),min(r[1] for r in rects[kind]),max(r[2] for r in rects[kind]),max(r[3] for r in rects[kind])]
-    size,pivot=set_frame(union)
+    frame=projection.frame(scene, union, [0,0,0], ppu)
+    size,pivot=frame['frameSize'],frame['pivotPixels']
+    if kind == 'tape_deck_lower':
+        origin_q = projection.project(0, 0, 0)[1]
+        lip_q = projection.project(*projection.lip)[1]
+        contract['panelStartRow'] = round(pivot[1] + (origin_q - lip_q) * ppu)
     contract['assets'][kind]={'file':kind+'_engagement_atlas.png','kind':'linear-atlas','frameSize':size,
         'frameCount':21,'columns':3,'rows':7,'pixelSize':[size[0]*3,size[1]*7],
         'positionRange':[0,1],'positionStep':.05,'positionDirection':1,'stateNames':['released','engaged'],
@@ -79,7 +73,7 @@ started=time.monotonic()
 for index in range(21):
     S['make_transport'](.5,index/20)
     for kind in kinds:
-        entry=contract['assets'][kind];set_frame(entry['worldProjectionBounds']);primary(layer_objects(kind))
+        entry=contract['assets'][kind];projection.frame(scene,entry['worldProjectionBounds'],entry['worldAnchor'],ppu);primary(layer_objects(kind))
         path=out/'frames'/('%s-%03d.png'%(kind,index));scene.render.filepath=str(path)
         bpy.ops.render.render(write_still=True)
         entry['frames'].append(str(path.relative_to(out)));entry['frameVisibleBounds'].append(visible_bounds(path))

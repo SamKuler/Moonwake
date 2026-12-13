@@ -10,7 +10,9 @@
       },
       "fill": "#00000000",
       "stroke": {
-        "color": "#E4E7E1",
+        "color": {
+          "$ref": "colors.tape.focus"
+        },
         "width": 2,
         "cap": "round"
       },
