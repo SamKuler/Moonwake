@@ -1,12 +1,17 @@
 #include "AppStateStore.h"
 #include "VisualiserPreferences.h"
 #include "EffectChainSerialization.h"
+#include "ConsoleSerialization.h"
+#include "OutputCalibrationSerialization.h"
 
 #include "app/ProductIdentity.h"
 #include "sources/WebDavClient.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
+#include <optional>
 #include <unordered_set>
 
 namespace
@@ -17,7 +22,7 @@ const juce::Identifier playlistType { "Playlist" };
 const juce::Identifier trackType { "Track" };
 
 const juce::Identifier schemaVersionProperty { "schemaVersion" };
-constexpr int currentSchemaVersion = 17;
+constexpr int currentSchemaVersion = 18;
 const juce::Identifier playbackPositionProperty { "playbackPositionSeconds" };
 const juce::Identifier pathProperty { "path" };
 const juce::Identifier idProperty { "id" };
@@ -384,24 +389,9 @@ bool restoreCalibration (const juce::ValueTree& root, std::vector<OutputChannelC
     std::unordered_set<int> seen;
     for (const auto channel : root.getChildWithName ("OutputCalibration"))
     {
-        if (! channel.hasType ("Channel")) return false;
-        const auto parseNumber = [&] (const char* name, double& value)
-        {
-            const auto text = channel.getProperty (name).toString();
-            const auto* start = text.toRawUTF8();
-            char* end = nullptr;
-            value = std::strtod (start, &end);
-            return start != end && *end == '\0' && std::isfinite (value);
-        };
-        double type = 0.0, trim = 0.0, delay = 0.0;
-        if (! parseNumber ("type", type) || type < 1.0 || type > 1024.0 || std::floor (type) != type
-            || ! parseNumber ("trimDb", trim) || ! parseNumber ("delayMs", delay)) return false;
-        const auto inverted = channel.getProperty ("inverted").toString();
-        if (inverted != "0" && inverted != "1" && inverted != "true" && inverted != "false") return false;
-        const OutputChannelCalibration value {
-            static_cast<juce::AudioChannelSet::ChannelType> (static_cast<int> (type)),
-            static_cast<float> (trim), delay, inverted == "1" || inverted == "true" };
-        if (! isValidOutputCalibration (value) || ! seen.insert (static_cast<int> (type)).second) return false;
+        OutputChannelCalibration value;
+        if (! OutputCalibrationSerialization::fromValueTree (channel, value)
+            || ! seen.insert (static_cast<int> (value.channel)).second) return false;
         const auto found = std::find_if (restored.begin(), restored.end(), [&] (const auto& existing)
             { return existing.channel == value.channel; });
         if (found == restored.end()) return false;
@@ -411,8 +401,139 @@ bool restoreCalibration (const juce::ValueTree& root, std::vector<OutputChannelC
     return true;
 }
 
-bool readStateTree (const juce::File& sourceFile,
-                    juce::ValueTree& tree, juce::String& errorMessage)
+juce::ValueTree spatialToTree (const Spatial::Settings& value)
+{
+    juce::ValueTree tree ("Spatial", {
+        { "mode", static_cast<int> (value.mode) }, { "headphones", value.headphones },
+        { "renderer", static_cast<int> (value.renderer) }, { "layout", static_cast<int> (value.layout) },
+        { "yaw", value.yaw }, { "pitch", value.pitch }, { "speakerAngle", value.speakerAngle },
+        { "azimuth", value.centre.azimuth }, { "elevation", value.centre.elevation },
+        { "distance", value.centre.distance }, { "width", value.width }, { "rotation", value.rotation },
+        { "room", value.room }, { "period", value.period }, { "motion", static_cast<int> (value.motion) }
+    });
+    for (const auto& point : value.path)
+    {
+        if (tree.getNumChildren() >= value.pathSize) break;
+        tree.appendChild ({ "Point", { { "azimuth", point.azimuth }, { "elevation", point.elevation },
+                                       { "distance", point.distance } } }, nullptr);
+    }
+    for (const auto& layout : outputLayouts())
+        for (const bool ears : { false, true })
+        {
+            const auto& room = value.map (layout.layout, ears);
+            for (int index = 0; index < layout.channels.size(); ++index)
+            {
+                const auto& edit = room.slots[static_cast<size_t> (index)];
+                if (edit == Spatial::SpeakerEdit {}) continue;
+                juce::ValueTree node ("Speaker", { { "layout", layout.id }, { "virtual", ears },
+                    { "channel", static_cast<int> (layout.channels.getTypeOfChannel (index)) }, { "feed", static_cast<int> (edit.feed) } });
+                if (edit.moved)
+                {
+                    node.setProperty ("azimuth", edit.azimuth * .1, nullptr);
+                    node.setProperty ("elevation", edit.elevation * .1, nullptr);
+                }
+                tree.appendChild (node, nullptr);
+            }
+        }
+    return tree;
+}
+
+std::optional<Spatial::Settings> spatialFromTree (const juce::ValueTree& root)
+{
+    Spatial::Settings value;
+    const auto tree = root.getChildWithName ("Spatial");
+    if (! tree.isValid()) return value;
+    if (std::count_if (root.begin(), root.end(), [] (const auto& child) { return child.hasType ("Spatial"); }) != 1)
+        return std::nullopt;
+    const auto readFloat = [] (const juce::var& property, float& result)
+    {
+        double number = 0;
+        if (! OutputCalibrationSerialization::number (property, number)
+            || std::abs (number) > std::numeric_limits<float>::max()) return false;
+        result = static_cast<float> (number);
+        return true;
+    };
+    const auto readPosition = [&] (const juce::ValueTree& node, Spatial::Position& position)
+    {
+        return readFloat (node["azimuth"], position.azimuth)
+            && readFloat (node["elevation"], position.elevation)
+            && readFloat (node["distance"], position.distance);
+    };
+    int mode = 0, motion = 0;
+    if (! OutputCalibrationSerialization::integer (tree["mode"], mode)
+        || ! OutputCalibrationSerialization::integer (tree["motion"], motion)
+        || ! OutputCalibrationSerialization::boolean (tree["headphones"], value.headphones)
+        || ! readPosition (tree, value.centre) || ! readFloat (tree["width"], value.width)
+        || ! readFloat (tree["rotation"], value.rotation) || ! readFloat (tree["room"], value.room)
+        || ! readFloat (tree["period"], value.period)) return std::nullopt;
+    value.mode = static_cast<Spatial::Mode> (mode);
+    value.motion = static_cast<Spatial::Motion> (motion);
+    if (tree.hasProperty ("renderer") || tree.hasProperty ("layout")
+        || tree.hasProperty ("yaw") || tree.hasProperty ("pitch"))
+    {
+        int renderer = 0, layout = 0;
+        if (! OutputCalibrationSerialization::integer (tree["renderer"], renderer)
+            || ! OutputCalibrationSerialization::integer (tree["layout"], layout)
+            || ! readFloat (tree["yaw"], value.yaw) || ! readFloat (tree["pitch"], value.pitch))
+            return std::nullopt;
+        value.renderer = static_cast<Spatial::Renderer> (renderer);
+        value.layout = static_cast<Spatial::Layout> (layout);
+        if (tree.hasProperty ("speakerAngle"))
+        {
+            if (! readFloat (tree["speakerAngle"], value.speakerAngle)) return std::nullopt;
+        }
+        else if (value.mode == Spatial::Mode::direct && value.headphones)
+        {
+            // The first HRTF sessions rendered Direct through a fixed +/-30 degree pair.
+            value.mode = Spatial::Mode::virtualStereo;
+        }
+    }
+    else if (value.mode == Spatial::Mode::direct)
+    {
+        // Direct bypassed headphones in sessions saved before independent rendering.
+        value.headphones = false;
+    }
+    for (const auto point : tree)
+    {
+        if (point.getNumChildren() != 0) return std::nullopt;
+        if (point.hasType ("Speaker"))
+        {
+            const auto id = point["layout"].toString();
+            const auto output = outputLayoutFromString (id);
+            bool ears = false;
+            int channel = 0, feed = 0;
+            if (toString (output) != id || ! OutputCalibrationSerialization::boolean (point["virtual"], ears)
+                || ! OutputCalibrationSerialization::integer (point["channel"], channel)
+                || ! OutputCalibrationSerialization::integer (point["feed"], feed)
+                || feed < -1 || feed > maximumOutputChannels) return std::nullopt;
+            const auto channels = toAudioChannelSet (output);
+            int slot = 0;
+            while (slot < channels.size() && static_cast<int> (channels.getTypeOfChannel (slot)) != channel) ++slot;
+            if (slot == channels.size()) return std::nullopt;
+            auto& edit = value.map (output, ears).slots[static_cast<size_t> (slot)];
+            if (edit != Spatial::SpeakerEdit {}) return std::nullopt;
+            edit.feed = static_cast<int8_t> (feed);
+            if (point.hasProperty ("azimuth") || point.hasProperty ("elevation"))
+            {
+                Spatial::Position p;
+                if (! readFloat (point["azimuth"], p.azimuth) || ! readFloat (point["elevation"], p.elevation)
+                    || std::abs (p.azimuth) > 180 || std::abs (p.elevation) > 90) return std::nullopt;
+                edit.setPosition (p);
+            }
+            if (edit == Spatial::SpeakerEdit {}) return std::nullopt;
+            continue;
+        }
+        if (! point.hasType ("Point") || value.pathSize >= static_cast<int> (value.path.size())
+            || ! readPosition (point, value.path[static_cast<size_t> (value.pathSize)])) return std::nullopt;
+        ++value.pathSize;
+    }
+    if (value != Spatial::sanitise (value)) return std::nullopt;
+    return value;
+}
+
+PlayerAppState restoreSession (const juce::ValueTree&, ConsoleState, const Spatial::Settings&);
+
+bool readStateFile (const juce::File& sourceFile, juce::String& errorMessage, PlayerAppState* destination = nullptr)
 {
     if (! sourceFile.existsAsFile())
     {
@@ -427,7 +548,7 @@ bool readStateTree (const juce::File& sourceFile,
         return false;
     }
 
-    tree = juce::ValueTree::fromXml (*xml);
+    const auto tree = juce::ValueTree::fromXml (*xml);
     if (! tree.hasType (appStateType))
     {
         errorMessage = "Player state file has an unsupported root element.";
@@ -440,6 +561,24 @@ bool readStateTree (const juce::File& sourceFile,
     {
         errorMessage = "Player state file was created by a newer version of Moonwake.";
         return false;
+    }
+
+    const auto spatial = spatialFromTree (tree);
+    if (! spatial)
+    {
+        errorMessage = "Player state contains invalid spatial settings.";
+        return false;
+    }
+    ConsoleState console;
+    if (tree.hasProperty ("consoleSchemaVersion") || tree.getChildWithName ("Console").isValid())
+    {
+        const auto layout = outputLayoutFromString (tree.getProperty (outputLayoutProperty, "stereo").toString());
+        const auto result = ConsoleSerialization::read (tree, layout, console);
+        if (result.failed())
+        {
+            errorMessage = result.getErrorMessage();
+            return false;
+        }
     }
 
     std::vector<OutputChannelCalibration> calibration;
@@ -475,6 +614,8 @@ bool readStateTree (const juce::File& sourceFile,
         }
     }
 
+    if (destination != nullptr)
+        *destination = restoreSession (tree, std::move (console), *spatial);
     return true;
 }
 } // namespace
@@ -537,6 +678,7 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     root.setProperty (playbackPositionProperty,
                       finiteNonNegative (state.playbackPositionSeconds), nullptr);
     root.setProperty (outputLayoutProperty, toString (state.outputLayout), nullptr);
+    root.appendChild (spatialToTree (state.spatial), nullptr);
     juce::ValueTree channelMix ("OutputChannelMix");
     for (const auto& mix : state.outputChannelMix)
     {
@@ -550,14 +692,7 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     root.appendChild (channelMix, nullptr);
     juce::ValueTree calibration ("OutputCalibration");
     for (const auto& value : state.outputCalibration)
-    {
-        juce::ValueTree channel ("Channel");
-        channel.setProperty ("type", static_cast<int> (value.channel), nullptr);
-        channel.setProperty ("trimDb", value.trimDb, nullptr);
-        channel.setProperty ("delayMs", value.delayMs, nullptr);
-        channel.setProperty ("inverted", value.inverted, nullptr);
-        calibration.appendChild (channel, nullptr);
-    }
+        calibration.appendChild (OutputCalibrationSerialization::toValueTree (value), nullptr);
     root.appendChild (calibration, nullptr);
     juce::ValueTree device ("AudioDevice");
     device.setProperty ("name", state.audioDevice.outputDeviceName, nullptr);
@@ -580,6 +715,20 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     transition.setProperty ("maximumTempoChangePercent", transitionSettings.maximumTempoChangePercent, nullptr);
     root.appendChild (transition, nullptr);
     root.setProperty ("themeAccent", state.themeAccent.toDisplayString (false), nullptr);
+    root.setProperty ("artworkCover3D", state.artworkPreferences.cover3D, nullptr);
+    root.setProperty ("artworkVinyl3D", state.artworkPreferences.vinyl.threeDimensional, nullptr);
+    root.setProperty ("artworkVinylShowCover", state.artworkPreferences.vinyl.showCover, nullptr);
+    root.setProperty ("artworkTape3D", state.artworkPreferences.tape.threeDimensional, nullptr);
+    root.setProperty ("artworkTapeShowCover", state.artworkPreferences.tape.showCover, nullptr);
+    juce::ValueTree source ("SourceEffects");
+    source.setProperty ("deck", state.sourceEffects.selected == SourceDeck::tape ? "tape" : "vinyl", nullptr);
+    source.setProperty ("enabled", state.sourceEffects.enabled, nullptr);
+    source.setProperty ("used", state.sourceEffectsUsed || state.sourceEffects.enabled, nullptr);
+    source.setProperty ("vinyl45", state.sourceEffects.vinyl.fast, nullptr);
+    source.setProperty ("vinylLock", state.sourceEffects.vinyl.locked, nullptr);
+    source.setProperty ("vinylPitch", state.sourceEffects.vinyl.pitch, nullptr);
+    source.setProperty ("tapeSpeed", state.sourceEffects.tape.speed, nullptr);
+    root.appendChild (source, nullptr);
     root.setProperty ("artworkStyle", state.artworkStyle == ArtworkStyle::tapeMachine ? "tapeMachine"
         : state.artworkStyle == ArtworkStyle::vinyl ? "vinyl" : "cover", nullptr);
     root.setProperty ("vuReferenceDb", normaliseVuReferenceDb (state.vuReferenceDb), nullptr);
@@ -665,11 +814,19 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
 
     root.appendChild (playlistTree, nullptr);
 
-    root.appendChild (EffectChainSerialization::toValueTree (state.effectChain), nullptr);
+    if (state.console.channels.empty())
+    {
+        root.appendChild (EffectChainSerialization::toValueTree (state.effectChain), nullptr);
+        ConsoleSerialization::appendTo (root, ConsoleSerialization::migrateLegacy (state.outputChannelMix,
+                                                                                    state.effectChain, state.outputLayout));
+    }
+    else ConsoleSerialization::appendTo (root, state.console);
     return root;
 }
 
-PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
+namespace
+{
+PlayerAppState restoreSession (const juce::ValueTree& tree, ConsoleState console, const Spatial::Settings& spatial)
 {
     PlayerAppState state;
     if (! tree.hasType (appStateType))
@@ -712,6 +869,7 @@ PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
         tree.getProperty (playbackPositionProperty,
                           state.playbackPositionSeconds)));
     state.outputLayout = outputLayoutFromString (tree.getProperty (outputLayoutProperty, "stereo").toString());
+    state.spatial = spatial;
     restoreCalibration (tree, state.outputCalibration);
     for (const auto channel : tree.getChildWithName ("OutputChannelMix"))
     {
@@ -750,9 +908,36 @@ PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
     for (size_t index = 0; index < listeningViewNames.size(); ++index)
         if (preferredView == listeningViewNames[index].data())
             state.preferredListeningView = static_cast<ListeningView> (index);
+    state.artworkPreferences.cover3D = tree.getProperty ("artworkCover3D", state.artworkPreferences.cover3D);
+    state.artworkPreferences.vinyl.threeDimensional = tree.getProperty ("artworkVinyl3D", state.artworkPreferences.vinyl.threeDimensional);
+    state.artworkPreferences.vinyl.showCover = tree.getProperty ("artworkVinylShowCover", state.artworkPreferences.vinyl.showCover);
+    state.artworkPreferences.tape.threeDimensional = tree.getProperty ("artworkTape3D", state.artworkPreferences.tape.threeDimensional);
+    state.artworkPreferences.tape.showCover = tree.getProperty ("artworkTapeShowCover", state.artworkPreferences.tape.showCover);
     const auto artworkStyle = tree.getProperty ("artworkStyle").toString();
     state.artworkStyle = artworkStyle == "tapeMachine" ? ArtworkStyle::tapeMachine
         : artworkStyle == "vinyl" ? ArtworkStyle::vinyl : ArtworkStyle::cover;
+    auto& effects = state.sourceEffects;
+    if (const auto source = tree.getChildWithName ("SourceEffects"); source.isValid())
+    {
+        const auto deck = source.getProperty ("deck").toString();
+        effects.selected = deck == "tape" ? SourceDeck::tape : SourceDeck::vinyl;
+        effects.enabled = (deck == "vinyl" || deck == "tape") && static_cast<bool> (source.getProperty ("enabled", false));
+        state.sourceEffectsUsed = source.getProperty ("used", false);
+        effects.vinyl.fast = source.getProperty ("vinyl45", false);
+        effects.vinyl.locked = source.getProperty ("vinylLock", false);
+        effects.setTrim (SourceDeck::vinyl, source.getProperty ("vinylPitch", 0.));
+        effects.setTrim (SourceDeck::tape, source.getProperty ("tapeSpeed", 0.));
+    }
+    else
+    {
+        // Older sessions stored only the speed-link switches, not the two speed values.
+        const bool vinyl = tree.getProperty ("artworkVinylApplySpeed", false);
+        const bool tape = tree.getProperty ("artworkTapeApplySpeed", false);
+        effects.selected = tape && (! vinyl || state.artworkStyle == ArtworkStyle::tapeMachine)
+            ? SourceDeck::tape : SourceDeck::vinyl;
+        effects.enabled = vinyl || tape;
+    }
+    state.sourceEffectsUsed |= effects.enabled;
     state.vuReferenceDb = normaliseVuReferenceDb (static_cast<int> (tree.getProperty ("vuReferenceDb", defaultVuReferenceDb)));
     const auto accent = tree.getProperty ("themeAccent").toString();
     if (accent.length() == 6 && accent.containsOnly ("0123456789abcdefABCDEF"))
@@ -826,6 +1011,14 @@ PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
     }
 
     state.effectChain = EffectChainSerialization::fromValueTree (tree.getChildWithName ("EffectChain"));
+    if (tree.hasProperty ("consoleSchemaVersion") || tree.getChildWithName ("Console").isValid())
+    {
+        if (console.channels.empty() && ConsoleSerialization::read (tree, state.outputLayout, console).failed()) return {};
+        state.console = std::move (console);
+        if (! tree.getChildWithName ("EffectChain").isValid())
+            state.effectChain = state.console.findChannel ("master")->inserts;
+    }
+    else state.console = ConsoleSerialization::migrateLegacy (state.outputChannelMix, state.effectChain, state.outputLayout);
     for (const auto& slot : state.effectChain.getSlots())
     {
         juce::String scopeError;
@@ -836,6 +1029,13 @@ PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
     return state;
 }
 
+}
+
+PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
+{
+    return restoreSession (tree, {}, spatialFromTree (tree).value_or (Spatial::Settings {}));
+}
+
 bool AppStateStore::writeAtomically (const PlayerAppState& state,
                                      const juce::File& targetFile,
                                      juce::String& errorMessage)
@@ -844,8 +1044,7 @@ bool AppStateStore::writeAtomically (const PlayerAppState& state,
 
     if (targetFile.existsAsFile())
     {
-        juce::ValueTree existing;
-        if (! readStateTree (targetFile, existing, errorMessage))
+        if (! readStateFile (targetFile, errorMessage))
         {
             errorMessage = "Existing state was preserved. " + errorMessage
                 + " Move the file aside before saving a new session: "
@@ -861,6 +1060,20 @@ bool AppStateStore::writeAtomically (const PlayerAppState& state,
         return false;
     }
 
+    if (! state.console.channels.empty())
+    {
+        const auto result = validateConsoleState (state.console, state.outputLayout);
+        if (result.failed())
+        {
+            errorMessage = result.getErrorMessage();
+            return false;
+        }
+    }
+    if (state.spatial != Spatial::sanitise (state.spatial))
+    {
+        errorMessage = "Cannot save invalid spatial settings.";
+        return false;
+    }
     const auto tree = toValueTree (state);
     std::vector<OutputChannelCalibration> calibration;
     if (! restoreCalibration (tree, calibration))
@@ -902,10 +1115,5 @@ bool AppStateStore::readFromFile (const juce::File& sourceFile,
                                   juce::String& errorMessage)
 {
     errorMessage.clear();
-    juce::ValueTree tree;
-    if (! readStateTree (sourceFile, tree, errorMessage))
-        return false;
-
-    state = fromValueTree (tree);
-    return true;
+    return readStateFile (sourceFile, errorMessage, &state);
 }

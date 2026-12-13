@@ -362,7 +362,7 @@ public:
                     expect (replaced.getEffectPluginForEditor (0) == nullptr);
                     StateRestoreResult newerSession;
                     newerSession.state = snapshot;
-                    newerSession.state->effectChain.getSlotById (snapshot.effectChain.getSlot (0)->id)->scope =
+                    newerSession.state->console.findChannel ("master")->inserts.getSlotById (snapshot.effectChain.getSlot (0)->id)->scope =
                         { juce::AudioChannelSet::left };
                     expect (replaced.applyPreparedState (std::move (newerSession)));
                     expect (dispatchScopeUntil ([&] { return replaced.getEffectPluginForEditor (0) != nullptr; }));

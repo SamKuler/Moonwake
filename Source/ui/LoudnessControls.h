@@ -23,6 +23,6 @@ private:
     juce::ToggleButton preventClipping { "Prevent gain clipping" };
     juce::TextButton analyse { "Analyze library" }, cancel { "Cancel" };
     juce::TextButton original { "Original" }, processed { "Effects" };
-    juce::TextButton match { "Match loudness" }, remeasure { "Re-measure" };
+    juce::TextButton match { "Match" }, remeasure { "Re-measure" };
     bool refreshing = false;
 };

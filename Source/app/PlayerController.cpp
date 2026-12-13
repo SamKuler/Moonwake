@@ -1,6 +1,7 @@
 #include "PlayerController.h"
 #include <set>
 #include "audio/ObjectAudioReader.h"
+#include "state/ConsoleSerialization.h"
 
 #include "app/ProductPaths.h"
 #include "plugins/PluginControlScope.h"
@@ -930,6 +931,13 @@ void PlayerController::setVolume (double volume)
     ++stateRevision;
 }
 
+void PlayerController::setSpatialSettings (Spatial::Settings value)
+{
+    if (value == getSpatialSettings()) return;
+    audioEngine.setSpatialSettings (value);
+    ++stateRevision;
+}
+
 void PlayerController::setSkinPersistenceState (SkinPersistenceState state)
 {
     if (state.activeSkinId.isEmpty())
@@ -943,55 +951,305 @@ void PlayerController::setSkinPersistenceState (SkinPersistenceState state)
     ++stateRevision;
 }
 
-bool PlayerController::setOutputChannelMix (juce::AudioChannelSet::ChannelType channel,
-                                           float gain, bool muted, bool solo)
+bool PlayerController::hasSmallConsoleBank() const
 {
-    if (restoringEffects)
+    const auto buses = std::count_if (console.channels.begin(), console.channels.end(), [] (const auto& channel)
     {
-        lastStatusMessage = "Wait for the effect chain operation to finish.";
-        return false;
-    }
+        return channel.kind == ConsoleChannelKind::virtualBus;
+    });
+    return getChannelCount (audioEngine.getOutputLayout()) + buses <= 3;
+}
 
-    const OutputChannelMix requested { channel, gain, muted, solo };
-    const auto previous = audioEngine.getOutputChannelMix();
-    if (std::find (previous.begin(), previous.end(), requested) != previous.end())
-        return true;
-    if (! audioEngine.setOutputChannelMix (channel, gain, muted, solo))
+bool PlayerController::hasActiveConsoleInserts() const
+{
+    const auto layout = audioEngine.getOutputLayout();
+    return std::any_of (console.channels.begin(), console.channels.end(), [layout] (const auto& channel)
+    {
+        const auto& slots = channel.inserts.getSlots();
+        return ! slots.empty() && channelActive (channel, layout)
+            && std::any_of (slots.begin(), slots.end(), [] (const auto& slot) { return slot.available; });
+    });
+}
+
+bool PlayerController::channelActive (const ConsoleChannelState& channel, OutputLayout layout)
+{
+    return channel.kind != ConsoleChannelKind::speaker
+        || toAudioChannelSet (layout).getChannelIndexForType (channel.speaker) >= 0;
+}
+
+juce::Result PlayerController::consoleFailure (juce::String message)
+{
+    lastStatusMessage = std::move (message);
+    return juce::Result::fail (lastStatusMessage);
+}
+
+juce::Result PlayerController::commitConsole (ConsoleState candidate, bool mixChanged)
+{
+    if (restoringEffects || publishingInserts) return consoleFailure ("Wait for the effect chain operation to finish.");
+    anchorConsoleRoutes (candidate, audioEngine.getOutputLayout());
+    const juce::ScopedValueSetter<bool> publication (publishingInserts, true);
+    const auto result = audioEngine.setConsoleState (candidate);
+    if (result.failed()) return consoleFailure (result.getErrorMessage());
+    console = std::move (candidate);
+    if (mixChanged) audioEngine.resetLoudnessComparison();
+    ++outputConfigurationRevision;
+    ++stateRevision;
+    return result;
+}
+
+juce::Result PlayerController::editChannel (const ConsoleChannelId& id,
+    const std::function<void (ConsoleChannelState&)>& edit, bool virtualOnly, bool mixChanged)
+{
+    auto candidate = console;
+    auto* channel = candidate.findChannel (id);
+    if (channel == nullptr || (virtualOnly && channel->kind != ConsoleChannelKind::virtualBus))
+        return consoleFailure ("Select " + juce::String (virtualOnly ? "a virtual channel." : "a console channel."));
+    edit (*channel);
+    return commitConsole (std::move (candidate), mixChanged);
+}
+
+bool PlayerController::selectConsoleChannel (const ConsoleChannelId& id)
+{
+    const auto* channel = console.findChannel (id);
+    if (channel == nullptr || ! channelActive (*channel, audioEngine.getOutputLayout())) return false;
+    if (console.selectedChannelId != id)
+    {
+        console.selectedChannelId = id;
+        activeEffectPresetId.clear();
+        ++selectedChannelRevision;
+        ++outputConfigurationRevision;
+        ++stateRevision;
+    }
+    return true;
+}
+
+void PlayerController::setConsoleInspectorExpanded (bool expanded)
+{
+    if (console.inspectorExpanded == expanded) return;
+    console.inspectorExpanded = expanded;
+    ++outputConfigurationRevision;
+    ++stateRevision;
+}
+
+void PlayerController::setConsoleRackVisibility (bool pre, bool eq, bool inserts, bool sends, bool routing)
+{
+    auto racks = std::tie (console.showPreRack, console.showEqMiniRack, console.showInsertsRack,
+                           console.showSendsRack, console.showRoutingRack);
+    const auto values = std::tie (pre, eq, inserts, sends, routing);
+    if (racks == values) return;
+    racks = values;
+    ++outputConfigurationRevision;
+    ++stateRevision;
+}
+
+ConsoleChannelId PlayerController::createVirtualChannel (ConsoleBusRole role, ConsoleBusFormat format, juce::String name)
+{
+    auto candidate = console;
+    ConsoleChannelState channel;
+    channel.id = juce::Uuid().toString();
+    channel.role = role;
+    channel.busFormat = format;
+    channel.soloSafe = role == ConsoleBusRole::aux;
+    channel.colour = juce::Colour (channel.soloSafe ? 0xff9474bd : 0xff439578);
+    channel.name = name.trim();
+    if (channel.name.isEmpty())
+    {
+        for (int number = 1;; ++number)
+        {
+            channel.name = juce::String (channel.soloSafe ? "Aux " : "Bus ") + juce::String (number);
+            if (std::none_of (candidate.channels.begin(), candidate.channels.end(),
+                    [&] (const auto& entry) { return entry.name == channel.name; })) break;
+        }
+    }
+    const auto id = channel.id;
+    candidate.channels.insert (std::find_if (candidate.channels.begin(), candidate.channels.end(),
+        [] (const auto& entry) { return entry.kind == ConsoleChannelKind::master; }), std::move (channel));
+    return commitConsole (std::move (candidate)).wasOk() ? id : ConsoleChannelId {};
+}
+
+ConsoleChannelId PlayerController::duplicateVirtualChannel (const ConsoleChannelId& id)
+{
+    const auto* source = console.findChannel (id);
+    if (source == nullptr || source->kind != ConsoleChannelKind::virtualBus || restoringEffects) return {};
+    ConsoleState candidate;
+    juce::String error;
+    if (! captureConsoleSnapshot (candidate, error, true)) { consoleFailure (error); return {}; }
+    auto position = std::find_if (candidate.channels.begin(), candidate.channels.end(), [&] (auto& c) { return c.id == id; });
+    auto copy = *position;
+    copy.id = juce::Uuid().toString();
+    copy.name += " Copy";
+    for (auto& send : copy.sends) send.id = juce::Uuid().toString();
+    const auto newId = copy.id;
+    std::vector<RestoreSlot> pending;
+    for (const auto& slot : copy.inserts.getSlots())
+    {
+        pending.push_back ({ newId, slot });
+        copy.inserts.setAvailability (slot.id, false, "Restoring plug-in...");
+    }
+    candidate.channels.insert (std::next (position), std::move (copy));
+    if (commitConsole (std::move (candidate)).failed()) return {};
+    startChannelRestore (std::move (pending));
+    return newId;
+}
+
+juce::Result PlayerController::removeVirtualChannel (const ConsoleChannelId& id)
+{
+    auto candidate = console;
+    const auto removed = std::erase_if (candidate.channels, [&] (const auto& c)
+        { return c.id == id && c.kind == ConsoleChannelKind::virtualBus; });
+    if (removed == 0) return consoleFailure ("Select a virtual channel to remove.");
+    for (auto& channel : candidate.channels)
+    {
+        if (channel.outputRoute.targetChannelId == id) channel.outputRoute = {};
+        std::erase_if (channel.sends, [&] (const auto& send) { return send.targetChannelId == id; });
+    }
+    const bool selected = candidate.selectedChannelId == id;
+    if (selected) candidate.selectedChannelId = "master";
+    const auto result = commitConsole (std::move (candidate));
+    if (result.wasOk())
+    {
+        if (selected) activeEffectPresetId.clear();
+        ++effectChainRevision;
+    }
+    return result;
+}
+
+juce::Result PlayerController::renameVirtualChannel (const ConsoleChannelId& id, juce::String name)
+{
+    name = name.trim();
+    if (name.isEmpty()) return consoleFailure ("Enter a channel name.");
+    return editChannel (id, [&] (auto& c) { c.name = name; }, true, false);
+}
+
+juce::Result PlayerController::setVirtualChannelColour (const ConsoleChannelId& id, juce::Colour colour)
+{
+    return editChannel (id, [&] (auto& c) { c.colour = colour; }, true, false);
+}
+
+juce::Result PlayerController::setVirtualChannelBusFormat (const ConsoleChannelId& id, ConsoleBusFormat format)
+{
+    return editChannel (id, [&] (auto& c) { c.busFormat = format; }, true);
+}
+
+juce::Result PlayerController::reorderVirtualChannel (const ConsoleChannelId& id, int index)
+{
+    auto candidate = console;
+    std::vector<ConsoleChannelState*> buses;
+    for (auto& channel : candidate.channels)
+        if (channel.kind == ConsoleChannelKind::virtualBus) buses.push_back (&channel);
+    const auto found = std::find_if (buses.begin(), buses.end(), [&] (auto* c) { return c->id == id; });
+    if (found == buses.end() || ! juce::isPositiveAndBelow (index, static_cast<int> (buses.size())))
+        return consoleFailure ("Select a valid virtual channel position.");
+    int old = static_cast<int> (found - buses.begin());
+    for (int step = old < index ? 1 : -1; old != index; old += step)
+        std::swap (*buses[static_cast<size_t> (old)], *buses[static_cast<size_t> (old + step)]);
+    return commitConsole (std::move (candidate), false);
+}
+
+juce::Result PlayerController::setChannelPre (const ConsoleChannelId& id, float trim, bool invert)
+{
+    return editChannel (id, [&] (auto& c) { c.trimDb = trim; c.polarityInverted = invert; });
+}
+
+juce::Result PlayerController::setChannelEqualizer (const ConsoleChannelId& id, OutputEqualizer eq)
+{
+    return editChannel (id, [&] (auto& c) { c.equalizer = eq; });
+}
+
+juce::Result PlayerController::setChannelMix (const ConsoleChannelId& id, float fader, bool muted, bool solo, bool safe)
+{
+    if (! (fader >= -60.f && fader <= 6.f))
+    {
+        // Legacy linear gains can sit outside the travel of the console fader.
+        const auto* current = console.findChannel (id);
+        if (current == nullptr || ! juce::exactlyEqual (current->faderDb, fader))
+            return consoleFailure ("Choose a fader level between -60 and +6 dB.");
+    }
+    return editChannel (id, [&] (auto& c)
+        { c.faderDb = fader; c.muted = muted; c.solo = solo; c.soloSafe = safe; });
+}
+
+juce::Result PlayerController::setChannelOutputRoute (const ConsoleChannelId& id, ConsoleOutputRouteState route)
+{
+    return editChannel (id, [&] (auto& c) { c.outputRoute = route; });
+}
+
+juce::Result PlayerController::addChannelSend (const ConsoleChannelId& id, ConsoleSendState send)
+{
+    if (send.id.isEmpty()) send.id = juce::Uuid().toString();
+    return editChannel (id, [&] (auto& c) { c.sends.push_back (send); });
+}
+
+juce::Result PlayerController::updateChannelSend (const ConsoleChannelId& id, ConsoleSendState send)
+{
+    auto candidate = console;
+    if (auto* c = candidate.findChannel (id))
+        for (auto& entry : c->sends)
+            if (entry.id == send.id) { entry = std::move (send); return commitConsole (std::move (candidate)); }
+    return consoleFailure ("The send is no longer available.");
+}
+
+juce::Result PlayerController::removeChannelSend (const ConsoleChannelId& id, const juce::String& sendId)
+{
+    auto candidate = console;
+    if (auto* c = candidate.findChannel (id))
+        if (std::erase_if (c->sends, [&] (const auto& s) { return s.id == sendId; }) != 0)
+            return commitConsole (std::move (candidate));
+    return consoleFailure ("The send is no longer available.");
+}
+
+bool PlayerController::setOutputChannelMix (juce::AudioChannelSet::ChannelType speaker, float gain, bool muted, bool solo)
+{
+    if (audioEngine.isSystemPlaybackActive() || ! isValidOutputChannelMix ({ speaker, gain, muted, solo }))
     {
         lastStatusMessage = "Choose a supported output channel and a finite gain between 0 and 2.";
         return false;
     }
-    ++stateRevision;
-    ++outputConfigurationRevision;
-    return true;
+    const auto previous = getOutputChannelMix();
+    if (std::find (previous.begin(), previous.end(), OutputChannelMix { speaker, gain, muted, solo }) != previous.end()) return true;
+    const auto id = consoleSpeakerId (speaker);
+    auto candidate = console;
+    if (candidate.findChannel (id) == nullptr)
+        for (const auto& layout : outputLayouts())
+            if (layout.channels.getChannelIndexForType (speaker) >= 0)
+            { ensureConsoleSpeakersForLayout (candidate, layout.layout); break; }
+    auto& channel = *candidate.findChannel (id);
+    channel.faderDb = juce::exactlyEqual (gain, 0.f) ? -60.f : 20.f * std::log10 (gain);
+    if (gain > 0.f && juce::exactlyEqual (channel.faderDb, -60.f)) channel.faderDb = std::nextafter (-60.f, -std::numeric_limits<float>::infinity());
+    channel.muted = muted;
+    channel.solo = solo;
+    return commitConsole (std::move (candidate)).wasOk();
 }
 
 void PlayerController::resetOutputChannelMix()
 {
-    if (restoringEffects)
+    const bool needsReset = std::any_of (console.channels.begin(), console.channels.end(), [] (const auto& c)
     {
-        lastStatusMessage = "Wait for the effect chain operation to finish.";
-        return;
-    }
-
-    const auto previous = audioEngine.getOutputChannelMix();
-    if (std::none_of (previous.begin(), previous.end(), [] (const auto& mix)
-        { return mix != OutputChannelMix { mix.channel }; }))
-        return;
-    audioEngine.resetOutputChannelMix();
-    ++stateRevision;
-    ++outputConfigurationRevision;
+        return c.kind == ConsoleChannelKind::speaker
+            && (! juce::exactlyEqual (c.faderDb, 0.f) || c.muted || c.solo);
+    });
+    if (! needsReset) return;
+    auto candidate = console;
+    for (auto& c : candidate.channels)
+        if (c.kind == ConsoleChannelKind::speaker)
+        { c.faderDb = 0.f; c.muted = false; c.solo = false; }
+    commitConsole (std::move (candidate));
 }
 
 juce::String PlayerController::setOutputLayout (OutputLayout layout)
 {
-    if (restoringEffects)
+    if (restoringEffects || publishingInserts)
     {
         lastStatusMessage = "Wait for the effect chain operation to finish.";
         return lastStatusMessage;
     }
 
-    for (const auto& slot : effectChain.getSlots())
+    auto candidate = console;
+    anchorConsoleRoutes (candidate, audioEngine.getOutputLayout());
+    ensureConsoleSpeakersForLayout (candidate, layout);
+    if (const auto check = validateConsoleState (candidate, layout); check.failed())
+        return lastStatusMessage = check.getErrorMessage();
+    for (const auto& slot : console.findChannel ("master")->inserts.getSlots())
     {
         juce::String error;
         if (! validateEffectScope (slot.scope, toAudioChannelSet (layout), error))
@@ -1112,6 +1370,15 @@ void PlayerController::finishPreparedOutput (uint64_t request, uint64_t restoreG
 
 juce::String PlayerController::applyOutputLayout (OutputLayout layout, std::shared_ptr<PreparedAudioReader> replacement)
 {
+    const auto previous = audioEngine.getOutputLayout();
+    const auto smallBank = hasSmallConsoleBank();
+    const bool hasDepartingPlugins = std::any_of (console.channels.begin(), console.channels.end(), [&] (const auto& c)
+        { return ! c.inserts.isEmpty() && channelActive (c, previous) && ! channelActive (c, layout); });
+    if (hasDepartingPlugins)
+    {
+        ConsoleState snapshot;
+        if (! captureConsoleSnapshot (snapshot, lastStatusMessage, true)) return lastStatusMessage;
+    }
     juce::String routingWarning;
     const auto error = audioEngine.setOutputLayout (layout, audioDevicePreferences.outputRoutes, &routingWarning,
                                                      std::move (replacement));
@@ -1121,6 +1388,29 @@ juce::String PlayerController::applyOutputLayout (OutputLayout layout, std::shar
                             : "Output layout set to " + toString (audioEngine.getOutputLayout()) + ".";
     if (error.isEmpty())
     {
+        ensureConsoleSpeakersForLayout (console, layout);
+        if (previous != layout)
+        {
+            // Enter a large bank in mixing mode and restore the side editor on return.
+            // Session restore subsequently applies the user's saved inspector state.
+            const auto nextSmallBank = hasSmallConsoleBank();
+            if (smallBank != nextSmallBank) console.inspectorExpanded = nextSmallBank;
+            std::vector<RestoreSlot> pending;
+            for (auto& channel : console.channels)
+            {
+                if (channel.kind != ConsoleChannelKind::speaker) continue;
+                const bool active = channelActive (channel, layout);
+                if (channelActive (channel, previous) == active) continue;
+                for (const auto& slot : channel.inserts.getSlots())
+                {
+                    if (active) pending.push_back ({ channel.id, slot });
+                    channel.inserts.setAvailability (slot.id, false, active ? "Restoring plug-in..." : "Speaker is dormant.");
+                }
+            }
+            if (! channelActive (*console.findChannel (console.selectedChannelId), layout))
+                selectConsoleChannel ("master");
+            startChannelRestore (std::move (pending));
+        }
         preferredOutputLayout = layout;
         if (routingWarning.isEmpty()) rememberOutputRouting();
         ++stateRevision;
@@ -1332,11 +1622,28 @@ void PlayerController::setSystemDarkAppearance (bool dark)
     if (appearanceMode == AppearanceMode::system) setAppearanceMode (appearanceMode);
 }
 
+void PlayerController::setSourceEffects (SourceEffects settings)
+{
+    settings.setTrim (SourceDeck::vinyl, settings.vinyl.pitch);
+    settings.setTrim (SourceDeck::tape, settings.tape.speed);
+    if (settings == getSourceEffects()) return;
+    sourceEffectsUsed |= settings.enabled;
+    audioEngine.setSourceEffects (settings);
+    ++stateRevision;
+}
+
 void PlayerController::setArtworkStyle (ArtworkStyle style)
 {
     if (artworkStyle == style) return;
     artworkStyle = style;
     ++stateRevision;
+}
+
+void PlayerController::setArtworkPresentation (ArtworkStyle style, ArtworkPresentation presentation)
+{
+    const auto previous = artworkPreferences;
+    artworkPreferences.set (style, presentation);
+    if (previous != artworkPreferences) ++stateRevision;
 }
 
 void PlayerController::setVuReferenceDb (int reference)
@@ -1412,6 +1719,51 @@ PluginScanStatus PlayerController::getPluginScanStatus() const
 void PlayerController::addPluginByIdentifierAsync (const juce::String& identifier, PluginInsertionCallback callback,
                                              EffectScope scope)
 {
+    addPluginToChannelAsync (console.selectedChannelId, identifier, std::move (callback), std::move (scope));
+}
+
+void PlayerController::addPluginToChannelAsync (const ConsoleChannelId& id, const juce::String& identifier,
+                                              PluginInsertionCallback callback, EffectScope scope)
+{
+    prepareChannelInsert (id, identifier, 0, std::move (scope), std::move (callback));
+}
+
+void PlayerController::replacePluginInChannelAsync (const ConsoleChannelId& id, int slotId,
+                                                  const juce::String& identifier, PluginInsertionCallback callback)
+{
+    if (slotId <= 0)
+    {
+        callback (false, "Choose an existing insert to replace.");
+        return;
+    }
+    prepareChannelInsert (id, identifier, slotId, {}, std::move (callback));
+}
+
+void PlayerController::prepareChannelInsert (const ConsoleChannelId& id, const juce::String& identifier,
+                                           int replaceSlot, EffectScope scope, PluginInsertionCallback callback)
+{
+    synchronizeNativeEffectBypass();
+    const auto* target = console.findChannel (id);
+    if (target == nullptr || ! channelActive (*target, audioEngine.getOutputLayout()))
+    {
+        callback (false, "Choose an active console channel.");
+        return;
+    }
+    const auto* original = target->inserts.getSlotById (replaceSlot);
+    if (replaceSlot > 0 && ! original)
+    {
+        callback (false, "The insert to replace is no longer available.");
+        return;
+    }
+    if (original) scope = original->scope;
+    const auto originalNode = original ? retainChannelPluginForEditor (id, replaceSlot) : nullptr;
+    const juce::String originalIdentifier = original ? original->pluginIdentifier : juce::String {};
+    const bool originalBypass = original && original->bypassed;
+    if (target->kind != ConsoleChannelKind::master && ! scope.empty())
+    {
+        callback (false, "Scoped inserts belong on the Master bus.");
+        return;
+    }
     const auto plugins = getInsertEffectPlugins();
     const auto selected = std::find_if (plugins.begin(), plugins.end(), [&] (const auto& plugin)
         { return plugin.createIdentifierString() == identifier; });
@@ -1422,7 +1774,7 @@ void PlayerController::addPluginByIdentifierAsync (const juce::String& identifie
         return;
     }
 
-    if (restoringEffects)
+    if (restoringEffects || publishingInserts)
     {
         callback (false, "Wait for the saved effect chain to finish restoring.");
         return;
@@ -1439,9 +1791,10 @@ void PlayerController::addPluginByIdentifierAsync (const juce::String& identifie
     const auto generation = effectRestoreGeneration;
     pluginManager.createPluginInstanceAsync (
         description,
-        44100.0,
-        512,
-        [this, alive, generation, description, requestedScope = std::move (scope), completion = std::move (callback)]
+        audioEngine.getCurrentAudioSampleRate() > 0.0 ? audioEngine.getCurrentAudioSampleRate() : 44100.0,
+        audioEngine.getCurrentAudioBufferSize() > 0 ? audioEngine.getCurrentAudioBufferSize() : 512,
+        [this, alive, generation, description, id, replaceSlot, originalNode, originalIdentifier, originalBypass,
+         requestedScope = std::move (scope), completion = std::move (callback)]
         (std::unique_ptr<juce::AudioPluginInstance> plugin, const juce::String& creationError) mutable
         {
             if (! alive->load())
@@ -1452,7 +1805,7 @@ void PlayerController::addPluginByIdentifierAsync (const juce::String& identifie
                 completion (false, "The session changed before the plug-in was ready.");
                 return;
             }
-            if (restoringEffects)
+            if (restoringEffects || publishingInserts)
             {
                 completion (false, "Wait for the saved effect chain to finish restoring.");
                 return;
@@ -1470,31 +1823,173 @@ void PlayerController::addPluginByIdentifierAsync (const juce::String& identifie
                 return;
             }
 
-            auto updatedChain = effectChain;
-            const auto slotId = updatedChain.addSlot (description.name,
-                                                       description.createIdentifierString(),
-                                                       description.pluginFormatName, requestedScope);
+            auto* channel = console.findChannel (id);
+            if (channel == nullptr || ! channelActive (*channel, audioEngine.getOutputLayout()))
+            {
+                completion (false, "The selected channel is no longer active.");
+                return;
+            }
+            synchronizeNativeEffectBypass();
+            auto updatedChain = channel->inserts;
+            auto* targetSlot = updatedChain.getSlotById (replaceSlot);
+            if (replaceSlot > 0 && (! targetSlot || targetSlot->pluginIdentifier != originalIdentifier
+                    || targetSlot->scope != requestedScope || targetSlot->bypassed != originalBypass
+                    || retainChannelPluginForEditor (id, replaceSlot) != originalNode))
+            {
+                completion (false, "The selected insert changed before the replacement was ready.");
+                return;
+            }
+            const auto identifierString = description.createIdentifierString();
+            const int slotId = replaceSlot > 0 ? replaceSlot
+                : updatedChain.addSlot (description.name, identifierString, description.pluginFormatName, requestedScope);
+            if (targetSlot)
+            {
+                *targetSlot = { slotId, description.name, identifierString, description.pluginFormatName, requestedScope };
+                targetSlot->bypassed = originalBypass;
+            }
             juce::String graphError;
-            if (! audioEngine.addEffectPlugin (slotId, std::move (plugin), graphError, requestedScope))
+            bool installed;
+            {
+                const juce::ScopedValueSetter<bool> publication (publishingInserts, true);
+                if (originalNode != nullptr)
+                    installed = audioEngine.replaceChannelEffectPlugin (id, slotId, std::move (plugin), graphError);
+                else
+                {
+                    std::optional<AudioEngine::ScopedPlaybackEdit> edit;
+                    if (targetSlot) edit.emplace (audioEngine);
+                    installed = audioEngine.addChannelEffectPlugin (id, slotId, std::move (plugin), graphError, requestedScope);
+                    if (installed && targetSlot)
+                    {
+                        std::vector<int> order;
+                        for (const auto& slot : updatedChain.getSlots())
+                            if (slot.available) order.push_back (slot.id);
+                        installed = audioEngine.setChannelEffectBypassed (id, slotId, originalBypass)
+                            && audioEngine.setChannelEffectOrder (id, order);
+                        if (! installed)
+                        {
+                            const bool removed = audioEngine.removeChannelEffectPlugin (id, slotId);
+                            graphError = removed ? "Could not restore the insert's bypass or position."
+                                                 : "Could not roll back the replacement plug-in.";
+                        }
+                    }
+                }
+            }
+            if (! installed)
             {
                 lastStatusMessage = graphError;
                 completion (false, graphError);
                 return;
             }
 
-            effectChain = std::move (updatedChain);
-            if (auto* livePlugin = audioEngine.getEffectPlugin (slotId)) livePlugin->addListener (this);
+            console.findChannel (id)->inserts = std::move (updatedChain);
+            if (auto* livePlugin = audioEngine.getChannelEffectPlugin (id, slotId)) livePlugin->addListener (this);
             ++effectChainRevision;
             ++stateRevision;
             pluginStateRevision.fetch_add (1, std::memory_order_relaxed);
             synchronizeNativeEffectBypass();
-            lastStatusMessage = "Inserted " + description.name + ".";
+            lastStatusMessage = juce::String (replaceSlot ? "Replaced insert with " : "Inserted ") + description.name + ".";
             completion (true, lastStatusMessage);
+        });
+}
+
+void PlayerController::movePluginBetweenChannels (const ConsoleChannelId& from, int fromIndex,
+    const ConsoleChannelId& to, int toIndex, PluginInsertionCallback completion)
+{
+    if (from == to)
+    {
+        const bool success = movePluginInChannel (from, fromIndex, toIndex);
+        completion (success, success ? "Effect reordered." : "Choose a valid insert position.");
+        return;
+    }
+    const auto* target = console.findChannel (to);
+    const auto* source = console.findChannel (from);
+    if (restoringEffects || publishingInserts || source == nullptr || target == nullptr
+        || ! channelActive (*target, audioEngine.getOutputLayout()) || source->inserts.getSlot (fromIndex) == nullptr
+        || toIndex < 0 || toIndex > target->inserts.size())
+    {
+        completion (false, "Choose an active destination and an available insert.");
+        return;
+    }
+    ConsoleState snapshot;
+    juce::String failure;
+    if (! captureConsoleSnapshot (snapshot, failure, true)) { completion (false, failure); return; }
+    const auto saved = *snapshot.findChannel (from)->inserts.getSlot (fromIndex);
+    auto description = pluginManager.findPluginByIdentifier (saved.pluginIdentifier);
+    if (! description || ! pluginManager.getFormatPreferences().allows (description->pluginFormatName))
+    {
+        completion (false, "Enable and rescan the plug-in before moving this insert.");
+        return;
+    }
+    const auto revision = effectChainRevision, generation = effectRestoreGeneration;
+    const auto parameters = pluginStateRevision.load();
+    const auto alive = lifetimeFlag;
+    pluginManager.createPluginInstanceAsync (*description, audioEngine.getCurrentAudioSampleRate(), audioEngine.getCurrentAudioBufferSize(),
+        [this, alive, from, to, saved, toIndex, revision, generation, parameters, finished = std::move (completion)]
+        (std::unique_ptr<juce::AudioPluginInstance> instance, juce::String error)
+        {
+            if (! alive->load()) return;
+            const PluginControlScope control;
+            const auto reject = [&] (juce::String reason) { lastStatusMessage = reason; finished (false, reason); };
+            if (! instance) return reject (error.isEmpty() ? "Could not create the destination plug-in." : error);
+            try
+            {
+                if (saved.serializedState.getSize() > 0)
+                    instance->setStateInformation (saved.serializedState.getData(), static_cast<int> (saved.serializedState.getSize()));
+            }
+            catch (...) { return reject ("The destination plug-in rejected the saved state."); }
+            auto* dest = console.findChannel (to);
+            auto* origin = console.findChannel (from);
+            if (generation != effectRestoreGeneration || revision != effectChainRevision
+                || parameters != pluginStateRevision.load() || restoringEffects || publishingInserts || ! dest || ! origin
+                || ! channelActive (*dest, audioEngine.getOutputLayout()))
+                return reject ("The inserts changed before the move was ready.");
+            const auto publish = [&]() -> juce::String
+            {
+                const juce::ScopedValueSetter<bool> publication (publishingInserts, true);
+                auto inserts = dest->inserts;
+                const auto scope = to == "master" ? saved.scope : EffectScope {};
+                const int newId = inserts.addSlot (saved.pluginName, saved.pluginIdentifier, saved.pluginFormat, scope);
+                auto& newSlot = *inserts.getSlotById (newId);
+                newSlot.serializedState = saved.serializedState;
+                newSlot.bypassed = saved.bypassed;
+                inserts.moveSlot (inserts.size() - 1, toIndex);
+                AudioEngine::ScopedPlaybackEdit edit (audioEngine);
+                if (! audioEngine.addChannelEffectPlugin (to, newId, std::move (instance), error, scope)) return error;
+                std::vector<int> order;
+                for (const auto& slot : inserts.getSlots())
+                    if (slot.available) order.push_back (slot.id);
+                if (! audioEngine.setChannelEffectBypassed (to, newId, saved.bypassed)
+                    || ! audioEngine.setChannelEffectOrder (to, order)
+                    || (saved.available && ! audioEngine.removeChannelEffectPlugin (from, saved.id)))
+                {
+                    audioEngine.removeChannelEffectPlugin (to, newId);
+                    return "The insert could not be moved to the destination.";
+                }
+                origin->inserts.removeSlot (saved.id);
+                dest->inserts = std::move (inserts);
+                if (auto* plugin = audioEngine.getChannelEffectPlugin (to, newId)) plugin->addListener (this);
+                ++effectChainRevision;
+                ++stateRevision;
+                pluginStateRevision.fetch_add (1);
+                lastStatusMessage = "Insert moved to " + dest->name + ".";
+                return {};
+            };
+            if (auto reason = publish(); reason.isNotEmpty()) return reject (std::move (reason));
+            finished (true, lastStatusMessage);
         });
 }
 
 bool PlayerController::removeEffectAtIndex (int effectIndex)
 {
+    return removePluginFromChannel (console.selectedChannelId, effectIndex);
+}
+
+bool PlayerController::removePluginFromChannel (const ConsoleChannelId& id, int effectIndex)
+{
+    auto* channel = console.findChannel (id);
+    if (channel == nullptr || publishingInserts) return false;
+    const juce::ScopedValueSetter<bool> publication (publishingInserts, true);
+    auto& effectChain = channel->inserts;
     const auto* slot = effectChain.getSlot (effectIndex);
     if (slot == nullptr)
         return false;
@@ -1515,7 +2010,7 @@ bool PlayerController::removeEffectAtIndex (int effectIndex)
             ~CaptureScope() { engine.endEffectStateCapture(); }
         } captureScope { audioEngine };
 
-        if (! audioEngine.removeEffectPlugin (slotId))
+        if (! audioEngine.removeChannelEffectPlugin (id, slotId))
         {
             lastStatusMessage = "Could not remove the effect from the audio graph.";
             return false;
@@ -1532,13 +2027,22 @@ bool PlayerController::removeEffectAtIndex (int effectIndex)
 
 bool PlayerController::moveEffect (int fromIndex, int toIndex)
 {
+    return movePluginInChannel (console.selectedChannelId, fromIndex, toIndex);
+}
+
+bool PlayerController::movePluginInChannel (const ConsoleChannelId& id, int fromIndex, int toIndex)
+{
+    auto* channel = console.findChannel (id);
+    if (channel == nullptr || publishingInserts) return false;
+    const juce::ScopedValueSetter<bool> publication (publishingInserts, true);
+    auto& effectChain = channel->inserts;
     if (effectChain.getSlot (fromIndex) == nullptr || effectChain.getSlot (toIndex) == nullptr)
         return false;
 
     if (! effectChain.moveSlot (fromIndex, toIndex))
         return false;
 
-    if (! audioEngine.setEffectPluginOrder (getAvailableEffectSlotIds()))
+    if (! audioEngine.setChannelEffectOrder (id, getAvailableEffectSlotIds (id)))
     {
         static_cast<void> (effectChain.moveSlot (toIndex, fromIndex));
         lastStatusMessage = "Could not reorder the effects in the audio graph.";
@@ -1552,11 +2056,20 @@ bool PlayerController::moveEffect (int fromIndex, int toIndex)
 
 bool PlayerController::setEffectBypassedAtIndex (int effectIndex, bool shouldBypass)
 {
+    return setPluginBypassedInChannel (console.selectedChannelId, effectIndex, shouldBypass);
+}
+
+bool PlayerController::setPluginBypassedInChannel (const ConsoleChannelId& id, int effectIndex, bool shouldBypass)
+{
+    auto* channel = console.findChannel (id);
+    if (channel == nullptr || publishingInserts) return false;
+    const juce::ScopedValueSetter<bool> publication (publishingInserts, true);
+    auto& effectChain = channel->inserts;
     const auto* slot = effectChain.getSlot (effectIndex);
     if (slot == nullptr)
         return false;
 
-    if (slot->available && ! audioEngine.setEffectBypassed (slot->id, shouldBypass))
+    if (slot->available && ! audioEngine.setChannelEffectBypassed (id, slot->id, shouldBypass))
         return false;
 
     if (! effectChain.setBypassed (slot->id, shouldBypass))
@@ -1576,9 +2089,17 @@ bool PlayerController::clearEffectTails()
 
 bool PlayerController::setEffectScopeAtIndex (int effectIndex, const EffectScope& scope)
 {
-    if (restoringEffects)
+    if (restoringEffects || publishingInserts)
     {
         lastStatusMessage = "Wait for the saved effect chain to finish restoring.";
+        return false;
+    }
+    const juce::ScopedValueSetter<bool> publication (publishingInserts, true);
+    const auto id = console.selectedChannelId;
+    auto& effectChain = console.findChannel (id)->inserts;
+    if (id != "master" && ! scope.empty())
+    {
+        lastStatusMessage = "Scoped inserts belong on the Master bus.";
         return false;
     }
     const auto* slot = effectChain.getSlot (effectIndex);
@@ -1591,7 +2112,7 @@ bool PlayerController::setEffectScopeAtIndex (int effectIndex, const EffectScope
         return false;
     if (scope == slot->scope)
         return true;
-    if (slot->available && ! audioEngine.setEffectScope (slot->id, scope, lastStatusMessage))
+    if (slot->available && ! audioEngine.setChannelEffectScope (id, slot->id, scope, lastStatusMessage))
         return false;
     effectChain.getSlotById (slot->id)->scope = scope;
     ++effectChainRevision;
@@ -1647,6 +2168,7 @@ bool PlayerController::loadState (const juce::File& stateFile, const juce::File&
 
 bool PlayerController::applyPreparedState (StateRestoreResult result)
 {
+    if (publishingInserts) { lastStatusMessage = "An insert is being configured."; return false; }
     if (result.cancelled)
     {
         lastStatusMessage = "Session restore cancelled.";
@@ -1693,7 +2215,7 @@ const PlaylistModel& PlayerController::getPlaylist() const
 
 const EffectChainState& PlayerController::getEffectChain() const
 {
-    return effectChain;
+    return console.findChannel (console.selectedChannelId)->inserts;
 }
 
 juce::Array<juce::PluginDescription> PlayerController::getKnownPlugins() const
@@ -1745,13 +2267,24 @@ juce::StringArray PlayerController::getRegisteredPluginFormats() const
 
 juce::AudioPluginInstance* PlayerController::getEffectPluginForEditor (int effectIndex) const
 {
-    const auto* slot = effectChain.getSlot (effectIndex);
-    return slot != nullptr && slot->available ? audioEngine.getEffectPlugin (slot->id) : nullptr;
+    return getChannelPluginForEditor (console.selectedChannelId, effectIndex);
+}
+
+juce::AudioPluginInstance* PlayerController::getChannelPluginForEditor (const ConsoleChannelId& id, int index) const
+{
+    const auto* channel = console.findChannel (id);
+    const auto* slot = channel != nullptr ? channel->inserts.getSlot (index) : nullptr;
+    return slot != nullptr && slot->available ? audioEngine.getChannelEffectPlugin (id, slot->id) : nullptr;
+}
+
+juce::AudioProcessorGraph::Node::Ptr PlayerController::retainChannelPluginForEditor (const ConsoleChannelId& id, int slotId) const
+{
+    return audioEngine.getChannelEffectNode (id, slotId);
 }
 
 uint64_t PlayerController::getEffectChainRevision() const
 {
-    return effectChainRevision;
+    return effectChainRevision + selectedChannelRevision;
 }
 
 double PlayerController::getPlaybackRatio() const
@@ -1780,6 +2313,18 @@ double PlayerController::getCurrentPositionSeconds() const
     if (pendingRemote)
         return pendingRemote->ratio ? pendingRemote->target * getLengthInSeconds() : pendingRemote->target;
     return isLiveInputSelected() ? 0.0 : audioEngine.getCurrentPositionSeconds();
+}
+
+ObjectAudio::Scene PlayerController::getObjectScene() const
+{
+    if (pendingRemote || isLiveInputSelected()) return {};
+    return audioEngine.getObjectScene();
+}
+
+bool PlayerController::hasObjectPresentation() const
+{
+    if (isLiveInputSelected() || isSystemPlaybackActive()) return false;
+    return pendingRemote ? pendingRemote->expected.targetSpecific : audioEngine.getPlaybackProgress().targetSpecific;
 }
 
 double PlayerController::getLengthInSeconds() const
@@ -1883,6 +2428,7 @@ PlayerViewState PlayerController::getViewState() const
     state.seekRatio = state.lengthSeconds > 0.0
                           ? juce::jlimit (0.0, 1.0, state.positionSeconds / state.lengthSeconds)
                           : 0.0;
+    state.playbackRate = getPlaybackRate();
     state.volume = audioEngine.getGain();
     state.shuffleEnabled = playlist.isShuffleEnabled();
     state.repeatMode = playlist.getRepeatMode();
@@ -2029,7 +2575,7 @@ juce::String PlayerController::getSelectedTrackId() const
     return {};
 }
 
-bool PlayerController::captureEffectChainSnapshot (EffectChainState& snapshot,
+bool PlayerController::captureConsoleSnapshot (ConsoleState& snapshot,
                                                     juce::String& errorMessage, bool force)
 {
     const PluginControlScope controlScope;
@@ -2045,11 +2591,11 @@ bool PlayerController::captureEffectChainSnapshot (EffectChainState& snapshot,
     // Pausing or finishing advances the session revision and retries any deferred plug-in edits.
     if (! force && (pluginRevision == capturedPluginStateRevision || isPlaying()))
     {
-        snapshot = effectChain;
+        snapshot = console;
         return true;
     }
 
-    auto candidate = effectChain;
+    auto candidate = console;
     const auto chainChanged = [&]
     {
         if (effectChainRevision == chainRevision) return false;
@@ -2069,13 +2615,14 @@ bool PlayerController::captureEffectChainSnapshot (EffectChainState& snapshot,
         try
         {
             if (chainChanged()) return false;
-            for (const auto& slot : candidate.getSlots())
+            for (auto& channel : candidate.channels)
+            for (const auto& slot : channel.inserts.getSlots())
             {
                 // Keep this instance and its callback lock alive if a native message removes the slot.
-                const auto node = audioEngine.getCapturedEffectNode (slot.id);
+                const auto node = audioEngine.getCapturedChannelEffectNode (channel.id, slot.id);
                 if (node == nullptr) continue;
                 auto* plugin = node->getProcessor();
-                auto& saved = *candidate.getSlotById (slot.id);
+                auto& saved = *channel.inserts.getSlotById (slot.id);
                 saved.serializedState.reset();
                 const ScopedSynchronousPluginStateCapture suppressSynchronousNotification (this);
                 const juce::ScopedLock callbackLock (plugin->getCallbackLock());
@@ -2092,8 +2639,9 @@ bool PlayerController::captureEffectChainSnapshot (EffectChainState& snapshot,
         }
     }
     if (chainChanged()) return false;
-    for (const auto& slot : candidate.getSlots())
-        effectChain.getSlotById (slot.id)->serializedState = slot.serializedState;
+    for (const auto& channel : candidate.channels)
+        for (const auto& slot : channel.inserts.getSlots())
+            console.findChannel (channel.id)->inserts.getSlotById (slot.id)->serializedState = slot.serializedState;
     capturedPluginStateRevision = pluginRevision;
     snapshot = std::move (candidate);
 
@@ -2106,8 +2654,8 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     const PluginControlScope controlScope;
     synchronizePlayback();
     errorMessage.clear();
-    EffectChainState chain;
-    if (! captureEffectChainSnapshot (chain, errorMessage, false)) return false;
+    ConsoleState captured;
+    if (! captureConsoleSnapshot (captured, errorMessage, false)) return false;
 
     std::unordered_set<std::string> retained;
     for (const auto& track : playlist.getTracks()) retained.insert (track.libraryId.toStdString());
@@ -2116,7 +2664,8 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     const auto retiredArtwork = library.discardUnusedTracks (std::move (retained));
     if (! retiredArtwork.isEmpty()) discardUnreferencedArtwork (retiredArtwork);
     state = {};
-    state.effectChain = std::move (chain);
+    state.effectChain = captured.findChannel ("master")->inserts;
+    state.console = std::move (captured);
     state.playlist = playlist;
     // The saved target will start a new preparation; its copy has no outstanding request.
     state.playlist.commitPreview();
@@ -2131,8 +2680,9 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
 
     state.loudness = loudnessPreferences;
     state.volume = audioEngine.getGain();
+    state.spatial = getSpatialSettings();
     state.outputLayout = preferredOutputLayout;
-    state.outputChannelMix = audioEngine.getOutputChannelMix();
+    state.outputChannelMix = getOutputChannelMix();
     state.outputCalibration = audioEngine.getOutputCalibration();
     state.audioDevice = audioDevicePreferences;
     state.workspaceMode = workspaceMode;
@@ -2140,6 +2690,9 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.appearanceMode = appearanceMode;
     state.themeAccent = themeAccentColour;
     state.artworkStyle = artworkStyle;
+    state.artworkPreferences = artworkPreferences;
+    state.sourceEffects = getSourceEffects();
+    state.sourceEffectsUsed = sourceEffectsUsed;
     state.vuReferenceDb = vuReferenceDb;
     state.preferredListeningView = preferredListeningView;
     state.visualiserWorkspace = visualiserWorkspace;
@@ -2175,7 +2728,12 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
         lastStatusMessage = "Finish or cancel the current scan before restoring a session.";
         return false;
     }
-    if (audioEngine.getEffectPluginCount() > 0)
+    const bool hasLiveInserts = std::any_of (console.channels.begin(), console.channels.end(), [&] (const auto& channel)
+    {
+        return std::any_of (channel.inserts.getSlots().begin(), channel.inserts.getSlots().end(), [&] (const auto& slot)
+            { return audioEngine.getChannelEffectPlugin (channel.id, slot.id) != nullptr; });
+    });
+    if (hasLiveInserts)
     {
         if (! audioEngine.beginEffectStateCapture())
         {
@@ -2204,18 +2762,26 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     if (const auto error = audioEngine.setSystemPlaybackEnabled (false); error.isNotEmpty())
     { lastStatusMessage = error; return false; }
     audioEngine.setPluginReconfigurationMode (state.pluginReconfigurationMode);
-    const auto generation = ++effectRestoreGeneration;
+    ++effectRestoreGeneration;
     restoringEffects = false;
     activeEffectPresetId.clear();
     activeListeningPresetId.clear();
     stopCalibrationTestSignal();
     returnToMusicLibrary (false);
-    effectChain = {};
+    console = makeDefaultConsoleState();
+    ensureConsoleSpeakersForLayout (console, audioEngine.getOutputLayout());
+    if (const auto cleared = audioEngine.setConsoleState (console); cleared.failed())
+    {
+        lastStatusMessage = cleared.getErrorMessage();
+        return false;
+    }
     cancelRemotePlayback();
     audioEngine.unload();
     playbackCoordinator.loadFailed();
     playbackCheckpoint.reset ({}, 0.0);
     audioEngine.setAllEffectsBypassed (false);
+    setMasterDim (false);
+    setMasterMonoCheck (false);
     retainArtworkForStateSave (state);
     playlist = std::move (state.playlist);
     library = std::move (state.library);
@@ -2252,14 +2818,10 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     if (const auto layoutWarning = setOutputLayout (state.outputLayout);
         layoutWarning.isNotEmpty())
         restoreDiagnostics.add (layoutWarning);
-    audioEngine.resetOutputChannelMix();
-    for (const auto& mix : state.outputChannelMix)
-        if (! audioEngine.setOutputChannelMix (mix.channel, mix.gain, mix.muted, mix.solo))
-            restoreDiagnostics.add ("An invalid saved output channel mix was ignored.");
+    audioEngine.setSpatialSettings (state.spatial);
     audioEngine.resetOutputCalibration();
     for (const auto& calibration : state.outputCalibration)
-        if (const auto error = audioEngine.setOutputCalibration (calibration.channel, calibration.trimDb,
-                                                               calibration.delayMs, calibration.inverted);
+        if (const auto error = audioEngine.setOutputCalibration (calibration);
             error.isNotEmpty()) restoreDiagnostics.add (error);
     if (state.systemPlaybackEnabled)
         if (const auto error = audioEngine.setSystemPlaybackEnabled (true); error.isNotEmpty())
@@ -2300,6 +2862,9 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     appearanceMode = state.appearanceMode;
     themeAccentColour = state.themeAccent.withAlpha (1.0f);
     artworkStyle = state.artworkStyle;
+    artworkPreferences = state.artworkPreferences;
+    sourceEffectsUsed = state.sourceEffectsUsed || state.sourceEffects.enabled;
+    setSourceEffects (state.sourceEffects);
     vuReferenceDb = normaliseVuReferenceDb (state.vuReferenceDb);
     preferredListeningView = state.preferredListeningView;
     darkAppearance = appearanceMode == AppearanceMode::system ? systemDarkAppearance : state.darkAppearance;
@@ -2309,29 +2874,55 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     setSkinPersistenceState ({ state.activeSkinId, state.activeSkinVersion,
                                juce::File (state.developerSkinDirectory) });
 
-    effectChain = state.effectChain;
-    for (const auto& savedSlot : state.effectChain.getSlots())
-        effectChain.setAvailability (savedSlot.id, false, "Restoring plug-in...");
-
+    auto candidate = state.console.channels.empty()
+        ? ConsoleSerialization::migrateLegacy (state.outputChannelMix, state.effectChain, state.outputLayout)
+        : std::move (state.console);
+    anchorConsoleRoutes (candidate, state.outputLayout);
+    ensureConsoleSpeakersForLayout (candidate, audioEngine.getOutputLayout());
+    if (const auto* selected = candidate.findChannel (candidate.selectedChannelId);
+        selected && ! channelActive (*selected, audioEngine.getOutputLayout())) candidate.selectedChannelId = "master";
+    if (const auto changed = audioEngine.setConsoleState (candidate); changed.failed())
+    {
+        lastStatusMessage = changed.getErrorMessage();
+        return false;
+    }
+    console = std::move (candidate);
+    std::vector<RestoreSlot> slots;
+    for (auto& channel : console.channels)
+        for (const auto& saved : channel.inserts.getSlots())
+        {
+            const bool active = channelActive (channel, audioEngine.getOutputLayout());
+            if (active) slots.push_back ({ channel.id, saved });
+            channel.inserts.setAvailability (saved.id, false, active ? "Restoring plug-in..." : "Speaker is dormant.");
+        }
     ++effectChainRevision;
-    auto slots = std::make_shared<std::vector<EffectSlotState>> (state.effectChain.getSlots());
-    restoringEffects = ! slots->empty();
     lastStatusMessage = "Saved session restored.";
     if (! restoreDiagnostics.isEmpty())
         lastStatusMessage += " " + restoreDiagnostics.joinIntoString (" ");
-    if (restoringEffects)
-        restoreNextEffect (std::move (slots), 0, generation);
+    startChannelRestore (std::move (slots));
     ++stateRevision;
     return true;
 }
 
-void PlayerController::restoreNextEffect (std::shared_ptr<std::vector<EffectSlotState>> slots, size_t index,
+void PlayerController::startChannelRestore (std::vector<RestoreSlot> slots)
+{
+    if (slots.empty()) return;
+    restoringEffects = true;
+    restoreNextEffect (std::make_shared<std::vector<RestoreSlot>> (std::move (slots)), 0, ++effectRestoreGeneration);
+}
+
+void PlayerController::restoreNextEffect (std::shared_ptr<std::vector<RestoreSlot>> slots, size_t index,
                                           uint64_t generation)
 {
     if (generation != effectRestoreGeneration)
         return;
-    while (index < slots->size() && effectChain.getSlotById ((*slots)[index].id) == nullptr)
+    while (index < slots->size())
+    {
+        const auto& request = (*slots)[index];
+        if (const auto* channel = console.findChannel (request.channelId))
+            if (channel->inserts.getSlotById (request.slot.id) != nullptr) break;
         ++index;
+    }
     if (index >= slots->size())
     {
         restoringEffects = false;
@@ -2342,13 +2933,14 @@ void PlayerController::restoreNextEffect (std::shared_ptr<std::vector<EffectSlot
         return;
     }
 
-    const auto savedSlot = (*slots)[index];
+    const auto [id, savedSlot] = (*slots)[index];
+    auto& chain = console.findChannel (id)->inserts;
     auto description = pluginManager.findPluginByIdentifier (savedSlot.pluginIdentifier);
     if (description == nullptr)
     {
-        effectChain.setAvailability (savedSlot.id,
-                                     false,
-                                     "Plug-in is not installed or the cache needs to be rescanned.");
+        const juce::String error = "Plug-in is not installed or the cache needs to be rescanned.";
+        chain.setAvailability (savedSlot.id, false, error);
+        restoreDiagnostics.add (savedSlot.pluginName + ": " + error);
         ++effectChainRevision;
         const auto alive = lifetimeFlag;
         juce::MessageManager::callAsync ([this, alive, restoreSlots = std::move (slots), index, generation]
@@ -2362,16 +2954,17 @@ void PlayerController::restoreNextEffect (std::shared_ptr<std::vector<EffectSlot
     const auto alive = lifetimeFlag;
     pluginManager.createPluginInstanceAsync (
         *description,
-        44100.0,
-        512,
-        [this, alive, restoreSlots = std::move (slots), index, savedSlot, generation]
+        audioEngine.getCurrentAudioSampleRate() > 0.0 ? audioEngine.getCurrentAudioSampleRate() : 44100.0,
+        audioEngine.getCurrentAudioBufferSize() > 0 ? audioEngine.getCurrentAudioBufferSize() : 512,
+        [this, alive, restoreSlots = std::move (slots), index, savedSlot, id, generation]
         (std::unique_ptr<juce::AudioPluginInstance> plugin, const juce::String& creationError) mutable
         {
             const PluginControlScope controlScope;
             if (! alive->load() || generation != effectRestoreGeneration)
                 return;
 
-            if (effectChain.getSlotById (savedSlot.id) == nullptr)
+            auto* channel = console.findChannel (id);
+            if (channel == nullptr || channel->inserts.getSlotById (savedSlot.id) == nullptr)
             {
                 restoreNextEffect (std::move (restoreSlots), index + 1, generation);
                 return;
@@ -2385,14 +2978,22 @@ void PlayerController::restoreNextEffect (std::shared_ptr<std::vector<EffectSlot
                     if (savedSlot.serializedState.getSize() > 0)
                         plugin->setStateInformation (savedSlot.serializedState.getData(),
                                                      static_cast<int> (savedSlot.serializedState.getSize()));
-                    installed = audioEngine.addEffectPlugin (savedSlot.id, std::move (plugin), error, savedSlot.scope);
+                    if (generation != effectRestoreGeneration) return;
+                    channel = console.findChannel (id);
+                    if (! channel || ! channel->inserts.getSlotById (savedSlot.id))
+                    {
+                        restoreNextEffect (std::move (restoreSlots), index + 1, generation);
+                        return;
+                    }
+                    const juce::ScopedValueSetter<bool> publication (publishingInserts, true);
+                    installed = audioEngine.addChannelEffectPlugin (id, savedSlot.id, std::move (plugin), error, savedSlot.scope);
                     if (installed)
                     {
-                        installed = audioEngine.setEffectBypassed (savedSlot.id, savedSlot.bypassed);
+                        installed = audioEngine.setChannelEffectBypassed (id, savedSlot.id, savedSlot.bypassed);
                         if (installed)
                         {
-                            effectChain.setAvailability (savedSlot.id, true);
-                            installed = audioEngine.setEffectPluginOrder (getAvailableEffectSlotIds());
+                            channel->inserts.setAvailability (savedSlot.id, true);
+                            installed = audioEngine.setChannelEffectOrder (id, getAvailableEffectSlotIds (id));
                         }
                         if (! installed) error = "Could not restore the plug-in's bypass state or position.";
                     }
@@ -2410,15 +3011,15 @@ void PlayerController::restoreNextEffect (std::shared_ptr<std::vector<EffectSlot
             }
             if (installed)
             {
-                if (auto* livePlugin = audioEngine.getEffectPlugin (savedSlot.id)) livePlugin->addListener (this);
+                if (auto* livePlugin = audioEngine.getChannelEffectPlugin (id, savedSlot.id)) livePlugin->addListener (this);
                 pluginStateRevision.fetch_add (1, std::memory_order_relaxed);
             }
             else
             {
-                if (audioEngine.getEffectPlugin (savedSlot.id) != nullptr)
-                    static_cast<void> (audioEngine.removeEffectPlugin (savedSlot.id));
+                if (audioEngine.getChannelEffectPlugin (id, savedSlot.id) != nullptr)
+                    static_cast<void> (audioEngine.removeChannelEffectPlugin (id, savedSlot.id));
                 if (error.isEmpty()) error = "Plug-in could not be restored.";
-                effectChain.setAvailability (savedSlot.id, false, error);
+                channel->inserts.setAvailability (savedSlot.id, false, error);
                 restoreDiagnostics.add (savedSlot.pluginName + ": " + error);
             }
 
@@ -2433,15 +3034,16 @@ void PlayerController::synchronizeNativeEffectBypass()
     if (revision == synchronizedPluginStateRevision) return;
     synchronizedPluginStateRevision = revision;
     bool changed = false;
-    for (const auto& slot : effectChain.getSlots())
+    for (auto& channel : console.channels)
+    for (const auto& slot : channel.inserts.getSlots())
         if (slot.available)
-            if (auto* plugin = audioEngine.getEffectPlugin (slot.id))
+            if (auto* plugin = audioEngine.getChannelEffectPlugin (channel.id, slot.id))
                 if (auto* bypass = plugin->getBypassParameter())
                 {
                     const auto bypassed = ! juce::approximatelyEqual (bypass->getValue(), 0.0f);
                     if (bypassed != slot.bypassed)
                     {
-                        effectChain.setBypassed (slot.id, bypassed);
+                        channel.inserts.setBypassed (slot.id, bypassed);
                         changed = true;
                     }
                 }
@@ -2467,12 +3069,13 @@ void PlayerController::audioProcessorChanged (
         pluginStateRevision.fetch_add (1, std::memory_order_release);
 }
 
-std::vector<int> PlayerController::getAvailableEffectSlotIds() const
+std::vector<int> PlayerController::getAvailableEffectSlotIds (const ConsoleChannelId& id) const
 {
+    const auto& effectChain = console.findChannel (id)->inserts;
     std::vector<int> result;
     result.reserve (static_cast<size_t> (effectChain.size()));
     for (const auto& slot : effectChain.getSlots())
-        if (slot.available && audioEngine.getEffectPlugin (slot.id) != nullptr)
+        if (slot.available && audioEngine.getChannelEffectPlugin (id, slot.id) != nullptr)
             result.push_back (slot.id);
 
     return result;

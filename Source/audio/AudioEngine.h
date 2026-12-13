@@ -1,14 +1,17 @@
 #pragma once
 
+#include "SourceEffects.h"
+
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "audio/ChannelMappedAudioSource.h"
-#include "audio/EffectGraph.h"
+#include "audio/ConsoleGraph.h"
 #include "audio/SystemPlaybackTransport.h"
 #include "audio/OutputLayout.h"
 #include "audio/OutputChannelMix.h"
 #include "audio/OutputMeter.h"
 #include "audio/AudioVisualiser.h"
+#include "audio/SourceMonitor.h"
 #include "audio/LoudnessComparison.h"
 #include "audio/OutputCalibrationProcessor.h"
 #include "audio/ListeningOutputConfiguration.h"
@@ -21,6 +24,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <vector>
 
 struct AudioDeviceOutputChannel
@@ -136,10 +140,24 @@ public:
     bool loadFile (const juce::File& file);
     juce::String getSongTransitionStatus() const { return playbackSource.getSongTransitionStatus(); }
     void setSongTransitionSettings (SongTransitionSettings);
+    void setSourceEffects (SourceEffects value) noexcept
+    {
+        sourceEffects = value;
+        playbackSource.setPlaybackRate (sourceEffects.playbackRate());
+    }
+    SourceEffects getSourceEffects() const noexcept { return sourceEffects; }
+    bool supportsSourceEffects() const noexcept { return ! isSystemPlaybackActive() && ! isLiveInputSelected(); }
+    double getPlaybackRate() const noexcept { return supportsSourceEffects() ? playbackSource.getPlaybackRate() : 1.; }
     bool loadPlaybackPlan (AudioPlaybackPlan plan, double startSeconds = 0.0);
     bool setUpcomingPlayback (std::vector<AudioPlaybackItem> items, int repeatFrom = -1,
                               std::optional<AudioPlaybackProgress> expected = {});
     [[nodiscard]] AudioPlaybackProgress getPlaybackProgress() const;
+    [[nodiscard]] ObjectAudio::Scene getObjectScene() const;
+    Spatial::HeadTracking& headTracking() { return playbackSource.headTracking(); }
+    void setHeadTrackingEnabled (bool);
+    void setSpatialSettings (Spatial::Settings settings) { playbackSource.setSpatialSettings (settings); }
+    Spatial::Monitor spatialMonitor() const { return playbackSource.spatialMonitor(); }
+    Spatial::Settings getSpatialSettings() const { return playbackSource.getSpatialSettings(); }
     std::vector<AudioPreparationFailure> drainPreparationFailures();
     void unload();
     void play();
@@ -151,6 +169,7 @@ public:
     bool setOutputChannelMix (juce::AudioChannelSet::ChannelType, float gain, bool muted, bool solo);
     void resetOutputChannelMix();
     [[nodiscard]] std::vector<OutputChannelCalibration> getOutputCalibration() const;
+    juce::String setOutputCalibration (const OutputChannelCalibration&);
     juce::String setOutputCalibration (juce::AudioChannelSet::ChannelType, float trimDb,
                                        double delayMs, bool inverted);
     void resetOutputCalibration();
@@ -165,11 +184,32 @@ public:
         std::unique_ptr<juce::AudioPluginInstance> plugin;
         EffectScope scope;
         bool bypassed = false;
+        ConsoleChannelId channelId = "master";
     };
+    juce::Result setConsoleState (const ConsoleState&);
+    bool addChannelEffectPlugin (const ConsoleChannelId&, int, std::unique_ptr<juce::AudioPluginInstance>,
+                                 juce::String& error, EffectScope = {});
+    bool replaceChannelEffectPlugin (const ConsoleChannelId&, int, std::unique_ptr<juce::AudioPluginInstance>,
+                                     juce::String& error);
+    bool removeChannelEffectPlugin (const ConsoleChannelId&, int);
+    bool setChannelEffectBypassed (const ConsoleChannelId&, int, bool);
+    bool setChannelEffectOrder (const ConsoleChannelId&, const std::vector<int>&);
+    bool setChannelEffectScope (const ConsoleChannelId&, int, const EffectScope&, juce::String&);
+    juce::AudioPluginInstance* getChannelEffectPlugin (const ConsoleChannelId&, int) const;
+    juce::AudioProcessorGraph::Node::Ptr getChannelEffectNode (const ConsoleChannelId&, int) const;
+    juce::AudioProcessorGraph::Node::Ptr getCapturedChannelEffectNode (const ConsoleChannelId&, int) const;
+    juce::String replaceChannelEffectPlugins (const ConsoleChannelId&, std::vector<PreparedEffect>);
+    void setMasterDim (bool value) noexcept { effectProcessingSource.monitorDim.store (value); }
+    void setMasterMonoCheck (bool value) noexcept { effectProcessingSource.monitorMono.store (value); }
+    bool isMasterDim() const noexcept { return effectProcessingSource.monitorDim.load(); }
+    bool isMasterMonoCheck() const noexcept { return effectProcessingSource.monitorMono.load(); }
+    ConsoleMeterReading getConsoleMeter (const ConsoleChannelId&) const;
+    void clearConsoleMeter (const ConsoleChannelId&);
     // Non-reentrant message-thread transactions, serialised by the controller.
     juce::String replaceEffectPlugins (std::vector<PreparedEffect>);
     juce::String applyListeningConfiguration (const ListeningOutputConfiguration&,
-                                              std::vector<PreparedEffect>, std::shared_ptr<PreparedAudioReader> replacement = {});
+                                              std::vector<PreparedEffect>, std::shared_ptr<PreparedAudioReader> replacement = {},
+                                              const ConsoleState* console = nullptr);
     juce::String setOutputLayout (OutputLayout layout,
                                  const std::vector<AudioOutputRoute>& savedRoutes = {},
                                  juce::String* routingWarning = nullptr,
@@ -233,6 +273,8 @@ public:
     [[nodiscard]] OutputMeterReadings getOutputMeterReadings() const;
     void resetOutputMeter() noexcept;
     [[nodiscard]] AudioVisualiser& getVisualiser() noexcept { return visualiser; }
+    [[nodiscard]] AudioVisualiser& getInputVisualiser() noexcept { return effectProcessingSource.sourceMonitor.visualiser(); }
+    [[nodiscard]] SourceMonitorReadings getSourceMonitor() const noexcept;
 
 private:
 #if defined(MOONWAKE_AUDIO_TEST_HOOKS)
@@ -280,6 +322,7 @@ private:
         void invalidatePreparedOutput() noexcept { prepared = false; isolateOutput(); }
         void resetDeviceState();
         [[nodiscard]] bool isOutputIsolated() const noexcept { return isolated; }
+        [[nodiscard]] bool isRendering() const noexcept { return renderingEnabled.load(); }
         bool takePreparationFailure() noexcept { return preparationFailurePending.exchange (false); }
     private:
         struct LifecycleChange
@@ -316,6 +359,7 @@ private:
     class EffectProcessingSource final : public juce::AudioSource
     {
     public:
+        ~EffectProcessingSource() override;
         EffectProcessingSource (GaplessAudioSource& playbackToUse,
                                 LiveAudioInput& liveInputToUse, std::atomic_bool& liveInputSelectedToUse,
                                 std::atomic<uint64_t>& liveOutputRevisionToUse, std::atomic<uint64_t>& deviceRevisionToUse,
@@ -359,10 +403,34 @@ private:
         void (*beforeCalibration) (void*) = nullptr;
         void* beforeCalibrationContext = nullptr;
 #endif
+        friend class AudioEngine;
+        ConsoleState consoleState = makeDefaultConsoleState();
+        ConsoleGraph::Inserts stripInserts;
+        OutputLayout consoleLayout = OutputLayout::stereo;
+        int consoleBlock = 512;
+        double consoleRate = 48000;
+        std::atomic_bool monitorDim { false }, monitorMono { false };
+        juce::SmoothedValue<float> dimGain, monoAmount, uncompensatedDry;
+        juce::AudioBuffer<float> rawDry, monitorStereo;
+        const juce::AudioChannelSet stereoMonitorLayout = juce::AudioChannelSet::stereo();
+        std::unique_ptr<ConsoleGraph> consolePlan;
+        std::atomic<ConsoleGraph*> publishedPlan { nullptr };
+        std::atomic<int> renderReaders { 0 };
+        std::vector<std::unique_ptr<ConsoleGraph>> retiredPlans;
+        void publishPlan (std::unique_ptr<ConsoleGraph>);
+        void clearConsoleMeters() noexcept { if (consolePlan) consolePlan->clearMeters(); }
+        juce::Result rebuildConsole (bool transitionTopology = false);
+        juce::Result serviceConsoleEdit();
+        std::unique_ptr<ConsoleGraph> pendingPlan;
+        uint64_t topologySerial = 0;
+        std::set<EffectGraph*> restartingChains;
+        bool restartSucceeded = true, restartClearHistory = false;
+        EffectGraph* chainFor (const ConsoleChannelId&) const;
+        std::shared_ptr<EffectGraph> ownStripGraph (std::unique_ptr<EffectGraph>);
+        std::vector<std::vector<std::pair<ConsoleChannelId, EffectGraph*>>> captures;
         std::atomic<PluginReconfigurationMode> reconfigurationMode { PluginReconfigurationMode::fadeToSilence };
         LoudnessComparison comparison;
         OutputCalibrationProcessor calibration;
-        void setChannelGainTargets (const std::array<float, maximumOutputChannels>&) noexcept;
         [[nodiscard]] int getPluginCount() const;
         [[nodiscard]] juce::AudioPluginInstance* getPlugin (int slotId) const;
         bool beginStateCapture (int timeoutMilliseconds);
@@ -390,6 +458,7 @@ private:
         std::atomic<uint64_t>& liveOutputRevision;
         std::atomic<uint64_t>& deviceRevision;
         double lastTransportPositionSeconds = 0.0; // Audio thread only.
+        bool consoleWasPlaying = false;
         double livePositionSeconds = 0.0, renderSampleRate = 0.0;
         std::atomic<uint64_t> liveTimelineRevision { 0 };
         uint64_t observedLiveTimelineRevision = 0;
@@ -403,7 +472,7 @@ private:
         PluginReconfigurationMode latchedMode = PluginReconfigurationMode::fadeToSilence;
         bool preparingOutput = false;
         std::unique_ptr<EffectGraph> effectGraph = std::make_unique<EffectGraph>();
-        std::vector<EffectGraph*> captureGraphs;
+
         struct StagedOutput
         {
             EffectGraph* graph = nullptr;
@@ -413,12 +482,12 @@ private:
         };
         std::optional<StagedOutput> stagedOutput;
         bool replacingGraph = false;
-        juce::MidiBuffer midiBuffer;
         juce::AudioChannelSet channelLayout = juce::AudioChannelSet::stereo();
         std::array<std::atomic<float>, maximumOutputChannels>& outputPeakLevels;
         std::atomic<float>& outputGain;
         OutputMeter& outputMeter;
         AudioVisualiser& visualiser;
+        SourceMonitor sourceMonitor;
         juce::SmoothedValue<float> smoothedGain;
         std::atomic_bool allBypassed { false };
         std::atomic_bool dualMono { false };
@@ -426,8 +495,6 @@ private:
         juce::SmoothedValue<float> dryMatchGain { 1.0f }, wetMatchGain { 1.0f };
         juce::SmoothedValue<float> effectWetMix { 1.0f };
         juce::AudioBuffer<float> dryBuffer;
-        std::array<std::atomic<float>, maximumOutputChannels> channelGainTargets;
-        std::array<juce::SmoothedValue<float>, maximumOutputChannels> smoothedChannelGains;
         std::atomic_bool playbackEditRequested { false };
         std::atomic<int> activeTransportCallbacks { 0 };
         unsigned playbackEditDepth = 0; // Control thread only.
@@ -450,6 +517,7 @@ private:
                                              const std::vector<AudioOutputRoute>&);
     juce::AudioFormatManager formatManager;
     juce::TimeSliceThread readAheadThread { "Audio file read-ahead" };
+    SourceEffects sourceEffects;
     GaplessAudioSource playbackSource { formatManager, readAheadThread };
     std::array<std::atomic<float>, maximumOutputChannels> outputPeakLevels {};
     std::atomic<float> outputGain { 0.8f };

@@ -136,7 +136,12 @@ juce::Result validatePreset (const EffectChainPreset& preset) { return validateI
 juce::Result validatePreset (const ListeningPreset& preset)
 {
     const auto identity = validateIdentity (preset);
-    return identity.failed() ? identity : validateListeningOutputConfiguration (preset.output);
+    if (identity.failed()) return identity;
+    const auto output = validateListeningOutputConfiguration (preset.output);
+    if (output.failed() || preset.console.channels.empty()) return output;
+    for (const auto& channel : preset.console.channels)
+        if (auto result = validateEffectChainSnapshot (channel.inserts); result.failed()) return result;
+    return validateConsoleState (preset.console, preset.output.layout);
 }
 
 const EffectChainPreset* ListeningPresetLibrary::findEffectChain (const juce::String& id) const { return find (effectChains, id); }

@@ -20,6 +20,7 @@ public:
     SystemPlaybackSourceTests() : UnitTest ("SystemPlaybackSource", "sources") {}
     void runTest() override
     {
+        beginTest ("Original media becomes ready after a small range, preserving the container and MIME type");
         const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
         expect (root.createDirectory().wasOk());
         juce::ScopeGuard cleanup { [&] { deleteTestDirectory (root); } };
@@ -29,7 +30,6 @@ public:
         { resource = server.resource(); return juce::Result::ok(); });
         TrackSource remote; remote.kind = TrackSource::Kind::catalog; remote.provider = "fixture"; remote.itemId = "original";
 
-        beginTest ("Original media becomes ready after a small range, preserving the container and MIME type");
         auto lease = service.systemReference (remote)();
         expect (lease != nullptr);
         if (! lease) return;

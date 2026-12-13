@@ -44,6 +44,9 @@ public:
         expectEquals (local.track.channelCount, 5);
         expectWithinAbsoluteError (local.track.durationSeconds, 30720.0 / 48000.0, 1.0e-8);
 
+#if MOONWAKE_OOA_HAS_916
+        testWideAndHeightOutput (root);
+#endif
         testLocalFileReplacement (root);
         testOutputPreparationOrder (root, frame);
 
@@ -51,6 +54,7 @@ public:
         const juce::MemoryBlock ordinary (server.wav.getData(), server.wav.getDataSize());
         server.wav.reset();
         server.wav.write (programme.getData(), programme.getDataSize());
+        testProgrammeReopen (root, server);
         for (bool remote : { false, true })
         {
             beginTest (remote ? "Remote range cache to physical output" : "Local library to physical output");
@@ -112,7 +116,7 @@ public:
                 if (remote)
                 {
                     const auto* catalog = player.getLibrary().getTrack (track.track.id);
-                    expect (catalog && catalog->channelCount == 5 && catalog->sampleRate == 48000);
+                    expect (catalog && catalog->channelCount == 5 && juce::approximatelyEqual (catalog->sampleRate, 48000.0));
                     const auto view = player.getViewState();
                     expectEquals (view.selectedTrackChannelCount, 5);
                     expectWithinAbsoluteError (view.selectedTrackSampleRate, 48000.0, 0.001);
@@ -362,7 +366,7 @@ public:
                 for (int i = 0; i < 8; ++i) device->renderPhysicalOutputs (block);
                 player.synchronizePlayback();
                 const auto* successor = player.getLibrary().getTrack (next.track.id);
-                expect (successor && successor->channelCount == 1 && successor->sampleRate == 48000);
+                expect (successor && successor->channelCount == 1 && juce::approximatelyEqual (successor->sampleRate, 48000.0));
                 expectEquals (player.getViewState().selectedTrackChannelCount, 1);
                 expect (block.getMagnitude (2, 0, 256) > 0.01f, "The mono successor must reach the centre channel.");
                 expectWithinAbsoluteError (block.getMagnitude (0, 0, 256), 0.0f, 1.0e-8f);
@@ -449,7 +453,11 @@ public:
             }
             else
             {
-                expect (await ([&] { player.synchronizePlayback(); return player.getViewState().audioSampleRate == 44100; }));
+                expect (await ([&]
+                {
+                    player.synchronizePlayback();
+                    return juce::approximatelyEqual (player.getViewState().audioSampleRate, 44100.0);
+                }));
                 expect (player.isPlaying() && player.getViewState().remotePlaybackError.isEmpty());
             }
         }
@@ -507,6 +515,50 @@ public:
         }
     }
 private:
+    void testProgrammeReopen (const juce::File& root, WavServer& server)
+    {
+        beginTest ("An indexed programme refreshes its address while sharing an unchanged preload");
+        RemotePlaybackService service (root.getChildFile ("programme-reopen"));
+        const auto resolutions = std::make_shared<std::atomic_int> (0);
+        service.setResolver ([resolutions, original = server.resource()]
+            (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+        {
+            resource = original;
+            if (++*resolutions == 3) resource.url = resource.url.withParameter ("signature", "renewed");
+            return juce::Result::ok();
+        });
+        const auto source = catalogTrack ("cached-scene").track.source;
+        service.setPreloadTargets ({ source });
+        if (! await ([&] { return service.preloadStatus().completed == 1; }))
+        { expect (false, service.preloadStatus().error); return; }
+        const auto bytes = server.bytes.load();
+        PreparedAudioFormat declared;
+        declared.targetSpecific = true;
+        const auto open = service.reference (source, declared);
+        juce::AudioBuffer<float> pcm (2, 256);
+        const auto ready = [&] (const auto& reader)
+        {
+            return await ([&] { return reader->format().frames > 0 && reader->read (pcm, 4099, 256) == PreparedRead::ready; });
+        };
+        const auto first = open (juce::AudioChannelSet::stereo());
+        if (! ready (first)) { expect (false, first->error()); return; }
+        expectEquals (resolutions->load(), 1);
+        expect (first->format().programme.isNotEmpty());
+        const auto peak = pcm.getMagnitude (0, 256);
+        expect (peak > 0.001f);
+        const auto second = open (juce::AudioChannelSet::stereo());
+        if (! ready (second)) { expect (false, second->error()); return; }
+        expectEquals (resolutions->load(), 2);
+        expectEquals (server.bytes.load(), bytes);
+        expectWithinAbsoluteError (pcm.getMagnitude (0, 256), peak, 0.00001f);
+
+        beginTest ("Rotating a signed address preserves playback of the same programme");
+        const auto renewed = open (juce::AudioChannelSet::stereo());
+        if (! ready (renewed)) { expect (false, renewed->error()); return; }
+        expectEquals (resolutions->load(), 3);
+        expectWithinAbsoluteError (pcm.getMagnitude (0, 256), peak, 0.00001f);
+    }
+
     void testOutputPreparationOrder (const juce::File& root, const juce::MemoryOutputStream& frame)
     {
         const auto check = [this] (bool condition, const juce::String& message)
@@ -536,8 +588,11 @@ private:
             auto backend = std::make_unique<LibraryAudioBackend>();
             auto* device = backend.get();
             device->addOutput ("Offline 44k", 44100);
-            ObjectAudioPlayer player (std::move (backend), scanner, directory.getChildFile ("covers"), directory.getChildFile ("cache"));
+            ObjectAudioPlayer player (std::move (backend), scanner, directory.getChildFile ("covers"),
+                                      directory.getChildFile ("cache"), MusicSourceStore (directory.getChildFile ("sources.xml")));
             expect (player.loadState (directory.getChildFile ("state.xml"), directory.getChildFile ("plugins.xml")));
+            // Only the serial PCM worker should resolve the next track used as the ordering witness.
+            if (! listening) expect (player.musicSources().setAudioCachePolicy (true, 0).wasOk());
             expect (player.startPluginScan ({}, PluginScanScope::vst3));
             expect (await ([&] { return ! player.getPluginScanStatus().scanning; }));
             const auto plugins = player.getInsertEffectPlugins();
@@ -846,6 +901,69 @@ private:
         expect (! failures.empty() && failures.front().error.contains ("changed"));
 
     }
+
+#if MOONWAKE_OOA_HAS_916
+    void testWideAndHeightOutput (const juce::File& root)
+    {
+        using Set = juce::AudioChannelSet;
+        beginTest ("9.1.6 prepares dynamic JOC points for all sixteen output ports");
+        juce::MemoryOutputStream frame;
+        expect (juce::Base64::convertFromBase64 (frame, ObjectAudioFixture::wideAndTopSideBase64));
+        WavServer server (4800);
+        server.wav.reset();
+        for (int n = 0; n < 20; ++n) server.wav.write (frame.getData(), frame.getDataSize());
+        const auto file = root.getChildFile ("wide-top.ec3");
+        expect (file.replaceWithData (server.wav.getData(), server.wav.getDataSize()));
+        const auto target = toAudioChannelSet (OutputLayout::nineOneSix);
+
+        for (bool remote : { false, true })
+        {
+            beginTest (remote ? "Remote JOC to 9.1.6" : "Local JOC to 9.1.6");
+            auto backend = std::make_unique<LibraryAudioBackend>();
+            auto* device = backend.get();
+            ObjectAudioPlayer player (std::move (backend), {}, root.getChildFile ("covers"), root.getChildFile ("wide-cache"));
+            player.setRemotePlaybackResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
+            { resource = server.resource(); return juce::Result::ok(); });
+            const auto track = remote ? catalogTrack ("wide-top") : TrackMetadataReader().read (file, false);
+            expect (track.ok, track.error);
+            player.importPreparedTracks ({ track }, "all");
+            expect (player.playLibraryTracks ({ track.track.id }));
+            if (! expectReady (player)) continue;
+            expect (player.setOutputLayout (OutputLayout::nineOneSix).isEmpty());
+            if (! await ([&] { return player.getViewState().outputLayout == OutputLayout::nineOneSix; }))
+            { expect (false, player.getLastStatusMessage()); continue; }
+            expect (player.seekToSeconds (4099.0 / 48000));
+            if (! expectReady (player)) continue;
+            player.setVolume (1);
+            std::vector<int> ports;
+            for (int i = 0; i < target.size(); ++i) ports.push_back (target.size() - 1 - i);
+            expect (player.setOutputRouting (ports).isEmpty());
+            expect (player.setPlaying (true));
+            juce::AudioBuffer<float> output (target.size(), 256);
+            std::array<float, 16> peaks {};
+            for (int block = 0; block < 10; ++block)
+            {
+                {
+                    juce::UnitTestAllocationChecker allocations (*this);
+                    device->renderPhysicalOutputs (output);
+                }
+                for (int c = 0; c < target.size(); ++c)
+                {
+                    auto& peak = peaks[static_cast<size_t> (c)];
+                    peak = std::max (peak, output.getMagnitude (ports[static_cast<size_t> (c)], 0, output.getNumSamples()));
+                }
+            }
+            for (int c = 0; c < target.size(); ++c)
+            {
+                const auto role = target.getTypeOfChannel (c);
+                const auto peak = peaks[static_cast<size_t> (c)];
+                // The quantised positions also feed a small fraction to the adjacent front speaker.
+                const bool primary = role == Set::wideLeft || role == Set::topSideRight;
+                expect (primary ? peak > 0.05f : peak < 0.01f, Set::getChannelTypeName (role) + " " + juce::String (peak));
+            }
+        }
+    }
+#endif
 
     static TrackMetadataResult catalogTrack (const juce::String& id)
     {

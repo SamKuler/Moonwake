@@ -211,9 +211,9 @@ private:
 class MixProbePlugin : public juce::AudioPluginInstance
 {
 public:
-    MixProbePlugin() : AudioPluginInstance (BusesProperties()
+    explicit MixProbePlugin (float level = 0.1f) : AudioPluginInstance (BusesProperties()
         .withInput ("Input", juce::AudioChannelSet::stereo(), true)
-        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)) {}
+        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)), baseLevel (level) {}
     juce::Optional<juce::AudioPlayHead::PositionInfo> transportPosition;
     int prepares = 0;
     float rightPolarity = 1.0f;
@@ -226,7 +226,7 @@ public:
         transportPosition = getPlayHead() != nullptr ? getPlayHead()->getPosition() : juce::nullopt;
         for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
             std::fill_n (buffer.getWritePointer (channel), buffer.getNumSamples(),
-                         0.1f * static_cast<float> (channel + 1) * (channel == 1 ? rightPolarity : 1.0f));
+                         baseLevel * static_cast<float> (channel + 1) * (channel == 1 ? rightPolarity : 1.0f));
     }
     bool isBusesLayoutSupported (const BusesLayout& layout) const override
     {
@@ -244,7 +244,27 @@ public:
     void changeProgramName (int, const juce::String&) override {}
     void getStateInformation (juce::MemoryBlock&) override {}
     void setStateInformation (const void*, int) override {}
+private:
+    float baseLevel;
 };
+
+void addSpeakerProbes (AudioEngine& engine, OfflineAudioDeviceBackend& device, juce::UnitTest& test)
+{
+    const auto speakers = toAudioChannelSet (engine.getOutputLayout());
+    for (int i = 0; i < speakers.size(); ++i)
+    {
+        const auto id = consoleSpeakerId (speakers.getTypeOfChannel (i));
+        juce::String error;
+        auto source = std::make_unique<MixProbePlugin> (0.1f * static_cast<float> (i + 1));
+        test.expect (engine.addChannelEffectPlugin (id, 1, std::move (source), error), error);
+    }
+    juce::AudioBuffer<float> pcm (speakers.size(), 256);
+    for (int i = 0; i < 48; ++i)
+    {
+        device.render (pcm);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (2);
+    }
+}
 
 class TransitionEffectTests final : public juce::UnitTest
 {
@@ -372,7 +392,7 @@ public:
     AudioVisualiserEngineTests() : UnitTest ("AudioVisualiserEngine", "audio") {}
     void runTest() override
     {
-        beginTest ("Analysis observes calibrated logical outputs and retains output history across transport edits");
+        beginTest ("Analysis observes the mix before monitor gain and room calibration and retains history across transport edits");
         juce::TemporaryFile file (".wav");
         juce::WavAudioFormat format;
         auto output = std::unique_ptr<juce::OutputStream> (file.getFile().createOutputStream());
@@ -416,9 +436,10 @@ public:
         expect (! frame.history.empty());
         if (! frame.history.empty())
         {
-            expectWithinAbsoluteError (frame.history.back().maximum[0], physical.getSample (3, 255), 0.0001f);
-            expectWithinAbsoluteError (frame.history.back().minimum[1], -0.05f, 0.0001f);
-            expectWithinAbsoluteError (frame.correlation, -1.0f, 0.0001f);
+            expectWithinAbsoluteError (physical.getSample (3, 255), 0.05f, 0.0001f);
+            expectWithinAbsoluteError (frame.history.back().maximum[0], 0.1f, 0.0001f);
+            expectWithinAbsoluteError (frame.history.back().minimum[1], 0.2f, 0.0001f);
+            expectWithinAbsoluteError (frame.correlation, 1.0f, 0.0001f);
         }
         expect (engine.isPlaying() && engine.getCurrentPositionSeconds() > before);
         engine.pause();
@@ -502,10 +523,10 @@ public:
         expectWithinAbsoluteError (output.getMagnitude (7, 0, 256), 0.0f, 0.0001f);
         probe->rightPolarity = 1.0f;
 
-        beginTest ("speaker mute and calibration remain independent after mono folding");
+        beginTest ("Master-generated audio reaches mono monitoring and room calibration after the speaker strips");
         expect (engine.setOutputChannelMix (juce::AudioChannelSet::left, 1.0f, true, false));
         settle();
-        expectWithinAbsoluteError (output.getMagnitude (3, 0, 256), 0.0f, 0.0001f);
+        expectWithinAbsoluteError (output.getMagnitude (3, 0, 256), 0.15f, 0.0001f);
         expectWithinAbsoluteError (output.getSample (7, 255), 0.15f, 0.0001f);
         expect (engine.setOutputChannelMix (juce::AudioChannelSet::left, 1.0f, false, false));
         expect (engine.setOutputCalibration (juce::AudioChannelSet::right, -6.0206f, 0.0, false).isEmpty());
@@ -932,9 +953,21 @@ public:
                     expect (engine.applyListeningConfiguration (configuration, {}).isEmpty());
                 }
                 else expect (engine.setOutputLayout (target).isEmpty());
-                expect (engine.setCalibrationTestSignal ({ CalibrationTestSignal::Kind::sine,
-                    target == OutputLayout::lcr ? juce::AudioChannelSet::centre : juce::AudioChannelSet::LFE,
-                    -30.0f, 1000.0 }).isEmpty());
+                juce::TemporaryFile file (".wav");
+                juce::WavAudioFormat wav;
+                std::unique_ptr<juce::OutputStream> stream = file.getFile().createOutputStream();
+                auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions()
+                    .withSampleRate (48000).withChannelLayout (toAudioChannelSet (target)).withBitsPerSample (24));
+                expect (writer != nullptr);
+                if (! writer) continue;
+                juce::AudioBuffer<float> tone (3, 48000);
+                tone.clear();
+                for (int i = 0; i < tone.getNumSamples(); ++i)
+                    tone.setSample (2, i, 0.03f * std::sin (juce::MathConstants<float>::twoPi * static_cast<float> (i % 48) / 48.0f));
+                expect (writer->writeFromAudioSampleBuffer (tone, 0, tone.getNumSamples()));
+                writer.reset();
+                expect (engine.loadFile (file.getFile()));
+                engine.play();
                 juce::AudioBuffer<float> block (3, 256);
                 for (int pass = 0; pass < 120; ++pass)
                 {
@@ -1074,7 +1107,7 @@ public:
             }
             for (int port = 0; port < 16; ++port)
                 expectWithinAbsoluteError (physical.getMagnitude (port, 0, 256),
-                    port == routing.back() ? 0.00632455f : 0.0f, 0.00001f);
+                    port == routing.back() ? 0.01581139f : 0.0f, 0.00001f);
             expect (engine.getOutputPeakLevels()[static_cast<size_t> (speakers.size() - 1)] > 0.006f);
             expect (! engine.isPlaying());
             std::swap (routing[0], routing[1]);
@@ -1168,7 +1201,7 @@ public:
             juce::AudioBuffer<float> block (16, 256);
             for (int pass = 0; pass < 3; ++pass) device->renderPhysicalOutputs (block);
             expectWithinAbsoluteError (block.getSample (15, 128), -0.1f, 0.00001f);
-            expectEquals (block.getMagnitude (14, 0, 256), 0.0f);
+            expectWithinAbsoluteError (block.getMagnitude (14, 0, 256), 0.1f, 0.00001f);
             expectWithinAbsoluteError (block.getSample (10, 128), 0.3f, 0.00001f);
         }
 
@@ -1460,8 +1493,7 @@ public:
             AudioEngine playback (std::move (backend));
             expect (playback.initialise().isEmpty());
             expect (playback.setOutputLayout (layout).isEmpty());
-            juce::String error;
-            expect (playback.addEffectPlugin (1, std::make_unique<MixProbePlugin>(), error), error);
+            addSpeakerProbes (playback, *device, *this);
             const auto count = getChannelCount (layout);
             std::vector<int> route;
             for (int channel = 0; channel < count; ++channel)
@@ -1526,8 +1558,7 @@ public:
             playback.setGain (0.5);
             expect (playback.initialise().isEmpty());
             expect (playback.setOutputLayout (layout).isEmpty());
-            juce::String error;
-            expect (playback.addEffectPlugin (1, std::make_unique<MixProbePlugin>(), error), error);
+            addSpeakerProbes (playback, *device, *this);
             const auto channels = toAudioChannelSet (layout);
             juce::AudioBuffer<float> block (channels.size(), 256);
             for (int index = 0; index < 4; ++index) device->render (block);
@@ -1557,8 +1588,8 @@ public:
             expect (readings.available && ! readings.measurementInterrupted);
             for (int channel = 0; channel < channels.size(); ++channel)
             {
-                expectWithinAbsoluteError (readings.samplePeak[static_cast<size_t> (channel)], block.getSample (channel, 255), 0.00001f);
-                expectWithinAbsoluteError (readings.rms[static_cast<size_t> (channel)], block.getSample (channel, 255), 0.00001f);
+                expectWithinAbsoluteError (readings.samplePeak[static_cast<size_t> (channel)], 2.0f * block.getSample (channel, 255), 0.00001f);
+                expectWithinAbsoluteError (readings.rms[static_cast<size_t> (channel)], 2.0f * block.getSample (channel, 255), 0.00001f);
             }
             expect (playback.setOutputChannelMix (channels.getTypeOfChannel (0), 2.0f, false, true));
             expect (playback.setOutputChannelMix (channels.getTypeOfChannel (1), 0.5f, false, true));
@@ -1582,8 +1613,7 @@ public:
             AudioEngine playback (std::move (backend));
             playback.setGain (0.5);
             expect (playback.initialise().isEmpty());
-            juce::String error;
-            expect (playback.addEffectPlugin (1, std::make_unique<MixProbePlugin>(), error), error);
+            addSpeakerProbes (playback, *device, *this);
             const auto height = juce::AudioChannelSet::topSideLeft;
             expect (playback.setOutputChannelMix (height, 0.25f, false, true));
             juce::AudioBuffer<float> stereo (2, 256);
@@ -1597,8 +1627,16 @@ public:
                 expect (! playback.setOutputChannelMix (height, gain, false, false));
             expect (playback.getOutputChannelMix() == before);
             expect (playback.setOutputLayout (OutputLayout::nineOneSix).isEmpty());
+            const auto heightIndex = toAudioChannelSet (OutputLayout::nineOneSix).getChannelIndexForType (height);
+            juce::String error;
+            expect (playback.addChannelEffectPlugin (consoleSpeakerId (height), 1,
+                std::make_unique<MixProbePlugin> (0.1f * static_cast<float> (heightIndex + 1)), error), error);
             juce::AudioBuffer<float> immersive (16, 256);
-            for (int index = 0; index < 4; ++index) device->render (immersive);
+            for (int index = 0; index < 48; ++index)
+            {
+                device->render (immersive);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (2);
+            }
             const auto channels = toAudioChannelSet (OutputLayout::nineOneSix);
             for (int channel = 0; channel < 16; ++channel)
                 expectWithinAbsoluteError (immersive.getSample (channel, 255),
@@ -2030,6 +2068,7 @@ public:
             juce::String error;
             expect (playback.addEffectPlugin (1, std::move (plugin), error,
                                               { juce::AudioChannelSet::left }), error);
+            playback.setLoudnessComparisonEnabled (true);
             playback.play();
             juce::AudioBuffer<float> block (channels, 256);
             int renderedSamples = 0;
@@ -2100,6 +2139,13 @@ public:
             expectAligned (5, 160, 160);
             playback.setAllEffectsBypassed (false);
             expectAligned (5, 160);
+            playback.setLoudnessComparisonEnabled (false);
+            playback.setAllEffectsBypassed (true);
+            for (int index = 0; index < 12; ++index) render();
+            expectAligned (2, 0);
+            playback.setAllEffectsBypassed (false);
+            for (int index = 0; index < 12; ++index) render();
+            expectAligned (2, 160);
             playback.unload();
             expect (source.deleteFile());
         }
@@ -2168,7 +2214,7 @@ public:
             expect (transportFile.deleteFile());
         }
 
-        beginTest ("output meter observes rendered gain and resets on explicit playback discontinuities");
+        beginTest ("output meter observes master gain before monitor volume and resets on explicit playback discontinuities");
         {
             const auto meterFile = writeSignal ("meter-output", 96000, 48000.0, 0.05f);
             auto backend = std::make_unique<OfflineAudioDeviceBackend>();
@@ -2191,9 +2237,9 @@ public:
             const auto reading = playback.getOutputMeterReadings();
             expect (reading.available);
             expect (! reading.measurementInterrupted);
-            expectWithinAbsoluteError (reading.samplePeak[0], block.getMagnitude (0, 0, 256), 0.0001f);
-            expectWithinAbsoluteError (reading.samplePeak[0], 0.025f, 0.0001f);
-            expectWithinAbsoluteError (reading.rms[1], 0.05f, 0.0001f);
+            expectWithinAbsoluteError (block.getMagnitude (0, 0, 256), 0.025f, 0.0001f);
+            expectWithinAbsoluteError (reading.samplePeak[0], 0.05f, 0.0001f);
+            expectWithinAbsoluteError (reading.rms[1], 0.1f, 0.0001f);
             playback.resetOutputMeter();
             expectEquals (playback.getOutputMeterReadings().maxTruePeak[0], 0.0f);
             device->render (block);

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "audio/ListeningOutputConfiguration.h"
-#include "plugins/EffectChainState.h"
+#include "audio/ConsoleState.h"
 
 struct EffectChainPreset
 {
@@ -20,6 +20,7 @@ struct ListeningPreset
     juce::int64 updatedAtMs = createdAtMs;
     ListeningOutputConfiguration output;
     EffectChainState chain;
+    ConsoleState console;
 };
 
 juce::Result validateEffectChainSnapshot (const EffectChainState&);

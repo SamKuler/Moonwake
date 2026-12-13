@@ -42,6 +42,137 @@ public:
             expect (defaults.songTransition.mode == SongTransitionMode::gapless);
         }
 
+        beginTest ("Spatial settings keep the complete custom path and older sessions open in Direct");
+        {
+            juce::TemporaryFile file (".xml");
+            PlayerAppState state, restored;
+            auto& spatial = state.spatial;
+            spatial.mode = Spatial::Mode::pair;
+            spatial.headphones = true;
+            spatial.renderer = Spatial::Renderer::speakers;
+            spatial.layout = Spatial::Layout::nineOneSix;
+            spatial.yaw = -153.5f;
+            spatial.pitch = 37.25f;
+            spatial.centre = { -32.5f, 15.25f, 1.75f };
+            spatial.width = 95.5f;
+            spatial.rotation = -12.5f;
+            spatial.room = 0.35f;
+            spatial.period = 7.25f;
+            spatial.motion = Spatial::Motion::custom;
+            spatial.pathSize = static_cast<int> (spatial.path.size());
+            auto& virtualRoom = spatial.map (OutputLayout::nineOneSix, true);
+            virtualRoom.assign (0, 1);
+            virtualRoom.slots[0].setPosition ({ -43.5f, 19.2f });
+            virtualRoom.assign (2, -1);
+            spatial.map (OutputLayout::nineOneSix, false).slots[0].setPosition ({ -21, 3 });
+            spatial.map (OutputLayout::fiveOneTwo, true).slots[1].setPosition ({ 36, 1 });
+            for (size_t i = 0; i < spatial.path.size(); ++i)
+            {
+                const auto step = static_cast<float> (i);
+                spatial.path[i] = { -170 + 10 * step, step - 10, 0.5f + step / 10 };
+            }
+            juce::String error;
+            expect (AppStateStore::writeAtomically (state, file.getFile(), error), error);
+            expect (AppStateStore::readFromFile (file.getFile(), restored, error), error);
+            expect (restored.spatial == spatial);
+
+            auto legacy = AppStateStore::toValueTree (state);
+            legacy.removeChild (legacy.getChildWithName ("Spatial"), nullptr);
+            expect (legacy.createXml()->writeTo (file.getFile()));
+            expect (AppStateStore::readFromFile (file.getFile(), restored, error), error);
+            expect (restored.spatial == Spatial::Settings {});
+        }
+
+        beginTest ("Legacy headphone preferences preserve the active signal path on upgrade");
+        {
+            juce::TemporaryFile file (".xml");
+            juce::String error;
+            for (const auto mode : { Spatial::Mode::direct, Spatial::Mode::point, Spatial::Mode::pair })
+            {
+                PlayerAppState state, restored;
+                state.spatial.mode = mode;
+                state.spatial.headphones = true;
+                state.spatial.centre = { 45, -10, 2 };
+                auto legacy = AppStateStore::toValueTree (state);
+                auto spatial = legacy.getChildWithName ("Spatial");
+                for (const auto* key : { "renderer", "layout", "yaw", "pitch" })
+                    spatial.removeProperty (key, nullptr);
+                expect (legacy.createXml()->writeTo (file.getFile()));
+                expect (AppStateStore::readFromFile (file.getFile(), restored, error), error);
+                state.spatial.headphones = mode != Spatial::Mode::direct;
+                expect (restored.spatial == state.spatial);
+            }
+
+            PlayerAppState direct, restored;
+            direct.spatial.headphones = true;
+            expect (AppStateStore::writeAtomically (direct, file.getFile(), error), error);
+            expect (AppStateStore::readFromFile (file.getFile(), restored, error), error);
+            expect (restored.spatial == direct.spatial);
+            auto fixed = AppStateStore::toValueTree (direct);
+            fixed.getChildWithName ("Spatial").removeProperty ("speakerAngle", nullptr);
+            expect (fixed.createXml()->writeTo (file.getFile()));
+            expect (AppStateStore::readFromFile (file.getFile(), restored, error), error);
+            expect (restored.spatial.mode == Spatial::Mode::virtualStereo && restored.spatial.headphones);
+            expectEquals (restored.spatial.speakerAngle, 30.f);
+            restored.spatial.speakerAngle = 47.5f;
+            restored.spatial.width = 108;
+            expect (AppStateStore::writeAtomically (restored, file.getFile(), error), error);
+            expect (AppStateStore::readFromFile (file.getFile(), direct, error), error);
+            expect (direct.spatial == restored.spatial);
+        }
+
+        beginTest ("Invalid spatial settings preserve the open session and the previous save");
+        {
+            juce::TemporaryFile file (".xml");
+            PlayerAppState state;
+            state.spatial.mode = Spatial::Mode::point;
+            state.spatial.motion = Spatial::Motion::custom;
+            state.spatial.pathSize = 1;
+            state.spatial.path[0] = { -25, 10, 2 };
+            juce::String error;
+            expect (AppStateStore::writeAtomically (state, file.getFile(), error), error);
+            const auto saved = file.getFile().loadFileAsString();
+            const auto valid = AppStateStore::toValueTree (state);
+            state.spatial.path[0].distance = -1;
+            expect (! AppStateStore::writeAtomically (state, file.getFile(), error));
+            expectEquals (file.getFile().loadFileAsString(), saved);
+
+            const auto reject = [&] (auto corrupt)
+            {
+                auto tree = valid.createCopy();
+                corrupt (tree.getChildWithName ("Spatial"));
+                expect (tree.createXml()->writeTo (file.getFile()));
+                PlayerAppState current;
+                current.spatial.mode = Spatial::Mode::pair;
+                expect (! AppStateStore::readFromFile (file.getFile(), current, error));
+                expect (error.isNotEmpty());
+                expect (current.spatial.mode == Spatial::Mode::pair);
+                expect (! AppStateStore::writeAtomically (current, file.getFile(), error));
+            };
+            reject ([] (auto tree) { tree.setProperty ("mode", 99, nullptr); });
+            reject ([] (auto tree) { tree.setProperty ("speakerAngle", 91, nullptr); });
+            reject ([] (auto tree)
+            {
+                // Mapping L to R without exchanging the R feed duplicates the latter.
+                tree.appendChild ({ "Speaker", { { "layout", "stereo" }, { "virtual", true },
+                    { "channel", static_cast<int> (juce::AudioChannelSet::left) }, { "feed", 2 } } }, nullptr);
+            });
+            reject ([] (auto tree) { tree.setProperty ("renderer", -1, nullptr); });
+            reject ([] (auto tree) { tree.setProperty ("layout", 99, nullptr); });
+            reject ([] (auto tree) { tree.setProperty ("yaw", 181, nullptr); });
+            reject ([] (auto tree) { tree.setProperty ("pitch", -91, nullptr); });
+            reject ([] (auto tree) { tree.setProperty ("yaw", "nan", nullptr); });
+            reject ([] (auto tree) { tree.removeProperty ("renderer", nullptr); });
+            reject ([] (auto tree) { tree.setProperty ("period", "5sec", nullptr); });
+            reject ([] (auto tree) { tree.getChild (0).setProperty ("elevation", 95, nullptr); });
+            reject ([] (auto tree) { tree.getChild (0).setProperty ("distance", "nan", nullptr); });
+            reject ([&] (auto tree)
+            {
+                for (size_t i = 0; i < state.spatial.path.size(); ++i)
+                    tree.appendChild (tree.getChild (0).createCopy(), nullptr);
+            });
+        }
+
         beginTest ("plug-in reconfiguration preference survives storage and defaults safely");
         {
             PlayerAppState state;
@@ -98,6 +229,33 @@ public:
             expect (AppStateStore::fromValueTree (tree).artworkStyle == ArtworkStyle::cover);
             tree.setProperty ("artworkStyle", "unknown", nullptr);
             expect (AppStateStore::fromValueTree (tree).artworkStyle == ArtworkStyle::cover);
+        }
+
+        beginTest ("Artwork dimensions and sleeves persist independently of the active device");
+        {
+            auto old = AppStateStore::toValueTree (PlayerAppState {});
+            for (const auto key : { "artworkCover3D", "artworkVinyl3D", "artworkVinylShowCover",
+                                    "artworkTape3D", "artworkTapeShowCover" })
+                old.removeProperty (key, nullptr);
+            const auto legacy = AppStateStore::fromValueTree (old);
+            expect (legacy.artworkPreferences.forStyle (ArtworkStyle::cover) == ArtworkPresentation {});
+            expect (legacy.artworkPreferences.forStyle (ArtworkStyle::vinyl) == ArtworkPresentation {});
+            expect (legacy.artworkPreferences.forStyle (ArtworkStyle::tapeMachine) == ArtworkPresentation { true, false });
+            PlayerAppState state;
+            auto& options = state.artworkPreferences;
+            options.set (ArtworkStyle::cover, { true, true });
+            options.set (ArtworkStyle::vinyl, { true, true });
+            options.set (ArtworkStyle::tapeMachine, { false, true });
+            expect (! options.forStyle (ArtworkStyle::cover).showCover);
+            for (auto selected : { ArtworkStyle::cover, ArtworkStyle::vinyl, ArtworkStyle::tapeMachine })
+            {
+                state.artworkStyle = selected;
+                const auto tree = AppStateStore::toValueTree (state);
+                const auto restored = AppStateStore::fromValueTree (juce::ValueTree::fromXml (*tree.createXml()));
+                expect (restored.artworkPreferences == options && restored.artworkStyle == selected);
+                options.set (ArtworkStyle::vinyl, { false, false });
+                expect (options.forStyle (ArtworkStyle::tapeMachine) == ArtworkPresentation { false, true });
+            }
         }
 
         beginTest ("VU display reference persists independently of output gain and older sessions retain -18 dBFS");
@@ -158,17 +316,42 @@ public:
             expect (! tree.getChildWithName ("CalibrationTestSignal").isValid());
         }
 
-        beginTest ("calibration persists and schema 13 restores identity values");
+        beginTest ("saving upgrades v17 calibration and keeps legacy speaker settings");
         {
+            const auto file = juce::File::getCurrentWorkingDirectory().getChildFile ("build")
+                .getNonexistentChildFile ("moonwake-calibration-version", ".xml");
             PlayerAppState state;
             state.outputCalibration[0].trimDb = -4.5f;
             state.outputCalibration[0].delayMs = 22.25;
             state.outputCalibration[0].inverted = true;
-            auto tree = AppStateStore::toValueTree (state);
-            expect (AppStateStore::fromValueTree (tree).outputCalibration == state.outputCalibration);
-            tree.removeChild (tree.getChildWithName ("OutputCalibration"), nullptr);
-            tree.setProperty ("schemaVersion", 13, nullptr);
-            expect (AppStateStore::fromValueTree (tree).outputCalibration == defaultOutputCalibration());
+            auto legacy = AppStateStore::toValueTree (state);
+            legacy.setProperty ("schemaVersion", 17, nullptr);
+            expect (legacy.createXml()->writeTo (file));
+
+            PlayerAppState restored;
+            juce::String error;
+            expect (AppStateStore::readFromFile (file, restored, error), error);
+            expect (restored.outputCalibration == state.outputCalibration);
+
+            state.outputCalibration[0].equalizer.bands[1] = { 315.0, -4.25, 1.2 };
+            state.outputCalibration[0].equalizer.bypassed = true;
+            expect (AppStateStore::writeAtomically (state, file, error), error);
+            const auto written = juce::ValueTree::fromXml (*juce::parseXML (file));
+            expectEquals (static_cast<int> (written["schemaVersion"]), 18);
+            expect (AppStateStore::readFromFile (file, restored, error), error);
+            expect (restored.outputCalibration == state.outputCalibration);
+
+            // Accept calibration already written with EQ before the version change.
+            auto transitional = written.createCopy();
+            transitional.setProperty ("schemaVersion", 17, nullptr);
+            expect (transitional.createXml()->writeTo (file));
+            expect (AppStateStore::readFromFile (file, restored, error), error);
+            expect (restored.outputCalibration == state.outputCalibration);
+            expect (file.deleteFile());
+
+            legacy.removeChild (legacy.getChildWithName ("OutputCalibration"), nullptr);
+            legacy.setProperty ("schemaVersion", 13, nullptr);
+            expect (AppStateStore::fromValueTree (legacy).outputCalibration == defaultOutputCalibration());
         }
 
         beginTest ("invalid calibration reads preserve state and invalid writes preserve disk");
@@ -193,6 +376,10 @@ public:
             expect (AppStateStore::writeAtomically (state, file, error), error);
             const auto saved = file.loadFileAsString();
             state.outputCalibration[0].delayMs = 201.0;
+            expect (! AppStateStore::writeAtomically (state, file, error));
+            expectEquals (file.loadFileAsString(), saved);
+            state.outputCalibration[0].delayMs = 0.0;
+            state.outputCalibration[0].equalizer.bands[2].q = 0.0;
             expect (! AppStateStore::writeAtomically (state, file, error));
             expectEquals (file.loadFileAsString(), saved);
             expect (file.deleteFile());
@@ -619,7 +806,7 @@ public:
             const auto tree = AppStateStore::toValueTree (state);
             const auto restored = AppStateStore::fromValueTree (tree);
 
-            expectEquals (static_cast<int> (tree.getProperty ("schemaVersion")), 17);
+            expectEquals (static_cast<int> (tree.getProperty ("schemaVersion")), 18);
             expect (restored.customVst3Directories == state.customVst3Directories);
             expectEquals (static_cast<int> (restored.audioDevice.outputRoutes.size()), 1);
             if (! restored.audioDevice.outputRoutes.empty())

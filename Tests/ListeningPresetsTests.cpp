@@ -106,6 +106,10 @@ public:
             ListeningPresetLibrary library;
             auto room = makeListening();
             room.output.followsSystemDefault = true;
+            room.output.calibration[0].equalizer.bands[0] = { 80.0, 2.5, 0.707, OutputEqType::lowShelf };
+            room.output.calibration[0].equalizer.bands[1] = { 140.0, 0.0, 0.8, OutputEqType::highPass, true };
+            room.output.calibration[0].equalizer.bands[4] = { 7000.0, -1.25, 0.85, OutputEqType::highShelf };
+            room.output.calibration[0].equalizer.bypassed = true;
             auto chain = makeChain();
             expect (library.put (room).wasOk());
             expect (library.put (chain).wasOk());
@@ -124,13 +128,33 @@ public:
             expect (restored.findListening (room.id)->output.routing == room.output.routing);
             expectEquals (restored.findListening (room.id)->output.deviceIdentifier, juce::String ("CoreAudio:room"));
             expect (restored.findListening (room.id)->output.followsSystemDefault);
-            auto legacy = file.loadFileAsString().replace (" followsSystemDefault=\"1\"", "");
+            auto legacy = juce::ValueTree::fromXml (*juce::parseXML (file));
+            expectEquals (static_cast<int> (legacy["schemaVersion"]), 2);
+            legacy.setProperty ("schemaVersion", 1, nullptr);
+            const auto transitional = directory.getChildFile ("transitional-presets.xml");
+            expect (legacy.createXml()->writeTo (transitional));
+            ListeningPresetLibrary transitionalRestored;
+            expect (ListeningPresetStore::readFromFile (transitional, transitionalRestored, error), error);
+            if (const auto* preset = transitionalRestored.findListening (room.id))
+                expect (preset->output.calibration == room.output.calibration);
+            else
+                expect (false, "The v1 listening preset containing EQ was not restored.");
+
+            auto output = legacy.getChildWithName ("ListeningPreset").getChildWithName ("Output");
+            output.removeProperty ("followsSystemDefault", nullptr);
+            auto speaker = output.getChildWithName ("Calibration").getChild (0);
+            speaker.removeChild (speaker.getChildWithName ("Equalizer"), nullptr);
             const auto legacyFile = directory.getChildFile ("legacy-presets.xml");
-            expect (legacyFile.replaceWithText (legacy));
+            expect (legacy.createXml()->writeTo (legacyFile));
             ListeningPresetLibrary legacyRestored;
             expect (ListeningPresetStore::readFromFile (legacyFile, legacyRestored, error), error);
             if (const auto* preset = legacyRestored.findListening (room.id))
+            {
                 expect (! preset->output.followsSystemDefault);
+                auto legacyCalibration = room.output.calibration;
+                legacyCalibration[0].equalizer = {};
+                expect (preset->output.calibration == legacyCalibration);
+            }
             else
                 expect (false, "The legacy listening preset was not restored.");
             for (const bool listening : { false, true })
@@ -141,12 +165,35 @@ public:
                 ImportedListeningPreset imported;
                 expect (ListeningPresetStore::importPreset (exported, imported, error), error);
                 expectEquals (imported.index(), listening ? size_t (1) : size_t (0));
+                if (const auto* exportedRoom = std::get_if<ListeningPreset> (&imported))
+                    expect (exportedRoom->output.calibration == room.output.calibration);
                 std::visit ([&] (const auto& value)
                 {
                     expectEquals (value.chain.getSlot (0)->pluginFormat, juce::String ("VST3"));
                     expectEquals (value.chain.getSlot (1)->pluginIdentifier, juce::String ("au:room"));
                     expect (value.chain.getSlot (0)->serializedState == chain.chain.getSlot (0)->serializedState);
                 }, imported);
+                auto legacyExport = juce::ValueTree::fromXml (*juce::parseXML (exported));
+                expectEquals (static_cast<int> (legacyExport["schemaVersion"]), 2);
+                legacyExport.setProperty ("schemaVersion", 1, nullptr);
+                if (listening)
+                {
+                    auto oldSpeaker = legacyExport.getChild (0).getChildWithName ("Output")
+                        .getChildWithName ("Calibration").getChild (0);
+                    oldSpeaker.removeChild (oldSpeaker.getChildWithName ("Equalizer"), nullptr);
+                }
+                const auto legacyArtifact = directory.getChildFile (listening
+                    ? "legacy-room.moonwake-preset" : "legacy-chain.moonwake-preset");
+                expect (legacyExport.createXml()->writeTo (legacyArtifact));
+                ImportedListeningPreset legacyImported;
+                expect (ListeningPresetStore::importPreset (legacyArtifact, legacyImported, error), error);
+                expectEquals (legacyImported.index(), imported.index());
+                if (const auto* legacyRoom = std::get_if<ListeningPreset> (&legacyImported))
+                {
+                    auto legacyCalibration = room.output.calibration;
+                    legacyCalibration[0].equalizer = {};
+                    expect (legacyRoom->output.calibration == legacyCalibration);
+                }
             }
         }
 
@@ -186,13 +233,31 @@ public:
             expect (xml != nullptr);
             if (xml != nullptr)
             {
-                xml->setAttribute ("schemaVersion", 2);
+                xml->setAttribute ("schemaVersion", 3);
                 expect (xml->writeTo (newer));
                 const auto original = newer.loadFileAsString();
                 expect (! ListeningPresetStore::readFromFile (newer, library, error));
                 expect (! ListeningPresetStore::writeAtomically (library, newer, error));
                 expectEquals (newer.loadFileAsString(), original);
             }
+        }
+
+        beginTest ("a valid library does not rotate over a newer backup");
+        {
+            const auto primary = directory.getChildFile ("old-primary.xml");
+            const auto backup = ListeningPresetStore::backupFileFor (primary);
+            ListeningPresetLibrary library;
+            const auto originalPreset = makeChain();
+            expect (library.put (originalPreset).wasOk());
+            expect (ListeningPresetStore::writeAtomically (library, primary, error), error);
+            const auto primaryBytes = primary.loadFileAsString();
+            const juce::String backupBytes ("<MoonwakePresets schemaVersion=\"3\"><FutureData/></MoonwakePresets>");
+            expect (backup.replaceWithText (backupBytes));
+            expect (library.renameEffectChain (originalPreset.id, "Updated chain").wasOk());
+            expect (! ListeningPresetStore::writeAtomically (library, primary, error));
+            expect (error.containsIgnoreCase ("newer"), error);
+            expectEquals (primary.loadFileAsString(), primaryBytes);
+            expectEquals (backup.loadFileAsString(), backupBytes);
         }
 
         beginTest ("a new library can create its first snapshot without an existing backup");
@@ -239,7 +304,7 @@ public:
             expect (library.put (makeChain()).wasOk());
             for (const auto& content : {
                     juce::String ("broken preset backup"),
-                    juce::String ("<MoonwakePresets schemaVersion=\"2\"><FutureData/></MoonwakePresets>") })
+                    juce::String ("<MoonwakePresets schemaVersion=\"3\"><FutureData/></MoonwakePresets>") })
             {
                 expect (missing.deleteFile());
                 expect (backup.replaceWithText (content));

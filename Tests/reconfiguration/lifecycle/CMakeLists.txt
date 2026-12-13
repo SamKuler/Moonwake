@@ -6,6 +6,7 @@ if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     enable_testing()
     get_filename_component(MOONWAKE_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
     include("${MOONWAKE_SOURCE_DIR}/cmake/PreparePatchedJuce.cmake")
+    include("${MOONWAKE_SOURCE_DIR}/cmake/SpatialAudio.cmake")
     moonwake_prepare_patched_juce(MOONWAKE_JUCE_DIR)
     add_subdirectory("${MOONWAKE_JUCE_DIR}" "${MOONWAKE_JUCE_DIR_BINARY_DIR}")
 else()
@@ -13,22 +14,29 @@ else()
 endif()
 
 add_executable(MoonwakeReconfigurationLifecycleTests LifecycleTests.cpp)
+moonwake_add_spatial_audio(MoonwakeReconfigurationLifecycleTests)
 set(audio_sources
-    AudioEngine EffectGraph PluginReconfigurationTransition LiveAudioInput LiveAudioCapture LiveAudioRoute_windows
+    AudioEngine ConsoleGraph ConsoleStripProcessor EffectGraph PluginReconfigurationTransition LiveAudioInput LiveAudioCapture LiveAudioRoute_windows
     SystemPlaybackTransport SystemPlayback_stub
-    OutputMeter AudioVisualiser VisualiserFrequencyScale LoudnessNormalization LoudnessComparison
-    OutputCalibrationProcessor GaplessAudioSource SongTransition ChannelRouter ChannelMappedAudioSource OutputLayout ObjectAudioReader)
+    OutputMeter AudioVisualiser SourceMonitor VisualiserFrequencyScale LoudnessNormalization LoudnessComparison
+    OutputCalibrationProcessor GaplessAudioSource SongTransition ChannelRouter ChannelMappedAudioSource OutputLayout ObjectAudioReader ObjectScene)
 foreach(source IN LISTS audio_sources)
     target_sources(MoonwakeReconfigurationLifecycleTests PRIVATE "${MOONWAKE_SOURCE_DIR}/Source/audio/${source}.cpp")
 endforeach()
 target_sources(MoonwakeReconfigurationLifecycleTests PRIVATE
+    "${MOONWAKE_SOURCE_DIR}/Source/state/ConsoleSerialization.cpp"
+    "${MOONWAKE_SOURCE_DIR}/Source/state/EffectChainSerialization.cpp"
+    "${MOONWAKE_SOURCE_DIR}/Source/state/ListeningPresets.cpp"
+    "${MOONWAKE_SOURCE_DIR}/Source/state/ListeningPresetStore.cpp"
+    "${MOONWAKE_SOURCE_DIR}/Source/plugins/EffectChainState.cpp"
     "${MOONWAKE_SOURCE_DIR}/Source/playlist/TrackFileIdentity.cpp"
     "${MOONWAKE_SOURCE_DIR}/ThirdParty/libebur128/ebur128.c")
 if (APPLE)
-    target_sources(MoonwakeReconfigurationLifecycleTests PRIVATE "${MOONWAKE_SOURCE_DIR}/Source/audio/LiveAudioCapture_mac.mm")
-    set_source_files_properties("${MOONWAKE_SOURCE_DIR}/Source/audio/LiveAudioCapture_mac.mm"
-        PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(MoonwakeReconfigurationLifecycleTests PRIVATE "-framework CoreAudioKit" "-framework AVFoundation")
+    set(capture_sources "${MOONWAKE_SOURCE_DIR}/Source/audio/LiveAudioCapture_mac.mm")
+    target_sources(MoonwakeReconfigurationLifecycleTests PRIVATE ${capture_sources})
+    set_source_files_properties(${capture_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(MoonwakeReconfigurationLifecycleTests PRIVATE
+        "-framework CoreAudioKit" "-framework AVFoundation" "-framework AppKit" "-framework Security")
 endif()
 target_include_directories(MoonwakeReconfigurationLifecycleTests SYSTEM PRIVATE
     "${MOONWAKE_SOURCE_DIR}/ThirdParty/signalsmith-stretch")

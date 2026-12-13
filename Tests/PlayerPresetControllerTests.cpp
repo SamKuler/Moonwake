@@ -125,7 +125,9 @@ public:
             auto* audio = backend.get();
             PlayerController controller (std::move (backend));
             expect (controller.loadState (stateFile, pluginFile));
-            expect (controller.setOutputCalibration ({ juce::AudioChannelSet::left, -3.0f, 5.0, true }).wasOk());
+            OutputChannelCalibration original { juce::AudioChannelSet::left, -3.0f, 5.0, true };
+            original.equalizer.bands[2] = { 940.0, 3.5, 1.2 };
+            expect (controller.setOutputCalibration (original).wasOk());
             expect (controller.setOutputRouting ({ 3, 2 }).isEmpty());
             expect (controller.savePreset (Kind::listening, "Room").wasOk());
             const auto id = controller.getActiveListeningPresetId();
@@ -135,7 +137,9 @@ public:
             expect (controller.setCalibrationTestSignal ({ CalibrationTestSignal::Kind::sine, juce::AudioChannelSet::left, -30.0f, 1000.0 }).wasOk());
             expect (! controller.isListeningPresetModified());
             controller.stopCalibrationTestSignal();
-            expect (controller.setOutputCalibration ({ juce::AudioChannelSet::left, -6.0f, 10.0, false }).wasOk());
+            auto edited = original;
+            edited.equalizer.bypassed = true;
+            expect (controller.setOutputCalibration (edited).wasOk());
             expect (controller.isListeningPresetModified());
             bool done = false, applied = false, closed = false;
             expect (controller.applyPreset (Kind::listening, id, [&] (bool ok, const juce::String& message)
@@ -152,7 +156,7 @@ public:
             const auto left = std::find_if (calibration.begin(), calibration.end(), [] (const auto& value)
                 { return value.channel == juce::AudioChannelSet::left; });
             expect (left != calibration.end());
-            if (left != calibration.end()) expectWithinAbsoluteError (left->delayMs, 5.0, 0.0001);
+            if (left != calibration.end()) expect (*left == original);
             PlayerAppState snapshot;
             expect (controller.captureStateSnapshot (snapshot, error), error);
             expect (snapshot.outputCalibration == calibration);

@@ -341,6 +341,47 @@ public:
             expect (root.deleteRecursively());
         }
 
+        beginTest ("Spatial edits schedule a session save and survive restoration without an audio device");
+        {
+            PlayerController controller (std::make_unique<RestoreOfflineBackend>());
+            auto settings = controller.getSpatialSettings();
+            settings.mode = Spatial::Mode::point;
+            settings.headphones = true;
+            settings.motion = Spatial::Motion::custom;
+            settings.pathSize = 2;
+            settings.path[0] = { -60, 10, 1 };
+            settings.path[1] = { 75, -5, 2 };
+            const auto initial = controller.getStateRevision();
+            controller.setSpatialSettings (settings);
+            const auto edited = controller.getStateRevision();
+            expect (edited > initial);
+            controller.setSpatialSettings (settings);
+            expect (controller.getStateRevision() == edited);
+
+            settings.renderer = Spatial::Renderer::native;
+            settings.layout = Spatial::Layout::sevenOneFour;
+            controller.setSpatialSettings (settings);
+            const auto rendererEdit = controller.getStateRevision();
+            expect (rendererEdit > edited);
+            settings.yaw = 85.25f;
+            settings.pitch = -25.5f;
+            controller.setSpatialSettings (settings);
+            expect (controller.getStateRevision() > rendererEdit);
+
+            const auto root = juce::File::getCurrentWorkingDirectory().getChildFile ("build")
+                .getNonexistentChildFile ("moonwake-spatial-restore", {});
+            const auto file = root.getChildFile ("state.xml");
+            PlayerAppState snapshot;
+            juce::String error;
+            expect (controller.captureStateSnapshot (snapshot, error), error);
+            expect (AppStateStore::writeAtomically (snapshot, file, error), error);
+            controller.setSpatialSettings ({});
+            auto prepared = StateRestoreService::prepare (file, {}, {});
+            expect (controller.applyPreparedState (std::move (prepared)), controller.getLastStatusMessage());
+            expect (controller.getSpatialSettings() == settings);
+            expect (root.deleteRecursively());
+        }
+
         beginTest ("applying prepared state preserves metadata and rejects cancelled replacement");
         {
             PlayerController controller (std::make_unique<RestoreOfflineBackend>());

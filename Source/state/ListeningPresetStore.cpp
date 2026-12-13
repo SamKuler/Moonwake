@@ -1,5 +1,7 @@
 #include "ListeningPresetStore.h"
 #include "EffectChainSerialization.h"
+#include "ConsoleSerialization.h"
+#include "OutputCalibrationSerialization.h"
 
 #include <charconv>
 #include <cctype>
@@ -12,7 +14,8 @@
 namespace
 {
 using Tree = juce::ValueTree;
-constexpr int schemaVersion = 1;
+constexpr int librarySchemaVersion = 2;
+constexpr int interchangeSchemaVersion = 2;
 constexpr int maximumNodes = 100000;
 
 bool fail (juce::String& error, const juce::String& message)
@@ -143,12 +146,14 @@ bool readTree (const juce::File& file, Tree& tree, juce::String& error)
     return true;
 }
 
-bool validEncodedState (const juce::String& encoded)
+bool validEncodedState (const juce::String& encoded, ConsoleSerialization::Document document)
 {
     const auto separator = encoded.indexOfChar ('.');
     if (separator < 1) return false;
     size_t bytes = 0;
-    if (! integer (juce::var (encoded.substring (0, separator)), bytes) || bytes > 16 * 1024 * 1024)
+    if (! integer (juce::var (encoded.substring (0, separator)), bytes)
+        || (document == ConsoleSerialization::Document::preset && bytes > 16 * 1024 * 1024)
+        || bytes > std::numeric_limits<size_t>::max() / 8)
         return false;
     const auto data = encoded.substring (separator + 1);
     if (static_cast<size_t> (data.length()) != (bytes * 8 + 5) / 6
@@ -157,9 +162,10 @@ bool validEncodedState (const juce::String& encoded)
     return decoded.fromBase64Encoding (encoded) && decoded.toBase64Encoding() == encoded;
 }
 
-bool readChain (const Tree& tree, EffectChainState& chain, juce::String& error)
+bool readChain (const Tree& tree, EffectChainState& chain, juce::String& error,
+                ConsoleSerialization::Document document = ConsoleSerialization::Document::preset)
 {
-    if (! tree.hasType ("EffectChain") || ! fields (tree, {}) || tree.getNumChildren() > 128)
+    if (! tree.hasType ("EffectChain") || ! fields (tree, {}) || (document == ConsoleSerialization::Document::preset && tree.getNumChildren() > 128))
         return fail (error, "Invalid effect chain or too many effect slots.");
     std::set<int> ids;
     for (const auto slot : tree)
@@ -183,12 +189,12 @@ bool readChain (const Tree& tree, EffectChainState& chain, juce::String& error)
                 || speaker.getNumChildren() != 0 || ! integer (speaker["type"], type))
                 return fail (error, "Effect scope speaker is invalid.");
         }
-        if (slot.hasProperty ("serializedState") && ! validEncodedState (slot["serializedState"].toString()))
+        if (slot.hasProperty ("serializedState") && ! validEncodedState (slot["serializedState"].toString(), document))
             return fail (error, "Effect state has invalid encoding or exceeds the 16 MiB limit.");
     }
     auto candidate = EffectChainSerialization::fromValueTree (tree);
-    const auto valid = validateEffectChainSnapshot (candidate);
-    if (valid.failed()) return fail (error, valid.getErrorMessage());
+    if (document == ConsoleSerialization::Document::preset)
+        if (const auto valid = validateEffectChainSnapshot (candidate); valid.failed()) return fail (error, valid.getErrorMessage());
     chain = std::move (candidate);
     return true;
 }
@@ -218,14 +224,7 @@ Tree outputToTree (const ListeningOutputConfiguration& output)
         mixes.appendChild (channel, nullptr);
     }
     for (const auto& value : output.calibration)
-    {
-        Tree channel ("Channel");
-        channel.setProperty ("type", static_cast<int> (value.channel), nullptr);
-        channel.setProperty ("trimDb", value.trimDb, nullptr);
-        channel.setProperty ("delayMs", value.delayMs, nullptr);
-        channel.setProperty ("inverted", value.inverted, nullptr);
-        calibration.appendChild (channel, nullptr);
-    }
+        calibration.appendChild (OutputCalibrationSerialization::toValueTree (value), nullptr);
     tree.appendChild (routing, nullptr);
     tree.appendChild (mixes, nullptr);
     tree.appendChild (calibration, nullptr);
@@ -251,6 +250,14 @@ bool readOutput (const Tree& tree, ListeningOutputConfiguration& output, juce::S
             return fail (error, "Output channel list is invalid.");
         for (const auto channel : list)
         {
+            if (list.hasType ("Calibration"))
+            {
+                OutputChannelCalibration value;
+                if (! OutputCalibrationSerialization::fromValueTree (channel, value))
+                    return fail (error, "Calibration is invalid.");
+                output.calibration.push_back (value);
+                continue;
+            }
             if (! channel.hasType ("Channel") || channel.getNumChildren() != 0)
                 return fail (error, "Output channel entry is invalid.");
             int type = 0;
@@ -263,28 +270,14 @@ bool readOutput (const Tree& tree, ListeningOutputConfiguration& output, juce::S
                 continue;
             }
             if (! integer (channel["type"], type)) return fail (error, "Speaker type is invalid.");
-            if (list.hasType ("ChannelMix"))
-            {
-                OutputChannelMix mix;
-                double gain = 0.0;
-                if (! fields (channel, { "type", "gain", "muted", "solo" })
-                    || ! number (channel["gain"], gain) || ! boolean (channel["muted"], mix.muted)
-                    || ! boolean (channel["solo"], mix.solo)) return fail (error, "Channel mix is invalid.");
-                mix.channel = static_cast<juce::AudioChannelSet::ChannelType> (type);
-                mix.gain = static_cast<float> (gain);
-                output.channelMix.push_back (mix);
-            }
-            else
-            {
-                OutputChannelCalibration value;
-                double trim = 0.0;
-                if (! fields (channel, { "type", "trimDb", "delayMs", "inverted" })
-                    || ! number (channel["trimDb"], trim) || ! number (channel["delayMs"], value.delayMs)
-                    || ! boolean (channel["inverted"], value.inverted)) return fail (error, "Calibration is invalid.");
-                value.channel = static_cast<juce::AudioChannelSet::ChannelType> (type);
-                value.trimDb = static_cast<float> (trim);
-                output.calibration.push_back (value);
-            }
+            OutputChannelMix mix;
+            double gain = 0.0;
+            if (! fields (channel, { "type", "gain", "muted", "solo" })
+                || ! number (channel["gain"], gain) || ! boolean (channel["muted"], mix.muted)
+                || ! boolean (channel["solo"], mix.solo)) return fail (error, "Channel mix is invalid.");
+            mix.channel = static_cast<juce::AudioChannelSet::ChannelType> (type);
+            mix.gain = static_cast<float> (gain);
+            output.channelMix.push_back (mix);
         }
     }
     const auto valid = validateListeningOutputConfiguration (output);
@@ -299,8 +292,18 @@ Tree presetToTree (const Preset& preset)
     tree.setProperty ("name", preset.name.trim(), nullptr);
     tree.setProperty ("createdAtMs", preset.createdAtMs, nullptr);
     tree.setProperty ("updatedAtMs", preset.updatedAtMs, nullptr);
-    tree.appendChild (EffectChainSerialization::toValueTree (preset.chain), nullptr);
-    if constexpr (std::is_same_v<Preset, ListeningPreset>) tree.appendChild (outputToTree (preset.output), nullptr);
+    if constexpr (std::is_same_v<Preset, ListeningPreset>)
+    {
+        tree.appendChild (outputToTree (preset.output), nullptr);
+        if (preset.console.channels.empty())
+        {
+            tree.appendChild (EffectChainSerialization::toValueTree (preset.chain), nullptr);
+            ConsoleSerialization::appendTo (tree, ConsoleSerialization::migrateLegacy (preset.output.channelMix,
+                                                                                        preset.chain, preset.output.layout));
+        }
+        else ConsoleSerialization::appendTo (tree, preset.console);
+    }
+    else tree.appendChild (EffectChainSerialization::toValueTree (preset.chain), nullptr);
     return tree;
 }
 
@@ -308,43 +311,73 @@ template <typename Preset>
 bool readPreset (const Tree& tree, Preset& preset, juce::String& error)
 {
     if (! tree.hasType (std::is_same_v<Preset, ListeningPreset> ? "ListeningPreset" : "EffectChainPreset")
-        || ! fields (tree, { "id", "name", "createdAtMs", "updatedAtMs" })
+        || ! fields (tree, { "id", "name", "createdAtMs", "updatedAtMs" },
+                     std::is_same_v<Preset, ListeningPreset> ? std::initializer_list<const char*> { "consoleSchemaVersion" }
+                                                            : std::initializer_list<const char*> {})
         || ! integer (tree["createdAtMs"], preset.createdAtMs) || ! integer (tree["updatedAtMs"], preset.updatedAtMs))
         return fail (error, "Preset identity or timestamps are invalid.");
     preset.id = tree["id"].toString();
     preset.name = tree["name"].toString().trim();
     if constexpr (std::is_same_v<Preset, ListeningPreset>)
     {
-        if (! singletonChildren (tree, { "Output", "EffectChain" })
+        if (! singletonChildren (tree, { "Output" }, { "EffectChain", "Console" })
             || ! readOutput (tree.getChildWithName ("Output"), preset.output, error))
             return fail (error, error.isEmpty() ? "Listening preset has invalid sections." : error);
+        const auto legacyChain = tree.getChildWithName ("EffectChain");
+        if (legacyChain.isValid() && ! readChain (legacyChain, preset.chain, error)) return false;
+        if (tree.hasProperty ("consoleSchemaVersion") || tree.getChildWithName ("Console").isValid())
+        {
+            auto result = ConsoleSerialization::read (tree, preset.output.layout, preset.console, ConsoleSerialization::Document::preset);
+            if (result.failed()) return fail (error, result.getErrorMessage());
+            if (! legacyChain.isValid()) preset.chain = preset.console.findChannel ("master")->inserts;
+        }
+        else if (legacyChain.isValid())
+            preset.console = ConsoleSerialization::migrateLegacy (preset.output.channelMix, preset.chain, preset.output.layout);
+        else return fail (error, "Listening preset has no console or effect chain.");
     }
-    else if (! singletonChildren (tree, { "EffectChain" })) return fail (error, "Effect preset has invalid sections.");
-    if (! readChain (tree.getChildWithName ("EffectChain"), preset.chain, error)) return false;
+    else if (! singletonChildren (tree, { "EffectChain" }) || ! readChain (tree.getChildWithName ("EffectChain"), preset.chain, error))
+        return fail (error, error.isEmpty() ? "Effect preset has invalid sections." : error);
     const auto valid = validatePreset (preset);
     return valid.wasOk() || fail (error, valid.getErrorMessage());
 }
 
 enum class LibraryReadStatus { loaded, invalid, newerVersion };
 
+LibraryReadStatus readLibraryDocument (const juce::File& file, Tree& tree, juce::String& error)
+{
+    if (! readTree (file, tree, error)) return LibraryReadStatus::invalid;
+    int version = 0;
+    if (tree.hasType ("MoonwakePresets") && integer (tree["schemaVersion"], version))
+    {
+        const bool newerConsole = std::any_of (tree.begin(), tree.end(), [] (const auto& preset)
+        {
+            int consoleVersion = 0;
+            return preset.hasType ("ListeningPreset") && integer (preset["consoleSchemaVersion"], consoleVersion)
+                   && consoleVersion > 2;
+        });
+        if (version > librarySchemaVersion || newerConsole)
+        {
+            error = "Preset library was created by a newer version of Moonwake: " + file.getFullPathName();
+            return LibraryReadStatus::newerVersion;
+        }
+        if (version >= 1 && fields (tree, { "schemaVersion" }) && tree.getNumChildren() <= 1024)
+            return LibraryReadStatus::loaded;
+    }
+    error = "Unsupported preset library format or version.";
+    return LibraryReadStatus::invalid;
+}
+
 LibraryReadStatus readLibrary (const juce::File& file, ListeningPresetLibrary& library, juce::String& error)
 {
+    Tree tree;
+    const auto status = readLibraryDocument (file, tree, error);
+    if (status != LibraryReadStatus::loaded) return status;
+
     const auto reject = [&] (const juce::String& message)
     {
         error = message;
         return LibraryReadStatus::invalid;
     };
-    Tree tree;
-    if (! readTree (file, tree, error)) return LibraryReadStatus::invalid;
-    int version = 0;
-    if (tree.hasType ("MoonwakePresets") && integer (tree["schemaVersion"], version) && version > schemaVersion)
-    {
-        error = "Preset library was created by a newer version of Moonwake: " + file.getFullPathName();
-        return LibraryReadStatus::newerVersion;
-    }
-    if (! tree.hasType ("MoonwakePresets") || ! fields (tree, { "schemaVersion" })
-        || ! integer (tree["schemaVersion"], version) || version != schemaVersion || tree.getNumChildren() > 1024)
-        return reject ("Unsupported preset library format or version.");
     ListeningPresetLibrary candidate;
     std::set<std::string> ids;
     for (const auto child : tree)
@@ -398,12 +431,18 @@ bool exportOne (const Preset& preset, const juce::File& file, juce::String& erro
     const auto valid = validatePreset (preset);
     if (valid.failed()) return fail (error, valid.getErrorMessage());
     Tree tree ("MoonwakePreset");
-    tree.setProperty ("schemaVersion", schemaVersion, nullptr);
+    tree.setProperty ("schemaVersion", interchangeSchemaVersion, nullptr);
     tree.setProperty ("kind", std::is_same_v<Preset, ListeningPreset> ? "listening" : "effect-chain", nullptr);
     tree.appendChild (presetToTree (preset), nullptr);
     juce::String content;
     return serializeTree (tree, content, error) && writeContent (content, file, error);
 }
+}
+
+juce::Result ConsoleSerialization::readInserts (const juce::ValueTree& tree, EffectChainState& chain, Document document)
+{
+    juce::String error;
+    return readChain (tree, chain, error, document) ? juce::Result::ok() : juce::Result::fail (error);
 }
 
 juce::File ListeningPresetStore::backupFileFor (const juce::File& file)
@@ -415,7 +454,7 @@ bool ListeningPresetStore::writeAtomically (const ListeningPresetLibrary& librar
 {
     error.clear();
     Tree tree ("MoonwakePresets");
-    tree.setProperty ("schemaVersion", schemaVersion, nullptr);
+    tree.setProperty ("schemaVersion", librarySchemaVersion, nullptr);
     std::set<std::string> ids;
     const auto append = [&] (const auto& presets)
     {
@@ -431,7 +470,8 @@ bool ListeningPresetStore::writeAtomically (const ListeningPresetLibrary& librar
     if (! append (library.getEffectChainPresets()) || ! append (library.getListeningPresets())) return false;
     juce::String content;
     if (! serializeTree (tree, content, error)) return false;
-    if (file.existsAsFile() || backupFileFor (file).existsAsFile())
+    const auto backupFile = backupFileFor (file);
+    if (file.existsAsFile() || backupFile.existsAsFile())
     {
         ListeningPresetLibrary existing;
         juce::String readError;
@@ -439,11 +479,15 @@ bool ListeningPresetStore::writeAtomically (const ListeningPresetLibrary& librar
         if (status == LibraryReadStatus::newerVersion) return fail (error, readError);
         if (status == LibraryReadStatus::loaded)
         {
-            juce::TemporaryFile backup (backupFileFor (file));
+            Tree backupDocument;
+            if (backupFile.existsAsFile() && readLibraryDocument (backupFile, backupDocument, readError) == LibraryReadStatus::newerVersion)
+                return fail (error, readError);
+
+            juce::TemporaryFile backup (backupFile);
             if (! file.copyFileTo (backup.getFile()) || ! backup.overwriteTargetFileWithTemporary())
-                return fail (error, "Could not preserve preset backup: " + backupFileFor (file).getFullPathName());
+                return fail (error, "Could not preserve preset backup: " + backupFile.getFullPathName());
         }
-        else if (readLibrary (backupFileFor (file), existing, readError) != LibraryReadStatus::loaded)
+        else if (readLibrary (backupFile, existing, readError) != LibraryReadStatus::loaded)
             return fail (error, "Existing preset data could not be recovered; files were preserved: " + file.getFullPathName() + ". " + readError);
     }
     return writeContent (content, file, error);
@@ -478,7 +522,8 @@ bool ListeningPresetStore::importPreset (const juce::File& file, ImportedListeni
     if (! readTree (file, tree, error)) return false;
     int version = 0;
     if (! tree.hasType ("MoonwakePreset") || ! fields (tree, { "schemaVersion", "kind" })
-        || ! integer (tree["schemaVersion"], version) || version != schemaVersion || tree.getNumChildren() != 1)
+        || ! integer (tree["schemaVersion"], version) || version < 1 || version > interchangeSchemaVersion
+        || tree.getNumChildren() != 1)
         return fail (error, "Unsupported preset format or version.");
     if (tree["kind"].toString() == "listening")
     {

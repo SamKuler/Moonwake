@@ -16,7 +16,9 @@
 #include "library/MusicDirectory.h"
 #include "state/DesktopLyricsPreferences.h"
 #include "audio/SongTransition.h"
-#include "plugins/EffectChainState.h"
+#include "audio/SourceEffects.h"
+#include "audio/SpatialMotion.h"
+#include "audio/ConsoleState.h"
 #include "plugins/PluginFormatPreferences.h"
 #include "plugins/PluginReconfigurationMode.h"
 
@@ -37,6 +39,7 @@ struct PlayerAppState
     juce::String libraryCollectionId = "all";
     juce::String librarySearchQuery;
     EffectChainState effectChain;
+    ConsoleState console;
     PluginFormatPreferences pluginFormats;
     PluginReconfigurationMode pluginReconfigurationMode = PluginReconfigurationMode::fadeToSilence;
     juce::StringArray customVst3Directories;
@@ -45,6 +48,7 @@ struct PlayerAppState
     bool systemPlaybackEnabled = false;
     double playbackPositionSeconds = 0.0;
     OutputLayout outputLayout = OutputLayout::stereo;
+    Spatial::Settings spatial;
     std::vector<OutputChannelMix> outputChannelMix = defaultOutputChannelMix();
     std::vector<OutputChannelCalibration> outputCalibration = defaultOutputCalibration();
     AudioDevicePreferences audioDevice;
@@ -56,6 +60,9 @@ struct PlayerAppState
     SongTransitionSettings songTransition;
     AppearanceMode appearanceMode = AppearanceMode::light;
     ArtworkStyle artworkStyle = ArtworkStyle::cover;
+    ArtworkPreferences artworkPreferences;
+    SourceEffects sourceEffects;
+    bool sourceEffectsUsed = false;
     int vuReferenceDb = defaultVuReferenceDb;
     juce::Colour themeAccent { 0xff60646a };
     juce::String activeSkinId = "builtin.default";

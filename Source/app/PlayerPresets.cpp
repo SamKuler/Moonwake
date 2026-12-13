@@ -1,5 +1,6 @@
 #include "PlayerController.h"
 #include "plugins/PluginControlScope.h"
+#include "state/ConsoleSerialization.h"
 
 #include <algorithm>
 
@@ -26,7 +27,7 @@ ListeningOutputConfiguration PlayerController::captureListeningOutput() const
     const auto device = audioEngine.getDeviceSettings();
     return { device.currentDeviceIdentifier, device.currentDevice, audioEngine.getOutputLayout(),
              device.currentSampleRate, device.currentBufferSize, device.outputRouting,
-             audioEngine.getOutputChannelMix(), audioEngine.getOutputCalibration(), device.followsSystemDefault };
+             getOutputChannelMix(), audioEngine.getOutputCalibration(), device.followsSystemDefault };
 }
 
 PlayerController::PresetRevision PlayerController::capturePresetRevision() const
@@ -52,7 +53,7 @@ void PlayerController::markPresetActive (PresetKind kind, const juce::String& id
 
 juce::Result PlayerController::persistPresetLibrary (ListeningPresetLibrary candidate)
 {
-    if (restoringEffects) return juce::Result::fail (operationPending);
+    if (restoringEffects || publishingInserts) return juce::Result::fail (operationPending);
     juce::String error;
     if (! ListeningPresetStore::writeAtomically (candidate, presetFile, error))
     {
@@ -66,13 +67,13 @@ juce::Result PlayerController::persistPresetLibrary (ListeningPresetLibrary cand
 juce::Result PlayerController::savePreset (PresetKind kind, const juce::String& name,
                                           const juce::String& overwriteId)
 {
-    if (restoringEffects) return juce::Result::fail (operationPending);
+    if (restoringEffects || publishingInserts) return juce::Result::fail (operationPending);
     if (name.trim().isEmpty()) return juce::Result::fail ("Enter a preset name.");
     synchronizeNativeEffectBypass();
     const auto snapshotRevision = capturePresetRevision();
-    EffectChainState snapshot;
+    ConsoleState snapshot;
     juce::String error;
-    if (! captureEffectChainSnapshot (snapshot, error, true)) return juce::Result::fail (error);
+    if (! captureConsoleSnapshot (snapshot, error, true)) return juce::Result::fail (error);
     auto candidate = presetLibrary;
     const auto now = juce::Time::currentTimeMillis();
     juce::String savedId;
@@ -88,7 +89,7 @@ juce::Result PlayerController::savePreset (PresetKind kind, const juce::String& 
         }
         preset.name = name;
         preset.updatedAtMs = juce::jmax (now, preset.createdAtMs);
-        preset.chain = std::move (snapshot);
+        preset.chain = snapshot.findChannel (snapshot.selectedChannelId)->inserts;
         savedId = preset.id;
         result = candidate.put (std::move (preset));
     }
@@ -104,7 +105,8 @@ juce::Result PlayerController::savePreset (PresetKind kind, const juce::String& 
         preset.name = name;
         preset.updatedAtMs = juce::jmax (now, preset.createdAtMs);
         preset.output = captureListeningOutput();
-        preset.chain = std::move (snapshot);
+        preset.chain = snapshot.findChannel ("master")->inserts;
+        preset.console = std::move (snapshot);
         savedId = preset.id;
         result = candidate.put (std::move (preset));
     }
@@ -187,7 +189,9 @@ struct PlayerController::PendingPresetApply
 {
     PresetKind kind = PresetKind::effectChain;
     juce::String id;
-    EffectChainState chain;
+    ConsoleChannelId selected;
+    ConsoleState candidate;
+    std::vector<RestoreSlot> slots;
     std::optional<ListeningOutputConfiguration> output;
     std::vector<juce::PluginDescription> descriptions;
     std::vector<AudioEngine::PreparedEffect> prepared;
@@ -199,7 +203,7 @@ struct PlayerController::PendingPresetApply
 juce::Result PlayerController::applyPreset (PresetKind kind, const juce::String& id,
                                            PluginInsertionCallback completed, std::function<void()> beforeCommit)
 {
-    if (restoringEffects) return juce::Result::fail (operationPending);
+    if (restoringEffects || publishingInserts) return juce::Result::fail (operationPending);
     auto pending = std::make_shared<PendingPresetApply>();
     pending->kind = kind;
     pending->id = id;
@@ -207,19 +211,33 @@ juce::Result PlayerController::applyPreset (PresetKind kind, const juce::String&
     {
         const auto* preset = presetLibrary.findEffectChain (id);
         if (preset == nullptr) return juce::Result::fail ("Preset was not found.");
-        pending->chain = preset->chain;
+        pending->selected = console.selectedChannelId;
+        pending->candidate = console;
+        pending->candidate.findChannel (pending->selected)->inserts = preset->chain;
     }
     else
     {
         const auto* preset = presetLibrary.findListening (id);
         if (preset == nullptr) return juce::Result::fail ("Preset was not found.");
-        pending->chain = preset->chain;
+        pending->candidate = preset->console.channels.empty()
+            ? ConsoleSerialization::migrateLegacy (preset->output.channelMix, preset->chain, preset->output.layout)
+            : preset->console;
         pending->output = preset->output;
+        anchorConsoleRoutes (pending->candidate, preset->output.layout);
     }
     const auto layout = toAudioChannelSet (pending->output ? pending->output->layout : audioEngine.getOutputLayout());
     const auto formats = pluginManager.getRegisteredFormatNames();
-    for (const auto& slot : pending->chain.getSlots())
+    for (const auto& channel : pending->candidate.channels)
     {
+        if (pending->kind == PresetKind::effectChain && channel.id != pending->selected) continue;
+        if (! channelActive (channel, pending->output ? pending->output->layout : audioEngine.getOutputLayout())) continue;
+        for (const auto& slot : channel.inserts.getSlots()) pending->slots.push_back ({ channel.id, slot });
+    }
+    for (const auto& request : pending->slots)
+    {
+        const auto& slot = request.slot;
+        if (request.channelId != "master" && ! slot.scope.empty())
+            return juce::Result::fail ("Scoped inserts belong on the Master bus.");
         juce::String error;
         if (! validateEffectScope (slot.scope, layout, error)) return juce::Result::fail (slot.pluginName + ": " + error);
         const auto description = pluginManager.findPluginByIdentifier (slot.pluginIdentifier);
@@ -288,22 +306,32 @@ void PlayerController::prepareNextPresetEffect (std::shared_ptr<PendingPresetApp
             try
             {
                 if (pending->beforeCommit) pending->beforeCommit();
+                if (! current()) return "The preset preparation was superseded.";
+                const juce::ScopedValueSetter<bool> publication (publishingInserts, true);
                 std::optional<AudioEngine::ScopedPlaybackEdit> effectEdit;
                 if (! pending->output) effectEdit.emplace (audioEngine);
                 failure = pending->output
-                    ? audioEngine.applyListeningConfiguration (*pending->output, std::move (pending->prepared), std::move (reader))
-                    : audioEngine.replaceEffectPlugins (std::move (pending->prepared));
+                    ? audioEngine.applyListeningConfiguration (*pending->output, std::move (pending->prepared), std::move (reader), &pending->candidate)
+                    : audioEngine.replaceChannelEffectPlugins (pending->selected, std::move (pending->prepared));
                 if (failure.isEmpty())
                 {
-                    effectChain = std::move (pending->chain);
-                    for (const auto& slot : effectChain.getSlots())
+                    if (pending->output)
                     {
-                        if (auto* plugin = audioEngine.getEffectPlugin (slot.id)) plugin->addListener (this);
-                        effectChain.setAvailability (slot.id, true);
+                        console = std::move (pending->candidate);
+                        activeEffectPresetId.clear();
+                    }
+                    else console.findChannel (pending->selected)->inserts =
+                        std::move (pending->candidate.findChannel (pending->selected)->inserts);
+                    for (const auto& request : pending->slots)
+                    {
+                        auto& inserts = console.findChannel (request.channelId)->inserts;
+                        if (auto* plugin = audioEngine.getChannelEffectPlugin (request.channelId, request.slot.id))
+                            plugin->addListener (this);
+                        inserts.setAvailability (request.slot.id, true);
                     }
                     ++effectChainRevision;
                     const auto revision = pluginStateRevision.fetch_add (1, std::memory_order_acq_rel) + 1;
-                    capturedPluginStateRevision = revision;
+                    if (pending->output) capturedPluginStateRevision = revision;
                     if (pending->output)
                     {
                         preferredOutputLayout = audioEngine.getOutputLayout();
@@ -352,12 +380,13 @@ void PlayerController::prepareNextPresetEffect (std::shared_ptr<PendingPresetApp
             { finishPresetApply (pending, "The session changed before the preset was ready."); return; }
             if (plugin == nullptr)
             { finishPresetApply (pending, creationError.isNotEmpty() ? creationError : "A preset plug-in could not be created."); return; }
-            const auto* slot = pending->chain.getSlot (static_cast<int> (index));
+            const auto& request = pending->slots[index];
+            const auto* slot = &request.slot;
             try
             {
                 if (slot->serializedState.getSize() > 0)
                     plugin->setStateInformation (slot->serializedState.getData(), static_cast<int> (slot->serializedState.getSize()));
-                pending->prepared.push_back ({ slot->id, std::move (plugin), slot->scope, slot->bypassed });
+                pending->prepared.push_back ({ slot->id, std::move (plugin), slot->scope, slot->bypassed, request.channelId });
             }
             catch (...)
             { finishPresetApply (pending, "A plug-in failed while restoring preset state."); return; }
@@ -367,11 +396,10 @@ void PlayerController::prepareNextPresetEffect (std::shared_ptr<PendingPresetApp
 
 juce::Result PlayerController::setOutputCalibration (const OutputChannelCalibration& calibration)
 {
-    if (restoringEffects) return juce::Result::fail (operationPending);
+    if (restoringEffects || publishingInserts) return juce::Result::fail (operationPending);
     const auto current = audioEngine.getOutputCalibration();
     if (std::find (current.begin(), current.end(), calibration) != current.end()) return juce::Result::ok();
-    const auto error = audioEngine.setOutputCalibration (calibration.channel, calibration.trimDb,
-                                                        calibration.delayMs, calibration.inverted);
+    const auto error = audioEngine.setOutputCalibration (calibration);
     if (error.isNotEmpty()) return juce::Result::fail (error);
     ++outputConfigurationRevision;
     ++stateRevision;
@@ -392,7 +420,7 @@ void PlayerController::resetOutputCalibration()
 juce::Result PlayerController::setCalibrationTestSignal (CalibrationTestSignal signal)
 {
     if (signal.kind == CalibrationTestSignal::Kind::off) { stopCalibrationTestSignal(); return juce::Result::ok(); }
-    if (restoringEffects) return juce::Result::fail (operationPending);
+    if (restoringEffects || publishingInserts) return juce::Result::fail (operationPending);
     const auto validation = audioEngine.validateCalibrationTestSignal (signal);
     if (validation.isNotEmpty()) return juce::Result::fail (validation);
     if (! setPlaying (false)) return juce::Result::fail (lastStatusMessage);

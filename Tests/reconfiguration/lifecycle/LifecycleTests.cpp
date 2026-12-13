@@ -744,6 +744,7 @@ void lateReplacementRollback()
         AudioPlaybackItem item { juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("moonwake-rollback-sine-unused"), 95 };
         item.openRemote = [] (juce::AudioChannelSet) { return std::make_shared<SineReader> (juce::AudioChannelSet::stereo()); };
         require (engine.loadPlaybackPlan ({ { item }, -1 }), "late rollback sine load");
+        engine.setLoudnessComparisonEnabled (true);
         engine.setGain (1.0); engine.setAllEffectsBypassed (true); engine.play();
         juce::AudioBuffer<float> output (2, 64); int rendered = 0;
         for (int n = 0; n < 40; ++n)
@@ -802,6 +803,7 @@ void replacementHistoryGrowth()
     AudioPlaybackItem item { juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("moonwake-history-sine-unused"), 94 };
     item.openRemote = [] (juce::AudioChannelSet) { return std::make_shared<SineReader> (juce::AudioChannelSet::stereo()); };
     require (engine.loadPlaybackPlan ({ { item }, -1 }), "history replacement sine load");
+    engine.setLoudnessComparisonEnabled (true);
     engine.setGain (1.0); engine.setAllEffectsBypassed (true); engine.play();
     juce::AudioBuffer<float> output (2, 64); int rendered = 0;
     const auto render = [&] { juce::Thread::sleep (2); device->render (output); rendered += 64; };
@@ -908,6 +910,7 @@ void editDuringRestartRestore (NativeFixture& native)
         AudioPlaybackItem item { juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("moonwake-restoring-sine-unused"), 96 };
         item.openRemote = [] (juce::AudioChannelSet) { return std::make_shared<SineReader> (juce::AudioChannelSet::stereo()); };
         require (engine.loadPlaybackPlan ({ { item }, -1 }), "restoring edit sine load");
+        engine.setLoudnessComparisonEnabled (true);
         engine.setGain (1.0); engine.setAllEffectsBypassed (true); engine.play();
         juce::AudioBuffer<float> output (2, 64); int rendered = 0;
         const auto render = [&] { juce::Thread::sleep (2); device->render (output); rendered += 64; };
@@ -1075,6 +1078,7 @@ void monitoringAlignment()
         require(engine.initialise().isEmpty(),"alignment initialise");require(engine.setOutputLayout(layout).isEmpty(),"alignment layout");
         auto plugin=std::make_unique<DelayPlugin>(64);auto* delay=plugin.get();juce::String error;
         require(engine.addEffectPlugin(1,std::move(plugin),error,{juce::AudioChannelSet::left}),"alignment scoped delay");
+        engine.setLoudnessComparisonEnabled (true);
         AudioPlaybackItem item { juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("moonwake-sine-unused"), 92 };
         item.openRemote=[channels=toAudioChannelSet(layout)](juce::AudioChannelSet){return std::make_shared<SineReader>(channels);};
         require(engine.loadPlaybackPlan({{item},-1}),"sine programme load");engine.setGain(1.0);engine.play();

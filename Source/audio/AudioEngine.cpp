@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include "ChannelRouter.h"
 #include "LiveAudioRoute_windows.h"
 
 #include <algorithm>
@@ -531,6 +532,7 @@ juce::String AudioEngine::initialise()
 void AudioEngine::shutdown()
 {
     const PluginControlScope control;
+    headTracking().stop();
     stopLiveInput();
     stopCalibrationTestSignal();
     if (initialised)
@@ -576,6 +578,7 @@ void AudioEngine::suspendPcmOutput (bool callbackAttached)
     effectProcessingSource.stopPlayback (false);
     effectProcessingSource.discardPendingFade();
     playbackSource.clear();
+    effectProcessingSource.sourceMonitor.clear();
     resetPlaybackMeasurements();
 }
 
@@ -652,6 +655,7 @@ juce::String AudioEngine::setSystemPlaybackEnabled (bool enabled)
         if (enabled) suspendPcmOutput();
         else if (auto error = restorePcmOutput(); error.isNotEmpty()) return error;
     }
+    if (enabled) headTracking().stop();
     systemPlaybackEnabled = enabled;
     return {};
 }
@@ -669,7 +673,9 @@ juce::String AudioEngine::selectLiveInput (bool selected)
         else
             suspendPcmOutput();
     }
+    if (selected) headTracking().stop();
     liveInputSelected.store (selected);
+    effectProcessingSource.sourceMonitor.clear();
     if (selected) setLoudnessComparisonEnabled (false);
     resetPlaybackMeasurements();
     return {};
@@ -687,6 +693,8 @@ juce::String AudioEngine::startLiveInput (const juce::String& id)
     if (liveInputOutputError.isNotEmpty()) return liveInputOutputError;
     stopCalibrationTestSignal();
     activeLiveInputId = id;
+    const ScopedPlaybackEdit edit (*this);
+    effectProcessingSource.sourceMonitor.clear();
     effectProcessingSource.resetLiveTimeline();
     const auto error = liveInput.start (id, toAudioChannelSet (outputLayout));
     liveInputOutputRevision = getDeviceConfigurationRevision();
@@ -697,6 +705,12 @@ juce::String AudioEngine::startLiveInput (const juce::String& id)
 void AudioEngine::stopLiveInput()
 {
     liveInput.stop();
+    if (isLiveInputSelected())
+    {
+        const ScopedPlaybackEdit edit (*this);
+        effectProcessingSource.sourceMonitor.clear();
+        effectProcessingSource.clearConsoleMeters();
+    }
     liveInputOutputError.clear();
 }
 
@@ -710,7 +724,7 @@ void AudioEngine::pollLiveInput()
         : deviceBackend->validateLiveInputOutput (activeLiveInputId);
     if (error.isNotEmpty())
     {
-        liveInput.stop();
+        stopLiveInput();
         liveInputOutputError = error;
     }
     else
@@ -742,6 +756,7 @@ bool AudioEngine::loadPlaybackPlan (AudioPlaybackPlan plan, double startSeconds)
     const ScopedPlaybackEdit edit (*this);
     effectProcessingSource.discardPendingFade();
     const auto loaded = playbackSource.loadPlan (std::move (plan), startSeconds);
+    if (! isLiveInputSelected()) effectProcessingSource.sourceMonitor.clear();
     if (loaded) resetPlaybackMeasurements();
     return loaded;
 }
@@ -761,6 +776,22 @@ bool AudioEngine::setUpcomingPlayback (std::vector<AudioPlaybackItem> items, int
 AudioPlaybackProgress AudioEngine::getPlaybackProgress() const
 {
     return isSystemPlaybackActive() ? systemPlayback.progress() : playbackSource.progress();
+}
+
+ObjectAudio::Scene AudioEngine::getObjectScene() const
+{
+    if (isSystemPlaybackActive() || isLiveInputSelected()) return {};
+    return playbackSource.objectScene();
+}
+
+void AudioEngine::setHeadTrackingEnabled (bool enabled)
+{
+    if (! enabled || ! initialised || isSystemPlaybackActive() || isLiveInputSelected()
+        || outputLayout != OutputLayout::stereo || ! getSpatialSettings().headphones)
+        return headTracking().stop();
+
+    const auto output = deviceBackend->getCurrentDeviceState();
+    if (output.open) headTracking().start (output.identifier);
 }
 
 std::vector<AudioPreparationFailure> AudioEngine::drainPreparationFailures()
@@ -801,6 +832,7 @@ void AudioEngine::unload()
     const ScopedPlaybackEdit edit (*this);
     effectProcessingSource.discardPendingFade();
     playbackSource.clear();
+    if (! isLiveInputSelected()) effectProcessingSource.sourceMonitor.clear();
     resetPlaybackMeasurements();
     for (auto& level : outputPeakLevels)
         level.store (0.0f, std::memory_order_relaxed);
@@ -816,6 +848,12 @@ void AudioEngine::pause()
 {
     if (isSystemPlaybackActive()) { systemPlayback.pause(); return; }
     effectProcessingSource.stopPlayback (initialised && ! sourcePlayer.isOutputIsolated());
+    if (! isLiveInputSelected())
+    {
+        const ScopedPlaybackEdit edit (*this);
+        effectProcessingSource.sourceMonitor.silence();
+        effectProcessingSource.clearConsoleMeters();
+    }
 }
 
 void AudioEngine::stop()
@@ -830,6 +868,7 @@ bool AudioEngine::seekToSeconds (double seconds)
     const ScopedPlaybackEdit edit (*this);
     effectProcessingSource.discardPendingFade();
     const auto sought = playbackSource.seekToSeconds (juce::jmax (0.0, seconds));
+    if (sought && ! isLiveInputSelected()) effectProcessingSource.sourceMonitor.clear();
     if (sought) resetPlaybackMeasurements();
     return sought;
 }
@@ -856,32 +895,50 @@ bool AudioEngine::setOutputChannelMix (juce::AudioChannelSet::ChannelType channe
     const auto found = std::find_if (outputChannelMix.begin(), outputChannelMix.end(),
         [channel] (const auto& mix) { return mix.channel == channel; });
     jassert (found != outputChannelMix.end());
-    if (*found == requested)
-        return true;
-    *found = requested;
-    updateOutputChannelMixTargets();
-    return true;
+    if (*found == requested) return true;
+    auto state = effectProcessingSource.consoleState;
+    if (! state.findChannel (consoleSpeakerId (channel)))
+        for (const auto& description : outputLayouts())
+            if (description.channels.getChannelIndexForType (channel) >= 0)
+            {
+                ensureConsoleSpeakersForLayout (state, description.layout);
+                break;
+            }
+    auto* strip = state.findChannel (consoleSpeakerId (channel));
+    strip->faderDb = gain <= 0 ? -60.0f : juce::Decibels::gainToDecibels (gain, -1000.0f);
+    strip->muted = muted;
+    strip->solo = solo;
+    const auto result = setConsoleState (state);
+    if (result.wasOk()) { *found = requested; resetLoudnessComparison(); }
+    return result.wasOk();
 }
 
 void AudioEngine::resetOutputChannelMix()
 {
-    for (auto& mix : outputChannelMix)
-        mix = { mix.channel };
-    updateOutputChannelMixTargets();
+    auto state = effectProcessingSource.consoleState;
+    for (auto& c : state.channels)
+        if (c.kind == ConsoleChannelKind::speaker) { c.faderDb = 0; c.muted = c.solo = false; }
+    static_cast<void> (setConsoleState (state));
 }
 
 void AudioEngine::updateOutputChannelMixTargets()
 {
     effectProcessingSource.setDualMono (outputLayout == OutputLayout::dualMono);
-    const auto channels = toAudioChannelSet (outputLayout);
-    const auto hasSolo = std::any_of (outputChannelMix.begin(), outputChannelMix.end(),
-        [&] (const auto& mix) { return mix.solo && channels.getChannelIndexForType (mix.channel) >= 0; });
-    std::array<float, maximumOutputChannels> targets;
-    targets.fill (1.0f);
-    for (const auto& mix : outputChannelMix)
-        if (const auto index = channels.getChannelIndexForType (mix.channel); index >= 0)
-            targets[static_cast<size_t> (index)] = mix.muted || (hasSolo && ! mix.solo) ? 0.0f : mix.gain;
-    effectProcessingSource.setChannelGainTargets (targets);
+    playbackSource.setDualMono (outputLayout == OutputLayout::dualMono);
+    if (outputLayout != OutputLayout::stereo) headTracking().stop();
+    const auto& source = effectProcessingSource;
+    const auto layout = toAudioChannelSet (outputLayout);
+    const auto dormant = std::any_of (source.stripInserts.begin(), source.stripInserts.end(), [&] (const auto& entry)
+    {
+        const auto* strip = source.consoleState.findChannel (entry.first);
+        return strip && strip->kind == ConsoleChannelKind::speaker && layout.getChannelIndexForType (strip->speaker) < 0;
+    });
+    if (dormant || effectProcessingSource.consoleLayout != outputLayout)
+    {
+        auto state = effectProcessingSource.consoleState;
+        ensureConsoleSpeakersForLayout (state, outputLayout);
+        static_cast<void> (setConsoleState (state));
+    }
 }
 
 std::vector<OutputChannelCalibration> AudioEngine::getOutputCalibration() const
@@ -892,12 +949,19 @@ std::vector<OutputChannelCalibration> AudioEngine::getOutputCalibration() const
 juce::String AudioEngine::setOutputCalibration (juce::AudioChannelSet::ChannelType channel,
                                                 float trimDb, double delayMs, bool inverted)
 {
-    if (isSystemPlaybackActive()) return systemProcessingHint;
-    const OutputChannelCalibration requested { channel, trimDb, delayMs, inverted };
-    if (! isValidOutputCalibration (requested))
-        return "Calibration requires a supported speaker, -24 to +12 dB trim and 0 to 200 ms delay.";
     const auto found = std::find_if (outputCalibration.begin(), outputCalibration.end(),
         [channel] (const auto& setting) { return setting.channel == channel; });
+    return setOutputCalibration ({ channel, trimDb, delayMs, inverted,
+        found == outputCalibration.end() ? OutputEqualizer {} : found->equalizer });
+}
+
+juce::String AudioEngine::setOutputCalibration (const OutputChannelCalibration& requested)
+{
+    if (isSystemPlaybackActive()) return systemProcessingHint;
+    if (! isValidOutputCalibration (requested))
+        return "Channel strip settings are outside the supported speaker, trim, delay or EQ ranges.";
+    const auto found = std::find_if (outputCalibration.begin(), outputCalibration.end(),
+        [&requested] (const auto& setting) { return setting.channel == requested.channel; });
     *found = requested;
     updateOutputCalibrationTargets();
     return {};
@@ -912,7 +976,6 @@ void AudioEngine::resetOutputCalibration()
 void AudioEngine::updateOutputCalibrationTargets()
 {
     effectProcessingSource.calibration.setCalibration (toAudioChannelSet (outputLayout), outputCalibration);
-    updateOutputChannelMixTargets();
 }
 
 juce::String AudioEngine::validateCalibrationTestSignal (const CalibrationTestSignal& signal) const
@@ -972,6 +1035,16 @@ CalibrationTestSignal AudioEngine::getCalibrationTestSignal() const
     auto result = calibrationTestSignal;
     if (! effectProcessingSource.calibration.isTestSignalActive()) result.kind = CalibrationTestSignal::Kind::off;
     return result;
+}
+
+namespace
+{
+juce::AudioChannelSet stripLayout (const ConsoleChannelState& strip, OutputLayout layout)
+{
+    if (strip.kind == ConsoleChannelKind::speaker || strip.busFormat == ConsoleBusFormat::mono)
+        return juce::AudioChannelSet::mono();
+    return strip.busFormat == ConsoleBusFormat::stereo ? juce::AudioChannelSet::stereo() : toAudioChannelSet (layout);
+}
 }
 
 std::unique_ptr<EffectGraph> AudioEngine::prepareEffectGraph (
@@ -1034,10 +1107,26 @@ public:
 
     juce::Result stage (double rate, int block)
     {
+        std::unique_ptr<ConsoleGraph> plan;
+        try
+        {
+            plan = std::make_unique<ConsoleGraph> (owner.consoleState, owner.consoleLayout,
+                rate > 0.0 ? rate : owner.consoleRate, block > 0 ? block : owner.consoleBlock,
+                owner.stripInserts, otherGraph.get());
+        }
+        catch (const std::exception& e) { return juce::Result::fail (e.what()); }
         if (rate > 0.0 && block > 0)
             if (const auto result = owner.transition.prepareReplacementAfterJoin (*fresh, rate, otherLayout.size(), block,
-                                                                                 otherGraph->getLatencySamples()); result.failed())
+                                                                                 plan->getLatencySamples()); result.failed())
                 return result;
+        oldConsole = std::move (owner.consolePlan);
+        owner.consolePlan = std::move (plan);
+        owner.publishedPlan.store (owner.consolePlan.get());
+        oldPending = std::move (owner.pendingPlan);
+        oldTopologySerial = std::exchange (owner.topologySerial, 0);
+        oldRestarting.swap (owner.restartingChains);
+        oldSucceeded = std::exchange (owner.restartSucceeded, true);
+        oldClear = std::exchange (owner.restartClearHistory, false);
         oldCallbacks = oldGraph->takeReconfigurationCallbacks();
         owner.effectGraph.swap (otherGraph);
         owner.transition.swapAfterJoin (*fresh);
@@ -1053,6 +1142,13 @@ public:
     void restore() noexcept
     {
         if (! swapped) return;
+        owner.consolePlan.swap (oldConsole);
+        owner.pendingPlan.swap (oldPending);
+        owner.topologySerial = oldTopologySerial;
+        oldRestarting.swap (owner.restartingChains);
+        owner.restartSucceeded = oldSucceeded;
+        owner.restartClearHistory = oldClear;
+        owner.publishedPlan.store (owner.consolePlan.get());
         owner.effectGraph.swap (otherGraph);
         owner.transition.swapAfterJoin (*fresh);
         std::swap (owner.channelLayout, otherLayout);
@@ -1082,6 +1178,10 @@ private:
     std::unique_ptr<EffectGraph>& otherGraph;
     EffectGraph* oldGraph;
     std::unique_ptr<PluginReconfigurationTransition> fresh;
+    std::unique_ptr<ConsoleGraph> oldConsole, oldPending;
+    uint64_t oldTopologySerial = 0;
+    std::set<EffectGraph*> oldRestarting;
+    bool oldSucceeded = true, oldClear = false;
     EffectGraph::ReconfigurationCallbacks candidateCallbacks, oldCallbacks;
     juce::AudioChannelSet otherLayout;
     StagedOutput oldOutput;
@@ -1141,7 +1241,7 @@ juce::String AudioEngine::replaceEffectPlugins (std::vector<PreparedEffect> effe
 }
 
 juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConfiguration& configuration,
-                                                       std::vector<PreparedEffect> effects, std::shared_ptr<PreparedAudioReader> replacement)
+                                                       std::vector<PreparedEffect> effects, std::shared_ptr<PreparedAudioReader> replacement, const ConsoleState* console)
 {
     if (isSystemPlaybackActive()) return systemProcessingHint;
     if (! initialised) return "Audio is not initialised.";
@@ -1196,6 +1296,33 @@ juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConf
     }
     if (requested.outputChannels.isZero()) requested.outputChannels.setBit (0);
     juce::String error;
+    auto nextConsole = console ? *console : makeDefaultConsoleState();
+    ensureConsoleSpeakersForLayout (nextConsole, configuration.layout);
+    if (! console)
+        for (const auto& mix : nextMix)
+            if (auto* strip = nextConsole.findChannel (consoleSpeakerId (mix.channel)))
+            {
+                strip->faderDb = mix.gain == 0.0f ? -60.0f : juce::Decibels::gainToDecibels (mix.gain, -1000.0f);
+                strip->muted = mix.muted;
+                strip->solo = mix.solo;
+            }
+    if (auto valid = validateConsoleState (nextConsole, configuration.layout); valid.failed()) return valid.getErrorMessage();
+    ConsoleGraph::Inserts nextInserts;
+    std::map<ConsoleChannelId, std::vector<PreparedEffect>> perChannel;
+    for (auto& effect : effects) perChannel[effect.channelId].push_back (std::move (effect));
+    effects = std::move (perChannel["master"]);
+    perChannel.erase ("master");
+    for (auto& [id, chain] : perChannel)
+    {
+        const auto* strip = nextConsole.findChannel (id);
+        if (! strip || (strip->kind == ConsoleChannelKind::speaker && layout.getChannelIndexForType (strip->speaker) < 0))
+            return "Cannot instantiate a plug-in on an inactive console channel.";
+        auto candidate = prepareEffectGraph (std::move (chain), stripLayout (*strip, configuration.layout),
+            requested.sampleRate > 0.0 ? requested.sampleRate : before.sampleRate,
+            requested.bufferSize > 0 ? requested.bufferSize : before.bufferSize, error);
+        if (! candidate) return error;
+        nextInserts[id] = effectProcessingSource.ownStripGraph (std::move (candidate));
+    }
     auto graph = prepareEffectGraph (std::move (effects), layout,
         requested.sampleRate > 0.0 ? requested.sampleRate : before.sampleRate,
         requested.bufferSize > 0 ? requested.bufferSize : before.bufferSize, error);
@@ -1211,6 +1338,9 @@ juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConf
     if (deviceName != before.name) stopLiveInput();
     stopCalibrationTestSignal();
     ScopedAudioCallbackPause callbackPause (*deviceBackend, sourcePlayer);
+    std::swap (effectProcessingSource.consoleState, nextConsole);
+    effectProcessingSource.stripInserts.swap (nextInserts);
+    const auto savedConsoleLayout = std::exchange (effectProcessingSource.consoleLayout, configuration.layout);
     error = deviceBackend->setAudioDeviceSetup (requested, true);
     const auto applied = deviceBackend->getCurrentDeviceState();
     const auto appliedSetup = deviceBackend->getAudioDeviceSetup();
@@ -1226,7 +1356,13 @@ juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConf
         error = "the applied audio device configuration did not match the listening configuration";
     if (error.isEmpty())
     {
-        try { graph->prepareToPlay (applied.sampleRate, applied.bufferSize, layout); }
+        try
+        {
+            graph->prepareToPlay (applied.sampleRate, applied.bufferSize, layout);
+            for (auto& [id, chain] : effectProcessingSource.stripInserts)
+                chain->prepareToPlay (applied.sampleRate, applied.bufferSize,
+                    stripLayout (*effectProcessingSource.consoleState.findChannel (id), configuration.layout));
+        }
         catch (...) { error = "the effect chain could not prepare for the applied audio device"; }
     }
     if (error.isEmpty())
@@ -1251,6 +1387,9 @@ juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConf
     if (error.isNotEmpty())
     {
         graphReplacement->restore();
+        std::swap (effectProcessingSource.consoleState, nextConsole);
+        effectProcessingSource.stripInserts.swap (nextInserts);
+        effectProcessingSource.consoleLayout = savedConsoleLayout;
         outputLayout = previousLayout;
         outputChannelMix = previousMix;
         outputCalibration = previousCalibration;
@@ -1272,6 +1411,11 @@ juce::String AudioEngine::applyListeningConfiguration (const ListeningOutputConf
     if (followSystemDefault) observedSystemDefaultOutput = deviceName;
     outputRouting.swap (nextRouting);
     updateOutputChannelMixTargets();
+    for (auto& [id, chain] : effectProcessingSource.stripInserts)
+    {
+        chain->setReconfigurationCallbacks (effectProcessingSource.callbacksFor (chain.get()));
+        chain->resumeReconfiguration();
+    }
     graphReplacement->commit();
     graphReplacement.reset();
     resetPlaybackMeasurements();
@@ -1297,6 +1441,10 @@ juce::String AudioEngine::setOutputLayout (OutputLayout layout,
         return {};
     }
 
+    anchorConsoleRoutes (effectProcessingSource.consoleState, outputLayout);
+    auto nextConsole = effectProcessingSource.consoleState;
+    ensureConsoleSpeakersForLayout (nextConsole, layout);
+    if (const auto valid = validateConsoleState (nextConsole, layout); valid.failed()) return valid.getErrorMessage();
     const auto requestedChannelLayout = toAudioChannelSet (layout);
     const auto previousOutputLayout = outputLayout;
     const auto previousChannelLayout = toAudioChannelSet (outputLayout);
@@ -1419,6 +1567,8 @@ uint64_t AudioEngine::getDeviceConfigurationRevision() const noexcept
 
 juce::String AudioEngine::takeOutputError()
 {
+    for (const auto& [id, chain] : effectProcessingSource.stripInserts)
+        if (auto error = chain->takeReconfigurationError(); error.isNotEmpty()) return error;
     return sourcePlayer.takePreparationFailure()
         ? "The audio chain could not prepare after an audio device change. Outputs are disconnected; select an available audio device."
         : effectProcessingSource.takeReconfigurationError();
@@ -1609,6 +1759,8 @@ juce::String AudioEngine::applyOutputDevice (const juce::String& deviceName,
             }, std::move (replacement)).getErrorMessage();
             if (error.isEmpty())
             {
+                if (current.identifier != applied.identifier || current.name != applied.name)
+                    headTracking().stop();
                 outputRouting = sequentialRouting (getChannelCount (outputLayout));
                 deviceOutputSource.setRouting (outputRouting);
                 updateOutputChannelMixTargets();
@@ -1623,6 +1775,7 @@ juce::String AudioEngine::applyOutputDevice (const juce::String& deviceName,
     updateOutputChannelMixTargets();
     auto rollbackError = callbackPause.restoreDevice();
     if (rollbackError.isEmpty()) rollbackError = callbackPause.recoverPreparation();
+    if (rollbackError.isNotEmpty()) headTracking().stop();
     return setupFailureMessage ("output device " + deviceName,
                                 error.isNotEmpty()
                                     ? error
@@ -2080,15 +2233,255 @@ OutputMeterReadings AudioEngine::getOutputMeterReadings() const
     return outputMeter.getReadings();
 }
 
+SourceMonitorReadings AudioEngine::getSourceMonitor() const noexcept
+{
+    const bool live = isLiveInputSelected();
+    if (live && ! liveInput.isActive()) return {};
+    auto result = effectProcessingSource.sourceMonitor.readings();
+    const auto active = live ? liveInputOutputRevision.load() == deviceConfigurationRevision.load()
+                             : effectProcessingSource.isPlaying();
+    if (! sourcePlayer.isRendering() || ! active || effectProcessingSource.calibration.isTestSignalActive())
+        result.peaks.fill (0.0f);
+    return result;
+}
+
 void AudioEngine::resetPlaybackMeasurements() noexcept
 {
     effectProcessingSource.comparison.reset();
-    outputMeter.reset();
+    resetOutputMeter();
 }
 
 void AudioEngine::resetOutputMeter() noexcept
 {
     outputMeter.reset();
+    effectProcessingSource.clearConsoleMeters();
+}
+
+void AudioEngine::EffectProcessingSource::publishPlan (std::unique_ptr<ConsoleGraph> plan)
+{
+    if (consolePlan) retiredPlans.push_back (std::move (consolePlan));
+    consolePlan = std::move (plan);
+    publishedPlan.store (consolePlan.get());
+    if (renderReaders.load() == 0 && ! retiredPlans.empty())
+    {
+        // Native editor or plug-in destruction can pump messages and publish another plan.
+        auto reclaim = std::exchange (retiredPlans, {});
+    }
+}
+
+juce::Result AudioEngine::EffectProcessingSource::rebuildConsole (bool transitionTopology)
+{
+    try
+    {
+        auto plan = std::make_unique<ConsoleGraph> (consoleState, consoleLayout, consoleRate, consoleBlock,
+                                                    stripInserts, effectGraph.get());
+        if (transitionTopology && consolePlan && renderSampleRate > 0.0 && ! preparingOutput && ! replacingGraph)
+        {
+            pendingPlan = std::move (plan);
+            if (! topologySerial)
+            {
+                if (restartingChains.empty()) lastTransitionSerial = transition.request (reconfigurationMode.load());
+                topologySerial = lastTransitionSerial;
+            }
+            return serviceConsoleEdit();
+        }
+        pendingPlan.reset();
+        topologySerial = 0;
+        publishPlan (std::move (plan));
+        return juce::Result::ok();
+    }
+    catch (const std::exception& error) { return juce::Result::fail (error.what()); }
+}
+
+juce::Result AudioEngine::EffectProcessingSource::serviceConsoleEdit()
+{
+    std::erase_if (restartingChains, [this] (EffectGraph* candidate)
+    {
+        return candidate != effectGraph.get() && std::none_of (stripInserts.begin(), stripInserts.end(),
+            [candidate] (const auto& entry) { return entry.second.get() == candidate; });
+    });
+    if (! pendingPlan || ! restartingChains.empty() || ! transition.isQuiescent (topologySerial)) return juce::Result::ok();
+    const auto result = transition.complete (topologySerial, pendingPlan->getLatencySamples(), effectGraph->getPublishedRevision(),
+                                             effectGraph->getConfigurationEpoch(), restartSucceeded, restartClearHistory);
+    restartSucceeded = true; restartClearHistory = false;
+    if (result.wasOk()) publishPlan (std::move (pendingPlan));
+    topologySerial = 0;
+    pendingPlan.reset();
+    return result;
+}
+
+EffectGraph* AudioEngine::EffectProcessingSource::chainFor (const ConsoleChannelId& id) const
+{
+    if (id == "master") return effectGraph.get();
+    const auto it = stripInserts.find (id);
+    return it == stripInserts.end() ? nullptr : it->second.get();
+}
+
+std::shared_ptr<EffectGraph> AudioEngine::EffectProcessingSource::ownStripGraph (std::unique_ptr<EffectGraph> graph)
+{
+    return { graph.release(), [this] (EffectGraph* retired) { retireGraph (std::unique_ptr<EffectGraph> (retired)); } };
+}
+
+juce::Result AudioEngine::setConsoleState (const ConsoleState& state)
+{
+    const auto valid = validateConsoleState (state, outputLayout);
+    if (valid.failed()) return valid;
+    auto& source = effectProcessingSource;
+    const auto oldLayout = source.consoleLayout;
+    auto previous = std::exchange (source.consoleState, state);
+    source.consoleLayout = outputLayout;
+    auto previousInserts = source.stripInserts;
+    bool changed = false;
+    std::vector<std::pair<EffectGraph*, juce::AudioChannelSet>> modified;
+    auto result = juce::Result::ok();
+    for (auto it = source.stripInserts.begin(); it != source.stripInserts.end();)
+    {
+        const auto* strip = state.findChannel (it->first);
+        if (! strip || (strip->kind == ConsoleChannelKind::speaker
+                        && toAudioChannelSet (outputLayout).getChannelIndexForType (strip->speaker) < 0))
+        {
+            // A joined layout prepare has already left dormant speakers out of its render plan.
+            changed |= ! strip || oldLayout != outputLayout;
+            it = source.stripInserts.erase (it);
+            continue;
+        }
+        const auto* old = previous.findChannel (it->first);
+        if (old && stripLayout (*old, oldLayout) != stripLayout (*strip, outputLayout))
+        {
+            juce::String error;
+            if (! it->second->setChannelLayout (stripLayout (*strip, outputLayout), error))
+            {
+                result = juce::Result::fail (error);
+                break;
+            }
+            modified.emplace_back (it->second.get(), stripLayout (*old, oldLayout));
+            changed = true;
+        }
+        ++it;
+    }
+    auto* targetPlan = source.pendingPlan ? source.pendingPlan.get() : source.consolePlan.get();
+    if (result.wasOk() && (changed || oldLayout != outputLayout || ! targetPlan || ! targetPlan->updateParameters (state)))
+        result = source.rebuildConsole (initialised && oldLayout == outputLayout);
+    if (result.failed())
+    {
+        source.consoleState = std::move (previous);
+        source.consoleLayout = oldLayout;
+        source.stripInserts.swap (previousInserts);
+        for (auto& [graph, layout] : modified)
+        {
+            juce::String error;
+            graph->setChannelLayout (layout, error);
+        }
+        return result;
+    }
+    for (auto& mix : outputChannelMix)
+        if (const auto* c = state.findChannel (consoleSpeakerId (mix.channel)))
+        {
+            const auto previousDb = mix.gain <= 0 ? -60.0f : juce::Decibels::gainToDecibels (mix.gain, -1000.0f);
+            if (! juce::exactlyEqual (previousDb, c->faderDb))
+                mix.gain = juce::exactlyEqual (c->faderDb, -60.0f) ? 0.0f : std::pow (10.0f, c->faderDb / 20.0f);
+            mix.muted = c->muted;
+            mix.solo = c->solo;
+        }
+    return result;
+}
+
+bool AudioEngine::addChannelEffectPlugin (const ConsoleChannelId& id, int slot, std::unique_ptr<juce::AudioPluginInstance> plugin,
+                                           juce::String& error, EffectScope scope)
+{
+    if (auto* graph = effectProcessingSource.chainFor (id))
+    {
+        if (graph->addProcessor (slot, std::move (plugin), error, std::move (scope))) return true;
+        if (id != "master") error += " Choose a plug-in supporting this channel width, or use a compatible bus.";
+        return false;
+    }
+    std::vector<PreparedEffect> effects;
+    effects.push_back ({ slot, std::move (plugin), std::move (scope), false, id });
+    error = replaceChannelEffectPlugins (id, std::move (effects));
+    return error.isEmpty();
+}
+
+juce::String AudioEngine::replaceChannelEffectPlugins (const ConsoleChannelId& id, std::vector<PreparedEffect> effects)
+{
+    if (id == "master") return replaceEffectPlugins (std::move (effects));
+    auto& source = effectProcessingSource;
+    const auto* strip = source.consoleState.findChannel (id);
+    if (! strip || (strip->kind == ConsoleChannelKind::speaker
+                   && toAudioChannelSet (outputLayout).getChannelIndexForType (strip->speaker) < 0))
+        return "Choose an active console channel.";
+    const auto layout = stripLayout (*strip, outputLayout);
+    juce::String error;
+    auto candidate = prepareEffectGraph (std::move (effects), layout, source.consoleRate, source.consoleBlock, error);
+    if (! candidate) return error + " Choose a plug-in supporting " + layout.getDescription() + " or a compatible bus.";
+    auto graph = source.ownStripGraph (std::move (candidate));
+    auto old = source.stripInserts;
+    source.stripInserts[id] = graph;
+    if (const auto result = source.rebuildConsole (initialised); result.failed())
+    {
+        source.stripInserts.swap (old);
+        return result.getErrorMessage();
+    }
+    graph->setReconfigurationCallbacks (source.callbacksFor (graph.get()));
+    graph->resumeReconfiguration();
+    return {};
+}
+
+bool AudioEngine::replaceChannelEffectPlugin (const ConsoleChannelId& id, int slot,
+                                             std::unique_ptr<juce::AudioPluginInstance> plugin, juce::String& error)
+{
+    if (auto* graph = effectProcessingSource.chainFor (id))
+        return graph->replaceProcessor (slot, std::move (plugin), error);
+    error = "The insert channel is no longer active.";
+    return false;
+}
+
+bool AudioEngine::removeChannelEffectPlugin (const ConsoleChannelId& id, int slot)
+{
+    auto* graph = effectProcessingSource.chainFor (id);
+    return graph && graph->removeProcessor (slot);
+}
+bool AudioEngine::setChannelEffectBypassed (const ConsoleChannelId& id, int slot, bool bypassed)
+{
+    auto* graph = effectProcessingSource.chainFor (id);
+    return graph && graph->setBypassed (slot, bypassed);
+}
+bool AudioEngine::setChannelEffectOrder (const ConsoleChannelId& id, const std::vector<int>& order)
+{
+    auto* graph = effectProcessingSource.chainFor (id);
+    return graph && graph->setProcessorOrder (order);
+}
+bool AudioEngine::setChannelEffectScope (const ConsoleChannelId& id, int slot, const EffectScope& scope, juce::String& error)
+{
+    auto* graph = effectProcessingSource.chainFor (id);
+    return graph && graph->setProcessorScope (slot, scope, error);
+}
+juce::AudioPluginInstance* AudioEngine::getChannelEffectPlugin (const ConsoleChannelId& id, int slot) const
+{
+    auto* graph = effectProcessingSource.chainFor (id);
+    return graph ? dynamic_cast<juce::AudioPluginInstance*> (graph->getProcessor (slot)) : nullptr;
+}
+juce::AudioProcessorGraph::Node::Ptr AudioEngine::getChannelEffectNode (const ConsoleChannelId& id, int slot) const
+{
+    auto* graph = effectProcessingSource.chainFor (id);
+    return graph ? graph->getProcessorNode (slot) : nullptr;
+}
+juce::AudioProcessorGraph::Node::Ptr AudioEngine::getCapturedChannelEffectNode (const ConsoleChannelId& id, int slot) const
+{
+    const auto& captures = effectProcessingSource.captures;
+    jassert (! captures.empty());
+    for (const auto& [channel, graph] : captures.back())
+        if (channel == id) return graph->getProcessorNode (slot);
+    return {};
+}
+
+ConsoleMeterReading AudioEngine::getConsoleMeter (const ConsoleChannelId& id) const
+{
+    const auto* graph = effectProcessingSource.consolePlan.get();
+    return graph ? graph->getMeter (id) : ConsoleMeterReading {};
+}
+void AudioEngine::clearConsoleMeter (const ConsoleChannelId& id)
+{
+    if (auto* graph = effectProcessingSource.consolePlan.get()) graph->clearMeter (id);
 }
 
 bool AudioEngine::addEffectPlugin (int slotId,
@@ -2106,7 +2499,10 @@ bool AudioEngine::removeEffectPlugin (int slotId)
 
 bool AudioEngine::clearEffectPlugins()
 {
-    return effectProcessingSource.clearPlugins();
+    if (! effectProcessingSource.clearPlugins()) return false;
+    for (auto& [id, chain] : effectProcessingSource.stripInserts)
+        if (! chain->clearProcessors()) return false;
+    return true;
 }
 
 bool AudioEngine::moveEffectPlugin (int fromIndex, int toIndex)
@@ -2137,6 +2533,8 @@ bool AudioEngine::areAllEffectsBypassed() const noexcept
 bool AudioEngine::clearEffectTails (juce::String& errorMessage)
 {
     if (! effectProcessingSource.clearTails (errorMessage)) return false;
+    for (const auto& [id, graph] : effectProcessingSource.stripInserts)
+        if (! graph->clearTails (errorMessage)) return false;
     resetPlaybackMeasurements();
     return true;
 }
@@ -2196,12 +2594,20 @@ AudioEngine::EffectProcessingSource::EffectProcessingSource (
       outputMeter (outputMeterToUse), visualiser (visualiserToUse)
 {
     smoothedGain.setCurrentAndTargetValue (outputGain.load (std::memory_order_relaxed));
-    for (size_t channel = 0; channel < channelGainTargets.size(); ++channel)
-    {
-        channelGainTargets[channel].store (1.0f, std::memory_order_relaxed);
-        smoothedChannelGains[channel].setCurrentAndTargetValue (1.0f);
-    }
+    playback.setInputTap (&sourceMonitor);
+    liveInput.setInputTap (&sourceMonitor);
     bindGraph();
+}
+
+AudioEngine::EffectProcessingSource::~EffectProcessingSource()
+{
+    playback.setInputTap (nullptr);
+    liveInput.setInputTap (nullptr);
+    publishedPlan.store (nullptr);
+    retiredPlans.clear();
+    consolePlan.reset();
+    pendingPlan.reset();
+    stripInserts.clear();
 }
 
 void AudioEngine::EffectProcessingSource::retireGraph (std::unique_ptr<EffectGraph> graph)
@@ -2228,29 +2634,81 @@ void AudioEngine::EffectProcessingSource::collectRetiringGraphs()
 
 EffectGraph::ReconfigurationCallbacks AudioEngine::EffectProcessingSource::callbacksFor (EffectGraph* boundGraph)
 {
-    const auto current = [this, boundGraph] { return effectGraph.get() == boundGraph && ! replacingGraph; };
+    const auto current = [this, boundGraph]
+    {
+        return ! replacingGraph && (effectGraph.get() == boundGraph || std::any_of (stripInserts.begin(), stripInserts.end(),
+            [boundGraph] (const auto& entry) { return entry.second.get() == boundGraph; }));
+    };
+    const auto refresh = [this, boundGraph] (int reportedLatency, int& total, bool atQuiescence)
+    {
+        // The master is the final serial stage. Its latency cannot change branch alignment.
+        if (boundGraph != effectGraph.get())
+        {
+            if (const auto result = rebuildConsole (! atQuiescence); result.failed()) return result;
+        }
+        auto* target = pendingPlan ? pendingPlan.get() : consolePlan.get();
+        total = (target ? target->getLatencySamples() - target->getMasterLatencySamples() : 0)
+                + (boundGraph == effectGraph.get() ? reportedLatency : effectGraph->getLatencySamples());
+        return juce::Result::ok();
+    };
     return {
-        [this, current]() -> uint64_t
+        [this, current, boundGraph]() -> uint64_t
         {
             if (! current()) return 0;
-            if (lastTransitionSerial == 0 || transition.isFinished (lastTransitionSerial))
-                latchedMode = reconfigurationMode.load (std::memory_order_relaxed);
-            lastTransitionSerial = transition.request (latchedMode);
+            if (restartingChains.empty() && ! pendingPlan)
+            {
+                if (lastTransitionSerial == 0 || transition.isFinished (lastTransitionSerial))
+                    latchedMode = reconfigurationMode.load();
+                lastTransitionSerial = transition.request (latchedMode);
+                restartSucceeded = true;
+                restartClearHistory = false;
+            }
+            restartingChains.insert (boundGraph);
             return lastTransitionSerial;
         },
         [this, current] (uint64_t serial) { return current() && transition.isQuiescent (serial); },
-        [this, current] (uint64_t serial) { return current() && transition.isFinished (serial); },
-        [this, current] (uint64_t serial, int latency, uint64_t revision, uint64_t epoch, bool success, bool clearHistory)
-        { return current() ? transition.complete (serial, latency, revision, epoch, success, clearHistory) : juce::Result::ok(); },
-        [this, current] (int latency, uint64_t revision, uint64_t epoch, bool clearHistory)
+        [this, current] (uint64_t serial)
+        { return current() && (transition.isFinished (serial) || (serial != 0 && serial < lastTransitionSerial)); },
+        [this, current, refresh, boundGraph] (uint64_t serial, int latency, uint64_t revision, uint64_t epoch, bool success, bool clearHistory)
+        {
+            if (! current() || serial != lastTransitionSerial) return juce::Result::ok();
+            restartSucceeded &= success;
+            restartClearHistory |= clearHistory;
+            restartingChains.erase (boundGraph);
+            if (! restartingChains.empty()) return juce::Result::ok();
+            // All affected plug-ins have adopted their layouts before calculating new edge delays.
+            int total = 0;
+            juce::Result result = juce::Result::ok();
+            if (pendingPlan || ! stripInserts.empty())
+            {
+                result = rebuildConsole();
+                total = consolePlan ? consolePlan->getLatencySamples() : 0;
+            }
+            else result = refresh (latency, total, true);
+            const auto completed = transition.complete (serial, total,
+                boundGraph == effectGraph.get() ? revision : effectGraph->getPublishedRevision(),
+                boundGraph == effectGraph.get() ? epoch : effectGraph->getConfigurationEpoch(),
+                restartSucceeded && result.wasOk(), restartClearHistory);
+            restartSucceeded = true; restartClearHistory = false;
+            return result.failed() ? result : completed;
+        },
+        [this, current, refresh, boundGraph] (int latency, uint64_t revision, uint64_t epoch, bool clearHistory)
         {
             if (! current() || preparingOutput) return juce::Result::ok();
-            return transition.configureGraph (latency, revision, epoch, clearHistory);
+            int total = 0;
+            if (auto result = refresh (latency, total, false); result.failed()) return result;
+            return transition.configureGraph (total, boundGraph == effectGraph.get() ? revision : effectGraph->getPublishedRevision(),
+                boundGraph == effectGraph.get() ? epoch : effectGraph->getConfigurationEpoch(), clearHistory);
         },
         [this, current]
         {
             if (! current()) return juce::Result::ok();
+            if (renderReaders.load() == 0 && ! retiredPlans.empty())
+            {
+                auto reclaim = std::exchange (retiredPlans, {});
+            }
             collectRetiringGraphs();
+            if (const auto result = serviceConsoleEdit(); result.failed()) return result;
             return current() ? transition.service() : juce::Result::ok();
         }
     };
@@ -2274,14 +2732,36 @@ void AudioEngine::EffectProcessingSource::prepareToPlay (int samplesPerBlockExpe
         || stagedOutput->latency != effectGraph->getLatencySamples()))
         throw std::runtime_error ("The staged effect graph no longer matches the output format.");
     if (! reuse) effectGraph->prepareToPlay (sampleRate, samplesPerBlockExpected, channelLayout);
+    consoleBlock = samplesPerBlockExpected;
+    consoleRate = sampleRate;
+    if (toAudioChannelSet (consoleLayout) != channelLayout)
+        for (const auto& entry : outputLayouts())
+            if (entry.channels == channelLayout && entry.layout != OutputLayout::dualMono) { consoleLayout = entry.layout; break; }
+    ensureConsoleSpeakersForLayout (consoleState, consoleLayout);
+    for (const auto& [id, graph] : stripInserts)
+        if (const auto* strip = consoleState.findChannel (id); strip &&
+            (strip->kind != ConsoleChannelKind::speaker || channelLayout.getChannelIndexForType (strip->speaker) >= 0))
+        {
+            const auto layout = stripLayout (*strip, consoleLayout);
+            juce::String error;
+            if (! graph->setChannelLayout (layout, error)) throw std::runtime_error (error.toStdString());
+            if (! reuse) graph->prepareToPlay (sampleRate, samplesPerBlockExpected, layout);
+        }
+    if (const auto ready = rebuildConsole(); ready.failed()) throw std::runtime_error (ready.getErrorMessage().toStdString());
+    rawDry.setSize (channelLayout.size(), samplesPerBlockExpected);
+    monitorStereo.setSize (2, samplesPerBlockExpected);
     dryBuffer.setSize (maximumOutputChannels, samplesPerBlockExpected);
+    dimGain.reset (sampleRate, 0.02); dimGain.setCurrentAndTargetValue (monitorDim.load() ? 0.1f : 1.0f);
+    monoAmount.reset (sampleRate, 0.02); monoAmount.setCurrentAndTargetValue (monitorMono.load() ? 1.0f : 0.0f);
+    uncompensatedDry.reset (sampleRate, 0.02);
+    uncompensatedDry.setCurrentAndTargetValue (areAllBypassed() && ! comparison.isEnabled() ? 1.0f : 0.0f);
 #if defined(MOONWAKE_AUDIO_TEST_HOOKS)
     if (hostOutputPreparation) hostOutputPreparation (hostOutputPreparationContext);
 #endif
     if (! reuse)
     {
         const auto history = transition.prepare (sampleRate, channelLayout.size(), samplesPerBlockExpected,
-                                                 effectGraph->getLatencySamples());
+                                                 consolePlan->getLatencySamples());
         if (history.failed()) throw std::runtime_error (history.getErrorMessage().toStdString());
     }
     effectWetMix.reset (sampleRate, 0.02);
@@ -2291,17 +2771,12 @@ void AudioEngine::EffectProcessingSource::prepareToPlay (int samplesPerBlockExpe
         channelLayout.size() == 2 && dualMono.load (std::memory_order_relaxed) ? 1.0f : 0.0f);
     outputMeter.prepare (sampleRate, channelLayout);
     visualiser.prepare (sampleRate, channelLayout);
+    sourceMonitor.prepare (sampleRate);
     comparison.prepare (sampleRate, channelLayout);
     dryMatchGain.reset (sampleRate, 0.02); wetMatchGain.reset (sampleRate, 0.02);
     dryMatchGain.setCurrentAndTargetValue (1.0f); wetMatchGain.setCurrentAndTargetValue (1.0f);
     smoothedGain.reset (sampleRate, 0.02);
     smoothedGain.setCurrentAndTargetValue (outputGain.load (std::memory_order_relaxed));
-    for (size_t channel = 0; channel < smoothedChannelGains.size(); ++channel)
-    {
-        smoothedChannelGains[channel].reset (sampleRate, 0.02);
-        smoothedChannelGains[channel].setCurrentAndTargetValue (
-            channelGainTargets[channel].load (std::memory_order_relaxed));
-    }
     // Source preparation publishes replacement PCM, so commit it only after
     // the output processors have prepared successfully.
     liveInput.setOutputLayout (channelLayout);
@@ -2314,13 +2789,16 @@ void AudioEngine::EffectProcessingSource::releaseResources()
 {
     const PluginControlScope control;
     calibration.stopTestSignal();
+    for (auto& [id, graph] : stripInserts) graph->releaseResources();
     effectGraph->releaseResources();
     stagedOutput.reset();
     liveInput.releaseResources();
     playback.releaseResources();
     comparison.release();
     outputMeter.release();
+    clearConsoleMeters();
     visualiser.release();
+    sourceMonitor.prepare (0);
     for (auto& level : outputPeakLevels)
         level.store (0.0f, std::memory_order_relaxed);
 }
@@ -2343,6 +2821,7 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
     const auto visualiserEpoch = visualiser.beginBlock();
     const auto comparisonBlock = comparison.beginBlock();
     bool blockPlaying = false;
+    int trackStart = -1;
     bufferToFill.clearActiveBufferRegion();
     // Calibration can audition the output directly; live sources and plug-in tails await route approval.
     const auto liveRoutePending = liveInputSelected.load() && liveOutputRevision.load() != deviceRevision.load();
@@ -2353,6 +2832,7 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
         activeTransportCallbacks.fetch_add (1);
         if (! playbackEditRequested.load())
         {
+            sourceMonitor.beginBlock();
             if (liveInputSelected.load (std::memory_order_relaxed))
             {
                 const auto revision = liveTimelineRevision.load();
@@ -2363,6 +2843,7 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
                 }
                 lastTransportPositionSeconds = livePositionSeconds;
                 blockPlaying = liveInput.isActive();
+                if (! blockPlaying) sourceMonitor.clear();
                 liveInput.getNextAudioBlock (bufferToFill);
                 if (blockPlaying && renderSampleRate > 0.0)
                     livePositionSeconds += static_cast<double> (bufferToFill.numSamples) / renderSampleRate;
@@ -2371,13 +2852,18 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
             {
                 lastTransportPositionSeconds = playback.progress().positionSeconds;
                 blockPlaying = renderPlayback (bufferToFill);
-                if (blockPlaying) lastTransportPositionSeconds = playback.getLastBlockStartPositionSeconds();
+                if (blockPlaying)
+                {
+                    lastTransportPositionSeconds = playback.getLastBlockStartPositionSeconds();
+                    trackStart = playback.getLastBlockTrackStart();
+                }
             }
+            sourceMonitor.endBlock();
         }
         activeTransportCallbacks.fetch_sub (1);
     }
 
-    effectGraph->setTransportPosition (lastTransportPositionSeconds, blockPlaying);
+
     if (bufferToFill.buffer == nullptr || bufferToFill.numSamples <= 0)
     {
         completion.frames = 0;
@@ -2397,16 +2883,37 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
                                             bufferToFill.numSamples);
     if (! liveRoutePending)
     {
-        midiBuffer.clear();
-        transition.pushDry (processBuffer, dryBuffer);
+        renderReaders.fetch_add (1);
+        struct ReadScope { std::atomic<int>& readers; ~ReadScope() { readers.fetch_sub (1); } } read { renderReaders };
+        auto* plan = publishedPlan.load();
+        jassert (plan != nullptr);
+        if (trackStart >= 0 || (consoleWasPlaying && ! blockPlaying)) plan->clearMeters();
+        consoleWasPlaying = blockPlaying;
+        const auto meterStart = std::max (0, trackStart);
+        const auto bypass = areAllBypassed();
+        const auto compare = comparison.isEnabled();
+        // Keep the inaudible inserted branch clocked so tails and PDC history follow the transport.
+        const auto runWet = graphPermitted;
+        const auto stripMeters = [&] (bool audible)
+        {
+            return audible && meterEpoch == outputMeter.beginBlock() ? ConsoleGraph::Metering::strips
+                                                                     : ConsoleGraph::Metering::disabled;
+        };
+        juce::AudioBuffer<float> raw (rawDry.getArrayOfWritePointers(), channelCount, bufferToFill.numSamples);
+        plan->render (processBuffer, raw, true, lastTransportPositionSeconds, blockPlaying, 0,
+                      stripMeters (! runWet || bypass), meterStart);
+        transition.pushDry (raw, dryBuffer);
 #if defined(MOONWAKE_AUDIO_TEST_HOOKS)
         if (afterDryReference) afterDryReference (afterDryContext);
 #endif
-        if (graphPermitted)
-            completion.wet = effectGraph->processBlock (processBuffer, midiBuffer, transition.requiredRevision());
-        effectWetMix.setTargetValue (areAllBypassed() ? 0.0f : 1.0f);
+        if (runWet)
+            completion.wet = plan->render (processBuffer, processBuffer, false, lastTransportPositionSeconds,
+                                           blockPlaying, transition.requiredRevision(),
+                                           stripMeters (! bypass), meterStart);
+        uncompensatedDry.setTargetValue (bypass && ! compare && ! transition.isTransitioning()
+            && effectWetMix.getCurrentValue() == 0.0f ? 1.0f : 0.0f);
+        effectWetMix.setTargetValue (bypass || uncompensatedDry.getCurrentValue() > 0.0f ? 0.0f : 1.0f);
         dualMonoMix.setTargetValue (channelCount == 2 && dualMono.load (std::memory_order_relaxed) ? 1.0f : 0.0f);
-        const auto compare = comparison.isEnabled();
         // One dual-mono coefficient is shared by the paired programme signals.
         for (int sample = 0; sample < bufferToFill.numSamples; ++sample)
         {
@@ -2422,6 +2929,7 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
                 };
                 fold (processBuffer);
                 fold (dryBuffer);
+                fold (raw);
             }
         }
         if (compare && completion.wet.processed && ! transition.isTransitioning() && isPlaying()
@@ -2432,10 +2940,12 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
         for (int sample = 0; sample < bufferToFill.numSamples; ++sample)
         {
             const auto wet = effectWetMix.getNextValue();
+            const auto immediate = uncompensatedDry.getNextValue();
             const auto dryGain = dryMatchGain.getNextValue(), wetGain = wetMatchGain.getNextValue();
             for (int channel = 0; channel < channelCount; ++channel)
             {
-                const auto dry = dryGain * dryBuffer.getSample (channel, sample);
+                const auto aligned = dryBuffer.getSample (channel, sample);
+                const auto dry = dryGain * (aligned + immediate * (raw.getSample (channel, sample) - aligned));
                 const auto mixed = ! completion.wet.processed || wet == 0.0f ? dry
                     : wet == 1.0f ? wetGain * processBuffer.getSample (channel, sample)
                     : wet * wetGain * processBuffer.getSample (channel, sample) + (1.0f - wet) * dry;
@@ -2444,14 +2954,29 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
             }
         }
         transition.mix (processBuffer, dryBuffer);
-
+        if (meterEpoch == outputMeter.beginBlock()) plan->measureMaster (processBuffer, meterStart);
     }
 
-    for (int channel = 0; channel < juce::jmin (channelCount, maximumOutputChannels); ++channel)
+    outputMeter.push (processBuffer, 0, bufferToFill.numSamples, meterEpoch);
+    visualiser.push (processBuffer, 0, bufferToFill.numSamples, visualiserEpoch);
+
+    dimGain.setTargetValue (monitorDim.load() ? 0.1f : 1.0f);
+    monoAmount.setTargetValue (monitorMono.load() && channelCount >= 2 ? 1.0f : 0.0f);
+    smoothedGain.setTargetValue (outputGain.load (std::memory_order_relaxed));
+    if (monoAmount.getTargetValue() > 0.0f || monoAmount.isSmoothing())
+        ChannelRouter::route (processBuffer, channelLayout, monitorStereo, stereoMonitorLayout, 0, bufferToFill.numSamples);
+    for (int i = 0; i < bufferToFill.numSamples; ++i)
     {
-        auto& gain = smoothedChannelGains[static_cast<size_t> (channel)];
-        gain.setTargetValue (channelGainTargets[static_cast<size_t> (channel)].load (std::memory_order_relaxed));
-        gain.applyGain (processBuffer.getWritePointer (channel), bufferToFill.numSamples);
+        const auto mono = monoAmount.getNextValue();
+        const auto mid = channelCount >= 2 && mono > 0.0f
+            ? (monitorStereo.getSample (0, i) + monitorStereo.getSample (1, i)) * 0.5f : 0.0f;
+        const auto gain = dimGain.getNextValue() * smoothedGain.getNextValue();
+        for (int ch = 0; ch < channelCount; ++ch)
+        {
+            const auto programme = processBuffer.getSample (ch, i);
+            const auto folded = ch < 2 ? mid : 0.0f;
+            processBuffer.setSample (ch, i, (programme + mono * (folded - programme)) * gain);
+        }
     }
 #if defined(MOONWAKE_AUDIO_TEST_HOOKS)
     if (beforeCalibration) beforeCalibration (beforeCalibrationContext);
@@ -2459,13 +2984,6 @@ void AudioEngine::EffectProcessingSource::getNextAudioBlock (const juce::AudioSo
     const auto renderedTestSignal = calibration.renderTestSignal (processBuffer);
     if (liveRoutePending && ! renderedTestSignal) return;
     calibration.process (processBuffer);
-
-    const auto startGain = smoothedGain.getCurrentValue();
-    smoothedGain.setTargetValue (outputGain.load (std::memory_order_relaxed));
-    const auto endGain = smoothedGain.skip (bufferToFill.numSamples);
-    processBuffer.applyGainRamp (0, bufferToFill.numSamples, startGain, endGain);
-    outputMeter.push (processBuffer, 0, bufferToFill.numSamples, meterEpoch);
-    visualiser.push (processBuffer, 0, bufferToFill.numSamples, visualiserEpoch);
 
     for (size_t channel = 0; channel < outputPeakLevels.size(); ++channel)
     {
@@ -2598,13 +3116,6 @@ bool AudioEngine::EffectProcessingSource::setChannelLayout (const juce::AudioCha
     return true;
 }
 
-void AudioEngine::EffectProcessingSource::setChannelGainTargets (
-    const std::array<float, maximumOutputChannels>& targets) noexcept
-{
-    for (size_t channel = 0; channel < targets.size(); ++channel)
-        channelGainTargets[channel].store (targets[channel], std::memory_order_relaxed);
-}
-
 int AudioEngine::EffectProcessingSource::getPluginCount() const
 {
     return effectGraph->size();
@@ -2618,25 +3129,33 @@ juce::AudioPluginInstance* AudioEngine::EffectProcessingSource::getPlugin (int s
 bool AudioEngine::EffectProcessingSource::beginStateCapture (
     int timeoutMilliseconds)
 {
-    auto* owner = effectGraph.get();
-    captureGraphs.push_back (owner);
-    if (owner->beginStateCapture (timeoutMilliseconds)) return true;
-    captureGraphs.pop_back();
+    auto& acquired = captures.emplace_back();
+    acquired.reserve (1 + stripInserts.size());
+    if (effectGraph->beginStateCapture (timeoutMilliseconds))
+    {
+        acquired.emplace_back ("master", effectGraph.get());
+        for (const auto& [id, graph] : stripInserts)
+        {
+            if (! graph->beginStateCapture (timeoutMilliseconds)) { endStateCapture(); return false; }
+            acquired.emplace_back (id, graph.get());
+        }
+        return true;
+    }
+    captures.pop_back();
     return false;
 }
 
 juce::AudioProcessorGraph::Node::Ptr AudioEngine::EffectProcessingSource::getCapturedNode (int slotId) const
 {
-    jassert (! captureGraphs.empty());
-    return captureGraphs.back()->getProcessorNode (slotId);
+    jassert (! captures.empty());
+    return captures.back().front().second->getProcessorNode (slotId);
 }
 
 void AudioEngine::EffectProcessingSource::endStateCapture() noexcept
 {
-    jassert (! captureGraphs.empty());
-    auto* owner = captureGraphs.back();
-    captureGraphs.pop_back();
-    owner->endStateCapture();
+    auto acquired = std::move (captures.back());
+    captures.pop_back();
+    for (auto it = acquired.rbegin(); it != acquired.rend(); ++it) it->second->endStateCapture();
 }
 
 void AudioEngine::setLoudnessComparisonEnabled (bool enabled)

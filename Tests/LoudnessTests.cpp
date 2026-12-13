@@ -1,5 +1,6 @@
 #include "audio/LoudnessNormalization.h"
 #include "audio/LoudnessComparison.h"
+#include "audio/OutputMeter.h"
 #include "audio/GaplessAudioSource.h"
 #include "library/LoudnessScanService.h"
 #include "library/TrackMetadataReader.h"
@@ -287,6 +288,67 @@ public:
     }
 } gaplessTests;
 
+class OutputLufsTests final : public juce::UnitTest
+{
+public:
+    OutputLufsTests() : UnitTest ("OutputLufs", "audio") {}
+
+    void runTest() override
+    {
+        for (const int rate : { 44100, 48000, 88200, 176400 })
+        {
+            beginTest ("M, S and I follow complete sample windows at " + juce::String (rate) + " Hz across callback sizes");
+            const auto measure = [this, rate] (bool irregular)
+            {
+                OutputMeter meter;
+                meter.prepare (rate, juce::AudioChannelSet::mono());
+                juce::AudioBuffer<float> block (1, 1024);
+                int position = 0;
+                size_t packet = 0;
+                const auto sendUntil = [&] (int end, double gain)
+                {
+                    constexpr std::array sizes { 97, 256, 388, 641, 1024 };
+                    while (position < end)
+                    {
+                        const auto count = std::min (end - position, irregular ? sizes[packet % sizes.size()] : 512);
+                        for (int i = 0; i < count; ++i)
+                            block.setSample (0, i, static_cast<float> (gain * std::sin (
+                                juce::MathConstants<double>::twoPi * 1000 * (position + i) / rate)));
+                        meter.push (block, 0, count, meter.beginBlock());
+                        position += count;
+                        if (++packet % 64 != 0 && position < end) continue;
+                        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000;
+                        while (meter.getReadings().measuredSeconds * rate < position - 0.5
+                               && juce::Time::getMillisecondCounterHiRes() < deadline)
+                            juce::Thread::sleep (1);
+                    }
+                    const auto result = meter.getReadings();
+                    expect (!result.measurementInterrupted && std::llround (result.measuredSeconds * rate) == end);
+                    return result;
+                };
+                const auto warmup = sendUntil (rate * 4 / 10 - 1, 0.1);
+                expect (!std::isfinite (warmup.momentaryLufs) && !std::isfinite (warmup.integratedLufs));
+                const auto first = sendUntil (rate * 4 / 10, 0.1);
+                expectWithinAbsoluteError (first.momentaryLufs, -23.0, 0.12);
+                expectWithinAbsoluteError (first.integratedLufs, -23.0, 0.12);
+                sendUntil (rate * 26 / 10, 0.1);
+                expect (!std::isfinite (sendUntil (rate * 3 - 1, 0.01).shortTermLufs));
+                const auto full = sendUntil (rate * 3, 0.01);
+                // The final 400 ms are 20 dB quieter. Only the last full gating block falls below the relative gate.
+                expectWithinAbsoluteError (full.momentaryLufs, -43.0, 0.12);
+                expectWithinAbsoluteError (full.shortTermLufs, -23.615, 0.12);
+                expectWithinAbsoluteError (full.integratedLufs, -23.255, 0.12);
+                return full;
+            };
+            const auto fixed = measure (false);
+            const auto mixed = measure (true);
+            expectWithinAbsoluteError (fixed.momentaryLufs, mixed.momentaryLufs, 0.001);
+            expectWithinAbsoluteError (fixed.shortTermLufs, mixed.shortTermLufs, 0.001);
+            expectWithinAbsoluteError (fixed.integratedLufs, mixed.integratedLufs, 0.001);
+        }
+    }
+} outputLufsTests;
+
 class ComparisonPlugin final : public juce::AudioPluginInstance
 {
 public:
@@ -330,16 +392,30 @@ public:
     LoudnessComparisonTests() : UnitTest ("LoudnessComparison", "audio") {}
     void runTest() override
     {
-        beginTest ("gain-matched, latency-aligned A/B preserves playback and plugin processing in 2/6/8/10 channels");
+        beginTest ("gain-matched A/B preserves console routing, EQ, solo, faders and room trim in 2/6/8/10 channels");
         for (auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })
         {
             auto backend = std::make_unique<LibraryAudioBackend>(); auto* device = backend.get();
             AudioEngine engine (std::move (backend)); expect (engine.initialise().isEmpty());
             expect (engine.setOutputLayout (layout).isEmpty());
             const auto channels = toAudioChannelSet (layout);
+            auto console = makeDefaultConsoleState();
+            ensureConsoleSpeakersForLayout (console, layout);
+            ConsoleChannelState group;
+            group.id = group.name = "comparison-group";
+            group.busFormat = ConsoleBusFormat::outputLayout;
+            group.faderDb = -6.0206f;
+            console.channels.push_back (group);
+            auto& left = *console.findChannel ("speaker.L");
+            left.outputRoute.targetChannelId = group.id;
+            left.solo = true;
+            left.faderDb = -6.0206f;
+            left.equalizer.bands[2].gainDb = 6.0206;
+            expect (engine.setConsoleState (console).wasOk());
+            expect (engine.setOutputCalibration (juce::AudioChannelSet::left, -6.0206f, 0.0, false).isEmpty());
             juce::TemporaryFile file (".wav"); expect (writeTone (file.getFile(), channels, 0.1f, 480000));
             auto effect = std::make_unique<ComparisonPlugin>(); auto* probe = effect.get(); juce::String error;
-            expect (engine.addEffectPlugin (1, std::move (effect), error), error);
+            expect (engine.addChannelEffectPlugin (group.id, 1, std::move (effect), error), error);
             expect (engine.loadFile (file.getFile())); engine.setGain (1); engine.play();
             const auto attachments = device->callbackAttachments;
             engine.setLoudnessComparisonEnabled (true);
@@ -348,7 +424,7 @@ public:
             // Feed the asynchronous workers at the 48 kHz / 256-frame device cadence.
             for (int block = 0; block < 720 && ! status.matched; ++block)
             {
-                device->render (output); juce::Thread::sleep (6);
+                device->render (output); juce::MessageManager::getInstance()->runDispatchLoopUntil (6);
                 if (block % 4 == 0) status = engine.getLoudnessComparisonStatus();
             }
             for (int wait = 0; wait < 1000 && ! status.matched && ! status.interrupted; ++wait)
@@ -362,6 +438,10 @@ public:
             engine.setAllEffectsBypassed (true);
             for (int i = 0; i < 8; ++i) device->render (output);
             expectWithinAbsoluteError (output.getRMSLevel (0, 0, 256), processed, 0.003f);
+            if (layout == OutputLayout::stereo)
+                expectWithinAbsoluteError (output.getMagnitude (0, 0, 256), 0.025f, 0.001f);
+            for (int ch = 1; ch < channels.size(); ++ch)
+                expectEquals (output.getMagnitude (ch, 0, 256), 0.0f);
             expect (probe->calls > calls); expect (engine.getPlaybackProgress().positionSeconds > before.positionSeconds);
             expectEquals (device->callbackAttachments, attachments);
             engine.resetOutputMeter(); expect (engine.getLoudnessComparisonStatus().matched);
@@ -369,7 +449,7 @@ public:
             engine.resetLoudnessComparison(); expect (! engine.getLoudnessComparisonStatus().matched);
             engine.setLoudnessComparisonEnabled (false); expect (! engine.getLoudnessComparisonStatus().enabled);
         }
-        beginTest ("muted and disconnected channels are excluded from audible A/B matching");
+        beginTest ("A/B measures the master mix before physical routing and after speaker mute");
         for (bool disconnect : { false, true })
         {
             auto backend = std::make_unique<LibraryAudioBackend>(); auto* device = backend.get();
@@ -382,11 +462,11 @@ public:
             expect (engine.loadFile (file.getFile())); engine.play(); engine.setLoudnessComparisonEnabled (true);
             juce::AudioBuffer<float> output (2, 256); LoudnessComparisonStatus status;
             for (int block = 0; block < 720 && ! status.matched; ++block)
-            { device->renderPhysicalOutputs (output); juce::Thread::sleep (6); if (block % 4 == 0) status = engine.getLoudnessComparisonStatus(); }
+            { device->renderPhysicalOutputs (output); juce::MessageManager::getInstance()->runDispatchLoopUntil (6); if (block % 4 == 0) status = engine.getLoudnessComparisonStatus(); }
             for (int wait = 0; wait < 1000 && ! status.matched && ! status.interrupted; ++wait)
             { juce::Thread::sleep (2); status = engine.getLoudnessComparisonStatus(); }
             status = engine.getLoudnessComparisonStatus(); expect (status.matched, "seconds=" + juce::String (status.measuredSeconds, 4) + " interrupted=" + juce::String (status.interrupted ? 1 : 0));
-            expectWithinAbsoluteError (status.wetGainDb, 0.0, 0.02);
+            expectWithinAbsoluteError (status.wetGainDb, disconnect ? -10.0 * std::log10 (2.5) : 0.0, 0.12);
             expectWithinAbsoluteError (status.dryGainDb, 0.0, 0.02);
             if (disconnect) expect (engine.setOutputRouting ({ 0, 1 }).isEmpty());
             else expect (engine.setOutputChannelMix (juce::AudioChannelSet::left, 1.0f, false, false));
@@ -580,9 +660,9 @@ public:
                         if (! layout) continue;
                         const juce::StringArray ids = entry == SkinLayoutEntry::settings
                             ? juce::StringArray { "settings.loudness.mode", "settings.loudness.target", "settings.loudness.analyze" }
-                            : kind == SkinBuiltInPackages::Package::defaultSkin
+                            : entry == SkinLayoutEntry::studio
                                 ? juce::StringArray { "effects.bypassAll" }
-                                : juce::StringArray { "effects.compare.original", "effects.compare.processed" };
+                                : juce::StringArray { "effects.bypassAll", "effects.compare.original", "effects.compare.processed" };
                         for (const auto& id : ids)
                         {
                             const auto* node = layout->component (id); expect (node != nullptr, id);

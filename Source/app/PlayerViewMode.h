@@ -6,6 +6,36 @@
 enum class AppearanceMode { light, dark, system };
 enum class ArtworkStyle { cover, vinyl, tapeMachine };
 
+struct ArtworkPresentation
+{
+    bool threeDimensional = false;
+    bool showCover = false;
+    bool operator== (const ArtworkPresentation&) const = default;
+};
+
+struct ArtworkPreferences
+{
+    bool cover3D = false;
+    ArtworkPresentation vinyl;
+    ArtworkPresentation tape { true, false };
+
+    [[nodiscard]] ArtworkPresentation forStyle (ArtworkStyle style) const
+    {
+        if (style == ArtworkStyle::vinyl) return vinyl;
+        if (style == ArtworkStyle::tapeMachine) return tape;
+        return { cover3D, false };
+    }
+
+    void set (ArtworkStyle style, ArtworkPresentation value)
+    {
+        if (style == ArtworkStyle::vinyl) vinyl = value;
+        else if (style == ArtworkStyle::tapeMachine) tape = value;
+        else cover3D = value.threeDimensional;
+    }
+
+    bool operator== (const ArtworkPreferences&) const = default;
+};
+
 inline constexpr std::array<int, 3> vuReferenceLevelsDb { -18, -12, -6 };
 inline constexpr int defaultVuReferenceDb = -18;
 

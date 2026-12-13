@@ -360,6 +360,9 @@ set(MOONWAKE_SOURCES
     ${MOONWAKE_SYSTEM_PLAYBACK_SOURCE}
     Source/audio/SystemPlaybackTransport.cpp
     Source/audio/AudioEngine.cpp
+    Source/audio/SourceMonitor.cpp
+    Source/audio/ConsoleGraph.cpp
+    Source/audio/ConsoleStripProcessor.cpp
     Source/audio/AudioFormatName.cpp
     Source/audio/LiveAudioInput.cpp
     Source/audio/LiveAudioCapture.cpp
@@ -832,6 +835,9 @@ add_executable(MoonwakeTests
         ${MOONWAKE_SYSTEM_PLAYBACK_SOURCE}
     Source/audio/SystemPlaybackTransport.cpp
     Source/audio/AudioEngine.cpp
+    Source/audio/SourceMonitor.cpp
+    Source/audio/ConsoleGraph.cpp
+    Source/audio/ConsoleStripProcessor.cpp
         Source/audio/AudioFormatName.cpp
         Source/audio/LiveAudioInput.cpp
         Source/audio/LiveAudioCapture.cpp
@@ -1117,7 +1123,9 @@ add_dependencies(MoonwakeTests
 
 if (MOONWAKE_OBJECT_AUDIO)
     if (APPLE)
-        target_sources(MoonwakeTests PRIVATE Tests/ObjectAudioPlaybackTests.cpp Tests/ObjectAudioLifecycleTests.cpp Tests/ObjectAudioContainerTests.cpp)
+        target_sources(MoonwakeTests PRIVATE Tests/ObjectAudioPlaybackTests.cpp Tests/ObjectAudioLifecycleTests.cpp
+            Tests/ObjectAudioContainerTests.cpp Tests/ObjectSceneTests.cpp Tests/ObjectPlaybackClockTests.cpp
+            Tests/NativeHeadphoneTests.cpp)
         add_test(NAME MoonwakeObjectAudio COMMAND MoonwakeTests --object-audio)
     endif()
     target_compile_definitions(MoonwakeTests PRIVATE MOONWAKE_OBJECT_AUDIO=1)

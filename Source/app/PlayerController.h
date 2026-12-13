@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio/AudioEngine.h"
+#include "audio/ConsoleState.h"
 #include "audio/LiveAudioInput.h"
 #include "library/TrackMetadataReader.h"
 #include "app/PlaybackCheckpoint.h"
@@ -48,10 +49,49 @@ struct PlaybackQueueEntry
 class PlayerController : private juce::AudioProcessorListener
 {
     friend class PlayerEffectControllerTests;
+    friend class ConsoleControllerTests;
     friend class PlayerMusicSources;
 public:
     using PluginInsertionCallback = std::function<void (bool, const juce::String&)>;
     enum class PresetKind { effectChain, listening };
+
+    const ConsoleState& getConsoleState() const noexcept { return console; }
+    [[nodiscard]] bool hasActiveConsoleInserts() const;
+    [[nodiscard]] bool hasSmallConsoleBank() const;
+    bool selectConsoleChannel (const ConsoleChannelId&);
+    void setConsoleInspectorExpanded (bool);
+    void setConsoleRackVisibility (bool pre, bool eq, bool inserts, bool sends, bool routing);
+    ConsoleChannelId createVirtualChannel (ConsoleBusRole, ConsoleBusFormat, juce::String name = {});
+    ConsoleChannelId duplicateVirtualChannel (const ConsoleChannelId&);
+    juce::Result removeVirtualChannel (const ConsoleChannelId&);
+    juce::Result renameVirtualChannel (const ConsoleChannelId&, juce::String);
+    juce::Result setVirtualChannelColour (const ConsoleChannelId&, juce::Colour);
+    juce::Result reorderVirtualChannel (const ConsoleChannelId&, int virtualIndex);
+    juce::Result setVirtualChannelBusFormat (const ConsoleChannelId&, ConsoleBusFormat);
+    juce::Result setChannelPre (const ConsoleChannelId&, float trimDb, bool polarityInverted);
+    juce::Result setChannelEqualizer (const ConsoleChannelId&, OutputEqualizer);
+    juce::Result setChannelMix (const ConsoleChannelId&, float faderDb, bool muted, bool solo, bool soloSafe);
+    juce::Result setChannelOutputRoute (const ConsoleChannelId&, ConsoleOutputRouteState);
+    juce::Result addChannelSend (const ConsoleChannelId&, ConsoleSendState);
+    juce::Result updateChannelSend (const ConsoleChannelId&, ConsoleSendState);
+    juce::Result removeChannelSend (const ConsoleChannelId&, const juce::String& sendId);
+    void addPluginToChannelAsync (const ConsoleChannelId&, const juce::String& identifier,
+                                  PluginInsertionCallback, EffectScope scope = {});
+    void replacePluginInChannelAsync (const ConsoleChannelId&, int stableSlotId,
+                                      const juce::String& identifier, PluginInsertionCallback);
+    bool removePluginFromChannel (const ConsoleChannelId&, int index);
+    bool movePluginInChannel (const ConsoleChannelId&, int fromIndex, int toIndex);
+    void movePluginBetweenChannels (const ConsoleChannelId& from, int index, const ConsoleChannelId& to,
+                                    int toIndex, PluginInsertionCallback);
+    bool setPluginBypassedInChannel (const ConsoleChannelId&, int index, bool bypassed);
+    juce::AudioPluginInstance* getChannelPluginForEditor (const ConsoleChannelId&, int index) const;
+    juce::AudioProcessorGraph::Node::Ptr retainChannelPluginForEditor (const ConsoleChannelId&, int slotId) const;
+    void setMasterDim (bool enabled) { audioEngine.setMasterDim (enabled); }
+    void setMasterMonoCheck (bool enabled) { audioEngine.setMasterMonoCheck (enabled); }
+    bool isMasterDim() const { return audioEngine.isMasterDim(); }
+    bool isMasterMonoCheck() const { return audioEngine.isMasterMonoCheck(); }
+    auto getConsoleMeter (const ConsoleChannelId& id) const { return audioEngine.getConsoleMeter (id); }
+    void clearConsoleMeter (const ConsoleChannelId& id) { audioEngine.clearConsoleMeter (id); }
 
     [[nodiscard]] const ListeningPresetLibrary& getPresetLibrary() const noexcept { return presetLibrary; }
     [[nodiscard]] juce::String getActiveEffectPresetId() const { return activeEffectPresetId; }
@@ -162,6 +202,15 @@ public:
     void setShuffleEnabled (bool shouldShuffle);
     void setRepeatMode (RepeatMode mode);
     void setVolume (double volume);
+    void setSourceEffects (SourceEffects);
+    SourceEffects getSourceEffects() const noexcept { return audioEngine.getSourceEffects(); }
+    bool hasUsedSourceEffects() const noexcept { return sourceEffectsUsed; }
+    bool supportsSourceEffects() const noexcept { return audioEngine.supportsSourceEffects(); }
+    double getPlaybackRate() const noexcept { return audioEngine.getPlaybackRate(); }
+    [[nodiscard]] Spatial::Settings getSpatialSettings() const { return audioEngine.getSpatialSettings(); }
+    Spatial::HeadTracking& headTracking() { return audioEngine.headTracking(); }
+    void setHeadTrackingEnabled (bool enabled) { audioEngine.setHeadTrackingEnabled (enabled); }
+    void setSpatialSettings (Spatial::Settings);
     bool setSystemPlaybackEnabled (bool);
     [[nodiscard]] bool isSystemPlaybackEnabled() const noexcept { return audioEngine.isSystemPlaybackEnabled(); }
     [[nodiscard]] bool isSystemPlaybackActive() const noexcept { return audioEngine.isSystemPlaybackActive(); }
@@ -226,6 +275,8 @@ public:
     void setSystemDarkAppearance (bool);
     void setThemeAccentColour (juce::Colour);
     void setArtworkStyle (ArtworkStyle);
+    void setArtworkPresentation (ArtworkStyle, ArtworkPresentation);
+    [[nodiscard]] ArtworkPresentation getArtworkPresentation() const { return artworkPreferences.forStyle (artworkStyle); }
     void setVuReferenceDb (int);
     [[nodiscard]] int getVuReferenceDb() const noexcept { return vuReferenceDb; }
     [[nodiscard]] ArtworkStyle getArtworkStyle() const noexcept { return artworkStyle; }
@@ -274,6 +325,24 @@ public:
     [[nodiscard]] juce::String getPlaybackTimeText() const;
     [[nodiscard]] PlaybackTimeText getPlaybackTimeParts() const;
     [[nodiscard]] double getCurrentPositionSeconds() const;
+    [[nodiscard]] ObjectAudio::Scene getObjectScene() const;
+    [[nodiscard]] bool hasObjectPresentation() const;
+    [[nodiscard]] Spatial::Monitor spatialMonitor() const
+    {
+        if (isLiveInputSelected() || isSystemPlaybackActive()) return {};
+        if (pendingRemote)
+        {
+            Spatial::Monitor info;
+            if (pendingRemote->expected.targetSpecific) info.input = Spatial::Input::objects;
+            return info;
+        }
+        return audioEngine.spatialMonitor();
+    }
+    [[nodiscard]] bool isSpatialSourceAvailable() const
+    {
+        return ! pendingRemote && ! isLiveInputSelected() && ! isSystemPlaybackActive()
+            && audioEngine.getPlaybackProgress().stereoSource;
+    }
     [[nodiscard]] double getLengthInSeconds() const;
     [[nodiscard]] juce::String getLastStatusMessage() const;
     [[nodiscard]] AudioDeviceSettingsView getAudioDeviceSettings() const;
@@ -285,6 +354,8 @@ public:
     [[nodiscard]] PlayerViewState getViewState() const;
     [[nodiscard]] OutputMeterReadings getOutputMeterReadings() const { return audioEngine.getOutputMeterReadings(); }
     [[nodiscard]] AudioVisualiser& getVisualiser() noexcept { return audioEngine.getVisualiser(); }
+    [[nodiscard]] AudioVisualiser& getInputVisualiser() noexcept { return audioEngine.getInputVisualiser(); }
+    [[nodiscard]] SourceMonitorReadings getSourceMonitor() const noexcept { return audioEngine.getSourceMonitor(); }
     void resetOutputMeter() noexcept { audioEngine.resetOutputMeter(); }
     [[nodiscard]] SkinPersistenceState getSkinPersistenceState() const;
     [[nodiscard]] uint64_t getStateRevision() const noexcept;
@@ -321,7 +392,7 @@ private:
     uint64_t outputConfigurationRevision = 0;
     std::pair<uint64_t, uint64_t> effectPresetBaseline {};
     std::tuple<uint64_t, uint64_t, uint64_t, uint64_t> listeningPresetBaseline {};
-    [[nodiscard]] bool captureEffectChainSnapshot (EffectChainState&, juce::String&, bool force);
+    [[nodiscard]] bool captureConsoleSnapshot (ConsoleState&, juce::String&, bool force);
     [[nodiscard]] ListeningOutputConfiguration captureListeningOutput() const;
     juce::Result persistPresetLibrary (ListeningPresetLibrary);
     struct PresetRevision
@@ -333,7 +404,17 @@ private:
     struct PendingPresetApply;
     void prepareNextPresetEffect (std::shared_ptr<PendingPresetApply>, size_t index);
     void finishPresetApply (const std::shared_ptr<PendingPresetApply>&, juce::String error);
-    EffectChainState effectChain;
+    ConsoleState console = makeDefaultConsoleState();
+    bool publishingInserts = false;
+    void prepareChannelInsert (const ConsoleChannelId&, const juce::String& identifier, int replaceSlot,
+                               EffectScope, PluginInsertionCallback);
+    juce::Result commitConsole (ConsoleState, bool mixChanged = true);
+    juce::Result consoleFailure (juce::String);
+    juce::Result editChannel (const ConsoleChannelId&, const std::function<void (ConsoleChannelState&)>&,
+                              bool virtualOnly = false, bool mixChanged = true);
+    struct RestoreSlot { ConsoleChannelId channelId; EffectSlotState slot; };
+    void startChannelRestore (std::vector<RestoreSlot>);
+    static bool channelActive (const ConsoleChannelState&, OutputLayout);
     LoudnessPreferences loudnessPreferences;
     LoudnessScanService loudnessScan;
     LoudnessScanUpdate loudnessScanStatus;
@@ -413,6 +494,8 @@ private:
     bool systemDarkAppearance = false;
     AppearanceMode appearanceMode = AppearanceMode::light;
     ArtworkStyle artworkStyle = ArtworkStyle::cover;
+    ArtworkPreferences artworkPreferences;
+    bool sourceEffectsUsed = false;
     int vuReferenceDb = defaultVuReferenceDb;
     juce::Colour themeAccentColour { 0xff60646a };
     VisualiserWorkspaceState visualiserWorkspace;
@@ -424,7 +507,7 @@ private:
     juce::String lastStatusMessage;
     juce::String audioInitialisationError;
     std::shared_ptr<std::atomic_bool> lifetimeFlag { std::make_shared<std::atomic_bool> (true) };
-    uint64_t effectChainRevision = 0;
+    uint64_t effectChainRevision = 0, selectedChannelRevision = 0;
     uint64_t stateRevision = 0;
     std::atomic<uint64_t> pluginStateRevision { 0 };
     uint64_t capturedPluginStateRevision = 0;
@@ -472,7 +555,7 @@ private:
         juce::AudioProcessor*,
         const juce::AudioProcessorListener::ChangeDetails&) override;
     [[nodiscard]] bool restoreStateSnapshot (PlayerAppState state);
-    void restoreNextEffect (std::shared_ptr<std::vector<EffectSlotState>> slots, size_t index,
+    void restoreNextEffect (std::shared_ptr<std::vector<RestoreSlot>> slots, size_t index,
                             uint64_t generation);
-    [[nodiscard]] std::vector<int> getAvailableEffectSlotIds() const;
+    [[nodiscard]] std::vector<int> getAvailableEffectSlotIds (const ConsoleChannelId&) const;
 };
