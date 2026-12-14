@@ -30,7 +30,7 @@
       "id": "highlight",
       "type": "roundedRect",
       "visible": {
-        "$expr": "menu.part == 'item' and (state.hover or state.selected)"
+        "$expr": "menu.part == 'item' and state.hover"
       },
       "frame": {
         "anchor": "bounds",
@@ -209,12 +209,6 @@
     }
   ],
   "variants": {
-    "selected": {
-      "highlight.fill": "#D6976230"
-    },
-    "hover": {
-      "highlight.fill": "#D6976224"
-    },
     "disabled": {
       "label.opacity": 0.45,
       "check.opacity": 0.45,

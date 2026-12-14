@@ -1,0 +1,82 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "pad",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 1
+      },
+      "fill": {
+        "$ref": "colors.console.glass"
+      },
+      "radius": 4
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.65
+      },
+      "fill": "#00000000",
+      "radius": 4,
+      "stroke": {
+        "color": {
+          "$ref": "colors.console.focus"
+        },
+        "width": 1.3,
+        "placement": "inside"
+      },
+      "visible": {
+        "$context": "state.focused"
+      }
+    },
+    {
+      "id": "glyph",
+      "type": "group",
+      "children": [
+        {
+          "id": "bars",
+          "type": "path",
+          "data": "M 2.5 13.5 V 5 M 6.25 13.5 V 2 M 10 13.5 V 8 M 13.75 13.5 V 4",
+          "stroke": {
+            "color": {
+              "$ref": "colors.console.ink"
+            },
+            "width": 2
+          }
+        }
+      ],
+      "transform": {
+        "translateX": {
+          "$expr": "round(bounds.width/2)-8"
+        },
+        "translateY": {
+          "$expr": "round(bounds.height/2)-8"
+        }
+      }
+    }
+  ],
+  "variants": {
+    "selected": {
+      "pad.fill": {
+        "$ref": "colors.console.ledNominal"
+      },
+      "bars.stroke.color": {
+        "$ref": "colors.console.ledWell"
+      }
+    },
+    "hover": {
+      "pad.opacity": 0.86
+    },
+    "pressed": {
+      "pad.opacity": 0.72
+    },
+    "disabled": {
+      "glyph.opacity": 0.45
+    }
+  }
+}

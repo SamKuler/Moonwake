@@ -19,7 +19,7 @@
     }
   },
   "rowLayout": {
-    "rowHeight": 400,
+    "rowHeight": 658,
     "slots": {
       "calibration.channelLabel": {
         "x": 0,
@@ -27,128 +27,346 @@
         "width": {
           "$expr": "bounds.width"
         },
-        "height": 20
+        "height": 18
       },
       "calibration.channel": {
         "x": 0,
-        "y": 24,
+        "y": 20,
         "width": {
           "$expr": "bounds.width"
         },
-        "height": 32
+        "height": 30
       },
       "calibration.trimLabel": {
         "x": 0,
-        "y": 68,
+        "y": 62,
         "width": {
-          "$expr": "(bounds.width - 12) / 2"
+          "$expr": "(bounds.width - 8) / 2"
         },
-        "height": 20
+        "height": 18
       },
       "calibration.delayLabel": {
         "x": {
-          "$expr": "(bounds.width + 12) / 2"
+          "$expr": "(bounds.width + 8) / 2"
         },
-        "y": 68,
+        "y": 62,
         "width": {
-          "$expr": "(bounds.width - 12) / 2"
+          "$expr": "(bounds.width - 8) / 2"
         },
-        "height": 20
+        "height": 18
       },
       "calibration.trim": {
         "x": 0,
-        "y": 92,
+        "y": 82,
         "width": {
-          "$expr": "(bounds.width - 12) / 2"
+          "$expr": "(bounds.width - 8) / 2"
         },
-        "height": 32
+        "height": 30
       },
       "calibration.delay": {
         "x": {
-          "$expr": "(bounds.width + 12) / 2"
+          "$expr": "(bounds.width + 8) / 2"
         },
-        "y": 92,
+        "y": 82,
         "width": {
-          "$expr": "(bounds.width - 12) / 2"
+          "$expr": "(bounds.width - 8) / 2"
         },
-        "height": 32
+        "height": 30
       },
       "calibration.polarity": {
         "x": 0,
-        "y": 132,
+        "y": 120,
         "width": {
           "$expr": "min(bounds.width, 180)"
         },
-        "height": 32
+        "height": 28
+      },
+      "calibration.eqResponse": {
+        "x": 0,
+        "y": 162,
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": 116
+      },
+      "calibration.eqBandLabel": {
+        "x": 0,
+        "y": 286,
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": 18
+      },
+      "calibration.eqBand": {
+        "x": 0,
+        "y": 306,
+        "width": {
+          "$expr": "bounds.width - 78"
+        },
+        "height": 30
+      },
+      "calibration.eqBypass": {
+        "x": {
+          "$expr": "bounds.width - 72"
+        },
+        "y": 306,
+        "width": 72,
+        "height": 30
+      },
+      "calibration.eqFrequencyLabel": {
+        "x": 0,
+        "y": 344,
+        "width": {
+          "$expr": "(bounds.width - 8) / 2"
+        },
+        "height": 18
+      },
+      "calibration.eqFrequency": {
+        "x": 0,
+        "y": 364,
+        "width": {
+          "$expr": "(bounds.width - 8) / 2"
+        },
+        "height": 30
+      },
+      "calibration.eqGainLabel": {
+        "x": {
+          "$expr": "(bounds.width + 8) / 2"
+        },
+        "y": 344,
+        "width": {
+          "$expr": "(bounds.width - 8) / 2"
+        },
+        "height": 18
+      },
+      "calibration.eqGain": {
+        "x": {
+          "$expr": "(bounds.width + 8) / 2"
+        },
+        "y": 364,
+        "width": {
+          "$expr": "(bounds.width - 8) / 2"
+        },
+        "height": 30
+      },
+      "calibration.eqQLabel": {
+        "x": 0,
+        "y": 402,
+        "width": {
+          "$expr": "(bounds.width - 8) / 2"
+        },
+        "height": 18
+      },
+      "calibration.eqQ": {
+        "x": 0,
+        "y": 422,
+        "width": {
+          "$expr": "(bounds.width - 8) / 2"
+        },
+        "height": 30
       },
       "calibration.signalLabel": {
         "x": 0,
-        "y": 180,
+        "y": 468,
         "width": {
           "$expr": "bounds.width"
         },
-        "height": 20
+        "height": 18
       },
       "calibration.signal": {
         "x": 0,
-        "y": 204,
+        "y": 488,
         "width": {
           "$expr": "bounds.width"
         },
-        "height": 32
+        "height": 30
       },
       "calibration.levelLabel": {
         "x": 0,
-        "y": 248,
+        "y": 526,
         "width": {
-          "$expr": "(bounds.width - 12) / 2"
+          "$expr": "(bounds.width - 8) / 2"
         },
-        "height": 20
+        "height": 18
       },
       "calibration.frequencyLabel": {
         "x": {
-          "$expr": "(bounds.width + 12) / 2"
+          "$expr": "(bounds.width + 8) / 2"
         },
-        "y": 248,
+        "y": 526,
         "width": {
-          "$expr": "(bounds.width - 12) / 2"
+          "$expr": "(bounds.width - 8) / 2"
         },
-        "height": 20
+        "height": 18
       },
       "calibration.level": {
         "x": 0,
-        "y": 272,
+        "y": 546,
         "width": {
-          "$expr": "(bounds.width - 12) / 2"
+          "$expr": "(bounds.width - 8) / 2"
         },
-        "height": 32
+        "height": 30
       },
       "calibration.frequency": {
         "x": {
-          "$expr": "(bounds.width + 12) / 2"
+          "$expr": "(bounds.width + 8) / 2"
         },
-        "y": 272,
+        "y": 546,
         "width": {
-          "$expr": "(bounds.width - 12) / 2"
+          "$expr": "(bounds.width - 8) / 2"
         },
-        "height": 32
+        "height": 30
       },
       "calibration.startStop": {
         "x": 0,
-        "y": 320,
+        "y": 588,
         "width": {
           "$expr": "min(bounds.width, 144)"
         },
-        "height": 32
+        "height": 30
       },
       "calibration.status": {
         "x": 0,
-        "y": 360,
+        "y": 626,
         "width": {
           "$expr": "bounds.width"
         },
-        "height": 32
+        "height": 28
       }
-    }
+    },
+    "breakpoints": [
+      {
+        "when": {
+          "minWidth": 230
+        },
+        "rowHeight": 602,
+        "slots": {
+          "calibration.eqFrequencyLabel": {
+            "x": 0,
+            "y": 344,
+            "width": {
+              "$expr": "(bounds.width - 16) / 3"
+            },
+            "height": 18
+          },
+          "calibration.eqFrequency": {
+            "x": 0,
+            "y": 364,
+            "width": {
+              "$expr": "(bounds.width - 16) / 3"
+            },
+            "height": 30
+          },
+          "calibration.eqGainLabel": {
+            "x": {
+              "$expr": "(bounds.width - 16) / 3 + 8"
+            },
+            "y": 344,
+            "width": {
+              "$expr": "(bounds.width - 16) / 3"
+            },
+            "height": 18
+          },
+          "calibration.eqGain": {
+            "x": {
+              "$expr": "(bounds.width - 16) / 3 + 8"
+            },
+            "y": 364,
+            "width": {
+              "$expr": "(bounds.width - 16) / 3"
+            },
+            "height": 30
+          },
+          "calibration.eqQLabel": {
+            "x": {
+              "$expr": "((bounds.width - 16) / 3) * 2 + 16"
+            },
+            "y": 344,
+            "width": {
+              "$expr": "(bounds.width - 16) / 3"
+            },
+            "height": 18
+          },
+          "calibration.eqQ": {
+            "x": {
+              "$expr": "((bounds.width - 16) / 3) * 2 + 16"
+            },
+            "y": 364,
+            "width": {
+              "$expr": "(bounds.width - 16) / 3"
+            },
+            "height": 30
+          },
+          "calibration.signalLabel": {
+            "x": 0,
+            "y": 410,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 18
+          },
+          "calibration.signal": {
+            "x": 0,
+            "y": 430,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 30
+          },
+          "calibration.levelLabel": {
+            "x": 0,
+            "y": 468,
+            "width": {
+              "$expr": "(bounds.width - 8) / 2"
+            },
+            "height": 18
+          },
+          "calibration.frequencyLabel": {
+            "x": {
+              "$expr": "(bounds.width + 8) / 2"
+            },
+            "y": 468,
+            "width": {
+              "$expr": "(bounds.width - 8) / 2"
+            },
+            "height": 18
+          },
+          "calibration.level": {
+            "x": 0,
+            "y": 488,
+            "width": {
+              "$expr": "(bounds.width - 8) / 2"
+            },
+            "height": 30
+          },
+          "calibration.frequency": {
+            "x": {
+              "$expr": "(bounds.width + 8) / 2"
+            },
+            "y": 488,
+            "width": {
+              "$expr": "(bounds.width - 8) / 2"
+            },
+            "height": 30
+          },
+          "calibration.startStop": {
+            "x": 0,
+            "y": 530,
+            "width": {
+              "$expr": "min(bounds.width, 144)"
+            },
+            "height": 30
+          },
+          "calibration.status": {
+            "x": 0,
+            "y": 568,
+            "width": {
+              "$expr": "bounds.width"
+            },
+            "height": 28
+          }
+        }
+      }
+    ]
   }
 }

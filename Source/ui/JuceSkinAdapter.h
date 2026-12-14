@@ -181,6 +181,8 @@ public:
 
     [[nodiscard]] int pageFadeDurationFor (const juce::Component&, SkinRenderTarget) const;
     [[nodiscard]] bool reduceMotionFor (const juce::Component&, SkinRenderTarget) const;
+    [[nodiscard]] juce::Colour colourTokenFor (const juce::Component&, SkinRenderTarget,
+                                                juce::StringRef token, juce::Colour fallback) const;
 
     struct TextStyle
     {

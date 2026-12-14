@@ -1,0 +1,46 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "face",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "fill": {
+        "$ref": "colors.studio.background"
+      },
+      "radius": 0,
+      "stroke": {
+        "color": "#00000000",
+        "width": 0.75,
+        "placement": "inside"
+      }
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 1
+      },
+      "fill": "#00000000",
+      "radius": 0,
+      "stroke": {
+        "color": {
+          "$context": "appearance.accentDark"
+        },
+        "width": 1.25,
+        "placement": "inside"
+      },
+      "opacity": 0
+    }
+  ],
+  "variants": {
+    "focused": {
+      "focus.opacity": 1
+    }
+  }
+}

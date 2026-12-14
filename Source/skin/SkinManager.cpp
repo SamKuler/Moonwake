@@ -2,6 +2,8 @@
 
 #include "SkinBuiltInPackages.h"
 #include "SkinCompiler.h"
+#include "SkinLayoutEngine.h"
+#include "SkinRowLayout.h"
 
 #include <algorithm>
 
@@ -361,6 +363,46 @@ std::shared_ptr<SkinSession> SkinManager::sessionForSourcePage (SkinLayoutEntry 
         }
     }
     return foundationPageSession();
+}
+
+std::shared_ptr<SkinSession> SkinManager::sessionForCalibrationPage (
+    SkinLayoutEntry entry, juce::Rectangle<float> bounds, WorkspaceMode workspace,
+    const SkinLayoutState& state, std::shared_ptr<SkinSession> preferred)
+{
+    if (entry != SkinLayoutEntry::settings || state.settingsSection != SettingsSection::calibration)
+        return preferred;
+    if (! preferred) return foundationPageSession();
+    const auto skin = preferred->compiledSkin();
+    const auto definition = skin->layouts.find (entry);
+    if (definition == skin->layouts.end()) return foundationPageSession();
+
+    SkinValidationReport report;
+    const auto layout = SkinLayoutEngine::resolve (definition->second, bounds, 1.0f, report, workspace, skin.get(), state);
+    const auto* node = layout ? layout->component ("output.calibration") : nullptr;
+    if (node == nullptr) return foundationPageSession();
+
+    const auto* style = skin->resolveStyle (SkinRenderTarget::outputCalibration, node->style);
+    if (style == nullptr || ! style->renderer.rowLayout) return foundationPageSession();
+    SkinRenderContext context;
+    const auto frame = node->bounds.getSmallestIntegerContainer();
+    context.bounds = context.contentBounds = frame.withPosition (0, 0).toFloat();
+    preferred->applyAppearance (context);
+    auto row = resolveSkinRowLayout (style->renderer, context, report);
+    if (row && juce::roundToInt (row->rowHeight) > frame.getHeight())
+    {
+        // The inner viewport reserves scrollbar width before selecting the final row breakpoint.
+        const auto contentWidth = juce::jmax (0, frame.getWidth() - juce::roundToInt (layout->scrollBarWidth));
+        context.bounds.setWidth (static_cast<float> (contentWidth));
+        context.contentBounds = context.bounds;
+        row = resolveSkinRowLayout (style->renderer, context, report);
+    }
+    if (! row) return foundationPageSession();
+
+    // The EQ graph is optional. Older skins without the adjustment controls use Foundation.
+    const auto& contract = PlayerComponentCatalog::find ("output.calibration")->slots;
+    const auto supportsEqualizer = std::all_of (contract.begin(), contract.end(), [&] (const auto& slot)
+        { return ! slot.name.startsWith ("calibration.eq") || slot.rendererTarget == "surface" || row->slots.contains (slot.name); });
+    return supportsEqualizer ? preferred : foundationPageSession();
 }
 
 std::shared_ptr<SkinSession> SkinManager::sessionForSystemPlayback (

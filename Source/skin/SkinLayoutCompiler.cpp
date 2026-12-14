@@ -731,7 +731,14 @@ private:
             && (entry == SkinLayoutEntry::listening
                 || (entry == SkinLayoutEntry::immersive && currentWorkspace == WorkspaceMode::listening));
         const auto chromeHidden = focus && viewState.fullscreen && ! viewState.controlsVisible;
-        const auto require = [&] (const juce::String& id, bool chrome = false)
+        // The tape mechanism operates the bound transport. Its actions menu also
+        // exposes the queue and playback modes when the separate dock is hidden.
+        const bool tapeControls = focus && viewState.listeningView == ListeningView::artwork
+            && viewState.artworkStyle == ArtworkStyle::tapeMachine
+            && (! viewState.liveInput || viewState.systemMediaAvailable)
+            && state.visibleComponents.contains ("artwork.cover")
+            && state.visibleComponents.contains ("artwork.actions");
+        const auto require = [&] (const juce::String& id, bool chrome = false, bool onMachine = false)
         {
             juce::StringArray alternatives { id };
             if (const auto* descriptor = PlayerComponentCatalog::find (id))
@@ -746,7 +753,7 @@ private:
                 fail ("COMPONENT004", id, "View layout is missing a required component.");
                 return false;
             }
-            if (! containsAny (state.visibleComponents) && ! (chrome && chromeHidden))
+            if (! containsAny (state.visibleComponents) && ! (chrome && chromeHidden) && ! onMachine)
             {
                 fail ("LAYOUT011", id, "Required view component is not reachable.");
                 return false;
@@ -754,7 +761,8 @@ private:
             return true;
         };
         if (state.visiblePlotsOnly && ! require ("visualizer.toolbar", true)) return false;
-        if (! viewState.liveInput && ! chromeHidden && state.components.contains ("queue.toggle") && ! state.visibleComponents.contains ("queue.toggle"))
+        const auto queueReachable = state.visibleComponents.contains ("queue.toggle") || tapeControls;
+        if (! viewState.liveInput && ! chromeHidden && state.components.contains ("queue.toggle") && ! queueReachable)
         {
             fail ("LAYOUT011", "queue.toggle", "The queue toggle must remain reachable in both view states.");
             return false;
@@ -768,7 +776,7 @@ private:
         }
         if (! viewState.liveInput && ! viewState.queueOpen && (state.components.contains ("library.browseQueue") || state.components.contains ("queue.open"))
             && ! state.visibleComponents.contains ("queue.table")
-            && ! state.visibleComponents.contains ("queue.toggle"))
+            && ! queueReachable)
         {
             fail ("LAYOUT011", "queue.toggle", "A collapsible queue opener requires a visible queue toggle.");
             return false;
@@ -797,9 +805,10 @@ private:
                     && ! require ("player.view." + juce::String (listeningViewName (view).data()))) return false;
         if (focus)
         {
-            for (const auto* id : { "player.view.deck", "transport.previous", "transport.playPause", "transport.next" })
+            if (! require ("player.view.deck", true)) return false;
+            for (const auto* id : { "transport.previous", "transport.playPause", "transport.next" })
                 if (! (viewState.liveInput && (juce::String (id) == "transport.previous" || juce::String (id) == "transport.next"))
-                    && ! require (id, true)) return false;
+                    && ! require (id, true, tapeControls)) return false;
             if (! require ("app.status")
                 || ! require (viewState.listeningView == ListeningView::lyrics ? "lyrics.view"
                               : viewState.listeningView == ListeningView::visualizer ? "visualizer.view" : "artwork.cover")) return false;

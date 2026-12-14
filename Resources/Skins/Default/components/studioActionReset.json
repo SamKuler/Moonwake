@@ -65,19 +65,23 @@
         "color": {
           "$ref": "colors.studio.text"
         },
-        "width": 1.8,
+        "width": 2,
         "cap": "round"
       },
       "transform": {
         "pivotX": 0,
         "pivotY": 0,
-        "scaleX": 0.8333333333,
-        "scaleY": 0.8333333333,
+        "scaleX": {
+          "$expr": "token.metrics.iconCompact / 24"
+        },
+        "scaleY": {
+          "$expr": "token.metrics.iconCompact / 24"
+        },
         "translateX": {
-          "$expr": "(bounds.width - 20) * 0.5"
+          "$expr": "(bounds.width - token.metrics.iconCompact) * 0.5"
         },
         "translateY": {
-          "$expr": "(bounds.height - 20) * 0.5"
+          "$expr": "(bounds.height - token.metrics.iconCompact) * 0.5"
         }
       }
     }

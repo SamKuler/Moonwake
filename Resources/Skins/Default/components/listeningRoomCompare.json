@@ -16,10 +16,12 @@
         "$ref": "colors.listening.control"
       },
       "stroke": {
-        "color": "#00000000",
-        "width": 0
+        "color": {
+          "$ref": "colors.listening.border"
+        },
+        "width": 0.65
       },
-      "opacity": 0
+      "opacity": 0.72
     },
     {
       "id": "interaction",
@@ -80,7 +82,7 @@
         "$ref": "metrics.textCompact"
       },
       "color": {
-        "$ref": "colors.listening.muted"
+        "$ref": "colors.listening.text"
       },
       "align": "center",
       "maxLines": 1,
@@ -90,10 +92,13 @@
   "variants": {
     "selected": {
       "body.fill": {
-        "$ref": "colors.listening.text"
+        "$ref": "colors.listening.mixer.mute"
+      },
+      "body.stroke.color": {
+        "$ref": "colors.listening.mixer.mute"
       },
       "label.color": {
-        "$ref": "colors.listening.background"
+        "$ref": "colors.listening.mixer.onMute"
       },
       "body.opacity": 1
     },

@@ -37,7 +37,7 @@
 | COMPAT002 | error | minAppVersion 高于当前应用 |
 | COMPAT003 | error | capability 未被当前应用识别 |
 | COMPAT004 | error | 没有可用的显式 API 迁移路径 |
-| COMPAT005 | error | 包声明的 minAppVersion 低于所用字段、组件、renderer 或布局能力要求的最低版本；具体版本要求见[开发者指南](SKIN_DEVELOPER_GUIDE.md)中对应字段或组件的说明 |
+| COMPAT005 | error | 包声明的 minAppVersion 低于所用字段、组件、renderer 或布局能力要求的最低版本。例如 `output.formatText`、`vuDb`、`vuRatio`、`meter.view` 和扬声器空间图、分组表字段及 `master.expand`、`master.speakers`、`master.objects`、`master.combined` 等调音台槽位要求 0.14.0。具体版本要求见[开发者指南](SKIN_DEVELOPER_GUIDE.md)中对应字段或组件的说明 |
 
 ## Schema
 

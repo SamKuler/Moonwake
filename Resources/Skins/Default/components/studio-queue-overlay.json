@@ -9,9 +9,7 @@
         "anchor": "bounds",
         "inset": 0.5
       },
-      "radius": {
-        "$ref": "metrics.workspaceRadius"
-      },
+      "radius": 14,
       "fill": {
         "$ref": "colors.studio.surface"
       },

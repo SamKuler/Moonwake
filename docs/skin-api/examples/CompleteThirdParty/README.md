@@ -13,6 +13,7 @@
 | `components/index.json` | Renderer Index | 把稳定 target/style 名映射到 Render Definition；对应 `component-index.schema.json` |
 | `components/button-primary.json` | Render Definition | 主操作按钮及状态动画；对应 `render.schema.json` |
 | `components/button-neutral.json` | Render Definition | 中性按钮；对应 `render.schema.json` |
+| `components/console-bank.json` | Render Definition | 定义调音台面板，在组件索引中绑定通道条、插入按钮、发送和 Master 仪表样式 |
 | `components/surface-studio.json` | Render Definition | Studio 共享面板背景；通过工作区断点选择 |
 | `components/popup-menu-studio.json`、`tooltip-studio.json`、`scroll-bar-studio.json` | Render Definition | Studio 分支的附属控件样式，通过 ancillaryStyles 绑定 |
 | `components/artwork.json` | Render Definition | 可选封面氛围与实际封面的圆角裁切 |
@@ -33,11 +34,11 @@
 
 本示例省略部分可选组件，包括 `settings.plugins.formats`、`settings.skins.preview`、`settings.skins.remove` 与 `settings.skins.reload`。其他组件及其行为见开发者指南的 Component Catalog。
 
-Effects、Settings、Library 与 Collection 的基础 root 用于 Listening；`when.workspace: "studio"` 分支提供完整的 Studio 布局，并选择 `surface.studio`。Library 与 Collection 为可选页面。示例要求应用 `0.13.0` 或更高。
+Effects、Settings、Library 与 Collection 的基础 root 用于 Listening；`when.workspace: "studio"` 分支提供完整的 Studio 布局，并选择 `surface.studio`。Library 与 Collection 为可选页面。示例要求应用 `0.14.0` 或更高。
 
 Studio 与 Listening 使用 `library.collections` 切换全部歌曲、专辑、艺术家、收藏、命名歌单与播放队列，并用 `library.tracks` 展示当前集合。集合选择器支持歌单名称编辑；`library.newPlaylist` 和 `library.actions` 提供创建、批量编辑与 M3U/M3U8 交换入口。单击选择与当前播放标记相互独立。旧皮肤可继续使用 `queue.table`，每个工作区至少保留一个可见的曲库或队列表格。
 
-Studio 的输出区域支持最多 16 声道仪表、LUFS / True Peak 读数与 Mixer。`output.mode` 在同一 stack 内切换 `output.stage` 和 `output.mixer`；Mixer 的增益、Mute、Solo 通过声明式 slots 绘制。
+Studio 使用 `channelMixer.exampleConsole` 绑定扬声器、Group、Aux 和固定 Master。`surface.exampleInspector` 随选中通道显示前级、EQ 与插入效果。检查器采用 `autoDock`，通道较少时停靠左侧，多声道时移至下方。收起后腾出的高度用于通道条。Effects 通过 `effects.channelSelect` 切换通道，`effects.chain` 停靠原生插件编辑器。
 
 听音方案选择与操作位于 Studio 主区和 Settings Audio 区域；效果链预设位于 Studio 主区及 Effects 页面。选择器支持直接命名与保存失败重试，操作菜单提供保存、覆盖、恢复保存值、重命名、复制、删除和导入导出。Settings Audio 下方的 Speaker calibration 卡片按扬声器身份编辑 trim、delay、polarity，并提供具名声道的 Start test / Stop test；Reset 停止测试并恢复默认校准。
 

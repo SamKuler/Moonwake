@@ -68,6 +68,9 @@ struct SkinLayoutState
     ArtworkStyle artworkStyle = ArtworkStyle::cover;
     bool skinError = false;
     bool releaseNotesAvailable = false;
+    bool consoleInspectorExpanded = true;
+    bool consoleSmallBank = false;
+    bool consoleHidesInspector = false;
     bool operator== (const SkinLayoutState&) const = default;
 
     [[nodiscard]] std::optional<SkinExpressionValue> lookup (std::string_view) const;

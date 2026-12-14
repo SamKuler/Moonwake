@@ -82,536 +82,228 @@
           {
             "id": "studio-body",
             "type": "row",
-            "gap": 16,
             "grow": 1,
             "children": [
               {
-                "id": "studio-main-column",
+                "id": "studio-body-console-panel",
                 "type": "column",
-                "width": "62%",
-                "shrink": 0,
-                "gap": 16,
+                "grow": 1,
+                "gap": 2,
                 "children": [
                   {
-                    "id": "studio-main-column-preset",
-                    "type": "row",
-                    "height": 36,
-                    "shrink": 0,
-                    "gap": 8,
-                    "align": "center",
-                    "children": [
-                      {
-                        "id": "studio-main-column-preset-select",
-                        "type": "component",
-                        "component": "listeningPreset.select",
-                        "style": "comboBox.default",
-                        "grow": 1,
-                        "height": 32,
-                        "focusOrder": 4
-                      },
-                      {
-                        "id": "studio-main-column-preset-actions",
-                        "type": "component",
-                        "component": "listeningPreset.actions",
-                        "style": "textButton.default",
-                        "width": 92,
-                        "height": 32,
-                        "shrink": 0,
-                        "focusOrder": 5
-                      }
-                    ]
-                  },
-                  {
-                    "id": "studio-main-scroll",
+                    "id": "studio-body-console-tools",
                     "type": "scroll",
-                    "direction": "vertical",
-                    "grow": 1,
+                    "direction": "horizontal",
+                    "height": 44,
+                    "shrink": 0,
                     "child": {
-                      "id": "studio-main-content",
-                      "type": "column",
-                      "gap": 16,
+                      "id": "studio-body-console-controls",
+                      "type": "row",
+                      "width": "100%",
+                      "minWidth": 987,
+                      "align": "center",
+                      "gap": 4,
                       "children": [
                         {
-                          "id": "studio-studio-queue-panel",
-                          "type": "column",
-                          "gap": 8,
-                          "padding": 12,
-                          "style": "surface.default",
-                          "children": [
-                            {
-                              "id": "studio-studio-queue-heading",
-                              "type": "row",
-                              "height": 32,
-                              "gap": 6,
-                              "align": "center",
-                              "children": [
-                                {
-                                  "id": "studio-studio-queue-title",
-                                  "type": "component",
-                                  "component": "queue.title",
-                                  "style": "label.section",
-                                  "height": 28,
-                                  "width": 112,
-                                  "shrink": 0
-                                },
-                                {
-                                  "id": "studio-studio-search",
-                                  "type": "component",
-                                  "component": "library.search",
-                                  "style": "textEditor.default",
-                                  "height": 32,
-                                  "focusOrder": 6,
-                                  "shrink": 0,
-                                  "grow": 1
-                                },
-                                {
-                                  "id": "studio-studio-search-history",
-                                  "type": "component",
-                                  "component": "library.search.history",
-                                  "style": "textButton.catalogueIcon",
-                                  "width": 32,
-                                  "height": 32,
-                                  "shrink": 0,
-                                  "focusOrder": 7
-                                },
-                                {
-                                  "id": "studio-studio-queue-count",
-                                  "type": "component",
-                                  "component": "queue.count",
-                                  "style": "label.data",
-                                  "height": 24,
-                                  "grow": 1
-                                },
-                                {
-                                  "id": "studio-studio-add",
-                                  "type": "component",
-                                  "component": "library.add",
-                                  "style": "textButton.iconNeutral",
-                                  "width": 32,
-                                  "height": 32,
-                                  "focusOrder": 8
-                                }
-                              ],
-                              "shrink": 0
-                            },
-                            {
-                              "id": "studio-studio-queue-body",
-                              "type": "stack",
-                              "grow": 1,
-                              "children": [
-                                {
-                                  "id": "studio-studio-queue",
-                                  "type": "component",
-                                  "component": "queue.table",
-                                  "style": "table.default",
-                                  "presentation": "table",
-                                  "anchors": {
-                                    "top": 0,
-                                    "right": 0,
-                                    "bottom": 0,
-                                    "left": 0
-                                  },
-                                  "focusOrder": 9
-                                },
-                                {
-                                  "id": "studio-studio-empty",
-                                  "type": "component",
-                                  "component": "queue.empty",
-                                  "style": "label.muted",
-                                  "anchors": {
-                                    "top": 0,
-                                    "right": 0,
-                                    "bottom": 0,
-                                    "left": 0
-                                  }
-                                }
-                              ]
-                            },
-                            {
-                              "id": "studio-studio-queue-actions",
-                              "type": "row",
-                              "height": 32,
-                              "gap": 6,
-                              "align": "center",
-                              "children": [
-                                {
-                                  "id": "studio-studio-remove",
-                                  "type": "component",
-                                  "component": "queue.remove",
-                                  "style": "textButton.iconNeutral",
-                                  "width": 32,
-                                  "height": 32,
-                                  "focusOrder": 10
-                                },
-                                {
-                                  "id": "studio-studio-up",
-                                  "type": "component",
-                                  "component": "queue.moveUp",
-                                  "style": "textButton.iconNeutral",
-                                  "width": 32,
-                                  "height": 32,
-                                  "focusOrder": 11
-                                },
-                                {
-                                  "id": "studio-studio-down",
-                                  "type": "component",
-                                  "component": "queue.moveDown",
-                                  "style": "textButton.iconNeutral",
-                                  "width": 32,
-                                  "height": 32,
-                                  "focusOrder": 12
-                                },
-                                {
-                                  "id": "studio-studio-clear",
-                                  "type": "component",
-                                  "component": "queue.clear",
-                                  "style": "textButton.default",
-                                  "width": 70,
-                                  "height": 32,
-                                  "focusOrder": 13
-                                },
-                                {
-                                  "id": "studio-studio-action-gap",
-                                  "type": "visual",
-                                  "style": "surface.default",
-                                  "grow": 1
-                                }
-                              ],
-                              "shrink": 0
-                            }
-                          ],
-                          "shrink": 1,
-                          "grow": 1,
-                          "minHeight": 204
+                          "id": "studio-body-console-console-addChannel",
+                          "type": "component",
+                          "component": "console.addChannel",
+                          "style": "textButton.compactLeading",
+                          "height": 28,
+                          "focusOrder": 4,
+                          "width": 76
                         },
                         {
-                          "id": "studio-rack",
+                          "id": "studio-body-console-console-racksMenu",
+                          "type": "component",
+                          "component": "console.racksMenu",
+                          "style": "textButton.defaultCompact",
+                          "height": 28,
+                          "focusOrder": 5,
+                          "width": 58
+                        },
+                        {
+                          "id": "studio-body-console-effects-outputLayout",
+                          "type": "component",
+                          "component": "effects.outputLayout",
+                          "style": "comboBox.default",
+                          "height": 28,
+                          "focusOrder": 6,
+                          "width": 92
+                        },
+                        {
+                          "id": "studio-body-console-channel-divider",
+                          "type": "visual",
+                          "style": "surface.panelInsertion",
+                          "width": 1,
+                          "height": 18,
+                          "opacity": 0.3,
+                          "margin": {
+                            "left": 4,
+                            "right": 4
+                          }
+                        },
+                        {
+                          "id": "studio-body-console-effects-preset-select",
+                          "type": "component",
+                          "component": "effects.preset.select",
+                          "style": "comboBox.default",
+                          "height": 28,
+                          "focusOrder": 7,
+                          "width": 144,
+                          "grow": 1,
+                          "maxWidth": 204
+                        },
+                        {
+                          "id": "studio-body-console-effects-preset-actions",
+                          "type": "component",
+                          "component": "effects.preset.actions",
+                          "style": "textButton.defaultCompact",
+                          "height": 28,
+                          "focusOrder": 8,
+                          "width": 54
+                        },
+                        {
+                          "id": "studio-body-console-action-gap",
                           "type": "column",
-                          "height": 376,
-                          "shrink": 0,
-                          "padding": 12,
-                          "gap": 8,
-                          "style": "surface.default",
-                          "children": [
-                            {
-                              "id": "studio-rack-header",
-                              "type": "row",
-                              "height": 28,
-                              "shrink": 0,
-                              "gap": 8,
-                              "children": [
-                                {
-                                  "id": "studio-rack-title",
-                                  "type": "component",
-                                  "component": "effects.title",
-                                  "style": "label.section",
-                                  "grow": 1
-                                },
-                                {
-                                  "id": "studio-rack-summary",
-                                  "type": "component",
-                                  "component": "effects.summary",
-                                  "style": "label.data",
-                                  "width": 136
-                                },
-                                {
-                                  "id": "studio-rack-header-clearTails",
-                                  "type": "component",
-                                  "component": "effects.clearTails",
-                                  "style": "textButton.default",
-                                  "width": 104,
-                                  "height": 28,
-                                  "shrink": 0,
-                                  "focusOrder": 14
-                                }
-                              ]
-                            },
-                            {
-                              "id": "comparison-studio-1",
-                              "type": "column",
-                              "gap": 4,
-                              "shrink": 0,
-                              "children": [
-                                {
-                                  "id": "comparison-studio-1-controls",
-                                  "type": "row",
-                                  "height": 32,
-                                  "shrink": 0,
-                                  "gap": 8,
-                                  "align": "center",
-                                  "children": [
-                                    {
-                                      "id": "comparison-studio-1-effects-compare-original",
-                                      "type": "component",
-                                      "component": "effects.compare.original",
-                                      "style": "textButton.default",
-                                      "width": 84,
-                                      "height": 32,
-                                      "focusOrder": 15
-                                    },
-                                    {
-                                      "id": "comparison-studio-1-effects-compare-processed",
-                                      "type": "component",
-                                      "component": "effects.compare.processed",
-                                      "style": "textButton.default",
-                                      "width": 84,
-                                      "height": 32,
-                                      "focusOrder": 16
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
-                              "id": "studio-rack-presets",
-                              "type": "row",
-                              "height": 36,
-                              "shrink": 0,
-                              "gap": 8,
-                              "align": "center",
-                              "children": [
-                                {
-                                  "id": "studio-rack-presets-select",
-                                  "type": "component",
-                                  "component": "effects.preset.select",
-                                  "style": "comboBox.default",
-                                  "height": 32,
-                                  "grow": 1,
-                                  "focusOrder": 18
-                                },
-                                {
-                                  "id": "studio-rack-presets-actions",
-                                  "type": "component",
-                                  "component": "effects.preset.actions",
-                                  "style": "textButton.default",
-                                  "height": 32,
-                                  "width": 92,
-                                  "shrink": 0,
-                                  "focusOrder": 19
-                                }
-                              ]
-                            },
-                            {
-                              "id": "studio-rack-filters",
-                              "type": "row",
-                              "height": 32,
-                              "shrink": 0,
-                              "gap": 6,
-                              "children": [
-                                {
-                                  "id": "studio-rack-search",
-                                  "type": "component",
-                                  "component": "effects.filter",
-                                  "style": "textEditor.default",
-                                  "grow": 1,
-                                  "focusOrder": 20
-                                },
-                                {
-                                  "id": "studio-rack-type",
-                                  "type": "component",
-                                  "component": "effects.typeFilter",
-                                  "style": "comboBox.default",
-                                  "width": 100,
-                                  "focusOrder": 21
-                                },
-                                {
-                                  "id": "studio-rack-vendor",
-                                  "type": "component",
-                                  "component": "effects.manufacturerFilter",
-                                  "style": "comboBox.default",
-                                  "width": 142,
-                                  "focusOrder": 22
-                                },
-                                {
-                                  "id": "studio-rack-format",
-                                  "type": "component",
-                                  "component": "effects.formatFilter",
-                                  "style": "comboBox.default",
-                                  "width": 98,
-                                  "focusOrder": 23
-                                }
-                              ]
-                            },
-                            {
-                              "id": "studio-rack-add",
-                              "type": "row",
-                              "height": 32,
-                              "shrink": 0,
-                              "gap": 6,
-                              "children": [
-                                {
-                                  "id": "studio-rack-catalog",
-                                  "type": "component",
-                                  "component": "effects.catalog",
-                                  "style": "comboBox.default",
-                                  "grow": 1,
-                                  "focusOrder": 24
-                                },
-                                {
-                                  "id": "studio-rack-add-label",
-                                  "type": "component",
-                                  "component": "effects.scopeLabel",
-                                  "style": "label.data",
-                                  "width": 42
-                                },
-                                {
-                                  "id": "studio-rack-scope",
-                                  "type": "component",
-                                  "component": "effects.scope",
-                                  "style": "comboBox.default",
-                                  "width": 148,
-                                  "focusOrder": 25
-                                },
-                                {
-                                  "id": "studio-rack-insert",
-                                  "type": "component",
-                                  "component": "effects.add",
-                                  "style": "textButton.iconPrimary",
-                                  "width": 32,
-                                  "height": 32,
-                                  "focusOrder": 26
-                                }
-                              ]
-                            },
-                            {
-                              "id": "studio-rack-content",
-                              "type": "stack",
-                              "grow": 1,
-                              "children": [
-                                {
-                                  "id": "studio-rack-chain",
-                                  "type": "component",
-                                  "component": "effects.chain",
-                                  "style": "effectChain.default",
-                                  "anchors": {
-                                    "left": 0,
-                                    "right": 0,
-                                    "top": 0,
-                                    "bottom": 0
-                                  },
-                                  "focusOrder": 27
-                                },
-                                {
-                                  "id": "studio-rack-empty",
-                                  "type": "component",
-                                  "component": "effects.empty",
-                                  "style": "label.muted",
-                                  "anchors": {
-                                    "left": 0,
-                                    "right": 0,
-                                    "top": 0,
-                                    "bottom": 0
-                                  }
-                                },
-                                {
-                                  "id": "studio-rack-chain-status",
-                                  "type": "component",
-                                  "component": "effects.systemPlaybackNotice",
-                                  "style": "label.muted",
-                                  "anchors": {
-                                    "left": 8,
-                                    "right": 8,
-                                    "top": 0,
-                                    "bottom": 0
-                                  },
-                                  "visibleWhen": "view.systemPlaybackActive"
-                                }
-                              ]
-                            }
-                          ]
+                          "width": 8,
+                          "grow": 1,
+                          "children": []
+                        },
+                        {
+                          "id": "studio-body-console-effects-bypassAll",
+                          "type": "component",
+                          "component": "effects.bypassAll",
+                          "style": "textButton.defaultCompact",
+                          "height": 28,
+                          "focusOrder": 9,
+                          "width": 108
+                        },
+                        {
+                          "id": "studio-body-console-effects-clearTails",
+                          "type": "component",
+                          "component": "effects.clearTails",
+                          "style": "textButton.defaultCompact",
+                          "height": 28,
+                          "focusOrder": 10,
+                          "width": 68
+                        },
+                        {
+                          "id": "studio-body-console-effects-open",
+                          "type": "component",
+                          "component": "effects.open",
+                          "style": "textButton.iconNeutral",
+                          "height": 28,
+                          "focusOrder": 11,
+                          "width": 32
+                        },
+                        {
+                          "id": "studio-body-console-meter-divider",
+                          "type": "visual",
+                          "style": "surface.panelInsertion",
+                          "width": 1,
+                          "height": 18,
+                          "opacity": 0.3,
+                          "margin": {
+                            "left": 4,
+                            "right": 4
+                          }
+                        },
+                        {
+                          "id": "studio-body-console-output-mode",
+                          "type": "component",
+                          "component": "output.mode",
+                          "style": "comboBox.default",
+                          "height": 28,
+                          "focusOrder": 12,
+                          "width": 112
+                        },
+                        {
+                          "id": "studio-body-console-output-reset",
+                          "type": "component",
+                          "component": "output.reset",
+                          "style": "textButton.defaultCompact",
+                          "height": 28,
+                          "focusOrder": 13,
+                          "width": 48
+                        },
+                        {
+                          "id": "studio-body-console-library-divider",
+                          "type": "visual",
+                          "style": "surface.panelInsertion",
+                          "width": 1,
+                          "height": 18,
+                          "opacity": 0.3,
+                          "margin": {
+                            "left": 4,
+                            "right": 4
+                          }
+                        },
+                        {
+                          "id": "studio-body-console-library-add",
+                          "type": "component",
+                          "component": "library.add",
+                          "style": "textButton.iconNeutral",
+                          "height": 28,
+                          "focusOrder": 14,
+                          "width": 32
+                        },
+                        {
+                          "id": "studio-body-console-queue-toggle",
+                          "type": "component",
+                          "component": "queue.toggle",
+                          "style": "textButton.default",
+                          "height": 28,
+                          "focusOrder": 15,
+                          "width": 32
+                        },
+                        {
+                          "id": "studio-body-console-effects-browser-open",
+                          "type": "component",
+                          "component": "effects.browser.open",
+                          "style": "textButton.default",
+                          "height": 28,
+                          "focusOrder": 16,
+                          "width": 32
                         }
                       ]
                     }
+                  },
+                  {
+                    "id": "studio-body-console-console-mixer-area",
+                    "type": "column",
+                    "grow": 1,
+                    "gap": 4,
+                    "children": [
+                      {
+                        "id": "studio-body-console-console-mixer",
+                        "type": "component",
+                        "component": "console.mixer",
+                        "style": "channelMixer.console",
+                        "grow": 1,
+                        "focusOrder": 17
+                      },
+                      {
+                        "id": "studio-body-console-console-inspector",
+                        "type": "component",
+                        "component": "console.inspector",
+                        "style": "surface.consoleInspector",
+                        "minHeight": 32,
+                        "shrink": 0,
+                        "focusOrder": 18,
+                        "presentation": "autoDock"
+                      }
+                    ]
                   }
                 ]
               },
               {
-                "id": "studio-output-panel",
+                "id": "studio-body-console-drawer-reservation",
                 "type": "column",
-                "grow": 1,
-                "padding": 16,
-                "style": "surface.default",
-                "children": [
-                  {
-                    "id": "studio-output-controls",
-                    "type": "row",
-                    "height": 36,
-                    "shrink": 0,
-                    "gap": 6,
-                    "children": [
-                      {
-                        "id": "studio-output-layout",
-                        "type": "component",
-                        "component": "effects.outputLayout",
-                        "style": "comboBox.default",
-                        "grow": 1,
-                        "focusOrder": 28
-                      },
-                      {
-                        "id": "studio-meter-mode",
-                        "type": "component",
-                        "component": "output.mode",
-                        "style": "comboBox.default",
-                        "grow": 1,
-                        "focusOrder": 29
-                      },
-                      {
-                        "id": "studio-meter-reset",
-                        "type": "component",
-                        "component": "output.reset",
-                        "style": "textButton.default",
-                        "width": 62,
-                        "focusOrder": 30
-                      }
-                    ]
-                  },
-                  {
-                    "id": "studio-output-view",
-                    "type": "stack",
-                    "grow": 1,
-                    "children": [
-                      {
-                        "id": "studio-output-stage",
-                        "type": "component",
-                        "component": "output.stage",
-                        "style": "outputStage.default",
-                        "anchors": {
-                          "left": 0,
-                          "right": 0,
-                          "top": 0,
-                          "bottom": 0
-                        }
-                      },
-                      {
-                        "id": "studio-output-mixer",
-                        "type": "component",
-                        "component": "output.mixer",
-                        "style": "channelMixer.default",
-                        "anchors": {
-                          "left": 0,
-                          "right": 0,
-                          "top": 0,
-                          "bottom": 0
-                        },
-                        "focusOrder": 31
-                      },
-                      {
-                        "id": "studio-output-stage-status",
-                        "type": "component",
-                        "component": "output.unavailable",
-                        "style": "label.muted",
-                        "anchors": {
-                          "left": 8,
-                          "right": 8,
-                          "top": 0,
-                          "bottom": 0
-                        },
-                        "visibleWhen": "view.systemPlaybackActive"
-                      }
-                    ]
-                  }
-                ],
-                "gap": 8
+                "width": 360,
+                "shrink": 0,
+                "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+                "children": []
               }
             ]
           },
@@ -638,7 +330,7 @@
                     "style": "linearSlider.seek",
                     "presentation": "linearHorizontal",
                     "grow": 1,
-                    "focusOrder": 32
+                    "focusOrder": 19
                   },
                   {
                     "id": "studio-transport-time",
@@ -703,7 +395,7 @@
                         "style": "toggleButton.shuffle",
                         "width": 36,
                         "height": 36,
-                        "focusOrder": 33
+                        "focusOrder": 20
                       },
                       {
                         "id": "studio-transport-previous",
@@ -712,7 +404,7 @@
                         "style": "textButton.iconNeutral",
                         "width": 40,
                         "height": 40,
-                        "focusOrder": 34
+                        "focusOrder": 21
                       },
                       {
                         "id": "studio-transport-playPause",
@@ -721,7 +413,7 @@
                         "style": "textButton.iconPrimary",
                         "width": 52,
                         "height": 52,
-                        "focusOrder": 35
+                        "focusOrder": 22
                       },
                       {
                         "id": "studio-transport-next",
@@ -730,7 +422,7 @@
                         "style": "textButton.iconNeutral",
                         "width": 40,
                         "height": 40,
-                        "focusOrder": 36
+                        "focusOrder": 23
                       },
                       {
                         "id": "studio-transport-repeat-cycle",
@@ -739,7 +431,7 @@
                         "style": "textButton.iconNeutral",
                         "width": 36,
                         "height": 36,
-                        "focusOrder": 37
+                        "focusOrder": 24
                       }
                     ]
                   },
@@ -782,7 +474,40 @@
                         "style": "linearSlider.default",
                         "presentation": "linearHorizontal",
                         "height": 28,
-                        "focusOrder": 38
+                        "focusOrder": 25
+                      }
+                    ]
+                  },
+                  {
+                    "id": "studio-studio-volume-source",
+                    "type": "row",
+                    "width": 138,
+                    "height": 28,
+                    "anchors": {
+                      "right": 188,
+                      "centerY": 0
+                    },
+                    "gap": 4,
+                    "children": [
+                      {
+                        "id": "studio-studio-volume-sourceStatus",
+                        "type": "component",
+                        "component": "transport.sourceStatus",
+                        "style": "textButton.defaultCompact",
+                        "width": 94,
+                        "height": 28,
+                        "shrink": 0,
+                        "focusOrder": 251
+                      },
+                      {
+                        "id": "studio-studio-volume-sourceBypass",
+                        "type": "component",
+                        "component": "transport.sourceBypass",
+                        "style": "textButton.defaultCompact",
+                        "width": 40,
+                        "height": 28,
+                        "shrink": 0,
+                        "focusOrder": 252
                       }
                     ]
                   }
@@ -797,11 +522,11 @@
         "type": "component",
         "component": "app.status",
         "style": "label.playerNotice",
-        "width": 320,
+        "width": 360,
         "height": 48,
         "zIndex": 100,
         "anchors": {
-          "right": 64,
+          "right": 16,
           "top": 64
         }
       },
@@ -812,12 +537,254 @@
         "style": "textButton.iconNeutral",
         "width": 32,
         "height": 32,
-        "focusOrder": 39,
+        "focusOrder": 26,
         "anchors": {
           "right": 24,
           "top": 72
         },
         "zIndex": 100
+      },
+      {
+        "id": "studio-body-console-drawers",
+        "type": "stack",
+        "style": "surface.default",
+        "width": 360,
+        "anchors": {
+          "top": 52,
+          "right": 0,
+          "bottom": 122
+        },
+        "zIndex": 20,
+        "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+        "children": [
+          {
+            "id": "studio-studio-queue-panel",
+            "type": "column",
+            "gap": 8,
+            "padding": 12,
+            "style": "surface.default",
+            "children": [
+              {
+                "id": "studio-studio-queue-heading",
+                "type": "row",
+                "height": 32,
+                "gap": 6,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "studio-studio-queue-title",
+                    "type": "component",
+                    "component": "queue.title",
+                    "style": "label.section",
+                    "height": 28,
+                    "width": 112,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "studio-studio-search",
+                    "type": "component",
+                    "component": "library.search",
+                    "style": "textEditor.default",
+                    "height": 32,
+                    "focusOrder": 27,
+                    "shrink": 0,
+                    "grow": 1
+                  },
+                  {
+                    "id": "studio-studio-search-history",
+                    "type": "component",
+                    "component": "library.search.history",
+                    "style": "textButton.catalogueIcon",
+                    "width": 32,
+                    "height": 32,
+                    "shrink": 0,
+                    "focusOrder": 28
+                  },
+                  {
+                    "id": "studio-studio-queue-count",
+                    "type": "component",
+                    "component": "queue.count",
+                    "style": "label.data",
+                    "height": 24,
+                    "grow": 1
+                  }
+                ],
+                "shrink": 0
+              },
+              {
+                "id": "studio-studio-queue-body",
+                "type": "stack",
+                "grow": 1,
+                "children": [
+                  {
+                    "id": "studio-studio-queue",
+                    "type": "component",
+                    "component": "queue.table",
+                    "style": "table.default",
+                    "presentation": "table",
+                    "anchors": {
+                      "top": 0,
+                      "right": 0,
+                      "bottom": 0,
+                      "left": 0
+                    },
+                    "focusOrder": 29
+                  },
+                  {
+                    "id": "studio-studio-empty",
+                    "type": "component",
+                    "component": "queue.empty",
+                    "style": "label.muted",
+                    "anchors": {
+                      "top": 0,
+                      "right": 0,
+                      "bottom": 0,
+                      "left": 0
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "studio-studio-queue-actions",
+                "type": "row",
+                "height": 32,
+                "gap": 6,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "studio-studio-remove",
+                    "type": "component",
+                    "component": "queue.remove",
+                    "style": "textButton.iconNeutral",
+                    "width": 32,
+                    "height": 32,
+                    "focusOrder": 30
+                  },
+                  {
+                    "id": "studio-studio-up",
+                    "type": "component",
+                    "component": "queue.moveUp",
+                    "style": "textButton.iconNeutral",
+                    "width": 32,
+                    "height": 32,
+                    "focusOrder": 31
+                  },
+                  {
+                    "id": "studio-studio-down",
+                    "type": "component",
+                    "component": "queue.moveDown",
+                    "style": "textButton.iconNeutral",
+                    "width": 32,
+                    "height": 32,
+                    "focusOrder": 32
+                  },
+                  {
+                    "id": "studio-studio-clear",
+                    "type": "component",
+                    "component": "queue.clear",
+                    "style": "textButton.default",
+                    "width": 70,
+                    "height": 32,
+                    "focusOrder": 33
+                  },
+                  {
+                    "id": "studio-studio-action-gap",
+                    "type": "visual",
+                    "style": "surface.default",
+                    "grow": 1
+                  }
+                ],
+                "shrink": 0
+              }
+            ],
+            "shrink": 1,
+            "grow": 1,
+            "minHeight": 204,
+            "visibleWhen": "view.queueOpen",
+            "height": "100%"
+          },
+          {
+            "id": "studio-body-console-browser",
+            "type": "column",
+            "visibleWhen": "view.effectsBrowserOpen",
+            "padding": 8,
+            "gap": 4,
+            "children": [
+              {
+                "id": "studio-body-console-effects-browser-close",
+                "type": "component",
+                "component": "effects.browser.close",
+                "style": "textButton.default",
+                "height": 30,
+                "focusOrder": 34,
+                "shrink": 0
+              },
+              {
+                "id": "studio-rack-search",
+                "type": "component",
+                "component": "effects.filter",
+                "style": "textEditor.default",
+                "grow": 1,
+                "focusOrder": 35,
+                "height": 30,
+                "shrink": 0
+              },
+              {
+                "id": "studio-rack-type",
+                "type": "component",
+                "component": "effects.typeFilter",
+                "style": "comboBox.default",
+                "focusOrder": 36,
+                "height": 30,
+                "shrink": 0
+              },
+              {
+                "id": "studio-rack-vendor",
+                "type": "component",
+                "component": "effects.manufacturerFilter",
+                "style": "comboBox.default",
+                "focusOrder": 37,
+                "height": 30,
+                "shrink": 0
+              },
+              {
+                "id": "studio-rack-format",
+                "type": "component",
+                "component": "effects.formatFilter",
+                "style": "comboBox.default",
+                "focusOrder": 38,
+                "height": 30,
+                "shrink": 0
+              },
+              {
+                "id": "studio-rack-catalog",
+                "type": "component",
+                "component": "effects.catalog",
+                "style": "comboBox.default",
+                "grow": 1,
+                "focusOrder": 39
+              },
+              {
+                "id": "studio-rack-scope",
+                "type": "component",
+                "component": "effects.scope",
+                "style": "comboBox.default",
+                "focusOrder": 40,
+                "height": 30,
+                "shrink": 0
+              },
+              {
+                "id": "studio-rack-insert",
+                "type": "component",
+                "component": "effects.add",
+                "style": "textButton.iconPrimary",
+                "height": 30,
+                "focusOrder": 41,
+                "shrink": 0
+              }
+            ]
+          }
+        ]
       }
     ]
   },
@@ -914,536 +881,228 @@
               {
                 "id": "live-branch-00--studio-body",
                 "type": "row",
-                "gap": 16,
                 "grow": 1,
                 "children": [
                   {
-                    "id": "live-branch-00--studio-main-column",
+                    "id": "live-branch-00--studio-body-console-panel",
                     "type": "column",
-                    "width": "62%",
-                    "shrink": 0,
-                    "gap": 16,
+                    "grow": 1,
+                    "gap": 2,
                     "children": [
                       {
-                        "id": "live-branch-00--studio-main-column-preset",
-                        "type": "row",
-                        "height": 36,
-                        "shrink": 0,
-                        "gap": 8,
-                        "align": "center",
-                        "children": [
-                          {
-                            "id": "live-branch-00--studio-main-column-preset-select",
-                            "type": "component",
-                            "component": "listeningPreset.select",
-                            "style": "comboBox.default",
-                            "grow": 1,
-                            "height": 32,
-                            "focusOrder": 4
-                          },
-                          {
-                            "id": "live-branch-00--studio-main-column-preset-actions",
-                            "type": "component",
-                            "component": "listeningPreset.actions",
-                            "style": "textButton.default",
-                            "width": 92,
-                            "height": 32,
-                            "shrink": 0,
-                            "focusOrder": 5
-                          }
-                        ]
-                      },
-                      {
-                        "id": "live-branch-00--studio-main-scroll",
+                        "id": "live-branch-00--studio-body-console-tools",
                         "type": "scroll",
-                        "direction": "vertical",
-                        "grow": 1,
+                        "direction": "horizontal",
+                        "height": 44,
+                        "shrink": 0,
                         "child": {
-                          "id": "live-branch-00--studio-main-content",
-                          "type": "column",
-                          "gap": 16,
+                          "id": "live-branch-00--studio-body-console-controls",
+                          "type": "row",
+                          "width": "100%",
+                          "minWidth": 987,
+                          "align": "center",
+                          "gap": 4,
                           "children": [
                             {
-                              "id": "live-branch-00--studio-studio-queue-panel",
-                              "type": "column",
-                              "gap": 8,
-                              "padding": 12,
-                              "style": "surface.default",
-                              "children": [
-                                {
-                                  "id": "live-branch-00--studio-studio-queue-heading",
-                                  "type": "row",
-                                  "height": 32,
-                                  "gap": 6,
-                                  "align": "center",
-                                  "children": [
-                                    {
-                                      "id": "live-branch-00--studio-studio-queue-title",
-                                      "type": "component",
-                                      "component": "queue.title",
-                                      "style": "label.section",
-                                      "height": 28,
-                                      "width": 112,
-                                      "shrink": 0
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-studio-search",
-                                      "type": "component",
-                                      "component": "library.search",
-                                      "style": "textEditor.default",
-                                      "height": 32,
-                                      "focusOrder": 6,
-                                      "shrink": 0,
-                                      "grow": 1
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-studio-search-history",
-                                      "type": "component",
-                                      "component": "library.search.history",
-                                      "style": "textButton.catalogueIcon",
-                                      "width": 32,
-                                      "height": 32,
-                                      "shrink": 0,
-                                      "focusOrder": 7
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-studio-queue-count",
-                                      "type": "component",
-                                      "component": "queue.count",
-                                      "style": "label.data",
-                                      "height": 24,
-                                      "grow": 1
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-studio-add",
-                                      "type": "component",
-                                      "component": "library.add",
-                                      "style": "textButton.iconNeutral",
-                                      "width": 32,
-                                      "height": 32,
-                                      "focusOrder": 8
-                                    }
-                                  ],
-                                  "shrink": 0
-                                },
-                                {
-                                  "id": "live-branch-00--studio-studio-queue-body",
-                                  "type": "stack",
-                                  "grow": 1,
-                                  "children": [
-                                    {
-                                      "id": "live-branch-00--studio-studio-queue",
-                                      "type": "component",
-                                      "component": "queue.table",
-                                      "style": "table.default",
-                                      "presentation": "table",
-                                      "anchors": {
-                                        "top": 0,
-                                        "right": 0,
-                                        "bottom": 0,
-                                        "left": 0
-                                      },
-                                      "focusOrder": 9
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-studio-empty",
-                                      "type": "component",
-                                      "component": "queue.empty",
-                                      "style": "label.muted",
-                                      "anchors": {
-                                        "top": 0,
-                                        "right": 0,
-                                        "bottom": 0,
-                                        "left": 0
-                                      }
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "live-branch-00--studio-studio-queue-actions",
-                                  "type": "row",
-                                  "height": 32,
-                                  "gap": 6,
-                                  "align": "center",
-                                  "children": [
-                                    {
-                                      "id": "live-branch-00--studio-studio-remove",
-                                      "type": "component",
-                                      "component": "queue.remove",
-                                      "style": "textButton.iconNeutral",
-                                      "width": 32,
-                                      "height": 32,
-                                      "focusOrder": 10
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-studio-up",
-                                      "type": "component",
-                                      "component": "queue.moveUp",
-                                      "style": "textButton.iconNeutral",
-                                      "width": 32,
-                                      "height": 32,
-                                      "focusOrder": 11
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-studio-down",
-                                      "type": "component",
-                                      "component": "queue.moveDown",
-                                      "style": "textButton.iconNeutral",
-                                      "width": 32,
-                                      "height": 32,
-                                      "focusOrder": 12
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-studio-clear",
-                                      "type": "component",
-                                      "component": "queue.clear",
-                                      "style": "textButton.default",
-                                      "width": 70,
-                                      "height": 32,
-                                      "focusOrder": 13
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-studio-action-gap",
-                                      "type": "visual",
-                                      "style": "surface.default",
-                                      "grow": 1
-                                    }
-                                  ],
-                                  "shrink": 0
-                                }
-                              ],
-                              "shrink": 1,
-                              "grow": 1,
-                              "minHeight": 204
+                              "id": "live-branch-00--studio-body-console-console-addChannel",
+                              "type": "component",
+                              "component": "console.addChannel",
+                              "style": "textButton.compactLeading",
+                              "height": 28,
+                              "focusOrder": 4,
+                              "width": 76
                             },
                             {
-                              "id": "live-branch-00--studio-rack",
+                              "id": "live-branch-00--studio-body-console-console-racksMenu",
+                              "type": "component",
+                              "component": "console.racksMenu",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 5,
+                              "width": 58
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-effects-outputLayout",
+                              "type": "component",
+                              "component": "effects.outputLayout",
+                              "style": "comboBox.default",
+                              "height": 28,
+                              "focusOrder": 6,
+                              "width": 92
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-channel-divider",
+                              "type": "visual",
+                              "style": "surface.panelInsertion",
+                              "width": 1,
+                              "height": 18,
+                              "opacity": 0.3,
+                              "margin": {
+                                "left": 4,
+                                "right": 4
+                              }
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-effects-preset-select",
+                              "type": "component",
+                              "component": "effects.preset.select",
+                              "style": "comboBox.default",
+                              "height": 28,
+                              "focusOrder": 7,
+                              "width": 144,
+                              "grow": 1,
+                              "maxWidth": 204
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-effects-preset-actions",
+                              "type": "component",
+                              "component": "effects.preset.actions",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 8,
+                              "width": 54
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-action-gap",
                               "type": "column",
-                              "height": 376,
-                              "shrink": 0,
-                              "padding": 12,
-                              "gap": 8,
-                              "style": "surface.default",
-                              "children": [
-                                {
-                                  "id": "live-branch-00--studio-rack-header",
-                                  "type": "row",
-                                  "height": 28,
-                                  "shrink": 0,
-                                  "gap": 8,
-                                  "children": [
-                                    {
-                                      "id": "live-branch-00--studio-rack-title",
-                                      "type": "component",
-                                      "component": "effects.title",
-                                      "style": "label.section",
-                                      "grow": 1
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-rack-summary",
-                                      "type": "component",
-                                      "component": "effects.summary",
-                                      "style": "label.data",
-                                      "width": 136
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-rack-header-clearTails",
-                                      "type": "component",
-                                      "component": "effects.clearTails",
-                                      "style": "textButton.default",
-                                      "width": 104,
-                                      "height": 28,
-                                      "shrink": 0,
-                                      "focusOrder": 14
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "live-branch-00--comparison-studio-1",
-                                  "type": "column",
-                                  "gap": 4,
-                                  "shrink": 0,
-                                  "children": [
-                                    {
-                                      "id": "live-branch-00--comparison-studio-1-controls",
-                                      "type": "row",
-                                      "height": 32,
-                                      "shrink": 0,
-                                      "gap": 8,
-                                      "align": "center",
-                                      "children": [
-                                        {
-                                          "id": "live-branch-00--comparison-studio-1-effects-compare-original",
-                                          "type": "component",
-                                          "component": "effects.compare.original",
-                                          "style": "textButton.default",
-                                          "width": 84,
-                                          "height": 32,
-                                          "focusOrder": 15
-                                        },
-                                        {
-                                          "id": "live-branch-00--comparison-studio-1-effects-compare-processed",
-                                          "type": "component",
-                                          "component": "effects.compare.processed",
-                                          "style": "textButton.default",
-                                          "width": 84,
-                                          "height": 32,
-                                          "focusOrder": 16
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "live-branch-00--studio-rack-presets",
-                                  "type": "row",
-                                  "height": 36,
-                                  "shrink": 0,
-                                  "gap": 8,
-                                  "align": "center",
-                                  "children": [
-                                    {
-                                      "id": "live-branch-00--studio-rack-presets-select",
-                                      "type": "component",
-                                      "component": "effects.preset.select",
-                                      "style": "comboBox.default",
-                                      "height": 32,
-                                      "grow": 1,
-                                      "focusOrder": 18
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-rack-presets-actions",
-                                      "type": "component",
-                                      "component": "effects.preset.actions",
-                                      "style": "textButton.default",
-                                      "height": 32,
-                                      "width": 92,
-                                      "shrink": 0,
-                                      "focusOrder": 19
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "live-branch-00--studio-rack-filters",
-                                  "type": "row",
-                                  "height": 32,
-                                  "shrink": 0,
-                                  "gap": 6,
-                                  "children": [
-                                    {
-                                      "id": "live-branch-00--studio-rack-search",
-                                      "type": "component",
-                                      "component": "effects.filter",
-                                      "style": "textEditor.default",
-                                      "grow": 1,
-                                      "focusOrder": 20
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-rack-type",
-                                      "type": "component",
-                                      "component": "effects.typeFilter",
-                                      "style": "comboBox.default",
-                                      "width": 100,
-                                      "focusOrder": 21
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-rack-vendor",
-                                      "type": "component",
-                                      "component": "effects.manufacturerFilter",
-                                      "style": "comboBox.default",
-                                      "width": 142,
-                                      "focusOrder": 22
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-rack-format",
-                                      "type": "component",
-                                      "component": "effects.formatFilter",
-                                      "style": "comboBox.default",
-                                      "width": 98,
-                                      "focusOrder": 23
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "live-branch-00--studio-rack-add",
-                                  "type": "row",
-                                  "height": 32,
-                                  "shrink": 0,
-                                  "gap": 6,
-                                  "children": [
-                                    {
-                                      "id": "live-branch-00--studio-rack-catalog",
-                                      "type": "component",
-                                      "component": "effects.catalog",
-                                      "style": "comboBox.default",
-                                      "grow": 1,
-                                      "focusOrder": 24
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-rack-add-label",
-                                      "type": "component",
-                                      "component": "effects.scopeLabel",
-                                      "style": "label.data",
-                                      "width": 42
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-rack-scope",
-                                      "type": "component",
-                                      "component": "effects.scope",
-                                      "style": "comboBox.default",
-                                      "width": 148,
-                                      "focusOrder": 25
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-rack-insert",
-                                      "type": "component",
-                                      "component": "effects.add",
-                                      "style": "textButton.iconPrimary",
-                                      "width": 32,
-                                      "height": 32,
-                                      "focusOrder": 26
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "live-branch-00--studio-rack-content",
-                                  "type": "stack",
-                                  "grow": 1,
-                                  "children": [
-                                    {
-                                      "id": "live-branch-00--studio-rack-chain",
-                                      "type": "component",
-                                      "component": "effects.chain",
-                                      "style": "effectChain.default",
-                                      "anchors": {
-                                        "left": 0,
-                                        "right": 0,
-                                        "top": 0,
-                                        "bottom": 0
-                                      },
-                                      "focusOrder": 27
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-rack-empty",
-                                      "type": "component",
-                                      "component": "effects.empty",
-                                      "style": "label.muted",
-                                      "anchors": {
-                                        "left": 0,
-                                        "right": 0,
-                                        "top": 0,
-                                        "bottom": 0
-                                      }
-                                    },
-                                    {
-                                      "id": "live-branch-00--studio-rack-chain-status",
-                                      "type": "component",
-                                      "component": "effects.systemPlaybackNotice",
-                                      "style": "label.muted",
-                                      "anchors": {
-                                        "left": 8,
-                                        "right": 8,
-                                        "top": 0,
-                                        "bottom": 0
-                                      },
-                                      "visibleWhen": "view.systemPlaybackActive"
-                                    }
-                                  ]
-                                }
-                              ]
+                              "width": 8,
+                              "grow": 1,
+                              "children": []
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-effects-bypassAll",
+                              "type": "component",
+                              "component": "effects.bypassAll",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 9,
+                              "width": 108
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-effects-clearTails",
+                              "type": "component",
+                              "component": "effects.clearTails",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 10,
+                              "width": 68
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-effects-open",
+                              "type": "component",
+                              "component": "effects.open",
+                              "style": "textButton.iconNeutral",
+                              "height": 28,
+                              "focusOrder": 11,
+                              "width": 32
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-meter-divider",
+                              "type": "visual",
+                              "style": "surface.panelInsertion",
+                              "width": 1,
+                              "height": 18,
+                              "opacity": 0.3,
+                              "margin": {
+                                "left": 4,
+                                "right": 4
+                              }
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-output-mode",
+                              "type": "component",
+                              "component": "output.mode",
+                              "style": "comboBox.default",
+                              "height": 28,
+                              "focusOrder": 12,
+                              "width": 112
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-output-reset",
+                              "type": "component",
+                              "component": "output.reset",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 13,
+                              "width": 48
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-library-divider",
+                              "type": "visual",
+                              "style": "surface.panelInsertion",
+                              "width": 1,
+                              "height": 18,
+                              "opacity": 0.3,
+                              "margin": {
+                                "left": 4,
+                                "right": 4
+                              }
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-library-add",
+                              "type": "component",
+                              "component": "library.add",
+                              "style": "textButton.iconNeutral",
+                              "height": 28,
+                              "focusOrder": 14,
+                              "width": 32
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-queue-toggle",
+                              "type": "component",
+                              "component": "queue.toggle",
+                              "style": "textButton.default",
+                              "height": 28,
+                              "focusOrder": 15,
+                              "width": 32
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-effects-browser-open",
+                              "type": "component",
+                              "component": "effects.browser.open",
+                              "style": "textButton.default",
+                              "height": 28,
+                              "focusOrder": 16,
+                              "width": 32
                             }
                           ]
                         }
+                      },
+                      {
+                        "id": "live-branch-00--studio-body-console-console-mixer-area",
+                        "type": "column",
+                        "grow": 1,
+                        "gap": 4,
+                        "children": [
+                          {
+                            "id": "live-branch-00--studio-body-console-console-mixer",
+                            "type": "component",
+                            "component": "console.mixer",
+                            "style": "channelMixer.console",
+                            "grow": 1,
+                            "focusOrder": 17
+                          },
+                          {
+                            "id": "live-branch-00--studio-body-console-console-inspector",
+                            "type": "component",
+                            "component": "console.inspector",
+                            "style": "surface.consoleInspector",
+                            "minHeight": 32,
+                            "shrink": 0,
+                            "focusOrder": 18,
+                            "presentation": "autoDock"
+                          }
+                        ]
                       }
                     ]
                   },
                   {
-                    "id": "live-branch-00--studio-output-panel",
+                    "id": "live-branch-00--studio-body-console-drawer-reservation",
                     "type": "column",
-                    "grow": 1,
-                    "padding": 16,
-                    "style": "surface.default",
-                    "children": [
-                      {
-                        "id": "live-branch-00--studio-output-controls",
-                        "type": "row",
-                        "height": 36,
-                        "shrink": 0,
-                        "gap": 6,
-                        "children": [
-                          {
-                            "id": "live-branch-00--studio-output-layout",
-                            "type": "component",
-                            "component": "effects.outputLayout",
-                            "style": "comboBox.default",
-                            "grow": 1,
-                            "focusOrder": 28
-                          },
-                          {
-                            "id": "live-branch-00--studio-meter-mode",
-                            "type": "component",
-                            "component": "output.mode",
-                            "style": "comboBox.default",
-                            "grow": 1,
-                            "focusOrder": 29
-                          },
-                          {
-                            "id": "live-branch-00--studio-meter-reset",
-                            "type": "component",
-                            "component": "output.reset",
-                            "style": "textButton.default",
-                            "width": 62,
-                            "focusOrder": 30
-                          }
-                        ]
-                      },
-                      {
-                        "id": "live-branch-00--studio-output-view",
-                        "type": "stack",
-                        "grow": 1,
-                        "children": [
-                          {
-                            "id": "live-branch-00--studio-output-stage",
-                            "type": "component",
-                            "component": "output.stage",
-                            "style": "outputStage.default",
-                            "anchors": {
-                              "left": 0,
-                              "right": 0,
-                              "top": 0,
-                              "bottom": 0
-                            }
-                          },
-                          {
-                            "id": "live-branch-00--studio-output-mixer",
-                            "type": "component",
-                            "component": "output.mixer",
-                            "style": "channelMixer.default",
-                            "anchors": {
-                              "left": 0,
-                              "right": 0,
-                              "top": 0,
-                              "bottom": 0
-                            },
-                            "focusOrder": 31
-                          },
-                          {
-                            "id": "live-branch-00--studio-output-stage-status",
-                            "type": "component",
-                            "component": "output.unavailable",
-                            "style": "label.muted",
-                            "anchors": {
-                              "left": 8,
-                              "right": 8,
-                              "top": 0,
-                              "bottom": 0
-                            },
-                            "visibleWhen": "view.systemPlaybackActive"
-                          }
-                        ]
-                      }
-                    ],
-                    "gap": 8
+                    "width": 360,
+                    "shrink": 0,
+                    "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+                    "children": []
                   }
                 ]
               },
@@ -1465,7 +1124,7 @@
                     "width": 40,
                     "height": 32,
                     "shrink": 0,
-                    "focusOrder": 1000
+                    "focusOrder": 19
                   },
                   {
                     "id": "live-branch-00--studio-studio-transport-live-source",
@@ -1514,7 +1173,7 @@
                     "width": 100,
                     "height": 32,
                     "shrink": 0,
-                    "focusOrder": 1001
+                    "focusOrder": 20
                   }
                 ]
               }
@@ -1525,11 +1184,11 @@
             "type": "component",
             "component": "app.status",
             "style": "label.playerNotice",
-            "width": 320,
+            "width": 360,
             "height": 48,
             "zIndex": 100,
             "anchors": {
-              "right": 64,
+              "right": 16,
               "top": 64
             }
           },
@@ -1540,12 +1199,254 @@
             "style": "textButton.iconNeutral",
             "width": 32,
             "height": 32,
-            "focusOrder": 1002,
+            "focusOrder": 21,
             "anchors": {
               "right": 24,
               "top": 72
             },
             "zIndex": 100
+          },
+          {
+            "id": "live-branch-00--studio-body-console-drawers",
+            "type": "stack",
+            "style": "surface.default",
+            "width": 360,
+            "anchors": {
+              "top": 52,
+              "right": 0,
+              "bottom": 122
+            },
+            "zIndex": 20,
+            "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+            "children": [
+              {
+                "id": "live-branch-00--studio-studio-queue-panel",
+                "type": "column",
+                "gap": 8,
+                "padding": 12,
+                "style": "surface.default",
+                "children": [
+                  {
+                    "id": "live-branch-00--studio-studio-queue-heading",
+                    "type": "row",
+                    "height": 32,
+                    "gap": 6,
+                    "align": "center",
+                    "children": [
+                      {
+                        "id": "live-branch-00--studio-studio-queue-title",
+                        "type": "component",
+                        "component": "queue.title",
+                        "style": "label.section",
+                        "height": 28,
+                        "width": 112,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-search",
+                        "type": "component",
+                        "component": "library.search",
+                        "style": "textEditor.default",
+                        "height": 32,
+                        "focusOrder": 22,
+                        "shrink": 0,
+                        "grow": 1
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-search-history",
+                        "type": "component",
+                        "component": "library.search.history",
+                        "style": "textButton.catalogueIcon",
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 23
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-queue-count",
+                        "type": "component",
+                        "component": "queue.count",
+                        "style": "label.data",
+                        "height": 24,
+                        "grow": 1
+                      }
+                    ],
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-studio-queue-body",
+                    "type": "stack",
+                    "grow": 1,
+                    "children": [
+                      {
+                        "id": "live-branch-00--studio-studio-queue",
+                        "type": "component",
+                        "component": "queue.table",
+                        "style": "table.default",
+                        "presentation": "table",
+                        "anchors": {
+                          "top": 0,
+                          "right": 0,
+                          "bottom": 0,
+                          "left": 0
+                        },
+                        "focusOrder": 24
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-empty",
+                        "type": "component",
+                        "component": "queue.empty",
+                        "style": "label.muted",
+                        "anchors": {
+                          "top": 0,
+                          "right": 0,
+                          "bottom": 0,
+                          "left": 0
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "live-branch-00--studio-studio-queue-actions",
+                    "type": "row",
+                    "height": 32,
+                    "gap": 6,
+                    "align": "center",
+                    "children": [
+                      {
+                        "id": "live-branch-00--studio-studio-remove",
+                        "type": "component",
+                        "component": "queue.remove",
+                        "style": "textButton.iconNeutral",
+                        "width": 32,
+                        "height": 32,
+                        "focusOrder": 25
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-up",
+                        "type": "component",
+                        "component": "queue.moveUp",
+                        "style": "textButton.iconNeutral",
+                        "width": 32,
+                        "height": 32,
+                        "focusOrder": 26
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-down",
+                        "type": "component",
+                        "component": "queue.moveDown",
+                        "style": "textButton.iconNeutral",
+                        "width": 32,
+                        "height": 32,
+                        "focusOrder": 27
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-clear",
+                        "type": "component",
+                        "component": "queue.clear",
+                        "style": "textButton.default",
+                        "width": 70,
+                        "height": 32,
+                        "focusOrder": 28
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-action-gap",
+                        "type": "visual",
+                        "style": "surface.default",
+                        "grow": 1
+                      }
+                    ],
+                    "shrink": 0
+                  }
+                ],
+                "shrink": 1,
+                "grow": 1,
+                "minHeight": 204,
+                "visibleWhen": "view.queueOpen",
+                "height": "100%"
+              },
+              {
+                "id": "live-branch-00--studio-body-console-browser",
+                "type": "column",
+                "visibleWhen": "view.effectsBrowserOpen",
+                "padding": 8,
+                "gap": 4,
+                "children": [
+                  {
+                    "id": "live-branch-00--studio-body-console-effects-browser-close",
+                    "type": "component",
+                    "component": "effects.browser.close",
+                    "style": "textButton.default",
+                    "height": 30,
+                    "focusOrder": 29,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-rack-search",
+                    "type": "component",
+                    "component": "effects.filter",
+                    "style": "textEditor.default",
+                    "grow": 1,
+                    "focusOrder": 30,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-rack-type",
+                    "type": "component",
+                    "component": "effects.typeFilter",
+                    "style": "comboBox.default",
+                    "focusOrder": 31,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-rack-vendor",
+                    "type": "component",
+                    "component": "effects.manufacturerFilter",
+                    "style": "comboBox.default",
+                    "focusOrder": 32,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-rack-format",
+                    "type": "component",
+                    "component": "effects.formatFilter",
+                    "style": "comboBox.default",
+                    "focusOrder": 33,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-rack-catalog",
+                    "type": "component",
+                    "component": "effects.catalog",
+                    "style": "comboBox.default",
+                    "grow": 1,
+                    "focusOrder": 34
+                  },
+                  {
+                    "id": "live-branch-00--studio-rack-scope",
+                    "type": "component",
+                    "component": "effects.scope",
+                    "style": "comboBox.default",
+                    "focusOrder": 35,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-rack-insert",
+                    "type": "component",
+                    "component": "effects.add",
+                    "style": "textButton.iconPrimary",
+                    "height": 30,
+                    "focusOrder": 36,
+                    "shrink": 0
+                  }
+                ]
+              }
+            ]
           }
         ]
       }

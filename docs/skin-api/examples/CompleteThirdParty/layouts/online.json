@@ -530,10 +530,10 @@
         "id": "room-library-64",
         "type": "component",
         "component": "app.status",
-        "style": "label.default",
+        "style": "label.playerNotice",
         "anchors": {
           "left": 180,
-          "right": 64,
+          "right": 16,
           "bottom": 112
         },
         "zIndex": 50,
@@ -1088,10 +1088,10 @@
             "id": "live-branch-00--room-library-129",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "anchors": {
               "left": 180,
-              "right": 64,
+              "right": 16,
               "bottom": 112
             },
             "zIndex": 50,
@@ -1761,10 +1761,10 @@
             "id": "room-library-129",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "anchors": {
               "left": 180,
-              "right": 64,
+              "right": 16,
               "bottom": 112
             },
             "zIndex": 50,
@@ -2324,10 +2324,10 @@
             "id": "live-branch-02--room-library-64",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "anchors": {
               "left": 180,
-              "right": 64,
+              "right": 16,
               "bottom": 112
             },
             "zIndex": 50,

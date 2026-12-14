@@ -10,7 +10,18 @@
     "workspaceSelection": "components/workspace-selection.json",
     "panelInsertion": "components/panelInsertion.json",
     "bitmapPanel": "components/bitmap-panel.json",
-    "tapeVuFace": "components/tape-vu-face.json"
+    "tapeVuFace": "components/tape-vu-face.json",
+    "exampleInspector": {
+      "renderer": "components/surface-card.json",
+      "slots": {
+        "inspector.surface": "surface.consoleFace",
+        "inspector.knob": "rotarySlider.consoleKnob",
+        "inspector.plot": "surface.consoleGlass",
+        "inspector.button": "textButton.default",
+        "inspector.field": "textEditor.default",
+        "inspector.label": "label.data"
+      }
+    }
   },
   "linearSlider": {
     "seek": "components/seek-slider.json",
@@ -60,6 +71,49 @@
         "row.gain": "linearSlider.default",
         "row.mute": "toggleButton.default",
         "row.solo": "toggleButton.default"
+      }
+    },
+    "strips": {
+      "renderer": "components/channel-strip-rail.json",
+      "slots": {
+        "row.surface": "surface.listRow",
+        "row.source": "label.data",
+        "row.destination": "label.muted",
+        "row.peak": "label.muted",
+        "row.gain": "linearSlider.stripGain",
+        "row.mute": "toggleButton.default",
+        "row.solo": "toggleButton.default",
+        "row.meter": "progressBar.stripMeter",
+        "row.editStrip": "textButton.default",
+        "panel.closeStrip": "textButton.default",
+        "panel.strip": "outputCalibration.default"
+      }
+    },
+    "exampleConsole": {
+      "renderer": "components/console-bank.json",
+      "slots": {
+        "strip.surface": "surface.card",
+        "strip.name": "label.data",
+        "strip.gain": "label.consoleReadout",
+        "strip.peak": "label.consoleReadout",
+        "strip.fader": "linearSlider.consoleFader",
+        "strip.meter": "progressBar.consoleLed",
+        "strip.mute": "toggleButton.consoleMute",
+        "strip.solo": "toggleButton.consoleSolo",
+        "master.vu": "outputStage.consoleMaster",
+        "master.surround": "outputStage.consoleSurround",
+        "master.map": "textButton.speakerMap",
+        "master.groups": "textButton.speakerGroups",
+        "view.tab": "textButton.roomMode",
+        "master.speakers": "textButton.roomMode",
+        "master.objects": "textButton.roomMode",
+        "master.combined": "textButton.roomMode",
+        "master.resetView": "textButton.roomReset",
+        "master.surface": "surface.studio",
+        "strip.action": "textButton.default",
+        "strip.route": "textButton.neutral",
+        "strip.insertSlot": "textButton.neutral",
+        "strip.sendSlot": "textButton.default"
       }
     }
   },
@@ -152,6 +206,16 @@
         "calibration.delayLabel": "label.muted",
         "calibration.delay": "textEditor.default",
         "calibration.polarity": "textButton.default",
+        "calibration.eqResponse": "surface.default",
+        "calibration.eqBandLabel": "label.muted",
+        "calibration.eqBand": "comboBox.default",
+        "calibration.eqBypass": "textButton.default",
+        "calibration.eqFrequencyLabel": "label.muted",
+        "calibration.eqFrequency": "textEditor.default",
+        "calibration.eqGainLabel": "label.muted",
+        "calibration.eqGain": "textEditor.default",
+        "calibration.eqQLabel": "label.muted",
+        "calibration.eqQ": "textEditor.default",
         "calibration.signalLabel": "label.muted",
         "calibration.signal": "comboBox.default",
         "calibration.levelLabel": "label.muted",

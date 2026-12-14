@@ -1,0 +1,142 @@
+{
+  "apiVersion": 1,
+  "target": "progressBar",
+  "layers": [
+    {
+      "id": "well",
+      "type": "rect",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "fill": {
+        "$ref": "colors.console.ledWell"
+      }
+    },
+    {
+      "id": "nominal-unlit",
+      "type": "rect",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "bounds.height * (1 - 0.6461133)"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": {
+          "$expr": "bounds.height * (0.6461133 - 0)"
+        }
+      },
+      "fill": {
+        "$ref": "colors.console.ledNominal"
+      },
+      "opacity": 0.115
+    },
+    {
+      "id": "nominal",
+      "type": "rect",
+      "visible": {
+        "$expr": "value.normalized > 0"
+      },
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "bounds.height * (1 - min(value.normalized, 0.6461133))"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": {
+          "$expr": "bounds.height * max(0, min(value.normalized, 0.6461133) - 0)"
+        }
+      },
+      "fill": {
+        "$ref": "colors.console.ledNominal"
+      }
+    },
+    {
+      "id": "warn-unlit",
+      "type": "rect",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "bounds.height * (1 - 0.8126519)"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": {
+          "$expr": "bounds.height * (0.8126519 - 0.6461133)"
+        }
+      },
+      "fill": {
+        "$ref": "colors.console.ledWarn"
+      },
+      "opacity": 0.115
+    },
+    {
+      "id": "warn",
+      "type": "rect",
+      "visible": {
+        "$expr": "value.normalized > 0.6461133"
+      },
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "bounds.height * (1 - min(value.normalized, 0.8126519))"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": {
+          "$expr": "bounds.height * max(0, min(value.normalized, 0.8126519) - 0.6461133)"
+        }
+      },
+      "fill": {
+        "$ref": "colors.console.ledWarn"
+      }
+    },
+    {
+      "id": "clip-unlit",
+      "type": "rect",
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "bounds.height * (1 - 1)"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": {
+          "$expr": "bounds.height * (1 - 0.8126519)"
+        }
+      },
+      "fill": {
+        "$ref": "colors.console.ledClip"
+      },
+      "opacity": 0.115
+    },
+    {
+      "id": "clip",
+      "type": "rect",
+      "visible": {
+        "$expr": "value.normalized > 0.8126519"
+      },
+      "frame": {
+        "x": 0,
+        "y": {
+          "$expr": "bounds.height * (1 - min(value.normalized, 1))"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": {
+          "$expr": "bounds.height * max(0, min(value.normalized, 1) - 0.8126519)"
+        }
+      },
+      "fill": {
+        "$ref": "colors.console.ledClip"
+      }
+    }
+  ]
+}

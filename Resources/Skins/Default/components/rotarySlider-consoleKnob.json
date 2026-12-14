@@ -1,0 +1,65 @@
+{
+  "apiVersion": 1,
+  "target": "rotarySlider",
+  "layers": [
+    {
+      "id": "dial",
+      "type": "ellipse",
+      "frame": {
+        "x": {
+          "$expr": "(bounds.width - min(bounds.width, bounds.height) * 0.66) * 0.5"
+        },
+        "y": {
+          "$expr": "(bounds.height - min(bounds.width, bounds.height) * 0.66) * 0.5"
+        },
+        "width": {
+          "$expr": "min(bounds.width, bounds.height) * 0.66"
+        },
+        "height": {
+          "$expr": "min(bounds.width, bounds.height) * 0.66"
+        }
+      },
+      "fill": "#363638FF",
+      "stroke": {
+        "color": "#FFFFFF1C",
+        "width": 0.95,
+        "placement": "inside"
+      }
+    }
+  ],
+  "variants": {
+    "hover": {
+      "dial.fill": "#424244FF",
+      "dial.stroke.color": "#FFFFFF4C"
+    },
+    "pressed": {
+      "dial.fill": "#272729FF"
+    },
+    "focused": {
+      "dial.stroke.color": {
+        "$ref": "colors.console.focus"
+      },
+      "dial.stroke.width": 1.5
+    },
+    "disabled": {
+      "dial.opacity": 0.45
+    }
+  },
+  "controlStyle": {
+    "trackBounds": {
+      "x": {
+        "$expr": "(bounds.width - min(bounds.width, bounds.height) * 0.66) * 0.5"
+      },
+      "y": {
+        "$expr": "(bounds.height - min(bounds.width, bounds.height) * 0.66) * 0.5"
+      },
+      "width": {
+        "$expr": "min(bounds.width, bounds.height) * 0.66"
+      },
+      "height": {
+        "$expr": "min(bounds.width, bounds.height) * 0.66"
+      }
+    },
+    "thumbRadius": 4
+  }
+}

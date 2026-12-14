@@ -2545,10 +2545,13 @@ public:
                 if (skin == nullptr) continue;
                 FaultRecorder sink;
                 SkinRenderer renderer;
+                // Inspect the fully open menu. SkinPopupFirstFrame exercises the entrance animation.
+                SkinAnimationEngine animations;
+                animations.setReduceMotionEnabled (true);
                 JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String&)
                 {
                     return JuceSkinAdapter::RuntimeBinding {
-                        skin->resolveStyle (target, skinRenderTargetName (target) + "." + suffix), nullptr, &sink, true
+                        skin->resolveStyle (target, skinRenderTargetName (target) + "." + suffix), &animations, &sink, true
                     };
                 }, renderer);
                 juce::Component host;

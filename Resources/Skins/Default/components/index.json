@@ -151,12 +151,42 @@
     "tapeData": "components/tape-data.json",
     "tapeInsetText": "components/tape-inset-text.json",
     "listeningLibraryEmpty": "components/listeningLibraryEmpty.json",
-    "studioLibraryEmpty": "components/studioLibraryEmpty.json"
+    "studioLibraryEmpty": "components/studioLibraryEmpty.json",
+    "studioStripName": "components/studio-strip-name.json",
+    "listeningStripName": "components/listening-strip-name.json",
+    "studioStripGain": "components/studio-strip-gain.json",
+    "listeningStripGain": "components/listening-strip-gain.json",
+    "studioStripPeak": "components/studio-strip-peak.json",
+    "listeningStripPeak": "components/listening-strip-peak.json",
+    "consoleLeftDark": "components/label-console-left-dark.json",
+    "consoleLeftLight": "components/label-console-left-light.json"
   },
   "textButton": {
     "studio": "components/studio-button.json",
     "studioNeutral": "components/studioFieldAction.json",
     "studioPrimary": "components/studio-primary-button.json",
+    "studioStripAction": "components/studio-strip-action.json",
+    "listeningStripAction": "components/listening-strip-action.json",
+    "consoleLeadingDark": {
+      "renderer": "components/console-leading-dark.json",
+      "slots": {
+        "icon.add": "surface.studioIcon",
+        "icon.reload": "surface.studioIcon"
+      }
+    },
+    "consoleGhostDark": "components/console-ghost-dark.json",
+    "consoleLeadingLight": {
+      "renderer": "components/console-leading-light.json",
+      "slots": {
+        "icon.add": "surface.listeningIcon",
+        "icon.reload": "surface.listeningIcon"
+      }
+    },
+    "consoleGhostLight": "components/console-ghost-light.json",
+    "consoleTabDark": "components/console-tab-dark.json",
+    "consoleTabLight": "components/console-tab-light.json",
+    "consoleSwitchDark": "components/console-switch-dark.json",
+    "consoleSwitchLight": "components/console-switch-light.json",
     "studioIconNeutral": {
       "renderer": "components/studio-icon-button.json",
       "slots": {
@@ -760,7 +790,9 @@
     "studio": "components/studio-combo-box.json",
     "studioCollectionName": "components/studio-collection-name.json",
     "listeningCollectionName": "components/listening-collection-name.json",
+    "consoleSelectorLight": "components/console-selector-light.json",
     "listeningRoomPreset": "components/listeningRoomPreset.json",
+    "consoleSelectorDark": "components/console-selector-dark.json",
     "studioRoomPreset": "components/studioRoomPreset.json",
     "lyricsFontListening": {
       "renderer": "components/listening-combo-box.json",
@@ -781,7 +813,9 @@
     "studio": "components/studio-text-editor.json",
     "listening": "components/listening-text-editor.json",
     "listeningReadOnlyNotice": "components/listeningReadOnlyNotice.json",
-    "studioReadOnlyNotice": "components/studioReadOnlyNotice.json"
+    "studioReadOnlyNotice": "components/studioReadOnlyNotice.json",
+    "consoleReadoutDark": "components/textEditor-console-dark.json",
+    "consoleReadoutLight": "components/textEditor-console-light.json"
   },
   "linearSlider": {
     "studio": "components/studio-linear-slider.json",
@@ -791,18 +825,26 @@
     "listeningSeek": "components/listening-seek-slider.json",
     "studioSeek": "components/studio-seek-slider.json",
     "tapeSeek": "components/tape-seek.json",
-    "tapeVuReference": "components/tape-vu-reference.json"
+    "tapeVuReference": "components/tape-vu-reference.json",
+    "studioStripGain": "components/studio-strip-fader.json",
+    "listeningStripGain": "components/listening-strip-fader.json",
+    "consoleFaderDark": "components/console-fader-dark.json",
+    "consoleFaderLight": "components/console-fader-light.json"
   },
   "rotarySlider": {
     "listening": "components/listeningCompactKnob.json",
     "darkListening": "components/studioCompactKnob.json",
     "listeningCompactKnob": "components/listeningCompactKnob.json",
     "studioCompactKnob": "components/studioCompactKnob.json",
-    "tapeVolume": "components/tape-volume.json"
+    "tapeVolume": "components/tape-volume.json",
+    "consoleKnob": "components/rotarySlider-consoleKnob.json",
+    "consoleVolume": "components/console-volume.json"
   },
   "progressBar": {
     "listening": "components/listening-progress-bar.json",
-    "studio": "components/studio-progress-bar.json"
+    "studio": "components/studio-progress-bar.json",
+    "studioStripMeter": "components/studio-strip-meter.json",
+    "listeningStripMeter": "components/listening-strip-meter.json"
   },
   "scrollBar": {
     "default": "components/listening-scroll-bar.json",
@@ -873,7 +915,7 @@
       "slots": {
         "header.surface": "surface.studioListRow",
         "header.text": "label.studioTable",
-        "row.surface": "surface.studioTrackRow",
+        "row.surface": "surface.studioQueueRow",
         "cell.title": "label.studioQueueTitle",
         "cell.location": "label.studioTableMetadata",
         "cell.duration": "label.studioTable"
@@ -884,7 +926,7 @@
       "slots": {
         "header.surface": "surface.listeningListRow",
         "header.text": "label.listeningTable",
-        "row.surface": "surface.listeningTrackRow",
+        "row.surface": "surface.listeningQueueRow",
         "cell.title": "label.listeningQueueTitle",
         "cell.location": "label.listeningTableMetadata",
         "cell.duration": "label.listeningTable"
@@ -953,6 +995,10 @@
     "listeningSwitcher": "components/listening-switcher.json",
     "studioSkinCard": "components/studio-skin-card.json",
     "studioReadOnlyRow": "components/studio-read-only-row.json",
+    "studioStripCard": "components/studio-strip-surface.json",
+    "listeningStripCard": "components/listening-strip-surface.json",
+    "studioEqPlot": "components/studio-eq-plot.json",
+    "listeningEqPlot": "components/listening-eq-plot.json",
     "studioRepeatIcon": "components/studio-repeat-icon.json",
     "listeningRepeatIcon": "components/listening-repeat-icon.json",
     "studioDragHandle": "components/studio-drag-handle.json",
@@ -1023,7 +1069,33 @@
     "tapeCounter": "components/tape-counter.json",
     "tapePlayKeyInk": "components/tape-play-key-ink.json",
     "tapeAuxKeyInk": "components/tape-aux-key-ink.json",
-    "tapeInsetPanel": "components/tape-counter.json"
+    "tapeInsetPanel": "components/tape-counter.json",
+    "consolePlotLight": "components/surface-consolePlotLight.json",
+    "consolePlotDark": "components/surface-consolePlotDark.json",
+    "consoleLightInspector": {
+      "renderer": "components/surface-consoleLightInspector.json",
+      "slots": {
+        "inspector.surface": "surface.consoleLightInspector",
+        "inspector.knob": "rotarySlider.consoleKnob",
+        "inspector.plot": "surface.consolePlotLight",
+        "inspector.button": "textButton.consoleGhostLight",
+        "inspector.field": "textEditor.consoleReadoutLight",
+        "inspector.label": "label.consoleLeftLight"
+      }
+    },
+    "consoleDarkInspector": {
+      "renderer": "components/surface-consoleDarkInspector.json",
+      "slots": {
+        "inspector.surface": "surface.consoleDarkInspector",
+        "inspector.knob": "rotarySlider.consoleKnob",
+        "inspector.plot": "surface.consolePlotDark",
+        "inspector.button": "textButton.consoleGhostDark",
+        "inspector.field": "textEditor.consoleReadoutDark",
+        "inspector.label": "label.consoleLeftDark"
+      }
+    },
+    "listeningQueueRow": "components/listening-queue-row.json",
+    "studioQueueRow": "components/studio-queue-row.json"
   },
   "artwork": {
     "listening": {
@@ -1150,7 +1222,8 @@
     "liveLevel": "components/live-level.json",
     "listeningLiveMeter": "components/listeningLiveMeter.json",
     "studioLiveMeter": "components/studioLiveMeter.json",
-    "tapeVu": "components/tape-vu.json"
+    "tapeVu": "components/tape-vu.json",
+    "consoleMaster": "components/outputStage-consoleMaster.json"
   },
   "channelMap": {
     "listening": {
@@ -1293,6 +1366,92 @@
         "row.gain": "linearSlider.listeningGain",
         "row.mute": "toggleButton.lightStudioMixerMute",
         "row.solo": "toggleButton.lightStudioMixerSolo"
+      }
+    },
+    "stripStudio": {
+      "renderer": "components/channel-strip-rail.json",
+      "slots": {
+        "row.surface": "surface.studioStripCard",
+        "row.source": "label.studioStripName",
+        "row.destination": "label.studioStripGain",
+        "row.peak": "label.studioStripPeak",
+        "row.gain": "linearSlider.studioStripGain",
+        "row.mute": "toggleButton.studioMixerMute",
+        "row.solo": "toggleButton.studioMixerSolo",
+        "row.meter": "progressBar.studioStripMeter",
+        "row.editStrip": "textButton.studioStripAction",
+        "panel.closeStrip": "textButton.studioStripAction",
+        "panel.strip": "outputCalibration.studio"
+      }
+    },
+    "stripLightStudio": {
+      "renderer": "components/channel-strip-rail.json",
+      "slots": {
+        "row.surface": "surface.listeningStripCard",
+        "row.source": "label.listeningStripName",
+        "row.destination": "label.listeningStripGain",
+        "row.peak": "label.listeningStripPeak",
+        "row.gain": "linearSlider.listeningStripGain",
+        "row.mute": "toggleButton.lightStudioMixerMute",
+        "row.solo": "toggleButton.lightStudioMixerSolo",
+        "row.meter": "progressBar.listeningStripMeter",
+        "row.editStrip": "textButton.listeningStripAction",
+        "panel.closeStrip": "textButton.listeningStripAction",
+        "panel.strip": "outputCalibration.listening"
+      }
+    },
+    "consoleLight": {
+      "renderer": "components/channelMixer-consoleLight.json",
+      "slots": {
+        "strip.surface": "surface.listeningStripCard",
+        "strip.name": "label.listeningStripName",
+        "strip.gain": "label.listeningStripGain",
+        "strip.peak": "label.listeningStripPeak",
+        "strip.fader": "linearSlider.consoleFaderLight",
+        "strip.meter": "progressBar.consoleLed",
+        "strip.mute": "toggleButton.lightStudioMixerMute",
+        "strip.solo": "toggleButton.lightStudioMixerSolo",
+        "master.vu": "outputStage.consoleMaster",
+        "master.surround": "outputStage.consoleSurround",
+        "master.map": "textButton.speakerMap",
+        "master.groups": "textButton.speakerGroups",
+        "master.speakers": "textButton.consoleGhostLight",
+        "master.objects": "textButton.consoleGhostLight",
+        "master.combined": "textButton.consoleGhostLight",
+        "master.resetView": "textButton.consoleLeadingLight",
+        "master.surface": "surface.listeningStripCard",
+        "view.tab": "textButton.consoleTabLight",
+        "strip.action": "textButton.consoleSwitchLight",
+        "strip.route": "textButton.consoleGhostLight",
+        "strip.insertSlot": "textButton.consoleGhostLight",
+        "strip.sendSlot": "textButton.consoleGhostLight"
+      }
+    },
+    "consoleDark": {
+      "renderer": "components/channelMixer-consoleDark.json",
+      "slots": {
+        "strip.surface": "surface.studioStripCard",
+        "strip.name": "label.studioStripName",
+        "strip.gain": "label.studioStripGain",
+        "strip.peak": "label.studioStripPeak",
+        "strip.fader": "linearSlider.consoleFaderDark",
+        "strip.meter": "progressBar.consoleLed",
+        "strip.mute": "toggleButton.studioMixerMute",
+        "strip.solo": "toggleButton.studioMixerSolo",
+        "master.vu": "outputStage.consoleMaster",
+        "master.surround": "outputStage.consoleSurround",
+        "master.map": "textButton.speakerMap",
+        "master.groups": "textButton.speakerGroups",
+        "master.speakers": "textButton.consoleGhostDark",
+        "master.objects": "textButton.consoleGhostDark",
+        "master.combined": "textButton.consoleGhostDark",
+        "master.resetView": "textButton.consoleLeadingDark",
+        "master.surface": "surface.studioStripCard",
+        "view.tab": "textButton.consoleTabDark",
+        "strip.action": "textButton.consoleSwitchDark",
+        "strip.route": "textButton.consoleGhostDark",
+        "strip.insertSlot": "textButton.consoleGhostDark",
+        "strip.sendSlot": "textButton.consoleGhostDark"
       }
     }
   },
@@ -1447,6 +1606,16 @@
         "calibration.delayLabel": "label.studioData",
         "calibration.delay": "textEditor.studio",
         "calibration.polarity": "textButton.studioNeutral",
+        "calibration.eqResponse": "surface.studioEqPlot",
+        "calibration.eqBandLabel": "label.studioData",
+        "calibration.eqBand": "comboBox.studio",
+        "calibration.eqBypass": "textButton.consoleGhostDark",
+        "calibration.eqFrequencyLabel": "label.studioData",
+        "calibration.eqFrequency": "textEditor.studio",
+        "calibration.eqGainLabel": "label.studioData",
+        "calibration.eqGain": "textEditor.studio",
+        "calibration.eqQLabel": "label.studioData",
+        "calibration.eqQ": "textEditor.studio",
         "calibration.signalLabel": "label.studioData",
         "calibration.signal": "comboBox.studio",
         "calibration.levelLabel": "label.studioData",
@@ -1467,6 +1636,16 @@
         "calibration.delayLabel": "label.listeningData",
         "calibration.delay": "textEditor.listening",
         "calibration.polarity": "textButton.listeningNeutral",
+        "calibration.eqResponse": "surface.listeningEqPlot",
+        "calibration.eqBandLabel": "label.listeningData",
+        "calibration.eqBand": "comboBox.listening",
+        "calibration.eqBypass": "textButton.consoleGhostLight",
+        "calibration.eqFrequencyLabel": "label.listeningData",
+        "calibration.eqFrequency": "textEditor.listening",
+        "calibration.eqGainLabel": "label.listeningData",
+        "calibration.eqGain": "textEditor.listening",
+        "calibration.eqQLabel": "label.listeningData",
+        "calibration.eqQ": "textEditor.listening",
         "calibration.signalLabel": "label.listeningData",
         "calibration.signal": "comboBox.listening",
         "calibration.levelLabel": "label.listeningData",
@@ -1487,6 +1666,16 @@
         "calibration.delayLabel": "label.listeningData",
         "calibration.delay": "textEditor.listening",
         "calibration.polarity": "textButton.listeningNeutral",
+        "calibration.eqResponse": "surface.listeningEqPlot",
+        "calibration.eqBandLabel": "label.listeningData",
+        "calibration.eqBand": "comboBox.listening",
+        "calibration.eqBypass": "textButton.consoleGhostLight",
+        "calibration.eqFrequencyLabel": "label.listeningData",
+        "calibration.eqFrequency": "textEditor.listening",
+        "calibration.eqGainLabel": "label.listeningData",
+        "calibration.eqGain": "textEditor.listening",
+        "calibration.eqQLabel": "label.listeningData",
+        "calibration.eqQ": "textEditor.listening",
         "calibration.signalLabel": "label.listeningData",
         "calibration.signal": "comboBox.listening",
         "calibration.levelLabel": "label.listeningData",

@@ -1,0 +1,137 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "body",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 3,
+      "fill": "#FFFFFF0B",
+      "stroke": {
+        "color": "#00000000",
+        "width": 0.65
+      }
+    },
+    {
+      "id": "interaction",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "fill": {
+        "$ref": "colors.studio.text"
+      },
+      "opacity": 0,
+      "radius": 3
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 3,
+      "fill": "#00000000",
+      "opacity": 0,
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.focus"
+        },
+        "width": 1.25,
+        "placement": "inside"
+      }
+    },
+    {
+      "id": "label",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds",
+        "inset": {
+          "left": 2,
+          "right": 2
+        }
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceMedium"
+      },
+      "fontSize": 12,
+      "color": {
+        "$ref": "colors.studio.text"
+      },
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    }
+  ],
+  "variants": {
+    "selected": {
+      "body.fill": {
+        "$ref": "colors.studio.selection"
+      },
+      "body.stroke.color": {
+        "$ref": "colors.studio.border"
+      },
+      "label.color": {
+        "$ref": "colors.studio.text"
+      }
+    },
+    "hover": {
+      "interaction.opacity": {
+        "$ref": "metrics.controlHoverOpacity"
+      },
+      "label.color": {
+        "$ref": "colors.studio.text"
+      }
+    },
+    "pressed": {
+      "interaction.opacity": {
+        "$ref": "metrics.controlPressedOpacity"
+      },
+      "label.color": {
+        "$ref": "colors.studio.text"
+      }
+    },
+    "disabled": {
+      "body.opacity": 0.4,
+      "label.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      },
+      "focus.opacity": 0,
+      "interaction.opacity": 0
+    },
+    "focused": {
+      "focus.opacity": 1
+    }
+  },
+  "transitions": {
+    "selected": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "body.fill",
+        "label.color"
+      ]
+    },
+    "hover": {
+      "durationMs": {
+        "$ref": "durations.workspaceFast"
+      },
+      "easing": "easeOut",
+      "properties": [
+        "interaction.opacity",
+        "label.color"
+      ]
+    }
+  }
+}

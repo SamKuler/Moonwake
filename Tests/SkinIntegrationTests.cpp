@@ -103,7 +103,7 @@ std::optional<SkinPackage> completeFixture (const SkinPackage& foundationPackage
             "\"listening\":\"layouts/listening.json\","
             "\"effects\":\"layouts/effects.json\","
             "\"settings\":\"layouts/settings.json\"}",
-            1, "0.13.0", "\"tokens\",\"renderers\",\"layouts\"")) },
+            1, "0.14.0", "\"tokens\",\"renderers\",\"layouts\"")) },
         { "tokens.json", bytes (
             "{\"colors\":{\"fixture\":\"#336699FF\",\"control\":\"#010203FF\"},"
             "\"durations\":{\"fast\":333},\"metrics\":{\"radius\":16},"
@@ -745,7 +745,8 @@ public:
             namedStyle.getDynamicObject()->setProperty ("renderer", "components/named-mixer.json");
             mixers.getDynamicObject()->setProperty ("named", namedStyle);
             auto layout = foundationPackage.readText ("layouts/studio.json", report)
-                .replace ("channelMixer.default", "channelMixer.named");
+                .replace ("\"console.mixer\"", "\"output.mixer\"")
+                .replace ("\"channelMixer.console\"", "\"channelMixer.named\"");
             std::vector<SkinPackage::EmbeddedFile> files;
             for (const auto& path : foundationPackage.listFiles())
             {
@@ -815,6 +816,17 @@ public:
                     index.getDynamicObject()->removeProperty ("onlineCatalog");
                     index.getDynamicObject()->removeProperty ("musicSources");
                     index["label"].getDynamicObject()->removeProperty ("playbackTitle");
+                    for (const auto& group : index.getDynamicObject()->getProperties())
+                    {
+                        auto* styles = group.value.getDynamicObject();
+                        juce::StringArray consoleStyles;
+                        for (const auto& style : styles->getProperties())
+                            if (style.name.toString().startsWith ("console")) consoleStyles.add (style.name.toString());
+                        for (const auto& style : consoleStyles) styles->removeProperty (style);
+                    }
+                    index["channelMixer"].getDynamicObject()->removeProperty ("strips");
+                    index["linearSlider"].getDynamicObject()->removeProperty ("stripGain");
+                    index["progressBar"].getDynamicObject()->removeProperty ("stripMeter");
                     for (const auto* tableStyle : { "default", "list" })
                         index["table"][tableStyle]["slots"].getDynamicObject()->setProperty ("cell.title", "label.default");
                     files.push_back ({ path, bytes (juce::JSON::toString (index)) });
@@ -835,8 +847,10 @@ public:
                     {
                         if (node.hasProperty ("child")) self (self, node["child"]);
                         const auto condition = node["visibleWhen"].toString();
-                        if (condition.isNotEmpty() && ! condition.contains ("view.queueOpen")
-                            && ! condition.contains ("view.lyricsOpen"))
+                        if (condition == "view.queueOpen or view.effectsBrowserOpen")
+                            node.getDynamicObject()->setProperty ("visibleWhen", "view.queueOpen");
+                        else if (condition.isNotEmpty() && ! condition.contains ("view.queueOpen")
+                                 && ! condition.contains ("view.lyricsOpen"))
                             node.getDynamicObject()->removeProperty ("visibleWhen");
                         if (node["presentation"].toString() == "fitRows")
                             node.getDynamicObject()->removeProperty ("presentation");
@@ -1140,6 +1154,20 @@ public:
             }
         }
 
+        beginTest ("console slot overrides require the first host with those slots");
+        for (const auto* version : { "0.13.0", "0.14.0" })
+        {
+            SkinValidationReport report;
+            const auto package = embedded ("console-slot-version", {
+                { "manifest.json", bytes (manifestFor ("test.console-slots", R"("components":"components/index.json")", 1, version, R"("renderers")")) },
+                { "components/index.json", bytes (R"({"channelMixer":{"custom":{"renderer":"components/panel.json","slots":{"master.vu":"outputStage.default"}}}})") },
+                { "components/panel.json", foundationPackage.readBinary ("components/channelMixer-console.json", report) }
+            }, report);
+            const auto skin = package ? SkinCompiler::compile (*package, foundation, report) : nullptr;
+            expect ((skin != nullptr) == (juce::String (version) == "0.14.0"), report.toText());
+            expect (report.hasCode ("COMPAT005") == (juce::String (version) == "0.13.0"), report.toText());
+        }
+
         beginTest ("the public globe material belongs to the 0.13 Online button contract");
         for (const auto* version : { "0.12.0", "0.13.0" })
         {
@@ -1164,6 +1192,45 @@ public:
             }, report);
             expect ((package && SkinCompiler::compile (*package, foundation, report)) == (juce::String (version) == "0.13.0"), report.toText());
             expect (report.hasCode ("COMPAT005") == (juce::String (version) == "0.12.0"), report.toText());
+        }
+
+        beginTest ("VU detector readings require the 0.14 renderer contract");
+        for (const auto* version : { "0.13.0", "0.14.0" })
+        {
+            SkinValidationReport report;
+            const auto package = embedded ("vu-meter", {
+                { "manifest.json", bytes (manifestFor ("test.vu-meter", R"("components":"components/index.json")", 1, version, R"("renderers")")) },
+                { "components/index.json", bytes (R"({"outputStage":{"vu":"components/vu.json"}})") },
+                { "components/vu.json", bytes (R"({"apiVersion":1,"target":"outputStage","layers":[{"id":"level","type":"rect","frame":{"x":0,"y":0,"width":{"$expr":"meter.channels[0].vuRatio * 10"},"height":{"$expr":"60 + meter.channels[1].vuDb"}},"fill":"#FFFFFFFF"}]})") }
+            }, report);
+            expect ((package && SkinCompiler::compile (*package, foundation, report)) == (juce::String (version) == "0.14.0"), report.toText());
+            expect (report.hasCode ("COMPAT005") == (juce::String (version) == "0.13.0"), report.toText());
+        }
+
+        beginTest ("Output format requires app 0.14");
+        for (const auto* version : { "0.13.0", "0.14.0" })
+        {
+            SkinValidationReport report;
+            const auto package = embedded ("output-format", {
+                { "manifest.json", bytes (manifestFor ("test.output-format", R"("components":"components/index.json")", 1, version, R"("renderers")")) },
+                { "components/index.json", bytes (R"({"outputStage":{"route":"components/route.json"}})") },
+                { "components/route.json", bytes (R"({"apiVersion":1,"target":"outputStage","layers":[{"id":"status","type":"rect","visible":{"$expr":"output.formatText != ''"},"frame":{"x":0,"y":0,"width":10,"height":10},"fill":"#FFFFFFFF"}]})") }
+            }, report);
+            expect ((package && SkinCompiler::compile (*package, foundation, report)) == (juce::String (version) == "0.14.0"), report.toText());
+            expect (report.hasCode ("COMPAT005") == (juce::String (version) == "0.13.0"), report.toText());
+        }
+
+        beginTest ("Speaker map and meter bank fields require app 0.14");
+        for (const auto* version : { "0.13.0", "0.14.0" })
+        {
+            SkinValidationReport report;
+            const auto package = embedded ("surround-meter", {
+                { "manifest.json", bytes (manifestFor ("test.surround-meter", R"("components":"components/index.json")", 1, version, R"("renderers")")) },
+                { "components/index.json", bytes (R"({"outputStage":{"room":"components/room.json"}})") },
+                { "components/room.json", foundationPackage.readBinary ("components/console-surround.json", report) }
+            }, report);
+            expect ((package && SkinCompiler::compile (*package, foundation, report)) == (juce::String (version) == "0.14.0"), report.toText());
+            expect (report.hasCode ("COMPAT005") == (juce::String (version) == "0.13.0"), report.toText());
         }
 
         beginTest ("source and grouped Settings expressions declare app 0.13");
@@ -1373,10 +1440,10 @@ public:
             expect (channels != meter.baseLayers.end() && channels->repeatLimit >= 16,
                     "Studio meters must use the actual channel list through 9.1.6");
             expectEquals (foundation->manifest.version, juce::String ("1.0.0"));
-            expectEquals (foundation->manifest.minAppVersion, juce::String ("0.13.0"));
+            expectEquals (foundation->manifest.minAppVersion, juce::String ("0.14.0"));
             expectEquals (foundation->manifest.license, juce::String ("AGPL-3.0-only"));
             expectEquals (defaultSkin->manifest.version, juce::String ("1.1.0"));
-            expectEquals (defaultSkin->manifest.minAppVersion, juce::String ("0.13.0"));
+            expectEquals (defaultSkin->manifest.minAppVersion, juce::String ("0.14.0"));
             expectEquals (defaultSkin->manifest.license, juce::String ("AGPL-3.0-only"));
         }
 
@@ -1465,16 +1532,13 @@ public:
                                 }
                             };
                             require ("app.status");
-                            const bool tapeRack = workspace == WorkspaceMode::listening
-                                && (entry == SkinLayoutEntry::listening || entry == SkinLayoutEntry::immersive)
-                                && state.listeningView == ListeningView::artwork && state.artworkStyle == ArtworkStyle::tapeMachine;
                             if (state.liveInput)
                             {
-                                const bool transportVisible = state.controlsVisible || workspace == WorkspaceMode::studio || tapeRack;
+                                const bool transportVisible = state.controlsVisible || workspace == WorkspaceMode::studio;
                                 if (transportVisible && ! state.systemMediaAvailable)
                                 {
                                     require ("transport.liveLevel");
-                                    if (entry != SkinLayoutEntry::mini && ! tapeRack)
+                                    if (entry != SkinLayoutEntry::mini)
                                     {
                                         const auto* processing = layout->component ("transport.playPause");
                                         const auto* meter = layout->component ("transport.liveLevel");
@@ -1518,7 +1582,7 @@ public:
                                 require (state.listeningView == ListeningView::visualizer ? "visualizer.view"
                                     : state.listeningView == ListeningView::lyrics ? "lyrics.view" : "artwork.cover");
                                 if (state.controlsVisible) require ("player.view.deck");
-                                if (state.controlsVisible || tapeRack) require ("transport.playPause");
+                                if (state.controlsVisible) require ("transport.playPause");
                                 else expect (layout->component ("transport.playPause") == nullptr);
                             }
                             else if (entry != SkinLayoutEntry::mini)
@@ -1577,15 +1641,20 @@ public:
                             }
                             if (entry == SkinLayoutEntry::studio || entry == SkinLayoutEntry::effects)
                             {
-                                require ("effects.chain");
-                                expect (layout->component ("effects.chain")->presentation == "rack");
-                                expect (layout->component ("effects.browser.open") == nullptr);
-                                if (entry == SkinLayoutEntry::studio && ! state.queueOpen && ! state.effectsBrowserOpen)
+                                if (entry == SkinLayoutEntry::effects)
                                 {
-                                    require ("output.stage"); require ("output.title");
-                                    expect (layout->component ("output.stage")->bounds == layout->component ("output.mixer")->bounds,
-                                            "Meters and mixer share one display area");
+                                    require ("effects.channelSelect");
+                                    require ("effects.chain");
+                                    expect (layout->component ("effects.chain")->presentation == "rack");
                                 }
+                                else
+                                {
+                                    require ("console.mixer");
+                                    require ("console.inspector");
+                                    require ("console.racksMenu");
+                                    require ("console.addChannel");
+                                }
+                                expect (layout->component ("effects.browser.open") == nullptr);
                                 if (state.effectsBrowserOpen) { require ("effects.filter"); require ("effects.browser.list"); require ("effects.add"); require ("effects.browser.close"); }
                                 else expect (layout->component ("effects.filter") == nullptr);
                             }
@@ -1612,6 +1681,7 @@ public:
                 if (! visible || ! hidden) continue;
                 for (const auto* id : { "artwork.cover", "nowPlaying.title", "nowPlaying.artist" })
                 {
+                    if (view == ListeningView::artwork && juce::String (id).startsWith ("nowPlaying.")) continue;
                     const auto* before = visible->component (id); const auto* after = hidden->component (id);
                     expect (before && after, id);
                     if (before && after) expect (before->bounds == after->bounds, juce::String (id) + " shifted when controls hid");
@@ -1661,26 +1731,19 @@ public:
                         };
                         if (entry == SkinLayoutEntry::studio)
                         {
-                            const auto* rack = opened->component ("effects.chain");
+                            const auto* mixer = opened->component ("console.mixer");
+                            const auto* inspector = opened->component ("console.inspector");
                             const auto* queue = opened->component ("queue.table");
-                            expect (rack && queue);
-                            if (rack && queue)
-                            {
-                                expect (! rack->bounds.intersects (queue->bounds), "Native editors stay outside the queue panel");
-                                expect (rack->bounds.getWidth() < closed->component ("effects.chain")->bounds.getWidth());
-                                expect (queue->bounds.getWidth() >= 280 && queue->bounds.getHeight() >= 240);
-                            }
                             const auto* drawer = findPanel (findPanel, opened->root);
-                            expect (drawer && juce::exactlyEqual (drawer->bounds.getRight(), bounds.getRight()));
-                            if (drawer)
-                                for (const auto* id : { "effects.chain", "effects.preset.select", "effects.bypassAll",
-                                        "effects.clearTails", "effects.preset.actions", "effects.open" })
-                                {
-                                    const auto* control = opened->component (id);
-                                    expect (control && ! control->bounds.intersects (drawer->bounds) && bounds.contains (control->bounds), id);
-                                }
-                            expect (closed->component ("output.stage") && opened->component ("output.stage") == nullptr);
-                            expect (closed->component ("output.mixer") && opened->component ("output.mixer") == nullptr);
+                            expect (mixer && inspector && queue && drawer);
+                            if (mixer && inspector && queue && drawer)
+                            {
+                                expect (mixer->bounds.getWidth() < closed->component ("console.mixer")->bounds.getWidth());
+                                expect (queue->bounds.getWidth() >= 280 && queue->bounds.getHeight() >= 240);
+                                expectWithinAbsoluteError (drawer->bounds.getRight(), bounds.getRight(), 0.1f);
+                                expect (mixer->bounds.getRight() <= drawer->bounds.getX());
+                                expect (inspector->bounds.getRight() <= drawer->bounds.getX());
+                            }
                             for (const auto* id : { "transport.playPause", "transport.seek", "queue.toggle", "workspace.studio", "workspace.listening" })
                                 expect (closed->component (id)->bounds == opened->component (id)->bounds, id);
                             continue;
@@ -2512,11 +2575,12 @@ public:
         const auto package = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::defaultSkin, report);
         const auto defaultSkin = package && foundation ? SkinCompiler::compile (*package, foundation, report) : nullptr;
         expect (defaultSkin != nullptr, report.toText());
-        beginTest ("Tape rack preserves instrument proportions and exposes the active transport");
+        beginTest ("Tape uses its own transport for media and retains the monitor controls for hardware input");
         if (defaultSkin)
             for (const auto entry : { SkinLayoutEntry::listening, SkinLayoutEntry::immersive })
                 for (const auto bounds : { juce::Rectangle<float> (0, 0, 1040, 700),
                                            juce::Rectangle<float> (0, 0, 1240, 800),
+                                           juce::Rectangle<float> (0, 0, 1600, 700),
                                            juce::Rectangle<float> (0, 0, 1600, 1000) })
                     for (const auto [liveInput, systemMedia] : { std::pair { false, false },
                                                                 std::pair { true, true },
@@ -2534,168 +2598,62 @@ public:
                             return SkinLayoutEngine::resolve (defaultSkin->layouts.at (entry), bounds, 1, layoutReport,
                                                               WorkspaceMode::listening, defaultSkin.get(), state);
                         };
-                        const auto page = resolve();
-                        expect (page.has_value(), layoutReport.toText());
-                        if (! page) continue;
-                        const auto* scene = page->component ("artwork.cover");
-                        const auto* meters = page->component ("output.stage");
-                        const auto* reference = page->component ("output.vuReference");
-                        const auto* sleeve = page->component ("transport.artwork");
-                        const auto findModule = [] (const auto& self, const SkinResolvedNode& node,
-                                                    const juce::String& suffix) -> const SkinResolvedNode*
+                        juce::Rectangle<float> dockScene;
+                        for (auto style : { ArtworkStyle::cover, ArtworkStyle::vinyl, ArtworkStyle::tapeMachine })
                         {
-                            if (node.nodeId.endsWith (suffix)) return &node;
-                            for (const auto& child : node.children)
-                                if (const auto* found = self (self, child, suffix)) return found;
-                            return nullptr;
-                        };
-                        const auto* transportModule = findModule (findModule, page->root, "-transport-module");
-                        const auto* volumeModule = findModule (findModule, page->root, "-volume-module");
-                        const auto* albumModule = findModule (findModule, page->root, "-album-label");
-                        const auto* mainModule = findModule (findModule, page->root, "-main-module");
-                        const auto* outputModule = findModule (findModule, page->root, "-output-module");
-                        expect (albumModule && transportModule && mainModule && outputModule);
-                        if (albumModule && transportModule && mainModule && outputModule)
-                        {
-                            expect (mainModule->bounds.contains (albumModule->bounds)
-                                    && mainModule->bounds.contains (transportModule->bounds),
-                                    "Album information and transport occupy one continuous enclosure");
-                            expect (albumModule->style.isEmpty() && transportModule->style.isEmpty()
-                                    && mainModule->style.isNotEmpty(),
-                                    "The shared enclosure owns the bezel around album information and transport");
-                            expectWithinAbsoluteError (mainModule->bounds.getX(), albumModule->bounds.getX(), 0.1f);
-                            expectWithinAbsoluteError (mainModule->bounds.getRight(), transportModule->bounds.getRight(), 0.1f);
-                            expectWithinAbsoluteError (transportModule->bounds.getX(), albumModule->bounds.getRight() + 12.0f, 0.1f);
-                            expectWithinAbsoluteError (outputModule->bounds.getX(), mainModule->bounds.getRight() + 12.0f, 0.1f);
-                            for (const auto* module : { transportModule, outputModule })
+                            state.artworkStyle = style;
+                            const auto page = resolve();
+                            expect (page.has_value(), layoutReport.toText());
+                            if (! page) continue;
+                            const auto* scene = page->component ("artwork.cover");
+                            expect (scene && page->component ("artwork.ambience") && page->component ("artwork.actions"));
+                            if (! scene) continue;
+                            expectWithinAbsoluteError (scene->bounds.getCentreX(), bounds.getCentreX(), 1.0f);
+                            if (style == ArtworkStyle::cover) dockScene = scene->bounds;
+                            const bool integrated = style == ArtworkStyle::tapeMachine && (! liveInput || systemMedia);
+                            if (integrated)
                             {
-                                expectWithinAbsoluteError (module->bounds.getY(), albumModule->bounds.getY(), 0.1f);
-                                expectWithinAbsoluteError (module->bounds.getBottom(), albumModule->bounds.getBottom(), 0.1f,
-                                                           "Inset console modules share their top and bottom edges");
+                                expect (scene->bounds.getHeight() > dockScene.getHeight(), "The deck reclaims the dock area");
+                                for (const auto* id : { "transport.playPause", "transport.systemPlayPause",
+                                                       "transport.previous", "transport.next", "transport.seek",
+                                                       "transport.systemSeek", "transport.volume", "transport.title",
+                                                       "transport.artwork", "transport.artist" })
+                                    expect (page->component (id) == nullptr, id);
+                            }
+                            else
+                            {
+                                const auto* play = page->component (systemMedia ? "transport.systemPlayPause" : "transport.playPause");
+                                const auto* level = page->component ("transport.volume");
+                                expect (scene->bounds == dockScene && play && level);
+                                if (play && level)
+                                {
+                                    expect (scene->bounds.getBottom() <= play->bounds.getY()
+                                            && scene->bounds.getBottom() <= level->bounds.getY());
+                                    expect (bounds.contains (level->bounds) && play->focusOrder > 0);
+                                }
+                                if (! liveInput)
+                                    expect (page->component ("transport.seek") && page->component ("transport.title")
+                                            && page->component ("transport.artist") && page->component ("queue.toggle"));
+                                if (systemMedia) expect (page->component ("transport.systemSeek"));
+                                if (liveInput && ! systemMedia) expect (page->component ("transport.liveLevel"));
+                            }
+                            if (! liveInput)
+                            {
+                                state.queueOpen = true;
+                                const auto opened = resolve();
+                                const auto* queue = opened ? opened->component ("queue.table") : nullptr;
+                                expect (queue && bounds.contains (queue->bounds) && queue->focusOrder > 0);
+                                state.queueOpen = false;
+                            }
+                            if (state.fullscreen)
+                            {
+                                state.controlsVisible = false;
+                                const auto hidden = resolve();
+                                const auto* art = hidden ? hidden->component ("artwork.cover") : nullptr;
+                                expect (art && art->bounds == scene->bounds && ! hidden->component ("transport.volume"));
+                                state.controlsVisible = true;
                             }
                         }
-                        expect (transportModule && volumeModule && meters && reference);
-                        if (transportModule && volumeModule && meters && reference)
-                        {
-                            expectWithinAbsoluteError (meters->bounds.getX(), transportModule->bounds.getRight() + 12.0f, 0.1f,
-                                                       "VU meters follow the transport module");
-                            expectWithinAbsoluteError (volumeModule->bounds.getX(), reference->bounds.getRight() + 12.0f, 0.1f,
-                                                       "VU reference stays beside the output dial");
-                            const auto lastFocusOrder = [] (const auto& self, const SkinResolvedNode& node) -> int
-                            {
-                                auto order = node.focusOrder;
-                                for (const auto& child : node.children) order = std::max (order, self (self, child));
-                                return order;
-                            };
-                            const auto* volume = page->component ("transport.volume");
-                            expect (volume && reference->focusOrder > lastFocusOrder (lastFocusOrder, *transportModule)
-                                           && reference->focusOrder < volume->focusOrder,
-                                    "Keyboard focus follows transport, VU reference and output volume");
-                        }
-                        expect (reference && meters && reference->focusOrder > 0
-                            && reference->bounds.getX() >= meters->bounds.getRight() + 8.0f
-                            && reference->bounds.getWidth() == 36.0f && reference->bounds.getHeight() == 140.0f
-                            && reference->presentation == "linearVertical",
-                            "The three-position lever sits beside the full-sized meters");
-                        expect (scene && scene->bounds.getWidth() >= bounds.getWidth() * 0.8f);
-                        expect (meters && scene && meters->bounds.getY() >= scene->bounds.getBottom()
-                                      && juce::approximatelyEqual (meters->bounds.getWidth(), 320.0f)
-                                      && juce::approximatelyEqual (meters->bounds.getHeight(), 140.0f));
-                        expect (sleeve && scene && sleeve->bounds.getY() >= scene->bounds.getBottom()
-                                      && juce::approximatelyEqual (sleeve->bounds.getWidth(), 104.0f)
-                                      && juce::approximatelyEqual (sleeve->bounds.getWidth(), sleeve->bounds.getHeight()));
-                        expect (page->component ("artwork.ambience") == nullptr);
-                        if (! scene) continue;
-                        expect (scene->bounds.getHeight() > bounds.getHeight() * 0.55f,
-                                "Reels retain the main area above the control enclosure");
-                        if (meters && sleeve)
-                            expect (! meters->bounds.intersects (sleeve->bounds), "Album label overlaps the meters");
-                        std::vector<juce::Rectangle<float>> controls;
-                        const auto requireControl = [&] (const char* id)
-                        {
-                            const auto* node = page->component (id);
-                            expect (node && node->focusOrder > 0 && bounds.contains (node->bounds)
-                                         && node->bounds.getY() >= scene->bounds.getBottom(), id);
-                            if (! node) return;
-                            if (meters) expect (! node->bounds.intersects (meters->bounds), juce::String (id) + " overlaps the meters");
-                            if (sleeve) expect (! node->bounds.intersects (sleeve->bounds), juce::String (id) + " overlaps the album label");
-                            expect (std::none_of (controls.begin(), controls.end(), [&] (const auto& other)
-                                    { return other.intersects (node->bounds); }), juce::String (id) + " overlaps another control");
-                            controls.push_back (node->bounds);
-                        };
-                        requireControl ("transport.volume");
-                        requireControl ("output.vuReference");
-                        if (const auto* volume = page->component ("transport.volume"))
-                        {
-                            expectWithinAbsoluteError (volume->bounds.getWidth(), volume->bounds.getHeight(), 0.1f,
-                                                       "Physical volume dial stays circular");
-                            expect (volume->bounds.getWidth() >= 80.0f && volume->bounds.getWidth() <= 96.0f);
-                        }
-                        if (! state.liveInput || state.systemMediaAvailable)
-                        {
-                            const auto system = state.systemMediaAvailable;
-                            const auto* previous = page->component (system ? "transport.systemPrevious" : "transport.previous");
-                            const auto* play = page->component (system ? "transport.systemPlayPause" : "transport.playPause");
-                            const auto* next = page->component (system ? "transport.systemNext" : "transport.next");
-                            const auto* seek = page->component (system ? "transport.systemSeek" : "transport.seek");
-                            const auto* time = page->component (system ? "transport.systemTime" : "transport.time");
-                            const auto* volume = page->component ("transport.volume");
-                            expect (previous && play && next && seek && time && volume);
-                            if (previous && play && next && seek && time && volume)
-                            {
-                                expectWithinAbsoluteError (previous->bounds.getY(), play->bounds.getY(), 0.1f);
-                                expectWithinAbsoluteError (next->bounds.getY(), play->bounds.getY(), 0.1f);
-                                expectWithinAbsoluteError (previous->bounds.getWidth(), next->bounds.getWidth(), 0.1f);
-                                expect (previous->bounds.getWidth() >= 48.0f && play->bounds.getWidth() <= 64.0f,
-                                        "Transport keys keep their mechanical dimensions as the window grows");
-                                expect (seek->bounds.getWidth() <= 400.0f && time->bounds.getBottom() <= seek->bounds.getY(),
-                                        "Counter and seek scale occupy separate parts of one compact instrument window");
-                                expect (seek->bounds.getBottom() <= play->bounds.getY()
-                                        && volume->bounds.getX() > next->bounds.getRight(),
-                                        "Counter, transport keys and volume dial retain a stable hardware arrangement");
-                            }
-                        }
-                        if (state.liveInput) requireControl ("transport.playPause");
-                        if (state.systemMediaAvailable)
-                            for (const auto* id : { "transport.systemPrevious", "transport.systemPlayPause",
-                                    "transport.systemNext", "transport.systemSeek", "transport.systemShuffle",
-                                    "transport.systemRepeat" }) requireControl (id);
-                        if (! state.liveInput)
-                        {
-                            for (const auto* id : { "transport.previous", "transport.playPause", "transport.next",
-                                    "transport.seek", "transport.shuffle", "transport.repeatCycle", "queue.toggle" })
-                                requireControl (id);
-                            state.queueOpen = true;
-                            const auto opened = resolve();
-                            const auto* queue = opened ? opened->component ("queue.table") : nullptr;
-                            const auto* openScene = opened ? opened->component ("artwork.cover") : nullptr;
-                            expect (openScene && openScene->bounds == scene->bounds);
-                            expect (queue && queue->focusOrder > 0 && bounds.contains (queue->bounds)
-                                          && queue->bounds.getBottom() <= scene->bounds.getBottom());
-                            state.queueOpen = false;
-                        }
-                        else if (! state.systemMediaAvailable)
-                            expect (page->component ("transport.liveLevel") && ! page->component ("transport.systemPlayPause"));
-                        if (! state.fullscreen) continue;
-                        state.controlsVisible = false;
-                        const auto hidden = resolve();
-                        expect (hidden.has_value(), layoutReport.toText());
-                        if (! hidden) continue;
-                        for (const auto* id : { "artwork.cover", "output.stage", "output.vuReference", "transport.artwork",
-                                                "nowPlaying.title", "nowPlaying.artist" })
-                        {
-                            const auto* before = page->component (id);
-                            const auto* after = hidden->component (id);
-                            expect (before && after && before->bounds == after->bounds, id);
-                        }
-                        expect (! hidden->component ("player.view.deck"));
-                        for (const auto& id : { "transport.playPause", "transport.volume",
-                                               state.systemMediaAvailable ? "transport.systemSeek" : "transport.seek" })
-                            if (const auto* before = page->component (id))
-                            {
-                                const auto* after = hidden->component (id);
-                                expect (after && before->bounds == after->bounds && after->focusOrder > 0, id);
-                            }
                     }
 
     }
@@ -2970,7 +2928,7 @@ public:
                 SkinRenderer renderer;
                 JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget, const juce::String&)
                     { return JuceSkinAdapter::RuntimeBinding { &style, nullptr, nullptr, false }; }, renderer);
-                const auto render = [&] (bool enabled, bool checked)
+                const auto render = [&] (bool enabled, bool checked, bool hover = false)
                 {
                     juce::Image image (juce::Image::ARGB, 480, 68, true, juce::SoftwareImageType());
                     juce::Graphics graphics (image);
@@ -2985,7 +2943,7 @@ public:
                         item.subMenu = std::make_unique<juce::PopupMenu>();
                         item.subMenu->addItem (2, "Evening");
                     }
-                    adapter.drawPopupMenuItemWithOptions (graphics, { 0, 0, 240, 34 }, ! enabled, item, {});
+                    adapter.drawPopupMenuItemWithOptions (graphics, { 0, 0, 240, 34 }, hover, item, {});
                     return image;
                 };
                 const auto maximumAlpha = [] (const juce::Image& image, juce::Rectangle<int> region)
@@ -2996,10 +2954,13 @@ public:
                             alpha = juce::jmax (alpha, static_cast<int> (image.getPixelAt (x, y).getAlpha()));
                     return alpha;
                 };
+                const juce::Rectangle<int> background { 350, 14, 28, 38 };
+                expectEquals (maximumAlpha (render (true, true), background), 0, "A checkmark leaves the row background clear");
+                expect (maximumAlpha (render (true, true, true), background) > 0, "Hover highlights a checked item");
                 for (const bool checked : { false, true })
                 {
                     const auto enabled = render (true, checked);
-                    const auto disabled = render (false, checked);
+                    const auto disabled = render (false, checked, true);
                     for (const auto& region : { juce::Rectangle<int> { 90, 14, 250, 40 },
                             checked ? juce::Rectangle<int> { 24, 10, 46, 48 }
                                     : juce::Rectangle<int> { 410, 10, 60, 48 } })
@@ -3322,8 +3283,7 @@ public:
                             const auto style = skin->renderers.find (back->style);
                             expect (style != skin->renderers.end(), back->style);
                             if (style == skin->renderers.end()) continue;
-                            // Tape retains its dark stage independently of the app appearance.
-                            const size_t palette = dark || state.artworkStyle == ArtworkStyle::tapeMachine ? 1u : 0u;
+                            const size_t palette = dark ? 1u : 0u;
                             for (size_t phase = 0; phase != 6; ++phase)
                                 expectEquals (pixelDifference (draw (style->second, phase), reference[palette][phase]), 0,
                                               "Player uses consistent text, icon and interaction pixels across focus pages");
@@ -3433,9 +3393,10 @@ public:
         expect (skin != nullptr, report.toText());
         if (! skin) return;
         const auto expectTextFits = [&] (const SkinResolvedNode* node, SkinRenderTarget target, const juce::String& text)
+            -> std::optional<JuceSkinAdapter::TextStyle>
         {
             expect (node != nullptr, text);
-            if (! node) return;
+            if (! node) return std::nullopt;
             const auto* style = skin->resolveStyle (target, node->style);
             SkinRenderer renderer (skin->assets);
             JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget, const juce::String&)
@@ -3451,6 +3412,98 @@ public:
             if (resolved)
                 expect (juce::GlyphArrangement::getStringWidth (resolved->font, text) <= resolved->bounds.getWidth(),
                         node->componentId + " must show its complete label: " + text);
+            return resolved;
+        };
+
+        const auto expectConsoleToolbar = [&] (const SkinResolvedLayout& layout)
+        {
+            const auto* add = layout.component ("console.addChannel");
+            const auto channel = expectTextFits (add, SkinRenderTarget::textButton, "Channel");
+            if (! add || ! channel) return;
+            for (const auto& [id, text] : { std::pair { "console.racksMenu", "Racks" },
+                    { "effects.outputLayout", "Stereo" }, { "effects.preset.select", "Unsaved preset" },
+                    { "output.mode", "TP/RMS" } })
+            {
+                const auto* node = layout.component (id);
+                const auto target = juce::String (id) == "console.racksMenu"
+                    ? SkinRenderTarget::textButton : SkinRenderTarget::comboBox;
+                const auto label = expectTextFits (node, target, text);
+                if (! label) continue;
+                expect (channel->font == label->font, id);
+                expectWithinAbsoluteError (add->bounds.getY() + channel->bounds.getCentreY(),
+                                           node->bounds.getY() + label->bounds.getCentreY(), 0.5f, id);
+            }
+
+            SkinRenderer renderer (skin->assets);
+            JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+                { return JuceSkinAdapter::RuntimeBinding { skin->resolveStyle (target, style) }; }, renderer);
+            for (const auto* id : { "console.addChannel", "effects.preset.actions", "effects.clearTails",
+                                    "effects.open", "output.reset" })
+            {
+                const auto* node = layout.component (id);
+                expect (node != nullptr, id);
+                if (! node) continue;
+                juce::TextButton button (node == add ? "Channel" : "");
+                SkinComponentBindings bindings;
+                expect (bindings.bind (id, button, report), report.toText());
+                button.getProperties().set (JuceSkinAdapter::styleProperty, node->style);
+                button.setBounds (node->bounds.toNearestInt().withZeroOrigin());
+                juce::Image image (juce::Image::ARGB, button.getWidth(), button.getHeight(), true);
+                juce::Graphics graphics (image);
+                adapter.drawButtonBackground (graphics, button, {}, false, false);
+                juce::RectangleList<int> mask;
+                image.createSolidAreaMask (mask, 0.1f);
+                if (node == add) mask.subtract (channel->bounds.getSmallestIntegerContainer());
+                const auto glyph = mask.getBounds().toFloat();
+                const auto centre = button.getLocalBounds().toFloat().getCentre();
+                expect (glyph.getWidth() >= 9 && glyph.getWidth() <= 16 && glyph.getHeight() <= 16, id);
+                expectWithinAbsoluteError (glyph.getCentreY(), centre.y, 1.0f, id);
+                if (node == add)
+                    expect (glyph.getRight() + 4 <= channel->bounds.getX() && glyph.getHeight() >= 9,
+                            "The add glyph is separated from the channel label");
+                else
+                    expectWithinAbsoluteError (glyph.getCentreX(), centre.x, 1.0f, id);
+            }
+        };
+
+        const auto expectInsertPower = [&] (const SkinResolvedLayout& layout)
+        {
+            const auto* power = layout.component ("effects.bypassAll");
+            const auto* clear = layout.component ("effects.clearTails");
+            expect (power && clear);
+            if (! power || ! clear) return;
+            expect (power->bounds == clear->bounds.withX (power->bounds.getX()));
+            expect (power->bounds.getRight() <= clear->bounds.getX());
+
+            const auto* style = skin->resolveStyle (SkinRenderTarget::textButton, power->style);
+            expect (style != nullptr);
+            if (! style) return;
+            SkinRenderer renderer (style->assets);
+            JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget, const juce::String&)
+            { return JuceSkinAdapter::RuntimeBinding { style }; }, renderer);
+            juce::TextButton button ("Bypass Inserts");
+            button.setBounds (power->bounds.toNearestInt().withZeroOrigin());
+            const auto draw = [&] (bool bypassed, bool enabled)
+            {
+                button.setToggleState (bypassed, juce::dontSendNotification);
+                button.setEnabled (enabled);
+                juce::Image image (juce::Image::ARGB, button.getWidth(), button.getHeight(), true);
+                juce::Graphics graphics (image);
+                adapter.drawButtonBackground (graphics, button, {}, false, false);
+                return image;
+            };
+            const auto bypassed = draw (true, true);
+            juce::RectangleList<int> mask;
+            bypassed.createSolidAreaMask (mask, 0.1f);
+            const auto glyph = mask.getBounds();
+            expect (glyph.contains (button.getLocalBounds().withSizeKeepingCentre (12, 12))
+                    && button.getLocalBounds().withSizeKeepingCentre (16, 16).contains (glyph),
+                    "Bypassed inserts keep a centred power glyph with clear padding");
+            const auto background = [&] (const juce::Image& image)
+            { return image.getPixelAt (button.getWidth() / 8, button.getHeight() / 2).getAlpha(); };
+            const auto disabled = background (draw (false, false));
+            expect (background (draw (false, true)) > disabled && disabled > background (bypassed),
+                    "The power indicator dims when disabled and turns off when bypassed");
         };
 
         const auto expectTimeline = [&] (const SkinResolvedLayout& layout)
@@ -3530,6 +3583,11 @@ public:
                             { 0, 0, size.x, size.y }, 1, layoutReport, workspace, skin.get(), state);
                         expect (layout.has_value(), layoutReport.toText());
                         if (! layout) continue;
+                        if (workspace == WorkspaceMode::studio)
+                        {
+                            expectInsertPower (*layout);
+                            expectConsoleToolbar (*layout);
+                        }
                         for (const auto* id : { "nowPlaying.eyebrow", "workspace.listening", "workspace.studio",
                                                "library.add", "player.mini", "player.appearance",
                                                fullscreen ? "player.restore" : "player.fullscreen" })
@@ -3558,12 +3616,19 @@ public:
                 expect (studio.has_value(), layoutReport.toText());
                 if (studio)
                 {
-                    const auto* title = studio->component ("effects.title");
+                    const auto* add = studio->component ("console.addChannel");
                     const auto* preset = studio->component ("effects.preset.select");
-                    const auto* summary = studio->component ("effects.summary");
-                    expect (title && preset && summary);
-                    if (title && preset) expect (! title->bounds.intersects (preset->bounds));
-                    if (summary && preset) expect (! summary->bounds.intersects (preset->bounds));
+                    const auto* racks = studio->component ("console.racksMenu");
+                    expect (add && preset && racks);
+                    if (add && racks) expect (! add->bounds.intersects (racks->bounds));
+                    if (racks && preset) expect (! racks->bounds.intersects (preset->bounds));
+                    const auto* monitor = studio->component ("output.mode");
+                    const auto* open = studio->component ("effects.open");
+                    const auto* clear = studio->component ("effects.clearTails");
+                    expect (monitor && open && clear);
+                    if (monitor && open && clear)
+                        expect (monitor->bounds.getX() - open->bounds.getRight()
+                                > open->bounds.getX() - clear->bounds.getRight());
                 }
                 for (const auto view : { ListeningView::artwork, ListeningView::lyrics })
                 {
@@ -3701,15 +3766,15 @@ public:
                         expect (player && expanded, layoutReport.toText());
                         if (! player || ! expanded) continue;
                         const auto* pageTitle = player->component ("nowPlaying.eyebrow");
-                        const auto* rackTitle = player->component ("effects.title");
+                        const auto* mixer = player->component ("console.mixer");
                         const auto* effectsTitle = expanded->component ("effects.title");
-                        expect (pageTitle && rackTitle && effectsTitle);
-                        if (! pageTitle || ! rackTitle || ! effectsTitle) continue;
+                        expect (pageTitle && mixer && effectsTitle);
+                        if (! pageTitle || ! mixer || ! effectsTitle) continue;
                         const auto* back = player->component ("library.back");
                         const auto* effectsBack = expanded->component ("effects.close");
                         expect (effectsBack != nullptr);
                         expect (expanded->component ("library.back") == nullptr);
-                        expectEquals (rackTitle->bounds.getX(), (back ? back : pageTitle)->bounds.getX());
+                        expect (pageTitle->bounds.getBottom() <= mixer->bounds.getY());
                         expectEquals (effectsTitle->bounds.getCentreY(), pageTitle->bounds.getCentreY());
                         if (effectsBack)
                         {
@@ -3726,7 +3791,7 @@ public:
                         }
                     }
 
-        beginTest ("dedicated Effects uses the full work area without embedded loudness matching");
+        beginTest ("dedicated Effects keeps the selected channel and level comparison above the docked rack");
         for (const auto size : { juce::Point<float> (1040, 700), juce::Point<float> (1240, 800) })
             for (const auto dark : { false, true })
             {
@@ -3742,11 +3807,12 @@ public:
                 const auto* bypass = layout->component ("effects.bypassAll");
                 const auto* channels = layout->component ("effects.outputLayout");
                 expect (chain && bypass && channels);
-                expect (layout->component ("effects.compare.original") == nullptr);
-                expect (layout->component ("effects.compare.processed") == nullptr);
-                expect (status == nullptr);
-                expect (layout->component ("effects.compare.match") == nullptr);
-                expect (layout->component ("effects.compare.reset") == nullptr);
+                expect (status != nullptr);
+                for (const auto* id : { "effects.channelSelect", "effects.compare.original", "effects.compare.processed",
+                                       "effects.compare.match", "effects.compare.reset" })
+                    if (const auto* control = layout->component (id))
+                        expect (chain && control->bounds.getBottom() <= chain->bounds.getY(), id);
+                    else expect (false, id);
                 const auto* title = layout->component ("effects.title");
                 const auto* appearance = layout->component ("player.appearance");
                 const auto* back = layout->component ("effects.close");
@@ -3761,8 +3827,8 @@ public:
                 expect (layout->component ("output.stage") == nullptr);
             }
 
-        beginTest ("output sidebar keeps full-width modes and anchors its channel selector to the footer");
-        for (const auto size : { juce::Point<float> (1040, 700), juce::Point<float> (1240, 800), juce::Point<float> (1600, 1000) })
+        beginTest ("the mixer gains the expanded inspector's height when it collapses");
+        for (const auto size : { juce::Point<float> (1040, 700), juce::Point<float> (1240, 800) })
             for (const auto dark : { false, true })
                 for (const auto entry : { SkinLayoutEntry::studio, SkinLayoutEntry::immersive })
                 {
@@ -3770,32 +3836,42 @@ public:
                     state.darkAppearance = dark;
                     state.fullscreen = entry == SkinLayoutEntry::immersive;
                     SkinValidationReport layoutReport;
-                    const auto layout = SkinLayoutEngine::resolve (skin->layouts.at (entry),
-                        { 0, 0, size.x, size.y }, 1, layoutReport, WorkspaceMode::studio, skin.get(), state);
-                    expect (layout.has_value(), layoutReport.toText());
-                    if (! layout) continue;
-                    const auto findPanel = [] (auto&& self, const SkinResolvedNode& node) -> const SkinResolvedNode*
+                    const auto resolve = [&]
                     {
-                        if (node.style.endsWith ("RoomOutput")) return &node;
-                        for (const auto& child : node.children)
-                            if (const auto* found = self (self, child)) return found;
-                        return nullptr;
+                        return SkinLayoutEngine::resolve (skin->layouts.at (entry), { 0, 0, size.x, size.y },
+                                                          1, layoutReport, WorkspaceMode::studio, skin.get(), state);
                     };
-                    const auto* panel = findPanel (findPanel, layout->root);
-                    const auto* mode = layout->component ("output.mode");
-                    const auto* reset = layout->component ("output.reset");
-                    const auto* title = layout->component ("output.title");
-                    const auto* stage = layout->component ("output.stage");
-                    const auto* channels = layout->component ("effects.outputLayout");
-                    expect (panel && mode && reset && title && stage && channels);
-                    if (! panel || ! mode || ! reset || ! title || ! stage || ! channels) continue;
-                    expect (mode->bounds.getWidth() >= 160.0f);
-                    expect (juce::exactlyEqual (mode->bounds.getWidth(), stage->bounds.getWidth()));
-                    expect (juce::exactlyEqual (reset->bounds.getCentreY(), title->bounds.getCentreY()));
-                    expect (stage->bounds.getBottom() <= channels->bounds.getY());
-                    expectWithinAbsoluteError (channels->bounds.getBottom(), panel->bounds.getBottom() - 18.0f, 0.1f);
-                    for (const auto* node : { mode, reset, stage, channels })
-                        expect (panel->clipBounds.contains (node->bounds), node->componentId);
+                    const auto expanded = resolve();
+                    state.consoleSmallBank = true;
+                    const auto side = resolve();
+                    expect (side.has_value(), layoutReport.toText());
+                    if (side)
+                    {
+                        const auto* mixer = side->component ("console.mixer");
+                        const auto* editor = side->component ("console.inspector");
+                        expect (mixer && editor);
+                        if (mixer && editor)
+                        {
+                            expect (editor->bounds.getRight() <= mixer->bounds.getX());
+                            expectWithinAbsoluteError (editor->bounds.getHeight(), mixer->bounds.getHeight(), 0.1f);
+                            expect (editor->bounds.getWidth() >= 340 && mixer->bounds.getWidth() >= 400);
+                        }
+                    }
+                    state.consoleInspectorExpanded = false;
+                    const auto collapsed = resolve();
+                    expect (expanded && collapsed, layoutReport.toText());
+                    if (! expanded || ! collapsed) continue;
+                    const auto* bank = expanded->component ("console.mixer");
+                    const auto* inspector = expanded->component ("console.inspector");
+                    const auto* taller = collapsed->component ("console.mixer");
+                    const auto* header = collapsed->component ("console.inspector");
+                    expect (bank && inspector && taller && header);
+                    if (! bank || ! inspector || ! taller || ! header) continue;
+                    expect (bank->bounds.getBottom() <= inspector->bounds.getY());
+                    expect (inspector->bounds.getHeight() >= 220.0f);
+                    expectWithinAbsoluteError (header->bounds.getHeight(), 32.0f, 0.1f);
+                    expectWithinAbsoluteError (taller->bounds.getHeight() - bank->bounds.getHeight(),
+                                               inspector->bounds.getHeight() - header->bounds.getHeight(), 0.1f);
                 }
     }
 } workspaceHeaderTests;

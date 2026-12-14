@@ -429,7 +429,9 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForTarget (
             addAllText();
             addContext (result, { { "meter.channelCount", Type::number },
                                   { "output.layout", Type::string },
+                                  { "output.formatText", Type::string },
                                   { "meter.mode", Type::string },
+                                  { "meter.view", Type::string }, { "meter.bankRows", Type::number },
                                   { "meter.vuReferenceDb", Type::number },
                                   { "meter.status", Type::string },
                                   { "meter.available", Type::boolean },
@@ -450,6 +452,8 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForTarget (
                 result.emplace (prefix + "peakDb", Type::number);
                 result.emplace (prefix + "rmsDb", Type::number);
                 result.emplace (prefix + "rmsSineDb", Type::number);
+                result.emplace (prefix + "vuDb", Type::number);
+                result.emplace (prefix + "vuRatio", Type::number);
                 result.emplace (prefix + "truePeakDb", Type::number);
                 result.emplace (prefix + "isLfe", Type::boolean);
             }
@@ -485,8 +489,11 @@ std::map<juce::String, SkinExpressionType> skinRenderContextForTarget (
     if (repeatSource == "meter.channels")
         addContext (result, { { "item.index", Type::number }, { "item.label", Type::string },
                               { "item.peak", Type::number }, { "item.peakDb", Type::number },
+                              { "item.vuDb", Type::number }, { "item.vuRatio", Type::number },
                               { "item.rmsDb", Type::number }, { "item.rmsSineDb", Type::number }, { "item.truePeakDb", Type::number },
-                              { "item.isLfe", Type::boolean } });
+                              { "item.mapX", Type::number }, { "item.mapY", Type::number }, { "item.mapZ", Type::number },
+                              { "item.bankIndex", Type::number }, { "item.bankCount", Type::number },
+                              { "item.bankRow", Type::number }, { "item.isLfe", Type::boolean } });
     else if (repeatSource == "table.visibleColumns")
         addContext (result, { { "item.index", Type::number }, { "item.label", Type::string } });
     else if (repeatSource == "output.channelLabels")

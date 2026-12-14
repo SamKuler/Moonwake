@@ -517,6 +517,39 @@
                         "focusOrder": 240
                       }
                     ]
+                  },
+                  {
+                    "id": "listening-listening-volume-source",
+                    "type": "row",
+                    "width": 138,
+                    "height": 28,
+                    "anchors": {
+                      "right": 188,
+                      "centerY": 0
+                    },
+                    "gap": 4,
+                    "children": [
+                      {
+                        "id": "listening-listening-volume-sourceStatus",
+                        "type": "component",
+                        "component": "transport.sourceStatus",
+                        "style": "textButton.defaultCompact",
+                        "width": 94,
+                        "height": 28,
+                        "shrink": 0,
+                        "focusOrder": 251
+                      },
+                      {
+                        "id": "listening-listening-volume-sourceBypass",
+                        "type": "component",
+                        "component": "transport.sourceBypass",
+                        "style": "textButton.defaultCompact",
+                        "width": 40,
+                        "height": 28,
+                        "shrink": 0,
+                        "focusOrder": 252
+                      }
+                    ]
                   }
                 ]
               }
@@ -529,11 +562,11 @@
         "type": "component",
         "component": "app.status",
         "style": "label.playerNotice",
-        "width": 320,
+        "width": 360,
         "height": 48,
         "zIndex": 100,
         "anchors": {
-          "right": 64,
+          "right": 16,
           "top": 64
         }
       },
@@ -714,10 +747,10 @@
             "component": "app.status",
             "style": "label.playerNotice",
             "height": 48,
-            "width": 320,
+            "width": 360,
             "zIndex": 100,
             "anchors": {
-              "right": 64,
+              "right": 16,
               "top": 64
             }
           },
@@ -1167,11 +1200,11 @@
             "type": "component",
             "component": "app.status",
             "style": "label.playerNotice",
-            "width": 320,
+            "width": 360,
             "height": 48,
             "zIndex": 100,
             "anchors": {
-              "right": 64,
+              "right": 16,
               "top": 64
             }
           },

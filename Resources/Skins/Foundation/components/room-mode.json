@@ -1,0 +1,58 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "face",
+      "type": "roundedRect",
+      "radius": 4,
+      "frame": { "anchor": "bounds", "inset": 1 },
+      "fill": "#00000000"
+    },
+    {
+      "id": "interaction",
+      "type": "roundedRect",
+      "radius": 4,
+      "frame": { "anchor": "bounds", "inset": 1 },
+      "fill": { "$ref": "colors.console.ink" },
+      "opacity": 0
+    },
+    {
+      "id": "label",
+      "type": "text",
+      "frame": {
+        "anchor": "bounds",
+        "inset": { "left": 6, "right": 6, "top": 1, "bottom": 1 }
+      },
+      "text": { "$context": "text.primary" },
+      "font": { "$ref": "fonts.medium" },
+      "fontSize": 13,
+      "color": { "$expr": "alpha(token.colors.console.ink,0.76)" },
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "shrink"
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "frame": { "anchor": "bounds", "inset": 0.75 },
+      "radius": 4,
+      "fill": "#00000000",
+      "stroke": {
+        "color": { "$ref": "colors.console.focus" },
+        "width": 1.5,
+        "placement": "inside"
+      },
+      "visible": { "$context": "state.focused" }
+    }
+  ],
+  "variants": {
+    "hover": { "interaction.opacity": 0.085 },
+    "pressed": { "interaction.opacity": 0.14 },
+    "selected": {
+      "face.fill": { "$expr": "alpha(token.colors.console.ledNominal,0.17)" },
+      "label.color": { "$ref": "colors.console.ledNominal" }
+    },
+    "disabled": { "label.opacity": 0.45 }
+  }
+}

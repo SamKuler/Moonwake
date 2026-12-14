@@ -1,0 +1,59 @@
+{
+  "apiVersion": 1,
+  "target": "surface",
+  "layers": [
+    {
+      "id": "current",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "row.playing"
+      },
+      "frame": {
+        "anchor": "bounds",
+        "inset": {
+          "top": 1,
+          "bottom": 1
+        }
+      },
+      "radius": 8,
+      "fill": "#67859228"
+    },
+    {
+      "id": "hover",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "state.hover"
+      },
+      "frame": {
+        "anchor": "bounds",
+        "inset": {
+          "top": 1,
+          "bottom": 1
+        }
+      },
+      "radius": 8,
+      "fill": "#727B8812"
+    },
+    {
+      "id": "selection",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "state.selected"
+      },
+      "frame": {
+        "anchor": "bounds",
+        "inset": {
+          "top": 1,
+          "bottom": 1
+        }
+      },
+      "radius": 8,
+      "fill": "#567C8F25"
+    }
+  ],
+  "variants": {
+    "focused": {
+      "selection.fill": "#31576626"
+    }
+  }
+}

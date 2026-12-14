@@ -920,6 +920,16 @@ bool JuceSkinAdapter::reduceMotionFor (const juce::Component& component, SkinRen
     return binding.animations != nullptr && binding.animations->isReduceMotionEnabled();
 }
 
+juce::Colour JuceSkinAdapter::colourTokenFor (const juce::Component& component, SkinRenderTarget target,
+                                               juce::StringRef token, juce::Colour fallback) const
+{
+    const auto binding = bindingFor (component, target);
+    if (binding.session != nullptr)
+        if (const auto* value = binding.session->compiledSkin()->tokens.find<juce::Colour> (juce::String (token)))
+            return *value;
+    return fallback;
+}
+
 std::optional<JuceSkinAdapter::TextStyle> JuceSkinAdapter::slotTextStyleFor (
     const juce::Component& component, SkinRenderTarget ownerTarget,
     juce::StringRef slot, SkinRenderContext context) const
@@ -1402,6 +1412,11 @@ void JuceSkinAdapter::drawLabel (juce::Graphics& graphics, juce::Label& label)
         SkinComponentBindings::componentIdProperty, {}).toString();
     if (const auto* descriptor = PlayerComponentCatalog::find (componentId))
         context.textAlignment = descriptor->textAlignment;
+    if (componentId == "app.status")
+    {
+        context.secondaryText = label.getDescription();
+        context.contentBounds = label.getBorderSize().subtractedFrom (label.getLocalBounds()).toFloat();
+    }
     if (auto* metadata = dynamic_cast<PlaybackMetadataLabel*> (&label);
         metadata != nullptr && metadata->isShowing() && ! reduceMotionFor (label, SkinRenderTarget::label))
         context.primaryTextFrame = [metadata] (juce::Rectangle<float> frame, const juce::Font& font)

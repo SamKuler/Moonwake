@@ -213,6 +213,20 @@
         },
         "height": 36,
         "zIndex": 50
+      },
+      {
+        "id": "room-complete-182-actions",
+        "type": "component",
+        "component": "app.statusActions",
+        "style": "textButton.listeningActionClose",
+        "width": 28,
+        "height": 28,
+        "focusOrder": 71,
+        "anchors": {
+          "right": 132,
+          "top": 20
+        },
+        "zIndex": 50
       }
     ]
   },
@@ -478,6 +492,20 @@
             },
             "height": 36,
             "zIndex": 50
+          },
+          {
+            "id": "system-live-branch-00--room-complete-204-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.listeningActionClose",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 1024,
+            "anchors": {
+              "right": 16,
+              "top": 16
+            },
+            "zIndex": 50
           }
         ]
       }
@@ -636,6 +664,20 @@
               "top": 12
             },
             "height": 36,
+            "zIndex": 50
+          },
+          {
+            "id": "live-branch-00--room-complete-204-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.listeningActionClose",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 1008,
+            "anchors": {
+              "right": 16,
+              "top": 16
+            },
             "zIndex": 50
           }
         ]
@@ -863,6 +905,20 @@
               "top": 12
             },
             "height": 36,
+            "zIndex": 50
+          },
+          {
+            "id": "room-complete-204-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.listeningActionClose",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 71,
+            "anchors": {
+              "right": 16,
+              "top": 16
+            },
             "zIndex": 50
           }
         ]
@@ -1121,6 +1177,20 @@
             },
             "height": 36,
             "zIndex": 50
+          },
+          {
+            "id": "system-live-branch-02--room-complete-226-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.studioActionClose",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 1029,
+            "anchors": {
+              "right": 16,
+              "top": 16
+            },
+            "zIndex": 50
           }
         ]
       },
@@ -1286,6 +1356,20 @@
               "top": 12
             },
             "height": 36,
+            "zIndex": 50
+          },
+          {
+            "id": "live-branch-02--room-complete-226-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.studioActionClose",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 1013,
+            "anchors": {
+              "right": 16,
+              "top": 16
+            },
             "zIndex": 50
           }
         ]
@@ -1520,6 +1604,20 @@
               "top": 12
             },
             "height": 36,
+            "zIndex": 50
+          },
+          {
+            "id": "room-complete-226-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.studioActionClose",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 71,
+            "anchors": {
+              "right": 16,
+              "top": 16
+            },
             "zIndex": 50
           }
         ]
@@ -1785,6 +1883,20 @@
             },
             "height": 36,
             "zIndex": 50
+          },
+          {
+            "id": "system-live-branch-04--room-complete-248-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.studioActionClose",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 1034,
+            "anchors": {
+              "right": 132,
+              "top": 20
+            },
+            "zIndex": 50
           }
         ]
       },
@@ -1950,6 +2062,20 @@
               "top": 16
             },
             "height": 36,
+            "zIndex": 50
+          },
+          {
+            "id": "live-branch-04--room-complete-248-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.studioActionClose",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 1018,
+            "anchors": {
+              "right": 132,
+              "top": 20
+            },
             "zIndex": 50
           }
         ]
@@ -2178,6 +2304,20 @@
               "top": 16
             },
             "height": 36,
+            "zIndex": 50
+          },
+          {
+            "id": "room-complete-248-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.studioActionClose",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 71,
+            "anchors": {
+              "right": 132,
+              "top": 20
+            },
             "zIndex": 50
           }
         ]
@@ -2443,6 +2583,20 @@
             },
             "height": 36,
             "zIndex": 50
+          },
+          {
+            "id": "system-live-branch-06--room-complete-182-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.listeningActionClose",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 1039,
+            "anchors": {
+              "right": 132,
+              "top": 20
+            },
+            "zIndex": 50
           }
         ]
       }
@@ -2601,6 +2755,20 @@
               "top": 16
             },
             "height": 36,
+            "zIndex": 50
+          },
+          {
+            "id": "live-branch-06--room-complete-182-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.listeningActionClose",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 1023,
+            "anchors": {
+              "right": 132,
+              "top": 20
+            },
             "zIndex": 50
           }
         ]

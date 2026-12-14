@@ -2,6 +2,7 @@
 
 #include "SkinAnimationEngine.h"
 #include "SkinAssetCache.h"
+#include "SpeakerMeterLayout.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -150,6 +151,7 @@ struct RepeatItem
     double peakDb = -60.0;
     double rmsDb = -60.0;
     double rmsSineDb = -60.0;
+    double vuDb = -60.0, vuRatio = 0.0;
     double truePeakDb = -60.0;
     bool isLfe = false;
 };
@@ -498,6 +500,7 @@ private:
             if (path == "table.rowCount") return number (context.tableRowCount);
             if (path == "table.columnCount") return number (context.tableColumnCount);
             if (path == "meter.channelCount") return number (context.meterLabels.size());
+            if (path == "meter.bankRows") return number (context.speakerLayout ? context.speakerLayout->bankRows : 1);
 
             if (item)
             {
@@ -507,8 +510,20 @@ private:
                 if (path == "item.peakDb") return number (item->peakDb);
                 if (path == "item.rmsDb") return number (item->rmsDb);
                 if (path == "item.rmsSineDb") return number (item->rmsSineDb);
+                if (path == "item.vuDb") return number (item->vuDb);
+                if (path == "item.vuRatio") return number (item->vuRatio);
                 if (path == "item.truePeakDb") return number (item->truePeakDb);
                 if (path == "item.isLfe") return boolean (item->isLfe);
+                if (context.speakerLayout)
+                {
+                    const auto& speaker = context.speakerLayout->speakers[static_cast<size_t> (item->index)];
+                    if (path == "item.mapX") return number (speaker.x);
+                    if (path == "item.mapY") return number (speaker.y);
+                    if (path == "item.mapZ") return number (speaker.bankRow == 1 && ! item->isLfe ? 1 : 0);
+                    if (path == "item.bankIndex") return number (speaker.bankIndex);
+                    if (path == "item.bankCount") return number (speaker.bankCount);
+                    if (path == "item.bankRow") return number (speaker.bankRow);
+                }
             }
 
             if (path.starts_with ("meter.channels["))
@@ -527,6 +542,8 @@ private:
                     if (field == "peakDb") return number (meterPeakDecibels (context.meterPeaks[index]));
                     if (field == "rmsDb") return number (meterPeakDecibels (context.meterRms[index]));
                     if (field == "rmsSineDb") return number (meterPeakDecibels (context.meterRms[index] * std::sqrt (2.0)));
+                    if (field == "vuDb") return number (meterPeakDecibels (context.meterVu[index]));
+                    if (field == "vuRatio") return number (context.meterVu[index] * context.meterVuGain);
                     if (field == "truePeakDb") return number (meterPeakDecibels (context.meterTruePeaks[index]));
                     if (field == "isLfe") return boolean (context.meterIsLfe[index]);
                 }
@@ -1216,6 +1233,8 @@ private:
             item.peakDb = meterPeakDecibels (item.peak);
             item.rmsDb = meterPeakDecibels (context.meterRms[static_cast<size_t> (index)]);
             item.rmsSineDb = meterPeakDecibels (context.meterRms[static_cast<size_t> (index)] * std::sqrt (2.0));
+            item.vuDb = meterPeakDecibels (context.meterVu[static_cast<size_t> (index)]);
+            item.vuRatio = context.meterVu[static_cast<size_t> (index)] * context.meterVuGain;
             item.truePeakDb = meterPeakDecibels (context.meterTruePeaks[static_cast<size_t> (index)]);
             item.isLfe = context.meterIsLfe[static_cast<size_t> (index)];
         }

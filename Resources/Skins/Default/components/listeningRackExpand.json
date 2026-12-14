@@ -27,11 +27,19 @@
         "cap": "round"
       },
       "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "scaleX": {
+          "$expr": "token.metrics.iconCompact / 18"
+        },
+        "scaleY": {
+          "$expr": "token.metrics.iconCompact / 18"
+        },
         "translateX": {
-          "$expr": "(bounds.width-18)*0.5"
+          "$expr": "(bounds.width - token.metrics.iconCompact) * 0.5"
         },
         "translateY": {
-          "$expr": "(bounds.height-18)*0.5"
+          "$expr": "(bounds.height - token.metrics.iconCompact) * 0.5"
         }
       }
     }

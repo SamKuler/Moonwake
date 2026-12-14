@@ -31,13 +31,16 @@ juce::StringArray exactIds()
         "player.appearance", "player.mini.expand", "player.mini.options", "transport.previous", "transport.playPause",
         "transport.next", "transport.systemPrevious", "transport.systemPlayPause", "transport.systemNext", "transport.systemSeek", "transport.systemTime", "transport.systemShuffle", "transport.systemRepeat",
         "transport.seek", "transport.liveLevel", "transport.time", "transport.liveStatus", "transport.liveOutput", "transport.liveSignal", "transport.shuffle",
-        "transport.repeat", "transport.repeatCycle", "transport.volumeLabel", "transport.volumeValue",
+        "transport.repeat", "transport.repeatCycle",
+        "artwork.sourceStatus", "artwork.sourceBypass", "transport.sourceStatus", "transport.sourceBypass",
+        "transport.volumeLabel", "transport.volumeValue",
         "transport.volume", "effects.open", "effects.close", "effects.browser.open", "effects.browser.close", "effects.summary",
         "effects.title", "listeningPreset.select", "listeningPreset.actions",
         "effects.preset.select", "effects.preset.actions", "effects.filterLabel", "effects.filter",
         "effects.typeFilter", "effects.manufacturerFilter", "effects.formatFilter", "effects.catalog", "effects.scope", "effects.scopeLabel",
         "effects.add", "effects.clearTails", "effects.bypassAll", "effects.compare.original", "effects.compare.processed",
         "effects.compare.match", "effects.compare.reset", "effects.compare.status", "effects.chain", "effects.empty", "effects.systemPlaybackNotice", "effects.outputLayout",
+        "console.mixer", "console.inspector", "console.addChannel", "console.racksMenu", "effects.channelSelect",
         "output.stage", "output.unavailable", "output.mixer", "output.calibration", "output.title", "output.mode", "output.vuReference", "output.reset", "settings.appearance.heading", "settings.appearance.themeHeading", "settings.appearance.modeLabel", "settings.appearance.mode", "settings.appearance.accentLabel", "settings.appearance.accent", "settings.appearance.accentCustom",
         "settings.appearance.lyrics.heading", "settings.appearance.lyrics.fontLabel", "settings.appearance.lyrics.font",
         "settings.appearance.lyrics.textSizeLabel", "settings.appearance.lyrics.textSizeValue",
@@ -453,7 +456,7 @@ public:
         beginTest ("freezes semantic icons for universally recognisable actions");
         {
             const std::map<juce::String, juce::String> expectedIcons {
-                { "app.statusActions", "more" },
+                { "app.statusActions", "close" },
                 { "library.overview.history", "history" },
                 { "library.search.history", "history" },
                 { "settings.shortcuts.playPause", "edit" },
@@ -485,7 +488,7 @@ public:
                 { "transport.previous", "previous" }, { "transport.repeatCycle", "repeat" },
                 { "transport.playPause", "play" }, { "transport.next", "next" },
                 { "effects.open", "effects" }, { "effects.close", "close" },
-                { "effects.add", "add" }, { "settings.close", "close" },
+                { "effects.add", "add" }, { "console.addChannel", "add" }, { "settings.close", "close" },
                 { "settings.audio.deviceConfiguration", "settings" },
                 { "settings.music.add", "folderAdd" }, { "settings.music.scan", "scan" },
                 { "settings.music.cancel", "stop" }, { "settings.music.remove", "folderRemove" },
@@ -498,7 +501,7 @@ public:
                 { "settings.skins.preview", "preview" },
                 { "settings.skins.actions", "more" }, { "settings.skins.reload", "reload" }
             };
-            const juce::StringArray leadingIcons { "library.online", "settings.skins.reload" };
+            const juce::StringArray leadingIcons { "library.online", "settings.skins.reload", "console.addChannel" };
             for (const auto& descriptor : PlayerComponentCatalog::descriptors())
             {
                 const auto expected = expectedIcons.find (descriptor.id);
@@ -548,7 +551,8 @@ public:
             { "row.surface", "surface" }, { "row.source", "label" },
             { "row.destination", "label" }, { "row.peak", "label" },
             { "row.gain", "linearSlider" }, { "row.mute", "toggleButton" },
-            { "row.solo", "toggleButton" }
+            { "row.solo", "toggleButton" }, { "row.meter", "progressBar" }, { "row.editStrip", "textButton" },
+            { "panel.strip", "outputCalibration" }, { "panel.closeStrip", "textButton" }
         }));
         expect (slotsOf ("settings.audio.channelMap")
                 == std::map<juce::String, juce::String> ({

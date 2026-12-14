@@ -11,11 +11,6 @@
       "fill": "#00000000"
     }
   ],
-  "variants": {
-    "focused": {
-      "body.fill": "#9CCBD80A"
-    }
-  },
   "rowLayout": {
     "rowHeight": 56,
     "rowGap": 0,
@@ -35,7 +30,7 @@
         "x": 0,
         "y": 0,
         "width": {
-          "$expr": "bounds.width - 56"
+          "$expr": "bounds.width - 52"
         },
         "height": {
           "$context": "layout.rowHeight"
@@ -43,15 +38,20 @@
       },
       "cell.duration": {
         "x": {
-          "$expr": "bounds.width - 56"
+          "$expr": "bounds.width - 52"
         },
         "y": 0,
-        "width": 56,
+        "width": 52,
         "height": {
           "$context": "layout.rowHeight"
         }
       }
     }
   },
-  "contentClip": "body"
+  "contentClip": "body",
+  "variants": {
+    "focused": {
+      "body.fill": "#9CCBD80A"
+    }
+  }
 }

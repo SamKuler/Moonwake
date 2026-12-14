@@ -256,7 +256,7 @@ public:
                 expect (error.hasCode ("SCHEMA004"), error.toText());
             }
             for (const auto& [field, value] : std::map<juce::String, double> {
-                     { "minItemWidth", 119.0 }, { "itemGap", -1.0 } })
+                     { "minItemWidth", 83.0 }, { "itemGap", -1.0 } })
             {
                 auto invalid = raw.clone();
                 invalid.getProperty ("controlStyle", {}).getDynamicObject()->setProperty (field, value);

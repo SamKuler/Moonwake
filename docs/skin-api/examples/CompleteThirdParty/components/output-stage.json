@@ -79,6 +79,33 @@
       }
     },
     {
+      "id": "output-format",
+      "type": "text",
+      "visible": {
+        "$expr": "meter.mode == 'loudness' and bounds.height >= 316"
+      },
+      "frame": {
+        "x": 4,
+        "y": 292,
+        "width": {
+          "$expr": "bounds.width - 8"
+        },
+        "height": 24
+      },
+      "text": {
+        "$context": "output.formatText"
+      },
+      "font": {
+        "$ref": "fonts.example.body"
+      },
+      "fontSize": 14,
+      "color": {
+        "$ref": "colors.example.text"
+      },
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    },
+    {
       "id": "loudness-integratedText-label",
       "type": "text",
       "visible": {

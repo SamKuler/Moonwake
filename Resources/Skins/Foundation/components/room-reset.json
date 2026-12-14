@@ -1,0 +1,96 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "button",
+      "type": "roundedRect",
+      "radius": 4,
+      "frame": {
+        "anchor": "bounds",
+        "inset": 1
+      },
+      "fill": {
+        "$expr": "alpha(token.colors.console.ink,0.075)"
+      }
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "radius": 4,
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.75
+      },
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.console.focus"
+        },
+        "width": 1.5,
+        "placement": "inside"
+      },
+      "visible": {
+        "$context": "state.focused"
+      }
+    },
+    {
+      "id": "symbol",
+      "type": "path",
+      "data": "M 3 2 V 7 H 8 M 3.5 6.5 A 5.6 5.6 0 1 1 4.1 12",
+      "opacity": 1,
+      "stroke": {
+        "color": {
+          "$ref": "colors.console.ink"
+        },
+        "width": 1.4
+      },
+      "transform": {
+        "translateX": {
+          "$expr": "10"
+        },
+        "translateY": {
+          "$expr": "bounds.height*0.5-8"
+        }
+      }
+    },
+    {
+      "id": "label",
+      "type": "text",
+      "frame": {
+        "anchor": "bounds",
+        "inset": {
+          "left": 30,
+          "right": 9,
+          "top": 1,
+          "bottom": 1
+        }
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.data"
+      },
+      "fontSize": 12,
+      "color": {
+        "$ref": "colors.console.ink"
+      },
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "shrink"
+    }
+  ],
+  "variants": {
+    "hover": {
+      "button.fill": {
+        "$expr": "alpha(token.colors.console.ink,0.16)"
+      }
+    },
+    "pressed": {
+      "button.fill": {
+        "$expr": "alpha(token.colors.console.ink,0.25)"
+      }
+    }
+  }
+}

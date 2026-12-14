@@ -279,7 +279,7 @@
         "id": "room-mini-17",
         "type": "component",
         "component": "app.status",
-        "style": "label.default",
+        "style": "label.playerNotice",
         "anchors": {
           "left": 12,
           "right": 112,
@@ -288,6 +288,20 @@
         "zIndex": 50,
         "height": 48,
         "shrink": 0
+      },
+      {
+        "id": "room-mini-17-actions",
+        "type": "component",
+        "component": "app.statusActions",
+        "style": "textButton.iconNeutral",
+        "width": 28,
+        "height": 28,
+        "focusOrder": 99,
+        "anchors": {
+          "right": 116,
+          "top": 22
+        },
+        "zIndex": 50
       }
     ]
   },
@@ -553,7 +567,7 @@
             "id": "live-branch-00--room-mini-35",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "anchors": {
               "left": 12,
               "right": 112,
@@ -562,6 +576,20 @@
             "zIndex": 50,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "live-branch-00--room-mini-35-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 1023,
+            "anchors": {
+              "right": 116,
+              "top": 22
+            },
+            "zIndex": 50
           }
         ]
       }
@@ -847,7 +875,7 @@
             "id": "room-mini-35",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "anchors": {
               "left": 12,
               "right": 112,
@@ -856,6 +884,20 @@
             "zIndex": 50,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "room-mini-35-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 99,
+            "anchors": {
+              "right": 116,
+              "top": 22
+            },
+            "zIndex": 50
           }
         ]
       }
@@ -1113,7 +1155,7 @@
             "id": "live-branch-02--room-mini-17",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "anchors": {
               "left": 12,
               "right": 112,
@@ -1122,6 +1164,20 @@
             "zIndex": 50,
             "height": 48,
             "shrink": 0
+          },
+          {
+            "id": "live-branch-02--room-mini-17-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 1028,
+            "anchors": {
+              "right": 116,
+              "top": 22
+            },
+            "zIndex": 50
           }
         ]
       }

@@ -102,7 +102,7 @@
                 "style": "comboBox.default",
                 "grow": 1,
                 "height": 32,
-                "focusOrder": 7
+                "focusOrder": 5
               },
               {
                 "id": "effects-header-preset-actions",
@@ -112,7 +112,7 @@
                 "width": 92,
                 "height": 32,
                 "shrink": 0,
-                "focusOrder": 8
+                "focusOrder": 6
               }
             ]
           },
@@ -135,7 +135,7 @@
                 "type": "component",
                 "component": "effects.filter",
                 "style": "textEditor.default",
-                "focusOrder": 9,
+                "focusOrder": 7,
                 "grow": 1
               },
               {
@@ -145,7 +145,7 @@
                 "style": "comboBox.default",
                 "width": 116,
                 "shrink": 0,
-                "focusOrder": 10
+                "focusOrder": 8
               },
               {
                 "id": "effects-filter-manufacturerFilter",
@@ -154,7 +154,7 @@
                 "style": "comboBox.default",
                 "width": 180,
                 "shrink": 0,
-                "focusOrder": 11
+                "focusOrder": 9
               },
               {
                 "id": "effects-filter-formatFilter",
@@ -163,7 +163,7 @@
                 "style": "comboBox.default",
                 "width": 132,
                 "shrink": 0,
-                "focusOrder": 12
+                "focusOrder": 10
               }
             ]
           },
@@ -179,7 +179,7 @@
                 "component": "effects.catalog",
                 "style": "comboBox.default",
                 "grow": 1,
-                "focusOrder": 13
+                "focusOrder": 11
               },
               {
                 "id": "effects-add",
@@ -187,11 +187,81 @@
                 "component": "effects.add",
                 "style": "textButton.iconPrimary",
                 "width": 36,
-                "focusOrder": 14,
+                "focusOrder": 12,
                 "height": 36,
                 "shrink": 0
               }
             ]
+          },
+          {
+            "id": "effects-root-audition-scroll",
+            "type": "scroll",
+            "direction": "horizontal",
+            "height": 44,
+            "shrink": 0,
+            "child": {
+              "id": "effects-root-audition-controls",
+              "type": "row",
+              "minWidth": 658,
+              "height": 30,
+              "align": "center",
+              "gap": 4,
+              "children": [
+                {
+                  "id": "effects-root-audition-effects-channelSelect",
+                  "type": "component",
+                  "component": "effects.channelSelect",
+                  "style": "comboBox.default",
+                  "height": 28,
+                  "focusOrder": 13,
+                  "width": 144
+                },
+                {
+                  "id": "effects-root-audition-effects-compare-match",
+                  "type": "component",
+                  "component": "effects.compare.match",
+                  "height": 28,
+                  "style": "textButton.default",
+                  "width": 74,
+                  "focusOrder": 14
+                },
+                {
+                  "id": "effects-root-audition-effects-compare-reset",
+                  "type": "component",
+                  "component": "effects.compare.reset",
+                  "height": 28,
+                  "style": "textButton.default",
+                  "width": 94,
+                  "focusOrder": 15
+                },
+                {
+                  "id": "effects-root-audition-effects-compare-status",
+                  "type": "component",
+                  "component": "effects.compare.status",
+                  "height": 28,
+                  "style": "label.default",
+                  "width": 140
+                },
+                {
+                  "id": "effects-root-audition-effects-outputLayout",
+                  "type": "component",
+                  "component": "effects.outputLayout",
+                  "height": 28,
+                  "style": "comboBox.default",
+                  "width": 96,
+                  "focusOrder": 16
+                },
+                {
+                  "id": "effects-root-audition-effects-bypassAll",
+                  "type": "component",
+                  "component": "effects.bypassAll",
+                  "height": 28,
+                  "style": "textButton.default",
+                  "width": 86,
+                  "focusOrder": 17
+                }
+              ]
+            }
           },
           {
             "id": "effects-chain-presentation",
@@ -203,7 +273,7 @@
                 "type": "component",
                 "component": "effects.chain",
                 "style": "effectChain.default",
-                "focusOrder": 15,
+                "focusOrder": 18,
                 "anchors": {
                   "left": 0,
                   "right": 0,
@@ -240,10 +310,10 @@
         "component": "app.status",
         "style": "label.playerNotice",
         "height": 48,
-        "width": 320,
+        "width": 360,
         "zIndex": 100,
         "anchors": {
-          "right": 64,
+          "right": 16,
           "top": 64
         }
       },
@@ -254,7 +324,7 @@
         "style": "textButton.iconNeutral",
         "width": 32,
         "height": 32,
-        "focusOrder": 16,
+        "focusOrder": 19,
         "anchors": {
           "right": 24,
           "top": 72

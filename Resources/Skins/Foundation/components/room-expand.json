@@ -1,0 +1,76 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "hover",
+      "type": "roundedRect",
+      "radius": 4,
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.console.ledNominal"
+        },
+        "width": 1,
+        "placement": "inside"
+      },
+      "opacity": 0
+    },
+    {
+      "id": "symbol",
+      "type": "path",
+      "data": "M 1 4 V 1 H 4 M 7 1 H 10 V 4 M 10 7 V 10 H 7 M 4 10 H 1 V 7",
+      "opacity": 0.68,
+      "stroke": {
+        "color": {
+          "$ref": "colors.console.ink"
+        },
+        "width": 1.4
+      },
+      "transform": {
+        "translateX": {
+          "$expr": "bounds.width-15"
+        },
+        "translateY": {
+          "$expr": "3"
+        }
+      }
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "radius": 4,
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.75
+      },
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.console.focus"
+        },
+        "width": 1.5,
+        "placement": "inside"
+      },
+      "visible": {
+        "$context": "state.focused"
+      }
+    }
+  ],
+  "variants": {
+    "hover": {
+      "hover.opacity": 0.8,
+      "symbol.opacity": 1
+    },
+    "pressed": {
+      "hover.opacity": 1,
+      "symbol.stroke.color": {
+        "$ref": "colors.console.ledNominal"
+      }
+    }
+  }
+}

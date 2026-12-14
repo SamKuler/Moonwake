@@ -1,0 +1,57 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "body", "type": "roundedRect",
+      "frame": { "anchor": "bounds", "inset": 0.5 },
+      "radius": 3, "fill": { "$ref": "colors.studio.control" }, "opacity": 0
+    },
+    {
+      "id": "interaction", "type": "roundedRect",
+      "frame": { "anchor": "bounds", "inset": 0.5 },
+      "radius": 3, "fill": { "$ref": "colors.studio.text" }, "opacity": 0
+    },
+    {
+      "id": "focus", "type": "roundedRect",
+      "frame": { "anchor": "bounds", "inset": 0.5 },
+      "radius": 3, "fill": "#00000000", "opacity": 0,
+      "stroke": { "color": { "$ref": "colors.studio.focus" }, "width": 1.25, "placement": "inside" }
+    },
+    {
+      "id": "label", "type": "text",
+      "frame": { "anchor": "contentBounds", "inset": { "left": { "$expr": "token.metrics.iconCompact + 12" }, "right": 5 } },
+      "text": { "$context": "text.primary" },
+      "font": { "$ref": "fonts.workspaceMedium" }, "fontSize": { "$ref": "metrics.textCompact" },
+      "color": { "$ref": "colors.studio.muted" },
+      "align": "left", "maxLines": 1, "overflow": "ellipsis"
+    }
+  ],
+  "variants": {
+    "hover": {
+      "body.opacity": 0.7, "interaction.opacity": { "$ref": "metrics.controlHoverOpacity" },
+      "label.color": { "$ref": "colors.studio.text" }
+    },
+    "pressed": {
+      "body.opacity": 1, "interaction.opacity": { "$ref": "metrics.controlPressedOpacity" },
+      "label.color": { "$ref": "colors.studio.text" }
+    },
+    "disabled": {
+      "body.opacity": 0, "label.opacity": { "$ref": "metrics.disabledTextOpacity" },
+      "focus.opacity": 0, "interaction.opacity": 0
+    },
+    "focused": { "focus.opacity": 1 }
+  },
+  "transitions": {
+    "hover": { "durationMs": { "$ref": "durations.workspaceFast" }, "easing": "easeOut",
+      "properties": [ "body.opacity", "interaction.opacity", "label.color" ] },
+    "pressed": { "durationMs": { "$ref": "durations.workspaceFast" }, "easing": "easeOut",
+      "properties": [ "body.opacity", "interaction.opacity" ] }
+  },
+  "controlStyle": {
+    "iconBounds": {
+      "x": 8, "y": { "$expr": "(bounds.height - token.metrics.iconCompact) * 0.5" },
+      "width": { "$ref": "metrics.iconCompact" }, "height": { "$ref": "metrics.iconCompact" }
+    }
+  }
+}

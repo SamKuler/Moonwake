@@ -65,19 +65,23 @@
         "color": {
           "$ref": "colors.listening.text"
         },
-        "width": 1.8,
+        "width": 2,
         "cap": "round"
       },
       "transform": {
         "pivotX": 0,
         "pivotY": 0,
-        "scaleX": 0.8333333333,
-        "scaleY": 0.8333333333,
+        "scaleX": {
+          "$expr": "clamp(bounds.height - 12, token.metrics.iconCompact, 20) / 24"
+        },
+        "scaleY": {
+          "$expr": "clamp(bounds.height - 12, token.metrics.iconCompact, 20) / 24"
+        },
         "translateX": {
-          "$expr": "(bounds.width - 20) * 0.5"
+          "$expr": "(bounds.width - clamp(bounds.height - 12, token.metrics.iconCompact, 20)) * 0.5"
         },
         "translateY": {
-          "$expr": "(bounds.height - 20) * 0.5"
+          "$expr": "(bounds.height - clamp(bounds.height - 12, token.metrics.iconCompact, 20)) * 0.5"
         }
       },
       "visible": {
@@ -93,19 +97,23 @@
         "color": {
           "$ref": "colors.listening.text"
         },
-        "width": 1.8,
+        "width": 2,
         "cap": "round"
       },
       "transform": {
         "pivotX": 0,
         "pivotY": 0,
-        "scaleX": 0.8333333333,
-        "scaleY": 0.8333333333,
+        "scaleX": {
+          "$expr": "clamp(bounds.height - 12, token.metrics.iconCompact, 20) / 24"
+        },
+        "scaleY": {
+          "$expr": "clamp(bounds.height - 12, token.metrics.iconCompact, 20) / 24"
+        },
         "translateX": {
-          "$expr": "(bounds.width - 20) * 0.5"
+          "$expr": "(bounds.width - clamp(bounds.height - 12, token.metrics.iconCompact, 20)) * 0.5"
         },
         "translateY": {
-          "$expr": "(bounds.height - 20) * 0.5"
+          "$expr": "(bounds.height - clamp(bounds.height - 12, token.metrics.iconCompact, 20)) * 0.5"
         }
       },
       "visible": {
@@ -121,19 +129,23 @@
         "color": {
           "$ref": "colors.listening.text"
         },
-        "width": 1.8,
+        "width": 2,
         "cap": "round"
       },
       "transform": {
         "pivotX": 0,
         "pivotY": 0,
-        "scaleX": 0.8333333333,
-        "scaleY": 0.8333333333,
+        "scaleX": {
+          "$expr": "clamp(bounds.height - 12, token.metrics.iconCompact, 20) / 24"
+        },
+        "scaleY": {
+          "$expr": "clamp(bounds.height - 12, token.metrics.iconCompact, 20) / 24"
+        },
         "translateX": {
-          "$expr": "(bounds.width - 20) * 0.5"
+          "$expr": "(bounds.width - clamp(bounds.height - 12, token.metrics.iconCompact, 20)) * 0.5"
         },
         "translateY": {
-          "$expr": "(bounds.height - 20) * 0.5"
+          "$expr": "(bounds.height - clamp(bounds.height - 12, token.metrics.iconCompact, 20)) * 0.5"
         }
       },
       "visible": {

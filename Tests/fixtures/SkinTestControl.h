@@ -22,6 +22,7 @@ inline std::unique_ptr<juce::Component> makeSkinTestControl (SkinComponentKind k
         case SkinComponentKind::artwork:
         case SkinComponentKind::effectChain:
         case SkinComponentKind::outputStage:
+        case SkinComponentKind::surface:
         case SkinComponentKind::channelMixer:
         case SkinComponentKind::outputCalibration:
         case SkinComponentKind::channelMap:

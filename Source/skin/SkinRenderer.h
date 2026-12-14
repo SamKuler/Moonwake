@@ -14,6 +14,7 @@
 
 class SkinAnimationEngine;
 class SkinAssetCache;
+struct SpeakerMeterLayout;
 
 struct SkinControlState
 {
@@ -58,8 +59,11 @@ struct SkinRenderContext
     std::shared_ptr<const juce::Path> iconPath;
     std::array<float, maximumOutputChannels> meterPeaks {};
     std::array<float, maximumOutputChannels> meterRms {};
+    std::array<float, maximumOutputChannels> meterVu {};
+    double meterVuGain = 1.0;
     std::array<float, maximumOutputChannels> meterTruePeaks {};
     juce::StringArray meterLabels;
+    const SpeakerMeterLayout* speakerLayout = nullptr;
     std::array<bool, maximumOutputChannels> meterIsLfe {};
     int repeatItemCount = 0;
     juce::StringArray repeatLabels;

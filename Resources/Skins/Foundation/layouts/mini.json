@@ -167,6 +167,20 @@
           "right": 12,
           "bottom": 54
         }
+      },
+      {
+        "id": "mini-status-actions",
+        "type": "component",
+        "component": "app.statusActions",
+        "style": "textButton.iconNeutral",
+        "width": 28,
+        "height": 28,
+        "focusOrder": 8,
+        "anchors": {
+          "right": 16,
+          "bottom": 64
+        },
+        "zIndex": 100
       }
     ]
   },
@@ -321,6 +335,20 @@
               "right": 12,
               "bottom": 54
             }
+          },
+          {
+            "id": "live-branch-00--mini-status-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 28,
+            "height": 28,
+            "focusOrder": 1004,
+            "anchors": {
+              "right": 16,
+              "bottom": 64
+            },
+            "zIndex": 100
           }
         ]
       }

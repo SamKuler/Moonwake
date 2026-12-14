@@ -713,10 +713,10 @@
         "id": "room-listening-68",
         "type": "component",
         "component": "app.status",
-        "style": "label.default",
+        "style": "label.playerNotice",
         "anchors": {
           "left": 180,
-          "right": 64,
+          "right": 16,
           "bottom": 112
         },
         "zIndex": 50,
@@ -1368,11 +1368,11 @@
             "component": "app.status",
             "style": "label.playerNotice",
             "anchors": {
-              "right": 64,
+              "right": 16,
               "top": 72
             },
             "zIndex": 50,
-            "width": 320,
+            "width": 360,
             "height": 48,
             "shrink": 0
           },
@@ -2041,11 +2041,11 @@
             "component": "app.status",
             "style": "label.playerNotice",
             "anchors": {
-              "right": 64,
+              "right": 16,
               "top": 72
             },
             "zIndex": 50,
-            "width": 320,
+            "width": 360,
             "height": 48,
             "shrink": 0
           },
@@ -2645,11 +2645,11 @@
             "component": "app.status",
             "style": "label.playerNotice",
             "anchors": {
-              "right": 64,
+              "right": 16,
               "top": 72
             },
             "zIndex": 50,
-            "width": 320,
+            "width": 360,
             "height": 48,
             "shrink": 0
           },
@@ -3396,10 +3396,10 @@
             "id": "live-branch-00--room-listening-105",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "anchors": {
               "left": 180,
-              "right": 64,
+              "right": 16,
               "bottom": 112
             },
             "zIndex": 50,
@@ -3937,10 +3937,10 @@
             "id": "room-listening-105",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "anchors": {
               "left": 180,
-              "right": 64,
+              "right": 16,
               "bottom": 112
             },
             "zIndex": 50,
@@ -4401,10 +4401,10 @@
             "id": "live-branch-02--room-listening-146",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "anchors": {
               "left": 180,
-              "right": 64,
+              "right": 16,
               "bottom": 112
             },
             "zIndex": 50,
@@ -4973,10 +4973,10 @@
             "id": "room-listening-146",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "anchors": {
               "left": 180,
-              "right": 64,
+              "right": 16,
               "bottom": 112
             },
             "zIndex": 50,
@@ -5599,10 +5599,10 @@
             "id": "live-branch-04--room-listening-68",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "anchors": {
               "left": 180,
-              "right": 64,
+              "right": 16,
               "bottom": 112
             },
             "zIndex": 50,

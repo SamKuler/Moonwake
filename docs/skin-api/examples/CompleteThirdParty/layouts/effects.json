@@ -18,7 +18,7 @@
                 "type": "component",
                 "component": "player.open",
                 "style": "textButton.default",
-                "focusOrder": 10,
+                "focusOrder": 1,
                 "height": 36,
                 "shrink": 0
               },
@@ -27,7 +27,7 @@
                 "type": "component",
                 "component": "library.open",
                 "style": "textButton.default",
-                "focusOrder": 20,
+                "focusOrder": 2,
                 "height": 36,
                 "shrink": 0
               },
@@ -36,7 +36,7 @@
                 "type": "component",
                 "component": "library.browseFavourites",
                 "style": "textButton.default",
-                "focusOrder": 30,
+                "focusOrder": 3,
                 "height": 36,
                 "shrink": 0
               },
@@ -51,7 +51,7 @@
                 "type": "component",
                 "component": "effects.open",
                 "style": "textButton.default",
-                "focusOrder": 40,
+                "focusOrder": 4,
                 "height": 36,
                 "shrink": 0
               },
@@ -68,7 +68,7 @@
                 "type": "component",
                 "component": "settings.open",
                 "style": "textButton.default",
-                "focusOrder": 50,
+                "focusOrder": 5,
                 "height": 36,
                 "shrink": 0
               }
@@ -97,7 +97,7 @@
                     "type": "component",
                     "component": "workspace.listening",
                     "style": "textButton.default",
-                    "focusOrder": 60,
+                    "focusOrder": 6,
                     "width": 126,
                     "height": 34,
                     "shrink": 0
@@ -107,7 +107,7 @@
                     "type": "component",
                     "component": "workspace.studio",
                     "style": "textButton.default",
-                    "focusOrder": 70,
+                    "focusOrder": 7,
                     "width": 112,
                     "height": 34,
                     "shrink": 0
@@ -117,7 +117,7 @@
                     "type": "component",
                     "component": "library.add",
                     "style": "textButton.default",
-                    "focusOrder": 80,
+                    "focusOrder": 8,
                     "width": 32,
                     "height": 32,
                     "shrink": 0
@@ -127,7 +127,7 @@
                     "type": "component",
                     "component": "effects.close",
                     "style": "textButton.default",
-                    "focusOrder": 90,
+                    "focusOrder": 9,
                     "width": 32,
                     "height": 32,
                     "shrink": 0
@@ -143,7 +143,7 @@
                     "type": "component",
                     "component": "player.view.deck",
                     "style": "textButton.default",
-                    "focusOrder": 100,
+                    "focusOrder": 10,
                     "width": 72,
                     "height": 32,
                     "shrink": 0
@@ -153,7 +153,7 @@
                     "type": "component",
                     "component": "player.view.artwork",
                     "style": "textButton.default",
-                    "focusOrder": 110,
+                    "focusOrder": 11,
                     "width": 72,
                     "height": 32,
                     "shrink": 0
@@ -163,7 +163,7 @@
                     "type": "component",
                     "component": "player.view.lyrics",
                     "style": "textButton.default",
-                    "focusOrder": 120,
+                    "focusOrder": 12,
                     "width": 72,
                     "height": 32,
                     "shrink": 0
@@ -174,7 +174,7 @@
                     "component": "player.restore",
                     "style": "textButton.default",
                     "visibleWhen": "window.fullscreen",
-                    "focusOrder": 130,
+                    "focusOrder": 13,
                     "width": 32,
                     "height": 32,
                     "shrink": 0
@@ -185,7 +185,7 @@
                     "component": "player.fullscreen",
                     "style": "textButton.default",
                     "visibleWhen": "not window.fullscreen",
-                    "focusOrder": 140,
+                    "focusOrder": 14,
                     "width": 32,
                     "height": 32,
                     "shrink": 0
@@ -195,7 +195,7 @@
                     "type": "component",
                     "component": "player.mini",
                     "style": "textButton.default",
-                    "focusOrder": 150,
+                    "focusOrder": 15,
                     "width": 32,
                     "height": 32,
                     "shrink": 0
@@ -233,7 +233,7 @@
                             "type": "component",
                             "component": "effects.preset.select",
                             "style": "comboBox.default",
-                            "focusOrder": 160,
+                            "focusOrder": 16,
                             "width": 170,
                             "height": 32,
                             "shrink": 0
@@ -243,7 +243,7 @@
                             "type": "component",
                             "component": "effects.preset.actions",
                             "style": "textButton.default",
-                            "focusOrder": 170,
+                            "focusOrder": 17,
                             "width": 40,
                             "height": 32,
                             "shrink": 0
@@ -260,7 +260,7 @@
                             "type": "component",
                             "component": "effects.compare.original",
                             "style": "textButton.default",
-                            "focusOrder": 180,
+                            "focusOrder": 18,
                             "width": 92,
                             "height": 32,
                             "shrink": 0
@@ -270,7 +270,7 @@
                             "type": "component",
                             "component": "effects.compare.processed",
                             "style": "textButton.default",
-                            "focusOrder": 190,
+                            "focusOrder": 19,
                             "width": 92,
                             "height": 32,
                             "shrink": 0
@@ -278,6 +278,58 @@
                         ],
                         "gap": 10,
                         "height": 32
+                      },
+                      {
+                        "id": "room-effects-29-audition-scroll",
+                        "type": "scroll",
+                        "direction": "horizontal",
+                        "height": 44,
+                        "shrink": 0,
+                        "child": {
+                          "id": "room-effects-29-audition-controls",
+                          "type": "row",
+                          "minWidth": 468,
+                          "height": 30,
+                          "align": "center",
+                          "gap": 4,
+                          "children": [
+                            {
+                              "id": "room-effects-29-audition-effects-channelSelect",
+                              "type": "component",
+                              "component": "effects.channelSelect",
+                              "style": "comboBox.default",
+                              "height": 28,
+                              "focusOrder": 20,
+                              "width": 144
+                            },
+                            {
+                              "id": "room-effects-29-audition-effects-compare-match",
+                              "type": "component",
+                              "component": "effects.compare.match",
+                              "height": 28,
+                              "style": "textButton.default",
+                              "width": 74,
+                              "focusOrder": 21
+                            },
+                            {
+                              "id": "room-effects-29-audition-effects-compare-reset",
+                              "type": "component",
+                              "component": "effects.compare.reset",
+                              "height": 28,
+                              "style": "textButton.default",
+                              "width": 94,
+                              "focusOrder": 22
+                            },
+                            {
+                              "id": "room-effects-29-audition-effects-compare-status",
+                              "type": "component",
+                              "component": "effects.compare.status",
+                              "height": 28,
+                              "style": "label.default",
+                              "width": 140
+                            }
+                          ]
+                        }
                       },
                       {
                         "id": "room-effects-23-presentation",
@@ -289,7 +341,7 @@
                             "type": "component",
                             "component": "effects.chain",
                             "style": "effectChain.default",
-                            "focusOrder": 220,
+                            "focusOrder": 23,
                             "presentation": "rack",
                             "anchors": {
                               "left": 0,
@@ -328,7 +380,7 @@
                             "type": "component",
                             "component": "effects.clearTails",
                             "style": "textButton.default",
-                            "focusOrder": 240,
+                            "focusOrder": 24,
                             "width": 90,
                             "height": 32,
                             "shrink": 0
@@ -338,7 +390,7 @@
                             "type": "component",
                             "component": "effects.bypassAll",
                             "style": "textButton.default",
-                            "focusOrder": 250,
+                            "focusOrder": 25,
                             "width": 90,
                             "height": 32,
                             "shrink": 0
@@ -360,7 +412,7 @@
                         "type": "component",
                         "component": "effects.outputLayout",
                         "style": "comboBox.default",
-                        "focusOrder": 260,
+                        "focusOrder": 26,
                         "height": 32,
                         "shrink": 0
                       },
@@ -406,7 +458,7 @@
                             "component": "output.mode",
                             "style": "comboBox.default",
                             "grow": 1,
-                            "focusOrder": 270,
+                            "focusOrder": 27,
                             "height": 32,
                             "shrink": 0
                           },
@@ -415,7 +467,7 @@
                             "type": "component",
                             "component": "output.reset",
                             "style": "textButton.default",
-                            "focusOrder": 280,
+                            "focusOrder": 28,
                             "width": 60,
                             "height": 32,
                             "shrink": 0
@@ -429,7 +481,7 @@
                         "type": "component",
                         "component": "output.mixer",
                         "style": "channelMixer.default",
-                        "focusOrder": 290,
+                        "focusOrder": 29,
                         "height": 154,
                         "shrink": 0
                       }
@@ -462,7 +514,7 @@
                         "type": "component",
                         "component": "queue.toggle",
                         "style": "textButton.default",
-                        "focusOrder": 300,
+                        "focusOrder": 30,
                         "width": 100,
                         "height": 32,
                         "shrink": 0,
@@ -485,7 +537,7 @@
                             "type": "component",
                             "component": "transport.shuffle",
                             "style": "toggleButton.default",
-                            "focusOrder": 310,
+                            "focusOrder": 31,
                             "width": 34,
                             "height": 32,
                             "shrink": 0,
@@ -496,7 +548,7 @@
                             "type": "component",
                             "component": "transport.previous",
                             "style": "textButton.default",
-                            "focusOrder": 320,
+                            "focusOrder": 32,
                             "width": 40,
                             "height": 40,
                             "shrink": 0,
@@ -528,7 +580,7 @@
                                     "width": 28,
                                     "height": 28,
                                     "shrink": 0,
-                                    "focusOrder": 483
+                                    "focusOrder": 33
                                   },
                                   {
                                     "id": "room-effects-53-system-media-0",
@@ -538,7 +590,7 @@
                                     "width": 32,
                                     "height": 32,
                                     "shrink": 0,
-                                    "focusOrder": 484
+                                    "focusOrder": 34
                                   },
                                   {
                                     "id": "room-effects-53-system-media-1",
@@ -548,7 +600,7 @@
                                     "width": 32,
                                     "height": 32,
                                     "shrink": 0,
-                                    "focusOrder": 485
+                                    "focusOrder": 35
                                   },
                                   {
                                     "id": "room-effects-53-system-media-2",
@@ -558,7 +610,7 @@
                                     "width": 32,
                                     "height": 32,
                                     "shrink": 0,
-                                    "focusOrder": 486
+                                    "focusOrder": 36
                                   },
                                   {
                                     "id": "room-effects-53-system-media-repeat",
@@ -568,7 +620,7 @@
                                     "width": 28,
                                     "height": 28,
                                     "shrink": 0,
-                                    "focusOrder": 487
+                                    "focusOrder": 37
                                   }
                                 ]
                               },
@@ -597,7 +649,7 @@
                                     "component": "transport.systemSeek",
                                     "style": "linearSlider.seek",
                                     "presentation": "linearHorizontal",
-                                    "focusOrder": 488,
+                                    "focusOrder": 38,
                                     "anchors": {
                                       "left": 48,
                                       "right": 48,
@@ -615,7 +667,7 @@
                             "type": "component",
                             "component": "transport.playPause",
                             "style": "textButton.default",
-                            "focusOrder": 333,
+                            "focusOrder": 39,
                             "width": 48,
                             "height": 48,
                             "shrink": 0
@@ -625,7 +677,7 @@
                             "type": "component",
                             "component": "transport.next",
                             "style": "textButton.default",
-                            "focusOrder": 343,
+                            "focusOrder": 40,
                             "width": 40,
                             "height": 40,
                             "shrink": 0,
@@ -636,7 +688,7 @@
                             "type": "component",
                             "component": "transport.repeatCycle",
                             "style": "textButton.default",
-                            "focusOrder": 353,
+                            "focusOrder": 41,
                             "width": 34,
                             "height": 32,
                             "shrink": 0,
@@ -659,7 +711,7 @@
                             "style": "linearSlider.seek",
                             "grow": 1,
                             "presentation": "linearHorizontal",
-                            "focusOrder": 363,
+                            "focusOrder": 42,
                             "height": 28,
                             "shrink": 0,
                             "visibleWhen": "not view.liveInput"
@@ -691,7 +743,7 @@
                         "component": "transport.volume",
                         "style": "rotarySlider.default",
                         "presentation": "rotary",
-                        "focusOrder": 373,
+                        "focusOrder": 43,
                         "width": 62,
                         "height": 62,
                         "shrink": 0
@@ -762,10 +814,10 @@
         "id": "room-effects-88",
         "type": "component",
         "component": "app.status",
-        "style": "label.default",
+        "style": "label.playerNotice",
         "anchors": {
           "left": 180,
-          "right": 64,
+          "right": 16,
           "bottom": 112
         },
         "zIndex": 50,
@@ -779,7 +831,7 @@
         "style": "textButton.iconNeutral",
         "width": 32,
         "height": 32,
-        "focusOrder": 489,
+        "focusOrder": 44,
         "anchors": {
           "right": 24,
           "bottom": 120
@@ -819,7 +871,7 @@
                 "type": "component",
                 "component": "queue.actions",
                 "style": "textButton.default",
-                "focusOrder": 383,
+                "focusOrder": 45,
                 "width": 70,
                 "height": 30,
                 "shrink": 0,
@@ -846,7 +898,7 @@
                   "top": 0,
                   "bottom": 0
                 },
-                "focusOrder": 393,
+                "focusOrder": 46,
                 "visibleWhen": "not view.liveInput"
               },
               {
@@ -873,7 +925,7 @@
                   "centerX": 0,
                   "centerY": 26
                 },
-                "focusOrder": 394,
+                "focusOrder": 47,
                 "visibleWhen": "not view.liveInput"
               }
             ]
@@ -906,7 +958,7 @@
                 "component": "effects.filter",
                 "style": "textEditor.default",
                 "grow": 1,
-                "focusOrder": 403,
+                "focusOrder": 48,
                 "height": 32,
                 "shrink": 0
               },
@@ -915,7 +967,7 @@
                 "type": "component",
                 "component": "effects.browser.close",
                 "style": "textButton.default",
-                "focusOrder": 413,
+                "focusOrder": 49,
                 "width": 60,
                 "height": 32,
                 "shrink": 0
@@ -933,7 +985,7 @@
                 "component": "effects.typeFilter",
                 "style": "comboBox.default",
                 "grow": 1,
-                "focusOrder": 423,
+                "focusOrder": 50,
                 "height": 32,
                 "shrink": 0
               },
@@ -943,7 +995,7 @@
                 "component": "effects.manufacturerFilter",
                 "style": "comboBox.default",
                 "grow": 1,
-                "focusOrder": 433,
+                "focusOrder": 51,
                 "height": 32,
                 "shrink": 0
               },
@@ -952,7 +1004,7 @@
                 "type": "component",
                 "component": "effects.formatFilter",
                 "style": "comboBox.default",
-                "focusOrder": 443,
+                "focusOrder": 52,
                 "width": 90,
                 "height": 32,
                 "shrink": 0
@@ -965,7 +1017,7 @@
             "type": "component",
             "component": "effects.browser.list",
             "style": "pluginList.default",
-            "focusOrder": 453,
+            "focusOrder": 53,
             "height": 180,
             "shrink": 0
           },
@@ -978,7 +1030,7 @@
                 "type": "component",
                 "component": "effects.scope",
                 "style": "comboBox.default",
-                "focusOrder": 463,
+                "focusOrder": 54,
                 "width": 130,
                 "height": 32,
                 "shrink": 0
@@ -988,7 +1040,7 @@
                 "type": "component",
                 "component": "effects.add",
                 "style": "textButton.default",
-                "focusOrder": 473,
+                "focusOrder": 55,
                 "width": 32,
                 "height": 32,
                 "shrink": 0
@@ -1037,7 +1089,7 @@
                     "type": "component",
                     "component": "player.open",
                     "style": "textButton.default",
-                    "focusOrder": 10,
+                    "focusOrder": 1,
                     "height": 36,
                     "shrink": 0
                   },
@@ -1046,7 +1098,7 @@
                     "type": "component",
                     "component": "library.open",
                     "style": "textButton.default",
-                    "focusOrder": 20,
+                    "focusOrder": 2,
                     "height": 36,
                     "shrink": 0
                   },
@@ -1055,7 +1107,7 @@
                     "type": "component",
                     "component": "library.browseFavourites",
                     "style": "textButton.default",
-                    "focusOrder": 30,
+                    "focusOrder": 3,
                     "height": 36,
                     "shrink": 0
                   },
@@ -1070,7 +1122,7 @@
                     "type": "component",
                     "component": "effects.open",
                     "style": "textButton.default",
-                    "focusOrder": 40,
+                    "focusOrder": 4,
                     "height": 36,
                     "shrink": 0
                   },
@@ -1087,7 +1139,7 @@
                     "type": "component",
                     "component": "settings.open",
                     "style": "textButton.default",
-                    "focusOrder": 50,
+                    "focusOrder": 5,
                     "height": 36,
                     "shrink": 0
                   }
@@ -1116,7 +1168,7 @@
                         "type": "component",
                         "component": "workspace.listening",
                         "style": "textButton.default",
-                        "focusOrder": 60,
+                        "focusOrder": 6,
                         "width": 126,
                         "height": 34,
                         "shrink": 0
@@ -1126,7 +1178,7 @@
                         "type": "component",
                         "component": "workspace.studio",
                         "style": "textButton.default",
-                        "focusOrder": 70,
+                        "focusOrder": 7,
                         "width": 112,
                         "height": 34,
                         "shrink": 0
@@ -1136,7 +1188,7 @@
                         "type": "component",
                         "component": "library.add",
                         "style": "textButton.default",
-                        "focusOrder": 80,
+                        "focusOrder": 8,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -1146,7 +1198,7 @@
                         "type": "component",
                         "component": "effects.close",
                         "style": "textButton.default",
-                        "focusOrder": 90,
+                        "focusOrder": 9,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -1163,7 +1215,7 @@
                         "component": "player.restore",
                         "style": "textButton.default",
                         "visibleWhen": "window.fullscreen",
-                        "focusOrder": 100,
+                        "focusOrder": 10,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -1174,7 +1226,7 @@
                         "component": "player.fullscreen",
                         "style": "textButton.default",
                         "visibleWhen": "not window.fullscreen",
-                        "focusOrder": 110,
+                        "focusOrder": 11,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -1184,7 +1236,7 @@
                         "type": "component",
                         "component": "player.mini",
                         "style": "textButton.default",
-                        "focusOrder": 120,
+                        "focusOrder": 12,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -1222,7 +1274,7 @@
                                 "type": "component",
                                 "component": "effects.preset.select",
                                 "style": "comboBox.default",
-                                "focusOrder": 130,
+                                "focusOrder": 13,
                                 "width": 170,
                                 "height": 32,
                                 "shrink": 0
@@ -1232,7 +1284,7 @@
                                 "type": "component",
                                 "component": "effects.preset.actions",
                                 "style": "textButton.default",
-                                "focusOrder": 140,
+                                "focusOrder": 14,
                                 "width": 40,
                                 "height": 32,
                                 "shrink": 0
@@ -1249,7 +1301,7 @@
                                 "type": "component",
                                 "component": "effects.compare.original",
                                 "style": "textButton.default",
-                                "focusOrder": 150,
+                                "focusOrder": 15,
                                 "width": 92,
                                 "height": 32,
                                 "shrink": 0
@@ -1259,7 +1311,7 @@
                                 "type": "component",
                                 "component": "effects.compare.processed",
                                 "style": "textButton.default",
-                                "focusOrder": 160,
+                                "focusOrder": 16,
                                 "width": 92,
                                 "height": 32,
                                 "shrink": 0
@@ -1267,6 +1319,58 @@
                             ],
                             "gap": 10,
                             "height": 32
+                          },
+                          {
+                            "id": "live-branch-00--room-effects-120-audition-scroll",
+                            "type": "scroll",
+                            "direction": "horizontal",
+                            "height": 44,
+                            "shrink": 0,
+                            "child": {
+                              "id": "live-branch-00--room-effects-120-audition-controls",
+                              "type": "row",
+                              "minWidth": 468,
+                              "height": 30,
+                              "align": "center",
+                              "gap": 4,
+                              "children": [
+                                {
+                                  "id": "live-branch-00--room-effects-120-audition-effects-channelSelect",
+                                  "type": "component",
+                                  "component": "effects.channelSelect",
+                                  "style": "comboBox.default",
+                                  "height": 28,
+                                  "focusOrder": 17,
+                                  "width": 144
+                                },
+                                {
+                                  "id": "live-branch-00--room-effects-120-audition-effects-compare-match",
+                                  "type": "component",
+                                  "component": "effects.compare.match",
+                                  "height": 28,
+                                  "style": "textButton.default",
+                                  "width": 74,
+                                  "focusOrder": 18
+                                },
+                                {
+                                  "id": "live-branch-00--room-effects-120-audition-effects-compare-reset",
+                                  "type": "component",
+                                  "component": "effects.compare.reset",
+                                  "height": 28,
+                                  "style": "textButton.default",
+                                  "width": 94,
+                                  "focusOrder": 19
+                                },
+                                {
+                                  "id": "live-branch-00--room-effects-120-audition-effects-compare-status",
+                                  "type": "component",
+                                  "component": "effects.compare.status",
+                                  "height": 28,
+                                  "style": "label.default",
+                                  "width": 140
+                                }
+                              ]
+                            }
                           },
                           {
                             "id": "live-branch-00--room-effects-114-presentation",
@@ -1278,7 +1382,7 @@
                                 "type": "component",
                                 "component": "effects.chain",
                                 "style": "effectChain.default",
-                                "focusOrder": 190,
+                                "focusOrder": 20,
                                 "presentation": "rack",
                                 "anchors": {
                                   "left": 0,
@@ -1317,7 +1421,7 @@
                                 "type": "component",
                                 "component": "effects.clearTails",
                                 "style": "textButton.default",
-                                "focusOrder": 210,
+                                "focusOrder": 21,
                                 "width": 90,
                                 "height": 32,
                                 "shrink": 0
@@ -1327,7 +1431,7 @@
                                 "type": "component",
                                 "component": "effects.bypassAll",
                                 "style": "textButton.default",
-                                "focusOrder": 220,
+                                "focusOrder": 22,
                                 "width": 90,
                                 "height": 32,
                                 "shrink": 0
@@ -1349,7 +1453,7 @@
                             "type": "component",
                             "component": "effects.outputLayout",
                             "style": "comboBox.default",
-                            "focusOrder": 230,
+                            "focusOrder": 23,
                             "height": 32,
                             "shrink": 0
                           },
@@ -1395,7 +1499,7 @@
                                 "component": "output.mode",
                                 "style": "comboBox.default",
                                 "grow": 1,
-                                "focusOrder": 240,
+                                "focusOrder": 24,
                                 "height": 32,
                                 "shrink": 0
                               },
@@ -1404,7 +1508,7 @@
                                 "type": "component",
                                 "component": "output.reset",
                                 "style": "textButton.default",
-                                "focusOrder": 250,
+                                "focusOrder": 25,
                                 "width": 60,
                                 "height": 32,
                                 "shrink": 0
@@ -1418,7 +1522,7 @@
                             "type": "component",
                             "component": "output.mixer",
                             "style": "channelMixer.default",
-                            "focusOrder": 260,
+                            "focusOrder": 26,
                             "height": 154,
                             "shrink": 0
                           }
@@ -1471,7 +1575,7 @@
                                 "width": 28,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 1015
+                                "focusOrder": 27
                               },
                               {
                                 "id": "live-branch-00--room-effects-154-live-toggle-system-media-0",
@@ -1481,7 +1585,7 @@
                                 "width": 32,
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 1016
+                                "focusOrder": 28
                               },
                               {
                                 "id": "live-branch-00--room-effects-154-live-toggle-system-media-1",
@@ -1491,7 +1595,7 @@
                                 "width": 32,
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 1017
+                                "focusOrder": 29
                               },
                               {
                                 "id": "live-branch-00--room-effects-154-live-toggle-system-media-2",
@@ -1501,7 +1605,7 @@
                                 "width": 32,
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 1018
+                                "focusOrder": 30
                               },
                               {
                                 "id": "live-branch-00--room-effects-154-live-toggle-system-media-repeat",
@@ -1511,7 +1615,7 @@
                                 "width": 28,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 1019
+                                "focusOrder": 31
                               }
                             ]
                           },
@@ -1539,7 +1643,7 @@
                                 "component": "transport.systemSeek",
                                 "style": "linearSlider.seek",
                                 "presentation": "linearHorizontal",
-                                "focusOrder": 1020,
+                                "focusOrder": 32,
                                 "anchors": {
                                   "left": 48,
                                   "right": 48,
@@ -1560,7 +1664,7 @@
                         "width": 40,
                         "height": 32,
                         "shrink": 0,
-                        "focusOrder": 1003
+                        "focusOrder": 33
                       },
                       {
                         "id": "live-branch-00--room-effects-154-live-source",
@@ -1609,7 +1713,7 @@
                         "width": 48,
                         "height": 48,
                         "shrink": 0,
-                        "focusOrder": 1004
+                        "focusOrder": 34
                       },
                       {
                         "component": "queue.toggle",
@@ -1619,7 +1723,7 @@
                         "width": 28,
                         "height": 32,
                         "shrink": 0,
-                        "focusOrder": 1005,
+                        "focusOrder": 35,
                         "visibleWhen": "not view.liveInput"
                       }
                     ]
@@ -1648,10 +1752,10 @@
             "id": "live-branch-00--room-effects-176",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "anchors": {
               "left": 180,
-              "right": 64,
+              "right": 16,
               "bottom": 112
             },
             "zIndex": 50,
@@ -1665,7 +1769,7 @@
             "style": "textButton.iconNeutral",
             "width": 32,
             "height": 32,
-            "focusOrder": 1021,
+            "focusOrder": 36,
             "anchors": {
               "right": 24,
               "bottom": 120
@@ -1705,7 +1809,7 @@
                     "type": "component",
                     "component": "queue.actions",
                     "style": "textButton.default",
-                    "focusOrder": 350,
+                    "focusOrder": 37,
                     "width": 70,
                     "height": 30,
                     "shrink": 0,
@@ -1732,7 +1836,7 @@
                       "top": 0,
                       "bottom": 0
                     },
-                    "focusOrder": 360,
+                    "focusOrder": 38,
                     "visibleWhen": "not view.liveInput"
                   },
                   {
@@ -1759,7 +1863,7 @@
                       "centerX": 0,
                       "centerY": 26
                     },
-                    "focusOrder": 361,
+                    "focusOrder": 39,
                     "visibleWhen": "not view.liveInput"
                   }
                 ]
@@ -1792,7 +1896,7 @@
                     "component": "effects.filter",
                     "style": "textEditor.default",
                     "grow": 1,
-                    "focusOrder": 370,
+                    "focusOrder": 40,
                     "height": 32,
                     "shrink": 0
                   },
@@ -1801,7 +1905,7 @@
                     "type": "component",
                     "component": "effects.browser.close",
                     "style": "textButton.default",
-                    "focusOrder": 380,
+                    "focusOrder": 41,
                     "width": 60,
                     "height": 32,
                     "shrink": 0
@@ -1819,7 +1923,7 @@
                     "component": "effects.typeFilter",
                     "style": "comboBox.default",
                     "grow": 1,
-                    "focusOrder": 390,
+                    "focusOrder": 42,
                     "height": 32,
                     "shrink": 0
                   },
@@ -1829,7 +1933,7 @@
                     "component": "effects.manufacturerFilter",
                     "style": "comboBox.default",
                     "grow": 1,
-                    "focusOrder": 400,
+                    "focusOrder": 43,
                     "height": 32,
                     "shrink": 0
                   },
@@ -1838,7 +1942,7 @@
                     "type": "component",
                     "component": "effects.formatFilter",
                     "style": "comboBox.default",
-                    "focusOrder": 410,
+                    "focusOrder": 44,
                     "width": 90,
                     "height": 32,
                     "shrink": 0
@@ -1851,7 +1955,7 @@
                 "type": "component",
                 "component": "effects.browser.list",
                 "style": "pluginList.default",
-                "focusOrder": 420,
+                "focusOrder": 45,
                 "height": 180,
                 "shrink": 0
               },
@@ -1864,7 +1968,7 @@
                     "type": "component",
                     "component": "effects.scope",
                     "style": "comboBox.default",
-                    "focusOrder": 430,
+                    "focusOrder": 46,
                     "width": 130,
                     "height": 32,
                     "shrink": 0
@@ -1874,7 +1978,7 @@
                     "type": "component",
                     "component": "effects.add",
                     "style": "textButton.default",
-                    "focusOrder": 440,
+                    "focusOrder": 47,
                     "width": 32,
                     "height": 32,
                     "shrink": 0
@@ -1928,7 +2032,7 @@
                     "type": "component",
                     "component": "player.open",
                     "style": "textButton.default",
-                    "focusOrder": 10,
+                    "focusOrder": 1,
                     "height": 36,
                     "shrink": 0
                   },
@@ -1937,7 +2041,7 @@
                     "type": "component",
                     "component": "library.open",
                     "style": "textButton.default",
-                    "focusOrder": 20,
+                    "focusOrder": 2,
                     "height": 36,
                     "shrink": 0
                   },
@@ -1946,7 +2050,7 @@
                     "type": "component",
                     "component": "library.browseFavourites",
                     "style": "textButton.default",
-                    "focusOrder": 30,
+                    "focusOrder": 3,
                     "height": 36,
                     "shrink": 0
                   },
@@ -1961,7 +2065,7 @@
                     "type": "component",
                     "component": "effects.open",
                     "style": "textButton.default",
-                    "focusOrder": 40,
+                    "focusOrder": 4,
                     "height": 36,
                     "shrink": 0
                   },
@@ -1978,7 +2082,7 @@
                     "type": "component",
                     "component": "settings.open",
                     "style": "textButton.default",
-                    "focusOrder": 50,
+                    "focusOrder": 5,
                     "height": 36,
                     "shrink": 0
                   }
@@ -2007,7 +2111,7 @@
                         "type": "component",
                         "component": "workspace.listening",
                         "style": "textButton.default",
-                        "focusOrder": 60,
+                        "focusOrder": 6,
                         "width": 126,
                         "height": 34,
                         "shrink": 0
@@ -2017,7 +2121,7 @@
                         "type": "component",
                         "component": "workspace.studio",
                         "style": "textButton.default",
-                        "focusOrder": 70,
+                        "focusOrder": 7,
                         "width": 112,
                         "height": 34,
                         "shrink": 0
@@ -2027,7 +2131,7 @@
                         "type": "component",
                         "component": "library.add",
                         "style": "textButton.default",
-                        "focusOrder": 80,
+                        "focusOrder": 8,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -2037,7 +2141,7 @@
                         "type": "component",
                         "component": "effects.close",
                         "style": "textButton.default",
-                        "focusOrder": 90,
+                        "focusOrder": 9,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -2054,7 +2158,7 @@
                         "component": "player.restore",
                         "style": "textButton.default",
                         "visibleWhen": "window.fullscreen",
-                        "focusOrder": 100,
+                        "focusOrder": 10,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -2065,7 +2169,7 @@
                         "component": "player.fullscreen",
                         "style": "textButton.default",
                         "visibleWhen": "not window.fullscreen",
-                        "focusOrder": 110,
+                        "focusOrder": 11,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -2075,7 +2179,7 @@
                         "type": "component",
                         "component": "player.mini",
                         "style": "textButton.default",
-                        "focusOrder": 120,
+                        "focusOrder": 12,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -2113,7 +2217,7 @@
                                 "type": "component",
                                 "component": "effects.preset.select",
                                 "style": "comboBox.default",
-                                "focusOrder": 130,
+                                "focusOrder": 13,
                                 "width": 170,
                                 "height": 32,
                                 "shrink": 0
@@ -2123,7 +2227,7 @@
                                 "type": "component",
                                 "component": "effects.preset.actions",
                                 "style": "textButton.default",
-                                "focusOrder": 140,
+                                "focusOrder": 14,
                                 "width": 40,
                                 "height": 32,
                                 "shrink": 0
@@ -2140,7 +2244,7 @@
                                 "type": "component",
                                 "component": "effects.compare.original",
                                 "style": "textButton.default",
-                                "focusOrder": 150,
+                                "focusOrder": 15,
                                 "width": 92,
                                 "height": 32,
                                 "shrink": 0
@@ -2150,7 +2254,7 @@
                                 "type": "component",
                                 "component": "effects.compare.processed",
                                 "style": "textButton.default",
-                                "focusOrder": 160,
+                                "focusOrder": 16,
                                 "width": 92,
                                 "height": 32,
                                 "shrink": 0
@@ -2158,6 +2262,58 @@
                             ],
                             "gap": 10,
                             "height": 32
+                          },
+                          {
+                            "id": "room-effects-120-audition-scroll",
+                            "type": "scroll",
+                            "direction": "horizontal",
+                            "height": 44,
+                            "shrink": 0,
+                            "child": {
+                              "id": "room-effects-120-audition-controls",
+                              "type": "row",
+                              "minWidth": 468,
+                              "height": 30,
+                              "align": "center",
+                              "gap": 4,
+                              "children": [
+                                {
+                                  "id": "room-effects-120-audition-effects-channelSelect",
+                                  "type": "component",
+                                  "component": "effects.channelSelect",
+                                  "style": "comboBox.default",
+                                  "height": 28,
+                                  "focusOrder": 17,
+                                  "width": 144
+                                },
+                                {
+                                  "id": "room-effects-120-audition-effects-compare-match",
+                                  "type": "component",
+                                  "component": "effects.compare.match",
+                                  "height": 28,
+                                  "style": "textButton.default",
+                                  "width": 74,
+                                  "focusOrder": 18
+                                },
+                                {
+                                  "id": "room-effects-120-audition-effects-compare-reset",
+                                  "type": "component",
+                                  "component": "effects.compare.reset",
+                                  "height": 28,
+                                  "style": "textButton.default",
+                                  "width": 94,
+                                  "focusOrder": 19
+                                },
+                                {
+                                  "id": "room-effects-120-audition-effects-compare-status",
+                                  "type": "component",
+                                  "component": "effects.compare.status",
+                                  "height": 28,
+                                  "style": "label.default",
+                                  "width": 140
+                                }
+                              ]
+                            }
                           },
                           {
                             "id": "room-effects-114-presentation",
@@ -2169,7 +2325,7 @@
                                 "type": "component",
                                 "component": "effects.chain",
                                 "style": "effectChain.default",
-                                "focusOrder": 190,
+                                "focusOrder": 20,
                                 "presentation": "rack",
                                 "anchors": {
                                   "left": 0,
@@ -2208,7 +2364,7 @@
                                 "type": "component",
                                 "component": "effects.clearTails",
                                 "style": "textButton.default",
-                                "focusOrder": 210,
+                                "focusOrder": 21,
                                 "width": 90,
                                 "height": 32,
                                 "shrink": 0
@@ -2218,7 +2374,7 @@
                                 "type": "component",
                                 "component": "effects.bypassAll",
                                 "style": "textButton.default",
-                                "focusOrder": 220,
+                                "focusOrder": 22,
                                 "width": 90,
                                 "height": 32,
                                 "shrink": 0
@@ -2240,7 +2396,7 @@
                             "type": "component",
                             "component": "effects.outputLayout",
                             "style": "comboBox.default",
-                            "focusOrder": 230,
+                            "focusOrder": 23,
                             "height": 32,
                             "shrink": 0
                           },
@@ -2286,7 +2442,7 @@
                                 "component": "output.mode",
                                 "style": "comboBox.default",
                                 "grow": 1,
-                                "focusOrder": 240,
+                                "focusOrder": 24,
                                 "height": 32,
                                 "shrink": 0
                               },
@@ -2295,7 +2451,7 @@
                                 "type": "component",
                                 "component": "output.reset",
                                 "style": "textButton.default",
-                                "focusOrder": 250,
+                                "focusOrder": 25,
                                 "width": 60,
                                 "height": 32,
                                 "shrink": 0
@@ -2309,7 +2465,7 @@
                             "type": "component",
                             "component": "output.mixer",
                             "style": "channelMixer.default",
-                            "focusOrder": 260,
+                            "focusOrder": 26,
                             "height": 154,
                             "shrink": 0
                           }
@@ -2342,7 +2498,7 @@
                             "type": "component",
                             "component": "queue.toggle",
                             "style": "textButton.default",
-                            "focusOrder": 270,
+                            "focusOrder": 27,
                             "width": 100,
                             "height": 32,
                             "shrink": 0,
@@ -2365,7 +2521,7 @@
                                 "type": "component",
                                 "component": "transport.shuffle",
                                 "style": "toggleButton.default",
-                                "focusOrder": 280,
+                                "focusOrder": 28,
                                 "width": 34,
                                 "height": 32,
                                 "shrink": 0,
@@ -2376,7 +2532,7 @@
                                 "type": "component",
                                 "component": "transport.previous",
                                 "style": "textButton.default",
-                                "focusOrder": 290,
+                                "focusOrder": 29,
                                 "width": 40,
                                 "height": 40,
                                 "shrink": 0,
@@ -2408,7 +2564,7 @@
                                         "width": 28,
                                         "height": 28,
                                         "shrink": 0,
-                                        "focusOrder": 453
+                                        "focusOrder": 30
                                       },
                                       {
                                         "id": "room-effects-141-system-media-0",
@@ -2418,7 +2574,7 @@
                                         "width": 32,
                                         "height": 32,
                                         "shrink": 0,
-                                        "focusOrder": 454
+                                        "focusOrder": 31
                                       },
                                       {
                                         "id": "room-effects-141-system-media-1",
@@ -2428,7 +2584,7 @@
                                         "width": 32,
                                         "height": 32,
                                         "shrink": 0,
-                                        "focusOrder": 455
+                                        "focusOrder": 32
                                       },
                                       {
                                         "id": "room-effects-141-system-media-2",
@@ -2438,7 +2594,7 @@
                                         "width": 32,
                                         "height": 32,
                                         "shrink": 0,
-                                        "focusOrder": 456
+                                        "focusOrder": 33
                                       },
                                       {
                                         "id": "room-effects-141-system-media-repeat",
@@ -2448,7 +2604,7 @@
                                         "width": 28,
                                         "height": 28,
                                         "shrink": 0,
-                                        "focusOrder": 457
+                                        "focusOrder": 34
                                       }
                                     ]
                                   },
@@ -2477,7 +2633,7 @@
                                         "component": "transport.systemSeek",
                                         "style": "linearSlider.seek",
                                         "presentation": "linearHorizontal",
-                                        "focusOrder": 458,
+                                        "focusOrder": 35,
                                         "anchors": {
                                           "left": 48,
                                           "right": 48,
@@ -2495,7 +2651,7 @@
                                 "type": "component",
                                 "component": "transport.playPause",
                                 "style": "textButton.default",
-                                "focusOrder": 303,
+                                "focusOrder": 36,
                                 "width": 48,
                                 "height": 48,
                                 "shrink": 0
@@ -2505,7 +2661,7 @@
                                 "type": "component",
                                 "component": "transport.next",
                                 "style": "textButton.default",
-                                "focusOrder": 313,
+                                "focusOrder": 37,
                                 "width": 40,
                                 "height": 40,
                                 "shrink": 0,
@@ -2516,7 +2672,7 @@
                                 "type": "component",
                                 "component": "transport.repeatCycle",
                                 "style": "textButton.default",
-                                "focusOrder": 323,
+                                "focusOrder": 38,
                                 "width": 34,
                                 "height": 32,
                                 "shrink": 0,
@@ -2539,7 +2695,7 @@
                                 "style": "linearSlider.seek",
                                 "grow": 1,
                                 "presentation": "linearHorizontal",
-                                "focusOrder": 333,
+                                "focusOrder": 39,
                                 "height": 28,
                                 "shrink": 0,
                                 "visibleWhen": "not view.liveInput"
@@ -2571,7 +2727,7 @@
                             "component": "transport.volume",
                             "style": "rotarySlider.default",
                             "presentation": "rotary",
-                            "focusOrder": 343,
+                            "focusOrder": 40,
                             "width": 62,
                             "height": 62,
                             "shrink": 0
@@ -2642,10 +2798,10 @@
             "id": "room-effects-176",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "anchors": {
               "left": 180,
-              "right": 64,
+              "right": 16,
               "bottom": 112
             },
             "zIndex": 50,
@@ -2659,7 +2815,7 @@
             "style": "textButton.iconNeutral",
             "width": 32,
             "height": 32,
-            "focusOrder": 459,
+            "focusOrder": 41,
             "anchors": {
               "right": 24,
               "bottom": 120
@@ -2699,7 +2855,7 @@
                     "type": "component",
                     "component": "queue.actions",
                     "style": "textButton.default",
-                    "focusOrder": 353,
+                    "focusOrder": 42,
                     "width": 70,
                     "height": 30,
                     "shrink": 0,
@@ -2726,7 +2882,7 @@
                       "top": 0,
                       "bottom": 0
                     },
-                    "focusOrder": 363,
+                    "focusOrder": 43,
                     "visibleWhen": "not view.liveInput"
                   },
                   {
@@ -2753,7 +2909,7 @@
                       "centerX": 0,
                       "centerY": 26
                     },
-                    "focusOrder": 364,
+                    "focusOrder": 44,
                     "visibleWhen": "not view.liveInput"
                   }
                 ]
@@ -2786,7 +2942,7 @@
                     "component": "effects.filter",
                     "style": "textEditor.default",
                     "grow": 1,
-                    "focusOrder": 373,
+                    "focusOrder": 45,
                     "height": 32,
                     "shrink": 0
                   },
@@ -2795,7 +2951,7 @@
                     "type": "component",
                     "component": "effects.browser.close",
                     "style": "textButton.default",
-                    "focusOrder": 383,
+                    "focusOrder": 46,
                     "width": 60,
                     "height": 32,
                     "shrink": 0
@@ -2813,7 +2969,7 @@
                     "component": "effects.typeFilter",
                     "style": "comboBox.default",
                     "grow": 1,
-                    "focusOrder": 393,
+                    "focusOrder": 47,
                     "height": 32,
                     "shrink": 0
                   },
@@ -2823,7 +2979,7 @@
                     "component": "effects.manufacturerFilter",
                     "style": "comboBox.default",
                     "grow": 1,
-                    "focusOrder": 403,
+                    "focusOrder": 48,
                     "height": 32,
                     "shrink": 0
                   },
@@ -2832,7 +2988,7 @@
                     "type": "component",
                     "component": "effects.formatFilter",
                     "style": "comboBox.default",
-                    "focusOrder": 413,
+                    "focusOrder": 49,
                     "width": 90,
                     "height": 32,
                     "shrink": 0
@@ -2845,7 +3001,7 @@
                 "type": "component",
                 "component": "effects.browser.list",
                 "style": "pluginList.default",
-                "focusOrder": 423,
+                "focusOrder": 50,
                 "height": 180,
                 "shrink": 0
               },
@@ -2858,7 +3014,7 @@
                     "type": "component",
                     "component": "effects.scope",
                     "style": "comboBox.default",
-                    "focusOrder": 433,
+                    "focusOrder": 51,
                     "width": 130,
                     "height": 32,
                     "shrink": 0
@@ -2868,7 +3024,7 @@
                     "type": "component",
                     "component": "effects.add",
                     "style": "textButton.default",
-                    "focusOrder": 443,
+                    "focusOrder": 52,
                     "width": 32,
                     "height": 32,
                     "shrink": 0
@@ -2922,7 +3078,7 @@
                     "type": "component",
                     "component": "player.open",
                     "style": "textButton.default",
-                    "focusOrder": 10,
+                    "focusOrder": 1,
                     "height": 36,
                     "shrink": 0
                   },
@@ -2931,7 +3087,7 @@
                     "type": "component",
                     "component": "library.open",
                     "style": "textButton.default",
-                    "focusOrder": 20,
+                    "focusOrder": 2,
                     "height": 36,
                     "shrink": 0
                   },
@@ -2940,7 +3096,7 @@
                     "type": "component",
                     "component": "library.browseFavourites",
                     "style": "textButton.default",
-                    "focusOrder": 30,
+                    "focusOrder": 3,
                     "height": 36,
                     "shrink": 0
                   },
@@ -2955,7 +3111,7 @@
                     "type": "component",
                     "component": "effects.open",
                     "style": "textButton.default",
-                    "focusOrder": 40,
+                    "focusOrder": 4,
                     "height": 36,
                     "shrink": 0
                   },
@@ -2972,7 +3128,7 @@
                     "type": "component",
                     "component": "settings.open",
                     "style": "textButton.default",
-                    "focusOrder": 50,
+                    "focusOrder": 5,
                     "height": 36,
                     "shrink": 0
                   }
@@ -3001,7 +3157,7 @@
                         "type": "component",
                         "component": "workspace.listening",
                         "style": "textButton.default",
-                        "focusOrder": 60,
+                        "focusOrder": 6,
                         "width": 126,
                         "height": 34,
                         "shrink": 0
@@ -3011,7 +3167,7 @@
                         "type": "component",
                         "component": "workspace.studio",
                         "style": "textButton.default",
-                        "focusOrder": 70,
+                        "focusOrder": 7,
                         "width": 112,
                         "height": 34,
                         "shrink": 0
@@ -3021,7 +3177,7 @@
                         "type": "component",
                         "component": "library.add",
                         "style": "textButton.default",
-                        "focusOrder": 80,
+                        "focusOrder": 8,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -3031,7 +3187,7 @@
                         "type": "component",
                         "component": "effects.close",
                         "style": "textButton.default",
-                        "focusOrder": 90,
+                        "focusOrder": 9,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -3047,7 +3203,7 @@
                         "type": "component",
                         "component": "player.view.deck",
                         "style": "textButton.default",
-                        "focusOrder": 100,
+                        "focusOrder": 10,
                         "width": 72,
                         "height": 32,
                         "shrink": 0
@@ -3057,7 +3213,7 @@
                         "type": "component",
                         "component": "player.view.artwork",
                         "style": "textButton.default",
-                        "focusOrder": 110,
+                        "focusOrder": 11,
                         "width": 72,
                         "height": 32,
                         "shrink": 0
@@ -3067,7 +3223,7 @@
                         "type": "component",
                         "component": "player.view.lyrics",
                         "style": "textButton.default",
-                        "focusOrder": 120,
+                        "focusOrder": 12,
                         "width": 72,
                         "height": 32,
                         "shrink": 0
@@ -3078,7 +3234,7 @@
                         "component": "player.restore",
                         "style": "textButton.default",
                         "visibleWhen": "window.fullscreen",
-                        "focusOrder": 130,
+                        "focusOrder": 13,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -3089,7 +3245,7 @@
                         "component": "player.fullscreen",
                         "style": "textButton.default",
                         "visibleWhen": "not window.fullscreen",
-                        "focusOrder": 140,
+                        "focusOrder": 14,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -3099,7 +3255,7 @@
                         "type": "component",
                         "component": "player.mini",
                         "style": "textButton.default",
-                        "focusOrder": 150,
+                        "focusOrder": 15,
                         "width": 32,
                         "height": 32,
                         "shrink": 0
@@ -3137,7 +3293,7 @@
                                 "type": "component",
                                 "component": "effects.preset.select",
                                 "style": "comboBox.default",
-                                "focusOrder": 160,
+                                "focusOrder": 16,
                                 "width": 170,
                                 "height": 32,
                                 "shrink": 0
@@ -3147,7 +3303,7 @@
                                 "type": "component",
                                 "component": "effects.preset.actions",
                                 "style": "textButton.default",
-                                "focusOrder": 170,
+                                "focusOrder": 17,
                                 "width": 40,
                                 "height": 32,
                                 "shrink": 0
@@ -3164,7 +3320,7 @@
                                 "type": "component",
                                 "component": "effects.compare.original",
                                 "style": "textButton.default",
-                                "focusOrder": 180,
+                                "focusOrder": 18,
                                 "width": 92,
                                 "height": 32,
                                 "shrink": 0
@@ -3174,7 +3330,7 @@
                                 "type": "component",
                                 "component": "effects.compare.processed",
                                 "style": "textButton.default",
-                                "focusOrder": 190,
+                                "focusOrder": 19,
                                 "width": 92,
                                 "height": 32,
                                 "shrink": 0
@@ -3182,6 +3338,58 @@
                             ],
                             "gap": 10,
                             "height": 32
+                          },
+                          {
+                            "id": "live-branch-02--room-effects-29-audition-scroll",
+                            "type": "scroll",
+                            "direction": "horizontal",
+                            "height": 44,
+                            "shrink": 0,
+                            "child": {
+                              "id": "live-branch-02--room-effects-29-audition-controls",
+                              "type": "row",
+                              "minWidth": 468,
+                              "height": 30,
+                              "align": "center",
+                              "gap": 4,
+                              "children": [
+                                {
+                                  "id": "live-branch-02--room-effects-29-audition-effects-channelSelect",
+                                  "type": "component",
+                                  "component": "effects.channelSelect",
+                                  "style": "comboBox.default",
+                                  "height": 28,
+                                  "focusOrder": 20,
+                                  "width": 144
+                                },
+                                {
+                                  "id": "live-branch-02--room-effects-29-audition-effects-compare-match",
+                                  "type": "component",
+                                  "component": "effects.compare.match",
+                                  "height": 28,
+                                  "style": "textButton.default",
+                                  "width": 74,
+                                  "focusOrder": 21
+                                },
+                                {
+                                  "id": "live-branch-02--room-effects-29-audition-effects-compare-reset",
+                                  "type": "component",
+                                  "component": "effects.compare.reset",
+                                  "height": 28,
+                                  "style": "textButton.default",
+                                  "width": 94,
+                                  "focusOrder": 22
+                                },
+                                {
+                                  "id": "live-branch-02--room-effects-29-audition-effects-compare-status",
+                                  "type": "component",
+                                  "component": "effects.compare.status",
+                                  "height": 28,
+                                  "style": "label.default",
+                                  "width": 140
+                                }
+                              ]
+                            }
                           },
                           {
                             "id": "live-branch-02--room-effects-23-presentation",
@@ -3193,7 +3401,7 @@
                                 "type": "component",
                                 "component": "effects.chain",
                                 "style": "effectChain.default",
-                                "focusOrder": 220,
+                                "focusOrder": 23,
                                 "presentation": "rack",
                                 "anchors": {
                                   "left": 0,
@@ -3232,7 +3440,7 @@
                                 "type": "component",
                                 "component": "effects.clearTails",
                                 "style": "textButton.default",
-                                "focusOrder": 240,
+                                "focusOrder": 24,
                                 "width": 90,
                                 "height": 32,
                                 "shrink": 0
@@ -3242,7 +3450,7 @@
                                 "type": "component",
                                 "component": "effects.bypassAll",
                                 "style": "textButton.default",
-                                "focusOrder": 250,
+                                "focusOrder": 25,
                                 "width": 90,
                                 "height": 32,
                                 "shrink": 0
@@ -3264,7 +3472,7 @@
                             "type": "component",
                             "component": "effects.outputLayout",
                             "style": "comboBox.default",
-                            "focusOrder": 260,
+                            "focusOrder": 26,
                             "height": 32,
                             "shrink": 0
                           },
@@ -3310,7 +3518,7 @@
                                 "component": "output.mode",
                                 "style": "comboBox.default",
                                 "grow": 1,
-                                "focusOrder": 270,
+                                "focusOrder": 27,
                                 "height": 32,
                                 "shrink": 0
                               },
@@ -3319,7 +3527,7 @@
                                 "type": "component",
                                 "component": "output.reset",
                                 "style": "textButton.default",
-                                "focusOrder": 280,
+                                "focusOrder": 28,
                                 "width": 60,
                                 "height": 32,
                                 "shrink": 0
@@ -3333,7 +3541,7 @@
                             "type": "component",
                             "component": "output.mixer",
                             "style": "channelMixer.default",
-                            "focusOrder": 290,
+                            "focusOrder": 29,
                             "height": 154,
                             "shrink": 0
                           }
@@ -3386,7 +3594,7 @@
                                 "width": 28,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 1018
+                                "focusOrder": 30
                               },
                               {
                                 "id": "live-branch-02--room-effects-66-live-toggle-system-media-0",
@@ -3396,7 +3604,7 @@
                                 "width": 32,
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 1019
+                                "focusOrder": 31
                               },
                               {
                                 "id": "live-branch-02--room-effects-66-live-toggle-system-media-1",
@@ -3406,7 +3614,7 @@
                                 "width": 32,
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 1020
+                                "focusOrder": 32
                               },
                               {
                                 "id": "live-branch-02--room-effects-66-live-toggle-system-media-2",
@@ -3416,7 +3624,7 @@
                                 "width": 32,
                                 "height": 32,
                                 "shrink": 0,
-                                "focusOrder": 1021
+                                "focusOrder": 33
                               },
                               {
                                 "id": "live-branch-02--room-effects-66-live-toggle-system-media-repeat",
@@ -3426,7 +3634,7 @@
                                 "width": 28,
                                 "height": 28,
                                 "shrink": 0,
-                                "focusOrder": 1022
+                                "focusOrder": 34
                               }
                             ]
                           },
@@ -3454,7 +3662,7 @@
                                 "component": "transport.systemSeek",
                                 "style": "linearSlider.seek",
                                 "presentation": "linearHorizontal",
-                                "focusOrder": 1023,
+                                "focusOrder": 35,
                                 "anchors": {
                                   "left": 48,
                                   "right": 48,
@@ -3475,7 +3683,7 @@
                         "width": 40,
                         "height": 32,
                         "shrink": 0,
-                        "focusOrder": 1006
+                        "focusOrder": 36
                       },
                       {
                         "id": "live-branch-02--room-effects-66-live-source",
@@ -3524,7 +3732,7 @@
                         "width": 48,
                         "height": 48,
                         "shrink": 0,
-                        "focusOrder": 1007
+                        "focusOrder": 37
                       },
                       {
                         "component": "queue.toggle",
@@ -3534,7 +3742,7 @@
                         "width": 28,
                         "height": 32,
                         "shrink": 0,
-                        "focusOrder": 1008,
+                        "focusOrder": 38,
                         "visibleWhen": "not view.liveInput"
                       }
                     ]
@@ -3563,10 +3771,10 @@
             "id": "live-branch-02--room-effects-88",
             "type": "component",
             "component": "app.status",
-            "style": "label.default",
+            "style": "label.playerNotice",
             "anchors": {
               "left": 180,
-              "right": 64,
+              "right": 16,
               "bottom": 112
             },
             "zIndex": 50,
@@ -3580,7 +3788,7 @@
             "style": "textButton.iconNeutral",
             "width": 32,
             "height": 32,
-            "focusOrder": 1024,
+            "focusOrder": 39,
             "anchors": {
               "right": 24,
               "bottom": 120
@@ -3620,7 +3828,7 @@
                     "type": "component",
                     "component": "queue.actions",
                     "style": "textButton.default",
-                    "focusOrder": 380,
+                    "focusOrder": 40,
                     "width": 70,
                     "height": 30,
                     "shrink": 0,
@@ -3647,7 +3855,7 @@
                       "top": 0,
                       "bottom": 0
                     },
-                    "focusOrder": 390,
+                    "focusOrder": 41,
                     "visibleWhen": "not view.liveInput"
                   },
                   {
@@ -3674,7 +3882,7 @@
                       "centerX": 0,
                       "centerY": 26
                     },
-                    "focusOrder": 391,
+                    "focusOrder": 42,
                     "visibleWhen": "not view.liveInput"
                   }
                 ]
@@ -3707,7 +3915,7 @@
                     "component": "effects.filter",
                     "style": "textEditor.default",
                     "grow": 1,
-                    "focusOrder": 400,
+                    "focusOrder": 43,
                     "height": 32,
                     "shrink": 0
                   },
@@ -3716,7 +3924,7 @@
                     "type": "component",
                     "component": "effects.browser.close",
                     "style": "textButton.default",
-                    "focusOrder": 410,
+                    "focusOrder": 44,
                     "width": 60,
                     "height": 32,
                     "shrink": 0
@@ -3734,7 +3942,7 @@
                     "component": "effects.typeFilter",
                     "style": "comboBox.default",
                     "grow": 1,
-                    "focusOrder": 420,
+                    "focusOrder": 45,
                     "height": 32,
                     "shrink": 0
                   },
@@ -3744,7 +3952,7 @@
                     "component": "effects.manufacturerFilter",
                     "style": "comboBox.default",
                     "grow": 1,
-                    "focusOrder": 430,
+                    "focusOrder": 46,
                     "height": 32,
                     "shrink": 0
                   },
@@ -3753,7 +3961,7 @@
                     "type": "component",
                     "component": "effects.formatFilter",
                     "style": "comboBox.default",
-                    "focusOrder": 440,
+                    "focusOrder": 47,
                     "width": 90,
                     "height": 32,
                     "shrink": 0
@@ -3766,7 +3974,7 @@
                 "type": "component",
                 "component": "effects.browser.list",
                 "style": "pluginList.default",
-                "focusOrder": 450,
+                "focusOrder": 48,
                 "height": 180,
                 "shrink": 0
               },
@@ -3779,7 +3987,7 @@
                     "type": "component",
                     "component": "effects.scope",
                     "style": "comboBox.default",
-                    "focusOrder": 460,
+                    "focusOrder": 49,
                     "width": 130,
                     "height": 32,
                     "shrink": 0
@@ -3789,7 +3997,7 @@
                     "type": "component",
                     "component": "effects.add",
                     "style": "textButton.default",
-                    "focusOrder": 470,
+                    "focusOrder": 50,
                     "width": 32,
                     "height": 32,
                     "shrink": 0

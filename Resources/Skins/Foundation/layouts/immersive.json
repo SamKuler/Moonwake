@@ -258,9 +258,9 @@
         "style": "label.playerNotice",
         "height": 48,
         "zIndex": 100,
-        "width": 320,
+        "width": 360,
         "anchors": {
-          "right": 64,
+          "right": 16,
           "top": 64
         }
       },
@@ -287,6 +287,1474 @@
     "smartPlaylistEditor": "smartPlaylistEditor.default"
   },
   "breakpoints": [
+    {
+      "when": {
+        "state": "view.liveInput",
+        "workspace": "studio"
+      },
+      "root": {
+        "id": "live-branch-00--studio-studio-root",
+        "type": "stack",
+        "style": "surface.canvas",
+        "children": [
+          {
+            "id": "live-branch-00--studio-studio-root-shell",
+            "type": "column",
+            "padding": {
+              "top": 8,
+              "right": 24,
+              "bottom": 24,
+              "left": 24
+            },
+            "gap": 16,
+            "anchors": {
+              "top": 0,
+              "right": 0,
+              "bottom": 0,
+              "left": 0
+            },
+            "children": [
+              {
+                "id": "live-branch-00--studio-studio-root-navigation",
+                "type": "row",
+                "height": 44,
+                "shrink": 0,
+                "gap": 12,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "live-branch-00--studio-app-brand-title",
+                    "type": "component",
+                    "component": "app.brand.title",
+                    "style": "label.title",
+                    "grow": 1,
+                    "height": 40
+                  },
+                  {
+                    "id": "live-branch-00--studio-studio-modes",
+                    "type": "row",
+                    "width": 248,
+                    "height": 44,
+                    "shrink": 0,
+                    "padding": 4,
+                    "gap": 4,
+                    "align": "center",
+                    "children": [
+                      {
+                        "id": "live-branch-00--studio-workspace-studio",
+                        "type": "component",
+                        "component": "workspace.studio",
+                        "style": "textButton.mode",
+                        "width": 118,
+                        "height": 36,
+                        "focusOrder": 1
+                      },
+                      {
+                        "id": "live-branch-00--studio-workspace-listening",
+                        "type": "component",
+                        "component": "workspace.listening",
+                        "style": "textButton.mode",
+                        "width": 118,
+                        "height": 36,
+                        "focusOrder": 2
+                      }
+                    ]
+                  },
+                  {
+                    "id": "live-branch-00--studio-settings-open",
+                    "type": "component",
+                    "component": "settings.open",
+                    "style": "textButton.iconNeutral",
+                    "width": 44,
+                    "height": 44,
+                    "focusOrder": 3
+                  },
+                  {
+                    "id": "live-branch-00--studio-studio-root-return-window",
+                    "type": "component",
+                    "component": "player.restore",
+                    "height": 32,
+                    "focusOrder": 4,
+                    "style": "textButton.iconNeutral",
+                    "width": 32
+                  }
+                ]
+              },
+              {
+                "id": "live-branch-00--studio-body",
+                "type": "row",
+                "grow": 1,
+                "children": [
+                  {
+                    "id": "live-branch-00--studio-body-console-panel",
+                    "type": "column",
+                    "grow": 1,
+                    "gap": 2,
+                    "children": [
+                      {
+                        "id": "live-branch-00--studio-body-console-tools",
+                        "type": "scroll",
+                        "direction": "horizontal",
+                        "height": 44,
+                        "shrink": 0,
+                        "child": {
+                          "id": "live-branch-00--studio-body-console-controls",
+                          "type": "row",
+                          "width": "100%",
+                          "minWidth": 987,
+                          "align": "center",
+                          "gap": 4,
+                          "children": [
+                            {
+                              "id": "live-branch-00--studio-body-console-console-addChannel",
+                              "type": "component",
+                              "component": "console.addChannel",
+                              "style": "textButton.compactLeading",
+                              "height": 28,
+                              "focusOrder": 5,
+                              "width": 76
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-console-racksMenu",
+                              "type": "component",
+                              "component": "console.racksMenu",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 6,
+                              "width": 58
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-effects-outputLayout",
+                              "type": "component",
+                              "component": "effects.outputLayout",
+                              "style": "comboBox.default",
+                              "height": 28,
+                              "focusOrder": 7,
+                              "width": 92
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-channel-divider",
+                              "type": "visual",
+                              "style": "surface.panelInsertion",
+                              "width": 1,
+                              "height": 18,
+                              "opacity": 0.3,
+                              "margin": {
+                                "left": 4,
+                                "right": 4
+                              }
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-effects-preset-select",
+                              "type": "component",
+                              "component": "effects.preset.select",
+                              "style": "comboBox.default",
+                              "height": 28,
+                              "focusOrder": 8,
+                              "width": 144,
+                              "grow": 1,
+                              "maxWidth": 204
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-effects-preset-actions",
+                              "type": "component",
+                              "component": "effects.preset.actions",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 9,
+                              "width": 54
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-action-gap",
+                              "type": "column",
+                              "width": 8,
+                              "grow": 1,
+                              "children": []
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-effects-bypassAll",
+                              "type": "component",
+                              "component": "effects.bypassAll",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 10,
+                              "width": 108
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-effects-clearTails",
+                              "type": "component",
+                              "component": "effects.clearTails",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 11,
+                              "width": 68
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-effects-open",
+                              "type": "component",
+                              "component": "effects.open",
+                              "style": "textButton.iconNeutral",
+                              "height": 28,
+                              "focusOrder": 12,
+                              "width": 32
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-meter-divider",
+                              "type": "visual",
+                              "style": "surface.panelInsertion",
+                              "width": 1,
+                              "height": 18,
+                              "opacity": 0.3,
+                              "margin": {
+                                "left": 4,
+                                "right": 4
+                              }
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-output-mode",
+                              "type": "component",
+                              "component": "output.mode",
+                              "style": "comboBox.default",
+                              "height": 28,
+                              "focusOrder": 13,
+                              "width": 112
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-output-reset",
+                              "type": "component",
+                              "component": "output.reset",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 14,
+                              "width": 48
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-library-divider",
+                              "type": "visual",
+                              "style": "surface.panelInsertion",
+                              "width": 1,
+                              "height": 18,
+                              "opacity": 0.3,
+                              "margin": {
+                                "left": 4,
+                                "right": 4
+                              }
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-library-add",
+                              "type": "component",
+                              "component": "library.add",
+                              "style": "textButton.iconNeutral",
+                              "height": 28,
+                              "focusOrder": 15,
+                              "width": 32
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-queue-toggle",
+                              "type": "component",
+                              "component": "queue.toggle",
+                              "style": "textButton.default",
+                              "height": 28,
+                              "focusOrder": 16,
+                              "width": 32
+                            },
+                            {
+                              "id": "live-branch-00--studio-body-console-effects-browser-open",
+                              "type": "component",
+                              "component": "effects.browser.open",
+                              "style": "textButton.default",
+                              "height": 28,
+                              "focusOrder": 17,
+                              "width": 32
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "id": "live-branch-00--studio-body-console-console-mixer-area",
+                        "type": "column",
+                        "grow": 1,
+                        "gap": 4,
+                        "children": [
+                          {
+                            "id": "live-branch-00--studio-body-console-console-mixer",
+                            "type": "component",
+                            "component": "console.mixer",
+                            "style": "channelMixer.console",
+                            "grow": 1,
+                            "focusOrder": 18
+                          },
+                          {
+                            "id": "live-branch-00--studio-body-console-console-inspector",
+                            "type": "component",
+                            "component": "console.inspector",
+                            "style": "surface.consoleInspector",
+                            "minHeight": 32,
+                            "shrink": 0,
+                            "focusOrder": 19,
+                            "presentation": "autoDock"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "live-branch-00--studio-body-console-drawer-reservation",
+                    "type": "column",
+                    "width": 360,
+                    "shrink": 0,
+                    "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "id": "live-branch-00--studio-studio-transport-live",
+                "height": 112,
+                "shrink": 0,
+                "padding": 12,
+                "style": "surface.default",
+                "type": "row",
+                "gap": 12,
+                "align": "center",
+                "children": [
+                  {
+                    "component": "transport.playPause",
+                    "style": "textButton.iconPrimary",
+                    "id": "live-branch-00--studio-studio-transport-live-toggle",
+                    "type": "component",
+                    "width": 40,
+                    "height": 32,
+                    "shrink": 0,
+                    "focusOrder": 20
+                  },
+                  {
+                    "id": "live-branch-00--studio-studio-transport-live-source",
+                    "type": "component",
+                    "component": "transport.liveSignal",
+                    "style": "label.default",
+                    "height": 24,
+                    "shrink": 1,
+                    "grow": 1,
+                    "minWidth": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-studio-transport-live-processing",
+                    "type": "component",
+                    "component": "transport.liveStatus",
+                    "style": "label.default",
+                    "height": 24,
+                    "shrink": 0,
+                    "width": 196
+                  },
+                  {
+                    "id": "live-branch-00--studio-studio-transport-live-output",
+                    "type": "component",
+                    "component": "transport.liveOutput",
+                    "style": "label.default",
+                    "height": 24,
+                    "shrink": 1,
+                    "grow": 1,
+                    "minWidth": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-studio-transport-live-meter",
+                    "type": "component",
+                    "component": "transport.liveLevel",
+                    "style": "outputStage.liveLevel",
+                    "width": 60,
+                    "height": 16,
+                    "shrink": 0
+                  },
+                  {
+                    "component": "transport.volume",
+                    "style": "linearSlider.default",
+                    "presentation": "linearHorizontal",
+                    "id": "live-branch-00--studio-studio-transport-live-volume",
+                    "type": "component",
+                    "width": 100,
+                    "height": 32,
+                    "shrink": 0,
+                    "focusOrder": 21
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "live-branch-00--studio-app-status",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.playerNotice",
+            "width": 360,
+            "height": 48,
+            "zIndex": 100,
+            "anchors": {
+              "right": 16,
+              "top": 64
+            }
+          },
+          {
+            "id": "live-branch-00--studio-app-status-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 22,
+            "anchors": {
+              "right": 24,
+              "top": 72
+            },
+            "zIndex": 100
+          },
+          {
+            "id": "live-branch-00--studio-body-console-drawers",
+            "type": "stack",
+            "style": "surface.default",
+            "width": 360,
+            "anchors": {
+              "top": 52,
+              "right": 0,
+              "bottom": 122
+            },
+            "zIndex": 20,
+            "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+            "children": [
+              {
+                "id": "live-branch-00--studio-studio-queue-panel",
+                "type": "column",
+                "gap": 8,
+                "padding": 12,
+                "style": "surface.default",
+                "children": [
+                  {
+                    "id": "live-branch-00--studio-studio-queue-heading",
+                    "type": "row",
+                    "height": 32,
+                    "gap": 6,
+                    "align": "center",
+                    "children": [
+                      {
+                        "id": "live-branch-00--studio-studio-queue-title",
+                        "type": "component",
+                        "component": "queue.title",
+                        "style": "label.section",
+                        "height": 28,
+                        "width": 112,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-search",
+                        "type": "component",
+                        "component": "library.search",
+                        "style": "textEditor.default",
+                        "height": 32,
+                        "focusOrder": 23,
+                        "shrink": 0,
+                        "grow": 1
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-search-history",
+                        "type": "component",
+                        "component": "library.search.history",
+                        "style": "textButton.catalogueIcon",
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 24
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-queue-count",
+                        "type": "component",
+                        "component": "queue.count",
+                        "style": "label.data",
+                        "height": 24,
+                        "grow": 1
+                      }
+                    ],
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-studio-queue-body",
+                    "type": "stack",
+                    "grow": 1,
+                    "children": [
+                      {
+                        "id": "live-branch-00--studio-studio-queue",
+                        "type": "component",
+                        "component": "queue.table",
+                        "style": "table.default",
+                        "presentation": "table",
+                        "anchors": {
+                          "top": 0,
+                          "right": 0,
+                          "bottom": 0,
+                          "left": 0
+                        },
+                        "focusOrder": 25
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-empty",
+                        "type": "component",
+                        "component": "queue.empty",
+                        "style": "label.muted",
+                        "anchors": {
+                          "top": 0,
+                          "right": 0,
+                          "bottom": 0,
+                          "left": 0
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "live-branch-00--studio-studio-queue-actions",
+                    "type": "row",
+                    "height": 32,
+                    "gap": 6,
+                    "align": "center",
+                    "children": [
+                      {
+                        "id": "live-branch-00--studio-studio-remove",
+                        "type": "component",
+                        "component": "queue.remove",
+                        "style": "textButton.iconNeutral",
+                        "width": 32,
+                        "height": 32,
+                        "focusOrder": 26
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-up",
+                        "type": "component",
+                        "component": "queue.moveUp",
+                        "style": "textButton.iconNeutral",
+                        "width": 32,
+                        "height": 32,
+                        "focusOrder": 27
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-down",
+                        "type": "component",
+                        "component": "queue.moveDown",
+                        "style": "textButton.iconNeutral",
+                        "width": 32,
+                        "height": 32,
+                        "focusOrder": 28
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-clear",
+                        "type": "component",
+                        "component": "queue.clear",
+                        "style": "textButton.default",
+                        "width": 70,
+                        "height": 32,
+                        "focusOrder": 29
+                      },
+                      {
+                        "id": "live-branch-00--studio-studio-action-gap",
+                        "type": "visual",
+                        "style": "surface.default",
+                        "grow": 1
+                      }
+                    ],
+                    "shrink": 0
+                  }
+                ],
+                "shrink": 1,
+                "grow": 1,
+                "minHeight": 204,
+                "visibleWhen": "view.queueOpen",
+                "height": "100%"
+              },
+              {
+                "id": "live-branch-00--studio-body-console-browser",
+                "type": "column",
+                "visibleWhen": "view.effectsBrowserOpen",
+                "padding": 8,
+                "gap": 4,
+                "children": [
+                  {
+                    "id": "live-branch-00--studio-body-console-effects-browser-close",
+                    "type": "component",
+                    "component": "effects.browser.close",
+                    "style": "textButton.default",
+                    "height": 30,
+                    "focusOrder": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-rack-search",
+                    "type": "component",
+                    "component": "effects.filter",
+                    "style": "textEditor.default",
+                    "grow": 1,
+                    "focusOrder": 31,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-rack-type",
+                    "type": "component",
+                    "component": "effects.typeFilter",
+                    "style": "comboBox.default",
+                    "focusOrder": 32,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-rack-vendor",
+                    "type": "component",
+                    "component": "effects.manufacturerFilter",
+                    "style": "comboBox.default",
+                    "focusOrder": 33,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-rack-format",
+                    "type": "component",
+                    "component": "effects.formatFilter",
+                    "style": "comboBox.default",
+                    "focusOrder": 34,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-rack-catalog",
+                    "type": "component",
+                    "component": "effects.catalog",
+                    "style": "comboBox.default",
+                    "grow": 1,
+                    "focusOrder": 35
+                  },
+                  {
+                    "id": "live-branch-00--studio-rack-scope",
+                    "type": "component",
+                    "component": "effects.scope",
+                    "style": "comboBox.default",
+                    "focusOrder": 36,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-rack-insert",
+                    "type": "component",
+                    "component": "effects.add",
+                    "style": "textButton.iconPrimary",
+                    "height": 30,
+                    "focusOrder": 37,
+                    "shrink": 0
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "workspace": "studio"
+      },
+      "root": {
+        "id": "studio-studio-root",
+        "type": "stack",
+        "style": "surface.canvas",
+        "children": [
+          {
+            "id": "studio-studio-root-shell",
+            "type": "column",
+            "padding": {
+              "top": 8,
+              "right": 24,
+              "bottom": 24,
+              "left": 24
+            },
+            "gap": 16,
+            "anchors": {
+              "top": 0,
+              "right": 0,
+              "bottom": 0,
+              "left": 0
+            },
+            "children": [
+              {
+                "id": "studio-studio-root-navigation",
+                "type": "row",
+                "height": 44,
+                "shrink": 0,
+                "gap": 12,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "studio-app-brand-title",
+                    "type": "component",
+                    "component": "app.brand.title",
+                    "style": "label.title",
+                    "grow": 1,
+                    "height": 40
+                  },
+                  {
+                    "id": "studio-studio-modes",
+                    "type": "row",
+                    "width": 248,
+                    "height": 44,
+                    "shrink": 0,
+                    "padding": 4,
+                    "gap": 4,
+                    "align": "center",
+                    "children": [
+                      {
+                        "id": "studio-workspace-studio",
+                        "type": "component",
+                        "component": "workspace.studio",
+                        "style": "textButton.mode",
+                        "width": 118,
+                        "height": 36,
+                        "focusOrder": 1
+                      },
+                      {
+                        "id": "studio-workspace-listening",
+                        "type": "component",
+                        "component": "workspace.listening",
+                        "style": "textButton.mode",
+                        "width": 118,
+                        "height": 36,
+                        "focusOrder": 2
+                      }
+                    ]
+                  },
+                  {
+                    "id": "studio-settings-open",
+                    "type": "component",
+                    "component": "settings.open",
+                    "style": "textButton.iconNeutral",
+                    "width": 44,
+                    "height": 44,
+                    "focusOrder": 3
+                  },
+                  {
+                    "id": "studio-studio-root-return-window",
+                    "type": "component",
+                    "component": "player.restore",
+                    "height": 32,
+                    "focusOrder": 4,
+                    "style": "textButton.iconNeutral",
+                    "width": 32
+                  }
+                ]
+              },
+              {
+                "id": "studio-body",
+                "type": "row",
+                "grow": 1,
+                "children": [
+                  {
+                    "id": "studio-body-console-panel",
+                    "type": "column",
+                    "grow": 1,
+                    "gap": 2,
+                    "children": [
+                      {
+                        "id": "studio-body-console-tools",
+                        "type": "scroll",
+                        "direction": "horizontal",
+                        "height": 44,
+                        "shrink": 0,
+                        "child": {
+                          "id": "studio-body-console-controls",
+                          "type": "row",
+                          "width": "100%",
+                          "minWidth": 987,
+                          "align": "center",
+                          "gap": 4,
+                          "children": [
+                            {
+                              "id": "studio-body-console-console-addChannel",
+                              "type": "component",
+                              "component": "console.addChannel",
+                              "style": "textButton.compactLeading",
+                              "height": 28,
+                              "focusOrder": 5,
+                              "width": 76
+                            },
+                            {
+                              "id": "studio-body-console-console-racksMenu",
+                              "type": "component",
+                              "component": "console.racksMenu",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 6,
+                              "width": 58
+                            },
+                            {
+                              "id": "studio-body-console-effects-outputLayout",
+                              "type": "component",
+                              "component": "effects.outputLayout",
+                              "style": "comboBox.default",
+                              "height": 28,
+                              "focusOrder": 7,
+                              "width": 92
+                            },
+                            {
+                              "id": "studio-body-console-channel-divider",
+                              "type": "visual",
+                              "style": "surface.panelInsertion",
+                              "width": 1,
+                              "height": 18,
+                              "opacity": 0.3,
+                              "margin": {
+                                "left": 4,
+                                "right": 4
+                              }
+                            },
+                            {
+                              "id": "studio-body-console-effects-preset-select",
+                              "type": "component",
+                              "component": "effects.preset.select",
+                              "style": "comboBox.default",
+                              "height": 28,
+                              "focusOrder": 8,
+                              "width": 144,
+                              "grow": 1,
+                              "maxWidth": 204
+                            },
+                            {
+                              "id": "studio-body-console-effects-preset-actions",
+                              "type": "component",
+                              "component": "effects.preset.actions",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 9,
+                              "width": 54
+                            },
+                            {
+                              "id": "studio-body-console-action-gap",
+                              "type": "column",
+                              "width": 8,
+                              "grow": 1,
+                              "children": []
+                            },
+                            {
+                              "id": "studio-body-console-effects-bypassAll",
+                              "type": "component",
+                              "component": "effects.bypassAll",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 10,
+                              "width": 108
+                            },
+                            {
+                              "id": "studio-body-console-effects-clearTails",
+                              "type": "component",
+                              "component": "effects.clearTails",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 11,
+                              "width": 68
+                            },
+                            {
+                              "id": "studio-body-console-effects-open",
+                              "type": "component",
+                              "component": "effects.open",
+                              "style": "textButton.iconNeutral",
+                              "height": 28,
+                              "focusOrder": 12,
+                              "width": 32
+                            },
+                            {
+                              "id": "studio-body-console-meter-divider",
+                              "type": "visual",
+                              "style": "surface.panelInsertion",
+                              "width": 1,
+                              "height": 18,
+                              "opacity": 0.3,
+                              "margin": {
+                                "left": 4,
+                                "right": 4
+                              }
+                            },
+                            {
+                              "id": "studio-body-console-output-mode",
+                              "type": "component",
+                              "component": "output.mode",
+                              "style": "comboBox.default",
+                              "height": 28,
+                              "focusOrder": 13,
+                              "width": 112
+                            },
+                            {
+                              "id": "studio-body-console-output-reset",
+                              "type": "component",
+                              "component": "output.reset",
+                              "style": "textButton.defaultCompact",
+                              "height": 28,
+                              "focusOrder": 14,
+                              "width": 48
+                            },
+                            {
+                              "id": "studio-body-console-library-divider",
+                              "type": "visual",
+                              "style": "surface.panelInsertion",
+                              "width": 1,
+                              "height": 18,
+                              "opacity": 0.3,
+                              "margin": {
+                                "left": 4,
+                                "right": 4
+                              }
+                            },
+                            {
+                              "id": "studio-body-console-library-add",
+                              "type": "component",
+                              "component": "library.add",
+                              "style": "textButton.iconNeutral",
+                              "height": 28,
+                              "focusOrder": 15,
+                              "width": 32
+                            },
+                            {
+                              "id": "studio-body-console-queue-toggle",
+                              "type": "component",
+                              "component": "queue.toggle",
+                              "style": "textButton.default",
+                              "height": 28,
+                              "focusOrder": 16,
+                              "width": 32
+                            },
+                            {
+                              "id": "studio-body-console-effects-browser-open",
+                              "type": "component",
+                              "component": "effects.browser.open",
+                              "style": "textButton.default",
+                              "height": 28,
+                              "focusOrder": 17,
+                              "width": 32
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "id": "studio-body-console-console-mixer-area",
+                        "type": "column",
+                        "grow": 1,
+                        "gap": 4,
+                        "children": [
+                          {
+                            "id": "studio-body-console-console-mixer",
+                            "type": "component",
+                            "component": "console.mixer",
+                            "style": "channelMixer.console",
+                            "grow": 1,
+                            "focusOrder": 18
+                          },
+                          {
+                            "id": "studio-body-console-console-inspector",
+                            "type": "component",
+                            "component": "console.inspector",
+                            "style": "surface.consoleInspector",
+                            "minHeight": 32,
+                            "shrink": 0,
+                            "focusOrder": 19,
+                            "presentation": "autoDock"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "studio-body-console-drawer-reservation",
+                    "type": "column",
+                    "width": 360,
+                    "shrink": 0,
+                    "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "id": "studio-studio-transport",
+                "type": "column",
+                "height": 112,
+                "shrink": 0,
+                "padding": 12,
+                "gap": 4,
+                "style": "surface.default",
+                "children": [
+                  {
+                    "id": "studio-studio-seek-row",
+                    "type": "row",
+                    "height": 28,
+                    "shrink": 0,
+                    "gap": 12,
+                    "children": [
+                      {
+                        "id": "studio-transport-seek",
+                        "type": "component",
+                        "component": "transport.seek",
+                        "style": "linearSlider.seek",
+                        "presentation": "linearHorizontal",
+                        "grow": 1,
+                        "focusOrder": 20
+                      },
+                      {
+                        "id": "studio-transport-time",
+                        "type": "component",
+                        "component": "transport.time",
+                        "style": "label.data",
+                        "width": 120
+                      }
+                    ]
+                  },
+                  {
+                    "id": "studio-studio-controls",
+                    "type": "stack",
+                    "height": 56,
+                    "shrink": 0,
+                    "children": [
+                      {
+                        "id": "studio-studio-track",
+                        "type": "column",
+                        "width": "30%",
+                        "height": 52,
+                        "anchors": {
+                          "left": 0,
+                          "centerY": 0
+                        },
+                        "gap": 2,
+                        "children": [
+                          {
+                            "id": "studio-nowPlaying-title",
+                            "type": "component",
+                            "component": "nowPlaying.title",
+                            "style": "label.title",
+                            "height": 30,
+                            "shrink": 0
+                          },
+                          {
+                            "id": "studio-nowPlaying-metadata",
+                            "type": "component",
+                            "component": "nowPlaying.metadata",
+                            "style": "label.data",
+                            "height": 20,
+                            "shrink": 0
+                          }
+                        ]
+                      },
+                      {
+                        "id": "studio-studio-playback",
+                        "type": "row",
+                        "width": 244,
+                        "height": 52,
+                        "anchors": {
+                          "centerX": 0,
+                          "centerY": 0
+                        },
+                        "gap": 8,
+                        "align": "center",
+                        "children": [
+                          {
+                            "id": "studio-transport-shuffle",
+                            "type": "component",
+                            "component": "transport.shuffle",
+                            "style": "toggleButton.shuffle",
+                            "width": 36,
+                            "height": 36,
+                            "focusOrder": 21
+                          },
+                          {
+                            "id": "studio-transport-previous",
+                            "type": "component",
+                            "component": "transport.previous",
+                            "style": "textButton.iconNeutral",
+                            "width": 40,
+                            "height": 40,
+                            "focusOrder": 22
+                          },
+                          {
+                            "id": "studio-transport-playPause",
+                            "type": "component",
+                            "component": "transport.playPause",
+                            "style": "textButton.iconPrimary",
+                            "width": 52,
+                            "height": 52,
+                            "focusOrder": 23
+                          },
+                          {
+                            "id": "studio-transport-next",
+                            "type": "component",
+                            "component": "transport.next",
+                            "style": "textButton.iconNeutral",
+                            "width": 40,
+                            "height": 40,
+                            "focusOrder": 24
+                          },
+                          {
+                            "id": "studio-transport-repeat-cycle",
+                            "type": "component",
+                            "component": "transport.repeatCycle",
+                            "style": "textButton.iconNeutral",
+                            "width": 36,
+                            "height": 36,
+                            "focusOrder": 25
+                          }
+                        ]
+                      },
+                      {
+                        "id": "studio-studio-volume",
+                        "type": "column",
+                        "width": 180,
+                        "height": 56,
+                        "anchors": {
+                          "right": 0,
+                          "centerY": 0
+                        },
+                        "gap": 4,
+                        "children": [
+                          {
+                            "id": "studio-studio-volume-heading",
+                            "type": "row",
+                            "height": 24,
+                            "children": [
+                              {
+                                "id": "studio-transport-volumeLabel",
+                                "type": "component",
+                                "component": "transport.volumeLabel",
+                                "style": "label.data",
+                                "grow": 1
+                              },
+                              {
+                                "id": "studio-transport-volumeValue",
+                                "type": "component",
+                                "component": "transport.volumeValue",
+                                "style": "label.data",
+                                "width": 80
+                              }
+                            ]
+                          },
+                          {
+                            "id": "studio-transport-volume",
+                            "type": "component",
+                            "component": "transport.volume",
+                            "style": "linearSlider.default",
+                            "presentation": "linearHorizontal",
+                            "height": 28,
+                            "focusOrder": 26
+                          }
+                        ]
+                      },
+                      {
+                        "id": "studio-studio-volume-source",
+                        "type": "row",
+                        "width": 138,
+                        "height": 28,
+                        "anchors": {
+                          "right": 188,
+                          "centerY": 0
+                        },
+                        "gap": 4,
+                        "children": [
+                          {
+                            "id": "studio-studio-volume-sourceStatus",
+                            "type": "component",
+                            "component": "transport.sourceStatus",
+                            "style": "textButton.defaultCompact",
+                            "width": 94,
+                            "height": 28,
+                            "shrink": 0,
+                            "focusOrder": 251
+                          },
+                          {
+                            "id": "studio-studio-volume-sourceBypass",
+                            "type": "component",
+                            "component": "transport.sourceBypass",
+                            "style": "textButton.defaultCompact",
+                            "width": 40,
+                            "height": 28,
+                            "shrink": 0,
+                            "focusOrder": 252
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "studio-app-status",
+            "type": "component",
+            "component": "app.status",
+            "style": "label.playerNotice",
+            "width": 360,
+            "height": 48,
+            "zIndex": 100,
+            "anchors": {
+              "right": 16,
+              "top": 64
+            }
+          },
+          {
+            "id": "studio-app-status-actions",
+            "type": "component",
+            "component": "app.statusActions",
+            "style": "textButton.iconNeutral",
+            "width": 32,
+            "height": 32,
+            "focusOrder": 27,
+            "anchors": {
+              "right": 24,
+              "top": 72
+            },
+            "zIndex": 100
+          },
+          {
+            "id": "studio-body-console-drawers",
+            "type": "stack",
+            "style": "surface.default",
+            "width": 360,
+            "anchors": {
+              "top": 52,
+              "right": 0,
+              "bottom": 122
+            },
+            "zIndex": 20,
+            "visibleWhen": "view.queueOpen or view.effectsBrowserOpen",
+            "children": [
+              {
+                "id": "studio-studio-queue-panel",
+                "type": "column",
+                "gap": 8,
+                "padding": 12,
+                "style": "surface.default",
+                "children": [
+                  {
+                    "id": "studio-studio-queue-heading",
+                    "type": "row",
+                    "height": 32,
+                    "gap": 6,
+                    "align": "center",
+                    "children": [
+                      {
+                        "id": "studio-studio-queue-title",
+                        "type": "component",
+                        "component": "queue.title",
+                        "style": "label.section",
+                        "height": 28,
+                        "width": 112,
+                        "shrink": 0
+                      },
+                      {
+                        "id": "studio-studio-search",
+                        "type": "component",
+                        "component": "library.search",
+                        "style": "textEditor.default",
+                        "height": 32,
+                        "focusOrder": 28,
+                        "shrink": 0,
+                        "grow": 1
+                      },
+                      {
+                        "id": "studio-studio-search-history",
+                        "type": "component",
+                        "component": "library.search.history",
+                        "style": "textButton.catalogueIcon",
+                        "width": 32,
+                        "height": 32,
+                        "shrink": 0,
+                        "focusOrder": 29
+                      },
+                      {
+                        "id": "studio-studio-queue-count",
+                        "type": "component",
+                        "component": "queue.count",
+                        "style": "label.data",
+                        "height": 24,
+                        "grow": 1
+                      }
+                    ],
+                    "shrink": 0
+                  },
+                  {
+                    "id": "studio-studio-queue-body",
+                    "type": "stack",
+                    "grow": 1,
+                    "children": [
+                      {
+                        "id": "studio-studio-queue",
+                        "type": "component",
+                        "component": "queue.table",
+                        "style": "table.default",
+                        "presentation": "table",
+                        "anchors": {
+                          "top": 0,
+                          "right": 0,
+                          "bottom": 0,
+                          "left": 0
+                        },
+                        "focusOrder": 30
+                      },
+                      {
+                        "id": "studio-studio-empty",
+                        "type": "component",
+                        "component": "queue.empty",
+                        "style": "label.muted",
+                        "anchors": {
+                          "top": 0,
+                          "right": 0,
+                          "bottom": 0,
+                          "left": 0
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "studio-studio-queue-actions",
+                    "type": "row",
+                    "height": 32,
+                    "gap": 6,
+                    "align": "center",
+                    "children": [
+                      {
+                        "id": "studio-studio-remove",
+                        "type": "component",
+                        "component": "queue.remove",
+                        "style": "textButton.iconNeutral",
+                        "width": 32,
+                        "height": 32,
+                        "focusOrder": 31
+                      },
+                      {
+                        "id": "studio-studio-up",
+                        "type": "component",
+                        "component": "queue.moveUp",
+                        "style": "textButton.iconNeutral",
+                        "width": 32,
+                        "height": 32,
+                        "focusOrder": 32
+                      },
+                      {
+                        "id": "studio-studio-down",
+                        "type": "component",
+                        "component": "queue.moveDown",
+                        "style": "textButton.iconNeutral",
+                        "width": 32,
+                        "height": 32,
+                        "focusOrder": 33
+                      },
+                      {
+                        "id": "studio-studio-clear",
+                        "type": "component",
+                        "component": "queue.clear",
+                        "style": "textButton.default",
+                        "width": 70,
+                        "height": 32,
+                        "focusOrder": 34
+                      },
+                      {
+                        "id": "studio-studio-action-gap",
+                        "type": "visual",
+                        "style": "surface.default",
+                        "grow": 1
+                      }
+                    ],
+                    "shrink": 0
+                  }
+                ],
+                "shrink": 1,
+                "grow": 1,
+                "minHeight": 204,
+                "visibleWhen": "view.queueOpen",
+                "height": "100%"
+              },
+              {
+                "id": "studio-body-console-browser",
+                "type": "column",
+                "visibleWhen": "view.effectsBrowserOpen",
+                "padding": 8,
+                "gap": 4,
+                "children": [
+                  {
+                    "id": "studio-body-console-effects-browser-close",
+                    "type": "component",
+                    "component": "effects.browser.close",
+                    "style": "textButton.default",
+                    "height": 30,
+                    "focusOrder": 35,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "studio-rack-search",
+                    "type": "component",
+                    "component": "effects.filter",
+                    "style": "textEditor.default",
+                    "grow": 1,
+                    "focusOrder": 36,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "studio-rack-type",
+                    "type": "component",
+                    "component": "effects.typeFilter",
+                    "style": "comboBox.default",
+                    "focusOrder": 37,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "studio-rack-vendor",
+                    "type": "component",
+                    "component": "effects.manufacturerFilter",
+                    "style": "comboBox.default",
+                    "focusOrder": 38,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "studio-rack-format",
+                    "type": "component",
+                    "component": "effects.formatFilter",
+                    "style": "comboBox.default",
+                    "focusOrder": 39,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "studio-rack-catalog",
+                    "type": "component",
+                    "component": "effects.catalog",
+                    "style": "comboBox.default",
+                    "grow": 1,
+                    "focusOrder": 40
+                  },
+                  {
+                    "id": "studio-rack-scope",
+                    "type": "component",
+                    "component": "effects.scope",
+                    "style": "comboBox.default",
+                    "focusOrder": 41,
+                    "height": 30,
+                    "shrink": 0
+                  },
+                  {
+                    "id": "studio-rack-insert",
+                    "type": "component",
+                    "component": "effects.add",
+                    "style": "textButton.iconPrimary",
+                    "height": 30,
+                    "focusOrder": 42,
+                    "shrink": 0
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
     {
       "when": {
         "state": "view.listeningView == 'visualizer'",
@@ -444,10 +1912,10 @@
             "component": "app.status",
             "style": "label.playerNotice",
             "height": 48,
-            "width": 320,
+            "width": 360,
             "zIndex": 100,
             "anchors": {
-              "right": 64,
+              "right": 16,
               "top": 64
             }
           },
@@ -711,9 +2179,9 @@
             "style": "label.playerNotice",
             "height": 48,
             "zIndex": 100,
-            "width": 320,
+            "width": 360,
             "anchors": {
-              "right": 64,
+              "right": 16,
               "top": 64
             }
           },

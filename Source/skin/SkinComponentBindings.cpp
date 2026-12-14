@@ -37,6 +37,7 @@ bool matchesJuceType (SkinComponentKind kind, juce::Component& component)
         case SkinComponentKind::visualizer:
         case SkinComponentKind::lyrics:
         case SkinComponentKind::artwork:
+        case SkinComponentKind::surface:
         case SkinComponentKind::effectChain:
         case SkinComponentKind::outputStage:
         case SkinComponentKind::channelMixer:

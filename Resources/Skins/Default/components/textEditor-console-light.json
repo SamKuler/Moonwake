@@ -1,0 +1,69 @@
+{
+  "apiVersion": 1,
+  "target": "textEditor",
+  "layers": [
+    {
+      "id": "body",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.5
+      },
+      "radius": 3,
+      "fill": "#00000000",
+      "stroke": {
+        "color": "#00000000",
+        "width": 0.65,
+        "placement": "inside"
+      }
+    },
+    {
+      "id": "label",
+      "type": "text",
+      "frame": {
+        "anchor": "contentBounds",
+        "inset": {
+          "left": 4,
+          "right": 4
+        }
+      },
+      "text": {
+        "$context": "text.primary"
+      },
+      "font": {
+        "$ref": "fonts.workspaceData"
+      },
+      "fontSize": 13,
+      "color": {
+        "$ref": "colors.listening.text"
+      },
+      "align": "center",
+      "maxLines": 1,
+      "overflow": "ellipsis"
+    }
+  ],
+  "variants": {
+    "focused": {
+      "body.stroke.color": {
+        "$ref": "colors.listening.focus"
+      }
+    },
+    "disabled": {
+      "body.opacity": 0.4,
+      "label.opacity": {
+        "$ref": "metrics.disabledTextOpacity"
+      }
+    }
+  },
+  "controlStyle": {
+    "selectionColour": {
+      "$expr": "alpha(appearance.accentLight, 0.2)"
+    },
+    "selectedTextColour": {
+      "$ref": "colors.listening.text"
+    },
+    "caretColour": {
+      "$ref": "colors.listening.text"
+    }
+  }
+}

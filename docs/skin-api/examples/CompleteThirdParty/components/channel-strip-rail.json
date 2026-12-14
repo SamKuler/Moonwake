@@ -1,0 +1,113 @@
+{
+  "apiVersion": 1,
+  "target": "channelMixer",
+  "layers": [
+    {
+      "id": "body",
+      "type": "rect",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "fill": "#00000000"
+    }
+  ],
+  "rowLayout": {
+    "rowHeight": {
+      "$expr": "max(196, min(360, bounds.height))"
+    },
+    "slots": {
+      "row.surface": {
+        "x": 0,
+        "y": 0,
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": {
+          "$expr": "bounds.height"
+        }
+      },
+      "row.source": {
+        "x": 8,
+        "y": 4,
+        "width": {
+          "$expr": "bounds.width - 16"
+        },
+        "height": 22
+      },
+      "row.meter": {
+        "x": 6,
+        "y": 31,
+        "width": 8,
+        "height": {
+          "$expr": "bounds.height - 136"
+        }
+      },
+      "row.gain": {
+        "x": 15,
+        "y": 31,
+        "width": {
+          "$expr": "bounds.width - 20"
+        },
+        "height": {
+          "$expr": "bounds.height - 136"
+        }
+      },
+      "row.peak": {
+        "x": 8,
+        "y": {
+          "$expr": "bounds.height - 103"
+        },
+        "width": {
+          "$expr": "bounds.width - 16"
+        },
+        "height": 16
+      },
+      "row.destination": {
+        "x": 8,
+        "y": {
+          "$expr": "bounds.height - 86"
+        },
+        "width": {
+          "$expr": "bounds.width - 16"
+        },
+        "height": 16
+      },
+      "row.mute": {
+        "x": 8,
+        "y": {
+          "$expr": "bounds.height - 67"
+        },
+        "width": {
+          "$expr": "(bounds.width - 20) / 2"
+        },
+        "height": 28
+      },
+      "row.solo": {
+        "x": {
+          "$expr": "(bounds.width + 4) / 2"
+        },
+        "y": {
+          "$expr": "bounds.height - 67"
+        },
+        "width": {
+          "$expr": "(bounds.width - 20) / 2"
+        },
+        "height": 28
+      },
+      "row.editStrip": {
+        "x": 8,
+        "y": {
+          "$expr": "bounds.height - 35"
+        },
+        "width": {
+          "$expr": "bounds.width - 16"
+        },
+        "height": 30
+      }
+    }
+  },
+  "controlStyle": {
+    "minItemWidth": 84,
+    "itemGap": 5
+  }
+}

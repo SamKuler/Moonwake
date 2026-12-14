@@ -1,0 +1,45 @@
+{
+  "apiVersion": 1,
+  "target": "progressBar",
+  "layers": [
+    {
+      "id": "track",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "radius": 2,
+      "fill": {
+        "$ref": "colors.track"
+      }
+    },
+    {
+      "id": "level",
+      "type": "roundedRect",
+      "frame": {
+        "x": {
+          "$expr": "bounds.x"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * (1 - value.normalized)"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": {
+          "$expr": "bounds.height * value.normalized"
+        }
+      },
+      "radius": 2,
+      "fill": {
+        "$context": "appearance.accentDark"
+      }
+    }
+  ],
+  "variants": {
+    "disabled": {
+      "track.opacity": 0.45,
+      "level.opacity": 0.45
+    }
+  }
+}

@@ -1492,7 +1492,7 @@
                                   "height": 32,
                                   "shrink": 0,
                                   "width": 32,
-                                  "focusOrder": 507
+                                  "focusOrder": 506
                                 }
                               ]
                             },
@@ -1516,7 +1516,7 @@
                                       "style": "toggleButton.sourceEnabled",
                                       "height": 32,
                                       "shrink": 0,
-                                      "focusOrder": 506,
+                                      "focusOrder": 507,
                                       "grow": 1
                                     }
                                   ]
@@ -2432,10 +2432,10 @@
         "component": "app.status",
         "style": "label.playerNotice",
         "height": 48,
-        "width": 320,
+        "width": 360,
         "zIndex": 100,
         "anchors": {
-          "right": 64,
+          "right": 16,
           "top": 64
         }
       },

@@ -129,6 +129,7 @@ public:
             return std::nullopt;
         }
 
+        windowHeight = bounds.getHeight();
         auto activeRoot = *selected;
         if (! pruneHidden (activeRoot))
         {
@@ -146,6 +147,10 @@ private:
     {
         if (! state.matches (node.common.visibleWhen))
             return false;
+        if (state.consoleHidesInspector)
+            if (const auto* component = std::get_if<SkinComponentLayout> (&node.payload);
+                component && component->componentId == "console.inspector")
+                return false;
         const auto prune = [this] (auto& children)
         { std::erase_if (children, [this] (auto& child) { return ! pruneHidden (child); }); };
         if (auto* flex = std::get_if<SkinFlexLayout> (&node.payload)) prune (flex->children);
@@ -168,6 +173,12 @@ private:
                 : PlayerComponentCatalog::dimensionsForTarget (componentTarget (node));
             result = { dimensions.minimumWidth, dimensions.minimumHeight,
                        dimensions.preferredWidth, dimensions.preferredHeight };
+            if (component.componentId == "console.inspector")
+            {
+                const auto expanded = juce::jmap (juce::jlimit (700.0f, 800.0f, windowHeight),
+                                                  700.0f, 800.0f, 220.0f, dimensions.preferredHeight);
+                result.preferredHeight = state.consoleInspectorExpanded ? expanded : dimensions.minimumHeight;
+            }
             if (component.presentation == "fitRows")
             {
                 const auto height = listHeights.find (component.componentId);
@@ -361,6 +372,25 @@ private:
     {
         const auto& layout = std::get<SkinFlexLayout> (node.payload);
         const auto horizontal = node.type() == SkinLayoutNodeType::row;
+        // An opt-in mixer/inspector column can use the same two controls side by side.
+        // Resolve against the space left by the tool row and any open drawers.
+        if (! horizontal && layout.children.size() == 2 && state.consoleInspectorExpanded && state.consoleSmallBank
+            && content.getWidth() >= 760 && content.getHeight() > 400)
+        {
+            const auto* bank = std::get_if<SkinComponentLayout> (&layout.children.front().payload);
+            const auto* editor = std::get_if<SkinComponentLayout> (&layout.children.back().payload);
+            if (bank && bank->componentId == "console.mixer" && editor && editor->presentation == "autoDock")
+            {
+                auto row = node;
+                row.nodeType = SkinLayoutNodeType::row;
+                auto& side = std::get<SkinFlexLayout> (row.payload);
+                std::swap (side.children.front(), side.children.back());
+                auto& inspector = side.children.front().common;
+                inspector.width = { SkinLength::Unit::percent, 45.0f };
+                side.gap = 10.0f;
+                return resolveFlex (row, content, clip, output);
+            }
+        }
         const auto mainExtent = horizontal ? content.getWidth() : content.getHeight();
         const auto crossExtent = horizontal ? content.getHeight() : content.getWidth();
         struct Item
@@ -787,6 +817,7 @@ private:
     }
 
     float scaleFactor;
+    float windowHeight = 0;
     SkinValidationReport& report;
     const CompiledSkin* skin;
     const SkinLayoutState& state;

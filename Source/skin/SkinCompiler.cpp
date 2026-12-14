@@ -843,6 +843,13 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
             for (const auto& path : renderer.renderer.contextPaths)
                 if (path == "meter.vuReferenceDb")
                     requireFeatureVersion ("VU reference level", "0.13.0");
+                else if (path == "output.formatText")
+                    requireFeatureVersion ("Output format", "0.14.0");
+                else if (path.endsWith (".vuDb") || path.endsWith (".vuRatio"))
+                    requireFeatureVersion ("VU detector", "0.14.0");
+                else if (path == "meter.view" || path == "meter.bankRows"
+                         || path.startsWith ("item.map") || path.startsWith ("item.bank"))
+                    requireFeatureVersion ("Speaker meter layout", "0.14.0");
                 else if (path == "artwork.ambienceBrightness")
                     requireFeatureVersion ("Artwork ambience brightness", "0.13.0");
             for (const auto& path : renderer.renderer.contextPaths)
@@ -850,6 +857,13 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                     requireFeatureVersion ("Renderer context " + path);
             if (renderer.renderer.target == SkinRenderTarget::textButton && renderer.slotStyles.contains ("icon.globe"))
                 requireFeatureVersion ("Online navigation icon", "0.13.0");
+            for (const auto& slot : renderer.slotStyles)
+            {
+                if ((renderer.renderer.target == SkinRenderTarget::channelMixer
+                     && (slot.first.startsWith ("strip.") || slot.first.startsWith ("master.")))
+                    || (renderer.renderer.target == SkinRenderTarget::surface && slot.first.startsWith ("inspector.")))
+                    requireFeatureVersion ("Console renderer slot " + slot.first, "0.14.0");
+            }
             if (renderer.renderer.target == SkinRenderTarget::visualizer || renderer.renderer.target == SkinRenderTarget::onlineCatalog
                 || renderer.renderer.target == SkinRenderTarget::musicSources)
                 requireFeatureVersion (skinRenderTargetName (renderer.renderer.target), "0.13.0");
@@ -892,6 +906,8 @@ std::shared_ptr<const CompiledSkin> SkinCompiler::compile (
                     requireFeatureVersion ("Sources section condition", "0.13.0");
                 if (condition && condition->referencesContext ("view.settingsGroup"))
                     requireFeatureVersion ("Settings group condition", "0.13.0");
+                if (condition && condition->referencesContext ("view.consoleInspectorExpanded"))
+                    requireFeatureVersion ("Console inspector condition", "0.14.0");
             };
             if (entry == SkinLayoutEntry::online || std::find (layout->settingsSections.begin(), layout->settingsSections.end(),
                     SettingsSection::sources) != layout->settingsSections.end()) requireFeatureVersion ("Music source pages", "0.13.0");

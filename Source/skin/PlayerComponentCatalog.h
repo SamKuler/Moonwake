@@ -14,7 +14,7 @@ namespace juce { class Path; }
 
 enum class SkinComponentKind
 {
-    label, textButton, toggleButton, comboBox, textEditor, linearSlider,
+    surface, label, textButton, toggleButton, comboBox, textEditor, linearSlider,
     slider, progressBar, table, artwork, effectChain, outputStage,
     channelMap, pluginList, skinList, channelMixer, playlistGrid,
     directoryList, smartPlaylistEditor, smartPlaylistRuleList, outputCalibration, lyrics, visualizer, musicSources, onlineCatalog

@@ -8,6 +8,7 @@
 #include "SkinLayoutEngine.h"
 #include "SkinPackage.h"
 #include "SkinRenderer.h"
+#include "SpeakerMeterLayout.h"
 #include "SkinSchemaRegistry.h"
 #include "SkinSchemaValidator.h"
 #include "app/ProductIdentity.h"
@@ -333,6 +334,8 @@ std::optional<SkinExpressionValue> representativeValue (
         case SkinExpressionType::string:
             if (key == "plugin.format" || key == "slot.byline") return SkinExpressionValue (juce::String ("VST3"));
             if (key == "output.layout") return SkinExpressionValue (juce::String ("5.1"));
+            if (key == "output.formatText") return SkinExpressionValue (juce::String::fromUTF8 ("48 kHz · 5.1"));
+            if (key == "meter.view") return SkinExpressionValue (juce::String ("spatial"));
             if (key == "meter.mode") return SkinExpressionValue (juce::String ("rms"));
             if (key == "meter.status") return SkinExpressionValue (juce::String::fromUTF8 ("Post effects / output gain · 24.0 s"));
             if (key == "meter.momentaryText") return SkinExpressionValue (juce::String ("-14.2"));
@@ -414,10 +417,15 @@ bool drawStyle (juce::Graphics& graphics, const CompiledSkin& skin,
     context.repeatItemCount = 6;
     context.repeatLabels = { "L", "R", "C", "LFE", "Ls", "Rs" };
     context.meterLabels = context.repeatLabels;
+    using C = juce::AudioChannelSet;
+    const SpeakerMeterLayout speakers ({ C::left, C::right, C::centre, C::LFE, C::leftSurround, C::rightSurround });
+    if (style.renderer.target == SkinRenderTarget::outputStage) context.speakerLayout = &speakers;
+    context.meterVuGain = juce::Decibels::decibelsToGain (-static_cast<double> (defaultVuReferenceDb));
     for (int i = 0; i < 6; ++i)
     {
         context.meterPeaks[static_cast<size_t> (i)] = 0.28f + 0.08f * static_cast<float> (i);
         context.meterRms[static_cast<size_t> (i)] = context.meterPeaks[static_cast<size_t> (i)] * 0.5f;
+        context.meterVu[static_cast<size_t> (i)] = 0.08f + 0.03f * static_cast<float> (i);
         context.meterTruePeaks[static_cast<size_t> (i)] = context.meterPeaks[static_cast<size_t> (i)] * 1.04f;
         context.meterIsLfe[static_cast<size_t> (i)] = i == 3;
     }
@@ -811,8 +819,8 @@ juce::String helpText()
 Usage:
   MoonwakeSkinTool validate <path> [--warnings-as-errors]
   MoonwakeSkinTool pack <directory> --output <file.moonwake-skin> [--force]
-  MoonwakeSkinTool layout <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--artwork-style <cover|vinyl|tapeMachine>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources|playback|lyrics|menuBar|shortcuts|about>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden] [--dark-appearance] [--live-input] [--system-audio] [--system-media] [--system-playback]
-  MoonwakeSkinTool snapshot <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> --output <file.png> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--artwork-style <cover|vinyl|tapeMachine>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources|playback|lyrics|menuBar|shortcuts|about>] [--mini-expanded] [--effects-browser-open] [--fullscreen] [--controls-hidden] [--dark-appearance] [--live-input] [--system-audio] [--system-media] [--system-playback] [--state <representative|normal|hover|pressed|selected|focused|disabled>] [--force]
+  MoonwakeSkinTool layout <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--artwork-style <cover|vinyl|tapeMachine>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources|playback|lyrics|menuBar|shortcuts|about>] [--mini-expanded] [--effects-browser-open] [--inspector-collapsed] [--inspector-side] [--fullscreen] [--controls-hidden] [--dark-appearance] [--live-input] [--system-audio] [--system-media] [--system-playback]
+  MoonwakeSkinTool snapshot <path> --workspace <studio|listening|effects|settings|library|collection|immersive|mini|online> --size <WxH> --output <file.png> [--theme <studio|listening>] [--queue-open] [--lyrics-open] [--listening-view <deck|artwork|lyrics|visualizer>] [--artwork-style <cover|vinyl|tapeMachine>] [--settings-section <audio|calibration|loudness|music|plugins|appearance|sources|playback|lyrics|menuBar|shortcuts|about>] [--mini-expanded] [--effects-browser-open] [--inspector-collapsed] [--inspector-side] [--fullscreen] [--controls-hidden] [--dark-appearance] [--live-input] [--system-audio] [--system-media] [--system-playback] [--state <representative|normal|hover|pressed|selected|focused|disabled>] [--force]
   MoonwakeSkinTool schema --output-dir <directory> [--force]
   MoonwakeSkinTool verify-docs --guide <file.md> --example <skin-directory>
 
@@ -944,6 +952,8 @@ ParseResult parse (const juce::StringArray& arguments)
         }
         if (options.command == Command::layout || options.command == Command::snapshot)
         {
+            if (argument == "--inspector-side") { options.viewState.consoleSmallBank = true; continue; }
+            if (argument == "--inspector-collapsed") { options.viewState.consoleInspectorExpanded = false; continue; }
             if (argument == "--mini-expanded") { options.viewState.miniExpanded = true; continue; }
             if (argument == "--effects-browser-open") { options.viewState.effectsBrowserOpen = true; continue; }
             if (argument == "--fullscreen") { options.viewState.fullscreen = true; continue; }

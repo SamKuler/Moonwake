@@ -10,6 +10,7 @@ juce::String targetFor (SkinComponentKind kind)
 {
     switch (kind)
     {
+        case SkinComponentKind::surface: return "surface";
         case SkinComponentKind::musicSources: return "musicSources";
         case SkinComponentKind::onlineCatalog: return "onlineCatalog";
         case SkinComponentKind::visualizer: return "visualizer";
@@ -48,6 +49,7 @@ bool isInteractive (SkinComponentKind kind)
         case SkinComponentKind::outputStage:
         case SkinComponentKind::progressBar:
             return false;
+        case SkinComponentKind::surface:
         case SkinComponentKind::textButton:
         case SkinComponentKind::toggleButton:
         case SkinComponentKind::comboBox:
@@ -144,6 +146,13 @@ SkinComponentDescriptor makeViewDescriptor (juce::String id, SkinComponentKind k
                                  : makeIconDescriptor (std::move (id), std::move (icon));
     result.minimumAppVersion = "0.12.0";
     return result;
+}
+
+SkinComponentDescriptor consoleDescriptor (SkinComponentDescriptor descriptor, SkinComponentDimensions dimensions)
+{
+    descriptor.minimumAppVersion = "0.14.0";
+    descriptor.dimensions = dimensions;
+    return descriptor;
 }
 
 SkinComponentDescriptor version013Descriptor (SkinComponentDescriptor descriptor)
@@ -267,6 +276,8 @@ const std::map<juce::String, juce::String>& iconPathData()
         { "play", "M8 5 L19 12 L8 19 L8 5" },
         { "stop", "M6 6 L18 6 L18 18 L6 18 Z" },
         { "pause", "M9 5 L9 19 M15 5 L15 19" },
+        { "shuffle", "M3 7 L6 7 C10 7 14 17 18 17 L21 17 M18 14 L21 17 L18 20 M3 17 L6 17 C10 17 14 7 18 7 L21 7 M18 4 L21 7 L18 10" },
+        { "power", "M12 2 L12 12 M7 5 A9 9 0 1 0 17 5" },
         { "repeat", "M4 9 L4 7 L19 7 M16 4 L19 7 L16 10 M20 15 L20 17 L5 17 M8 14 L5 17 L8 20" },
         { "repeatOne", "M4 9 L4 7 L19 7 M16 4 L19 7 L16 10 M20 15 L20 17 L5 17 M8 14 L5 17 L8 20 M10 11 L12 9 L12 15" },
         { "next", "M6 4 L15 12 L6 20 L6 4 M17 4 L17 20" },
@@ -301,7 +312,7 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeLabelDescriptor ("app.brand.title"),
         makeLabelDescriptor ("app.deviceStatus", "right"),
         makeLabelDescriptor ("app.status", "left", transportPresentations()),
-        [] { auto value = version013Descriptor (makeIconDescriptor ("app.statusActions", "more"));
+        [] { auto value = version013Descriptor (makeIconDescriptor ("app.statusActions", "close"));
              value.dimensions = SkinComponentDimensions { 28, 28, 32, 32 }; return value; }(),
         makeDescriptor ("workspace.studio", Kind::textButton, workspaces()),
         makeDescriptor ("workspace.listening", Kind::textButton, workspaces()),
@@ -460,6 +471,10 @@ const std::vector<SkinComponentDescriptor>& catalog()
         makeDescriptor ("transport.shuffle", Kind::toggleButton),
         makeDescriptor ("transport.repeat", Kind::comboBox),
         makeIconDescriptor ("transport.repeatCycle", "repeat"),
+        consoleDescriptor (makeDescriptor ("artwork.sourceStatus", Kind::textButton), { 80, 28, 92, 28 }),
+        consoleDescriptor (makeDescriptor ("artwork.sourceBypass", Kind::textButton), { 28, 28, 32, 28 }),
+        consoleDescriptor (makeDescriptor ("transport.sourceStatus", Kind::textButton), { 80, 28, 88, 28 }),
+        consoleDescriptor (makeDescriptor ("transport.sourceBypass", Kind::textButton), { 28, 28, 32, 28 }),
         makeLabelDescriptor ("transport.volumeLabel", "right"),
         makeLabelDescriptor ("transport.volumeValue", "right"),
         makeDescriptor ("transport.volume", Kind::slider, playbackPages(),
@@ -504,13 +519,41 @@ const std::vector<SkinComponentDescriptor>& catalog()
         version013Descriptor (makeLabelDescriptor ("effects.systemPlaybackNotice", "center")),
         makeDescriptor ("effects.outputLayout", Kind::comboBox),
 
+        consoleDescriptor (makeDescriptor ("console.mixer", Kind::channelMixer, {}, {}, {}, {
+            Slot { "view.tab", "textButton", false },
+            Slot { "strip.surface", "surface", false }, Slot { "strip.name", "label", false },
+            Slot { "strip.gain", "label", false }, Slot { "strip.peak", "label", false },
+            Slot { "strip.fader", "linearSlider", false }, Slot { "strip.meter", "progressBar", false },
+            Slot { "strip.mute", "toggleButton", false }, Slot { "strip.solo", "toggleButton", false },
+            Slot { "strip.action", "textButton", false }, Slot { "strip.route", "textButton", false },
+            Slot { "strip.insertSlot", "textButton", false }, Slot { "strip.sendSlot", "textButton", false },
+            Slot { "master.surface", "surface", false }, Slot { "master.vu", "outputStage", false },
+            Slot { "master.surround", "outputStage", false },
+            Slot { "master.map", "textButton", false }, Slot { "master.groups", "textButton", false },
+            Slot { "master.expand", "textButton", false }, Slot { "master.speakers", "textButton", false },
+            Slot { "master.objects", "textButton", false }, Slot { "master.combined", "textButton", false },
+            Slot { "master.resetView", "textButton", false },
+            Slot { "master.closeView", "textButton", false }
+        }), { 260, 180, 848, 384 }),
+        consoleDescriptor (makeDescriptor ("console.inspector", Kind::surface, {},
+            { "autoDock" }, { { "autoDock", "surface" } }, {
+            Slot { "inspector.surface", "surface", false }, Slot { "inspector.knob", "rotarySlider", false },
+            Slot { "inspector.plot", "surface", false }, Slot { "inspector.button", "textButton", false },
+            Slot { "inspector.field", "textEditor", false }, Slot { "inspector.label", "label", false }
+        }), { 260, 32, 848, 244 }),
+        consoleDescriptor (makeIconDescriptor ("console.addChannel", "add", {}, "leading"), { 64, 26, 86, 30 }),
+        consoleDescriptor (makeDescriptor ("console.racksMenu", Kind::textButton), { 52, 26, 64, 30 }),
+        consoleDescriptor (makeDescriptor ("effects.channelSelect", Kind::comboBox), { 96, 26, 150, 32 }),
+
         makeDescriptor ("output.stage", Kind::outputStage),
         version013Descriptor (makeLabelDescriptor ("output.unavailable", "center")),
         makeDescriptor ("output.mixer", Kind::channelMixer, {}, {}, {}, {
             Slot { "row.surface", "surface" }, Slot { "row.source", "label" },
             Slot { "row.destination", "label" }, Slot { "row.peak", "label" },
             Slot { "row.gain", "linearSlider" }, Slot { "row.mute", "toggleButton" },
-            Slot { "row.solo", "toggleButton" }
+            Slot { "row.solo", "toggleButton" },
+            Slot { "row.meter", "progressBar", false }, Slot { "row.editStrip", "textButton", false },
+            Slot { "panel.strip", "outputCalibration", false }, Slot { "panel.closeStrip", "textButton", false }
         }),
         makeSectionDescriptor (makeDescriptor ("output.calibration", Kind::outputCalibration, {}, {}, {}, {
             Slot { "calibration.channelLabel", "label" }, Slot { "calibration.channel", "comboBox" },
@@ -520,7 +563,13 @@ const std::vector<SkinComponentDescriptor>& catalog()
             Slot { "calibration.signal", "comboBox" }, Slot { "calibration.levelLabel", "label" },
             Slot { "calibration.level", "textEditor" }, Slot { "calibration.frequencyLabel", "label" },
             Slot { "calibration.frequency", "textEditor" }, Slot { "calibration.startStop", "textButton" },
-            Slot { "calibration.status", "label" }
+            Slot { "calibration.status", "label" },
+            Slot { "calibration.eqResponse", "surface", false },
+            Slot { "calibration.eqBandLabel", "label", false }, Slot { "calibration.eqBand", "comboBox", false },
+            Slot { "calibration.eqBypass", "textButton", false },
+            Slot { "calibration.eqFrequencyLabel", "label", false }, Slot { "calibration.eqFrequency", "textEditor", false },
+            Slot { "calibration.eqGainLabel", "label", false }, Slot { "calibration.eqGain", "textEditor", false },
+            Slot { "calibration.eqQLabel", "label", false }, Slot { "calibration.eqQ", "textEditor", false }
         }), SettingsSection::calibration),
         makeViewDescriptor ("output.title", Kind::label),
         makeDescriptor ("output.mode", Kind::comboBox),

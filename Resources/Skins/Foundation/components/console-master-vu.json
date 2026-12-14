@@ -1,0 +1,890 @@
+{
+  "apiVersion": 1,
+  "target": "outputStage",
+  "layers": [
+    {
+      "id": "display",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "radius": 3,
+      "fill": {
+        "$ref": "colors.console.glass"
+      }
+    },
+    {
+      "id": "pair",
+      "type": "repeat",
+      "source": "meter.channels",
+      "limit": 2,
+      "visible": {
+        "$expr": "meter.mode != 'loudness'"
+      },
+      "template": {
+        "id": "gauge",
+        "type": "group",
+        "children": [
+          {
+            "id": "rim",
+            "type": "roundedRect",
+            "frame": {
+              "x": {
+                "$expr": "-0.25*bounds.width+2"
+              },
+              "y": {
+                "$expr": "-0.5*lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))"
+              },
+              "width": {
+                "$expr": "bounds.width/2-4"
+              },
+              "height": {
+                "$expr": "lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))"
+              }
+            },
+            "radius": 1.6,
+            "fill": {
+              "$ref": "gradients.console.vuLip"
+            }
+          },
+          {
+            "id": "face",
+            "type": "roundedRect",
+            "frame": {
+              "x": {
+                "$expr": "-0.25*bounds.width+4"
+              },
+              "y": {
+                "$expr": "-0.5*lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))+2"
+              },
+              "width": {
+                "$expr": "bounds.width/2-8"
+              },
+              "height": {
+                "$expr": "lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))-4"
+              }
+            },
+            "radius": 1.6,
+            "fill": {
+              "$ref": "gradients.console.vuFace"
+            }
+          },
+          {
+            "id": "recess",
+            "type": "roundedRect",
+            "frame": {
+              "x": {
+                "$expr": "-0.25*bounds.width+4"
+              },
+              "y": {
+                "$expr": "-0.5*lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))+2"
+              },
+              "width": {
+                "$expr": "bounds.width/2-8"
+              },
+              "height": {
+                "$expr": "lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))-4"
+              }
+            },
+            "radius": 1.6,
+            "fill": {
+              "$ref": "gradients.console.vuRecess"
+            }
+          },
+          {
+            "id": "movement",
+            "type": "group",
+            "children": [
+              {
+                "id": "scale-nominal",
+                "type": "path",
+                "data": {
+                  "$ref": "strings.vu.scale"
+                },
+                "stroke": {
+                  "color": {
+                    "$ref": "colors.console.vuScale"
+                  },
+                  "width": 1.95
+                }
+              },
+              {
+                "id": "ticks-nominal",
+                "type": "path",
+                "data": {
+                  "$ref": "strings.vu.ticks"
+                },
+                "stroke": {
+                  "color": {
+                    "$ref": "colors.console.vuScale"
+                  },
+                  "width": 1.65
+                }
+              },
+              {
+                "id": "scale-over",
+                "type": "path",
+                "data": {
+                  "$ref": "strings.vu.overScale"
+                },
+                "stroke": {
+                  "color": {
+                    "$ref": "colors.console.vuHot"
+                  },
+                  "width": 3.75
+                }
+              },
+              {
+                "id": "ticks-over",
+                "type": "path",
+                "data": {
+                  "$ref": "strings.vu.overTicks"
+                },
+                "stroke": {
+                  "color": {
+                    "$ref": "colors.console.vuHot"
+                  },
+                  "width": 1.6
+                }
+              },
+              {
+                "id": "mark-minus20",
+                "type": "text",
+                "frame": {
+                  "x": 3.5,
+                  "y": 29,
+                  "width": 44,
+                  "height": 20
+                },
+                "font": {
+                  "$ref": "fonts.data"
+                },
+                "fontSize": 16,
+                "text": "−20",
+                "align": "center",
+                "color": {
+                  "$ref": "colors.console.vuScale"
+                },
+                "overflow": "shrink",
+                "maxLines": 1
+              },
+              {
+                "id": "mark-minus10",
+                "type": "text",
+                "frame": {
+                  "x": 22,
+                  "y": 9,
+                  "width": 44,
+                  "height": 20
+                },
+                "font": {
+                  "$ref": "fonts.data"
+                },
+                "fontSize": 16,
+                "text": "−10",
+                "align": "center",
+                "color": {
+                  "$ref": "colors.console.vuScale"
+                },
+                "overflow": "shrink",
+                "maxLines": 1
+              },
+              {
+                "id": "mark-minus5",
+                "type": "text",
+                "frame": {
+                  "x": 53,
+                  "y": 0,
+                  "width": 44,
+                  "height": 20
+                },
+                "font": {
+                  "$ref": "fonts.data"
+                },
+                "fontSize": 16,
+                "text": "−5",
+                "align": "center",
+                "color": {
+                  "$ref": "colors.console.vuScale"
+                },
+                "overflow": "shrink",
+                "maxLines": 1
+              },
+              {
+                "id": "mark-0",
+                "type": "text",
+                "frame": {
+                  "x": 105,
+                  "y": 1,
+                  "width": 44,
+                  "height": 20
+                },
+                "font": {
+                  "$ref": "fonts.data"
+                },
+                "fontSize": 16,
+                "text": "0",
+                "align": "center",
+                "color": {
+                  "$ref": "colors.console.vuHot"
+                },
+                "overflow": "shrink",
+                "maxLines": 1
+              },
+              {
+                "id": "mark-3",
+                "type": "text",
+                "frame": {
+                  "x": 148,
+                  "y": 27,
+                  "width": 44,
+                  "height": 20
+                },
+                "font": {
+                  "$ref": "fonts.data"
+                },
+                "fontSize": 16,
+                "text": "+3",
+                "align": "center",
+                "color": {
+                  "$ref": "colors.console.vuHot"
+                },
+                "overflow": "shrink",
+                "maxLines": 1
+              },
+              {
+                "id": "units",
+                "type": "text",
+                "frame": {
+                  "x": 77,
+                  "y": 48.5,
+                  "width": 44,
+                  "height": 20
+                },
+                "font": {
+                  "$ref": "fonts.data"
+                },
+                "fontSize": 17,
+                "text": "VU",
+                "align": "center",
+                "color": {
+                  "$ref": "colors.console.vuUnit"
+                },
+                "overflow": "shrink",
+                "maxLines": 1,
+                "visible": {
+                  "$expr": "meter.mode == 'rms'"
+                }
+              },
+              {
+                "id": "peak-units",
+                "type": "text",
+                "frame": {
+                  "x": 77,
+                  "y": 48,
+                  "width": 44,
+                  "height": 20
+                },
+                "font": {
+                  "$ref": "fonts.data"
+                },
+                "fontSize": 15,
+                "text": "PEAK",
+                "align": "center",
+                "color": {
+                  "$ref": "colors.console.vuUnit"
+                },
+                "overflow": "shrink",
+                "maxLines": 1,
+                "visible": {
+                  "$expr": "meter.mode == 'peak'"
+                }
+              },
+              {
+                "id": "needle-vu",
+                "type": "line",
+                "start": {
+                  "x": 99,
+                  "y": 99
+                },
+                "end": {
+                  "x": 99,
+                  "y": 26
+                },
+                "color": {
+                  "$ref": "colors.console.vuNeedle"
+                },
+                "width": 2.65,
+                "cap": "round",
+                "visible": {
+                  "$expr": "meter.mode == 'rms'"
+                },
+                "transform": {
+                  "pivotX": 99,
+                  "pivotY": 99,
+                  "rotation": {
+                    "$expr": "-55 + 72.212 * clamp(item.vuRatio, 0, 1.412537545)"
+                  }
+                }
+              },
+              {
+                "id": "needle-peak",
+                "type": "line",
+                "start": {
+                  "x": 99,
+                  "y": 99
+                },
+                "end": {
+                  "x": 99,
+                  "y": 26
+                },
+                "color": {
+                  "$ref": "colors.console.vuNeedle"
+                },
+                "width": 2.65,
+                "cap": "round",
+                "visible": {
+                  "$expr": "meter.mode == 'peak'"
+                },
+                "transform": {
+                  "pivotX": 99,
+                  "pivotY": 99,
+                  "rotation": {
+                    "$expr": "-55 + 72.212 * clamp(item.peak, 0, 1.412537545)"
+                  }
+                }
+              },
+              {
+                "id": "hub",
+                "type": "ellipse",
+                "frame": {
+                  "x": 95.5,
+                  "y": 95.5,
+                  "width": 7,
+                  "height": 7
+                },
+                "fill": {
+                  "$ref": "colors.console.vuNeedle"
+                }
+              }
+            ],
+            "transform": {
+              "pivotX": 99,
+              "pivotY": 54,
+              "scaleX": {
+                "$expr": "min(bounds.width/396,lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))/116)"
+              },
+              "scaleY": {
+                "$expr": "min(bounds.width/396,lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))/116)"
+              },
+              "translateX": -99,
+              "translateY": -54
+            }
+          }
+        ],
+        "transform": {
+          "translateX": {
+            "$expr": "(item.index+0.5)*bounds.width/min(meter.channelCount,2)"
+          },
+          "translateY": {
+            "$expr": "lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))*0.5"
+          }
+        }
+      }
+    },
+    {
+      "id": "lufs",
+      "type": "group",
+      "visible": {
+        "$expr": "meter.mode == 'loudness'"
+      },
+      "children": [
+        {
+          "id": "lufs-captionM",
+          "type": "text",
+          "frame": {
+            "x": {
+              "$expr": "bounds.width*0/3"
+            },
+            "y": {
+              "$expr": "lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))*0.5-15"
+            },
+            "width": {
+              "$expr": "bounds.width/3"
+            },
+            "height": 12
+          },
+          "text": "M LUFS",
+          "font": {
+            "$ref": "fonts.data"
+          },
+          "fontSize": 8,
+          "color": {
+            "$expr": "alpha(token.colors.console.ink,0.8)"
+          },
+          "align": "center",
+          "overflow": "ellipsis",
+          "maxLines": 1
+        },
+        {
+          "id": "lufs-valueM",
+          "type": "text",
+          "frame": {
+            "x": {
+              "$expr": "bounds.width*0/3"
+            },
+            "y": {
+              "$expr": "lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))*0.5-3"
+            },
+            "width": {
+              "$expr": "bounds.width/3"
+            },
+            "height": 17
+          },
+          "text": {
+            "$context": "meter.momentaryText"
+          },
+          "font": {
+            "$ref": "fonts.data"
+          },
+          "fontSize": 12,
+          "color": {
+            "$ref": "colors.console.ledNominal"
+          },
+          "align": "center",
+          "overflow": "ellipsis",
+          "maxLines": 1
+        },
+        {
+          "id": "lufs-captionS",
+          "type": "text",
+          "frame": {
+            "x": {
+              "$expr": "bounds.width*1/3"
+            },
+            "y": {
+              "$expr": "lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))*0.5-15"
+            },
+            "width": {
+              "$expr": "bounds.width/3"
+            },
+            "height": 12
+          },
+          "text": "S LUFS",
+          "font": {
+            "$ref": "fonts.data"
+          },
+          "fontSize": 8,
+          "color": {
+            "$expr": "alpha(token.colors.console.ink,0.8)"
+          },
+          "align": "center",
+          "overflow": "ellipsis",
+          "maxLines": 1
+        },
+        {
+          "id": "lufs-valueS",
+          "type": "text",
+          "frame": {
+            "x": {
+              "$expr": "bounds.width*1/3"
+            },
+            "y": {
+              "$expr": "lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))*0.5-3"
+            },
+            "width": {
+              "$expr": "bounds.width/3"
+            },
+            "height": 17
+          },
+          "text": {
+            "$context": "meter.shortTermText"
+          },
+          "font": {
+            "$ref": "fonts.data"
+          },
+          "fontSize": 12,
+          "color": {
+            "$ref": "colors.console.ledNominal"
+          },
+          "align": "center",
+          "overflow": "ellipsis",
+          "maxLines": 1
+        },
+        {
+          "id": "lufs-captionI",
+          "type": "text",
+          "frame": {
+            "x": {
+              "$expr": "bounds.width*2/3"
+            },
+            "y": {
+              "$expr": "lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))*0.5-15"
+            },
+            "width": {
+              "$expr": "bounds.width/3"
+            },
+            "height": 12
+          },
+          "text": "I LUFS",
+          "font": {
+            "$ref": "fonts.data"
+          },
+          "fontSize": 8,
+          "color": {
+            "$expr": "alpha(token.colors.console.ink,0.8)"
+          },
+          "align": "center",
+          "overflow": "ellipsis",
+          "maxLines": 1
+        },
+        {
+          "id": "lufs-valueI",
+          "type": "text",
+          "frame": {
+            "x": {
+              "$expr": "bounds.width*2/3"
+            },
+            "y": {
+              "$expr": "lerp(bounds.height-15,bounds.height*0.56,clamp(meter.channelCount-2,0,1))*0.5-3"
+            },
+            "width": {
+              "$expr": "bounds.width/3"
+            },
+            "height": 17
+          },
+          "text": {
+            "$context": "meter.integratedText"
+          },
+          "font": {
+            "$ref": "fonts.data"
+          },
+          "fontSize": 12,
+          "color": {
+            "$ref": "colors.console.ledNominal"
+          },
+          "align": "center",
+          "overflow": "ellipsis",
+          "maxLines": 1
+        }
+      ]
+    },
+    {
+      "id": "outputs",
+      "type": "repeat",
+      "source": "meter.channels",
+      "limit": 16,
+      "template": {
+        "id": "output",
+        "type": "group",
+        "transform": {
+          "translateX": {
+            "$expr": "round((item.index+0.5)*bounds.width/meter.channelCount)"
+          },
+          "translateY": {
+            "$expr": "bounds.height-12"
+          }
+        },
+        "children": [
+          {
+            "id": "output-slot",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "-min(9,round(bounds.width*0.32/meter.channelCount))"
+              },
+              "y": {
+                "$expr": "-(bounds.height*0.44-15)"
+              },
+              "width": {
+                "$expr": "2*min(9,round(bounds.width*0.32/meter.channelCount))"
+              },
+              "height": {
+                "$expr": "(bounds.height*0.44-15)"
+              }
+            },
+            "fill": {
+              "$expr": "alpha(token.colors.console.ink,0.095)"
+            }
+          },
+          {
+            "id": "output-peak",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "-min(9,round(bounds.width*0.32/meter.channelCount))"
+              },
+              "y": {
+                "$expr": "-(bounds.height*0.44-15)*clamp((item.peakDb+60)/60,0,1)"
+              },
+              "width": {
+                "$expr": "2*min(9,round(bounds.width*0.32/meter.channelCount))"
+              },
+              "height": {
+                "$expr": "(bounds.height*0.44-15)*clamp((item.peakDb+60)/60,0,1)"
+              }
+            },
+            "fill": {
+              "$expr": "mix(token.colors.console.ledNominal,token.colors.console.ledWarn,clamp((item.peakDb+12)/6,0,1))"
+            },
+            "visible": {
+              "$expr": "meter.mode != 'rms' or not meter.available"
+            }
+          },
+          {
+            "id": "output-rms",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "-min(9,round(bounds.width*0.32/meter.channelCount))"
+              },
+              "y": {
+                "$expr": "-(bounds.height*0.44-15)*clamp((item.rmsSineDb+60)/60,0,1)"
+              },
+              "width": {
+                "$expr": "2*min(9,round(bounds.width*0.32/meter.channelCount))"
+              },
+              "height": {
+                "$expr": "(bounds.height*0.44-15)*clamp((item.rmsSineDb+60)/60,0,1)"
+              }
+            },
+            "fill": {
+              "$ref": "colors.console.ledNominal"
+            },
+            "visible": {
+              "$expr": "meter.mode == 'rms' and meter.available"
+            }
+          },
+          {
+            "id": "output-divisions",
+            "type": "path",
+            "data": "M -1 -12 H 1 M -1 -24 H 1 M -1 -36 H 1 M -1 -48 H 1",
+            "stroke": {
+              "color": {
+                "$ref": "colors.console.glass"
+              },
+              "width": 2.5
+            },
+            "transform": {
+              "pivotX": 0,
+              "pivotY": 0,
+              "scaleX": {
+                "$expr": "min(9,round(bounds.width*0.32/meter.channelCount))"
+              },
+              "scaleY": {
+                "$expr": "(bounds.height*0.44-15)/60"
+              }
+            }
+          },
+          {
+            "id": "output-true-peak",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "-min(9,round(bounds.width*0.32/meter.channelCount))"
+              },
+              "y": {
+                "$expr": "-(1.5+((bounds.height*0.44-15)-1.5)*clamp((item.truePeakDb+60)/60,0,1))"
+              },
+              "width": {
+                "$expr": "2*min(9,round(bounds.width*0.32/meter.channelCount))"
+              },
+              "height": 1.5
+            },
+            "fill": {
+              "$ref": "colors.console.ledWarn"
+            },
+            "visible": {
+              "$expr": "meter.mode == 'rms' and meter.available and item.truePeakDb > -60"
+            }
+          },
+          {
+            "id": "output-clip",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "-min(9,round(bounds.width*0.32/meter.channelCount))"
+              },
+              "y": {
+                "$expr": "-(bounds.height*0.44-15)"
+              },
+              "width": {
+                "$expr": "2*min(9,round(bounds.width*0.32/meter.channelCount))"
+              },
+              "height": 2
+            },
+            "fill": {
+              "$ref": "colors.console.ledClip"
+            },
+            "visible": {
+              "$expr": "(meter.mode != 'rms' or not meter.available) and item.peakDb > 0 or (meter.mode == 'rms' and meter.available and item.truePeakDb > 0)"
+            }
+          },
+          {
+            "id": "output-label",
+            "type": "text",
+            "frame": {
+              "x": {
+                "$expr": "-0.5*bounds.width/meter.channelCount+1"
+              },
+              "y": 0,
+              "width": {
+                "$expr": "bounds.width/meter.channelCount-2"
+              },
+              "height": 12
+            },
+            "text": {
+              "$context": "item.label"
+            },
+            "font": {
+              "$ref": "fonts.data"
+            },
+            "fontSize": 9.5,
+            "color": {
+              "$ref": "colors.console.ink"
+            },
+            "align": "center",
+            "maxLines": 1,
+            "overflow": "shrink"
+          }
+        ]
+      },
+      "visible": {
+        "$expr": "meter.channelCount > 2"
+      }
+    },
+    {
+      "id": "rails",
+      "type": "repeat",
+      "source": "meter.channels",
+      "limit": 2,
+      "visible": {
+        "$expr": "meter.channelCount <= 2"
+      },
+      "template": {
+        "id": "rail",
+        "type": "group",
+        "children": [
+          {
+            "id": "identity",
+            "type": "text",
+            "frame": {
+              "x": -17,
+              "y": -7,
+              "width": 15,
+              "height": 14
+            },
+            "text": {
+              "$context": "item.label"
+            },
+            "font": {
+              "$ref": "fonts.data"
+            },
+            "fontSize": 10,
+            "color": {
+              "$ref": "colors.console.ink"
+            },
+            "align": "center",
+            "overflow": "shrink",
+            "maxLines": 1
+          },
+          {
+            "id": "well",
+            "type": "rect",
+            "frame": {
+              "x": 0,
+              "y": -1,
+              "width": {
+                "$expr": "(bounds.width/meter.channelCount-26)"
+              },
+              "height": 3
+            },
+            "fill": {
+              "$expr": "alpha(token.colors.console.ink,0.13)"
+            }
+          },
+          {
+            "id": "sample",
+            "type": "rect",
+            "frame": {
+              "x": 0,
+              "y": -1,
+              "width": {
+                "$expr": "(bounds.width/meter.channelCount-26)*clamp((item.peakDb+60)/60,0,1)"
+              },
+              "height": 3
+            },
+            "fill": {
+              "$expr": "mix(token.colors.console.ledNominal,token.colors.console.ledWarn,clamp((item.peakDb+12)/6,0,1))"
+            },
+            "visible": {
+              "$expr": "meter.mode != 'rms' or not meter.available"
+            }
+          },
+          {
+            "id": "rms",
+            "type": "rect",
+            "frame": {
+              "x": 0,
+              "y": -1,
+              "width": {
+                "$expr": "(bounds.width/meter.channelCount-26)*clamp((item.rmsSineDb+60)/60,0,1)"
+              },
+              "height": 3
+            },
+            "fill": {
+              "$ref": "colors.console.ledNominal"
+            },
+            "visible": {
+              "$expr": "meter.mode == 'rms' and meter.available"
+            }
+          },
+          {
+            "id": "true",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "((bounds.width/meter.channelCount-26)-1.5)*clamp((item.truePeakDb+60)/60,0,1)"
+              },
+              "y": -2,
+              "width": 1.5,
+              "height": 5
+            },
+            "fill": {
+              "$ref": "colors.console.ledWarn"
+            },
+            "visible": {
+              "$expr": "meter.mode == 'rms' and meter.available and item.truePeakDb > -60"
+            }
+          },
+          {
+            "id": "clip",
+            "type": "rect",
+            "frame": {
+              "x": {
+                "$expr": "(bounds.width/meter.channelCount-26)-2"
+              },
+              "y": -2,
+              "width": 2,
+              "height": 5
+            },
+            "fill": {
+              "$ref": "colors.console.ledClip"
+            },
+            "visible": {
+              "$expr": "(meter.mode != 'rms' or not meter.available) and item.peakDb > 0 or (meter.mode == 'rms' and meter.available and item.truePeakDb > 0)"
+            }
+          }
+        ],
+        "transform": {
+          "translateX": {
+            "$expr": "round(item.index*bounds.width/meter.channelCount)+18"
+          },
+          "translateY": {
+            "$expr": "bounds.height-8"
+          }
+        }
+      }
+    }
+  ]
+}

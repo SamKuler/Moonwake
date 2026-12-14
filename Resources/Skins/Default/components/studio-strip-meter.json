@@ -1,0 +1,99 @@
+{
+  "apiVersion": 1,
+  "target": "progressBar",
+  "layers": [
+    {
+      "id": "track",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "radius": 2,
+      "fill": {
+        "$ref": "colors.studio.strip.well"
+      }
+    },
+    {
+      "id": "level-nominal",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "value.normalized > 0.001"
+      },
+      "frame": {
+        "x": {
+          "$expr": "bounds.x"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * (1 - min(value.normalized, 0.75))"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": {
+          "$expr": "bounds.height * min(value.normalized, 0.75)"
+        }
+      },
+      "radius": 1.5,
+      "fill": {
+        "$ref": "colors.studio.meter.nominal"
+      }
+    },
+    {
+      "id": "level-warn",
+      "type": "rect",
+      "visible": {
+        "$expr": "value.normalized > 0.75"
+      },
+      "frame": {
+        "x": {
+          "$expr": "bounds.x"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * (1 - min(value.normalized, 0.92))"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": {
+          "$expr": "bounds.height * clamp(value.normalized - 0.75, 0, 0.17)"
+        }
+      },
+      "fill": {
+        "$ref": "colors.studio.meter.warn"
+      }
+    },
+    {
+      "id": "level-clip",
+      "type": "roundedRect",
+      "visible": {
+        "$expr": "value.normalized > 0.92"
+      },
+      "frame": {
+        "x": {
+          "$expr": "bounds.x"
+        },
+        "y": {
+          "$expr": "bounds.y + bounds.height * (1 - value.normalized)"
+        },
+        "width": {
+          "$expr": "bounds.width"
+        },
+        "height": {
+          "$expr": "bounds.height * clamp(value.normalized - 0.92, 0, 0.08)"
+        }
+      },
+      "radius": 1.5,
+      "fill": {
+        "$ref": "colors.studio.meter.clip"
+      }
+    }
+  ],
+  "variants": {
+    "disabled": {
+      "track.opacity": 0.45,
+      "level-nominal.opacity": 0.4,
+      "level-warn.opacity": 0.4,
+      "level-clip.opacity": 0.4
+    }
+  }
+}

@@ -30,10 +30,21 @@
     "settingsGroup": "components/settings-group.json",
     "playbackTitle": "components/playback-title.json",
     "desktopOriginal": "components/desktopOriginal.json",
-    "desktopDetail": "components/desktopDetail.json"
+    "desktopDetail": "components/desktopDetail.json",
+    "consoleReadout": "components/console-readout.json"
   },
   "textButton": {
+    "roomExpand": "components/room-expand.json",
+    "roomMode": "components/room-mode.json",
+    "roomReset": "components/room-reset.json",
+    "roomClose": "components/room-close.json",
+    "speakerMap": "components/speaker-map-button.json",
+    "speakerGroups": "components/speaker-groups-button.json",
     "defaultCompact": "components/default-compact-button.json",
+    "compactLeading": {
+      "renderer": "components/compact-leading-button.json",
+      "slots": { "icon.add": "surface.icon" }
+    },
     "default": "components/text-button.json",
     "primary": "components/primary-button.json",
     "catalogueIcon": "components/catalogue-icon.json",
@@ -188,7 +199,9 @@
   "toggleButton": {
     "default": "components/toggle-button.json",
     "sourceEnabled": "components/source-enabled-toggle.json",
-    "shuffle": "components/shuffle-button.json"
+    "shuffle": "components/shuffle-button.json",
+    "consoleMute": "components/consoleMute.json",
+    "consoleSolo": "components/consoleSolo.json"
   },
   "comboBox": {
     "default": "components/combo-box.json",
@@ -206,13 +219,18 @@
   },
   "linearSlider": {
     "default": "components/linear-slider.json",
-    "seek": "components/seek-slider.json"
+    "seek": "components/seek-slider.json",
+    "stripGain": "components/channel-strip-fader.json",
+    "consoleFader": "components/linearSlider-consoleFader.json"
   },
   "rotarySlider": {
-    "default": "components/rotary-slider.json"
+    "default": "components/rotary-slider.json",
+    "consoleKnob": "components/rotarySlider-consoleKnob.json"
   },
   "progressBar": {
-    "default": "components/progress-bar.json"
+    "default": "components/progress-bar.json",
+    "stripMeter": "components/channel-strip-meter.json",
+    "consoleLed": "components/progressBar-consoleLed.json"
   },
   "scrollBar": {
     "default": "components/scroll-bar.json"
@@ -265,7 +283,20 @@
     "dragHandle": "components/drag-handle.json",
     "lyricsFontsRow": "components/lyricsFontsRow.json",
     "panelInsertion": "components/panelInsertion.json",
-    "desktopPreview": "components/desktop-preview-surface.json"
+    "desktopPreview": "components/desktop-preview-surface.json",
+    "consoleGlass": "components/surface-consoleGlass.json",
+    "consoleFace": "components/surface-consoleFace.json",
+    "consoleInspector": {
+      "renderer": "components/surface-consoleInspector.json",
+      "slots": {
+        "inspector.surface": "surface.consoleFace",
+        "inspector.knob": "rotarySlider.consoleKnob",
+        "inspector.plot": "surface.consoleGlass",
+        "inspector.button": "textButton.default",
+        "inspector.field": "textEditor.default",
+        "inspector.label": "label.data"
+      }
+    }
   },
   "artwork": {
     "default": {
@@ -315,7 +346,9 @@
   },
   "outputStage": {
     "default": "components/output-stage.json",
-    "liveLevel": "components/live-level.json"
+    "liveLevel": "components/live-level.json",
+    "consoleMaster": "components/console-master-vu.json",
+    "consoleSurround": "components/console-surround.json"
   },
   "channelMap": {
     "default": {
@@ -379,6 +412,49 @@
         "row.mute": "toggleButton.default",
         "row.solo": "toggleButton.default"
       }
+    },
+    "strips": {
+      "renderer": "components/channel-strip-rail.json",
+      "slots": {
+        "row.surface": "surface.listRow",
+        "row.source": "label.data",
+        "row.peak": "label.muted",
+        "row.destination": "label.data",
+        "row.gain": "linearSlider.stripGain",
+        "row.mute": "toggleButton.default",
+        "row.solo": "toggleButton.default",
+        "row.meter": "progressBar.stripMeter",
+        "row.editStrip": "textButton.default",
+        "panel.closeStrip": "textButton.default",
+        "panel.strip": "outputCalibration.stripEditor"
+      }
+    },
+    "console": {
+      "renderer": "components/channelMixer-console.json",
+      "slots": {
+        "strip.surface": "surface.consoleFace",
+        "strip.name": "label.data",
+        "strip.gain": "label.consoleReadout",
+        "strip.peak": "label.consoleReadout",
+        "strip.fader": "linearSlider.consoleFader",
+        "strip.meter": "progressBar.consoleLed",
+        "strip.mute": "toggleButton.consoleMute",
+        "strip.solo": "toggleButton.consoleSolo",
+        "master.vu": "outputStage.consoleMaster",
+        "master.surround": "outputStage.consoleSurround",
+        "master.map": "textButton.speakerMap",
+        "master.groups": "textButton.speakerGroups",
+        "view.tab": "textButton.roomMode",
+        "master.speakers": "textButton.roomMode",
+        "master.objects": "textButton.roomMode",
+        "master.combined": "textButton.roomMode",
+        "master.resetView": "textButton.roomReset",
+        "master.surface": "surface.consoleFace",
+        "strip.action": "textButton.default",
+        "strip.route": "textButton.default",
+        "strip.insertSlot": "textButton.default",
+        "strip.sendSlot": "textButton.default"
+      }
     }
   },
   "directoryList": {
@@ -422,6 +498,7 @@
     }
   },
   "outputCalibration": {
+    "stripEditor": "components/output-calibration.json",
     "default": {
       "renderer": "components/output-calibration.json",
       "slots": {
@@ -432,6 +509,16 @@
         "calibration.delayLabel": "label.muted",
         "calibration.delay": "textEditor.default",
         "calibration.polarity": "textButton.default",
+        "calibration.eqResponse": "surface.default",
+        "calibration.eqBandLabel": "label.muted",
+        "calibration.eqBand": "comboBox.default",
+        "calibration.eqBypass": "textButton.default",
+        "calibration.eqFrequencyLabel": "label.muted",
+        "calibration.eqFrequency": "textEditor.default",
+        "calibration.eqGainLabel": "label.muted",
+        "calibration.eqGain": "textEditor.default",
+        "calibration.eqQLabel": "label.muted",
+        "calibration.eqQ": "textEditor.default",
         "calibration.signalLabel": "label.muted",
         "calibration.signal": "comboBox.default",
         "calibration.levelLabel": "label.muted",

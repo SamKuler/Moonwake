@@ -51,7 +51,7 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.body"
+        "$ref": "fonts.medium"
       },
       "fontSize": 13,
       "color": {

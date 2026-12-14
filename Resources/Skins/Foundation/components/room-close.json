@@ -1,0 +1,70 @@
+{
+  "apiVersion": 1,
+  "target": "textButton",
+  "layers": [
+    {
+      "id": "button",
+      "type": "roundedRect",
+      "radius": 4,
+      "frame": {
+        "anchor": "bounds",
+        "inset": 1
+      },
+      "fill": {
+        "$expr": "alpha(token.colors.console.ink,0.075)"
+      }
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "radius": 4,
+      "frame": {
+        "anchor": "bounds",
+        "inset": 0.75
+      },
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.console.focus"
+        },
+        "width": 1.5,
+        "placement": "inside"
+      },
+      "visible": {
+        "$context": "state.focused"
+      }
+    },
+    {
+      "id": "symbol",
+      "type": "path",
+      "data": "M 3 3 L 13 13 M 13 3 L 3 13",
+      "opacity": 1,
+      "stroke": {
+        "color": {
+          "$ref": "colors.console.ink"
+        },
+        "width": 1.4
+      },
+      "transform": {
+        "translateX": {
+          "$expr": "bounds.width*0.5-8"
+        },
+        "translateY": {
+          "$expr": "bounds.height*0.5-8"
+        }
+      }
+    }
+  ],
+  "variants": {
+    "hover": {
+      "button.fill": {
+        "$expr": "alpha(token.colors.console.ink,0.16)"
+      }
+    },
+    "pressed": {
+      "button.fill": {
+        "$expr": "alpha(token.colors.console.ink,0.25)"
+      }
+    }
+  }
+}

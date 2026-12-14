@@ -9,7 +9,7 @@
         "anchor": "bounds",
         "inset": 1
       },
-      "radius": 8,
+      "radius": 10,
       "fill": {
         "$ref": "colors.studio.surface"
       },
@@ -21,15 +21,63 @@
       }
     },
     {
+      "id": "success",
+      "type": "path",
+      "visible": {
+        "$expr": "text.secondary == 'Success'"
+      },
+      "data": "M10 1.75 A8.25 8.25 0 1 1 10 18.25 A8.25 8.25 0 1 1 10 1.75 Z M6 10 L8.5 12.5 L14 7",
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.signal"
+        },
+        "width": 1.65,
+        "cap": "round"
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "translateX": 12,
+        "translateY": {
+          "$expr": "(bounds.height - 20) * 0.5"
+        }
+      }
+    },
+    {
+      "id": "error",
+      "type": "path",
+      "visible": {
+        "$expr": "text.secondary == 'Error'"
+      },
+      "data": "M10 1.75 A8.25 8.25 0 1 1 10 18.25 A8.25 8.25 0 1 1 10 1.75 Z M10 5.7 L10 10.5 M10 14 L10 14.1",
+      "fill": "#00000000",
+      "stroke": {
+        "color": {
+          "$ref": "colors.studio.noticeAlert"
+        },
+        "width": 1.65,
+        "cap": "round"
+      },
+      "transform": {
+        "pivotX": 0,
+        "pivotY": 0,
+        "translateX": 12,
+        "translateY": {
+          "$expr": "(bounds.height - 20) * 0.5"
+        }
+      }
+    },
+    {
       "id": "label",
       "type": "text",
       "frame": {
         "anchor": "contentBounds",
         "inset": {
-          "left": 12,
+          "left": 40,
           "right": 12,
-          "top": 8,
-          "bottom": 8
+          "top": 5,
+          "bottom": 5
         }
       },
       "text": {
@@ -39,7 +87,7 @@
         "$ref": "fonts.workspaceBody"
       },
       "fontSize": {
-        "$ref": "metrics.textSecondary"
+        "$ref": "metrics.textBody"
       },
       "color": {
         "$ref": "colors.studio.text"

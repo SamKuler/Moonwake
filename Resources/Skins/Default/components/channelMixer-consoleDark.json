@@ -1,0 +1,38 @@
+{
+  "apiVersion": 1,
+  "target": "channelMixer",
+  "layers": [
+    {
+      "id": "face",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds"
+      },
+      "fill": "#00000000",
+      "radius": 0
+    },
+    {
+      "id": "focus",
+      "type": "roundedRect",
+      "frame": {
+        "anchor": "bounds",
+        "inset": 1
+      },
+      "fill": "#00000000",
+      "radius": 6,
+      "stroke": {
+        "color": {
+          "$context": "appearance.accentDark"
+        },
+        "width": 1.25,
+        "placement": "inside"
+      },
+      "opacity": 0
+    }
+  ],
+  "variants": {
+    "focused": {
+      "focus.opacity": 1
+    }
+  }
+}

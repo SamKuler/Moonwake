@@ -611,6 +611,16 @@ juce::var componentIndexSchema()
     root->setProperty ("x-generatedBy", MoonwakeIdentity::skinSchemaGenerator);
     root->setProperty ("x-skinApi", MoonwakeIdentity::skinApiVersion);
     root->setProperty ("title", schemaTitle ("Renderer Index"));
+    auto slotTargets = object();
+    for (const auto& component : PlayerComponentCatalog::descriptors())
+    {
+        if (component.slots.empty()) continue;
+        auto targets = object();
+        for (const auto& slot : component.slots)
+            targets.getDynamicObject()->setProperty (slot.name, slot.rendererTarget);
+        slotTargets.getDynamicObject()->setProperty (component.id, targets);
+    }
+    root->setProperty ("x-slotTargetsByComponent", slotTargets);
     root->setProperty ("minProperties", 1);
     root->setProperty ("propertyNames", enumSchema (skinRenderTargetNames()));
     root->setProperty ("$defs", definitions);
