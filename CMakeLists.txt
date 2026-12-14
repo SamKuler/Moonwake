@@ -249,6 +249,10 @@ juce_add_binary_data(MoonwakeArtworkResources
         Resources/Artwork/Tape/startup/tape_rear_material_right_startup.png
         Resources/Artwork/Tape/tape_panel.png
         Resources/Artwork/Tape/startup/tape_panel_startup.png
+        Resources/Artwork/Vinyl/plinth.png
+        Resources/Artwork/Vinyl/pressing.png
+        Resources/Artwork/Vinyl/tonearm.png
+        Resources/Artwork/Vinyl/startcap.png
 )
 
 target_compile_definitions(MoonwakeSkinResources
@@ -465,6 +469,8 @@ set(MOONWAKE_SOURCES
     Source/ui/settings/LyricsFontPicker.cpp
     Source/ui/settings/LyricsFontPreview.cpp
     Source/ui/AlbumArtworkComponent.cpp
+    Source/ui/ArtworkScene.cpp
+    Source/ui/ArtworkTapePanel.cpp
     Source/ui/TapeMachineArtwork.cpp
     Source/ui/CurrentArtwork.cpp
     Source/ui/MainComponent.cpp
@@ -943,6 +949,8 @@ add_executable(MoonwakeTests
         Source/ui/settings/LyricsFontPicker.cpp
         Source/ui/settings/LyricsFontPreview.cpp
         Source/ui/AlbumArtworkComponent.cpp
+        Source/ui/ArtworkScene.cpp
+        Source/ui/ArtworkTapePanel.cpp
         Source/ui/TapeMachineArtwork.cpp
         Source/ui/CurrentArtwork.cpp
         Source/ui/NowPlayingFormatDisplay.cpp

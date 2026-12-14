@@ -1,0 +1,70 @@
+#pragma once
+
+#include "app/PlayerViewMode.h"
+#include "audio/SourceEffects.h"
+#include "ui/TapeMachineArtwork.h"
+
+class ArtworkScene
+{
+public:
+    using Rect = juce::Rectangle<float>;
+    enum class Part
+    {
+        none, sleeve, previous, play, next, volume, ruler, supply, takeup, record, pickup,
+        shuffle, repeat, queue, processing, reference, rpm, pitch, lock, lamp, cue
+    };
+    struct Panel
+    {
+        juce::Colour surface;
+        Part hover = Part::none, pressed = Part::none;
+        float gain = .8f;
+        double duration = 0, progress = 0;
+        bool shuffled = false, repeating = false, repeatOne = false, queueOpen = false;
+        bool systemSource = false, processing = false;
+        bool canShuffle = false, canRepeat = false, canOpen = false, canCalibrate = false;
+        int reference = 2;
+    } panel;
+    struct Turntable
+    {
+        VinylSource vinyl;
+        bool illuminated = false, speedEnabled = false;
+        float selector = 0, key = 0, lamp = 0, latch = 0, pilot = 0;
+    } deck;
+    struct Geometry
+    {
+        Rect previous, play, next, volume, ruler, shuffle, repeat, queue, processing, reference;
+        Rect rpm, pitch, carriage, lock, lamp, cue;
+        TapeMachineArtwork::ReelPlanes reels;
+        juce::AffineTransform record;
+        juce::Path pickup, sleeve;
+        float sleeveSize = 0;
+        juce::Point<float> stylus;
+        bool tape = false, vinyl = false;
+
+        Part partAt (juce::Point<float>) const;
+        juce::Point<float> onDisc (Part, juce::Point<float>) const;
+    } geometry;
+
+    juce::Point<float> sleevePose;
+
+    void setSource (juce::String, juce::Image);
+    bool setCredits (const juce::String& album, const juce::String& artist);
+    void drawSleeve (juce::Graphics&, Rect, ArtworkStyle, bool threeDimensional);
+    Rect compose (juce::Graphics&, Rect, ArtworkStyle, ArtworkPresentation);
+    void drawRecordSpindle (juce::Graphics&, Rect disc, bool playing);
+    void drawTape (juce::Graphics&, Rect, TapeMachineArtwork&, const TapeMachineArtwork::Frame&,
+                   juce::Point<float> levels, bool physical);
+    void drawTurntable (juce::Graphics&, Rect, float rotation, float angle, float lift);
+private:
+    Rect drawTapeDisplay (juce::Graphics&, Rect, const TapeMachineArtwork::Frame&, bool physical);
+    void drawTapeThumbnail (juce::Graphics&, Rect, juce::AffineTransform);
+    void drawPhysicalPanel (juce::Graphics&, const TapeMachineArtwork::ControlPanel&, const TapeMachineArtwork::Frame&,
+                            juce::Point<float> levels, juce::AffineTransform);
+    void drawFlatTape (juce::Graphics&, Rect, const TapeMachineArtwork::Frame&);
+    const juce::Image& reelLabel();
+    juce::Colour colour();
+    juce::String title, album, artist;
+    juce::Image cover, label, reel, thumbnail, turntableBase;
+    bool fastLabel = false;
+    std::optional<juce::Colour> accent;
+};
