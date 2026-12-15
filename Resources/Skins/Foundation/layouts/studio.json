@@ -560,6 +560,7 @@
           {
             "id": "studio-studio-queue-panel",
             "type": "column",
+            "width": "100%",
             "gap": 8,
             "padding": 12,
             "style": "surface.default",
@@ -581,6 +582,24 @@
                     "shrink": 0
                   },
                   {
+                    "id": "studio-studio-queue-count",
+                    "type": "component",
+                    "component": "queue.count",
+                    "style": "label.data",
+                    "height": 24,
+                    "grow": 1
+                  }
+                ],
+                "shrink": 0
+              },
+              {
+                "id": "studio-studio-queue-search-row",
+                "type": "row",
+                "height": 32,
+                "gap": 6,
+                "align": "center",
+                "children": [
+                  {
                     "id": "studio-studio-search",
                     "type": "component",
                     "component": "library.search",
@@ -599,14 +618,6 @@
                     "height": 32,
                     "shrink": 0,
                     "focusOrder": 28
-                  },
-                  {
-                    "id": "studio-studio-queue-count",
-                    "type": "component",
-                    "component": "queue.count",
-                    "style": "label.data",
-                    "height": 24,
-                    "grow": 1
                   }
                 ],
                 "shrink": 0
@@ -699,13 +710,14 @@
             ],
             "shrink": 1,
             "grow": 1,
-            "minHeight": 204,
+            "minHeight": 244,
             "visibleWhen": "view.queueOpen",
             "height": "100%"
           },
           {
             "id": "studio-body-console-browser",
             "type": "column",
+            "width": "100%",
             "visibleWhen": "view.effectsBrowserOpen",
             "padding": 8,
             "gap": 4,
@@ -1222,6 +1234,7 @@
               {
                 "id": "live-branch-00--studio-studio-queue-panel",
                 "type": "column",
+                "width": "100%",
                 "gap": 8,
                 "padding": 12,
                 "style": "surface.default",
@@ -1243,6 +1256,24 @@
                         "shrink": 0
                       },
                       {
+                        "id": "live-branch-00--studio-studio-queue-count",
+                        "type": "component",
+                        "component": "queue.count",
+                        "style": "label.data",
+                        "height": 24,
+                        "grow": 1
+                      }
+                    ],
+                    "shrink": 0
+                  },
+                  {
+                    "id": "live-branch-00--studio-studio-queue-search-row",
+                    "type": "row",
+                    "height": 32,
+                    "gap": 6,
+                    "align": "center",
+                    "children": [
+                      {
                         "id": "live-branch-00--studio-studio-search",
                         "type": "component",
                         "component": "library.search",
@@ -1261,14 +1292,6 @@
                         "height": 32,
                         "shrink": 0,
                         "focusOrder": 23
-                      },
-                      {
-                        "id": "live-branch-00--studio-studio-queue-count",
-                        "type": "component",
-                        "component": "queue.count",
-                        "style": "label.data",
-                        "height": 24,
-                        "grow": 1
                       }
                     ],
                     "shrink": 0
@@ -1361,13 +1384,14 @@
                 ],
                 "shrink": 1,
                 "grow": 1,
-                "minHeight": 204,
+                "minHeight": 244,
                 "visibleWhen": "view.queueOpen",
                 "height": "100%"
               },
               {
                 "id": "live-branch-00--studio-body-console-browser",
                 "type": "column",
+                "width": "100%",
                 "visibleWhen": "view.effectsBrowserOpen",
                 "padding": 8,
                 "gap": 4,
