@@ -1,6 +1,8 @@
 #pragma once
 
 #include "audio/OutputCalibration.h"
+#include "ConsoleKnob.h"
+#include "InteractiveEqDisplay.h"
 #include "skin/SkinRowLayout.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -9,18 +11,32 @@ class OutputCalibrationComponent final : public juce::Component
 public:
     OutputCalibrationComponent();
     ~OutputCalibrationComponent() override;
-    void setState (OutputLayout, const std::vector<OutputChannelCalibration>&, CalibrationTestSignal);
+    void setState (OutputLayout, const std::vector<OutputChannelCalibration>&, CalibrationTestSignal,
+                   double outputSampleRate = 48000.0);
+    bool selectSpeaker (juce::AudioChannelSet::ChannelType);
+    [[nodiscard]] juce::AudioChannelSet::ChannelType getSelectedSpeaker() const { return selectedChannel(); }
+    [[nodiscard]] bool hasActiveProcessing (juce::AudioChannelSet::ChannelType) const;
     void discardEdits();
     void resized() override;
     void paint (juce::Graphics&) override;
     std::function<juce::Result (const OutputChannelCalibration&)> onChange;
+    std::function<void (juce::AudioChannelSet::ChannelType)> onSpeakerChanged;
     // Only an explicit Start sets starting; successful callbacks return the accepted configuration.
     std::function<juce::Result (CalibrationTestSignal&, bool starting)> onTestChange;
 
 private:
-    void selectChannel();
+    bool selectChannel();
     void refreshChannel();
     bool commitCalibration();
+    void selectEqBand();
+    bool commitEqualizer();
+    void showEqTypeMenu();
+    void updateEqTypeButton (OutputEqType);
+    void toggleEqualizerBypass (juce::TextButton&);
+    void refreshEqBand (const OutputEqualizer&);
+    void refreshEqBypass (const OutputEqualizer&);
+    bool applyCalibration (const OutputChannelCalibration&);
+    [[nodiscard]] OutputChannelCalibration selectedCalibration() const;
     bool commitTestParameters (bool starting = false);
     void toggleTest();
     bool sendTest (CalibrationTestSignal);
@@ -56,10 +72,20 @@ private:
     };
     juce::Viewport viewport;
     juce::Component content;
-    Selector channel { *this }, signalKind { *this };
+    InteractiveEqDisplay eqResponse;
+    ConsoleKnob trimDial { "Acoustic trim", -24, 12, 0, ConsoleKnob::Scale::bipolar, "dB", 1, false };
+    ConsoleKnob delayDial { "Acoustic delay", 0, 200, 0, ConsoleKnob::Scale::linear, "ms", 2, false };
+    ConsoleKnob freqDial { "Band frequency", 20, 20000, 1000, ConsoleKnob::Scale::logarithmic, "Hz", 1, false };
+    ConsoleKnob gainDial { "Band gain", -18, 18, 0, ConsoleKnob::Scale::bipolar, "dB", 2, false };
+    ConsoleKnob qDial { "Band Q", 0.1, 10, 0.707, ConsoleKnob::Scale::logarithmic, {}, 3, false };
+    Selector channel { *this }, eqBand { *this }, signalKind { *this };
     Editor trim { *this }, delay { *this }, level { *this }, frequency { *this };
-    Button polarity { *this }, startStop { *this };
+    Editor eqFrequency { *this }, eqGain { *this }, eqQ { *this };
+    Button polarity { *this }, eqBypass { *this }, eqType { *this }, eqBandBypass { *this }, startStop { *this };
     juce::Label channelLabel, trimLabel, delayLabel, signalLabel, levelLabel, frequencyLabel, status;
+    juce::Label eqBandLabel, eqFrequencyLabel, eqGainLabel, eqQLabel;
+    int selectedEqBand = 2;
+    double sampleRate = 48000.0;
     juce::AudioChannelSet channels;
     std::vector<OutputChannelCalibration> settings;
     CalibrationTestSignal testSignal;

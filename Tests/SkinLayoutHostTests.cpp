@@ -4,7 +4,8 @@
 #include "ui/SkinLayoutHost.h"
 #include "ui/UiMotionImage.h"
 #include "ui/SkinTableListBox.h"
-#include "ui/OutputMixerComponent.h"
+#include "ui/ConsoleMixerComponent.h"
+#include "fixtures/LibraryAudioBackend.h"
 #include "ui/LyricsComponent.h"
 #include "ui/SkinEffectChainViewport.h"
 #include "ui/PluginEditorHost.h"
@@ -159,6 +160,7 @@ std::unique_ptr<juce::Component> componentFor (juce::StringRef id)
         case SkinComponentKind::artwork:
         case SkinComponentKind::effectChain:
         case SkinComponentKind::outputStage:
+        case SkinComponentKind::surface:
         case SkinComponentKind::channelMixer:
         case SkinComponentKind::outputCalibration:
         case SkinComponentKind::channelMap:
@@ -312,6 +314,7 @@ public:
             root.setVisible (true);
             root.setFocusContainerType (juce::Component::FocusContainerType::keyboardFocusContainer);
             SkinComponentBindings bindings;
+            PlayerController player (std::make_unique<LibraryAudioBackend>());
             std::map<juce::String, std::unique_ptr<juce::Component>> components;
             juce::Component effectContent;
             juce::TextButton effectEdit ("Edit"), effectRemove ("Remove");
@@ -322,10 +325,10 @@ public:
             for (const auto& descriptor : PlayerComponentCatalog::descriptors())
             {
                 auto component = componentFor (descriptor.id);
-                if (descriptor.id == "output.mixer")
+                if (descriptor.id == "console.mixer")
                 {
-                    auto mixer = std::make_unique<OutputMixerComponent>();
-                    mixer->setState (OutputLayout::stereo, {}, {});
+                    auto mixer = std::make_unique<ConsoleMixerComponent> (player);
+                    mixer->refresh (OutputLayout::stereo, 48000.0);
                     component = std::move (mixer);
                 }
                 if (descriptor.id == "effects.chain")
@@ -381,7 +384,7 @@ public:
                     checkTraversal();
                     if (entry == SkinLayoutEntry::studio)
                     {
-                        const auto mixerChildren = juce::KeyboardFocusTraverser().getAllComponents (components.at ("output.mixer").get());
+                        const auto mixerChildren = juce::KeyboardFocusTraverser().getAllComponents (components.at ("console.mixer").get());
                         expect (mixerChildren.size() >= 6, "both channels must expose gain, mute and solo");
                     }
                     if (entry == SkinLayoutEntry::effects)

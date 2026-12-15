@@ -6,12 +6,18 @@
 #include "app/PlayerViewMode.h"
 #include "audio/OutputLayout.h"
 #include "audio/OutputMeter.h"
+#include "skin/SpeakerMeterLayout.h"
 
 #include <array>
+
+struct PlayerViewState;
+namespace Spatial { struct Monitor; struct Parameters; }
 
 class OutputStageComponent final : public juce::Component
 {
 public:
+    enum class SpeakerView { standard, spatial, grouped };
+    void setSpeakerView (SpeakerView next) { if (speakerView != next) { speakerView = next; repaint(); } }
     enum class MeterMode { peak, rms, loudness };
     void setMeterMode (MeterMode modeToUse) { if (mode != modeToUse) { mode = modeToUse; repaint(); } }
     void setVuReferenceDb (int value)
@@ -19,23 +25,34 @@ public:
         value = normaliseVuReferenceDb (value);
         if (vuReferenceDb != value) { vuReferenceDb = value; repaint(); }
     }
-    void setMeterReadings (OutputMeterReadings);
+    bool setMeterReadings (OutputMeterReadings);
+    [[nodiscard]] OutputLayout outputLayout() const { return layout; }
+    [[nodiscard]] const SpeakerMeterLayout& speakerLayout() const { return speakers; }
+    [[nodiscard]] const OutputMeterReadings& meterReadings() const { return readings; }
+    [[nodiscard]] bool showTruePeak() const { return mode == MeterMode::rms && readings.available; }
+    [[nodiscard]] float samplePeak (size_t i) const { return (readings.available ? readings.samplePeak : outputPeakLevels)[i]; }
+    static juce::String deviceFormat (const PlayerViewState&);
+    static juce::String renderingDescription (const PlayerViewState&, const Spatial::Monitor&, const Spatial::Parameters&);
     void setState (OutputLayout layoutToUse,
                    WorkspaceMode workspaceModeToUse,
                    bool isPlaying,
                    juce::String trackTitleToUse,
                    juce::String deviceNameToUse,
                    int availableChannelsToUse,
-                   std::array<float, maximumOutputChannels> outputPeakLevelsToUse);
+                   std::array<float, maximumOutputChannels> outputPeakLevelsToUse,
+                   juce::String outputFormatToUse = {});
 
     void paint (juce::Graphics&) override;
 
 private:
     OutputLayout layout = OutputLayout::stereo;
+    SpeakerMeterLayout speakers { juce::AudioChannelSet::stereo().getChannelTypes() };
+    SpeakerView speakerView = SpeakerView::standard;
     WorkspaceMode workspaceMode = WorkspaceMode::listening;
     bool playing = false;
     juce::String trackTitle;
     juce::String deviceName;
+    juce::String outputFormat;
     int availableChannels = 0;
     std::array<float, maximumOutputChannels> outputPeakLevels {};
     MeterMode mode = MeterMode::rms;

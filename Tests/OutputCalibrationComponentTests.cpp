@@ -2,8 +2,11 @@
 #include "ui/JuceSkinAdapter.h"
 #include "skin/SkinBuiltInPackages.h"
 #include "skin/SkinCompiler.h"
+#include "skin/SkinManager.h"
+#include "skin/SkinLayoutEngine.h"
 #include "fixtures/TestComponentPeer.h"
 #include "fixtures/LibraryAudioBackend.h"
+#include "fixtures/TemporaryDirectoryCleanup.h"
 
 namespace
 {
@@ -395,4 +398,214 @@ public:
     }
 };
 OutputCalibrationComponentTests outputCalibrationComponentTests;
+
+class ChannelStripControlsTests final : public juce::UnitTest
+{
+public:
+    ChannelStripControlsTests() : UnitTest ("ChannelStripControls", "skin") {}
+    void runTest() override
+    {
+        beginTest ("legacy calibration renderer falls back only when its channel strip settings are visible");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+            .getNonexistentChildFile ("moonwake-channel-strip-skins", {});
+        const juce::ScopeGuard cleanup { [&root] { deleteTestDirectory (root); } };
+        SkinValidationReport report;
+        SkinManager manager;
+        if (! manager.initialise (root, report))
+        {
+            expect (false, report.toText());
+            return;
+        }
+        const auto current = manager.activeSession();
+        const auto oldSkin = std::make_shared<CompiledSkin> (*current->compiledSkin());
+        for (auto& [name, style] : oldSkin->renderers)
+            if (style.renderer.target == SkinRenderTarget::outputCalibration && style.renderer.rowLayout)
+                style.renderer.rowLayout->base.slots.erase ("calibration.eqBypass");
+        const auto legacy = std::make_shared<SkinSession> (oldSkin, false);
+        constexpr auto entry = SkinLayoutEntry::settings;
+        constexpr auto workspace = WorkspaceMode::studio;
+        const juce::Rectangle<float> bounds (0, 0, 1040, 700);
+        SkinLayoutState state;
+        state.settingsSection = SettingsSection::audio;
+        expect (manager.sessionForCalibrationPage (entry, bounds, workspace, state, legacy) == legacy);
+        state.settingsSection = SettingsSection::calibration;
+        expect (manager.sessionForCalibrationPage (entry, bounds, workspace, state, current) == current);
+        const auto controlsOnly = std::make_shared<CompiledSkin> (*current->compiledSkin());
+        for (auto& [name, style] : controlsOnly->renderers)
+            if (style.renderer.target == SkinRenderTarget::outputCalibration && style.renderer.rowLayout)
+                style.renderer.rowLayout->base.slots.erase ("calibration.eqResponse");
+        const auto withoutChart = std::make_shared<SkinSession> (controlsOnly, false);
+        expect (manager.sessionForCalibrationPage (entry, bounds, workspace, state, withoutChart) == withoutChart);
+        const auto fallback = manager.sessionForCalibrationPage (entry, bounds, workspace, state, legacy);
+        expect (fallback != legacy && fallback != current);
+        if (fallback == legacy || fallback == current) return;
+
+        beginTest ("matching viewport breakpoint can supply an EQ slot missing from the base geometry");
+        const auto responsiveSkin = std::make_shared<CompiledSkin> (*current->compiledSkin());
+        const auto layout = SkinLayoutEngine::resolve (responsiveSkin->layouts.at (entry), bounds, 1.0f,
+                                                       report, workspace, responsiveSkin.get(), state);
+        const auto* node = layout ? layout->component ("output.calibration") : nullptr;
+        expect (node != nullptr, report.toText());
+        if (node != nullptr)
+        {
+            const auto width = static_cast<float> (node->bounds.getSmallestIntegerContainer().getWidth());
+            for (auto& [name, style] : responsiveSkin->renderers)
+            {
+                if (style.renderer.target != SkinRenderTarget::outputCalibration || ! style.renderer.rowLayout) continue;
+                auto& row = *style.renderer.rowLayout;
+                auto slot = row.base.slots.extract ("calibration.eqBypass");
+                expect (! slot.empty());
+                SkinRowLayoutDefinition::Breakpoint narrow;
+                narrow.maxWidth = width - layout->scrollBarWidth * 0.5f;
+                narrow.values.slots.insert (std::move (slot));
+                row.breakpoints.push_back (std::move (narrow));
+            }
+            const auto responsive = std::make_shared<SkinSession> (responsiveSkin, false);
+            expect (manager.sessionForCalibrationPage (entry, bounds, workspace, state, responsive) == responsive);
+        }
+
+        beginTest ("band controls fit narrow and wide skin layouts and edit the selected speaker only");
+        const auto active = std::make_shared<CompiledSkin> (*current->compiledSkin());
+        const auto* plotStyle = active->resolveStyle (SkinRenderTarget::outputCalibration, "outputCalibration.studio");
+        auto& caption = active->renderers.at (plotStyle->slotStyles.at ("calibration.eqBandLabel")).renderer;
+        const auto textLayer = std::ranges::find (caption.baseLayers, juce::String ("label"), &SkinRenderLayer::id);
+        expect (textLayer != caption.baseLayers.end());
+        if (textLayer != caption.baseLayers.end()) textLayer->id = "caption";
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& style)
+        {
+            return JuceSkinAdapter::RuntimeBinding { active->resolveStyle (target, style), nullptr, nullptr, true };
+        }, renderer);
+        OutputCalibrationComponent form;
+        form.setLookAndFeel (&adapter);
+        form.getProperties().set (JuceSkinAdapter::styleProperty, "outputCalibration.studio");
+        auto settings = defaultOutputCalibration();
+        form.setState (OutputLayout::stereo, settings, {});
+        auto* speaker = calibrationControl<juce::ComboBox> (form, "Calibration speaker");
+        auto* band = calibrationControl<juce::ComboBox> (form, "Equalizer band");
+        auto* bypass = calibrationControl<juce::TextButton> (form, "Bypass speaker equalizer");
+        auto* filter = calibrationControl<juce::TextButton> (form, "Equalizer band filter type");
+        auto* bandBypass = calibrationControl<juce::TextButton> (form, "Bypass selected equalizer band");
+        auto* hz = calibrationControl<juce::TextEditor> (form, "Equalizer frequency in hertz");
+        auto* gain = calibrationControl<juce::TextEditor> (form, "Equalizer gain in decibels");
+        auto* gainDial = calibrationControl<ConsoleKnob> (form, "Band gain");
+        auto* q = calibrationControl<juce::TextEditor> (form, "Equalizer Q");
+        auto* response = calibrationControl<juce::Component> (form, "Speaker EQ response");
+        expect (speaker && band && bypass && filter && bandBypass && hz && gain && gainDial && q && response);
+        if (speaker && band && bypass && filter && bandBypass && hz && gain && gainDial && q && response)
+        {
+            for (const auto width : { 180, 329 })
+            {
+                form.setSize (width, 240);
+                for (const auto* control : std::array<juce::Component*, 4> { band, hz, gain, q })
+                {
+                    expect (control->getWidth() >= 60);
+                    expect (control->getRight() <= width);
+                }
+                expect (bypass->getWidth() >= 24 && bypass->getHeight() >= 18);
+                expect (bandBypass->getWidth() >= 24 && bandBypass->getHeight() >= 24);
+                expect (filter->getWidth() >= 52 && filter->getHeight() >= 24);
+                expect (response->getBottom() <= bypass->getY() && bypass->getBottom() <= band->getY());
+                expect (band->getRight() <= filter->getX() && filter->getRight() <= bandBypass->getX());
+                expect (bandBypass->getRight() <= band->getParentComponent()->getWidth());
+                expect (bandBypass->getBottom() <= gain->getY());
+                expect (! hz->getBounds().intersects (gain->getBounds()));
+                expect (! hz->getBounds().intersects (q->getBounds()));
+                expect (! gain->getBounds().intersects (q->getBounds()));
+                expect (response->getHeight() >= 90);
+                expect (! response->getBounds().intersects (q->getBounds()));
+            }
+
+            const auto speakerSettings = [&] (juce::AudioChannelSet::ChannelType channel) -> OutputChannelCalibration&
+            {
+                return *std::find_if (settings.begin(), settings.end(), [channel] (const auto& setting)
+                    { return setting.channel == channel; });
+            };
+            const auto& left = speakerSettings (juce::AudioChannelSet::left);
+            const auto& right = speakerSettings (juce::AudioChannelSet::right);
+            form.onChange = [&] (const auto& value)
+            {
+                speakerSettings (value.channel) = value;
+                return juce::Result::ok();
+            };
+
+            band->setSelectedItemIndex (4, juce::sendNotificationSync);
+            hz->setText ("9800", false);
+            gain->setText ("-4.5", false);
+            q->setText ("0.8", false);
+            gain->onReturnKey();
+            expect (left.equalizer.bands[4] == OutputEqBand { 9800.0, -4.5, 0.8, OutputEqType::highShelf });
+            expect (right.equalizer == OutputEqualizer {});
+            const auto activeCurve = response->createComponentSnapshot (response->getLocalBounds());
+            bypass->setToggleState (true, juce::dontSendNotification);
+            bypass->onClick();
+            expect (left.equalizer.bypassed);
+            expect (! right.equalizer.bypassed);
+            const auto flatCurve = response->createComponentSnapshot (response->getLocalBounds());
+            auto curveChanged = false;
+            for (int y = 0; y < flatCurve.getHeight() && ! curveChanged; ++y)
+                for (int x = 0; x < flatCurve.getWidth() && ! curveChanged; ++x)
+                    curveChanged = flatCurve.getPixelAt (x, y) != activeCurve.getPixelAt (x, y);
+            expect (curveChanged);
+
+            q->setText ("45", false);
+            band->setSelectedItemIndex (2, juce::sendNotificationSync);
+            expectEquals (band->getSelectedItemIndex(), 4);
+            expect (left.equalizer.bands[4] == OutputEqBand { 9800.0, -4.5, 0.8, OutputEqType::highShelf });
+            form.discardEdits();
+            speaker->setSelectedItemIndex (1, juce::sendNotificationSync);
+            expectEquals (gain->getText().getDoubleValue(), 0.0);
+            expect (! bypass->getToggleState());
+            speaker->setSelectedItemIndex (0, juce::sendNotificationSync);
+            expectEquals (gain->getText().getDoubleValue(), -4.5);
+            expect (bypass->getToggleState());
+
+            beginTest ("Band bypass is independent of speaker EQ bypass and survives switching bands and speakers");
+            const auto activeLeft = [&] { return form.hasActiveProcessing (juce::AudioChannelSet::left); };
+            bandBypass->setToggleState (true, juce::sendNotificationSync);
+            expect (left.equalizer.bypassed && left.equalizer.bands[4].bypassed);
+            bypass->setToggleState (false, juce::sendNotificationSync);
+            expect (!left.equalizer.bypassed && left.equalizer.bands[4].bypassed && !activeLeft());
+            band->setSelectedItemIndex (1, juce::sendNotificationSync);
+            expect (!bandBypass->getToggleState());
+            band->setSelectedItemIndex (4, juce::sendNotificationSync);
+            expect (bandBypass->getToggleState());
+            expect (form.selectSpeaker (juce::AudioChannelSet::right));
+            expect (!bandBypass->getToggleState() && right.equalizer == OutputEqualizer {});
+            expect (form.selectSpeaker (juce::AudioChannelSet::left));
+            expect (bandBypass->getToggleState());
+            bandBypass->setToggleState (false, juce::sendNotificationSync);
+            expect (activeLeft() && !left.equalizer.bands[4].bypassed);
+
+            beginTest ("Pass filters are active at zero gain and keep their stored gain across frequency edits");
+            auto& filterBand = speakerSettings (juce::AudioChannelSet::left).equalizer.bands[4];
+            for (const auto type : { OutputEqType::highPass, OutputEqType::lowPass })
+            {
+                filterBand = { 180.0, 0.0, 0.75, type };
+                form.setState (OutputLayout::stereo, settings, {});
+                expect (activeLeft() && !gain->isEnabled() && !gainDial->isEnabled());
+                filterBand.gainDb = -4.5;
+                form.setState (OutputLayout::stereo, settings, {});
+                hz->setText ("240", false);
+                hz->onReturnKey();
+                expect (filterBand == OutputEqBand { 240.0, -4.5, 0.75, type });
+                bandBypass->setToggleState (true, juce::sendNotificationSync);
+                expect (!activeLeft() && !left.equalizer.bypassed);
+            }
+            filterBand.type = OutputEqType::peak;
+            form.setState (OutputLayout::stereo, settings, {});
+            expect (gain->isEnabled() && gainDial->isEnabled());
+            expectEquals (gainDial->getValue(), -4.5);
+            expectEquals (gain->getText().getDoubleValue(), -4.5);
+            expect (right.equalizer == OutputEqualizer {});
+
+            beginTest ("A rejected band switch restores the displayed power state");
+            form.onChange = [] (const auto&) { return juce::Result::fail ("Device unavailable"); };
+            bandBypass->setToggleState (false, juce::sendNotificationSync);
+            expect (bandBypass->getToggleState() && !activeLeft());
+        }
+        form.setLookAndFeel (nullptr);
+    }
+};
+ChannelStripControlsTests channelStripControlsTests;
 }

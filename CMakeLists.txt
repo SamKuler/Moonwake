@@ -478,6 +478,16 @@ set(MOONWAKE_SOURCES
     Source/ui/NowPlayingFormatDisplay.cpp
     Source/ui/PlayerWindow.cpp
     Source/ui/OutputMixerComponent.cpp
+    Source/ui/ConsoleKnob.cpp
+    Source/ui/InteractiveEqDisplay.cpp
+    Source/ui/ConsoleInspectorComponent.cpp
+    Source/ui/ConsoleStripComponent.cpp
+    Source/ui/ConsoleMixerComponent.cpp
+    Source/ui/SpeakerRoomComponent.cpp
+    Source/ui/SpatialSpeakerSetup.cpp
+    Source/ui/SpatialRoomView.cpp
+    Source/ui/SpatialControls.cpp
+    Source/ui/SpatialSourceOverlay.cpp
     Source/ui/OutputCalibrationComponent.cpp
     Source/ui/PresetControls.cpp
     Source/ui/LoudnessControls.cpp
@@ -955,6 +965,16 @@ add_executable(MoonwakeTests
         Source/ui/CurrentArtwork.cpp
         Source/ui/NowPlayingFormatDisplay.cpp
         Source/ui/OutputMixerComponent.cpp
+        Source/ui/ConsoleKnob.cpp
+        Source/ui/InteractiveEqDisplay.cpp
+        Source/ui/ConsoleInspectorComponent.cpp
+        Source/ui/ConsoleStripComponent.cpp
+        Source/ui/ConsoleMixerComponent.cpp
+        Source/ui/SpeakerRoomComponent.cpp
+        Source/ui/SpatialSpeakerSetup.cpp
+        Source/ui/SpatialRoomView.cpp
+        Source/ui/SpatialControls.cpp
+        Source/ui/SpatialSourceOverlay.cpp
         Source/ui/OutputCalibrationComponent.cpp
         Source/ui/PresetControls.cpp
         Source/ui/LoudnessControls.cpp

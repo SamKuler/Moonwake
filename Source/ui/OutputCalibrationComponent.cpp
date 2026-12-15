@@ -1,4 +1,5 @@
 #include "OutputCalibrationComponent.h"
+#include "EqControls.h"
 #include "JuceSkinAdapter.h"
 
 #include <cmath>
@@ -21,14 +22,16 @@ std::optional<double> numberInRange (const juce::String& text, double minimum, d
 
 OutputCalibrationComponent::OutputCalibrationComponent()
 {
-    setTitle ("Output calibration");
+    setTitle ("Room Calibration");
     viewport.setViewedComponent (&content, false);
     viewport.setScrollBarsShown (true, false);
     addAndMakeVisible (viewport);
-    const std::array<std::pair<juce::Label*, const char*>, 7> labels {{
-        { &channelLabel, "Speaker" }, { &trimLabel, "Trim (dB)" }, { &delayLabel, "Delay (ms)" },
+    const std::array<std::pair<juce::Label*, const char*>, 11> labels {{
+        { &channelLabel, "Physical speaker (post-master room acoustics & delay)" }, { &trimLabel, "Trim (dB)" }, { &delayLabel, "Delay (ms)" },
         { &signalLabel, "Test signal" }, { &levelLabel, "Level (dBFS)" },
-        { &frequencyLabel, "Tone (Hz)" }, { &status, "Select a speaker to calibrate." }
+        { &frequencyLabel, "Tone (Hz)" }, { &status, "Select a speaker to calibrate." },
+        { &eqBandLabel, "Parametric EQ" }, { &eqFrequencyLabel, "Freq. (Hz)" },
+        { &eqGainLabel, "Gain (dB)" }, { &eqQLabel, "Q" }
     }};
     for (const auto& [label, caption] : labels)
     {
@@ -36,11 +39,46 @@ OutputCalibrationComponent::OutputCalibrationComponent()
         label->setInterceptsMouseClicks (false, false);
         content.addAndMakeVisible (label);
     }
+    eqResponse.setTitle ("Speaker EQ response");
+    eqResponse.applySkin (*this, SkinRenderTarget::outputCalibration, "calibration.eqResponse");
+    content.addAndMakeVisible (eqResponse);
+    for (auto* dial : { &trimDial, &delayDial, &freqDial, &gainDial, &qDial })
+        content.addAndMakeVisible (dial);
+    eqResponse.onSelect = [this] (int band)
+    {
+        eqBand.setSelectedItemIndex (band, juce::sendNotificationSync);
+        eqResponse.setSelectedBand (selectedEqBand);
+    };
+    eqResponse.onEdit = [this] (const OutputEqualizer& eq)
+    {
+        auto calibration = selectedCalibration();
+        calibration.equalizer = eq;
+        if (applyCalibration (calibration)) refreshEqBand (eq);
+        else eqResponse.setEqualizer (selectedCalibration().equalizer, sampleRate);
+    };
+    const auto bindDial = [this] (ConsoleKnob& dial, Editor& editor, int places, bool isEq)
+    {
+        dial.onChange = [this, &editor, places, isEq] (double value)
+        {
+            editor.setText (juce::String (value, places), false);
+            const auto accepted = isEq ? commitEqualizer() : commitCalibration();
+            if (! accepted) refreshChannel();
+        };
+    };
+    bindDial (trimDial, trim, 1, false);
+    bindDial (delayDial, delay, 2, false);
+    bindDial (freqDial, eqFrequency, 2, true);
+    bindDial (gainDial, eqGain, 2, true);
+    bindDial (qDial, eqQ, 3, true);
     int focus = 1;
-    for (auto* control : std::array<juce::Component*, 8> { &channel, &trim, &delay, &polarity, &signalKind, &level, &frequency, &startStop })
+    for (auto* control : std::array<juce::Component*, 21> {
+        &channel, &trimDial, &trim, &delayDial, &delay, &polarity,
+        &eqResponse, &eqBypass, &eqBand, &eqType, &eqBandBypass,
+        &freqDial, &eqFrequency, &gainDial, &eqGain, &qDial, &eqQ,
+        &signalKind, &level, &frequency, &startStop })
     {
         control->setExplicitFocusOrder (focus++);
-        content.addAndMakeVisible (control);
+        if (control->getParentComponent() == nullptr) content.addAndMakeVisible (control);
     }
     channel.setTitle ("Calibration speaker");
     channel.setTextWhenNoChoicesAvailable ("No output speakers");
@@ -51,6 +89,25 @@ OutputCalibrationComponent::OutputCalibrationComponent()
     polarity.setTitle ("Speaker polarity");
     polarity.setClickingTogglesState (true);
     polarity.setTooltip ("Invert the selected speaker's polarity");
+    eqBand.setTitle ("Equalizer band");
+    for (int i = 1; i <= static_cast<int> (OutputEqualizer{}.bands.size()); ++i)
+        eqBand.addItem ("Band " + juce::String (i), i);
+    eqBand.setSelectedItemIndex (selectedEqBand, juce::dontSendNotification);
+    eqBypass.setTitle ("Bypass speaker equalizer");
+    eqBypass.setTooltip ("Toggle EQ bypass for the selected speaker");
+    eqType.setTitle ("Equalizer band filter type");
+    eqBandBypass.setTitle ("Bypass selected equalizer band");
+    for (auto* button : { &eqBypass, &eqBandBypass })
+    {
+        button->setClickingTogglesState (true);
+        button->onClick = [this, button] { toggleEqualizerBypass (*button); };
+    }
+    eqFrequency.setTitle ("Equalizer frequency in hertz");
+    eqFrequency.setTooltip ("20 to 20000 Hz");
+    eqGain.setTitle ("Equalizer gain in decibels");
+    eqGain.setTooltip ("-18 to +18 dB");
+    eqQ.setTitle ("Equalizer Q");
+    eqQ.setTooltip ("0.1 to 10");
     signalKind.setTitle ("Calibration test signal");
     signalKind.addItem ("Pink noise", 1);
     signalKind.addItem ("Sine tone", 2);
@@ -81,16 +138,28 @@ OutputCalibrationComponent::OutputCalibrationComponent()
         };
         editor->onEscapeKey = [this] { escapeEditing(); };
     }
+    for (auto* editor : { &eqFrequency, &eqGain, &eqQ })
+    {
+        editor->onReturnKey = [this] { commitEqualizer(); };
+        editor->onFocusLost = [this, editor]
+        {
+            if (! refreshing && ! editor->hasKeyboardFocus (true)) commitEqualizer();
+        };
+        editor->onEscapeKey = [this] { escapeEditing(); };
+    }
     polarity.onClick = [this] { commitCalibration(); };
+    eqBand.onChange = [this] { if (! refreshing) selectEqBand(); };
+    eqType.onClick = [this] { showEqTypeMenu(); };
     signalKind.onChange = [this] { if (! refreshing) commitTestParameters(); };
     startStop.onClick = [this] { toggleTest(); };
+    refreshChannel();
     refreshTest();
 }
 
 OutputCalibrationComponent::~OutputCalibrationComponent()
 {
     refreshing = true;
-    for (auto* editor : { &trim, &delay, &level, &frequency })
+    for (auto* editor : { &trim, &delay, &level, &frequency, &eqFrequency, &eqGain, &eqQ })
     {
         editor->onReturnKey = {}; editor->onFocusLost = {}; editor->onEscapeKey = {};
     }
@@ -125,13 +194,16 @@ juce::AudioChannelSet::ChannelType OutputCalibrationComponent::selectedChannel()
     return index >= 0 && index < channels.size() ? channels.getTypeOfChannel (index) : juce::AudioChannelSet::unknown;
 }
 
-void OutputCalibrationComponent::setState (OutputLayout layout, const std::vector<OutputChannelCalibration>& next, CalibrationTestSignal signal)
+void OutputCalibrationComponent::setState (OutputLayout layout, const std::vector<OutputChannelCalibration>& next,
+                                           CalibrationTestSignal signal, double outputSampleRate)
 {
     const juce::ScopedValueSetter<bool> guard (refreshing, true);
     const auto nextChannels = toAudioChannelSet (layout);
     const auto previousChannel = selectedChannel();
     const auto changed = nextChannels != channels;
     const auto calibrationChanged = settings != next;
+    const auto rateChanged = ! juce::exactlyEqual (sampleRate, outputSampleRate);
+    sampleRate = outputSampleRate;
     settings = next;
     if (changed)
     {
@@ -151,6 +223,7 @@ void OutputCalibrationComponent::setState (OutputLayout layout, const std::vecto
         || ! juce::exactlyEqual (signal.frequencyHz, testSignal.frequencyHz);
     testSignal = signal;
     if (changed || calibrationChanged) refreshChannel();
+    else if (rateChanged) eqResponse.setEqualizer (selectedCalibration().equalizer, sampleRate);
     if (signal.kind != CalibrationTestSignal::Kind::off && testChanged)
     {
         const auto levelUnchanged = level.getText() == juce::String (acceptedLevelDbFS, 1)
@@ -167,13 +240,27 @@ void OutputCalibrationComponent::setState (OutputLayout layout, const std::vecto
     if (testChanged || changed) refreshTest();
 }
 
-void OutputCalibrationComponent::selectChannel()
+bool OutputCalibrationComponent::selectSpeaker (juce::AudioChannelSet::ChannelType speaker)
+{
+    const auto index = channels.getChannelIndexForType (speaker);
+    if (index < 0) return false;
+    if (selectedChannel() == speaker) return true;
+
+    const auto previous = channel.getSelectedId();
+    channel.setSelectedItemIndex (index, juce::dontSendNotification);
+    if (selectChannel()) return true;
+
+    channel.setSelectedId (previous, juce::dontSendNotification);
+    return false;
+}
+
+bool OutputCalibrationComponent::selectChannel()
 {
     if (testSignal.kind != CalibrationTestSignal::Kind::off)
     {
         auto stopped = testSignal;
         stopped.kind = CalibrationTestSignal::Kind::off;
-        if (! sendTest (stopped)) return;
+        if (! sendTest (stopped)) return false;
     }
     const auto lfe = selectedChannel() == juce::AudioChannelSet::LFE || selectedChannel() == juce::AudioChannelSet::LFE2;
     acceptedSignalKind = lfe ? CalibrationTestSignal::Kind::sine : CalibrationTestSignal::Kind::pinkNoise;
@@ -182,6 +269,8 @@ void OutputCalibrationComponent::selectChannel()
     frequency.setText (juce::String (acceptedFrequencyHz, 0), false);
     refreshChannel();
     refreshTest();
+    if (onSpeakerChanged) onSpeakerChanged (selectedChannel());
+    return true;
 }
 
 void OutputCalibrationComponent::discardEdits()
@@ -205,17 +294,111 @@ void OutputCalibrationComponent::escapeEditing()
     discardEdits();
 }
 
-void OutputCalibrationComponent::refreshChannel()
+OutputChannelCalibration OutputCalibrationComponent::selectedCalibration() const
 {
     const auto speaker = selectedChannel();
-    auto value = OutputChannelCalibration { speaker };
-    for (const auto& setting : settings) if (setting.channel == speaker) value = setting;
+    const auto found = std::find_if (settings.begin(), settings.end(), [speaker] (const auto& value)
+        { return value.channel == speaker; });
+    return found == settings.end() ? OutputChannelCalibration { speaker } : *found;
+}
+
+bool OutputCalibrationComponent::hasActiveProcessing (juce::AudioChannelSet::ChannelType speaker) const
+{
+    const auto found = std::find_if (settings.begin(), settings.end(), [speaker] (const auto& value)
+        { return value.channel == speaker; });
+    if (found == settings.end()) return false;
+    const auto& value = *found;
+    if (std::abs (value.trimDb) >= 0.05f || value.delayMs >= 0.005 || value.inverted) return true;
+    return !value.equalizer.bypassed && std::ranges::any_of (value.equalizer.bands, &OutputEqBand::isActive);
+}
+
+void OutputCalibrationComponent::refreshChannel()
+{
+    const auto value = selectedCalibration();
+    trimDial.setValue (value.trimDb);
+    delayDial.setValue (value.delayMs);
     trim.setText (juce::String (value.trimDb, 1), false);
     delay.setText (juce::String (value.delayMs, 2), false);
     polarity.setToggleState (value.inverted, juce::dontSendNotification);
     polarity.setButtonText (value.inverted ? "Polarity: inverted" : "Polarity: normal");
-    for (auto* control : std::array<juce::Component*, 7> { &trim, &delay, &polarity, &signalKind, &level, &frequency, &startStop })
-        control->setEnabled (speaker != juce::AudioChannelSet::unknown);
+    refreshEqBand (value.equalizer);
+    eqResponse.cancelGesture();
+    eqResponse.setSelectedBand (selectedEqBand);
+    eqResponse.setEqualizer (value.equalizer, sampleRate);
+    for (auto* control : std::array<juce::Component*, 12> {
+        &trim, &delay, &polarity, &eqBand, &eqType, &eqBandBypass, &eqBypass, &eqFrequency, &eqQ,
+        &signalKind, &level, &startStop })
+        control->setEnabled (value.channel != juce::AudioChannelSet::unknown);
+    for (auto* dial : { &trimDial, &delayDial, &freqDial, &qDial })
+        dial->setEnabled (value.channel != juce::AudioChannelSet::unknown);
+    eqResponse.setEnabled (value.channel != juce::AudioChannelSet::unknown);
+}
+
+void OutputCalibrationComponent::refreshEqBand (const OutputEqualizer& equalizer)
+{
+    const auto& band = equalizer.bands[static_cast<size_t> (selectedEqBand)];
+    updateEqTypeButton (band.type);
+    refreshEqBypass (equalizer);
+    const bool enableGain = selectedChannel() != juce::AudioChannelSet::unknown && band.usesGain();
+    gainDial.setEnabled (enableGain);
+    eqGain.setEnabled (enableGain);
+    eqGainLabel.setEnabled (enableGain);
+    freqDial.setValue (band.frequencyHz);
+    gainDial.setValue (band.usesGain() ? band.gainDb : 0.0);
+    qDial.setValue (band.q);
+    for (auto* dial : { &freqDial, &gainDial, &qDial }) dial->setAccent (eqResponse.bandColour (selectedEqBand));
+    eqFrequency.setText (juce::String (band.frequencyHz, 2), false);
+    eqGain.setText (band.usesGain() ? juce::String (band.gainDb, 2) : juce::String::fromUTF8 ("—"), false);
+    eqQ.setText (juce::String (band.q, 3), false);
+}
+
+void OutputCalibrationComponent::refreshEqBypass (const OutputEqualizer& equalizer)
+{
+    const auto& band = equalizer.bands[static_cast<size_t> (selectedEqBand)];
+    EqControls::setPower (eqBypass, !equalizer.bypassed);
+    EqControls::setPower (eqBandBypass, !band.bypassed);
+    eqBandBypass.setTooltip ((band.bypassed ? "Enable band " : "Bypass band ") + juce::String (selectedEqBand + 1));
+}
+
+void OutputCalibrationComponent::updateEqTypeButton (OutputEqType type)
+{
+    const auto name = EqControls::typeName (type);
+    const auto label = eqType.getWidth() >= 100 ? name : EqControls::abbreviation (type);
+    eqType.setButtonText (eqType.getWidth() >= 58 ? label + juce::String::fromUTF8 (" ▾") : label);
+    eqType.setTooltip ("Change filter type (" + name + ")");
+}
+
+void OutputCalibrationComponent::showEqTypeMenu()
+{
+    if (!commitEqualizer()) return;
+    const auto index = static_cast<size_t> (selectedEqBand);
+    EqControls::showTypeMenu (eqType, selectedCalibration().equalizer.bands[index].type,
+        [safe = juce::Component::SafePointer<OutputCalibrationComponent> (this),
+         speaker = selectedChannel(), index] (OutputEqType type)
+        {
+            if (!safe || safe->selectedChannel() != speaker || static_cast<size_t> (safe->selectedEqBand) != index)
+                return;
+            auto value = safe->selectedCalibration();
+            value.equalizer.bands[index].type = type;
+            if (!safe->applyCalibration (value)) return;
+            safe->eqResponse.cancelGesture();
+            safe->eqResponse.setEqualizer (value.equalizer, safe->sampleRate);
+            safe->refreshEqBand (value.equalizer);
+        });
+}
+
+void OutputCalibrationComponent::selectEqBand()
+{
+    const auto next = eqBand.getSelectedItemIndex();
+    if (next < 0 || next == selectedEqBand) return;
+    if (! commitEqualizer())
+    {
+        eqBand.setSelectedItemIndex (selectedEqBand, juce::dontSendNotification);
+        return;
+    }
+    selectedEqBand = next;
+    eqResponse.setSelectedBand (selectedEqBand);
+    refreshEqBand (selectedCalibration().equalizer);
 }
 
 void OutputCalibrationComponent::showError (juce::String message)
@@ -233,11 +416,62 @@ bool OutputCalibrationComponent::commitCalibration()
     const auto delayValue = numberInRange (delay.getText(), 0.0, maximumCalibrationDelayMs);
     if (! trimValue) { showError ("Trim: enter -24 to +12 dB."); return false; }
     if (! delayValue) { showError ("Delay: enter 0 to 200 ms."); return false; }
-    auto previous = OutputChannelCalibration { selectedChannel() };
-    for (const auto& setting : settings) if (setting.channel == selectedChannel()) previous = setting;
-    const auto exactTrim = trim.getText() == juce::String (previous.trimDb, 1) ? previous.trimDb : static_cast<float> (*trimValue);
-    const auto exactDelay = delay.getText() == juce::String (previous.delayMs, 2) ? previous.delayMs : *delayValue;
-    const OutputChannelCalibration value { selectedChannel(), exactTrim, exactDelay, polarity.getToggleState() };
+    auto value = selectedCalibration();
+    if (trim.getText() != juce::String (value.trimDb, 1)) value.trimDb = static_cast<float> (*trimValue);
+    if (delay.getText() != juce::String (value.delayMs, 2)) value.delayMs = *delayValue;
+    value.inverted = polarity.getToggleState();
+    if (! applyCalibration (value)) return false;
+    polarity.setButtonText (value.inverted ? "Polarity: inverted" : "Polarity: normal");
+    trimDial.setValue (value.trimDb);
+    delayDial.setValue (value.delayMs);
+    refreshTest();
+    return true;
+}
+
+bool OutputCalibrationComponent::commitEqualizer()
+{
+    if (refreshing || selectedChannel() == juce::AudioChannelSet::unknown) return false;
+    auto value = selectedCalibration();
+    auto& band = value.equalizer.bands[static_cast<size_t> (selectedEqBand)];
+    const auto hz = numberInRange (eqFrequency.getText(), minimumOutputEqFrequencyHz, maximumOutputEqFrequencyHz);
+    const auto q = numberInRange (eqQ.getText(), minimumOutputEqQ, maximumOutputEqQ);
+    if (! hz) { showError ("EQ frequency: enter 20 to 20000 Hz."); return false; }
+    if (! q) { showError ("EQ Q: enter 0.1 to 10."); return false; }
+
+    if (band.usesGain() && eqGain.getText() != juce::String (band.gainDb, 2))
+    {
+        const auto gain = numberInRange (eqGain.getText(), minimumOutputEqGainDb, maximumOutputEqGainDb);
+        if (!gain) { showError ("EQ gain: enter -18 to +18 dB."); return false; }
+        band.gainDb = *gain;
+    }
+    if (eqFrequency.getText() != juce::String (band.frequencyHz, 2)) band.frequencyHz = *hz;
+    if (eqQ.getText() != juce::String (band.q, 3)) band.q = *q;
+    if (! applyCalibration (value)) return false;
+    eqResponse.setEqualizer (value.equalizer, sampleRate);
+    freqDial.setValue (band.frequencyHz);
+    gainDial.setValue (band.usesGain() ? band.gainDb : 0.0);
+    qDial.setValue (band.q);
+    refreshTest();
+    return true;
+}
+
+void OutputCalibrationComponent::toggleEqualizerBypass (juce::TextButton& button)
+{
+    auto value = selectedCalibration();
+    auto& bypassed = &button == &eqBypass ? value.equalizer.bypassed
+                                          : value.equalizer.bands[static_cast<size_t> (selectedEqBand)].bypassed;
+    bypassed = button.getToggleState();
+    if (applyCalibration (value))
+    {
+        eqResponse.setEqualizer (value.equalizer, sampleRate);
+        refreshTest();
+    }
+    else value = selectedCalibration();
+    refreshEqBypass (value.equalizer);
+}
+
+bool OutputCalibrationComponent::applyCalibration (const OutputChannelCalibration& value)
+{
     auto found = std::find_if (settings.begin(), settings.end(), [&] (const auto& entry) { return entry.channel == value.channel; });
     const auto changed = found == settings.end() || *found != value;
     if (changed && onChange)
@@ -247,8 +481,6 @@ bool OutputCalibrationComponent::commitCalibration()
     }
     found = std::find_if (settings.begin(), settings.end(), [&] (const auto& entry) { return entry.channel == value.channel; });
     if (found != settings.end()) *found = value; else settings.push_back (value);
-    polarity.setButtonText (value.inverted ? "Polarity: inverted" : "Polarity: normal");
-    refreshTest();
     return true;
 }
 
@@ -310,7 +542,7 @@ void OutputCalibrationComponent::toggleTest()
         proposed.kind = CalibrationTestSignal::Kind::off;
         sendTest (proposed);
     }
-    else if (commitCalibration()) commitTestParameters (true);
+    else if (commitCalibration() && commitEqualizer()) commitTestParameters (true);
 }
 
 void OutputCalibrationComponent::refreshTest()
@@ -335,17 +567,27 @@ void OutputCalibrationComponent::resized()
     context.bounds = getLocalBounds().toFloat();
     auto layout = adapter->rowLayoutFor (*this, SkinRenderTarget::outputCalibration, context);
     if (! layout) return;
-    const auto height = juce::roundToInt (layout->rowHeight);
-    const auto width = juce::jmax (0, getWidth() - (height > getHeight() ? viewport.getScrollBarThickness() : 0));
-    context.bounds.setWidth (static_cast<float> (width));
-    layout = adapter->rowLayoutFor (*this, SkinRenderTarget::outputCalibration, context);
-    if (! layout) return;
+    auto width = getWidth();
+    if (juce::roundToInt (layout->rowHeight) > getHeight())
+    {
+        width = juce::jmax (0, width - viewport.getScrollBarThickness());
+        context.bounds.setWidth (static_cast<float> (width));
+        layout = adapter->rowLayoutFor (*this, SkinRenderTarget::outputCalibration, context);
+        if (! layout) return;
+    }
     content.setSize (width, juce::roundToInt (layout->rowHeight));
-    for (const auto& [control, slot] : std::array<std::pair<juce::Component*, const char*>, 15> {{
+    for (const auto& [control, slot] : std::array<std::pair<juce::Component*, const char*>, 25> {{
         { &channelLabel, "calibration.channelLabel" }, { &channel, "calibration.channel" },
         { &trimLabel, "calibration.trimLabel" }, { &trim, "calibration.trim" },
         { &delayLabel, "calibration.delayLabel" }, { &delay, "calibration.delay" },
-        { &polarity, "calibration.polarity" }, { &signalLabel, "calibration.signalLabel" },
+        { &polarity, "calibration.polarity" },
+        { &eqBandLabel, "calibration.eqBandLabel" }, { &eqBand, "calibration.eqBand" },
+        { &eqBandBypass, "calibration.eqBypass" },
+        { &eqFrequencyLabel, "calibration.eqFrequencyLabel" }, { &eqFrequency, "calibration.eqFrequency" },
+        { &eqGainLabel, "calibration.eqGainLabel" }, { &eqGain, "calibration.eqGain" },
+        { &eqQLabel, "calibration.eqQLabel" }, { &eqQ, "calibration.eqQ" },
+        { &eqResponse, "calibration.eqResponse" },
+        { &signalLabel, "calibration.signalLabel" },
         { &signalKind, "calibration.signal" }, { &levelLabel, "calibration.levelLabel" },
         { &level, "calibration.level" }, { &frequencyLabel, "calibration.frequencyLabel" },
         { &frequency, "calibration.frequency" }, { &startStop, "calibration.startStop" }, { &status, "calibration.status" }
@@ -355,7 +597,57 @@ void OutputCalibrationComponent::resized()
         const auto found = layout->slots.find (slot);
         control->setBounds (found == layout->slots.end() ? juce::Rectangle<int>{} : found->second.getSmallestIntegerContainer());
     }
-    for (auto* editor : { &trim, &delay, &level, &frequency }) adapter->configureTextEditor (*editor);
+    adapter->applySlotStyle (eqBypass, *this, SkinRenderTarget::outputCalibration, "calibration.eqBypass");
+    adapter->applySlotStyle (eqType, *this, SkinRenderTarget::outputCalibration, "calibration.polarity");
+    auto heading = eqBandLabel.getBounds();
+    eqBandLabel.setBounds (heading.removeFromLeft (juce::jmin (94, heading.getWidth() - 30)));
+    eqBypass.setBounds (heading.removeFromLeft (30));
+
+    auto selector = eqBand.getBounds();
+    auto controls = eqBandBypass.getBounds();
+    if (selector.getY() == controls.getY() && selector.getRight() <= controls.getX())
+    {
+        controls.setLeft (selector.getX());
+        const auto typeWidth = juce::jlimit (58, 114, controls.getWidth() / 2 - 24);
+        selector = controls.removeFromLeft (juce::jmax (0, controls.getWidth() - typeWidth - 36));
+        controls.removeFromLeft (4);
+    }
+    eqBandBypass.setBounds (controls.removeFromRight (28));
+    eqType.setBounds (controls.withTrimmedRight (4));
+    eqBand.setBounds (selector);
+    for (int i = 1; i <= eqBand.getNumItems(); ++i)
+        eqBand.changeItemText (i, (selector.getWidth() < 88 ? "#" : "Band ") + juce::String (i));
+    eqBand.setSelectedItemIndex (selectedEqBand, juce::dontSendNotification);
+    updateEqTypeButton (selectedCalibration().equalizer.bands[static_cast<size_t> (selectedEqBand)].type);
+
+    struct DialPlacement { ConsoleKnob& dial; Editor& field; juce::Label& label; };
+    for (auto placement : std::array<DialPlacement, 5> {{
+        { trimDial, trim, trimLabel }, { delayDial, delay, delayLabel },
+        { freqDial, eqFrequency, eqFrequencyLabel }, { gainDial, eqGain, eqGainLabel }, { qDial, eqQ, eqQLabel } }})
+    {
+        auto& [dial, field, label] = placement;
+        auto fieldArea = field.getBounds();
+        const int diameter = juce::jmin (fieldArea.getHeight(), fieldArea.getWidth() - 62);
+        auto labelArea = label.getBounds();
+        if (diameter >= 20)
+        {
+            dial.setBounds (fieldArea.removeFromLeft (diameter));
+            field.setBounds (fieldArea.withTrimmedLeft (6));
+        }
+        else if (labelArea.getWidth() >= 60 && labelArea.getHeight() >= 16)
+        {
+            dial.setBounds (labelArea.removeFromRight (juce::jmin (22, labelArea.getHeight())));
+            label.setBounds (labelArea);
+        }
+        else dial.setBounds ({});
+        dial.setVisible (!dial.getBounds().isEmpty());
+        dial.applySkin (*this, SkinRenderTarget::outputCalibration, {}, {}, {});
+        const auto neutral = adapter->colourTokenFor (*this, SkinRenderTarget::outputCalibration, "colors.console.bevel",
+                                                      findColour (juce::Label::textColourId).withMultipliedAlpha (0.6f));
+        dial.setAccent (&dial == &trimDial || &dial == &delayDial ? neutral : eqResponse.bandColour (selectedEqBand));
+    }
+    for (auto* editor : { &trim, &delay, &level, &frequency, &eqFrequency, &eqGain, &eqQ })
+        adapter->configureTextEditor (*editor);
 }
 
 void OutputCalibrationComponent::paint (juce::Graphics& graphics)

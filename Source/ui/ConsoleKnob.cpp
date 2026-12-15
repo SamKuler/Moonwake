@@ -1,0 +1,218 @@
+#include "ConsoleKnob.h"
+#include "JuceSkinAdapter.h"
+
+#include <cmath>
+#include <cstdlib>
+
+ConsoleKnob::ConsoleKnob (const juce::String& name, double low, double high, double home, Scale scale,
+                          const juce::String& unit, int decimalPlaces, bool withReadout)
+    : suffix (unit), decimals (decimalPlaces), readoutVisible (withReadout)
+{
+    setTitle (name);
+    dial.setTitle (name);
+    dial.setTooltip (name + ". Double-click to reset.");
+    dial.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    dial.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    dial.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
+    juce::NormalisableRange<double> range (low, high);
+    if (scale == Scale::logarithmic)
+        range = { low, high, [] (double a, double b, double t) { return a * std::pow (b / a, t); },
+                             [] (double a, double b, double value) { return std::log (value / a) / std::log (b / a); } };
+    else if (scale == Scale::bipolar)
+    {
+        range.setSkewForCentre (0.0);
+        dial.bipolar = true;
+    }
+    dial.setNormalisableRange (range);
+    dial.setDoubleClickReturnValue (true, home);
+    dial.setValue (home, juce::dontSendNotification);
+    dial.setExplicitFocusOrder (1);
+    dial.onValueChange = [this] { updateReadout(); if (onChange) onChange (dial.getValue()); };
+    addAndMakeVisible (dial);
+    if (readoutVisible)
+    {
+        caption.setText (name, juce::dontSendNotification);
+        caption.setJustificationType (juce::Justification::centred);
+        caption.setInterceptsMouseClicks (false, false);
+        readout.setTitle (name + " value");
+        readout.setExplicitFocusOrder (2);
+        readout.setJustification (juce::Justification::centred);
+        readout.setSelectAllWhenFocused (true);
+        readout.onReturnKey = [this] { commit(); };
+        readout.onFocusLost = [this] { commit(); };
+        readout.onEscapeKey = [this] { updateReadout(); };
+        addAndMakeVisible (caption);
+        addAndMakeVisible (readout);
+        updateReadout();
+    }
+}
+
+ConsoleKnob::~ConsoleKnob()
+{
+    dial.onValueChange = {};
+    readout.onFocusLost = {};
+}
+
+void ConsoleKnob::setValue (double value, bool replaceDraft)
+{
+    dial.setValue (value, juce::dontSendNotification);
+    if (readoutVisible && (replaceDraft || ! readout.hasKeyboardFocus (true))) updateReadout();
+}
+
+juce::String ConsoleKnob::displayText() const
+{
+    const auto value = dial.getValue();
+    if (suffix == "Hz" && value >= 1000.0)
+        return juce::String (value / 1000.0, 2) + " kHz";
+    return juce::String (value, decimals) + (suffix.isEmpty() ? juce::String() : " " + suffix);
+}
+
+void ConsoleKnob::updateReadout()
+{
+    if (! readoutVisible) return;
+    const auto text = displayText();
+    if (readout.getText() != text) readout.setText (text, false);
+    if (!readout.hasKeyboardFocus (true)) readout.setCaretPosition (0);
+}
+
+std::optional<double> ConsoleKnob::parseValue (juce::String text, const juce::String& unit,
+                                               const juce::Slider& control)
+{
+    text = text.trim();
+    double multiplier = 1.0;
+    if (unit == "Hz" && text.endsWithIgnoreCase ("kHz"))
+    {
+        multiplier = 1000.0;
+        text = text.dropLastCharacters (3).trimEnd();
+    }
+    else if (unit.isNotEmpty() && text.endsWithIgnoreCase (unit))
+        text = text.dropLastCharacters (unit.length()).trimEnd();
+    const auto* start = text.toRawUTF8();
+    char* end = nullptr;
+    const double parsed = multiplier * std::strtod (start, &end);
+    if (end == start || *end != 0 || !std::isfinite (parsed)
+        || parsed < control.getMinimum() || parsed > control.getMaximum())
+        return std::nullopt;
+    return parsed;
+}
+
+void ConsoleKnob::commit()
+{
+    const auto text = readout.getText().trim();
+    if (text == displayText()) return;
+    if (const auto value = parseValue (text, suffix, dial))
+        dial.setValue (*value, juce::sendNotificationSync);
+    updateReadout();
+}
+
+void ConsoleKnob::setAccent (juce::Colour colour)
+{
+    if (dial.accent == colour) return;
+    dial.accent = colour;
+    dial.repaint();
+}
+
+void ConsoleKnob::applySkin (const juce::Component& owner, SkinRenderTarget target, juce::StringRef knobSlot,
+                             juce::StringRef fieldSlot, juce::StringRef labelSlot)
+{
+    if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&owner.getLookAndFeel()))
+    {
+        if (! knobSlot.isEmpty()) adapter->applySlotStyle (dial, owner, target, knobSlot);
+        else dial.getProperties().set (JuceSkinAdapter::styleProperty, "rotarySlider.consoleKnob");
+        if (readoutVisible)
+        {
+            adapter->applySlotStyle (readout, owner, target, fieldSlot);
+            adapter->configureTextEditor (readout);
+            adapter->applySlotStyle (caption, owner, target, labelSlot);
+            resized();
+        }
+    }
+}
+
+void ConsoleKnob::Dial::paint (juce::Graphics& g)
+{
+    juce::Slider::paint (g);
+    const auto bounds = getLocalBounds().toFloat();
+    const auto centre = bounds.getCentre();
+    const float radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.37f;
+    if (radius < 4.0f) return;
+    const auto params = getRotaryParameters();
+    const auto position = static_cast<float> (valueToProportionOfLength (getValue()));
+    const auto zero = bipolar ? static_cast<float> (valueToProportionOfLength (0.0)) : 0.0f;
+    const auto angle = [&] (float p) { return juce::jmap (p, params.startAngleRadians, params.endAngleRadians); };
+    const auto colour = accent.isTransparent() ? findColour (juce::Slider::rotarySliderFillColourId) : accent;
+    auto tick = juce::Colours::lightslategrey;
+    auto pointer = juce::Colours::whitesmoke;
+    if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
+    {
+        tick = adapter->colourTokenFor (*this, SkinRenderTarget::rotarySlider, "colors.console.dialTick", tick);
+        pointer = adapter->colourTokenFor (*this, SkinRenderTarget::rotarySlider, "colors.console.dialPointer", pointer);
+    }
+    const auto opacity = isEnabled() ? 1.0f : 0.4f;
+    const auto arcWidth = juce::jlimit (1.5f, 2.5f, radius * 0.09f);
+    const juce::PathStrokeType stroke (arcWidth, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+    if (radius >= 12.0f)
+    {
+        juce::Path scale;
+        scale.addCentredArc (centre.x, centre.y, radius, radius, 0, angle (0), angle (1), true);
+        g.setColour (tick.withMultipliedAlpha (opacity * 0.28f));
+        g.strokePath (scale, stroke);
+    }
+    g.setColour (colour.withMultipliedAlpha (opacity));
+    if (juce::exactlyEqual (position, zero))
+        g.fillEllipse (juce::Rectangle<float> (arcWidth, arcWidth).withCentre (centre.getPointOnCircumference (radius, angle (zero))));
+    else
+    {
+        juce::Path arc;
+        arc.addCentredArc (centre.x, centre.y, radius, radius, 0,
+                           angle (juce::jmin (position, zero)), angle (juce::jmax (position, zero)), true);
+        g.strokePath (arc, stroke);
+    }
+    juce::Path indicator;
+    indicator.startNewSubPath (centre.getPointOnCircumference (radius * 0.30f, angle (position)));
+    indicator.lineTo (centre.getPointOnCircumference (radius * 0.72f, angle (position)));
+    g.setColour (pointer.withMultipliedAlpha (opacity));
+    g.strokePath (indicator, juce::PathStrokeType (juce::jlimit (1.25f, 2.5f, radius * 0.10f),
+                                                  juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+void ConsoleKnob::resized()
+{
+    auto area = getLocalBounds().reduced (0, 1);
+    const auto centreCaption = [this] (juce::Rectangle<int> row)
+    {
+        // Centre the full label frame, including the renderer's text insets.
+        float inset = 0.0f;
+        if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&caption.getLookAndFeel()))
+        {
+            SkinRenderContext context;
+            context.bounds = row.toFloat();
+            if (auto style = adapter->textStyleFor (caption, SkinRenderTarget::label, context))
+            {
+                if (caption.getFont() != style->font) caption.setFont (style->font);
+                inset = style->horizontalInset;
+            }
+        }
+        const auto text = juce::GlyphArrangement::getStringWidth (caption.getFont(), caption.getText());
+        const int width = juce::jmin (row.getWidth(), static_cast<int> (std::ceil (text + inset)) + 2);
+        caption.setBounds (row.withSizeKeepingCentre (width, row.getHeight()));
+    };
+    if (readoutVisible && area.getWidth() > area.getHeight() * 3 / 2)
+    {
+        const auto fieldWidth = juce::jlimit (56, 78, area.getWidth() * 3 / 5);
+        const auto diameter = juce::jmin (area.getHeight(), area.getWidth() - fieldWidth);
+        auto group = area.withSizeKeepingCentre (diameter + fieldWidth, area.getHeight());
+        dial.setBounds (group.removeFromLeft (diameter).withSizeKeepingCentre (diameter, diameter));
+        auto stack = group.withSizeKeepingCentre (fieldWidth, juce::jmin (38, group.getHeight()));
+        centreCaption (stack.removeFromTop (15));
+        readout.setBounds (stack.reduced (0, 1));
+        return;
+    }
+    if (readoutVisible)
+    {
+        centreCaption (area.removeFromTop (juce::jmin (15, area.getHeight() / 4)));
+        readout.setBounds (area.removeFromBottom (juce::jmin (22, area.getHeight() / 2)).reduced (1, 0));
+    }
+    const int diameter = juce::jmin (area.getHeight(), area.getWidth());
+    dial.setBounds (area.withSizeKeepingCentre (diameter, diameter));
+}
