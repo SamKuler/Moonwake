@@ -803,8 +803,15 @@ void ArtworkScene::drawTurntable (juce::Graphics& g, Rect bounds, float rotation
     }
     {
         juce::Graphics::ScopedSaveState clip (g);
-        g.reduceClipRegion (Rect (19, 32).withCentre (lamp.translated (0, -11)).toNearestInt());
-        control (lamp.translated (0, -7), 17, 30, { 0, 13.f * (1 - ease (deck.lamp)) });
+        // The barrel slides behind the front half of the socket on the deck plane.
+        constexpr float capRadius = 6.26f, travel = (32.2f - 2.9f * .5f) * rise;
+        juce::Path socket;
+        socket.addCentredArc (lamp.x, lamp.y, capRadius, capRadius * squash, 0, pi * .5f, pi * 1.5f, true);
+        socket.lineTo (lamp.translated (-9, -22));
+        socket.lineTo (lamp.translated (9, -22));
+        socket.closeSubPath();
+        g.reduceClipRegion (socket);
+        control (lamp.translated (0, -7), 17, 30, { 0, travel * (1 - ease (deck.lamp)) });
     }
     control (lightSwitch, 12, 14, { 0, pressed (Part::lamp) ? 1.4f : 0.f });
 
@@ -839,8 +846,8 @@ void ArtworkScene::drawTurntable (juce::Graphics& g, Rect bounds, float rotation
     if (active == Part::pitch || active == Part::rpm || active == Part::lock)
     {
         value = deck.vinyl.fast ? "45 RPM" : "33 1/3 RPM";
-        value += juce::String ("   ") + (deck.vinyl.pitch > 0 ? "+" : "") + juce::String (deck.vinyl.pitch, 2) + "%";
         if (deck.vinyl.locked) value += "   LOCK";
+        else value += juce::String ("   ") + (deck.vinyl.pitch > 0 ? "+" : "") + juce::String (deck.vinyl.pitch, 2) + "%";
         if (! deck.speedEnabled) value += "   /   Visual only";
     }
     if (active == Part::volume)

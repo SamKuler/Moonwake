@@ -478,6 +478,15 @@ public:
         current.setImage ("presentation-fixture", "After the Rain", presentationCover());
         expect (awaitArtworkPresentation ([&] { return preparedBlur.isValid(); }));
         const auto captureRoot = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_ARTWORK_CAPTURE_DIR", {});
+        const auto capture = [&] (const juce::String& name, const juce::Image& image)
+        {
+            if (captureRoot.isEmpty()) return;
+            const auto file = juce::File (captureRoot).getChildFile (name);
+            file.getParentDirectory().createDirectory();
+            auto stream = file.createOutputStream();
+            expect (stream != nullptr && stream->setPosition (0) && stream->truncate().wasOk()
+                && juce::PNGImageFormat().writeImageToStream (image, *stream));
+        };
         beginTest ("Focused artwork fills the page, expands with its viewport and keeps controls stable");
         for (bool dark : { false, true })
         for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800) })
@@ -514,12 +523,7 @@ public:
                     const auto name = juce::String (entry == SkinLayoutEntry::immersive ? "immersive-" : "listening-")
                         + (dark ? "dark-" : "light-") + juce::String (size.x) + "x" + juce::String (size.y)
                         + (style == ArtworkStyle::vinyl ? "-vinyl.png" : "-cover.png");
-                    const auto file = juce::File (captureRoot).getChildFile (name);
-                    file.getParentDirectory().createDirectory();
-                    file.deleteFile();
-                    auto stream = file.createOutputStream();
-                    expect (stream != nullptr && juce::PNGImageFormat().writeImageToStream (
-                        window.createComponentSnapshot (window.getLocalBounds()), *stream));
+                    capture (name, window.createComponentSnapshot (window.getLocalBounds()));
                 }
             }
             auto lyricsState = state;
@@ -917,6 +921,25 @@ public:
             expectWithinAbsoluteError (fx.playbackRate(), .92, .00001);
             cover.onSourceEffectsChange = {};
             cover.setSourceEffects ({}, true);
+
+            beginTest ("The raised and retracted cue light stay inside the curved front lip of the socket");
+            ArtworkScene turntable;
+            for (int step = 0; step <= 2; ++step)
+            {
+                turntable.deck.lamp = .5f * static_cast<float> (step);
+                juce::Image detail (juce::Image::RGB, 240, 200, true, juce::SoftwareImageType());
+                {
+                    juce::Graphics g (detail);
+                    const auto origin = Point (84, 104) - VinylDeck::lamp * 4;
+                    turntable.drawTurntable (g, juce::Rectangle<float> (2000, 1680).withCentre (origin), 0, 0, 0);
+                }
+                capture ("cue-light-" + juce::String (step) + ".png", detail);
+                // At four pixels per mm the seal is exposed on both sides of the barrel's front arc.
+                const auto lens = detail.getPixelAt (84, 99 - step * 26).getBrightness();
+                expect (lens > .5f);
+                for (int x : { 62, 105 })
+                    expect (detail.getPixelAt (x, 120).getBrightness() < lens * .4f);
+            }
             beginTest ("Both vinyl views share the parked S bend and leave its empty chord clear");
             for (const bool physical : { false, true })
             {
@@ -1048,16 +1071,8 @@ public:
             }
         expect (changedLabelPixels > 10, "The album label advances with the record");
         expectEquals (changedSurfacePixels, 0, "Disc illumination and tonearm stay fixed while the label rotates");
-        if (captureRoot.isNotEmpty())
-            for (const auto& [name, image] : { std::pair { "vinyl-playing-start.png", before },
-                                             std::pair { "vinyl-playing-advanced.png", advanced } })
-            {
-                const auto file = juce::File (captureRoot).getChildFile (name);
-                file.getParentDirectory().createDirectory();
-                file.deleteFile();
-                auto stream = file.createOutputStream();
-                expect (stream != nullptr && juce::PNGImageFormat().writeImageToStream (image, *stream));
-            }
+        capture ("vinyl-playing-start.png", before);
+        capture ("vinyl-playing-advanced.png", advanced);
         cover.setPlaybackActive (false);
         const auto stopTime = juce::Time::getMillisecondCounterHiRes();
         AlbumArtworkTestAccess::advance (cover, stopTime + 120);
@@ -1084,10 +1099,7 @@ public:
         const auto captureNeedle = [&] (const juce::String& name)
         {
             if (captureRoot.isEmpty()) return;
-            const auto file = juce::File (captureRoot).getChildFile (name + ".png");
-            auto stream = file.createOutputStream();
-            expect (stream != nullptr && stream->setPosition (0) && stream->truncate().wasOk()
-                && juce::PNGImageFormat().writeImageToStream (snapshot(), *stream));
+            capture (name + ".png", snapshot());
         };
         cover.setPlaybackActive (true);
         session->animations().setReduceMotionEnabled (true);
