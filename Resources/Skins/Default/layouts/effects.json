@@ -881,21 +881,21 @@
             "type": "row",
             "children": [
               {
-                "id": "room-effects-65-sourceStatus",
+                "id": "room-effects-65-sourceBypass",
                 "type": "component",
-                "component": "transport.sourceStatus",
-                "style": "textButton.consoleGhostLight",
-                "width": 92,
+                "component": "transport.sourceBypass",
+                "style": "textButton.sourceControlLight",
+                "width": 28,
                 "height": 28,
                 "shrink": 0,
                 "focusOrder": 251
               },
               {
-                "id": "room-effects-65-sourceBypass",
+                "id": "room-effects-65-sourceStatus",
                 "type": "component",
-                "component": "transport.sourceBypass",
-                "style": "textButton.consoleGhostLight",
-                "width": 28,
+                "component": "transport.sourceStatus",
+                "style": "textButton.sourceControlLight",
+                "width": 92,
                 "height": 28,
                 "shrink": 0,
                 "focusOrder": 252
@@ -3668,21 +3668,21 @@
                 "type": "row",
                 "children": [
                   {
-                    "id": "room-effects-153-sourceStatus",
+                    "id": "room-effects-153-sourceBypass",
                     "type": "component",
-                    "component": "transport.sourceStatus",
-                    "style": "textButton.consoleGhostLight",
-                    "width": 92,
+                    "component": "transport.sourceBypass",
+                    "style": "textButton.sourceControlLight",
+                    "width": 28,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 251
                   },
                   {
-                    "id": "room-effects-153-sourceBypass",
+                    "id": "room-effects-153-sourceStatus",
                     "type": "component",
-                    "component": "transport.sourceBypass",
-                    "style": "textButton.consoleGhostLight",
-                    "width": 28,
+                    "component": "transport.sourceStatus",
+                    "style": "textButton.sourceControlLight",
+                    "width": 92,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 252
@@ -6462,21 +6462,21 @@
                 "type": "row",
                 "children": [
                   {
-                    "id": "room-effects-153-dark-sourceStatus",
+                    "id": "room-effects-153-dark-sourceBypass",
                     "type": "component",
-                    "component": "transport.sourceStatus",
-                    "style": "textButton.consoleGhostDark",
-                    "width": 92,
+                    "component": "transport.sourceBypass",
+                    "style": "textButton.sourceControlDark",
+                    "width": 28,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 251
                   },
                   {
-                    "id": "room-effects-153-dark-sourceBypass",
+                    "id": "room-effects-153-dark-sourceStatus",
                     "type": "component",
-                    "component": "transport.sourceBypass",
-                    "style": "textButton.consoleGhostDark",
-                    "width": 28,
+                    "component": "transport.sourceStatus",
+                    "style": "textButton.sourceControlDark",
+                    "width": 92,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 252
@@ -9253,21 +9253,21 @@
                 "type": "row",
                 "children": [
                   {
-                    "id": "room-effects-65-dark-sourceStatus",
+                    "id": "room-effects-65-dark-sourceBypass",
                     "type": "component",
-                    "component": "transport.sourceStatus",
-                    "style": "textButton.consoleGhostDark",
-                    "width": 92,
+                    "component": "transport.sourceBypass",
+                    "style": "textButton.sourceControlDark",
+                    "width": 28,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 251
                   },
                   {
-                    "id": "room-effects-65-dark-sourceBypass",
+                    "id": "room-effects-65-dark-sourceStatus",
                     "type": "component",
-                    "component": "transport.sourceBypass",
-                    "style": "textButton.consoleGhostDark",
-                    "width": 28,
+                    "component": "transport.sourceStatus",
+                    "style": "textButton.sourceControlDark",
+                    "width": 92,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 252

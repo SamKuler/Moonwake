@@ -760,21 +760,21 @@
             "type": "row",
             "children": [
               {
-                "id": "room-immersive-45-sourceStatus",
+                "id": "room-immersive-45-sourceBypass",
                 "type": "component",
-                "component": "transport.sourceStatus",
-                "style": "textButton.consoleGhostLight",
-                "width": 92,
+                "component": "transport.sourceBypass",
+                "style": "textButton.sourceControlLight",
+                "width": 28,
                 "height": 28,
                 "shrink": 0,
                 "focusOrder": 251
               },
               {
-                "id": "room-immersive-45-sourceBypass",
+                "id": "room-immersive-45-sourceStatus",
                 "type": "component",
-                "component": "transport.sourceBypass",
-                "style": "textButton.consoleGhostLight",
-                "width": 28,
+                "component": "transport.sourceStatus",
+                "style": "textButton.sourceControlLight",
+                "width": 92,
                 "height": 28,
                 "shrink": 0,
                 "focusOrder": 252
@@ -1983,26 +1983,26 @@
                             "shrink": 0
                           },
                           {
-                            "id": "room-immersive-85-sourceStatus",
-                            "type": "component",
-                            "component": "artwork.sourceStatus",
-                            "style": "textButton.consoleGhostLight",
-                            "width": 202,
-                            "height": 28,
-                            "shrink": 0,
-                            "focusOrder": 15,
-                            "visibleWhen": "view.artworkStyle != 'cover'"
-                          },
-                          {
                             "id": "room-immersive-85-sourceBypass",
                             "type": "component",
                             "component": "artwork.sourceBypass",
-                            "style": "textButton.consoleGhostLight",
+                            "style": "textButton.sourceControlLight",
                             "width": 28,
                             "height": 28,
                             "shrink": 0,
+                            "focusOrder": 15,
+                            "visibleWhen": "view.artworkStyle == 'tapeMachine'"
+                          },
+                          {
+                            "id": "room-immersive-85-sourceStatus",
+                            "type": "component",
+                            "component": "artwork.sourceStatus",
+                            "style": "textButton.sourceControlLight",
+                            "width": 92,
+                            "height": 28,
+                            "shrink": 0,
                             "focusOrder": 16,
-                            "visibleWhen": "view.artworkStyle != 'cover'"
+                            "visibleWhen": "view.artworkStyle == 'tapeMachine'"
                           },
                           {
                             "id": "room-immersive-78",
@@ -2423,21 +2423,21 @@
                             "type": "row",
                             "children": [
                               {
-                                "id": "room-immersive-102-shared-room-immersive-45-sourceStatus",
+                                "id": "room-immersive-102-shared-room-immersive-45-sourceBypass",
                                 "type": "component",
-                                "component": "transport.sourceStatus",
-                                "style": "textButton.consoleGhostLight",
-                                "width": 92,
+                                "component": "transport.sourceBypass",
+                                "style": "textButton.sourceControlLight",
+                                "width": 28,
                                 "height": 28,
                                 "shrink": 0,
                                 "focusOrder": 251
                               },
                               {
-                                "id": "room-immersive-102-shared-room-immersive-45-sourceBypass",
+                                "id": "room-immersive-102-shared-room-immersive-45-sourceStatus",
                                 "type": "component",
-                                "component": "transport.sourceBypass",
-                                "style": "textButton.consoleGhostLight",
-                                "width": 28,
+                                "component": "transport.sourceStatus",
+                                "style": "textButton.sourceControlLight",
+                                "width": 92,
                                 "height": 28,
                                 "shrink": 0,
                                 "focusOrder": 252
@@ -3691,26 +3691,26 @@
                             "shrink": 0
                           },
                           {
-                            "id": "room-immersive-85-dark-sourceStatus",
-                            "type": "component",
-                            "component": "artwork.sourceStatus",
-                            "style": "textButton.consoleGhostDark",
-                            "width": 202,
-                            "height": 28,
-                            "shrink": 0,
-                            "focusOrder": 15,
-                            "visibleWhen": "view.artworkStyle != 'cover'"
-                          },
-                          {
                             "id": "room-immersive-85-dark-sourceBypass",
                             "type": "component",
                             "component": "artwork.sourceBypass",
-                            "style": "textButton.consoleGhostDark",
+                            "style": "textButton.sourceControlDark",
                             "width": 28,
                             "height": 28,
                             "shrink": 0,
+                            "focusOrder": 15,
+                            "visibleWhen": "view.artworkStyle == 'tapeMachine'"
+                          },
+                          {
+                            "id": "room-immersive-85-dark-sourceStatus",
+                            "type": "component",
+                            "component": "artwork.sourceStatus",
+                            "style": "textButton.sourceControlDark",
+                            "width": 92,
+                            "height": 28,
+                            "shrink": 0,
                             "focusOrder": 16,
-                            "visibleWhen": "view.artworkStyle != 'cover'"
+                            "visibleWhen": "view.artworkStyle == 'tapeMachine'"
                           },
                           {
                             "id": "room-immersive-78-dark",
@@ -4131,21 +4131,21 @@
                             "type": "row",
                             "children": [
                               {
-                                "id": "room-immersive-102-dark-shared-room-immersive-45-dark-sourceStatus",
+                                "id": "room-immersive-102-dark-shared-room-immersive-45-dark-sourceBypass",
                                 "type": "component",
-                                "component": "transport.sourceStatus",
-                                "style": "textButton.consoleGhostDark",
-                                "width": 92,
+                                "component": "transport.sourceBypass",
+                                "style": "textButton.sourceControlDark",
+                                "width": 28,
                                 "height": 28,
                                 "shrink": 0,
                                 "focusOrder": 251
                               },
                               {
-                                "id": "room-immersive-102-dark-shared-room-immersive-45-dark-sourceBypass",
+                                "id": "room-immersive-102-dark-shared-room-immersive-45-dark-sourceStatus",
                                 "type": "component",
-                                "component": "transport.sourceBypass",
-                                "style": "textButton.consoleGhostDark",
-                                "width": 28,
+                                "component": "transport.sourceStatus",
+                                "style": "textButton.sourceControlDark",
+                                "width": 92,
                                 "height": 28,
                                 "shrink": 0,
                                 "focusOrder": 252
@@ -6081,21 +6081,21 @@
                             "type": "row",
                             "children": [
                               {
-                                "id": "room-immersive-143-shared-room-immersive-45-sourceStatus",
+                                "id": "room-immersive-143-shared-room-immersive-45-sourceBypass",
                                 "type": "component",
-                                "component": "transport.sourceStatus",
-                                "style": "textButton.consoleGhostLight",
-                                "width": 92,
+                                "component": "transport.sourceBypass",
+                                "style": "textButton.sourceControlLight",
+                                "width": 28,
                                 "height": 28,
                                 "shrink": 0,
                                 "focusOrder": 251
                               },
                               {
-                                "id": "room-immersive-143-shared-room-immersive-45-sourceBypass",
+                                "id": "room-immersive-143-shared-room-immersive-45-sourceStatus",
                                 "type": "component",
-                                "component": "transport.sourceBypass",
-                                "style": "textButton.consoleGhostLight",
-                                "width": 28,
+                                "component": "transport.sourceStatus",
+                                "style": "textButton.sourceControlLight",
+                                "width": 92,
                                 "height": 28,
                                 "shrink": 0,
                                 "focusOrder": 252
@@ -8136,21 +8136,21 @@
                             "type": "row",
                             "children": [
                               {
-                                "id": "room-immersive-143-dark-shared-room-immersive-45-dark-sourceStatus",
+                                "id": "room-immersive-143-dark-shared-room-immersive-45-dark-sourceBypass",
                                 "type": "component",
-                                "component": "transport.sourceStatus",
-                                "style": "textButton.consoleGhostDark",
-                                "width": 92,
+                                "component": "transport.sourceBypass",
+                                "style": "textButton.sourceControlDark",
+                                "width": 28,
                                 "height": 28,
                                 "shrink": 0,
                                 "focusOrder": 251
                               },
                               {
-                                "id": "room-immersive-143-dark-shared-room-immersive-45-dark-sourceBypass",
+                                "id": "room-immersive-143-dark-shared-room-immersive-45-dark-sourceStatus",
                                 "type": "component",
-                                "component": "transport.sourceBypass",
-                                "style": "textButton.consoleGhostDark",
-                                "width": 28,
+                                "component": "transport.sourceStatus",
+                                "style": "textButton.sourceControlDark",
+                                "width": 92,
                                 "height": 28,
                                 "shrink": 0,
                                 "focusOrder": 252
@@ -10815,21 +10815,21 @@
                 "type": "row",
                 "children": [
                   {
-                    "id": "room-immersive-209-sourceStatus",
+                    "id": "room-immersive-209-sourceBypass",
                     "type": "component",
-                    "component": "transport.sourceStatus",
-                    "style": "textButton.consoleGhostLight",
-                    "width": 92,
+                    "component": "transport.sourceBypass",
+                    "style": "textButton.sourceControlLight",
+                    "width": 28,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 251
                   },
                   {
-                    "id": "room-immersive-209-sourceBypass",
+                    "id": "room-immersive-209-sourceStatus",
                     "type": "component",
-                    "component": "transport.sourceBypass",
-                    "style": "textButton.consoleGhostLight",
-                    "width": 28,
+                    "component": "transport.sourceStatus",
+                    "style": "textButton.sourceControlLight",
+                    "width": 92,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 252
@@ -13345,21 +13345,21 @@
                 "type": "row",
                 "children": [
                   {
-                    "id": "room-immersive-209-dark-sourceStatus",
+                    "id": "room-immersive-209-dark-sourceBypass",
                     "type": "component",
-                    "component": "transport.sourceStatus",
-                    "style": "textButton.consoleGhostDark",
-                    "width": 92,
+                    "component": "transport.sourceBypass",
+                    "style": "textButton.sourceControlDark",
+                    "width": 28,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 251
                   },
                   {
-                    "id": "room-immersive-209-dark-sourceBypass",
+                    "id": "room-immersive-209-dark-sourceStatus",
                     "type": "component",
-                    "component": "transport.sourceBypass",
-                    "style": "textButton.consoleGhostDark",
-                    "width": 28,
+                    "component": "transport.sourceStatus",
+                    "style": "textButton.sourceControlDark",
+                    "width": 92,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 252
@@ -15747,21 +15747,21 @@
                 "type": "row",
                 "children": [
                   {
-                    "id": "room-immersive-45-dark-sourceStatus",
+                    "id": "room-immersive-45-dark-sourceBypass",
                     "type": "component",
-                    "component": "transport.sourceStatus",
-                    "style": "textButton.consoleGhostDark",
-                    "width": 92,
+                    "component": "transport.sourceBypass",
+                    "style": "textButton.sourceControlDark",
+                    "width": 28,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 251
                   },
                   {
-                    "id": "room-immersive-45-dark-sourceBypass",
+                    "id": "room-immersive-45-dark-sourceStatus",
                     "type": "component",
-                    "component": "transport.sourceBypass",
-                    "style": "textButton.consoleGhostDark",
-                    "width": 28,
+                    "component": "transport.sourceStatus",
+                    "style": "textButton.sourceControlDark",
+                    "width": 92,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 252

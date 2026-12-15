@@ -1506,7 +1506,7 @@ Online 的歌曲表格显示页内序号、歌名、歌手、专辑与时长。�
 |---|---|---|---|
 | artwork.cover | artwork | 可选 | 应用生成或读取的封面 |
 | artwork.ambience | artwork | 0.13.0 起，可选 | 当前封面的柔化背景，presentation 为 `ambience` |
-| artwork.sourceStatus | textButton | 0.14.0 起，可选 | 显示设备预览或实际播放倍率，点击调整画面中设备的参数。最小 80 × 28，建议为双设备状态预留 202 × 28 |
+| artwork.sourceStatus | textButton | 0.14.0 起，可选 | 设备页隐藏底栏速率时，页头显示实际播放倍率并提供快捷调节。最小 80 × 28，建议 92 × 28 |
 | artwork.sourceBypass | textButton | 0.14.0 起，可选 | 隐藏底栏时启用、旁路或恢复播放源处理，最小 28 × 28 |
 | artwork.actions | textButton | 0.13.0 起，可选 | Focused Artwork 的设备、2D / 3D 和 Show Cover 菜单；icon.more；最小尺寸 28 × 28，建议 32 × 32，焦点顺序在视图切换之后 |
 | artwork.metadata | label | 可选 | 位深、采样率、声道摘要 |
@@ -1519,7 +1519,7 @@ artwork renderer 可装饰 frame、background 和 overlay，但实际封面内�
 
 应用分别保存 Cover、Vinyl、Tape Machine 的 2D / 3D 选择，并为后两种设备分别保存 Show Cover 开关。Tape Machine 在面板中显示当前封面、曲名、艺术家和时间。单击封面可在机身缩略图和独立大封套之间切换。2D 使用正面图形，3D 使用带透视和材质的封套或设备。实体光影由离线素材提供。播放位置驱动唱臂、唱片与磁带卷盘，暂停、隐藏与系统减少动态效果时停止持续旋转。曲库缩略图和歌词配图始终使用原封面。菜单 `artwork.actions` 继承当前布局的 popupMenu 样式。
 
-设备、封套与纸标在 `artwork.cover` 内共同构图。Vinyl 和 Tape Machine 可分别打开 Show Cover。皮肤按 `view.artworkStyle` 选择布局，2D / 3D 与 Show Cover 由应用在既有图片区域内处理。默认皮肤在 Tape Machine 使用机身播放键，将当前音频模块和旁路键放在页头。若画面设备和参与播放的设备不同，页头标记预览设备，播放倍率跟随实际音频。
+设备、封套与纸标在 `artwork.cover` 内共同构图。Vinyl 和 Tape Machine 可分别打开 Show Cover。皮肤按 `view.artworkStyle` 选择布局，2D / 3D 与 Show Cover 由应用在既有图片区域内处理。默认皮肤在 Vinyl 页使用底栏，在 Tape Machine 页使用机身播放键和页头速率控件。快捷调速和旁路均作用于当前音频模块。画面设备的独立设置位于 `artwork.actions` 菜单。
 
 若要声明实际图片的目标矩形和圆角裁切，artwork renderer 可提供一个顶层 `roundedRect` layer，ID 固定为 `image-clip`：
 
@@ -1640,7 +1640,7 @@ artwork renderer 还可声明一个顶层 `roundedRect` layer，ID 为 `image-am
 | transport.volumeValue | label | 可选 | 格式化音量 |
 | transport.volume | slider | Studio、Listening、Library、Collection 必需 | 主输出音量 |
 
-将 `transport.sourceStatus` 和 `transport.sourceBypass` 并排放在进度与音量之间，焦点依次经过速率、旁路和音量。图标版旁路键通过 `icon.name` 读取 `power`，文字版使用 `text.primary`，`state.selected` 表示旁路。首次启用 Vinyl 或 Tape 后，底栏保留这两个按钮。旁路时状态显示设备名称和 off，按电源键恢复上次的速率。系统接管播放和实时输入期间隐藏按钮，底栏其余控件保持原位。
+默认皮肤在音量前依次排列 `transport.sourceBypass` 和 `transport.sourceStatus`，焦点顺序与画面一致。图标版旁路键通过 `icon.name` 读取 `power`，文字版使用 `text.primary`，`state.selected` 表示旁路。设备页提供快捷调速。首次启用 Vinyl 或 Tape 后，其他视图的底栏也保留这两个按钮。旁路时速率为 1×，按电源键恢复原有设置。系统接管播放和实时输入期间隐藏这两个按钮。
 
 transport.volume 允许 presentation：
 

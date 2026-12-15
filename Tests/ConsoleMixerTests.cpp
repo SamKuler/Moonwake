@@ -788,9 +788,9 @@ class ConsoleMixerTests final : public juce::UnitTest
                 }
                 expect (! boundsInMain (main.sourceStatus).intersects (boundsInMain (main.sourceBypass)));
             };
-            const auto quickAdjust = [&] (juce::Component& anchor, SourceDeck deck, double percent)
+            const auto quickAdjust = [&] (juce::Component& anchor, double percent)
             {
-                auto options = main.sourceEffectsMenu (anchor, deck);
+                auto options = main.sourceEffectsMenu (anchor);
                 juce::PopupMenu::MenuItemIterator item (options);
                 while (item.next())
                 {
@@ -809,6 +809,9 @@ class ConsoleMixerTests final : public juce::UnitTest
                 expect (false, "Quick speed adjustment is missing");
             };
             expect (! placed (main.sourceStatus) && ! placed (main.sourceBypass));
+            press ("source.tape");
+            adjust (-2.5);
+            press ("source.vinyl");
             press ("source.rpm");
             adjust (4.);
             expectWithinAbsoluteError (player.getPlaybackRate(), 1., .00001);
@@ -825,14 +828,43 @@ class ConsoleMixerTests final : public juce::UnitTest
             capture ("vinyl");
             main.setWorkspaceMode (WorkspaceMode::listening);
             player.setArtworkStyle (ArtworkStyle::vinyl);
+            player.setArtworkPresentation (ArtworkStyle::vinyl, { true, false });
             main.setListeningView (ListeningView::artwork);
             main.updateTransportState();
             checkDock();
             expect (! placed (main.artworkSourceBypass) && ! placed (main.artworkSourceStatus));
-            main.sourceBypass.onClick();
-            expect (placed (main.artworkSourceStatus) && hitCentre (main.artworkSourceStatus));
-            expect (! placed (main.artworkSourceBypass));
-            main.sourceBypass.onClick();
+            for (auto theme : { AppearanceMode::dark, AppearanceMode::light })
+            {
+                player.setAppearanceMode (theme);
+                main.updateTransportState();
+                for (auto width : { 1040, 1240 })
+                {
+                    main.setSize (width, width == 1040 ? 700 : 800);
+                    const auto prefix = juce::String (theme == AppearanceMode::dark ? "dark-" : "light-")
+                                      + juce::String (width) + "-artwork-";
+                    for (bool bypassed : { false, true })
+                    {
+                        if (bypassed) main.sourceBypass.onClick();
+                        checkDock();
+                        expect (! placed (main.artworkSourceStatus) && ! placed (main.artworkSourceBypass));
+                        expect (main.sourceBypass.getToggleState() == bypassed);
+                        expectWithinAbsoluteError (player.getPlaybackRate(), bypassed ? 1. : 1.35, .00001);
+                        for (auto* button : { &main.sourceStatus, &main.listeningViewButtons[0],
+                                              &main.listeningViewButtons[1], &main.listeningViewButtons[2],
+                                              &main.listeningViewButtons[3] })
+                        {
+                            if (! placed (*button)) continue;
+                            const auto style = main.skinAdapter.textStyleFor (*button, SkinRenderTarget::textButton, {});
+                            expect (style.has_value(), button->getTitle());
+                            if (style)
+                                expect (juce::GlyphArrangement::getStringWidth (style->font, button->getButtonText())
+                                        <= style->bounds.getWidth(), button->getTitle());
+                        }
+                        saveImage (prefix + (bypassed ? "bypass.png" : "active.png"));
+                        if (bypassed) main.sourceBypass.onClick();
+                    }
+                }
+            }
             player.setArtworkStyle (ArtworkStyle::tapeMachine);
             main.resized();
             main.updateTransportState();
@@ -841,9 +873,15 @@ class ConsoleMixerTests final : public juce::UnitTest
             expect (placed (main.artworkSourceStatus) && hitCentre (main.artworkSourceStatus));
             expect (placed (main.artworkSourceBypass) && hitCentre (main.artworkSourceBypass));
             expect (player.getSourceEffects().active (SourceDeck::vinyl));
-            quickAdjust (main.artworkSourceStatus, SourceDeck::tape, -2.5);
+            auto unlocked = player.getSourceEffects();
+            unlocked.vinyl.locked = false;
+            main.applySourceEffects (unlocked);
+            quickAdjust (main.artworkSourceStatus, 0.);
+            expectWithinAbsoluteError (player.getSourceEffects().vinyl.pitch, 0.f, .001f);
             expectWithinAbsoluteError (player.getSourceEffects().tape.speed, -2.5f, .001f);
             expectWithinAbsoluteError (player.getPlaybackRate(), 1.35, .00001);
+            unlocked.vinyl.locked = true;
+            main.applySourceEffects (unlocked);
             saveImage ("listening-source.png");
             main.artworkSourceBypass.onClick();
             expect (! player.getSourceEffects().enabled && placed (main.artworkSourceBypass));
@@ -866,7 +904,7 @@ class ConsoleMixerTests final : public juce::UnitTest
             press ("source.tape");
             expect (boundsInMain (*trim) == trimBounds);
             expectWithinAbsoluteError (player.getPlaybackRate(), .975, .00001);
-            quickAdjust (main.sourceStatus, SourceDeck::tape, -5.5);
+            quickAdjust (main.sourceStatus, -5.5);
             expectWithinAbsoluteError (trim->getValue(), -5.5, .00001);
             expectWithinAbsoluteError (player.getPlaybackRate(), .945, .00001);
             checkDock();

@@ -13,6 +13,12 @@ SourceDeck artworkDeck (ArtworkStyle style)
     return style == ArtworkStyle::tapeMachine ? SourceDeck::tape : SourceDeck::vinyl;
 }
 
+SourceDeck playbackDeck (const PlayerController& player)
+{
+    return player.hasUsedSourceEffects() ? player.getSourceEffects().selected
+                                         : artworkDeck (player.getArtworkStyle());
+}
+
 struct AccentPreset { const char* name; juce::uint32 argb; };
 constexpr std::array accentPresets {
     AccentPreset { "Neutral", 0xff60646a }, AccentPreset { "Blue", 0xff3878bd },
@@ -240,7 +246,7 @@ void MainComponent::initialiseListeningControls()
     sourceBypass.onClick = artworkSourceBypass.onClick = [this]
     {
         auto fx = controller.getSourceEffects();
-        fx.toggle (controller.hasUsedSourceEffects() ? fx.selected : artworkDeck (controller.getArtworkStyle()));
+        fx.toggle (playbackDeck (controller));
         applySourceEffects (fx);
     };
     albumArtwork.onToggleTapeSleeve = [this]
@@ -1026,68 +1032,63 @@ void MainComponent::updateSourceEffects()
 {
     const auto fx = controller.getSourceEffects();
     const bool available = controller.supportsSourceEffects();
-    const bool used = controller.hasUsedSourceEffects();
     albumArtwork.setSourceEffects (fx, available);
     consoleMixer.refreshSourceEffects();
-    const auto mounted = [this] (juce::Component& item)
+
+    const auto mounted = [this] (const juce::Component& item)
     {
         return item.getParentComponent() && item.getParentComponent() != this;
     };
-    const auto power = [&] (juce::TextButton& button, SourceDeck deck, bool show)
+    const bool onDeck = activeLayoutState.listeningView == ListeningView::artwork
+        && activeLayoutState.artworkStyle != ArtworkStyle::cover
+        && (activeSkinLayoutEntry == SkinLayoutEntry::listening || activeSkinLayoutEntry == SkinLayoutEntry::immersive);
+    const bool visible = available && (controller.hasUsedSourceEffects() || onDeck);
+    // Use the header only when the skin omits the corresponding transport control.
+    const auto place = [&] (juce::TextButton& dock, juce::TextButton& header)
     {
-        button.setVisible (show && mounted (button));
-        if (! button.isVisible()) return;
-        EqControls::setPower (button, fx.enabled);
-        const auto title = (fx.enabled ? "Bypass " : "Enable ") + deckName (deck);
-        if (button.getTitle() != title)
-        {
-            button.setTitle (title);
-            button.setTooltip (title);
-        }
+        dock.setVisible (visible && mounted (dock));
+        header.setVisible (visible && onDeck && ! dock.isVisible() && mounted (header));
     };
-    const auto status = [&] (juce::TextButton& button, const juce::String& text, SourceDeck deck)
-    {
-        if (button.getButtonText() == text) return;
-        button.setButtonText (text);
-        button.setTitle (text);
-        button.setTooltip ("Adjust " + deckName (deck) + " speed and playback");
-    };
+    place (sourceStatus, artworkSourceStatus);
+    place (sourceBypass, artworkSourceBypass);
+    if (! visible) return;
 
-    sourceStatus.setVisible (used && available && mounted (sourceStatus));
-    power (sourceBypass, fx.selected, used && available);
-    const auto deck = artworkDeck (activeLayoutState.artworkStyle);
-    const bool preview = ! available || ! fx.active (deck);
-    const bool dock = sourceStatus.isVisible();
-    artworkSourceStatus.setVisible (mounted (artworkSourceStatus) && (preview || ! dock));
-    power (artworkSourceBypass, used ? fx.selected : deck, available && ! dock);
-    if (! dock && ! artworkSourceStatus.isVisible()) return;
-    const auto audible = deckName (fx.selected) + (fx.enabled
-        ? " " + juce::String (fx.playbackRate(), 3) + juce::String::charToString (0xd7) : juce::String (" off"));
-    if (dock)
+    const auto deck = playbackDeck (controller);
+    const auto name = deckName (deck);
+    auto& power = sourceBypass.isVisible() ? sourceBypass : artworkSourceBypass;
+    auto& status = sourceStatus.isVisible() ? sourceStatus : artworkSourceStatus;
+    if (power.isVisible())
     {
-        status (sourceStatus, audible, fx.selected);
-        sourceStatus.setAlpha (fx.enabled ? 1.f : .8f);
+        const auto action = (fx.enabled ? "Bypass " : "Enable ") + name + " speed";
+        if (power.getTitle() != action)
+        {
+            EqControls::setPower (power, fx.enabled);
+            power.setTitle (action);
+            power.setTooltip (action);
+        }
     }
-    if (artworkSourceStatus.isVisible())
+    if (! status.isVisible()) return;
+    auto rate = juce::String (fx.playbackRate(), 3).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+    rate += juce::String::charToString (0xd7);
+    const auto label = (fx.enabled ? name : juce::String ("Speed")) + " " + rate;
+    const auto description = "Playback speed " + rate + (fx.enabled ? ", " + name : ", " + name + " bypassed");
+    if (status.getTitle() != description)
     {
-        const auto visual = deckName (deck) + " preview";
-        const auto text = ! preview ? "Audio  ·  " + audible
-                        : ! dock && used && available ? visual + "  ·  " + audible
-                                                     : visual + " only";
-        status (artworkSourceStatus, text, deck);
+        status.setButtonText (label);
+        status.setTitle (description);
+        status.setTooltip (description + ". Adjust speed or switch source.");
     }
 }
 
-juce::PopupMenu MainComponent::sourceEffectsMenu (juce::Component& anchor, SourceDeck deck)
+juce::PopupMenu MainComponent::sourceEffectsMenu (juce::Component& anchor)
 {
+    const auto deck = playbackDeck (controller);
     const auto fx = controller.getSourceEffects();
-    const bool available = controller.supportsSourceEffects();
     const auto safe = juce::Component::SafePointer<MainComponent> (this);
     juce::PopupMenu menu;
     menu.setLookAndFeel (&anchor.getLookAndFeel());
-    menu.addItem (linkSpeed, ! available ? juce::String ("Visual preview only")
-        : fx.active (deck) ? "Bypass " + deckName (deck) : "Use " + deckName (deck) + " for playback", available);
-    if (&anchor == &sourceStatus)
+    menu.addItem (linkSpeed, fx.enabled ? "Bypass " + deckName (deck) : "Use " + deckName (deck) + " for playback");
+    if (controller.hasUsedSourceEffects())
     {
         menu.addSeparator();
         menu.addItem (1, "Vinyl", true, deck == SourceDeck::vinyl);
@@ -1098,7 +1099,7 @@ juce::PopupMenu MainComponent::sourceEffectsMenu (juce::Component& anchor, Sourc
     {
         auto item = std::make_unique<SpeedTrimItem> (anchor, deck, fx.trim (deck), [safe, deck] (float value)
         {
-            if (! safe) return;
+            if (! safe || ! safe->controller.supportsSourceEffects() || playbackDeck (safe->controller) != deck) return;
             auto current = safe->controller.getSourceEffects();
             current.setTrim (deck, value);
             safe->applySourceEffects (current);
@@ -1111,15 +1112,13 @@ juce::PopupMenu MainComponent::sourceEffectsMenu (juce::Component& anchor, Sourc
 
 void MainComponent::showSourceEffects (juce::Component& anchor)
 {
-    const auto fromArtwork = &anchor == &artworkSourceStatus;
-    const auto deck = fromArtwork ? artworkDeck (controller.getArtworkStyle()) : controller.getSourceEffects().selected;
-    sourceEffectsMenu (anchor, deck).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&anchor),
-        [safe = juce::Component::SafePointer<MainComponent> (this), deck, fromArtwork] (int action)
+    const auto deck = playbackDeck (controller);
+    sourceEffectsMenu (anchor).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&anchor),
+        [safe = juce::Component::SafePointer<MainComponent> (this), deck] (int action)
         {
-            if (! safe || action == 0) return;
+            if (! safe || action == 0 || ! safe->controller.supportsSourceEffects()
+                || playbackDeck (safe->controller) != deck) return;
             auto current = safe->controller.getSourceEffects();
-            if (! fromArtwork && current.selected != deck) return;
-            if (action == linkSpeed && ! safe->controller.supportsSourceEffects()) return;
             if (action == 1 || action == 2) current.selected = action == 1 ? SourceDeck::vinyl : SourceDeck::tape;
             else current = changeSpeed (current, deck, action);
             safe->applySourceEffects (current);

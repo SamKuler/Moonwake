@@ -149,7 +149,7 @@ private:
     void showMiniOptions();
     void showArtworkActions();
     void showSourceEffects (juce::Component&);
-    juce::PopupMenu sourceEffectsMenu (juce::Component&, SourceDeck);
+    juce::PopupMenu sourceEffectsMenu (juce::Component&);
     void applySourceEffects (SourceEffects);
     void updateSourceEffects();
     void chooseLyricsFile (TrackItem);

@@ -756,21 +756,21 @@
             "type": "row",
             "children": [
               {
-                "id": "room-collection-46-sourceStatus",
+                "id": "room-collection-46-sourceBypass",
                 "type": "component",
-                "component": "transport.sourceStatus",
-                "style": "textButton.consoleGhostLight",
-                "width": 92,
+                "component": "transport.sourceBypass",
+                "style": "textButton.sourceControlLight",
+                "width": 28,
                 "height": 28,
                 "shrink": 0,
                 "focusOrder": 251
               },
               {
-                "id": "room-collection-46-sourceBypass",
+                "id": "room-collection-46-sourceStatus",
                 "type": "component",
-                "component": "transport.sourceBypass",
-                "style": "textButton.consoleGhostLight",
-                "width": 28,
+                "component": "transport.sourceStatus",
+                "style": "textButton.sourceControlLight",
+                "width": 92,
                 "height": 28,
                 "shrink": 0,
                 "focusOrder": 252
@@ -3168,21 +3168,21 @@
                 "type": "row",
                 "children": [
                   {
-                    "id": "room-collection-114-sourceStatus",
+                    "id": "room-collection-114-sourceBypass",
                     "type": "component",
-                    "component": "transport.sourceStatus",
-                    "style": "textButton.consoleGhostLight",
-                    "width": 92,
+                    "component": "transport.sourceBypass",
+                    "style": "textButton.sourceControlLight",
+                    "width": 28,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 251
                   },
                   {
-                    "id": "room-collection-114-sourceBypass",
+                    "id": "room-collection-114-sourceStatus",
                     "type": "component",
-                    "component": "transport.sourceBypass",
-                    "style": "textButton.consoleGhostLight",
-                    "width": 28,
+                    "component": "transport.sourceStatus",
+                    "style": "textButton.sourceControlLight",
+                    "width": 92,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 252
@@ -5587,21 +5587,21 @@
                 "type": "row",
                 "children": [
                   {
-                    "id": "room-collection-114-dark-sourceStatus",
+                    "id": "room-collection-114-dark-sourceBypass",
                     "type": "component",
-                    "component": "transport.sourceStatus",
-                    "style": "textButton.consoleGhostDark",
-                    "width": 92,
+                    "component": "transport.sourceBypass",
+                    "style": "textButton.sourceControlDark",
+                    "width": 28,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 251
                   },
                   {
-                    "id": "room-collection-114-dark-sourceBypass",
+                    "id": "room-collection-114-dark-sourceStatus",
                     "type": "component",
-                    "component": "transport.sourceBypass",
-                    "style": "textButton.consoleGhostDark",
-                    "width": 28,
+                    "component": "transport.sourceStatus",
+                    "style": "textButton.sourceControlDark",
+                    "width": 92,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 252
@@ -8003,21 +8003,21 @@
                 "type": "row",
                 "children": [
                   {
-                    "id": "room-collection-46-dark-sourceStatus",
+                    "id": "room-collection-46-dark-sourceBypass",
                     "type": "component",
-                    "component": "transport.sourceStatus",
-                    "style": "textButton.consoleGhostDark",
-                    "width": 92,
+                    "component": "transport.sourceBypass",
+                    "style": "textButton.sourceControlDark",
+                    "width": 28,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 251
                   },
                   {
-                    "id": "room-collection-46-dark-sourceBypass",
+                    "id": "room-collection-46-dark-sourceStatus",
                     "type": "component",
-                    "component": "transport.sourceBypass",
-                    "style": "textButton.consoleGhostDark",
-                    "width": 28,
+                    "component": "transport.sourceStatus",
+                    "style": "textButton.sourceControlDark",
+                    "width": 92,
                     "height": 28,
                     "shrink": 0,
                     "focusOrder": 252
