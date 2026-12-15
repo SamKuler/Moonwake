@@ -18,7 +18,7 @@
         "$ref": "fonts.workspaceBody"
       },
       "fontSize": {
-        "$ref": "metrics.textSecondary"
+        "$ref": "metrics.textCaption"
       },
       "color": {
         "$ref": "colors.studio.muted"
@@ -43,7 +43,7 @@
         "$ref": "fonts.workspaceBody"
       },
       "fontSize": {
-        "$ref": "metrics.textSecondary"
+        "$ref": "metrics.textCaption"
       },
       "color": {
         "$ref": "colors.studio.muted"
@@ -68,7 +68,7 @@
         "$ref": "fonts.workspaceBody"
       },
       "fontSize": {
-        "$ref": "metrics.textSecondary"
+        "$ref": "metrics.textCaption"
       },
       "color": {
         "$ref": "colors.studio.muted"

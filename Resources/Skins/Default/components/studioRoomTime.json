@@ -9,7 +9,7 @@
         "anchor": "contentBounds",
         "inset": {
           "right": {
-            "$expr": "max(0, contentBounds.width - 40)"
+            "$expr": "max(0, contentBounds.width - 46)"
           }
         }
       },
@@ -17,7 +17,7 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceData"
+        "$ref": "fonts.workspaceControl"
       },
       "fontSize": {
         "$ref": "metrics.textSecondary"
@@ -36,7 +36,7 @@
         "anchor": "contentBounds",
         "inset": {
           "left": {
-            "$expr": "max(0, contentBounds.width - 40)"
+            "$expr": "max(0, contentBounds.width - 46)"
           }
         }
       },
@@ -44,7 +44,7 @@
         "$context": "text.secondary"
       },
       "font": {
-        "$ref": "fonts.workspaceData"
+        "$ref": "fonts.workspaceControl"
       },
       "fontSize": {
         "$ref": "metrics.textSecondary"

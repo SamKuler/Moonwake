@@ -8,9 +8,9 @@
       "frame": {
         "anchor": "contentBounds"
       },
-      "text": "VOLUME",
+      "text": { "$context": "text.primary" },
       "font": {
-        "$ref": "fonts.workspaceInstrumentLabel"
+        "$ref": "fonts.workspaceControl"
       },
       "fontSize": {
         "$ref": "metrics.textSecondary"
@@ -33,15 +33,15 @@
       "frame": {
         "anchor": "contentBounds"
       },
-      "text": "VOLUME",
+      "text": { "$context": "text.primary" },
       "font": {
-        "$ref": "fonts.workspaceInstrumentLabel"
+        "$ref": "fonts.workspaceControl"
       },
       "fontSize": {
         "$ref": "metrics.textSecondary"
       },
       "color": {
-        "$ref": "colors.listening.lyricsDetail"
+        "$ref": "colors.listening.muted"
       },
       "align": "right",
       "maxLines": 1,

@@ -13,9 +13,9 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceData"
+        "$ref": "fonts.workspaceControl"
       },
-      "fontSize": 11.5,
+      "fontSize": { "$ref": "metrics.textCompact" },
       "color": {
         "$ref": "colors.studio.muted"
       },

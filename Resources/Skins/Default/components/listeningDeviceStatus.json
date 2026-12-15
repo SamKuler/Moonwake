@@ -11,7 +11,7 @@
         "width": {
           "$expr": "bounds.width-26"
         },
-        "height": 34
+        "height": 36
       },
       "text": {
         "$context": "text.primary"
@@ -34,7 +34,7 @@
       "type": "ellipse",
       "frame": {
         "x": 9,
-        "y": 6,
+        "y": 7,
         "width": 4,
         "height": 4
       },

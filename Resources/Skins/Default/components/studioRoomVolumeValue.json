@@ -12,10 +12,10 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceData"
+        "$ref": "fonts.workspaceMedium"
       },
       "fontSize": {
-        "$ref": "metrics.textPageTitle"
+        "$ref": "metrics.textControl"
       },
       "color": {
         "$ref": "colors.studio.artworkTextShadow"
@@ -39,10 +39,10 @@
         "$context": "text.primary"
       },
       "font": {
-        "$ref": "fonts.workspaceData"
+        "$ref": "fonts.workspaceMedium"
       },
       "fontSize": {
-        "$ref": "metrics.textPageTitle"
+        "$ref": "metrics.textControl"
       },
       "color": {
         "$ref": "colors.studio.muted"

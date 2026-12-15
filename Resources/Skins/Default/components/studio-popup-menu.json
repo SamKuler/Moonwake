@@ -106,7 +106,7 @@
         "$ref": "fonts.workspaceMedium"
       },
       "fontSize": {
-        "$ref": "metrics.textCaption"
+        "$ref": "metrics.textCompact"
       },
       "color": {
         "$ref": "colors.studio.muted"

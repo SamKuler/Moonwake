@@ -59,10 +59,10 @@
         "anchor": "contentBounds",
         "inset": {
           "left": {
-            "$ref": "metrics.controlPaddingX"
+            "$ref": "metrics.navigationPaddingX"
           },
           "right": {
-            "$ref": "metrics.controlPaddingX"
+            "$ref": "metrics.navigationPaddingX"
           }
         }
       },
@@ -73,7 +73,7 @@
         "$ref": "fonts.workspaceControl"
       },
       "fontSize": {
-        "$ref": "metrics.textCompact"
+        "$ref": "metrics.textControl"
       },
       "color": {
         "$ref": "colors.studio.artworkTextShadow"
@@ -94,10 +94,10 @@
         "anchor": "contentBounds",
         "inset": {
           "left": {
-            "$ref": "metrics.controlPaddingX"
+            "$ref": "metrics.navigationPaddingX"
           },
           "right": {
-            "$ref": "metrics.controlPaddingX"
+            "$ref": "metrics.navigationPaddingX"
           }
         }
       },
@@ -108,7 +108,7 @@
         "$ref": "fonts.workspaceControl"
       },
       "fontSize": {
-        "$ref": "metrics.textCompact"
+        "$ref": "metrics.textControl"
       },
       "color": {
         "$ref": "colors.studio.lyricsDetail"

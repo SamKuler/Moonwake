@@ -15,7 +15,7 @@
         "$ref": "fonts.workspaceMedium"
       },
       "fontSize": {
-        "$ref": "metrics.textCompact"
+        "$ref": "metrics.textControl"
       },
       "color": {
         "$ref": "colors.listening.artworkTextShadow"
@@ -42,7 +42,7 @@
         "$ref": "fonts.workspaceMedium"
       },
       "fontSize": {
-        "$ref": "metrics.textCompact"
+        "$ref": "metrics.textControl"
       },
       "color": {
         "$ref": "colors.listening.text"

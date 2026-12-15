@@ -1176,7 +1176,7 @@
               "$ref": "fonts.workspaceData"
             },
             "fontSize": {
-              "$ref": "metrics.textSecondary"
+              "$ref": "metrics.textCaption"
             },
             "color": {
               "$ref": "colors.listening.muted"
