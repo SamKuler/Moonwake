@@ -55,62 +55,84 @@ public:
             expect (scheduler.observe (4, 11.0));
         }
 
-        beginTest ("autosave notices persist independently of transient notices and other errors");
+        beginTest ("A later success gets its own three-second reading time");
+        {
+            StatusFeedback feedback;
+            feedback.showSuccess ("Export completed", 1.0);
+            expect (! feedback.expire (3.9));
+            feedback.showSuccess ("Playlist imported", 3.9);
+            expect (! feedback.expire (4.0));
+            expect (feedback.expire (6.9));
+            expect (feedback.message().isEmpty());
+        }
+
+        beginTest ("Errors have six seconds even when the same failure is polled repeatedly");
         {
             using Source = StatusFeedback::ErrorSource;
             StatusFeedback feedback;
             feedback.showSuccess ("Export completed", 1.0);
-            expect (! feedback.expireSuccess (7.9));
-            expect (feedback.expireSuccess (8.0));
-            expect (feedback.message().isEmpty());
-
-            expect (feedback.setError (Source::autoSave, "State folder is read-only"));
-            feedback.showSuccess ("Export completed", 9.0);
-            expect (! feedback.expireSuccess (120.0));
+            expect (feedback.setError (Source::autoSave, "State folder is read-only", 2.0));
+            feedback.showSuccess ("Playlist imported", 3.0);
+            expect (! feedback.expire (5.0));
+            expect (! feedback.setError (Source::autoSave, "State folder is read-only", 7.0));
             expectEquals (feedback.message(), juce::String ("State folder is read-only"));
-            expect (feedback.setError (Source::remotePlayback, "Connection lost"));
-            expectEquals (feedback.message(), juce::String ("Connection lost"));
-            expect (feedback.setError (Source::remotePlayback, {}));
-            expectEquals (feedback.message(), juce::String ("State folder is read-only"));
-            expect (feedback.setError (Source::operation, "Import failed"));
-            expect (feedback.setError (Source::autoSave, {}));
-            expectEquals (feedback.message(), juce::String ("Import failed"));
-            expect (feedback.dismissError (feedback.error()->sequence));
+            expect (! feedback.expire (7.99));
+            expect (feedback.expire (8.0));
+            expect (! feedback.setError (Source::autoSave, "State folder is read-only", 9.0));
             expect (feedback.message().isEmpty());
+            feedback.showSuccess ("Export completed", 10.0);
+            expect (feedback.setError (Source::autoSave, {}, 11.0));
+            expect (feedback.expire (13.0));
         }
 
-        beginTest ("dismiss acknowledges repeated autosave failures until the error changes or recurs");
+        beginTest ("Each pending error gets reading time when it becomes visible");
+        {
+            using Source = StatusFeedback::ErrorSource;
+            StatusFeedback feedback;
+            feedback.setError (Source::autoSave, "Save failed", 0.0);
+            feedback.setError (Source::remotePlayback, "Connection lost", 1.0);
+            feedback.setError (Source::operation, "Import failed", 2.0);
+            expect (feedback.setError (Source::remotePlayback, {}, 5.0));
+            expect (! feedback.expire (7.99));
+            expect (feedback.expire (8.0));
+            expectEquals (feedback.message(), juce::String ("Save failed"));
+            expect (! feedback.expire (13.99));
+            expect (feedback.expire (14.0));
+            expect (feedback.message().isEmpty());
+            expect (feedback.setError (Source::operation, "Import failed", 15.0));
+            expect (feedback.expire (21.0));
+        }
+
+        beginTest ("Dismiss acknowledges a background failure until it changes or recurs");
         {
             using Source = StatusFeedback::ErrorSource;
             StatusFeedback feedback;
             expect (feedback.setError (Source::autoSave, "State folder is read-only"));
-            const auto dismissed = feedback.error()->sequence;
-            expect (feedback.dismissError (dismissed));
+            expect (feedback.dismissCurrent());
             expect (! feedback.setError (Source::autoSave, "State folder is read-only"));
             expect (feedback.message().isEmpty());
-
+            expect (feedback.setError (Source::autoSave, "Disk full"));
+            expectEquals (feedback.message(), juce::String ("Disk full"));
             expect (feedback.setError (Source::autoSave, {}));
-            expect (feedback.setError (Source::autoSave, "State folder is read-only"));
-            expect (! feedback.dismissError (dismissed));
-            expectEquals (feedback.message(), juce::String ("State folder is read-only"));
+            expect (feedback.setError (Source::autoSave, "Disk full"));
+            expectEquals (feedback.message(), juce::String ("Disk full"));
         }
 
-        beginTest ("Escape dismisses the visible error when a skin omits notification actions");
+        beginTest ("Dismiss only acknowledges the current notice, independent of the skin");
         {
             using Source = StatusFeedback::ErrorSource;
             StatusFeedback feedback;
             expect (feedback.setError (Source::autoSave, "State folder is read-only"));
             expect (feedback.setError (Source::remotePlayback, "Connection lost"));
-            expect (! feedback.dismissFromEscape (true));
-            expectEquals (feedback.message(), juce::String ("Connection lost"));
-            expect (feedback.dismissFromEscape (false));
+            expect (feedback.dismissCurrent());
             expectEquals (feedback.message(), juce::String ("State folder is read-only"));
             expect (! feedback.setError (Source::remotePlayback, "Connection lost"));
             expect (feedback.setError (Source::autoSave, {}));
             expect (feedback.message().isEmpty());
             feedback.showSuccess ("Export completed", 1.0);
-            expect (feedback.dismissFromEscape (false));
+            expect (feedback.dismissCurrent());
             expect (feedback.message().isEmpty());
+            expect (! feedback.dismissCurrent());
         }
 
         beginTest ("Preference stores clear their own errors even when the diagnostic text matches");

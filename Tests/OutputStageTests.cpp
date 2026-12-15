@@ -1,10 +1,15 @@
+#include "app/PlayerViewState.h"
+#include "audio/SpatialMonitor.h"
 #include "skin/SkinBuiltInPackages.h"
 #include "skin/SkinCompiler.h"
 #include "skin/SkinRenderCompiler.h"
 #include "skin/SkinSchemaValidator.h"
 #include "ui/JuceSkinAdapter.h"
 #include "ui/OutputStageComponent.h"
+#include "ui/OutputSpeakerPosition.h"
+#include "ui/SpatialRoomView.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -17,7 +22,11 @@ struct OutputFaultSink final : SkinRuntimeFaultSink
 
 juce::Image drawOutput (const SkinRenderStyleEntry& style, OutputLayout layout,
                         std::array<float, maximumOutputChannels> peaks, int width, int height,
-                        OutputFaultSink& sink, juce::Colour background = juce::Colours::transparentBlack)
+                        OutputFaultSink& sink, juce::Colour background = juce::Colours::transparentBlack,
+                        OutputStageComponent::MeterMode mode = OutputStageComponent::MeterMode::peak,
+                        OutputMeterReadings readings = {},
+                        OutputStageComponent::SpeakerView view = OutputStageComponent::SpeakerView::standard,
+                        juce::String device = "Built-in Output", juce::String format = {})
 {
     SkinRenderer renderer;
     JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget, const juce::String&)
@@ -25,9 +34,11 @@ juce::Image drawOutput (const SkinRenderStyleEntry& style, OutputLayout layout,
     OutputStageComponent output;
     output.setBounds (0, 0, width, height);
     output.setLookAndFeel (&adapter);
-    output.setMeterMode (OutputStageComponent::MeterMode::peak);
-    output.setState (layout, WorkspaceMode::studio, true, "Track", "Built-in Output",
-                     getChannelCount (layout), peaks);
+    output.setMeterMode (mode);
+    output.setSpeakerView (view);
+    output.setState (layout, WorkspaceMode::studio, true, "Track", device,
+                     getChannelCount (layout), peaks, format);
+    output.setMeterReadings (readings);
     juce::Image image (juce::Image::ARGB, width, height, true);
     {
         juce::Graphics graphics (image);
@@ -110,6 +121,44 @@ public:
             }
         }
 
+        beginTest ("Listening format follows the open output and the active renderer");
+        {
+            PlayerViewState state;
+            state.selectedTrackSampleRate = 96000;
+            state.audioSampleRate = 44100;
+            state.audioDeviceName = "DAC";
+            expect (OutputStageComponent::deviceFormat (state).isEmpty());
+            state.availableOutputChannels = 8;
+            expectEquals (OutputStageComponent::deviceFormat (state), juce::String::fromUTF8 ("44.1 kHz · Stereo"));
+            state.audioSampleRate = 22050;
+            expectEquals (OutputStageComponent::deviceFormat (state), juce::String::fromUTF8 ("22.05 kHz · Stereo"));
+            state.outputLayout = OutputLayout::fiveOneTwo;
+            state.audioSampleRate = 48000;
+            expectEquals (OutputStageComponent::deviceFormat (state), juce::String::fromUTF8 ("48 kHz · 5.1.2"));
+
+            Spatial::Monitor monitor;
+            Spatial::Parameters settings;
+            settings.headphones = true;
+            settings.mode = Spatial::Mode::virtualStereo;
+            monitor.input = Spatial::Input::stereo;
+            const auto rendering = [&] { return OutputStageComponent::renderingDescription (state, monitor, settings); };
+            state.isPlaying = true;
+            expect (rendering().isEmpty());
+            state.outputLayout = OutputLayout::stereo;
+            expectEquals (rendering(), juce::String ("HRTF"));
+            settings.mode = Spatial::Mode::direct;
+            expect (rendering().isEmpty());
+            monitor.input = Spatial::Input::objects;
+            expect (rendering().isEmpty());
+            monitor.binaural = true;
+            monitor.layout = OutputLayout::sevenOneFour;
+            expectEquals (rendering(), juce::String ("7.1.4 HRTF"));
+            monitor.native = true;
+            expectEquals (rendering(), juce::String ("Native HRTF"));
+            state.isPlaying = false;
+            expect (rendering().isEmpty());
+        }
+
         beginTest ("Default compiles and renders compact dB meters for every actual output layout");
         {
             SkinValidationReport report;
@@ -162,6 +211,260 @@ public:
                     expectEquals (representedChannels, getChannelCount (layout), "every channel including heights must render");
                     expect (! sink.failed, toString (layout));
                 }
+
+            beginTest ("Listening meters follow channel levels, with an independent output device and format");
+            for (const auto* styleName : { "outputStage.listeningRoomMeters", "outputStage.darkListeningRoomMeters" })
+            {
+                const auto* room = skin->resolveStyle (SkinRenderTarget::outputStage, styleName);
+                expect (room != nullptr, styleName);
+                if (room == nullptr) continue;
+                OutputFaultSink sink;
+                OutputMeterReadings levels;
+                levels.available = true;
+                for (const int width : { 320, 806, 992 })
+                {
+                    for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo,
+                                               OutputLayout::sevenOneTwo, OutputLayout::nineOneSix })
+                    {
+                        levels.channels = getChannelCount (layout);
+                        const auto draw = [&] (juce::String device, juce::String format)
+                        {
+                            return drawOutput (*room, layout, {}, width, 100, sink, background,
+                                OutputStageComponent::MeterMode::rms, levels, OutputStageComponent::SpeakerView::standard,
+                                device, format);
+                        };
+                        const auto silent = draw ("DAC", "48 kHz");
+                        for (int channel = 0; channel < levels.channels; ++channel)
+                        {
+                            levels.rms[static_cast<size_t> (channel)] = 0.4f;
+                            expect (changedPixels (silent, draw ("DAC", "48 kHz")) > 0, toString (layout));
+                            levels.rms[static_cast<size_t> (channel)] = 0.0f;
+                        }
+                        if (width < 600) continue;
+                        levels.maxTruePeak[0] = 0.75f;
+                        expectEquals (changedPixels (silent, draw ("DAC", "48 kHz")), 0);
+                        levels.maxTruePeak[0] = 0.0f;
+                        expect (changedPixels (silent, draw ("Headphones", "48 kHz")) > 0);
+                        expect (changedPixels (silent, draw ("DAC", "96 kHz")) > 0);
+                    }
+                }
+                expect (! sink.failed, styleName);
+            }
+
+            beginTest ("Every speaker has a distinct position in both surround views");
+            for (const auto& description : outputLayouts())
+            {
+                const auto& channels = description.channels;
+                if (channels.size() <= 2) continue;
+                const SpeakerMeterLayout plan (channels.getChannelTypes());
+                for (int i = 0; i < channels.size(); ++i)
+                {
+                    const auto& a = plan.speakers[static_cast<size_t> (i)];
+                    expect (juce::isPositiveAndBelow (a.bankIndex, a.bankCount), description.id);
+                    for (int j = 0; j < i; ++j)
+                    {
+                        const auto& b = plan.speakers[static_cast<size_t> (j)];
+                        expect (std::abs (a.x - b.x) > 0.18f || std::abs (a.y - b.y) > 0.23f, description.id);
+                    }
+                }
+            }
+
+            beginTest ("Speaker fronts aim at the listening position across all surround layouts");
+            for (const auto& description : outputLayouts())
+            {
+                const auto channels = description.channels.getChannelTypes();
+                if (channels.size() <= 2) continue;
+                const SpeakerMeterLayout plan (channels);
+                for (int i = 0; i < channels.size(); ++i)
+                {
+                    const auto& speaker = plan.speakers[static_cast<size_t> (i)];
+                    const bool sub = channels[i] == juce::AudioChannelSet::LFE;
+                    const auto box = SpatialRoom::outputCabinet (speaker, sub);
+                    const float targetY = sub ? box.centre.y : SpatialRoom::listener.y;
+                    const auto distance = std::hypot (box.centre.x, targetY - box.centre.y, box.centre.z);
+                    const auto atListener = box.point (0, 0, distance);
+                    const auto channel = juce::String (description.id) + " " + juce::AudioChannelSet::getChannelTypeName (channels[i]);
+                    expectWithinAbsoluteError (atListener.x, 0.0f, 0.0001f, channel);
+                    expectWithinAbsoluteError (atListener.y, targetY, 0.0001f, channel);
+                    expectWithinAbsoluteError (atListener.z, 0.0f, 0.0001f, channel);
+                    if (speaker.bankRow == 1 && ! sub)
+                        expect (box.front.y < 0 && box.up.y > 0, channel);
+                    else
+                        expectWithinAbsoluteError (box.point (0, -box.halfSize.y, 0).y,
+                                                   SpatialRoom::floorY, 0.0001f, channel);
+                }
+            }
+
+            beginTest ("Rotating a prepared room keeps level changes on the original speaker");
+            {
+                const auto channels = toAudioChannelSet (OutputLayout::nineOneSix).getChannelTypes();
+                const SpeakerMeterLayout plan (channels);
+                std::array<SpatialRoom::Speaker, 16> speakers;
+                std::array<SpatialRoom::Level, 16> levels;
+                levels.fill ({ -60, -60 });
+                for (size_t i = 0; i < speakers.size(); ++i)
+                {
+                    const auto channel = channels[static_cast<int> (i)];
+                    speakers[i] = { SpatialRoom::outputCabinet (plan.speakers[i], channel == juce::AudioChannelSet::LFE),
+                                    juce::AudioChannelSet::getAbbreviatedChannelTypeName (channel) };
+                }
+                SpatialRoom::Style palette;
+                palette.well = juce::Colours::black;
+                palette.ink = palette.bed = palette.height = palette.bass = juce::Colours::white;
+                auto reversed = speakers;
+                std::reverse (reversed.begin(), reversed.end());
+                for (float turn : { 0.0f, juce::MathConstants<float>::pi })
+                {
+                    auto camera = SpatialRoom::home;
+                    camera.yaw += turn;
+                    const juce::Rectangle<int> area (1064, 578);
+                    const SpatialRoom::View room (area, camera, palette.font, speakers);
+                    const SpatialRoom::View reverseRoom (area, camera, palette.font, reversed);
+                    const auto render = [&] (const SpatialRoom::View& view)
+                    {
+                        juce::Image image (juce::Image::ARGB, area.getWidth(), area.getHeight(), true);
+                        juce::Graphics g (image);
+                        view.draw (g, palette, levels, true);
+                        return image;
+                    };
+                    const auto silent = render (room);
+                    for (size_t i = 0; i < speakers.size(); ++i)
+                    {
+                        levels[i] = { -6, -3 };
+                        const auto active = render (room);
+                        const auto centre = room.project (speakers[i].cabinet.centre).roundToInt();
+                        const auto box = juce::Rectangle<int> (10, 10).withCentre (centre);
+                        expect (changedPixels (active.getClippedImage (box), silent.getClippedImage (box)) > 0, speakers[i].label);
+
+                        // The same physical speaker must light up regardless of buffer order, even in an overlap.
+                        std::reverse (levels.begin(), levels.end());
+                        expectEquals (changedPixels (active, render (reverseRoom)), 0, speakers[i].label);
+                        levels.fill ({ -60, -60 });
+                    }
+                }
+            }
+
+            beginTest ("The 9.1.6 map and grouped meters preserve all 16 independent signals");
+            using View = OutputStageComponent::SpeakerView;
+            using Mode = OutputStageComponent::MeterMode;
+            const auto* surround = skin->resolveStyle (SkinRenderTarget::outputStage, "outputStage.consoleSurround");
+            expect (surround != nullptr);
+            if (! surround) return;
+            for (const auto view : { View::spatial, View::grouped })
+            {
+                OutputFaultSink sink;
+                OutputMeterReadings readings;
+                readings.available = true;
+                readings.channels = 16;
+                const auto draw = [&] (Mode mode)
+                {
+                    return drawOutput (*surround, OutputLayout::nineOneSix, {}, 156, 60, sink, background, mode, readings, view);
+                };
+                const auto silent = draw (Mode::rms);
+                std::vector<juce::Rectangle<int>> signals;
+                for (size_t index = 0; index < 16; ++index)
+                {
+                    readings.rms.fill (0);
+                    readings.rms[index] = 0.1f;
+                    const auto level = draw (Mode::rms);
+                    juce::Rectangle<int> changed;
+                    for (int y = 0; y < level.getHeight(); ++y)
+                        for (int x = 0; x < level.getWidth(); ++x)
+                            if (level.getPixelAt (x,y) != silent.getPixelAt (x,y))
+                                changed = changed.getUnion ({ x, y, 1, 1 });
+                    expect (! changed.isEmpty());
+                    for (const auto& other : signals) expect (! other.intersects (changed));
+                    signals.push_back (changed);
+                    readings.truePeak[index] = 0.8f;
+                    expect (changedPixels (level, draw (Mode::rms)) > 0);
+                    readings.truePeak[index] = 0;
+                }
+                const auto sampleOnly = draw (Mode::peak);
+                readings.truePeak.back() = 1.1f;
+                const auto transient = draw (Mode::rms);
+                readings.rms.back() = 0.5f;
+                expect (changedPixels (transient, draw (Mode::rms)) > 0,
+                        "A true peak over still leaves the RMS level readable");
+                expectEquals (changedPixels (sampleOnly, draw (Mode::peak)), 0,
+                              "The peak view ignores RMS and true peak");
+                const auto quiet = draw (Mode::loudness);
+                readings.integratedLufs = -23.0;
+                expect (changedPixels (quiet, draw (Mode::loudness)) > 0);
+                expect (! sink.failed);
+            }
+
+            beginTest ("Master keeps each output visible below the front gauges and loudness readouts");
+            for (const auto* packageSkin : { foundation.get(), skin.get() })
+            {
+                const auto* master = packageSkin->resolveStyle (SkinRenderTarget::outputStage, "outputStage.consoleMaster");
+                expect (master != nullptr);
+                if (! master) continue;
+                for (const auto size : { juce::Point<int> (160, 60), juce::Point<int> (198, 60), juce::Point<int> (202, 94) })
+                    for (const auto layout : { OutputLayout::mono, OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo,
+                                               OutputLayout::sevenOneTwo, OutputLayout::nineOneSix })
+                    {
+                        OutputFaultSink sink;
+                        OutputMeterReadings readings;
+                        readings.channels = getChannelCount (layout);
+                        readings.available = true;
+                        const auto draw = [&] (Mode mode)
+                        {
+                            return drawOutput (*master, layout, {}, size.x, size.y, sink, background, mode, readings);
+                        };
+                        const auto horizontal = readings.channels <= 2;
+                        const auto split = horizontal ? size.y - 15 : juce::roundToInt (0.56 * size.y);
+                        const auto upper = juce::Rectangle<int> (0, 0, size.x, split);
+                        const auto lower = juce::Rectangle<int> (0, split, size.x, size.y - split);
+                        const auto changes = [&] (const auto& a, const auto& b, juce::Rectangle<int> region)
+                        {
+                            return changedPixels (a.getClippedImage (region), b.getClippedImage (region));
+                        };
+                        const auto silent = draw (Mode::peak);
+                        for (int i = 0; i < readings.channels; ++i)
+                        {
+                            readings.samplePeak.fill (0.0f);
+                            readings.samplePeak[static_cast<size_t> (i)] = 0.5f;
+                            const auto image = draw (Mode::peak);
+                            const auto left = i * size.x / readings.channels;
+                            const auto right = (i + 1) * size.x / readings.channels;
+                            const auto channel = lower.withLeft (left).withRight (right);
+                            const auto changed = changes (image, silent, channel);
+                            expect (changed > 0, toString (layout) + " output " + juce::String (i));
+                            expectEquals (changes (image, silent, lower), changed, "Other outputs remain silent");
+                            expect ((changes (image, silent, upper) > 0) == (i < 2), "Front gauges follow L and R");
+                        }
+                        const auto last = static_cast<size_t> (readings.channels - 1);
+                        const auto silentRms = draw (Mode::rms);
+                        readings.rms[last] = 0.03f;
+                        const auto rms = draw (Mode::rms);
+                        expect (changes (rms, silentRms, lower) > 0, "RMS body");
+                        expectEquals (changes (rms, silentRms, upper), 0, "RMS changes leave the VU needles in place");
+                        readings.truePeak[last] = 0.6f;
+                        const auto tp = draw (Mode::rms);
+                        expect (changes (tp, rms, lower) > 0, "True peak marker");
+                        expectEquals (changes (tp, rms, upper), 0, "True peaks leave the VU needles in place");
+                        if (horizontal)
+                        {
+                            const auto rail = lower.withLeft (size.x - size.x / readings.channels);
+                            const auto start = rail.withWidth (rail.getWidth() / 2);
+                            const auto end = rail.withTrimmedLeft (rail.getWidth() * 3 / 4);
+                            expect (changes (rms, silentRms, start) > 0 && changes (rms, silentRms, end) == 0,
+                                    "The RMS bar fills from the left");
+                            expectEquals (changes (tp, rms, end), changes (tp, rms, lower),
+                                          "The true peak sits ahead of the RMS bar on the same channel");
+                        }
+                        readings.vu[0] = juce::Decibels::decibelsToGain (-18.0f);
+                        const auto vu = draw (Mode::rms);
+                        expect (changes (vu, tp, upper) > 0, "The front needle follows VU");
+                        expectEquals (changes (vu, tp, lower), 0, "VU leaves the RMS bar and true peak marker in place");
+                        const auto loudness = draw (Mode::loudness);
+                        readings.samplePeak.fill (0.0f);
+                        expect (changes (draw (Mode::loudness), loudness, lower) > 0, "Peaks stay live in Loudness");
+                        readings.integratedLufs = -16.0;
+                        expect (changes (draw (Mode::loudness), loudness, upper) > 0, "Integrated LUFS");
+                        expect (! sink.failed, toString (layout));
+                    }
+            }
         }
     }
 };
@@ -171,7 +474,7 @@ public:
     VuReferenceTests() : UnitTest ("VU reference", "skin") {}
     void runTest() override
     {
-        beginTest ("Tape needle reference follows calibrated RMS while the source readings remain unchanged");
+        beginTest ("Tape needle deflection follows calibrated VU independently of RMS");
         SkinValidationReport report;
         const auto fp = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
         const auto foundation = fp ? SkinCompiler::compile (*fp, {}, report) : nullptr;
@@ -195,8 +498,8 @@ public:
             OutputMeterReadings readings;
             readings.available = true;
             readings.channels = 2;
-            readings.rms[0] = static_cast<float> (std::pow (10.0, leftDb / 20.0) / std::sqrt (2.0));
-            readings.rms[1] = static_cast<float> (std::pow (10.0, rightDb / 20.0) / std::sqrt (2.0));
+            readings.vu[0] = static_cast<float> (juce::Decibels::decibelsToGain (leftDb));
+            readings.vu[1] = static_cast<float> (juce::Decibels::decibelsToGain (rightDb));
             output.setMeterReadings (readings);
             output.setVuReferenceDb (reference);
             juce::Image image (juce::Image::ARGB, 320, 140, true);
@@ -213,7 +516,25 @@ public:
                         - static_cast<int> (b.getPixelAt (x, y).getAlpha())) > 5) ++changed;
             return changed;
         };
+        // The Tape face has fixed radial ticks on its 320 x 140 layout. Measure the
+        // painted needle above the pivot, excluding the hub and channel labels.
+        const auto angle = [] (const juce::Image& image)
+        {
+            double xMoment = 0.0, yMoment = 0.0;
+            for (int y = 0; y < 90; ++y)
+                for (int x = 0; x < 160; ++x)
+                {
+                    const auto alpha = image.getPixelAt (x, y).getAlpha();
+                    xMoment += (x + 0.5 - 80.0) * alpha;
+                    yMoment += (100.6542 - y - 0.5) * alpha;
+                }
+            return juce::radiansToDegrees (std::atan2 (xMoment, yMoment));
+        };
         const auto zero = draw (-18, -18, -18);
+        expectWithinAbsoluteError (angle (zero), 17.16, 0.4);
+        expectWithinAbsoluteError (angle (draw (-18, -33, -18)), -42.05, 0.4, "The -15 VU tick follows linear needle deflection");
+        expectWithinAbsoluteError (angle (draw (-18, -21, -18)), -3.87, 0.4, "The -3 VU tick follows linear needle deflection");
+        expectWithinAbsoluteError (angle (draw (-18, -15, -18)), 46.88, 0.4);
         for (const auto reference : vuReferenceLevelsDb)
         {
             expect (difference (zero, draw (reference, reference, reference), 0, 320) <= 4,

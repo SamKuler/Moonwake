@@ -1,14 +1,38 @@
 #include "AlbumArtworkComponent.h"
 
 #include "JuceSkinAdapter.h"
+#include "VinylArm.h"
+#include "skin/SkinComponentBindings.h"
 
 #include <cmath>
+#include <limits>
+#include <utility>
 
 namespace
 {
-constexpr juce::Point<float> tonearmPivot { 0.89f, 0.11f };
-const juce::Point<float> restingNeedle { 0.757f + 0.08f * std::cos (2.29f), 0.630f + 0.08f * std::sin (2.29f) };
+// In record diameters, with zero angle pointing straight down from the bearing.
+const auto tonearmPivot = juce::Point<float> (.5f, .5f) + VinylArm::pivot / VinylArm::diameter;
+constexpr float armLength = VinylArm::length / VinylArm::diameter;
 constexpr double playbackMoveMilliseconds = 720.0;
+constexpr double recordSpeed = juce::MathConstants<double>::twoPi / 1.8; // 33 1/3 rpm
+
+void wind (TapeMachineArtwork::Frame& frame, double seconds, double progress,
+           double maxDistance = std::numeric_limits<double>::max())
+{
+    const auto distance = std::clamp ((seconds - frame.positionSeconds) * TapeMachineArtwork::travelPerSecond,
+                                      -maxDistance, maxDistance);
+    const auto turn = [&] (bool supply)
+    {
+        return 2.0 * distance / (TapeMachineArtwork::tapeRadius (frame.progress, supply)
+                               + TapeMachineArtwork::tapeRadius (progress, supply));
+    };
+    frame.supplyAngle += turn (true);
+    frame.takeupAngle += turn (false);
+    frame.travel += distance;
+    frame.positionSeconds = seconds;
+    frame.progress = progress;
+}
+
 float ease (double value)
 {
     const auto t = static_cast<float> (juce::jlimit (0.0, 1.0, value));
@@ -26,7 +50,7 @@ AlbumArtworkComponent::AlbumArtworkComponent (Display mode) : display (mode)
     open.setColour (juce::DrawableButton::backgroundOnColourId, juce::Colours::transparentBlack);
     open.setMouseCursor (juce::MouseCursor::PointingHandCursor);
     open.setEnabled (false);
-    if (display == Display::ambience)
+    if (display != Display::cover)
     {
         setInterceptsMouseClicks (false, false);
         setAccessible (false);
@@ -37,7 +61,7 @@ AlbumArtworkComponent::~AlbumArtworkComponent() { tapeMachine.onReady = {}; }
 
 void AlbumArtworkComponent::setOpenAction (std::function<void()> action)
 {
-    if (display == Display::ambience) return;
+    if (display != Display::cover) return;
     open.onClick = std::move (action);
     const bool interactive = open.onClick != nullptr;
     open.setEnabled (interactive);
@@ -45,7 +69,520 @@ void AlbumArtworkComponent::setOpenAction (std::function<void()> action)
     setMouseCursor (interactive ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
 }
 
-void AlbumArtworkComponent::resized() { open.setBounds (getLocalBounds()); }
+void AlbumArtworkComponent::resized()
+{
+    cancelGesture();
+    scene.geometry = {};
+    open.setBounds (getLocalBounds());
+}
+
+void AlbumArtworkComponent::setTransport (Transport controls)
+{
+    if (transport != controls)
+    {
+        cancelGesture();
+        transport = controls;
+        updateDeckFocus();
+    }
+    if (scene.panel.pressed != Part::none && ! available (scene.panel.pressed)) cancelGesture();
+    if (scene.panel.hover != Part::none && ! available (scene.panel.hover)) hover (Part::none);
+    if (controls.volume != nullptr && ! juce::approximatelyEqual (scene.panel.gain, static_cast<float> (controls.volume->getValue())))
+    {
+        scene.panel.gain = static_cast<float> (controls.volume->getValue());
+        repaint();
+    }
+}
+
+double AlbumArtworkComponent::speedRatio() const
+{
+    if (artworkStyle == ArtworkStyle::vinyl) return sourceEffects.vinyl.ratio();
+    if (artworkStyle == ArtworkStyle::tapeMachine) return sourceEffects.tape.ratio();
+    return 1;
+}
+
+void AlbumArtworkComponent::setSourceEffects (SourceEffects value, bool supported)
+{
+    if (sourceEffects == value && supported == rateAvailable) return;
+    sourceEffects = value;
+    rateAvailable = supported;
+    mediaRate = supported ? value.playbackRate() : 1.;
+    scene.deck.vinyl = value.vinyl;
+    scene.deck.speedEnabled = supported && value.active (SourceDeck::vinyl);
+    updateRotationTimer();
+    repaint();
+}
+
+void AlbumArtworkComponent::editVinyl (VinylSource value)
+{
+    auto next = sourceEffects;
+    next.vinyl = value;
+    if (next == sourceEffects) return;
+    setSourceEffects (next, rateAvailable);
+    if (onSourceEffectsChange) onSourceEffectsChange (next);
+}
+
+void AlbumArtworkComponent::setSpeedTrim (float percent)
+{
+    auto next = sourceEffects;
+    next.setTrim (SourceDeck::vinyl, percent);
+    editVinyl (next.vinyl);
+}
+
+void AlbumArtworkComponent::toggleRecordSpeed()
+{
+    auto next = sourceEffects.vinyl;
+    next.fast = ! next.fast;
+    editVinyl (next);
+}
+
+bool AlbumArtworkComponent::animateDeck (double elapsed, bool snap)
+{
+    auto& d = scene.deck;
+    bool moving = false;
+    const auto approach = [&] (float& value, bool enabled, double time)
+    {
+        const float target = enabled ? 1.f : 0.f;
+        const auto distance = static_cast<float> (elapsed / time);
+        value = snap ? target : std::clamp (target, value - distance, value + distance);
+        moving |= ! juce::approximatelyEqual (value, target);
+    };
+    approach (d.selector, d.vinyl.fast, 135);
+    approach (d.key, scene.panel.pressed == Part::play && scene.panel.hover == Part::play, 65);
+    approach (d.lamp, d.illuminated, 215);
+    approach (d.latch, d.vinyl.locked, 90);
+    approach (d.pilot, playbackActive, 110);
+    return moving;
+}
+
+void AlbumArtworkComponent::updateDeckFocus()
+{
+    const auto interactive = artworkStyle != ArtworkStyle::cover && transport.play != nullptr;
+    const auto name = artworkStyle == ArtworkStyle::vinyl ? "Record player" : "Tape machine";
+    if (interactive == getWantsKeyboardFocus() && (! interactive || getTitle() == name)) return;
+    setWantsKeyboardFocus (interactive);
+    setTitle (interactive ? name : "");
+    setDescription (interactive ? "Space to play or pause. Left or right to seek, Shift with left or right to change tracks. Up or down adjusts volume." : "");
+    invalidateAccessibilityHandler();
+}
+
+bool AlbumArtworkComponent::activate (Part part)
+{
+    auto* button = buttonFor (part);
+    if (! available (part) || button == nullptr || ! button->onClick) return false;
+    if (button->getClickingTogglesState()) button->triggerClick();
+    else button->onClick();
+    return true;
+}
+
+bool AlbumArtworkComponent::keyPressed (const juce::KeyPress& key)
+{
+    if (! getWantsKeyboardFocus() || key.getModifiers().isCommandDown()
+        || key.getModifiers().isCtrlDown() || key.getModifiers().isAltDown()) return false;
+    const auto code = key.getKeyCode();
+    if (code == juce::KeyPress::spaceKey || code == juce::KeyPress::returnKey) return activate (Part::play);
+    if (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey)
+    {
+        const bool forward = code == juce::KeyPress::rightKey;
+        if (key.getModifiers().isShiftDown()) return activate (forward ? Part::next : Part::previous);
+        if (! available (Part::ruler)) return false;
+        transport.seek->setValue ((targetPosition + (forward ? 5.0 : -5.0)) / playbackDuration, juce::sendNotificationSync);
+        return true;
+    }
+    if ((code == juce::KeyPress::upKey || code == juce::KeyPress::downKey) && available (Part::volume))
+    {
+        adjustVolume (transport.volume->getValue() + (code == juce::KeyPress::upKey ? .02 : -.02));
+        return true;
+    }
+    return false;
+}
+
+std::unique_ptr<juce::AccessibilityHandler> AlbumArtworkComponent::createAccessibilityHandler()
+{
+    if (! getWantsKeyboardFocus()) return Component::createAccessibilityHandler();
+    juce::AccessibilityActions actions;
+    actions.addAction (juce::AccessibilityActionType::press, [this] { activate (Part::play); });
+    return std::make_unique<juce::AccessibilityHandler> (*this, juce::AccessibilityRole::button, std::move (actions));
+}
+
+juce::Button* AlbumArtworkComponent::buttonFor (Part part) const
+{
+    if (part == Part::play || part == Part::cue) return transport.play;
+    if (part == Part::previous) return transport.previous;
+    if (part == Part::next) return transport.next;
+    if (part == Part::shuffle) return transport.shuffle;
+    if (part == Part::repeat) return transport.repeat;
+    if (part == Part::queue) return transport.queue;
+    if (part == Part::processing) return transport.processing;
+    return nullptr;
+}
+
+bool AlbumArtworkComponent::available (Part part) const
+{
+    if (! isEnabled() || ! isShowing()) return false;
+    if (part == Part::sleeve)
+        return presentation.threeDimensional || (artworkStyle == ArtworkStyle::tapeMachine && onToggleTapeSleeve);
+    if (artworkStyle == ArtworkStyle::cover) return false;
+    if (part == Part::lamp || part == Part::rpm || part == Part::lock || part == Part::pitch)
+        return artworkStyle == ArtworkStyle::vinyl && presentation.threeDimensional;
+    if (auto* button = buttonFor (part)) return button->isEnabled();
+    if (part == Part::reference) return transport.reference != nullptr && transport.reference->isEnabled();
+    if (part == Part::volume) return transport.volume != nullptr && transport.volume->isEnabled();
+    const auto canSeek = part == Part::supply || part == Part::takeup || part == Part::record
+        || part == Part::pickup || part == Part::ruler;
+    return canSeek && hasPlaybackPosition && transport.seek != nullptr && transport.seek->isEnabled();
+}
+
+void AlbumArtworkComponent::hover (Part part)
+{
+    if (part == scene.panel.hover) return;
+    scene.panel.hover = part;
+    auto cursor = juce::MouseCursor::PointingHandCursor;
+    juce::String hint;
+    if (part == Part::sleeve)
+    {
+        if (presentation.threeDimensional && (presentation.showCover || artworkStyle == ArtworkStyle::cover))
+        {
+            cursor = juce::MouseCursor::DraggingHandCursor;
+            hint = "Drag to turn the cover. Alt-click to reset.";
+            if (artworkStyle == ArtworkStyle::tapeMachine) hint += " Click to fold.";
+        }
+        else hint = presentation.showCover ? "Return cover to the tape deck" : "Enlarge cover";
+    }
+    else if (part == Part::cue) hint = playbackActive ? "Lift stylus and pause" : "Lower stylus and play";
+    else if (part == Part::lamp) hint = "Toggle cue light";
+    else if (part == Part::pitch || part == Part::rpm || part == Part::lock)
+    {
+        if (part == Part::pitch)
+        {
+            cursor = juce::MouseCursor::UpDownResizeCursor;
+            hint = "Drag or scroll to adjust pitch. Shift for fine control. Double-click to centre.";
+        }
+        else if (part == Part::rpm) hint = "Switch between 33 1/3 and 45 RPM";
+        else hint = scene.deck.vinyl.locked ? "Restore pitch trim" : "Lock to the selected RPM";
+        if (! scene.deck.speedEnabled)
+            hint += rateAvailable ? " Visual only. Enable in Artwork options." : " Visual only for this source.";
+    }
+    else if (auto* button = buttonFor (part)) hint = button->getTooltip();
+    else if (part == Part::volume)
+    {
+        cursor = juce::MouseCursor::UpDownResizeCursor;
+        hint = "Drag or scroll to adjust volume. Hold Shift for fine control.";
+    }
+    else if (part == Part::reference)
+    {
+        cursor = juce::MouseCursor::UpDownResizeCursor;
+        hint = "Drag to set 0 VU to -18, -12 or -6 dBFS";
+    }
+    else if (part == Part::ruler)
+    {
+        cursor = juce::MouseCursor::LeftRightResizeCursor;
+        hint = "Click or drag to seek";
+    }
+    else if (part != Part::none)
+    {
+        cursor = juce::MouseCursor::DraggingHandCursor;
+        hint = part == Part::pickup ? "Drag the stylus towards the centre to seek forward"
+             : part == Part::record ? "Turn the record to seek" : "Turn the reel to wind the tape";
+    }
+    else cursor = juce::MouseCursor::NormalCursor;
+    setMouseCursor (cursor);
+    setTooltip (hint);
+    repaint();
+}
+
+void AlbumArtworkComponent::cancelGesture()
+{
+    gesture = {};
+    const auto wasPressed = scene.panel.pressed != Part::none;
+    scene.panel.pressed = Part::none;
+    if (wasPressed)
+    {
+        updateRotationTimer();
+        repaint();
+    }
+    hover (Part::none);
+}
+
+void AlbumArtworkComponent::press (Point p)
+{
+    const auto part = scene.geometry.partAt (p);
+    if (! available (part)) return;
+    hover (part);
+    scene.panel.pressed = part;
+    gesture.last = gesture.origin = p;
+    gesture.initialPose = scene.sleevePose;
+    if (artworkStyle == ArtworkStyle::vinyl) updateRotationTimer();
+    if (part == Part::pitch)
+    {
+        const auto& rail = scene.geometry.pitch;
+        if (! scene.geometry.carriage.contains (p))
+            setSpeedTrim ((rail.getCentreY() - p.y) * 16.f / (rail.getHeight() * .824f));
+        gesture.pitch = scene.deck.vinyl.pitch;
+        return;
+    }
+    if (part == Part::rpm || part == Part::lock || part == Part::lamp) return repaint();
+    if (part == Part::reference) setTapeReference (p);
+    else if (part == Part::volume) gesture.gain = transport.volume->getValue();
+    else if (part != Part::sleeve && buttonFor (part) == nullptr)
+    {
+        if (part == Part::pickup)
+        {
+            gesture.offset = scene.geometry.stylus - p;
+            gesture.rest = ease (parked);
+        }
+        gesture.startPosition = visualPosition;
+        if (part == Part::record) gesture.spin = rotation;
+        gesture.preview = tapeFrame();
+        gesture.lastWindMs = juce::Time::getMillisecondCounterHiRes();
+        if (part == Part::ruler) drag (p, false);
+    }
+    repaint();
+}
+
+void AlbumArtworkComponent::setTapeReference (Point p)
+{
+    const auto& lever = scene.geometry.reference;
+    const auto fraction = juce::jlimit (0.0f, 1.0f, (lever.getBottom() - p.y) / lever.getHeight());
+    transport.reference->setValue (transport.reference->proportionOfLengthToValue (fraction), juce::sendNotificationSync);
+    repaint();
+}
+
+void AlbumArtworkComponent::adjustVolume (double gain)
+{
+    transport.volume->setValue (gain, juce::sendNotificationSync);
+    scene.panel.gain = static_cast<float> (transport.volume->getValue());
+    repaint();
+}
+
+void AlbumArtworkComponent::drag (Point p, bool fine)
+{
+    const auto part = scene.panel.pressed;
+    if (! available (part)) return cancelGesture();
+    if (part == Part::reference) return setTapeReference (p);
+    const auto last = std::exchange (gesture.last, p);
+    if (part == Part::sleeve && presentation.threeDimensional
+        && (presentation.showCover || artworkStyle == ArtworkStyle::cover))
+    {
+        const auto delta = p - gesture.origin;
+        if (! gesture.turning && delta.getDistanceFromOrigin() < 4) return;
+        gesture.turning = true;
+        const auto rotationDelta = delta * (juce::MathConstants<float>::pi / scene.geometry.sleeveSize);
+        scene.sleevePose = { std::remainder (gesture.initialPose.x + rotationDelta.x, juce::MathConstants<float>::twoPi),
+                             std::clamp (gesture.initialPose.y + rotationDelta.y, -1.05f, 1.05f) };
+        return repaint();
+    }
+    if (part == Part::pitch)
+    {
+        const auto dy = (last.y - p.y) * 16.f / (scene.geometry.pitch.getHeight() * .824f);
+        gesture.pitch = std::clamp (gesture.pitch + dy * (fine ? .12f : 1.f), -8.f, 8.f);
+        setSpeedTrim (std::abs (gesture.pitch) < (fine ? .015f : .12f) ? 0.f : gesture.pitch);
+        return;
+    }
+    if (part == Part::rpm)
+    {
+        if (std::abs (p.x - gesture.origin.x) > 3) gesture.turning = true;
+        if (gesture.turning && scene.deck.vinyl.fast != (p.x > scene.geometry.rpm.getCentreX())) toggleRecordSpeed();
+        return;
+    }
+    if (part == Part::sleeve || part == Part::lock || part == Part::lamp || buttonFor (part) != nullptr)
+        return hover (scene.geometry.partAt (p) == part ? part : Part::none);
+    if (part == Part::volume)
+    {
+        gesture.gain = juce::jlimit (0.0, 1.0, gesture.gain + (last.y - p.y) / (fine ? 720.0 : 160.0));
+        return adjustVolume (gesture.gain);
+    }
+    auto& frame = *gesture.preview;
+    if (part == Part::ruler)
+    {
+        const auto& ruler = scene.geometry.ruler;
+        const auto ratio = juce::jlimit (0.0f, 1.0f, (p.x - ruler.getX()) / ruler.getWidth());
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        const auto elapsed = now - std::exchange (gesture.lastWindMs, now);
+        wind (frame, ratio * playbackDuration, ratio, std::clamp (elapsed, 0.0, 50.0) * .0012);
+        return repaint();
+    }
+    const auto from = scene.geometry.onDisc (part, last + gesture.offset);
+    const auto to = scene.geometry.onDisc (part, p + gesture.offset);
+    const auto r0 = from.getDistanceFromOrigin(), r1 = to.getDistanceFromOrigin();
+    double change = 0.0;
+    if (part == Part::pickup)
+    {
+        // The first part of a drag from the cradle crosses the space outside the lead-in.
+        if (gesture.rest > 0.0f)
+        {
+            const auto remaining = std::max (0.0f, r0 - .92f);
+            gesture.rest *= remaining > 0 ? juce::jlimit (0.0f, 1.0f, (r1 - .92f) / remaining) : 0.0f;
+            if (gesture.rest > 0.0f) return repaint();
+        }
+        // Groove radii run from .46 to .275 of the diameter.
+        change = (std::min (.92f, r0) - std::min (.92f, r1)) * playbackDuration / .37;
+    }
+    else
+    {
+        if (r0 < .08f || r1 < .08f) return;
+        const double delta = std::atan2 (from.x * to.y - from.y * to.x, from.x * to.x + from.y * to.y);
+        if (part == Part::record) change = delta / recordSpeed * mediaRate / speedRatio();
+        else
+        {
+            // Invert the integral of angular speed as the square of the pack radius changes linearly.
+            const auto supply = part == Part::supply;
+            const auto r = TapeMachineArtwork::tapeRadius (frame.progress, supply);
+            const auto start = TapeMachineArtwork::tapeRadius (0, supply);
+            const auto end = TapeMachineArtwork::tapeRadius (1, supply);
+            const auto slope = (end * end - start * start) / playbackDuration;
+            const auto step = -delta / TapeMachineArtwork::travelPerSecond;
+            change = step * (r + .25 * slope * step);
+        }
+    }
+    const auto next = juce::jlimit (0.0, playbackDuration, frame.positionSeconds + change);
+    if (part == Part::record)
+        gesture.spin = std::fmod (gesture.spin + (next - frame.positionSeconds) * recordSpeed * speedRatio() / mediaRate,
+                                  juce::MathConstants<double>::twoPi);
+    if (artworkStyle == ArtworkStyle::tapeMachine)
+        wind (frame, next, next / playbackDuration);
+    else
+    {
+        frame.positionSeconds = next;
+        frame.progress = next / playbackDuration;
+    }
+    repaint();
+}
+
+void AlbumArtworkComponent::release (Point p)
+{
+    const auto part = scene.panel.pressed;
+    if (! available (part)) return cancelGesture();
+    const auto hit = scene.geometry.partAt (p);
+    const auto held = gesture;
+    cancelGesture();
+    if (available (hit)) hover (hit);
+    if (part == Part::rpm || part == Part::lock || part == Part::lamp)
+    {
+        if (hit != part) return;
+        if (part == Part::rpm)
+        {
+            if (! held.turning) toggleRecordSpeed();
+            return;
+        }
+        if (part == Part::lock)
+        {
+            auto next = sourceEffects.vinyl;
+            next.locked = ! next.locked;
+            return editVinyl (next);
+        }
+        scene.deck.illuminated = ! scene.deck.illuminated;
+        updateRotationTimer();
+        repaint();
+        return;
+    }
+    if (part == Part::sleeve)
+    {
+        if (! held.turning && hit == part && artworkStyle == ArtworkStyle::tapeMachine && onToggleTapeSleeve)
+            onToggleTapeSleeve();
+        return;
+    }
+    if (buttonFor (part) != nullptr)
+    {
+        if (hit == part) activate (part);
+        return;
+    }
+    if (! held.preview || juce::approximatelyEqual (held.preview->positionSeconds, held.startPosition)) return;
+    auto frame = *held.preview;
+    const auto ratio = transport.seek->getNormalisableRange().snapToLegalValue (frame.progress);
+    if (juce::approximatelyEqual (ratio, transport.seek->getValue())) return;
+    const auto seconds = ratio * playbackDuration;
+    // Hand the pose back at the drop point so the clock doesn't wind through the same distance twice.
+    playbackMove.reset();
+    if (artworkStyle == ArtworkStyle::tapeMachine)
+    {
+        wind (frame, seconds, ratio);
+        tapeSupplyAngle = frame.supplyAngle;
+        tapeTakeupAngle = frame.takeupAngle;
+        tapeTravel = frame.travel;
+        tapeEngagement = frame.engagement;
+        tapeRate = 0;
+    }
+    else
+    {
+        if (part == Part::record) rotation = held.spin;
+        parked = 0;
+        cueLift = 1;
+    }
+    tonearmLift = 0;
+    tonearmAngle = targetTonearmAngle = tonearmAngleForProgress (ratio);
+    visualProgress = trackedProgress = targetProgress = ratio;
+    lastPlaybackPosition = visualPosition = trackedPosition = targetPosition = seconds;
+    transport.seek->setValue (ratio, juce::sendNotificationSync);
+    updateRotationTimer();
+}
+
+void AlbumArtworkComponent::mouseMove (const juce::MouseEvent& e)
+{
+    const auto part = scene.geometry.partAt (e.position);
+    hover (available (part) ? part : Part::none);
+}
+void AlbumArtworkComponent::mouseExit (const juce::MouseEvent&) { hover (Part::none); }
+void AlbumArtworkComponent::mouseDown (const juce::MouseEvent& e)
+{
+    if (! e.mods.isLeftButtonDown() || e.mods.isPopupMenu()) return;
+    if (e.mods.isAltDown() && scene.geometry.sleeve.contains (e.position))
+    {
+        scene.sleevePose = {};
+        repaint();
+        return;
+    }
+    press (e.position);
+}
+void AlbumArtworkComponent::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (scene.geometry.partAt (e.position) == Part::pitch && available (Part::pitch)) setSpeedTrim (0);
+}
+void AlbumArtworkComponent::mouseDrag (const juce::MouseEvent& e)
+{
+    if (scene.panel.pressed != Part::none) drag (e.position, e.mods.isShiftDown());
+}
+void AlbumArtworkComponent::mouseUp (const juce::MouseEvent& e)
+{
+    if (scene.panel.pressed != Part::none) release (e.position);
+}
+void AlbumArtworkComponent::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+{
+    if (scene.geometry.partAt (e.position) == Part::pitch && available (Part::pitch))
+    {
+        if (! wheel.isInertial && std::abs (wheel.deltaY) > 0)
+            setSpeedTrim (scene.deck.vinyl.pitch + std::copysign (e.mods.isShiftDown() ? .01f : .1f, wheel.deltaY));
+        return;
+    }
+    if (scene.geometry.partAt (e.position) != Part::volume || ! available (Part::volume))
+        return Component::mouseWheelMove (e, wheel);
+    if (wheel.isInertial || juce::approximatelyEqual (wheel.deltaY, 0.0f)) return;
+    hover (Part::volume);
+    const auto step = e.mods.isShiftDown() ? .01 : .025;
+    adjustVolume (transport.volume->getValue() + std::copysign (step, wheel.deltaY));
+}
+
+float AlbumArtworkComponent::displayedAngle() const
+{
+    const auto tracking = gesture.preview ? tonearmAngleForProgress (gesture.preview->progress) : tonearmAngle;
+    const auto rest = gesture.preview ? gesture.rest : ease (parked);
+    return tracking * (1.f - rest);
+}
+
+float AlbumArtworkComponent::displayedLift() const
+{
+    return ease (std::max (cueLift, tonearmLift));
+}
+
+float AlbumArtworkComponent::displayedRotation() const
+{
+    return static_cast<float> (scene.panel.pressed == Part::record ? gesture.spin : rotation);
+}
+
+float AlbumArtworkComponent::restTarget() const
+{
+    return ! hasPlaybackPosition || (! playbackActive && (targetPosition <= 0 || targetProgress >= 1)) ? 1.0f : 0.0f;
+}
+
 
 juce::Image AlbumArtworkComponent::blendedAmbience (juce::Rectangle<float> bounds) const
 {
@@ -91,6 +628,7 @@ void AlbumArtworkComponent::setImage (juce::String id, juce::String name, juce::
     stableId = std::move (id);
     title = std::move (name);
     artwork = std::move (cover);
+    if (display != Display::ambience) scene.setSource (title, artwork);
     if (ambience != blur)
     {
         auto* skin = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
@@ -167,17 +705,17 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
             }
         }
     }
-    const auto mechanical = display == Display::cover && artworkStyle != ArtworkStyle::cover;
-    if (! mechanical)
+    const bool rendered = display == Display::cover && (artworkStyle != ArtworkStyle::cover || presentation.threeDimensional);
+    if (! rendered)
         static_cast<void> (adapter->drawCustomComponent (
             graphics, *this, SkinRenderTarget::artwork, context, "cover"));
 
-    if (display == Display::cover && (artwork.isValid() || mechanical))
+    if (rendered || (display == Display::cover && artwork.isValid()))
     {
-        const auto presentation = getProperties().getWithDefault (
+        const auto placementMode = getProperties().getWithDefault (
             JuceSkinAdapter::presentationProperty, "contain").toString();
         const juce::RectanglePlacement placement (
-            presentation == "cover"
+            placementMode == "cover"
                 ? juce::RectanglePlacement::fillDestination
                 : juce::RectanglePlacement::centred);
         const auto imageStyle = adapter->artworkImageStyleFor (*this, context);
@@ -189,18 +727,50 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
             clipPath.addRoundedRectangle (imageBounds, imageStyle->cornerRadius);
             graphics.reduceClipRegion (clipPath);
         }
-        if (artworkStyle == ArtworkStyle::vinyl)
-            drawVinyl (graphics, imageBounds, context);
+        scene.geometry = {};
+        const auto device = rendered ? scene.compose (graphics, imageBounds, artworkStyle, presentation) : imageBounds;
+        if (artworkStyle == ArtworkStyle::cover && presentation.threeDimensional)
+            scene.drawSleeve (graphics, device, artworkStyle, true);
+        else if (artworkStyle == ArtworkStyle::vinyl && presentation.threeDimensional)
+        {
+            scene.panel.duration = playbackDuration;
+            scene.panel.progress = gesture.preview ? gesture.preview->progress : visualProgress;
+            scene.drawTurntable (graphics, device, displayedRotation(), displayedAngle(), displayedLift());
+        }
+        else if (artworkStyle == ArtworkStyle::vinyl)
+            drawVinyl (graphics, device, context);
         else if (artworkStyle == ArtworkStyle::tapeMachine)
-            tapeMachine.draw (graphics, imageBounds, tapeFrame());
+        {
+            auto& panel = scene.panel;
+            if (! presentation.threeDimensional)
+                panel.surface = adapter->colourTokenFor (*this, SkinRenderTarget::artwork,
+                    darkAppearance ? "colors.studio.surface" : "colors.listening.surface",
+                    darkAppearance ? juce::Colour (0xff2e2e31) : juce::Colour (0xffe7e6e3));
+            panel.duration = playbackDuration;
+            panel.systemSource = transport.processing != nullptr;
+            panel.processing = panel.systemSource
+                && transport.processing->getProperties()[SkinComponentBindings::iconNameProperty].toString() == "stop";
+            panel.shuffled = transport.shuffle != nullptr && transport.shuffle->getToggleState();
+            panel.repeating = transport.repeat != nullptr && transport.repeat->getToggleState();
+            panel.repeatOne = panel.repeating
+                && transport.repeat->getProperties()[SkinComponentBindings::iconNameProperty].toString() == "repeatOne";
+            panel.queueOpen = transport.queue != nullptr && transport.queue->getToggleState();
+            panel.canShuffle = available (Part::shuffle);
+            panel.canRepeat = available (Part::repeat);
+            panel.canOpen = available (panel.systemSource ? Part::processing : Part::queue);
+            panel.canCalibrate = available (Part::reference);
+            if (transport.reference != nullptr) panel.reference = juce::roundToInt (transport.reference->getValue());
+            scene.drawTape (graphics, device, tapeMachine, tapeFrame(), tapeLevels, presentation.threeDimensional);
+        }
         else
             graphics.drawImageTransformed (
                 artwork,
-                placement.getTransformToFit (artwork.getBounds().toFloat(), imageBounds),
+                placement.getTransformToFit (artwork.getBounds().toFloat(), device),
                 false);
     }
 
-    context.state.focused = open.isEnabled() && JuceSkinAdapter::hasVisibleKeyboardFocus (open);
+    context.state.focused = (open.isEnabled() && JuceSkinAdapter::hasVisibleKeyboardFocus (open))
+        || (getWantsKeyboardFocus() && JuceSkinAdapter::hasVisibleKeyboardFocus (*this));
     static_cast<void> (adapter->drawCustomSlot (
         graphics, *this, SkinRenderTarget::artwork, "frame.overlay",
         SkinRenderTarget::surface, std::move (context), "cover:overlay"));
@@ -208,16 +778,53 @@ void AlbumArtworkComponent::paint (juce::Graphics& graphics)
 
 void AlbumArtworkComponent::setArtworkStyle (ArtworkStyle style)
 {
-    if (style == ArtworkStyle::tapeMachine) prepareTapeArtwork();
-    if (artworkStyle == style) return;
+    setArtworkStyle (style, ArtworkPreferences {}.forStyle (style));
+}
+
+void AlbumArtworkComponent::setDarkAppearance (bool dark)
+{
+    if (darkAppearance == dark) return;
+    darkAppearance = dark;
+    repaint();
+}
+
+void AlbumArtworkComponent::setCredits (const juce::String& album, const juce::String& artist)
+{
+    if (scene.setCredits (album, artist)) repaint();
+}
+
+void AlbumArtworkComponent::setArtworkStyle (ArtworkStyle style, ArtworkPresentation options)
+{
+    if (artworkStyle == style && presentation == options) return;
+    if (display == Display::cover && style == ArtworkStyle::tapeMachine && options.threeDimensional)
+        prepareTapeArtwork();
+    cancelGesture();
+    scene.geometry = {};
+    scene.sleevePose = {};
+    presentation = options;
     // SkinLayoutHost transitions the page, including its outgoing artwork.
     artworkStyle = style;
+    updateDeckFocus();
     updateRotationTimer();
     repaint();
 }
 
+void AlbumArtworkComponent::setTapeLevels (float left, float right)
+{
+    const juce::Point<float> next { left, right };
+    if (tapeLevels == next) return;
+    tapeLevels = next;
+    if (! isTimerRunning()) repaint();
+}
+
 void AlbumArtworkComponent::setPlaybackActive (bool active)
 {
+    if (playbackActive != active)
+    {
+        tapeRate = 0;
+        lastMotionTick = juce::Time::getMillisecondCounterHiRes();
+        repaint();
+    }
     playbackActive = active;
     updateRotationTimer();
 }
@@ -227,20 +834,16 @@ float AlbumArtworkComponent::tonearmAngleForProgress (double progress)
     const auto radius = static_cast<float> (0.46 - 0.185 * juce::jlimit (0.0, 1.0, progress));
     const auto toCentre = juce::Point<float> (0.5f, 0.5f) - tonearmPivot;
     const auto distance = toCentre.getDistanceFromOrigin();
-    const auto armLength = restingNeedle.getDistanceFrom (tonearmPivot);
     const auto along = (armLength * armLength - radius * radius + distance * distance) / (2.0f * distance);
     const auto across = std::sqrt (juce::jmax (0.0f, armLength * armLength - along * along));
     const auto direction = toCentre / distance;
     const auto needle = tonearmPivot + direction * along + juce::Point<float> (direction.y, -direction.x) * across;
-    return std::atan2 (needle.y - tonearmPivot.y, needle.x - tonearmPivot.x)
-         - std::atan2 (restingNeedle.y - tonearmPivot.y, restingNeedle.x - tonearmPivot.x);
+    return std::atan2 (tonearmPivot.x - needle.x, needle.y - tonearmPivot.y);
 }
 
-juce::Point<float> AlbumArtworkComponent::needlePosition (float angle, float lift)
+juce::Point<float> AlbumArtworkComponent::needlePosition (float angle)
 {
-    return restingNeedle.transformedBy (juce::AffineTransform::rotation (angle, tonearmPivot.x, tonearmPivot.y)
-        .followedBy (juce::AffineTransform::scale (1.0f - 0.015f * lift, 1.0f - 0.025f * lift,
-                                                  tonearmPivot.x, tonearmPivot.y)));
+    return tonearmPivot + juce::Point<float> (-std::sin (angle), std::cos (angle)) * armLength;
 }
 
 bool AlbumArtworkComponent::canAnimateArtwork() const
@@ -260,18 +863,41 @@ void AlbumArtworkComponent::setPlaybackPositionAt (juce::String id, double posit
     updatePlaybackMotion (now);
     const bool valid = id.isNotEmpty() && std::isfinite (position) && std::isfinite (duration) && duration > 0.0;
     const bool changedTrack = id != playbackTrackId;
+    if (changedTrack || (gesture.preview && ! valid)) cancelGesture();
+    playbackDuration = valid ? duration : 0;
     const auto elapsed = juce::jmax (0.0, now - lastPlaybackUpdate) / 1000.0;
     const bool jumped = valid && hasPlaybackPosition
-        && (position < lastPlaybackPosition - 0.65 || position > lastPlaybackPosition + elapsed + 0.65);
-    targetTonearmAngle = valid ? tonearmAngleForProgress (position / duration) : -0.48f;
+        && (position < lastPlaybackPosition - 0.65 || position > lastPlaybackPosition + elapsed * mediaRate + 0.65);
+    targetTonearmAngle = valid ? tonearmAngleForProgress (position / duration) : 0.f;
     targetProgress = valid ? juce::jlimit (0.0, 1.0, position / duration) : 0.5;
     targetPosition = valid ? juce::jlimit (0.0, duration, position) : 0.0;
     const auto animate = canAnimateArtwork();
-    if (animate && (changedTrack || valid != hasPlaybackPosition || jumped))
+    const bool tape = artworkStyle == ArtworkStyle::tapeMachine;
+    const auto advancing = tape && valid && playbackActive && hasPlaybackPosition && ! jumped && ! changedTrack;
+    // A UI refresh can republish the same audio buffer. Keep the clock anchored
+    // to the last distinct position so a duplicate cannot briefly brake the reels.
+    const auto repeated = advancing && juce::approximatelyEqual (targetPosition, lastPlaybackPosition);
+    if (! advancing)
+        tapeRate = 0;
+    else if (! repeated && elapsed > .001)
+    {
+        const auto sampleRate = std::clamp ((targetPosition - lastPlaybackPosition) / elapsed, 0.0, 4.0);
+        const auto weight = tapeRate > 0 ? 1.0 - std::exp (-elapsed / .55) : 1.0;
+        tapeRate += (sampleRate - tapeRate) * weight;
+    }
+    if (animate && tape && (changedTrack || valid != hasPlaybackPosition))
+    {
+        playbackMove.reset();
+        visualProgress = trackedProgress = targetProgress;
+        visualPosition = trackedPosition = targetPosition;
+        tonearmLift = 0;
+        tapeEngagement = 0;
+    }
+    else if (animate && (changedTrack || valid != hasPlaybackPosition || jumped))
     {
         trackedProgress = targetProgress;
         trackedPosition = targetPosition;
-        playbackMove = PlaybackMove { now, tonearmAngle, tonearmLift, changedTrack && valid,
+        playbackMove = PlaybackMove { now, tonearmAngle, tonearmLift, parked, changedTrack && valid,
                                      visualProgress - trackedProgress, visualPosition - trackedPosition };
     }
     else if (! animate)
@@ -284,8 +910,8 @@ void AlbumArtworkComponent::setPlaybackPositionAt (juce::String id, double posit
     }
     playbackTrackId = std::move (id);
     hasPlaybackPosition = valid;
-    lastPlaybackPosition = valid ? juce::jlimit (0.0, duration, position) : 0.0;
-    lastPlaybackUpdate = now;
+    lastPlaybackPosition = targetPosition;
+    if (! repeated) lastPlaybackUpdate = now;
     updateRotationTimer();
     repaint();
 }
@@ -294,13 +920,43 @@ void AlbumArtworkComponent::updatePlaybackMotion (double now)
 {
     const auto elapsed = juce::jmax (0.0, now - lastMotionTick);
     lastMotionTick = now;
-    const auto previousProgress = visualProgress;
-    const auto previousPosition = visualPosition;
+    auto frame = TapeMachineArtwork::Frame { visualProgress, tapeSupplyAngle, tapeTakeupAngle, tapeTravel, visualPosition };
+    if (artworkStyle == ArtworkStyle::vinyl)
+    {
+        const auto approach = [elapsed] (float current, float target, double ms)
+        {
+            const auto step = static_cast<float> (elapsed / ms);
+            return juce::jlimit (current - step, current + step, target);
+        };
+        animateDeck (elapsed, false);
+        const auto targetMotor = playbackActive ? static_cast<float> (speedRatio()) : 0.f;
+        motorSpeed = approach (static_cast<float> (motorSpeed), targetMotor, playbackActive ? 360 : 240);
+        const auto rest = restTarget();
+        // Spend elapsed time in order, including ticks that cross a phase boundary.
+        if (rest > 0)
+        {
+            const auto liftTime = (1.0f - cueLift) * 170.0;
+            cueLift = approach (cueLift, 1, 170);
+            parked = std::min (1.0f, parked + static_cast<float> (std::max (0.0, elapsed - liftTime) / 480.0));
+        }
+        else
+        {
+            const auto swingTime = parked * 480.0;
+            parked = approach (parked, 0, 480);
+            if (! playbackActive || gesture.preview) cueLift = approach (cueLift, 1, gesture.preview ? 90 : 170);
+            else cueLift = std::max (0.0f, cueLift - static_cast<float> (std::max (0.0, elapsed - swingTime) / 170.0));
+        }
+    }
     // Keep the transport clock running during winding. The seek offset fades
     // out onto that same clock, preserving its velocity at the handoff.
     const auto smoothing = 1.0 - std::exp (-elapsed / 120.0);
-    trackedProgress += (targetProgress - trackedProgress) * smoothing;
-    trackedPosition += (targetPosition - trackedPosition) * smoothing;
+    // Interpolate the 5 Hz playback clock at display cadence. Limit prediction to one report.
+    const auto tape = artworkStyle == ArtworkStyle::tapeMachine;
+    const auto lead = tape && playbackActive && hasPlaybackPosition
+        ? std::min (playbackDuration - targetPosition, tapeRate * std::clamp ((now - lastPlaybackUpdate) * .001, 0.0, .25)) : 0.0;
+    trackedPosition += (targetPosition + lead - trackedPosition) * smoothing;
+    trackedProgress = tape && hasPlaybackPosition ? trackedPosition / playbackDuration
+        : trackedProgress + (targetProgress - trackedProgress) * smoothing;
     if (playbackMove)
     {
         const auto move = *playbackMove;
@@ -309,14 +965,20 @@ void AlbumArtworkComponent::updatePlaybackMotion (double now)
                                  : 1.0f - ease ((phase - 0.75) / 0.25);
         if (move.changingTrack)
         {
+            if (artworkStyle == ArtworkStyle::vinyl)
+            {
+                parked = phase < .5 ? move.rest + (1.0f - move.rest) * ease ((phase - .2) / .3)
+                                    : 1.0f - (1.0f - restTarget()) * ease ((phase - .5) / .25);
+                cueLift = ! playbackActive || parked > 0 ? 1.f : 0.f;
+            }
             const auto outerAngle = tonearmAngleForProgress (0.0);
             tonearmAngle = phase < 0.55 ? move.angle + (outerAngle - move.angle) * ease ((phase - 0.2) / 0.35)
                 : outerAngle + (targetTonearmAngle - outerAngle) * ease ((phase - 0.55) / 0.2);
         }
         else tonearmAngle = move.angle + (targetTonearmAngle - move.angle) * ease ((phase - 0.2) / 0.55);
-        const auto wind = artworkStyle == ArtworkStyle::tapeMachine ? ease (phase) : ease ((phase - 0.2) / 0.55);
-        visualProgress = trackedProgress + move.progressOffset * (1.0 - wind);
-        visualPosition = trackedPosition + move.positionOffset * (1.0 - wind);
+        const auto fraction = artworkStyle == ArtworkStyle::tapeMachine ? ease (phase) : ease ((phase - 0.2) / 0.55);
+        visualProgress = trackedProgress + move.progressOffset * (1.0 - fraction);
+        visualPosition = trackedPosition + move.positionOffset * (1.0 - fraction);
         if (phase >= 1.0)
         {
             tonearmAngle = targetTonearmAngle;
@@ -338,30 +1000,36 @@ void AlbumArtworkComponent::updatePlaybackMotion (double now)
     }
     if (artworkStyle == ArtworkStyle::tapeMachine && canAnimateArtwork() && hasPlaybackPosition)
     {
-        const auto distance = (visualPosition - previousPosition) * 0.24;
-        tapeSupplyAngle += 2.0 * distance / (TapeMachineArtwork::tapeRadius (previousProgress, true)
-                                           + TapeMachineArtwork::tapeRadius (visualProgress, true));
-        tapeTakeupAngle += 2.0 * distance / (TapeMachineArtwork::tapeRadius (previousProgress, false)
-                                           + TapeMachineArtwork::tapeRadius (visualProgress, false));
-        tapeTravel += distance;
+        wind (frame, visualPosition, visualProgress, .0012 * elapsed);
+        const auto factor = speedRatio() / mediaRate;
+        tapeSupplyAngle += (frame.supplyAngle - tapeSupplyAngle) * factor;
+        tapeTakeupAngle += (frame.takeupAngle - tapeTakeupAngle) * factor;
+        tapeTravel += (frame.travel - tapeTravel) * factor;
     }
-    const auto engagement = playbackActive && hasPlaybackPosition ? 1.0f - tonearmLift : 0.0f;
+    const auto engagement = playbackActive && hasPlaybackPosition && ! gesture.preview ? 1.0f - tonearmLift : 0.0f;
     tapeEngagement += (engagement - tapeEngagement) * static_cast<float> (1.0 - std::exp (-elapsed / 80.0));
     if (std::abs (tapeEngagement - engagement) < 0.001f) tapeEngagement = engagement;
+    if (gesture.preview) gesture.preview->engagement = tapeEngagement;
 }
 
 TapeMachineArtwork::Frame AlbumArtworkComponent::tapeFrame() const
 {
+    if (gesture.preview) return *gesture.preview;
     return { visualProgress, tapeSupplyAngle, tapeTakeupAngle, tapeTravel, visualPosition,
              tapeEngagement, hasPlaybackPosition, playbackActive && hasPlaybackPosition };
 }
 
 void AlbumArtworkComponent::visibilityChanged()
 {
+    if (! isShowing()) cancelGesture();
     if (display == Display::cover && isShowing()) updatePlaybackMotion (juce::Time::getMillisecondCounterHiRes());
     updateRotationTimer();
 }
-void AlbumArtworkComponent::parentHierarchyChanged() { updateRotationTimer(); }
+void AlbumArtworkComponent::parentHierarchyChanged()
+{
+    if (! isShowing()) cancelGesture();
+    updateRotationTimer();
+}
 void AlbumArtworkComponent::lookAndFeelChanged()
 {
     updateRotationTimer();
@@ -394,16 +1062,36 @@ void AlbumArtworkComponent::updateRotationTimer()
         visualPosition = trackedPosition = targetPosition;
         tapeEngagement = playbackActive && hasPlaybackPosition ? 1.0f : 0.0f;
     }
+    if (! animated || artworkStyle != ArtworkStyle::vinyl)
+    {
+        parked = restTarget();
+        cueLift = playbackActive && hasPlaybackPosition ? 0.0f : 1.0f;
+        motorSpeed = playbackActive ? speedRatio() : 0;
+        animateDeck (0, true);
+    }
+    const auto cueing = artworkStyle == ArtworkStyle::vinyl
+        && (! juce::approximatelyEqual (parked, restTarget())
+            || ! juce::approximatelyEqual (cueLift, playbackActive && hasPlaybackPosition ? 0.0f : 1.0f)
+            || motorSpeed > 0 || animateDeck (0, false));
     const auto tape = artworkStyle == ArtworkStyle::tapeMachine;
     const auto engagement = playbackActive && hasPlaybackPosition ? 1.0f : 0.0f;
     const auto rotating = animated && ((playbackActive && (! tape || hasPlaybackPosition))
-        || playbackMove.has_value() || (tape && std::abs (tapeEngagement - engagement) > 0.001f));
+        || cueing || playbackMove.has_value() || (tape && std::abs (tapeEngagement - engagement) > 0.001f));
     if (rotating && ! isTimerRunning())
     {
         lastRotationTick = juce::Time::getMillisecondCounterHiRes();
+        if (artworkStyle == ArtworkStyle::vinyl && ! playbackMove) lastMotionTick = lastRotationTick;
         startTimerHz (60);
     }
     else if (! rotating) stopTimer();
+}
+
+void AlbumArtworkComponent::updatePlatter (double now)
+{
+    if (artworkStyle == ArtworkStyle::vinyl && motorSpeed > 0 && scene.panel.pressed != Part::record)
+        rotation = std::fmod (rotation + (now - lastRotationTick) * motorSpeed * recordSpeed / 1000.0,
+                              juce::MathConstants<double>::twoPi);
+    lastRotationTick = now;
 }
 
 void AlbumArtworkComponent::timerCallback()
@@ -418,11 +1106,7 @@ void AlbumArtworkComponent::timerCallback()
         repaint();
         return;
     }
-    constexpr auto radiansPerMillisecond = juce::MathConstants<double>::twoPi / 3600.0;
-    if (playbackActive)
-        rotation = std::fmod (rotation + (now - lastRotationTick) * radiansPerMillisecond,
-                             juce::MathConstants<double>::twoPi);
-    lastRotationTick = now;
+    updatePlatter (now);
     updatePlaybackMotion (now);
     repaint();
 }
@@ -439,16 +1123,18 @@ void AlbumArtworkComponent::drawVinyl (juce::Graphics& graphics, juce::Rectangle
         const auto side = static_cast<float> (size);
         const auto centre = side * 0.5f;
         const auto disc = vinylScene.getBounds().toFloat().reduced (2.0f);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff383b40), centre * 0.62f, centre * 0.45f,
-                                               juce::Colour (0xff0a0b0e), side, side, false));
+        g.setColour (juce::Colour (0xff181a1d));
         g.fillEllipse (disc);
-        g.setColour (juce::Colour (0xff62666c).withAlpha (0.5f));
-        g.drawEllipse (disc.reduced (1.0f), 1.5f);
-        for (int groove = 0; groove < 36; ++groove)
+        g.setColour (juce::Colour (0xffa6a8a4));
+        g.drawEllipse (disc.reduced (side * .003f), side * .002f);
+        g.setColour (juce::Colour (0xff44474a));
+        g.drawEllipse (disc.reduced (side * .012f), side * .0015f);
+        for (int groove = 0; groove < 60; ++groove)
         {
-            const auto radius = side * (0.195f + static_cast<float> (groove) * 0.0081f);
-            g.setColour (juce::Colour (groove % 3 == 0 ? 0xff45494e : 0xff17191c).withAlpha (0.64f));
-            g.drawEllipse (centre - radius, centre - radius, 2 * radius, 2 * radius, 1.0f);
+            const bool band = groove % 12 == 0;
+            const auto radius = side * (.225f + static_cast<float> (groove) * .0042f);
+            g.setColour (juce::Colour (band ? 0xff41444a : 0xff282a2e));
+            g.drawEllipse (centre - radius, centre - radius, 2 * radius, 2 * radius, side * (band ? .0022f : .0012f));
         }
     }
     const auto area = bounds.withSizeKeepingCentre (diameter, diameter);
@@ -456,7 +1142,7 @@ void AlbumArtworkComponent::drawVinyl (juce::Graphics& graphics, juce::Rectangle
         .getTransformToFit (vinylScene.getBounds().toFloat(), area), false);
 
     // Concentric grooves keep the same silhouette as the record turns.
-    const auto label = area.withSizeKeepingCentre (diameter * 0.50f, diameter * 0.50f);
+    const auto label = area.withSizeKeepingCentre (diameter * .405f, diameter * .405f);
     {
         juce::Graphics::ScopedSaveState saved (graphics);
         juce::Path circle;
@@ -466,7 +1152,7 @@ void AlbumArtworkComponent::drawVinyl (juce::Graphics& graphics, juce::Rectangle
         {
             const auto transform = juce::RectanglePlacement (juce::RectanglePlacement::fillDestination)
                 .getTransformToFit (artwork.getBounds().toFloat(), label)
-                .followedBy (juce::AffineTransform::rotation (static_cast<float> (rotation), area.getCentreX(), area.getCentreY()));
+                .followedBy (juce::AffineTransform::rotation (displayedRotation(), area.getCentreX(), area.getCentreY()));
             graphics.drawImageTransformed (artwork, transform, false);
         }
         else if (auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel()))
@@ -480,75 +1166,114 @@ void AlbumArtworkComponent::drawVinyl (juce::Graphics& graphics, juce::Rectangle
                 graphics, *this, SkinRenderTarget::artwork, std::move (placeholder), "vinyl:label"));
         }
     }
-    graphics.setColour (juce::Colour (0xffb2b6bc).withAlpha (0.32f));
-    graphics.drawEllipse (label, diameter / static_cast<float> (size));
-    const auto spindle = area.withSizeKeepingCentre (diameter * 0.024f, diameter * 0.024f);
-    graphics.setColour (juce::Colour (0xff08090b));
-    graphics.fillEllipse (spindle);
-    graphics.setColour (juce::Colour (0xff898d94));
-    graphics.drawEllipse (spindle, diameter / static_cast<float> (size));
+    graphics.setColour (juce::Colour (0xffeeeae0));
+    graphics.drawEllipse (label, diameter * .002f);
+    graphics.setColour (juce::Colour (0xff81847e));
+    graphics.drawEllipse (label.expanded (diameter * .009f), diameter * .0015f);
+    scene.drawRecordSpindle (graphics, area, playbackActive);
     drawTonearm (graphics, area);
 }
 
-void AlbumArtworkComponent::drawTonearm (juce::Graphics& graphics, juce::Rectangle<float> area)
+void AlbumArtworkComponent::drawTonearm (juce::Graphics& g, juce::Rectangle<float> area)
 {
-    juce::Graphics::ScopedSaveState savedState (graphics);
-    graphics.addTransform (juce::AffineTransform::translation (area.getX(), area.getY()));
-    auto& g = graphics;
-    const auto side = area.getWidth();
-    const auto point = [side] (float x, float y) { return juce::Point<float> (x * side, y * side); };
-    const auto pivot = juce::Rectangle<float> (side * 0.842f, side * 0.062f, side * 0.096f, side * 0.096f);
-    juce::Path arm;
-    arm.startNewSubPath (point (0.901f, 0.037f));
-    arm.lineTo (point (0.821f, 0.548f));
-    arm.quadraticTo (point (0.819f, 0.565f), point (0.805f, 0.579f));
-    arm.lineTo (point (0.757f, 0.630f));
-    const auto cartridgeTransform = juce::AffineTransform::rotation (2.29f)
-        .translated (side * 0.757f, side * 0.630f);
-    juce::Path cartridge;
-    cartridge.addRoundedRectangle (0.0f, side * -0.017f, side * 0.075f, side * 0.034f, side * 0.004f);
-    cartridge.applyTransform (cartridgeTransform);
-    const auto motion = juce::AffineTransform::rotation (tonearmAngle, side * tonearmPivot.x, side * tonearmPivot.y)
-        .followedBy (juce::AffineTransform::scale (1.0f - 0.015f * tonearmLift, 1.0f - 0.025f * tonearmLift,
-                                                  side * tonearmPivot.x, side * tonearmPivot.y));
-    arm.applyTransform (motion);
-    cartridge.applyTransform (motion);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff71777e), side * 0.855f, side * 0.07f,
-                           juce::Colour (0xff24282d), side * 0.925f, side * 0.16f, false));
-    g.fillEllipse (pivot);
-    g.setColour (juce::Colour (0xffaeb4bb).withAlpha (0.55f));
-    g.drawEllipse (pivot.reduced (side * 0.002f), side * 0.0015f);
-    g.setColour (juce::Colour (0xff444950));
-    g.strokePath (arm, juce::PathStrokeType (side * 0.017f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour (juce::Colour (0xffaeb5bc));
-    g.strokePath (arm, juce::PathStrokeType (side * 0.011f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour (juce::Colour (0xffeff1f2).withAlpha (0.70f));
-    g.strokePath (arm, juce::PathStrokeType (side * 0.003f),
-              juce::AffineTransform::translation (side * -0.0015f, side * -0.0015f));
+    using Rect = juce::Rectangle<float>;
+    using Transform = juce::AffineTransform;
+    constexpr float diameter = 1000.f;
+    const auto placement = Transform::scale (area.getWidth() / diameter).translated (area.getPosition());
+    const auto angle = displayedAngle();
+    const auto bearing = tonearmPivot * diameter;
+    const auto tip = needlePosition (angle) * diameter;
+    const auto motion = Transform::rotation (angle).translated (bearing);
+    const auto head = Transform::rotation (angle + VinylArm::offset).translated (tip);
+
+    auto& geometry = scene.geometry;
+    geometry.vinyl = true;
+    geometry.record = Transform::scale (area.getWidth() * .5f).translated (area.getCentre());
+    geometry.stylus = tip.transformedBy (placement);
+    VinylArm::pickup (geometry.pickup, motion.followedBy (placement));
+
+    juce::Graphics::ScopedSaveState saved (g);
+    g.addTransform (placement);
+    const auto graphite = juce::Colour (0xff202226);
+    const auto steel = juce::Colour (0xff9da2a5);
+    const auto silver = juce::Colour (0xffdfdfda);
+    const auto shadow = juce::Colours::black.withAlpha (.36f);
+    const auto hub = [bearing] (float size) { return Rect (size, size).withCentre (bearing); };
+    g.setColour (shadow);
+    g.fillEllipse (hub (164).translated (3, 6));
+    g.setColour (graphite);
+    g.fillEllipse (hub (164));
+    g.setColour (steel);
+    g.drawEllipse (hub (157), 2);
+    g.fillEllipse (hub (122));
+    g.setColour (graphite);
+    g.fillEllipse (hub (110));
+
+    const auto lift = displayedLift();
+    const auto shade = Transform::translation (4 + 8 * lift, 7 + 10 * lift);
+    static const auto pipe = VinylArm::tube();
+    const auto stroke = [&] (juce::Colour colour, float width, Transform pose)
     {
-        juce::Graphics::ScopedSaveState saved (g);
-        g.addTransform (juce::AffineTransform::rotation (0.156f, side * 0.89f, side * 0.11f).followedBy (motion));
-        const auto counterweight = juce::Rectangle<float> (side * 0.8525f, side * 0.024f, side * 0.075f, side * 0.042f);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffa6adb4), 0, counterweight.getY(),
-                           juce::Colour (0xff4d535a), 0, counterweight.getBottom(), false));
-        g.fillRoundedRectangle (counterweight, side * 0.006f);
-    }
-    g.setColour (juce::Colour (0xff78818a));
-    g.fillPath (cartridge);
-    g.setColour (juce::Colour (0xffd1d5d9).withAlpha (0.7f));
-    g.strokePath (cartridge, juce::PathStrokeType (side * 0.0015f));
+        g.setColour (colour);
+        g.strokePath (pipe, juce::PathStrokeType (width, juce::PathStrokeType::curved,
+                      juce::PathStrokeType::rounded), pose);
+    };
+    stroke (shadow, 29, motion.followedBy (shade));
+    stroke (graphite, 28, motion);
+    stroke (steel, 23, motion);
+    stroke (silver, 13, motion.translated (-3, 0));
     {
-        juce::Graphics::ScopedSaveState saved (g);
-        g.addTransform (cartridgeTransform.followedBy (motion));
-        g.setColour (juce::Colour (0xff24282d));
-        g.fillRoundedRectangle (side * 0.034f, side * -0.012f, side * 0.033f, side * 0.024f, side * 0.003f);
-        for (float y : { -0.006f, 0.006f })
-            g.drawLine (side * 0.010f, side * y, side * 0.027f, side * y, side * 0.003f);
-        g.setColour (juce::Colour (0xffbb9579));
-        g.fillRect (side * 0.071f, side * -0.003f, side * 0.009f, side * 0.006f);
+        juce::Graphics::ScopedSaveState local (g);
+        g.addTransform (motion);
+        g.setColour (graphite);
+        g.fillRoundedRectangle (-16, -143, 34, 230, 5);
+        g.fillRoundedRectangle (-39, -161, 88, 78, 7);
+        g.setColour (steel);
+        g.fillRoundedRectangle (-37, -159, 84, 54, 6);
+        g.fillRect (-33.f, -95.f, 76.f, 4.f);
+        g.setColour (silver);
+        g.fillRoundedRectangle (-20, -159, 22, 54, 3);
+        g.setColour (graphite);
+        g.fillRect (-37.f, -136.f, 84.f, 4.f);
+        g.setColour (steel);
+        g.fillRoundedRectangle (-30, -42, 60, 84, 7);
+        for (float x : { -51.f, 51.f })
+        {
+            g.fillRoundedRectangle (x - 8, -24, 16, 48, 4);
+            g.fillRoundedRectangle (x * 1.25f - 7, -13, 14, 26, 3);
+        }
+        g.setColour (silver);
+        g.fillRoundedRectangle (-58, -17, 116, 34, 4);
+        g.setColour (graphite);
+        g.fillEllipse (-13, -13, 26, 26);
+        g.setColour (steel);
+        g.fillEllipse (-10, -10, 20, 20);
+        g.setColour (graphite);
+        g.drawLine (-6, 6, 6, -6, 3);
     }
-    g.setColour (juce::Colour (0xff33383e));
-    g.fillEllipse (side * 0.874f, side * 0.094f, side * 0.032f, side * 0.032f);
-    g.setColour (juce::Colour (0xffaeb5bc));
-    g.drawEllipse (side * 0.874f, side * 0.094f, side * 0.032f, side * 0.032f, side * 0.002f);
+    g.addTransform (head);
+    const Rect shell (-29, -74, 58, 89);
+    g.setColour (shadow);
+    g.fillRoundedRectangle (shell.translated (10 + 12 * lift, 3), 6);
+    g.setColour (graphite);
+    g.fillRoundedRectangle (-19, -166, 38, 47, 4);
+    g.fillRoundedRectangle (-15, -109, 30, 50, 6);
+    g.setColour (steel);
+    for (const auto y : { -161.f, -129.f })
+        g.fillRect (-18.f, y, 36.f, 3.f);
+    g.setColour (graphite);
+    g.fillRoundedRectangle (shell, 6);
+    g.setColour (steel);
+    g.drawRoundedRectangle (shell, 6, 2);
+    g.drawLine (23, -64, 54, -64, 6);
+    g.drawLine (54, -65, 54, -9, 6);
+    for (float x : { -16.f, 16.f })
+    {
+        g.setColour (juce::Colours::black);
+        g.fillRoundedRectangle (x - 6, -52, 12, 43, 6);
+        g.setColour (silver);
+        g.fillEllipse (x - 5, -24, 10, 10);
+    }
+    g.setColour (juce::Colour (0xffdf945a));
+    g.fillRoundedRectangle (-15, 0, 30, 13, 2);
 }

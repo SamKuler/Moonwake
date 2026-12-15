@@ -15,6 +15,7 @@
 #include "playlist/PlaylistFile.h"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 #include <unordered_map>
 
@@ -34,6 +35,15 @@ void appendReport (SkinValidationReport& destination,
                                     diagnostic.pointer, diagnostic.message,
                                     diagnostic.suggestion);
     }
+}
+
+bool updateWorkspaceLayoutMenu (juce::ComboBox& box, int availableChannels)
+{
+    if (! updateOutputLayoutMenu (box, availableChannels, "channels")) return false;
+    for (const auto& layout : outputLayouts())
+        if (layout.channels.size() <= availableChannels)
+            box.changeItemText (static_cast<int> (layout.layout) + 1, layout.name);
+    return true;
 }
 
 juce::String workCountText (int count)
@@ -67,9 +77,9 @@ private:
 class MainComponent::EffectSlotRow final : public juce::Component
 {
 public:
-    EffectSlotRow (MainComponent& ownerToUse, int slotIdToUse)
+    EffectSlotRow (MainComponent& ownerToUse, const ConsoleChannelId& channelToUse, int slotIdToUse)
         : owner (ownerToUse),
-          slotId (slotIdToUse)
+          channelId (channelToUse), slotId (slotIdToUse)
     {
         setRepaintsOnMouseActivity (true);
         nameLabel.setJustificationType (juce::Justification::centredLeft);
@@ -95,9 +105,10 @@ public:
             auto choices = EffectScopeMenu (toAudioChannelSet (owner.controller.getViewState().outputLayout));
             choices.menu.setLookAndFeel (&owner.skinAdapter);
             choices.menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&scopeButton),
-                [safe = juce::Component::SafePointer<MainComponent> (&owner), id, scopes = std::move (choices.scopes)] (int selected)
+                [safe = juce::Component::SafePointer<MainComponent> (&owner), channel = channelId, id, scopes = std::move (choices.scopes)] (int selected)
                 {
-                    if (! safe || ! juce::isPositiveAndBelow (selected - 1, static_cast<int> (scopes.size()))) return;
+                    if (! safe || safe->controller.getConsoleState().selectedChannelId != channel
+                        || ! juce::isPositiveAndBelow (selected - 1, static_cast<int> (scopes.size()))) return;
                     const auto& chain = safe->controller.getEffectChain();
                     for (int row = 0; row < chain.size(); ++row)
                         if (chain.getSlot (row)->id == id)
@@ -173,6 +184,17 @@ public:
 
     [[nodiscard]] int getSlotId() const noexcept { return slotId; }
 
+    bool matches (const ConsoleChannelId& channel, int stableId) const
+    {
+        return channelId == channel && slotId == stableId
+            && (! editorHost || retainedNode == owner.controller.retainChannelPluginForEditor (channelId, slotId));
+    }
+
+    bool keepFloating() const
+    {
+        return editorHost && editorHost->isFloating() && matches (channelId, slotId);
+    }
+
     void updateState (int indexToUse, int count, const EffectSlotState& slot, const juce::String& manufacturer)
     {
         index = indexToUse;
@@ -194,7 +216,7 @@ public:
         editorButton.setButtonText ("Pop out " + slotName);
         expandButton.setEnabled (slot.available);
         scopeButton.setButtonText (::effectScopeLabel (slot.scope));
-        scopeButton.setEnabled (slot.available);
+        scopeButton.setEnabled (slot.available && channelId == "master");
         repaint();
     }
 
@@ -210,6 +232,7 @@ public:
         reveal = 0.0f;
         measuredRackWidth = fullEditorHeight = 0;
         editorHost.reset();
+        retainedNode = nullptr;
     }
 
     void showEditorWindow()
@@ -382,9 +405,9 @@ private:
     bool ensureEditor (const PluginControlScope& control)
     {
         if (editorHost != nullptr) return true;
-        auto* plugin = owner.controller.getEffectPluginForEditor (index);
-        if (plugin == nullptr) return false;
-        editorHost = std::make_unique<PluginEditorHost> (*plugin, control);
+        retainedNode = owner.controller.retainChannelPluginForEditor (channelId, slotId);
+        if (retainedNode == nullptr) return false;
+        editorHost = std::make_unique<PluginEditorHost> (*retainedNode->getProcessor(), control);
         addChildComponent (*editorHost);
         editorHost->onSizeChanged = [this]
         {
@@ -450,6 +473,7 @@ private:
             "slot:" + juce::String (index) + ":" + juce::String (slot));
     }
 
+    juce::AudioProcessorGraph::Node::Ptr retainedNode;
     std::unique_ptr<PluginEditorHost> editorHost;
     UiValueAnimation revealAnimation;
     float reveal = 0.0f;
@@ -457,6 +481,7 @@ private:
     bool expanded = false;
     RackIconButton expandButton { "Expand plug-in" };
     MainComponent& owner;
+    const ConsoleChannelId channelId;
     const int slotId;
     int index = -1;
     int slotCount = 0;
@@ -472,8 +497,11 @@ private:
     RackIconButton scopeButton { "Channels" };
 };
 
-MainComponent::MainComponent()
-    : nowPlayingCoordinator (createSystemNowPlayingBridge()),
+MainComponent::MainComponent() : MainComponent (nullptr, createSystemNowPlayingBridge()) {}
+
+MainComponent::MainComponent (std::unique_ptr<IAudioDeviceBackend> device, std::unique_ptr<NowPlayingBridge> bridge)
+    : controller (device ? PlayerController (std::move (device)) : PlayerController()),
+      nowPlayingCoordinator (std::move (bridge)),
       remoteCommandLifetime (std::make_shared<std::atomic_bool> (true)),
       stateRestoreService (ProductPaths::artworkCacheRoot()),
       libraryImportService (ProductPaths::artworkCacheRoot()),
@@ -487,14 +515,9 @@ MainComponent::MainComponent()
           const auto skin = session != nullptr ? session->compiledSkin() : nullptr;
           if (skin == nullptr) return JuceSkinAdapter::RuntimeBinding {};
 
-          bool required = false;
-          for (const auto& id : skinBindings.ids())
-              if (skinBindings.find (id) == &component)
-                  if (const auto* descriptor = PlayerComponentCatalog::find (id))
-                  {
-                      required = PlayerComponentCatalog::isRequired (descriptor->id, activeSkinLayoutEntry);
-                      break;
-                  }
+          const auto id = component.getProperties()[SkinComponentBindings::componentIdProperty].toString();
+          const bool required = id.isNotEmpty() && skinBindings.find (id) == &component
+              && PlayerComponentCatalog::isRequired (id, activeSkinLayoutEntry);
           return JuceSkinAdapter::RuntimeBinding {
               skin->resolveStyle (target, style == "default"
                   ? skinLayoutHost.ancillaryStyleFor (target) : style), &session->animations(),
@@ -594,11 +617,12 @@ MainComponent::MainComponent()
     settingsTitleLabel.setJustificationType (juce::Justification::centredLeft);
 
     statusLabel.setName ("Notification");
-    statusLabel.addMouseListener (this, false);
+    statusLabel.setMouseClickGrabsKeyboardFocus (false);
     statusLabel.setJustificationType (juce::Justification::centredLeft);
-    statusActions.setTitle ("Notification actions");
-    statusActions.setTooltip ("Copy or dismiss the error");
-    statusActions.onClick = [this] { showStatusActions (statusActions); };
+    statusLabel.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    statusActions.setTitle ("Close notification");
+    statusActions.setTooltip ("Close notification");
+    statusActions.setMouseClickGrabsKeyboardFocus (false);
     nowPlayingLabel.setText ("No track loaded", juce::dontSendNotification);
     nowPlayingLabel.setJustificationType (juce::Justification::centredLeft);
     trackMetaLabel.setText ("Select a track to begin", juce::dontSendNotification);
@@ -629,7 +653,7 @@ MainComponent::MainComponent()
     repeatModeBox.setSelectedId (1, juce::dontSendNotification);
 
     const auto initialOutputState = controller.getViewState();
-    updateOutputLayoutMenu (outputLayoutBox, initialOutputState.availableOutputChannels, "ch");
+    updateWorkspaceLayoutMenu (outputLayoutBox, initialOutputState.availableOutputChannels);
     outputLayoutBox.setSelectedId (static_cast<int> (initialOutputState.outputLayout) + 1,
                                    juce::dontSendNotification);
 
@@ -694,8 +718,9 @@ MainComponent::MainComponent()
     };
     librarySearchHistoryButton.onClick = [this] { librarySearchEditor.showHistory (&librarySearchHistoryButton); };
 
-    calibrationTitleLabel.setText ("Speaker Calibration", juce::dontSendNotification);
+    calibrationTitleLabel.setText ("Room Calibration", juce::dontSendNotification);
     calibrationTitleLabel.setJustificationType (juce::Justification::centredLeft);
+    calibrationTitleLabel.setTooltip ("Post-master speaker and room acoustic calibration (level trim, distance delay, and room EQ).");
     pluginFilterLabel.setText ("Filter", juce::dontSendNotification);
     pluginFilterLabel.setJustificationType (juce::Justification::centredLeft);
     pluginFilters.search.setTextToShowWhenEmpty (
@@ -705,10 +730,11 @@ MainComponent::MainComponent()
     effectScopeLabel.setText ("Add to", juce::dontSendNotification);
     effectScopeBox.setTitle ("Channels for the next effect");
     meterModeBox.addItem ("Peak", 1);
-    meterModeBox.addItem ("True Peak + RMS", 2);
+    meterModeBox.addItem ("TP/RMS", 2);
+    meterModeBox.setTooltip ("Sample peak, true peak and RMS, momentary / short-term / integrated loudness, or speaker mix.");
     meterModeBox.addItem ("Loudness", 3);
     meterModeBox.addItem ("Mixer", 4);
-    meterModeBox.setSelectedId (2, juce::dontSendNotification);
+    meterModeBox.setSelectedId (4, juce::dontSendNotification);
     meterModeBox.setTitle ("Output view");
     vuReferenceSlider.setTitle ("VU reference level");
     vuReferenceSlider.setDescription ("Three positions: top -18, middle -12, bottom -6 dBFS at 0 VU. Use Up and Down to adjust.");
@@ -743,7 +769,15 @@ MainComponent::MainComponent()
     };
     resetMeterButton.onClick = [this]
     {
-        if (outputCalibration.isVisible())
+        auto& stripEditor = outputMixer.channelStripEditor();
+        const auto editing = stripEditor.isShowing();
+        if (editing)
+        {
+            controller.stopCalibrationTestSignal();
+            const auto result = controller.setOutputCalibration ({ stripEditor.getSelectedSpeaker() });
+            if (result.failed()) showStatus (result.getErrorMessage(), true);
+        }
+        else if (outputCalibration.isVisible())
         {
             controller.stopCalibrationTestSignal();
             controller.resetOutputCalibration();
@@ -751,7 +785,8 @@ MainComponent::MainComponent()
         else if (outputMixer.isVisible()) controller.resetOutputChannelMix();
         else controller.resetOutputMeter();
         updateTransportState();
-        if (outputCalibration.isVisible()) outputCalibration.discardEdits();
+        if (editing) stripEditor.discardEdits();
+        else if (outputCalibration.isVisible()) outputCalibration.discardEdits();
     };
     outputMixer.onChange = [this] (auto channel, float gain, bool muted, bool solo)
     {
@@ -785,6 +820,13 @@ MainComponent::MainComponent()
         });
         return result;
     };
+    outputMixer.channelStripEditor().onChange = outputCalibration.onChange;
+    outputMixer.channelStripEditor().onTestChange = outputCalibration.onTestChange;
+    outputMixer.onStripEditorVisibilityChanged = [this] (bool opened)
+    {
+        if (! opened) controller.stopCalibrationTestSignal();
+        updateOutputResetButton();
+    };
     for (auto [controls, kind] : { std::pair { &listeningPresetControls, PlayerController::PresetKind::listening },
                                   std::pair { &effectPresetControls, PlayerController::PresetKind::effectChain } })
     {
@@ -812,7 +854,7 @@ MainComponent::MainComponent()
     }
     refreshEffectScopes();
     effectRackViewport.setViewedComponent (&effectRackContent, false);
-    effectRackViewport.onAddEffect = [this] { setEffectsBrowserOpen (true); };
+    effectRackViewport.onAddEffect = [this] { openConsoleBrowser (controller.getConsoleState().selectedChannelId, 0); };
     effectRackViewport.setScrollBarsShown (true, false);
 
     volumeSlider.setRange (0.0, 1.0, 0.01);
@@ -853,7 +895,7 @@ MainComponent::MainComponent()
         if (! controller.clearEffectTails()) showStatus (controller.getLastStatusMessage(), true);
         updateTransportState();
     };
-    bypassAllEffectsButton.setTitle ("Bypass all effects");
+    bypassAllEffectsButton.setTitle ("Bypass all inserts");
     bypassAllEffectsButton.setClickingTogglesState (true);
     bypassAllEffectsButton.onClick = [this]
     {
@@ -962,6 +1004,10 @@ MainComponent::MainComponent()
                                     &repeatButton,
                                     &seekSlider,
                                     &timeLabel,
+                                    &sourceStatus,
+                                    &sourceBypass,
+                                    &artworkSourceStatus,
+                                    &artworkSourceBypass,
                                     &liveSignalLabel,
                                     &liveStatusLabel,
                                     &liveOutputLabel,
@@ -1135,6 +1181,37 @@ MainComponent::MainComponent()
             chooseFiles();
         }
     };
+    consoleMixer.attachRoom (speakerRoom);
+    consoleMixer.onViewChanged = [this] { if (consoleMixer.isVisible()) resized(); };
+    consoleMixer.onSelect = [this] (const auto& id, bool expand) { selectConsoleStrip (id, expand); };
+    consoleMixer.onAddInsert = [this] (const auto& id, int slot) { openConsoleBrowser (id, slot); };
+    consoleInspector.onAddInsert = [this] (const auto& id) { openConsoleBrowser (id, 0); };
+    consoleMixer.onOpenInsert = consoleInspector.onOpenInsert = [this] (const auto& id, int slot)
+    {
+        selectConsoleStrip (id, false);
+        for (const auto& row : effectRows)
+            if (row->matches (id, slot)) { row->showEditorWindow(); break; }
+    };
+    consoleInspector.onOpenEffects = [this]
+    {
+        effectsDrawerOpen = true; settingsDrawerOpen = false; applyWorkspaceVisuals(); resized();
+    };
+    consoleInspector.onExpansionChanged = [this] { resized(); };
+    consoleMixer.onError = consoleInspector.onError = [this] (const auto& error) { showStatus (error, true); };
+    consoleMixer.onChanged = [this] { refreshConsole(); refreshChangedEffects(); };
+    addConsoleChannel.setTitle ("Add channel");
+    addConsoleChannel.setTooltip ("Add a group or auxiliary channel");
+    addConsoleChannel.onClick = [this] { consoleMixer.showAddMenu (addConsoleChannel); };
+    consoleRacks.onClick = [this] { consoleMixer.showRacksMenu (consoleRacks); };
+    effectsChannel.setTitle ("Effects channel");
+    effectsChannel.onChange = [this]
+    {
+        const auto index = effectsChannel.getSelectedId()-1;
+        if (juce::isPositiveAndBelow (index, static_cast<int> (selectableChannels.size())))
+            selectConsoleStrip (selectableChannels[static_cast<size_t>(index)], false);
+    };
+    for (auto* component : std::array<juce::Component*,5> {&consoleMixer,&consoleInspector,&addConsoleChannel,&consoleRacks,&effectsChannel})
+        addChildComponent (*component);
     studioModeButton.onClick = [this] { setWorkspaceMode (WorkspaceMode::studio); };
     listeningModeButton.onClick = [this] { setWorkspaceMode (WorkspaceMode::listening); };
     settingsButton.onClick = [this]
@@ -1198,22 +1275,26 @@ MainComponent::MainComponent()
 
         pluginInsertionInProgress = true;
         addEffectButton.setEnabled (false);
-        controller.addPluginByIdentifierAsync (
-            catalogPluginIdentifiers[pluginCombo.getSelectedId() - 1],
-            [safeThis = juce::Component::SafePointer<MainComponent> (this)]
-            (bool inserted, const juce::String& message)
-            {
-                if (safeThis == nullptr)
-                    return;
-
-                safeThis->pluginInsertionInProgress = false;
-                safeThis->addEffectButton.setEnabled (safeThis->canInsertEffect());
-                if (! inserted) safeThis->showStatus (message, true);
-                safeThis->refreshEffects();
-                if (inserted) safeThis->setEffectsBrowserOpen (false);
-            }, effectScopeBox.isVisible()
-                   ? effectScopeChoices[static_cast<size_t> (effectScopeBox.getSelectedId() - 1)]
-                   : EffectScope {});
+        const auto targetChannel = effectsBrowserOpen && browserChannel.isNotEmpty() ? browserChannel : controller.getConsoleState().selectedChannelId;
+        const auto replacing = effectsBrowserOpen ? browserReplaceSlot : 0;
+        const auto identifier = catalogPluginIdentifiers[pluginCombo.getSelectedId() - 1];
+        auto completed = [safeThis = juce::Component::SafePointer<MainComponent> (this)]
+                         (bool inserted, const juce::String& message)
+        {
+            if (! safeThis) return;
+            safeThis->pluginInsertionInProgress = false;
+            safeThis->addEffectButton.setEnabled (safeThis->canInsertEffect());
+            if (! inserted) safeThis->showStatus (message, true);
+            safeThis->refreshEffects();
+            safeThis->refreshConsole();
+            if (inserted) safeThis->setEffectsBrowserOpen (false);
+        };
+        if (replacing != 0)
+            controller.replacePluginInChannelAsync (targetChannel, replacing, identifier, std::move (completed));
+        else
+            controller.addPluginToChannelAsync (targetChannel, identifier, std::move (completed),
+                targetChannel == "master" && effectScopeBox.isVisible()
+                    ? effectScopeChoices[static_cast<size_t> (effectScopeBox.getSelectedId() - 1)] : EffectScope {});
     };
     addAndMakeVisible (pluginChooser);
     pluginChooser.onSelectionChanged = [this] (int row)
@@ -1421,6 +1502,8 @@ MainComponent::~MainComponent()
     nowPlayingCoordinator.clear();
     libraryImportService.cancel();
     musicDirectoryScanService.cancel();
+    consoleMixer.onViewChanged = nullptr;
+    speakerRoom.dismiss();
     smartPlaylistEditor.reset();
     static_cast<void> (stateSaveService.waitForPendingWrite());
     controller.checkpointPlaybackPosition();
@@ -1453,7 +1536,7 @@ void MainComponent::finishStateRestore (StateRestoreResult result)
 {
     const auto restoredState = controller.applyPreparedState (std::move (result));
     if (restoredState && desktopLyrics) desktopLyrics->restore (controller.getDesktopLyricsPreferences());
-    if (controller.getArtworkStyle() == ArtworkStyle::tapeMachine)
+    if (controller.getArtworkStyle() == ArtworkStyle::tapeMachine && controller.getArtworkPresentation().threeDimensional)
         albumArtwork.prepareTapeArtwork();
     if (restoredState)
     {
@@ -1556,6 +1639,8 @@ void MainComponent::bindSkinComponents()
         { "queue.moveDown", &moveTrackDownButton },
         { "artwork.cover", &albumArtwork },
         { "artwork.actions", &artworkActionsButton },
+        { "artwork.sourceStatus", &artworkSourceStatus },
+        { "artwork.sourceBypass", &artworkSourceBypass },
         { "artwork.ambience", &lyricsAmbience },
         { "artwork.metadata", &artworkMetaLabel },
         { "nowPlaying.eyebrow", &nowPlayingEyebrowLabel },
@@ -1573,6 +1658,8 @@ void MainComponent::bindSkinComponents()
         { "transport.systemRepeat", &systemRepeatButton },
         { "transport.seek", &seekSlider },
         { "transport.time", &timeLabel },
+        { "transport.sourceStatus", &sourceStatus },
+        { "transport.sourceBypass", &sourceBypass },
         { "transport.liveSignal", &liveSignalLabel },
         { "transport.liveStatus", &liveStatusLabel },
         { "transport.liveOutput", &liveOutputLabel },
@@ -1596,6 +1683,9 @@ void MainComponent::bindSkinComponents()
         { "effects.clearTails", &clearEffectTailsButton },
         { "effects.bypassAll", &bypassAllEffectsButton },
         { "effects.chain", &effectRackViewport },
+        { "console.mixer", &consoleMixer }, { "console.inspector", &consoleInspector },
+        { "console.addChannel", &addConsoleChannel }, { "console.racksMenu", &consoleRacks },
+        { "effects.channelSelect", &effectsChannel },
         { "effects.empty", &emptyRackLabel },
         { "effects.systemPlaybackNotice", &effectsSystemPlaybackLabel },
         { "effects.outputLayout", &outputLayoutBox },
@@ -1658,6 +1748,7 @@ void MainComponent::bindSkinComponents()
         skinBindings.bind ("settings.section." + juce::String (settingsSectionNames[n].data()), settingsSectionButtons[n], report);
     listeningPresetControls.bind (skinBindings, "listeningPreset", report);
     effectPresetControls.bind (skinBindings, "effects.preset", report);
+    effectPresetControls.selector.setTextWhenNothingSelected ("Unsaved preset");
     pluginFilters.bind (skinBindings, "effects", report);
     audioSettingsPanel.bind (skinBindings, report);
     loudnessControls.bind (skinBindings, report);
@@ -1726,6 +1817,7 @@ void MainComponent::resized()
         for (const auto& id : skinBindings.ids())
             if (auto* component = skinBindings.find (id))
                 component->setVisible (false);
+        speakerRoom.dismiss();
         skinFallbackDiagnostic.setBounds (getLocalBounds());
         skinFallbackDiagnostic.setVisible (true);
         skinFallbackDiagnostic.toFront (false);
@@ -1761,6 +1853,8 @@ void MainComponent::resized()
     auto session = workspaceMode == WorkspaceMode::listening
         ? skinManager.sessionForListeningView (requestedEntry, listeningView) : skinManager.activeSession();
     session = skinManager.sessionForSourcePage (requestedEntry, settingsSection, session);
+    session = skinManager.sessionForCalibrationPage (requestedEntry, getLocalBounds().toFloat(),
+                                                      workspaceMode, effectiveState, session);
     if (controller.supportsSystemPlayback())
         session = skinManager.sessionForSystemPlayback (requestedEntry, getLocalBounds().toFloat(),
                                                         workspaceMode, effectiveState, session);
@@ -1830,6 +1924,7 @@ void MainComponent::resized()
             if (musicSourcesPanel.isVisible()) musicSourcesPanel.resized();
         }
         hasAppliedSkinLayout = true;
+        refreshConsole();
         setStatusError (StatusFeedback::ErrorSource::skinLayout, {});
         if (! libraryPages && (requestedEntry == SkinLayoutEntry::studio || requestedEntry == SkinLayoutEntry::listening)
             && ! librarySearchEditor.isVisible() && librarySearchEditor.getText().isNotEmpty())
@@ -1849,6 +1944,7 @@ void MainComponent::resized()
                 if (auto* component = skinBindings.find (id))
                     component->setVisible (false);
             skinFallbackDiagnostic.setMessage (report.toText());
+            speakerRoom.dismiss();
             skinFallbackDiagnostic.setBounds (getLocalBounds());
             skinFallbackDiagnostic.setVisible (true);
             skinFallbackDiagnostic.toFront (false);
@@ -1878,6 +1974,8 @@ void MainComponent::resized()
     musicLibraryPanel.updateNavigation (libraryPages, ! settingsDrawerOpen && ! effectsDrawerOpen);
     layoutEffects();
     updateLyricsControls();
+    updateSourceEffects();
+    if (consoleMixer.isVisible() && speakerRoom.isVisible()) speakerRoom.sync();
     if (smartPlaylistEditor && smartPlaylistEditor->isVisible())
     {
         smartPlaylistEditor->setBounds (getLocalBounds());
@@ -1893,6 +1991,8 @@ std::unique_ptr<juce::ComponentTraverser> MainComponent::createKeyboardFocusTrav
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
+    if (consoleMixer.isVisible() && speakerRoom.isVisible() && key == juce::KeyPress::escapeKey)
+        return speakerRoom.keyPressed (key);
     if (key.getModifiers().isCommandDown() && key.getKeyCode() == ',')
     { showSettings(); return true; }
     revealPlayerControls();
@@ -1926,7 +2026,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         if (visualizerView.isShowing() && visualizerView.restoreGrid()) return true;
         if (effectsBrowserOpen && effectsBrowserCloseButton.isShowing())
         { setEffectsBrowserOpen (false); return true; }
-        if (queueOpen && queueToggleButton.isShowing())
+        if (queueOpen && (playlistTable.isShowing() || queueToggleButton.isShowing()))
         { setQueueOpen (false); return true; }
         if (controller.getCalibrationTestSignal().kind != CalibrationTestSignal::Kind::off)
         {
@@ -1954,7 +2054,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
             for (auto* focused = juce::Component::getCurrentlyFocusedComponent();
                  focused != nullptr; focused = focused->getParentComponent())
                 if (dynamic_cast<juce::TextEditor*> (focused) != nullptr) return false;
-            if (statusFeedback.dismissFromEscape (statusActions.isShowing()))
+            if (statusFeedback.dismissCurrent())
             {
                 updateStatus();
                 return true;
@@ -1964,7 +2064,9 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (! key.getModifiers().isCommandDown() && dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent())) return false;
     if (key == juce::KeyPress::spaceKey)
     {
-        if (shouldDeferTransportCommands())
+        if (albumArtwork.displaysTape() && activeLayoutState.systemMediaAvailable)
+            systemPlayPauseButton.triggerClick();
+        else if (shouldDeferTransportCommands())
             handleRemoteTransportCommand ({ RemoteTransportCommandType::togglePlayPause });
         else
             playPauseButton.triggerClick();
@@ -2022,6 +2124,8 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 void MainComponent::setWorkspaceMode (WorkspaceMode mode)
 {
     if (restoreStatus == RestoreStatus::loading) return;
+    if (mode == WorkspaceMode::studio && musicLibraryPanel.page() != MusicLibraryPanel::Page::player)
+        musicLibraryPanel.showPlayer();
     if (workspaceMode == mode && ! settingsDrawerOpen && ! effectsDrawerOpen)
     {
         applyWorkspaceVisuals();
@@ -2096,7 +2200,7 @@ void MainComponent::showStatus (const juce::String& message, bool isError)
             setStatusError (StatusFeedback::ErrorSource::operation, message);
         return;
     }
-    statusFeedback.showSuccess (message, juce::Time::getMillisecondCounterHiRes() / 1000.0);
+    statusFeedback.showSuccess (message);
     updateStatus();
 }
 
@@ -2113,12 +2217,15 @@ void MainComponent::updateStatusVisibility()
         return control.getParentComponent() != nullptr && control.getParentComponent() != this;
     };
     statusLabel.setAlpha (statusOpacity);
+    statusActions.setAlpha (statusOpacity);
     statusLabel.setVisible (placed (statusLabel) && (statusShowing || statusFade.isRunning()));
-    statusActions.setVisible (placed (statusActions) && statusLabel.isVisible() && statusFeedback.error() != nullptr);
-    if (const auto* error = statusFeedback.error())
-        statusLabel.setTooltip (error->details + (statusActions.isVisible()
-            ? "\nUse Notification actions or right-click for options."
-            : "\nPress Esc to dismiss or right-click for options."));
+    statusActions.setVisible (placed (statusActions) && statusLabel.isVisible());
+    if (! statusShowing) return; // Keep the text wrapped in place throughout the fade.
+    const auto bounds = statusLabel.getLocalBounds();
+    const auto action = statusActions.isVisible()
+        ? bounds.getIntersection (statusLabel.getLocalArea (&statusActions, statusActions.getLocalBounds()))
+        : juce::Rectangle<int> {};
+    statusLabel.setBorderSize ({ 0, 0, 0, action.isEmpty() ? 0 : bounds.getRight() - action.getX() });
 }
 
 void MainComponent::updateStatus()
@@ -2127,9 +2234,10 @@ void MainComponent::updateStatus()
     const auto showing = message.isNotEmpty();
     if (showing)
     {
+        statusLabel.setDescription (statusFeedback.error() != nullptr ? "Error" : "Success");
         statusLabel.setText (message, juce::dontSendNotification);
-        if (statusFeedback.error() == nullptr)
-            statusLabel.setTooltip (message + "\nClick to dismiss.");
+        statusLabel.setTooltip (message + "\nClick to copy.");
+        statusLabel.repaint();
     }
     const auto wasShowing = std::exchange (statusShowing, showing);
     if (wasShowing == showing)
@@ -2143,45 +2251,36 @@ void MainComponent::updateStatus()
     {
         statusOpacity = opacity;
         statusLabel.setAlpha (opacity);
+        statusActions.setAlpha (opacity);
     }, [this, showing]
     {
         if (showing) return;
         updateStatusVisibility();
         statusLabel.setText ({}, juce::dontSendNotification);
+        statusLabel.setDescription ({});
         statusLabel.setTooltip ({});
     });
     updateStatusVisibility();
 }
 
-void MainComponent::showStatusActions (juce::Component& anchor)
+void MainComponent::StatusActionsButton::clicked (const juce::ModifierKeys& mods)
 {
-    const auto* error = statusFeedback.error();
-    if (error == nullptr) return;
-
-    juce::PopupMenu menu;
-    menu.setLookAndFeel (&anchor.getLookAndFeel());
-    menu.addItem ("Copy details", [details = error->details] { juce::SystemClipboard::copyTextToClipboard (details); });
-    menu.addItem ("Dismiss", [safe = juce::Component::SafePointer<MainComponent> (this), sequence = error->sequence]
-    {
-        if (safe && safe->statusFeedback.dismissError (sequence))
-            safe->updateStatus();
-    });
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&anchor));
+    if (mods.isPopupMenu() || mods.isMiddleButtonDown()) return;
+    if (owner.statusFeedback.dismissCurrent())
+        owner.updateStatus();
 }
 
 void MainComponent::mouseUp (const juce::MouseEvent& event)
 {
-    if (event.originalComponent == &statusLabel && event.mouseWasClicked())
+    if (event.originalComponent == &statusActions) return;
+    if (event.originalComponent == &statusLabel)
     {
-        if (event.mods.isPopupMenu() && statusFeedback.error() != nullptr)
-        {
-            showStatusActions (statusLabel);
-            return;
-        }
-        if (statusFeedback.error() == nullptr && statusFeedback.dismissSuccess())
-            updateStatus();
+        if (event.mods.isLeftButtonDown() && ! event.mods.isPopupMenu()
+            && event.mouseWasClicked())
+            copyStatusText (statusLabel.getText());
+        return;
     }
-    if (queueOpen && event.mouseWasClicked() && skinLayoutHost.queueDrawer() != nullptr
+    if (queueOpen && dismissQueueOnRelease && event.mouseWasClicked() && skinLayoutHost.queueDrawer() != nullptr
         && ! isQueueTarget (event.originalComponent))
         setQueueOpen (false);
 }
@@ -2224,10 +2323,25 @@ void MainComponent::timerCallback (int timerID)
                                                playback.endSeconds > 0 ? playback.endSeconds + lyricsOffsetSeconds : 0.0);
         }
         updateDailyListening();
+        const bool showConsole = consoleMixer.isShowing();
         const auto showLiveMeter = activeLayoutState.liveInput && liveLevelMeter.isShowing();
-        if (outputStage.isShowing() || outputMixer.isShowing() || showLiveMeter)
+        const auto showTape = albumArtwork.displaysTape();
+        if (showConsole || outputStage.isShowing() || outputMixer.isShowing() || showLiveMeter || showTape)
         {
             const auto readings = controller.getOutputMeterReadings();
+            if (showTape)
+            {
+                const auto gain = juce::Decibels::decibelsToGain (-static_cast<float> (controller.getVuReferenceDb()));
+                albumArtwork.setTapeLevels (readings.available ? readings.vu[0] * gain : 0.0f,
+                                            readings.available && readings.channels > 1 ? readings.vu[1] * gain : 0.0f);
+            }
+            if (showConsole)
+            {
+                consoleMixer.refreshMeters();
+                const auto levelsChanged = consoleMixer.masterMeter().setMeterReadings (readings);
+                if (speakerRoom.isVisible() && (levelsChanged || speakerRoom.showsObjects() || speakerRoom.editing()))
+                    speakerRoom.refreshMeters();
+            }
             if (outputStage.isShowing()) outputStage.setMeterReadings (readings);
             if (outputMixer.isShowing()) outputMixer.setPeaks (readings.samplePeak);
             if (showLiveMeter)
@@ -2250,7 +2364,7 @@ void MainComponent::timerCallback (int timerID)
     if (appliedSkinSession && appliedSkinSession->refreshMotionPreference())
         repaint();
 
-    if (statusFeedback.expireSuccess (juce::Time::getMillisecondCounterHiRes() / 1000.0))
+    if (statusShowing && ! statusLabel.isMouseOver() && ! statusActions.isMouseOver() && statusFeedback.expire())
         updateStatus();
 
     if (restoreStatus == RestoreStatus::loading)
@@ -2278,9 +2392,7 @@ void MainComponent::timerCallback (int timerID)
             resized();
     }
 
-    const auto effectRevision = controller.getEffectChainRevision();
-    if (effectRevision != lastEffectChainRevision)
-        refreshEffects();
+    refreshChangedEffects();
 
     const auto nowSeconds = juce::Time::getMillisecondCounterHiRes() / 1000.0;
     if (restoreStatus == RestoreStatus::ready)
@@ -2381,7 +2493,7 @@ void MainComponent::paintRowBackground (juce::Graphics& graphics,
         track->title,
         controller.musicSources().locationDescription (*track),
         duration, playlistTable.rowGeometry (height),
-        false, false, track->available, track->artist, track->album,
+        rowNumber == hoveredQueueRow, false, track->available, track->artist, track->album,
         entry->current && ! controller.isLiveInputSelected(), controller.getLibrary().isFavourite (track->libraryId), 0,
         controller.isPlaying(), controller.getCurrentPositionSeconds());
 }
@@ -2873,13 +2985,18 @@ void MainComponent::setQueueOpen (bool open, bool updateLayout)
                 if (const auto* component = skinBindings.find (id))
                     restoreQueueFocus = restoreQueueFocus || component == focused || component->isParentOf (focused);
     queueOpen = open;
+    hoveredQueueRow = -1;
     if (open) effectsBrowserOpen = false;
     queueToggleButton.setToggleState (open, juce::dontSendNotification);
     queueToggleButton.setTooltip (open ? "Hide play queue" : "Show play queue");
     if (! updateLayout) return;
     resized();
     if (open && playlistTable.isShowing()) playlistTable.grabKeyboardFocus();
-    if (restoreQueueFocus && queueToggleButton.isShowing()) queueToggleButton.grabKeyboardFocus();
+    if (restoreQueueFocus)
+    {
+        if (queueToggleButton.isShowing()) queueToggleButton.grabKeyboardFocus();
+        else if (albumArtwork.displaysTape() && artworkActionsButton.isShowing()) artworkActionsButton.grabKeyboardFocus();
+    }
 }
 
 void MainComponent::choosePlaylistArtwork (juce::String playlistId)
@@ -3131,6 +3248,61 @@ void MainComponent::refreshPlugins()
     addEffectButton.setEnabled (canInsertEffect());
 }
 
+void MainComponent::selectConsoleStrip (const ConsoleChannelId& id, bool expand)
+{
+    if (! controller.selectConsoleChannel (id)) return;
+    if (effectsBrowserOpen && browserChannel != id) setEffectsBrowserOpen (false);
+    if (expand) consoleInspector.showStrip();
+    refreshConsole(); refreshChangedEffects(); refreshPresetControls();
+}
+
+void MainComponent::openConsoleBrowser (const ConsoleChannelId& id, int replaceSlot)
+{
+    if (! controller.getConsoleState().findChannel (id)) return;
+    selectConsoleStrip (id, false);
+    browserChannel = id;
+    browserReplaceSlot = replaceSlot;
+    addEffectButton.setButtonText (replaceSlot ? "Replace insert" : "Add effect");
+    const auto* channel = controller.getConsoleState().findChannel (id);
+    addEffectButton.setTooltip ((replaceSlot ? juce::String ("Replace insert on ") : juce::String ("Add to ")) + channel->name);
+    setEffectsBrowserOpen (true);
+}
+
+void MainComponent::refreshConsole()
+{
+    const auto state = controller.getViewState();
+    const auto& console = controller.getConsoleState();
+    if (consoleMixer.isVisible())
+    {
+        if (activeLayoutState.consoleSmallBank != controller.hasSmallConsoleBank()
+            || activeLayoutState.consoleInspectorExpanded != console.inspectorExpanded)
+        {
+            resized();
+            return;
+        }
+        consoleMixer.refresh (state.outputLayout, state.audioSampleRate);
+    }
+    if (consoleInspector.isVisible()) consoleInspector.refresh();
+    if (effectsChannel.isVisible())
+    {
+        std::vector<ConsoleChannelId> ids;
+        juce::StringArray labels;
+        const auto speakers = toAudioChannelSet (state.outputLayout);
+        for (const auto& ch : console.channels)
+            if (ch.kind != ConsoleChannelKind::speaker || speakers.getChannelIndexForType (ch.speaker) >= 0)
+            { ids.push_back (ch.id); labels.add (ch.name); }
+        if (ids != selectableChannels || labels != selectableChannelLabels)
+        {
+            selectableChannels = std::move (ids);
+            selectableChannelLabels = labels;
+            effectsChannel.clear (juce::dontSendNotification);
+            effectsChannel.addItemList (labels,1);
+        }
+        auto it = std::find (selectableChannels.begin(), selectableChannels.end(), console.selectedChannelId);
+        effectsChannel.setSelectedId (it == selectableChannels.end() ? 0 : 1+static_cast<int>(it-selectableChannels.begin()), juce::dontSendNotification);
+    }
+}
+
 void MainComponent::refreshEffectScopes()
 {
     EffectScope selected;
@@ -3145,10 +3317,21 @@ void MainComponent::refreshEffectScopes()
     effectScopeBox.setTooltip ("Channels for the next effect. Existing effects keep their own channel selection.");
 }
 
+void MainComponent::refreshChangedEffects()
+{
+    if (controller.getEffectChainRevision() != lastEffectChainRevision
+        || displayedEffectChannel != controller.getConsoleState().selectedChannelId)
+        refreshEffects();
+}
+
 void MainComponent::refreshEffects()
 {
     const PluginControlScope control;
     const auto& chain = controller.getEffectChain();
+    displayedEffectChannel = controller.getConsoleState().selectedChannelId;
+    std::erase_if (floatingRows, [] (const auto& row) { return !row->keepFloating(); });
+    for (auto& floating : floatingRows) effectRows.push_back (std::move (floating));
+    floatingRows.clear();
     juce::StringPairArray manufacturers;
     for (const auto& plugin : controller.getKnownPlugins())
         manufacturers.set (plugin.createIdentifierString(), plugin.manufacturerName);
@@ -3159,18 +3342,24 @@ void MainComponent::refreshEffects()
     {
         if (const auto* slot = chain.getSlot (i))
         {
-            const auto existing = std::find_if (effectRows.begin(), effectRows.end(), [slot] (const auto& row)
+            const auto existing = std::find_if (effectRows.begin(), effectRows.end(), [this, slot] (const auto& row)
             {
-                return row != nullptr && row->getSlotId() == slot->id;
+                return row != nullptr && row->matches (displayedEffectChannel, slot->id);
             });
             // Stable slot identity preserves each row's focus and local control state.
             auto row = existing != effectRows.end() ? std::move (*existing)
-                : std::make_unique<EffectSlotRow> (*this, slot->id);
-            if (existing == effectRows.end()) effectRackContent.addAndMakeVisible (*row);
+                : std::make_unique<EffectSlotRow> (*this, displayedEffectChannel, slot->id);
+            effectRackContent.addAndMakeVisible (*row);
             row->updateState (i, chain.size(), *slot, manufacturers[slot->pluginIdentifier]);
             nextRows.push_back (std::move (row));
         }
     }
+    for (auto& row : effectRows)
+        if (row && row->keepFloating())
+        {
+            effectRackContent.removeChildComponent (row.get());
+            floatingRows.push_back (std::move (row));
+        }
     effectRows = std::move (nextRows);
     lastEffectChainRevision = controller.getEffectChainRevision();
     layoutEffects();
@@ -3261,6 +3450,7 @@ void MainComponent::updateOutputView()
         && outputUnavailableLabel.getParentComponent() != this;
     outputUnavailableLabel.setVisible (unavailablePlaced && systemPlayback);
     outputMixer.setVisible (mixing && ! systemPlayback);
+    if (! mixing || systemPlayback) outputMixer.closeStripEditor();
     outputCalibration.setVisible (calibrating && ! systemPlayback);
     outputStage.setVisible (stagePlaced && ! mixing && ! calibrating && ! systemPlayback);
     meterModeBox.setEnabled (! systemPlayback);
@@ -3270,13 +3460,36 @@ void MainComponent::updateOutputView()
             vuReferenceSlider.setValue (static_cast<double> (2 - index), juce::dontSendNotification);
     vuReferenceSlider.setTooltip ("VU reference: 0 VU = " + juce::String (controller.getVuReferenceDb()) + " dBFS");
     outputStage.setVuReferenceDb (controller.getVuReferenceDb());
-    if (! calibrating || systemPlayback) controller.stopCalibrationTestSignal();
+    consoleMixer.masterMeter().setVuReferenceDb (controller.getVuReferenceDb());
+    bypassAllEffectsButton.setButtonText (consoleMixer.isVisible() ? "Bypass Inserts" : "Bypass All");
+    if ((! calibrating && ! outputMixer.channelStripEditor().isShowing()) || systemPlayback)
+        controller.stopCalibrationTestSignal();
     if (meterModeBox.getSelectedId() >= 1 && meterModeBox.getSelectedId() <= 3)
-        outputStage.setMeterMode (static_cast<OutputStageComponent::MeterMode> (meterModeBox.getSelectedId() - 1));
-    resetMeterButton.setButtonText (calibrating ? "Reset calibration" : "Reset");
-    resetMeterButton.setTitle (calibrating ? "Reset calibration" : mixing ? "Reset channel mix" : "Reset output meters");
-    resetMeterButton.setTooltip (calibrating ? "Stop the test and reset all channel calibration"
-        : mixing ? "Reset all channel gains, mutes and solos" : "Reset Moonwake loudness and peak history; plug-in meters use their own Reset and Hold controls");
+    {
+        const auto mode = static_cast<OutputStageComponent::MeterMode> (meterModeBox.getSelectedId() - 1);
+        outputStage.setMeterMode (mode);
+        consoleMixer.masterMeter().setMeterMode (mode);
+    }
+    updateOutputResetButton();
+}
+
+void MainComponent::updateOutputResetButton()
+{
+    const auto editing = outputMixer.channelStripEditor().isShowing();
+    const auto calibrating = outputCalibration.isVisible();
+    const auto mixing = outputMixer.isVisible();
+    resetMeterButton.setButtonText ("Reset");
+    if (editing)
+    {
+        resetMeterButton.setTitle ("Reset selected channel strip");
+        resetMeterButton.setTooltip ("Stop the test and reset trim, delay, polarity and EQ for the selected speaker");
+    }
+    else
+    {
+        resetMeterButton.setTitle (calibrating ? "Reset room calibration" : mixing ? "Reset channel mix" : "Reset output meters");
+        resetMeterButton.setTooltip (calibrating ? "Stop the test and reset room calibration for every speaker"
+            : mixing ? "Reset all channel gains, mutes and solos" : "Reset Moonwake loudness and peak history; plug-in meters use their own Reset and Hold controls");
+    }
 }
 
 void MainComponent::refreshPresetControls()
@@ -3297,8 +3510,9 @@ void MainComponent::refreshPresetControls()
     for (auto* control : std::initializer_list<juce::Component*> {
              &pluginCombo, &pluginFilters.search, &pluginFilters.type, &pluginFilters.manufacturer,
              &pluginFilters.format, &effectScopeBox, &effectsBrowserOpenButton, &outputCalibration,
-             &outputMixer, &effectRackContent, &outputLayoutBox, &meterModeBox, &resetMeterButton })
+             &outputMixer, &consoleMixer, &consoleInspector, &addConsoleChannel, &consoleRacks, &effectsChannel, &effectRackContent, &outputLayoutBox, &meterModeBox, &resetMeterButton })
         control->setEnabled (processingReady);
+    effectScopeBox.setEnabled (processingReady && controller.getConsoleState().selectedChannelId == "master");
     addEffectButton.setEnabled (canInsertEffect());
     if (! processingReady)
     {
@@ -3373,6 +3587,7 @@ void MainComponent::updateTransportState()
         if (showingSystemPlayback)
         {
             const PluginControlScope control;
+            floatingRows.clear();
             for (auto& row : effectRows) row->suspendEditor();
             visualizerWindows.closeAll();
             effectsBrowserOpen = false;
@@ -3410,6 +3625,7 @@ void MainComponent::updateTransportState()
                         systemAudioSelected ? systemMedia->error : juce::String {});
     const bool artworkPlaying = hasSystemMedia ? systemMedia->playing
         : ! state.liveInputSelected && state.isPlaying && ! state.loading;
+    updateSourceEffects();
     albumArtwork.setPlaybackActive (artworkPlaying);
     lyricsAmbience.setPlaybackActive (artworkPlaying);
     if (hasSystemMedia)
@@ -3538,14 +3754,15 @@ void MainComponent::updateTransportState()
     }
     volumeSlider.setValue (state.volume, juce::dontSendNotification);
 
-    const auto outputLayoutsChanged = updateOutputLayoutMenu (outputLayoutBox, state.availableOutputChannels, "ch");
+    const auto outputLayoutsChanged = updateWorkspaceLayoutMenu (outputLayoutBox, state.availableOutputChannels);
     if (outputLayoutsChanged || lastSyncedOutputLayout != state.outputLayout)
     {
         outputLayoutBox.setSelectedId (static_cast<int> (state.outputLayout) + 1, juce::dontSendNotification);
         lastSyncedOutputLayout = state.outputLayout;
     }
-    outputLayoutBox.setTooltip ("Speaker layout; this device provides "
-        + juce::String (state.availableOutputChannels) + " output channels.");
+    outputLayoutBox.setTooltip (outputLayoutDisplayName (state.outputLayout) + " uses "
+        + juce::String (getChannelCount (state.outputLayout)) + " of "
+        + juce::String (state.availableOutputChannels) + " available output channels.");
 
     if (! mediaPending)
     {
@@ -3637,17 +3854,17 @@ void MainComponent::updateTransportState()
             + juce::String (chain.size()) + " total", juce::dontSendNotification);
     effectsSummaryLabel.setTooltip (state.systemPlaybackActive ? "Effects are bypassed during system playback."
         : state.allEffectsBypassed ? "All effects bypassed" : activeEffects.joinIntoString ("\n"));
-    const auto hasLoadedEffects = std::any_of (chain.getSlots().begin(), chain.getSlots().end(),
-        [] (const auto& slot) { return slot.available; });
+    const auto hasLoadedEffects = controller.hasActiveConsoleInserts();
     clearEffectTailsButton.setEnabled (restoreStatus != RestoreStatus::loading && hasLoadedEffects);
     bypassAllEffectsButton.setEnabled (restoreStatus != RestoreStatus::loading && (hasLoadedEffects || state.allEffectsBypassed));
     bypassAllEffectsButton.setToggleState (state.allEffectsBypassed, juce::dontSendNotification);
     bypassAllEffectsButton.setTooltip (state.allEffectsBypassed
-        ? "All effects bypassed. Click to restore the individual plug-in states."
-        : "Monitor without effects. Individual plug-in states are kept.");
+        ? "All inserts bypassed. Restore individual plug-in states."
+        : "Bypass inserts on all channels. Channel EQ, routing and output calibration stay active.");
     effectsButton.setButtonText ("Effects  " + juce::String (chain.size()));
 
-    const auto deviceName = state.audioDeviceName.isNotEmpty() ? state.audioDeviceName : "No audio device";
+    const auto deviceName = state.availableOutputChannels > 0 && state.audioDeviceName.isNotEmpty()
+        ? state.audioDeviceName : "No audio device";
     if (state.liveInputSelected)
     {
         const auto input = controller.getLiveInputStatus();
@@ -3674,9 +3891,6 @@ void MainComponent::updateTransportState()
             : "") + (input.error.isNotEmpty() ? "\n" + input.error : ""));
         liveSignalLabel.setTitle ("Input: " + state.selectedTrackTitle);
     }
-    const auto outputRate = state.audioSampleRate > 0.0
-        ? juce::String (state.audioSampleRate / 1000.0, std::fmod (state.audioSampleRate, 1000.0) == 0.0 ? 0 : 1) + " kHz"
-        : juce::String ("-- kHz");
    #if JUCE_MAC
     const auto outputBackend = "CoreAudio";
    #else
@@ -3689,18 +3903,44 @@ void MainComponent::updateTransportState()
     }
     else
     {
-        const auto layoutDescription = outputRate + juce::String::fromUTF8 (" \xc2\xb7 ")
-            + outputLayoutDisplayName (state.outputLayout);
-        deviceStatusLabel.setText (juce::String (outputBackend) + "\n" + layoutDescription, juce::dontSendNotification);
-        deviceStatusLabel.setTooltip (deviceName + "\n" + layoutDescription);
+        const auto deviceFormat = OutputStageComponent::deviceFormat (state);
+        auto format = deviceFormat;
+        if (format.isNotEmpty())
+        {
+            const auto rendering = OutputStageComponent::renderingDescription (
+                state, controller.spatialMonitor(), controller.getSpatialSettings());
+            if (rendering.isNotEmpty()) format << juce::String::fromUTF8 (" · ") << rendering;
+        }
+        deviceStatusLabel.setText (juce::String (outputBackend) + "\n" + (deviceFormat.isEmpty() ? deviceName : deviceFormat),
+                                   juce::dontSendNotification);
+        deviceStatusLabel.setTooltip (format.isEmpty() ? deviceName : deviceName + "\n" + format);
         outputStage.setState (state.outputLayout, workspaceMode, state.isPlaying, state.selectedTrackTitle,
-                              deviceName, state.availableOutputChannels, state.outputPeakLevels);
+                              deviceName, state.availableOutputChannels, state.outputPeakLevels, format);
         const auto meterReadings = controller.getOutputMeterReadings();
         outputStage.setMeterReadings (meterReadings);
+        if (consoleMixer.isVisible())
+        {
+            auto& masterVu = consoleMixer.masterMeter();
+            masterVu.setState (state.outputLayout, workspaceMode, state.isPlaying, state.selectedTrackTitle, deviceName,
+                               state.availableOutputChannels, state.outputPeakLevels, format);
+            masterVu.setMeterReadings (meterReadings);
+            masterVu.setVuReferenceDb (controller.getVuReferenceDb());
+            masterVu.setMeterMode (static_cast<OutputStageComponent::MeterMode> (juce::jlimit (1,3,meterModeBox.getSelectedId())-1));
+        }
+        refreshConsole();
+        if (consoleMixer.isVisible() && speakerRoom.isVisible()) speakerRoom.refreshMeters();
         outputMixer.setState (state.outputLayout, controller.getOutputChannelMix(), meterReadings.samplePeak);
-        outputCalibration.setState (state.outputLayout, controller.getOutputCalibration(), controller.getCalibrationTestSignal());
+        const auto& calibration = controller.getOutputCalibration();
+        const auto testSignal = controller.getCalibrationTestSignal();
+        outputCalibration.setState (state.outputLayout, calibration, testSignal, state.audioSampleRate);
+        if (outputMixer.isVisible())
+        {
+            outputMixer.channelStripEditor().setState (state.outputLayout, calibration, testSignal, state.audioSampleRate);
+            outputMixer.refreshStripIndicators();
+        }
     }
-    if (! outputCalibration.isShowing()) controller.stopCalibrationTestSignal();
+    if (! outputCalibration.isShowing() && ! outputMixer.channelStripEditor().isShowing())
+        controller.stopCalibrationTestSignal();
     refreshLyricsTrack();
     if (! mediaPending)
     {
@@ -3732,6 +3972,15 @@ void MainComponent::updateTransportState()
         || (musicLibraryPanel.isActive() && musicLibraryPanel.canStartPlayback())));
     previousButton.setEnabled (transportReady && state.canGoPrevious);
     nextButton.setEnabled (transportReady && state.canGoNext);
+    if (! transportReady || (state.liveInputSelected && ! hasSystemMedia))
+        albumArtwork.setTransport ({});
+    else if (hasSystemMedia)
+        albumArtwork.setTransport ({ &systemPreviousButton, &systemPlayPauseButton, &systemNextButton,
+                                     &systemSeekSlider, &volumeSlider, &systemShuffleButton, &systemRepeatButton,
+                                     nullptr, &playPauseButton, &vuReferenceSlider });
+    else
+        albumArtwork.setTransport ({ &previousButton, &playPauseButton, &nextButton, &seekSlider, &volumeSlider,
+                                     &shuffleButton, &repeatButton, &queueToggleButton, nullptr, &vuReferenceSlider });
 }
 
 bool MainComponent::shouldDeferTransportCommands() const
@@ -3840,6 +4089,7 @@ void MainComponent::moveEffectFromDrag (int fromIndex, int yInRackContent)
 void MainComponent::closePluginEditors()
 {
     const PluginControlScope control;
+    floatingRows.clear();
     for (auto& row : effectRows) row->closeEditor();
     layoutEffects();
 }

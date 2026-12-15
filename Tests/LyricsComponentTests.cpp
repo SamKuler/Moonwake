@@ -46,6 +46,9 @@ public:
                     const auto* notice = layout->component ("app.status");
                     expect (notice != nullptr && notice->bounds.getHeight() < bounds.getHeight() / 2,
                             "Mini notifications must remain a compact overlay");
+                    const auto* close = layout->component ("app.statusActions");
+                    expect (notice && close && close->visible && notice->bounds.contains (close->bounds),
+                            "The Mini close button fits inside the notification");
                     for (const auto& id : { "player.restore", "player.mini.options", "transport.playPause", "transport.previous", "transport.next", "transport.seek", "transport.volume" })
                         if (const auto* control = layout->component (id); notice && control)
                             expect (! notice->bounds.intersects (control->bounds),
@@ -302,15 +305,15 @@ public:
                 const auto unsung = context.primaryGlyphStyle (0);
                 component.setPlaybackPosition (1.5);
                 const auto singing = context.primaryGlyphStyle (0);
-                expect (singing.opacity > unsung.opacity && singing.rise > 0);
-                expectWithinAbsoluteError (context.primaryGlyphStyle (6).opacity, unsung.opacity, 0.001f);
+                expect (singing.progress > unsung.progress && singing.rise > 0);
+                expectWithinAbsoluteError (context.primaryGlyphStyle (6).progress, unsung.progress, 0.001f);
                 component.setPlaybackPosition (2.5);
-                expectWithinAbsoluteError (context.primaryGlyphStyle (0).opacity, 1.0f, 0.001f);
+                expectWithinAbsoluteError (context.primaryGlyphStyle (0).progress, 1.0f, 0.001f);
                 expect (context.primaryGlyphStyle (6).rise > 0);
                 animation.setReduceMotionEnabled (true);
                 component.applyWordAnimation (context, 0);
                 expectWithinAbsoluteError (context.primaryGlyphStyle (6).rise, 0.0f, 0.001f);
-                expect (context.primaryGlyphStyle (6).opacity > unsung.opacity);
+                expect (context.primaryGlyphStyle (6).progress > unsung.progress);
             }
             const auto render = [&] (double time)
             {
@@ -334,6 +337,88 @@ public:
             expectWithinAbsoluteError (component.rows.front().height, height, 0.001f);
             component.setDocument (document);
             component.setPlaybackPosition (9);
+        }
+
+        beginTest ("The timed colour boundary travels through a single glyph and a whole phrase");
+        {
+            LyricsComponent reader;
+            reader.getProperties().set (JuceSkinAdapter::styleProperty, "lyrics.document");
+            reader.setLookAndFeel (&adapter);
+            reader.setSize (640, 380);
+            reader.setAppearance ({ {}, 1, 1, 60.0f, 14.0f });
+            for (auto sample : { "田", "Wiiiiide", "山海" })
+            {
+                auto timed = std::make_shared<LyricsDocument>();
+                expect (parseLyrics ("[00:01]<00:01>" + juce::String::fromUTF8 (sample) + "<00:03>\n[00:04]Next", *timed).wasOk());
+                reader.setDocument (timed, {}, 1);
+                for (bool native : { true, false })
+                {
+                    const auto draw = [&] (double time)
+                    {
+                        reader.setPlaybackPosition (time);
+                        auto frame = native ? juce::Image (juce::Image::ARGB, 540, 110, true)
+                                            : juce::Image (juce::Image::ARGB, 540, 110, true, juce::SoftwareImageType {});
+                        juce::Graphics g (frame);
+                        reader.drawPart (g, 0, 0, { 8, 8, 520, 90 });
+                        return frame;
+                    };
+                    const auto before = draw (1), after = draw (3), middle = draw (2);
+                    int left = before.getWidth(), right = 0;
+                    for (int y = 0; y < before.getHeight(); ++y)
+                        for (int x = 0; x < before.getWidth(); ++x)
+                            if (after.getPixelAt (x, y).getAlpha() - before.getPixelAt (x, y).getAlpha() > 60)
+                            {
+                                left = juce::jmin (left, x);
+                                right = juce::jmax (right, x);
+                            }
+                    int sung = 0, pending = 0, mismatch = 0;
+                    for (int y = 0; y < before.getHeight(); ++y)
+                        for (int x = left; x <= right; ++x)
+                        {
+                            const int start = before.getPixelAt (x, y).getAlpha(), end = after.getPixelAt (x, y).getAlpha();
+                            if (end - start < 60) continue;
+                            const auto sampleAlpha = middle.getPixelAt (x, y).getAlpha();
+                            if (x < left + (right - left) / 3) { ++sung; mismatch += std::abs (sampleAlpha - end) > 8; }
+                            if (x > right - (right - left) / 3) { ++pending; mismatch += std::abs (sampleAlpha - start) > 8; }
+                        }
+                    expect (sung > 10 && pending > 10 && mismatch < (sung + pending) / 20,
+                            juce::String::fromUTF8 (sample) + (native ? " native" : " software") + " mismatch "
+                                + juce::String (mismatch) + "/" + juce::String (sung + pending));
+                }
+            }
+
+            beginTest ("Line-only timing follows the playback clock across seeks and unknown endings");
+            auto lines = std::make_shared<LyricsDocument>();
+            lines->lines = { { 1, "A line with no word tags" }, { 5, "End of the song" } };
+            reader.setDocument (lines, "clock", 4);
+            const auto at = [&] (double seconds, double endTime = 0.0)
+            {
+                reader.setPlaybackPosition (seconds, "clock", endTime);
+                auto context = reader.contextFor (reader.activeLine, reader.getLocalBounds().toFloat());
+                reader.applyWordAnimation (context, reader.activeLine);
+                return context.primaryGlyphStyle ? context.primaryGlyphStyle (0).progress : 1.0f;
+            };
+            expectWithinAbsoluteError (at (4), 0.75f, 0.001f);
+            expectWithinAbsoluteError (at (2), 0.25f, 0.001f);
+            expectWithinAbsoluteError (at (6), 1.0f, 0.001f);
+            expectWithinAbsoluteError (at (6, 9), 0.25f, 0.001f);
+
+            beginTest ("Blur levels preserve the playback position and the focused row");
+            reader.setPlaybackPosition (2, "clock");
+            const auto anchor = reader.scrollPosition;
+            for (auto level : { LyricsAppearance::Blur::off, LyricsAppearance::Blur::subtle,
+                                LyricsAppearance::Blur::standard, LyricsAppearance::Blur::deep })
+            {
+                auto settings = reader.getAppearance();
+                settings.blur = level;
+                reader.setAppearance (settings);
+                reader.createComponentSnapshot (reader.getLocalBounds());
+                expectEquals (reader.activeLine, 0);
+                expectWithinAbsoluteError (reader.scrollPosition, anchor, 0.001f);
+                expect (reader.rows[0].parts[0].blurredText.isNull());
+                expect (reader.rows[1].parts[0].blurredText.isValid() == (level != LyricsAppearance::Blur::off));
+            }
+            reader.setLookAndFeel (nullptr);
         }
 
         beginTest ("The first lyric scrolls from below the empty focus row with stable type metrics");

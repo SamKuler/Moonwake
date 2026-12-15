@@ -216,7 +216,7 @@ private:
             state.fullscreen = entry == SkinLayoutEntry::immersive;
             window.setSize (size.x, size.y);
             expect (host.apply (entry, window.getLocalBounds(), 1, report, WorkspaceMode::listening, state), report.toText());
-            bindings.find ("app.status")->setVisible (false);
+            hideTestNotification (bindings);
             dynamic_cast<juce::Button*> (bindings.find ("player.view.lyrics"))->setToggleState (true, juce::dontSendNotification);
             expect (backdrop.isShowing() && window.getLocalArea (&backdrop, backdrop.getLocalBounds()) == window.getLocalBounds());
             expect (! backdrop.hitTest (10, 10) && ! backdrop.getWantsKeyboardFocus());
@@ -364,7 +364,7 @@ private:
                     {
                         state.listeningView = ListeningView::artwork;
                         expect (host.apply (entry, window.getLocalBounds(), 1, report, WorkspaceMode::listening, state), report.toText());
-                        bindings.find ("app.status")->setVisible (false);
+                        hideTestNotification (bindings);
                         dynamic_cast<juce::Button*> (bindings.find ("player.view.lyrics"))->setToggleState (false, juce::dontSendNotification);
                         dynamic_cast<juce::Button*> (bindings.find ("player.view.artwork"))->setToggleState (true, juce::dontSendNotification);
                         const auto artworkName = juce::String ("artwork-") + (dark ? "dark-" : "light-") + juce::String (size.x) + ".png";
@@ -372,7 +372,7 @@ private:
                         expect (artworkCapture.wasOk(), artworkCapture.getErrorMessage());
                         state.listeningView = ListeningView::lyrics;
                         expect (host.apply (entry, window.getLocalBounds(), 1, report, WorkspaceMode::listening, state), report.toText());
-                        bindings.find ("app.status")->setVisible (false);
+                        hideTestNotification (bindings);
                         dynamic_cast<juce::Button*> (bindings.find ("player.view.artwork"))->setToggleState (false, juce::dontSendNotification);
                         dynamic_cast<juce::Button*> (bindings.find ("player.view.lyrics"))->setToggleState (true, juce::dontSendNotification);
                     }
@@ -395,7 +395,7 @@ private:
                 state.darkAppearance = dark;
                 window.setSize (1240, 800);
                 expect (host.apply (SkinLayoutEntry::listening, window.getLocalBounds(), 1, report, WorkspaceMode::listening, state), report.toText());
-                bindings.find ("app.status")->setVisible (false);
+                hideTestNotification (bindings);
                 const auto written = writeArtworkCapture (juce::File (captures), dark ? "lyrics-real-dark.png" : "lyrics-real-light.png", shot());
                 expect (written.wasOk(), written.getErrorMessage());
             }

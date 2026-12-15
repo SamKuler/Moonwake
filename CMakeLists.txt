@@ -964,6 +964,9 @@ add_executable(MoonwakeTests
         Source/ui/TapeMachineArtwork.cpp
         Source/ui/CurrentArtwork.cpp
         Source/ui/NowPlayingFormatDisplay.cpp
+        Source/ui/MainComponent.cpp
+        Source/ui/MainDailyListening.cpp
+        Source/ui/MainListening.cpp
         Source/ui/OutputMixerComponent.cpp
         Source/ui/ConsoleKnob.cpp
         Source/ui/InteractiveEqDisplay.cpp
@@ -1016,6 +1019,11 @@ add_executable(MoonwakeTests
         Tests/SystemPlaybackSourceTests.cpp
         Tests/SystemPlaybackSettingsTests.cpp
         Tests/AudioEngineTests.cpp
+        Tests/ConsoleGraphAudioTests.cpp
+        Tests/ConsoleStateTests.cpp
+        Tests/ConsoleControllerTests.cpp
+        Tests/ConsoleInspectorTests.cpp
+        Tests/ConsoleMixerTests.cpp
         Tests/AudioFormatNameTests.cpp
         Tests/QueuePublicationTests.cpp
         Tests/AudioVisualiserComponentTests.cpp
@@ -1077,6 +1085,16 @@ add_executable(MoonwakeTests
         Tests/SkinRendererTests.cpp
         Tests/SkinTextLayoutTests.cpp
         Tests/OutputStageTests.cpp
+        Tests/SpatialRoomViewTests.cpp
+        Tests/SpatialMotionTests.cpp
+        Tests/SpatialSpeakersTests.cpp
+        Tests/SpatialBinauralTests.cpp
+        Tests/VirtualSpeakersTests.cpp
+        Tests/SpatialHeadphonesTests.cpp
+        Tests/HeadphonePlaybackTests.cpp
+        Tests/SpatialPlaybackTests.cpp
+        Tests/SourceTapTests.cpp
+        Tests/SourceMonitorTests.cpp
         Tests/OutputMixerTests.cpp
         Tests/SkinTableListBoxTests.cpp
         Tests/SettingsPanelTests.cpp

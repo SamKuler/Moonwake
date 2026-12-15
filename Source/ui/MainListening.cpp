@@ -1,4 +1,6 @@
 #include "MainComponent.h"
+#include "ConsoleKnob.h"
+#include "EqControls.h"
 #include "audio/LiveAudioCapture.h"
 #include "app/ProductPaths.h"
 
@@ -6,6 +8,11 @@
 
 namespace
 {
+SourceDeck artworkDeck (ArtworkStyle style)
+{
+    return style == ArtworkStyle::tapeMachine ? SourceDeck::tape : SourceDeck::vinyl;
+}
+
 struct AccentPreset { const char* name; juce::uint32 argb; };
 constexpr std::array accentPresets {
     AccentPreset { "Neutral", 0xff60646a }, AccentPreset { "Blue", 0xff3878bd },
@@ -226,6 +233,24 @@ void MainComponent::initialiseListeningControls()
     lyricsActionsButton.onClick = [this] { showLyricsActions(); };
     artworkActionsButton.setTooltip ("Choose artwork presentation");
     artworkActionsButton.onClick = [this] { showArtworkActions(); };
+    albumArtwork.onSourceEffectsChange = consoleMixer.onSourceEffectsChange =
+        [this] (SourceEffects fx) { applySourceEffects (fx); };
+    sourceStatus.onClick = [this] { showSourceEffects (sourceStatus); };
+    artworkSourceStatus.onClick = [this] { showSourceEffects (artworkSourceStatus); };
+    sourceBypass.onClick = artworkSourceBypass.onClick = [this]
+    {
+        auto fx = controller.getSourceEffects();
+        fx.toggle (controller.hasUsedSourceEffects() ? fx.selected : artworkDeck (controller.getArtworkStyle()));
+        applySourceEffects (fx);
+    };
+    albumArtwork.onToggleTapeSleeve = [this]
+    {
+        auto presentation = controller.getArtworkPresentation();
+        presentation.showCover = ! presentation.showCover;
+        skinLayoutHost.animateNextContentChange();
+        controller.setArtworkPresentation (ArtworkStyle::tapeMachine, presentation);
+        resized();
+    };
     lyricsFollowButton.onClick = [this] { lyricsView.setFollowing (true); };
     fullscreenButton.onClick = [this] { requestPresentation (PlayerPresentation::immersive); };
     miniButton.onClick = [this] { requestPresentation (PlayerPresentation::mini); };
@@ -242,7 +267,7 @@ void MainComponent::initialiseListeningControls()
     {
         auto& button = settingsSectionButtons[n];
         addAndMakeVisible (button);
-        button.setButtonText (juce::StringArray { "Audio", "Calibration", "Loudness", "Music Folders", "Plug-ins", "Appearance", "Music Sources", "Playback", "Lyrics", "Menu Bar", "Shortcuts", "About & Updates" }[static_cast<int> (n)]);
+        button.setButtonText (juce::StringArray { "Audio", "Room Calibration", "Loudness", "Music Folders", "Plug-ins", "Appearance", "Music Sources", "Playback", "Lyrics", "Menu Bar", "Shortcuts", "About & Updates" }[static_cast<int> (n)]);
         const auto section = static_cast<SettingsSection> (n);
         const auto group = settingsSectionGroup (section);
         button.setTooltip (group == SettingsSection::appearance && section != group ? "Appearance: " + button.getButtonText()
@@ -263,7 +288,7 @@ void MainComponent::initialiseListeningControls()
     miniExpandButton.setTooltip ("Expand or collapse mini player artwork");
     miniOptionsButton.setTooltip ("Artwork, lyrics, appearance and window options");
     miniOptionsButton.onClick = [this] { showMiniOptions(); };
-    effectsBrowserOpenButton.onClick = [this] { setEffectsBrowserOpen (true); };
+    effectsBrowserOpenButton.onClick = [this] { openConsoleBrowser (controller.getConsoleState().selectedChannelId, 0); };
     effectsBrowserCloseButton.onClick = [this] { setEffectsBrowserOpen (false); };
     nowPlayingFavourite.onClick = [this]
     {
@@ -415,6 +440,9 @@ SkinLayoutState MainComponent::layoutState() const
              controller.getSelectedAudioInputId() == moonwake::live::systemAudioDeviceID
                  && systemMedia->hasMedia() };
     result.systemPlaybackActive = controller.isSystemPlaybackActive();
+    result.consoleInspectorExpanded = controller.getConsoleState().inspectorExpanded;
+    result.consoleSmallBank = controller.hasSmallConsoleBank();
+    result.consoleHidesInspector = speakerRoom.isVisible() || consoleMixer.showingSource();
     result.navigationCanGoBack = musicLibraryPanel.canGoBack();
     result.artworkStyle = controller.getArtworkStyle();
     result.skinError = skinLibraryPanel.hasError();
@@ -544,8 +572,24 @@ void MainComponent::revealPlayerControls (bool updateLayout)
     if (! controlsVisible) { controlsVisible = true; if (updateLayout) resized(); }
 }
 
-void MainComponent::mouseMove (const juce::MouseEvent&) { revealPlayerControls(); }
-void MainComponent::mouseDown (const juce::MouseEvent&) { revealPlayerControls(); }
+void MainComponent::mouseMove (const juce::MouseEvent& event)
+{
+    revealPlayerControls();
+    if (! queueOpen) return;
+    const auto p = event.getEventRelativeTo (&playlistTable).getPosition();
+    const int row = playlistTable.getLocalBounds().contains (p) ? playlistTable.getRowContainingPosition (p.x, p.y) : -1;
+    if (row == hoveredQueueRow) return;
+    if (hoveredQueueRow >= 0) playlistTable.repaintRow (hoveredQueueRow);
+    hoveredQueueRow = row;
+    if (row >= 0) playlistTable.repaintRow (row);
+}
+
+void MainComponent::mouseDown (const juce::MouseEvent& event)
+{
+    // Embedded controls can open the queue synchronously during the same mouse-up.
+    dismissQueueOnRelease = queueOpen && ! isQueueTarget (event.originalComponent);
+    revealPlayerControls();
+}
 
 void MainComponent::setMiniPinned (bool pinned)
 {
@@ -568,7 +612,9 @@ void MainComponent::updateLyricsControls()
     lyricsView.setSeekEnabled (canSeekLyrics());
     const auto focusedArtwork = activeLayoutState.listeningView == ListeningView::artwork
         && (activeSkinLayoutEntry == SkinLayoutEntry::listening || activeSkinLayoutEntry == SkinLayoutEntry::immersive);
-    albumArtwork.setArtworkStyle (focusedArtwork ? activeLayoutState.artworkStyle : ArtworkStyle::cover);
+    albumArtwork.setDarkAppearance (activeLayoutState.darkAppearance);
+    albumArtwork.setArtworkStyle (focusedArtwork ? activeLayoutState.artworkStyle : ArtworkStyle::cover,
+                                  focusedArtwork ? controller.getArtworkPresentation() : ArtworkPresentation {});
     artworkActionsButton.setEnabled (ready && focusedArtwork);
     lyricsView.setDescription (playerPresentation == PlayerPresentation::mini
         ? "Open the full lyrics view."
@@ -684,6 +730,8 @@ void MainComponent::refreshLyricsTrack()
         nowPlayingAlbumLabel.setText (hasSystemMedia ? systemMedia->album : track ? (track->album.isEmpty() ? juce::String ("Unknown album") : track->album)
             + (track->year > 0 ? juce::String::fromUTF8 (" · ") + juce::String (track->year) : juce::String {})
             : juce::String {}, juce::dontSendNotification);
+        const auto album = hasSystemMedia ? systemMedia->album : track ? track->album : juce::String {};
+        albumArtwork.setCredits (album, nowPlayingArtistLabel.getText());
     }
 
     nowPlayingFavourite.setEnabled (track && track->libraryId.isNotEmpty());
@@ -891,24 +939,291 @@ void MainComponent::changeLyricsOffset (TrackItem track, double seconds)
         });
 }
 
+namespace
+{
+enum SpeedAction { linkSpeed = 30, resetSpeed, slowRpm, fastRpm, lockSpeed, trimFirst };
+
+juce::String deckName (SourceDeck deck)
+{
+    return deck == SourceDeck::vinyl ? "Vinyl" : "Tape";
+}
+
+class SpeedTrimItem final : public juce::PopupMenu::CustomComponent
+{
+public:
+    SpeedTrimItem (juce::Component& anchor, SourceDeck deck, float percent, std::function<void (float)> publish)
+        : CustomComponent (false), title (deck == SourceDeck::vinyl ? "Pitch trim" : "Tape speed")
+    {
+        setTitle (title);
+        anchor.getLookAndFeel().getIdealPopupMenuItemSize (title + "   -8.00%", false, 0, labelWidth, rowHeight);
+        addAndMakeVisible (knob);
+        knob.applySkin (anchor, SkinRenderTarget::textButton, {}, {}, {});
+        knob.setValue (percent);
+        knob.onChange = [this, change = std::move (publish)] (double value)
+        {
+            change (static_cast<float> (value));
+            repaint();
+        };
+    }
+    void getIdealSize (int& width, int& height) override
+    {
+        width = labelWidth + dialWidth;
+        height = juce::jmax (rowHeight, dialWidth);
+    }
+    void resized() override { knob.setBounds (getLocalBounds().removeFromRight (dialWidth).reduced (2)); }
+    void paint (juce::Graphics& g) override
+    {
+        getLookAndFeel().drawPopupMenuItem (g, getLocalBounds().withTrimmedRight (dialWidth), false, true,
+            false, false, false, title + "   " + juce::String (knob.getValue(), 2) + "%", {}, nullptr, nullptr);
+    }
+private:
+    static constexpr int dialWidth = 68;
+    int labelWidth = 0, rowHeight = 0;
+    juce::String title;
+    ConsoleKnob knob { "Speed trim", -8, 8, 0, ConsoleKnob::Scale::bipolar, "%", 2, false };
+};
+
+void addSpeedOptions (juce::PopupMenu& menu, const SourceEffects& fx, SourceDeck deck, bool presets)
+{
+    menu.addItem (resetSpeed, "Reset speed");
+    if (deck == SourceDeck::vinyl)
+    {
+        menu.addSeparator();
+        menu.addItem (slowRpm, "33 1/3 RPM", true, ! fx.vinyl.fast);
+        menu.addItem (fastRpm, "45 RPM", true, fx.vinyl.fast);
+        menu.addItem (lockSpeed, "Lock RPM", true, fx.vinyl.locked);
+    }
+    if (! presets || (deck == SourceDeck::vinyl && fx.vinyl.locked)) return;
+    const auto trim = fx.trim (deck);
+    menu.addSeparator();
+    for (int i = 0; i < 5; ++i)
+    {
+        const auto percent = (i - 2) * 4;
+        menu.addItem (trimFirst + i, juce::String (percent > 0 ? "+" : "") + juce::String (percent) + "%",
+                      true,
+                      juce::approximatelyEqual (trim, static_cast<float> (percent)));
+    }
+}
+
+SourceEffects changeSpeed (SourceEffects fx, SourceDeck deck, int action)
+{
+    if (action == linkSpeed) fx.toggle (deck);
+    else if (action == resetSpeed) fx.reset (deck);
+    else if (action == slowRpm || action == fastRpm) fx.vinyl.fast = action == fastRpm;
+    else if (action == lockSpeed) fx.vinyl.locked = ! fx.vinyl.locked;
+    else if (action >= trimFirst) fx.setTrim (deck, static_cast<float> ((action - trimFirst - 2) * 4));
+    return fx;
+}
+}
+
+void MainComponent::applySourceEffects (SourceEffects fx)
+{
+    controller.setSourceEffects (fx);
+    updateSourceEffects();
+}
+
+void MainComponent::updateSourceEffects()
+{
+    const auto fx = controller.getSourceEffects();
+    const bool available = controller.supportsSourceEffects();
+    const bool used = controller.hasUsedSourceEffects();
+    albumArtwork.setSourceEffects (fx, available);
+    consoleMixer.refreshSourceEffects();
+    const auto mounted = [this] (juce::Component& item)
+    {
+        return item.getParentComponent() && item.getParentComponent() != this;
+    };
+    const auto power = [&] (juce::TextButton& button, SourceDeck deck, bool show)
+    {
+        button.setVisible (show && mounted (button));
+        if (! button.isVisible()) return;
+        EqControls::setPower (button, fx.enabled);
+        const auto title = (fx.enabled ? "Bypass " : "Enable ") + deckName (deck);
+        if (button.getTitle() != title)
+        {
+            button.setTitle (title);
+            button.setTooltip (title);
+        }
+    };
+    const auto status = [&] (juce::TextButton& button, const juce::String& text, SourceDeck deck)
+    {
+        if (button.getButtonText() == text) return;
+        button.setButtonText (text);
+        button.setTitle (text);
+        button.setTooltip ("Adjust " + deckName (deck) + " speed and playback");
+    };
+
+    sourceStatus.setVisible (used && available && mounted (sourceStatus));
+    power (sourceBypass, fx.selected, used && available);
+    const auto deck = artworkDeck (activeLayoutState.artworkStyle);
+    const bool preview = ! available || ! fx.active (deck);
+    const bool dock = sourceStatus.isVisible();
+    artworkSourceStatus.setVisible (mounted (artworkSourceStatus) && (preview || ! dock));
+    power (artworkSourceBypass, used ? fx.selected : deck, available && ! dock);
+    if (! dock && ! artworkSourceStatus.isVisible()) return;
+    const auto audible = deckName (fx.selected) + (fx.enabled
+        ? " " + juce::String (fx.playbackRate(), 3) + juce::String::charToString (0xd7) : juce::String (" off"));
+    if (dock)
+    {
+        status (sourceStatus, audible, fx.selected);
+        sourceStatus.setAlpha (fx.enabled ? 1.f : .8f);
+    }
+    if (artworkSourceStatus.isVisible())
+    {
+        const auto visual = deckName (deck) + " preview";
+        const auto text = ! preview ? "Audio  ·  " + audible
+                        : ! dock && used && available ? visual + "  ·  " + audible
+                                                     : visual + " only";
+        status (artworkSourceStatus, text, deck);
+    }
+}
+
+juce::PopupMenu MainComponent::sourceEffectsMenu (juce::Component& anchor, SourceDeck deck)
+{
+    const auto fx = controller.getSourceEffects();
+    const bool available = controller.supportsSourceEffects();
+    const auto safe = juce::Component::SafePointer<MainComponent> (this);
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&anchor.getLookAndFeel());
+    menu.addItem (linkSpeed, ! available ? juce::String ("Visual preview only")
+        : fx.active (deck) ? "Bypass " + deckName (deck) : "Use " + deckName (deck) + " for playback", available);
+    if (&anchor == &sourceStatus)
+    {
+        menu.addSeparator();
+        menu.addItem (1, "Vinyl", true, deck == SourceDeck::vinyl);
+        menu.addItem (2, "Tape", true, deck == SourceDeck::tape);
+    }
+    menu.addSeparator();
+    if (deck == SourceDeck::tape || ! fx.vinyl.locked)
+    {
+        auto item = std::make_unique<SpeedTrimItem> (anchor, deck, fx.trim (deck), [safe, deck] (float value)
+        {
+            if (! safe) return;
+            auto current = safe->controller.getSourceEffects();
+            current.setTrim (deck, value);
+            safe->applySourceEffects (current);
+        });
+        menu.addCustomItem (3, std::move (item), nullptr, "Speed trim");
+    }
+    addSpeedOptions (menu, fx, deck, false);
+    return menu;
+}
+
+void MainComponent::showSourceEffects (juce::Component& anchor)
+{
+    const auto fromArtwork = &anchor == &artworkSourceStatus;
+    const auto deck = fromArtwork ? artworkDeck (controller.getArtworkStyle()) : controller.getSourceEffects().selected;
+    sourceEffectsMenu (anchor, deck).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&anchor),
+        [safe = juce::Component::SafePointer<MainComponent> (this), deck, fromArtwork] (int action)
+        {
+            if (! safe || action == 0) return;
+            auto current = safe->controller.getSourceEffects();
+            if (! fromArtwork && current.selected != deck) return;
+            if (action == linkSpeed && ! safe->controller.supportsSourceEffects()) return;
+            if (action == 1 || action == 2) current.selected = action == 1 ? SourceDeck::vinyl : SourceDeck::tape;
+            else current = changeSpeed (current, deck, action);
+            safe->applySourceEffects (current);
+        });
+}
+
 void MainComponent::showArtworkActions()
 {
     juce::PopupMenu menu;
     menu.setLookAndFeel (&artworkActionsButton.getLookAndFeel());
     const auto style = controller.getArtworkStyle();
+    auto presentation = controller.getArtworkPresentation();
+    const auto systemSource = activeLayoutState.systemMediaAvailable;
+    const auto machine = style == ArtworkStyle::tapeMachine
+        && (! activeLayoutState.liveInput || systemSource);
+    enum { queueAction = 20, shuffleAction, repeatAction, processingAction };
+    const auto deck = artworkDeck (style);
     menu.addItem (1, "Cover", true, style == ArtworkStyle::cover);
     menu.addItem (2, "Vinyl", true, style == ArtworkStyle::vinyl);
     menu.addItem (3, "Tape Machine", true, style == ArtworkStyle::tapeMachine);
     menu.addSeparator();
+    menu.addItem (5, "2D", true, ! presentation.threeDimensional);
+    menu.addItem (6, "3D", true, presentation.threeDimensional);
+    if (style != ArtworkStyle::cover)
+    {
+        menu.addSeparator();
+        menu.addItem (7, "Show Cover", true, presentation.showCover);
+        const auto fx = controller.getSourceEffects();
+        const auto available = controller.supportsSourceEffects();
+        const bool active = available && fx.active (deck);
+        menu.addSeparator();
+        const auto action = fx.enabled && ! active ? "Use " + deckName (deck) + " instead of " + deckName (fx.selected)
+                                                   : juce::String ("Apply speed to playback");
+        menu.addItem (linkSpeed, available ? action : "Speed is visual only for this source", available, active);
+        juce::PopupMenu speed;
+        addSpeedOptions (speed, fx, deck, true);
+        menu.addSubMenu (deckName (deck) + " speed" + (active ? "" : " (visual only)"), speed);
+    }
+    if (style == ArtworkStyle::tapeMachine)
+    {
+        if (machine)
+        {
+            menu.addSeparator();
+            if (! systemSource)
+                menu.addItem (queueAction, queueOpen ? "Hide play queue" : "Show play queue", queueToggleButton.isEnabled());
+            auto& shuffle = systemSource ? systemShuffleButton : shuffleButton;
+            auto& repeat = systemSource ? systemRepeatButton : repeatButton;
+            menu.addItem (shuffleAction, "Shuffle", shuffle.isEnabled(), shuffle.getToggleState());
+            menu.addItem (repeatAction, repeat.getButtonText(), repeat.isEnabled(), repeat.getToggleState());
+            if (systemSource)
+                menu.addItem (processingAction, playPauseButton.getTooltip(), playPauseButton.isEnabled());
+            menu.addSeparator();
+        }
+        juce::PopupMenu reference;
+        for (size_t i = 0; i < vuReferenceLevelsDb.size(); ++i)
+        {
+            const auto db = vuReferenceLevelsDb[i];
+            reference.addItem (10 + static_cast<int> (i), juce::String (db) + " dBFS", true, db == controller.getVuReferenceDb());
+        }
+        menu.addSubMenu ("0 VU", reference);
+    }
+    menu.addSeparator();
     menu.addItem (4, juce::String::fromUTF8 ("Video for Current Song…"));
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&artworkActionsButton),
-        [safe = juce::Component::SafePointer<MainComponent> (this)] (int action)
+        [safe = juce::Component::SafePointer<MainComponent> (this), style, presentation, systemSource, deck] (int action) mutable
         {
-            if (! safe) return;
+            if (safe == nullptr || action == 0) return;
             if (action == 4) { safe->showVideoOptions(); return; }
-            if (action < 1 || action > 3) return;
-            safe->controller.setArtworkStyle (action == 3 ? ArtworkStyle::tapeMachine
-                : action == 2 ? ArtworkStyle::vinyl : ArtworkStyle::cover);
+            if (action >= linkSpeed)
+            {
+                if (safe->controller.getArtworkStyle() != style) return;
+                if (action == linkSpeed && ! safe->controller.supportsSourceEffects()) return;
+                safe->applySourceEffects (changeSpeed (safe->controller.getSourceEffects(), deck, action));
+                return;
+            }
+            if (action >= queueAction)
+            {
+                if (systemSource != safe->activeLayoutState.systemMediaAvailable
+                    || systemSource != safe->controller.isLiveInputSelected()) return;
+                switch (action)
+                {
+                    case queueAction: safe->setQueueOpen (! safe->queueOpen); break;
+                    case shuffleAction: (systemSource ? safe->systemShuffleButton : safe->shuffleButton).triggerClick(); break;
+                    case repeatAction: (systemSource ? safe->systemRepeatButton : safe->repeatButton).triggerClick(); break;
+                    case processingAction: safe->playPauseButton.triggerClick(); break;
+                }
+                return;
+            }
+            if (action >= 10)
+            {
+                safe->controller.setVuReferenceDb (vuReferenceLevelsDb[static_cast<size_t> (action - 10)]);
+                safe->updateOutputView();
+                return;
+            }
+            if (action >= 5)
+            {
+                if (action == 7) presentation.showCover = ! presentation.showCover;
+                else presentation.threeDimensional = action == 6;
+                safe->skinLayoutHost.animateNextContentChange();
+                safe->controller.setArtworkPresentation (style, presentation);
+            }
+            else
+                safe->controller.setArtworkStyle (action == 3 ? ArtworkStyle::tapeMachine
+                    : action == 2 ? ArtworkStyle::vinyl : ArtworkStyle::cover);
             safe->resized();
         });
 }

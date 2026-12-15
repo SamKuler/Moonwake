@@ -14,6 +14,9 @@
 #include "CurrentArtwork.h"
 #include "OutputStageComponent.h"
 #include "OutputMixerComponent.h"
+#include "ConsoleMixerComponent.h"
+#include "SpeakerRoomComponent.h"
+#include "ConsoleInspectorComponent.h"
 #include "OutputCalibrationComponent.h"
 #include "PresetControls.h"
 #include "LoudnessControls.h"
@@ -103,7 +106,12 @@ public:
     std::function<void()> onRestoreRequested, onMiniSizeChanged;
     std::function<void (bool)> onAppearanceChanged;
 private:
+    friend class ConsoleMixerTests;
+    MainComponent (std::unique_ptr<IAudioDeviceBackend>, std::unique_ptr<NowPlayingBridge>);
     class EffectSlotRow;
+    void refreshConsole();
+    void selectConsoleStrip (const ConsoleChannelId&, bool expand);
+    void openConsoleBrowser (const ConsoleChannelId&, int replaceSlot);
 
     void timerCallback (int timerID) override;
     void initialiseListeningControls();
@@ -140,6 +148,10 @@ private:
     void showLyricsActions();
     void showMiniOptions();
     void showArtworkActions();
+    void showSourceEffects (juce::Component&);
+    juce::PopupMenu sourceEffectsMenu (juce::Component&, SourceDeck);
+    void applySourceEffects (SourceEffects);
+    void updateSourceEffects();
     void chooseLyricsFile (TrackItem);
     void searchLyrics (TrackItem);
     void changeLyricsOffset (TrackItem, double seconds);
@@ -181,10 +193,12 @@ private:
     [[nodiscard]] bool hasLibraryPages() const;
     void refreshPlugins();
     void refreshEffects();
+    void refreshChangedEffects();
     void layoutEffects (bool animationFrame = false);
     void refreshEffectScopes();
     void updateTransportState();
     void updateOutputView();
+    void updateOutputResetButton();
     void refreshPresetControls();
     [[nodiscard]] bool canInsertEffect() const;
     juce::Result handlePresetAction (PlayerController::PresetKind, PresetControls::Action,
@@ -210,7 +224,6 @@ private:
     void updateSkinLibraryFeedback (bool revealError = false);
     void updateStatus();
     void updateStatusVisibility();
-    void showStatusActions (juce::Component&);
     void setStatusError (StatusFeedback::ErrorSource, const juce::String&);
     void updateSkinPersistenceStateFromManager();
     void handleAutoSaveCompletion (uint64_t revision,
@@ -264,7 +277,11 @@ private:
     std::unique_ptr<SmartPlaylistEditor> smartPlaylistEditor;
     bool hasAppliedSkinLayout = false;
     std::unique_ptr<juce::FileChooser> fileChooser;
-    std::vector<std::unique_ptr<EffectSlotRow>> effectRows;
+    std::vector<std::unique_ptr<EffectSlotRow>> effectRows, floatingRows;
+    ConsoleChannelId displayedEffectChannel, browserChannel;
+    int browserReplaceSlot = 0;
+    std::vector<ConsoleChannelId> selectableChannels;
+    juce::StringArray selectableChannelLabels;
     struct PendingLibraryImport
     {
         juce::Array<juce::File> files;
@@ -343,6 +360,7 @@ private:
     juce::Label emptyRackLabel, effectsSystemPlaybackLabel, outputUnavailableLabel, visualizerUnavailableLabel;
     bool showingSystemPlayback = false;
     juce::Label deviceStatusLabel;
+    juce::TextButton sourceStatus, sourceBypass { "Off" }, artworkSourceStatus, artworkSourceBypass { "Off" };
     juce::Label volumeLabel;
     juce::Label volumeValueLabel;
     juce::Label timeLabel;
@@ -361,7 +379,14 @@ private:
     void setThemeAccentColour (juce::Colour);
     void showThemeColourPicker();
     juce::Label statusLabel;
-    juce::TextButton statusActions { "Notification actions" };
+    std::function<void (const juce::String&)> copyStatusText = juce::SystemClipboard::copyTextToClipboard;
+    struct StatusActionsButton final : juce::TextButton
+    {
+        explicit StatusActionsButton (MainComponent& parent) : TextButton ("Close notification"), owner (parent) {}
+        void clicked (const juce::ModifierKeys&) override;
+        MainComponent& owner;
+    };
+    StatusActionsButton statusActions { *this };
     UiValueAnimation statusFade;
     bool statusShowing = false;
     float statusOpacity = 0.0f;
@@ -377,6 +402,11 @@ private:
     PlaybackMetadataLabel transportTitleLabel, transportArtistLabel;
     OutputStageComponent outputStage;
     OutputMixerComponent outputMixer;
+    ConsoleMixerComponent consoleMixer { controller };
+    SpeakerRoomComponent speakerRoom { consoleMixer };
+    ConsoleInspectorComponent consoleInspector { controller };
+    juce::TextButton addConsoleChannel { "Channel" }, consoleRacks { "Racks" };
+    juce::ComboBox effectsChannel;
     OutputCalibrationComponent outputCalibration;
     LyricsComponent lyricsView;
     std::unique_ptr<DesktopLyricsWindow> desktopLyrics;
@@ -389,7 +419,7 @@ private:
     std::unique_ptr<AssociatedVideoWindow> associatedVideo;
    #endif
     std::unique_ptr<juce::FileChooser> videoChooser;
-    AudioVisualiserFeed visualizerFeed { controller.getVisualiser() };
+    AudioVisualiserFeed visualizerFeed { controller.getVisualiser(), &controller.getInputVisualiser() };
     AudioVisualiserToolbar visualizerTools { visualizerFeed, skinAdapter };
     AudioVisualiserDashboard visualizerView { visualizerFeed, skinAdapter, &visualizerTools };
     AudioVisualiserWindows visualizerWindows { visualizerFeed, skinRenderer };
@@ -427,6 +457,8 @@ private:
 
     WorkspaceMode workspaceMode = WorkspaceMode::listening;
     bool queueOpen = false;
+    bool dismissQueueOnRelease = false;
+    int hoveredQueueRow = -1;
     bool indicatorPlaybackActive = false;
     bool effectsDrawerOpen = false;
     bool settingsDrawerOpen = false;

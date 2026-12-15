@@ -28,31 +28,30 @@ public:
         uint64_t sequence = 0;
     };
 
-    void showSuccess (const juce::String& message, double now)
+    void showSuccess (const juce::String& message, double now = currentTime())
     {
         if (error() != nullptr) return;
         success = message;
-        successExpiresAt = now + 7.0;
+        expiresAt = now + 3.0;
     }
 
-    bool setError (ErrorSource source, const juce::String& message)
+    bool setError (ErrorSource source, const juce::String& message, double now = currentTime())
     {
         auto& slot = errors[static_cast<size_t> (source)];
         if (slot.details == message && (source != ErrorSource::operation || slot.sequence != 0))
             return false;
 
+        const auto changesDisplay = message.isNotEmpty() || &slot == error();
         slot = { message, message.isNotEmpty() ? ++sequence : 0 };
         if (message.isNotEmpty()) success.clear();
+        if (changesDisplay) expiresAt = now + errorDuration;
         return true;
     }
 
     [[nodiscard]] const Notice* error() const
     {
-        const Notice* current = nullptr;
-        for (const auto& slot : errors)
-            if (slot.sequence > 0 && (current == nullptr || current->sequence < slot.sequence))
-                current = &slot;
-        return current;
+        const auto& current = errors[latestIndex()];
+        return current.sequence != 0 ? &current : nullptr;
     }
 
     [[nodiscard]] juce::String message() const
@@ -61,40 +60,41 @@ public:
         return success;
     }
 
-    bool dismissFromEscape (bool actionsShowing)
+    bool dismissCurrent (double now = currentTime())
     {
-        if (const auto* current = error())
-            return ! actionsShowing && dismissError (current->sequence);
-        return dismissSuccess();
-    }
-
-    bool dismissError (uint64_t expectedSequence)
-    {
-        if (expectedSequence == 0) return false;
-        for (auto& slot : errors)
-            if (slot.sequence == expectedSequence)
-            {
-                slot.sequence = 0;
-                return true;
-            }
-        return false;
-    }
-
-    bool dismissSuccess()
-    {
+        auto& current = errors[latestIndex()];
+        if (current.sequence != 0)
+        {
+            // Keep the diagnostic for deduplication. The next pending error gets its own reading time.
+            current.sequence = 0;
+            expiresAt = now + errorDuration;
+            return true;
+        }
         if (success.isEmpty()) return false;
         success.clear();
         return true;
     }
 
-    bool expireSuccess (double now)
+    bool expire (double now = currentTime())
     {
-        return now >= successExpiresAt && dismissSuccess();
+        return now >= expiresAt && dismissCurrent (now);
     }
 
 private:
+    static double currentTime() { return juce::Time::getMillisecondCounterHiRes() / 1000.0; }
+    static constexpr double errorDuration = 6.0;
+
+    [[nodiscard]] size_t latestIndex() const
+    {
+        size_t latest = 0;
+        for (size_t i = 1; i < errors.size(); ++i)
+            if (errors[i].sequence > errors[latest].sequence)
+                latest = i;
+        return latest;
+    }
+
     std::array<Notice, static_cast<size_t> (ErrorSource::count)> errors;
     juce::String success;
-    double successExpiresAt = 0.0;
+    double expiresAt = 0.0;
     uint64_t sequence = 0;
 };

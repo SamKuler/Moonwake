@@ -207,7 +207,148 @@ public:
                 for (auto* row : content->getChildren()) expectEquals (row->getX(), 0);
         expect (mixer.createComponentSnapshot (mixer.getLocalBounds()).isValid());
         expectEquals (faults.count, 0, "Foundation supplies every mixer control slot");
+        beginTest ("Studio Output shows one vertical strip per speaker and opens that speaker's editor");
+        mixer.getProperties().set (JuceSkinAdapter::styleProperty, "channelMixer.stripStudio");
+        mixer.setSize (329, 368);
+        auto* rail = dynamic_cast<juce::Viewport*> (mixer.getChildComponent (0));
+        for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo,
+                                  OutputLayout::sevenOneTwo, OutputLayout::nineOneSix })
+        {
+            mixer.setState (layout, settings, {});
+            mixer.resized();
+            const auto standard = toAudioChannelSet (layout);
+            expect (rail != nullptr && rail->getViewedComponent() != nullptr);
+            if (rail == nullptr || rail->getViewedComponent() == nullptr) continue;
+            expectEquals (rail->getViewedComponent()->getNumChildComponents(), standard.size());
+            int previousX = -1;
+            for (const auto speaker : standard.getChannelTypes())
+            {
+                const auto name = juce::AudioChannelSet::getAbbreviatedChannelTypeName (speaker);
+                auto* fader = findControl<juce::Slider> (mixer, name + " gain");
+                auto* edit = findControl<juce::TextButton> (mixer, "Edit " + name + " channel strip");
+                expect (fader != nullptr && edit != nullptr);
+                if (fader == nullptr || edit == nullptr) continue;
+                expect (fader->isVertical());
+                expect (edit->getParentComponent() == fader->getParentComponent());
+                const auto x = fader->getParentComponent()->getX();
+                expect (x > previousX, "Strips remain in one left-to-right row.");
+                previousX = x;
+            }
+            if (standard.size() >= 6)
+                expect (rail->getViewedComponent()->getWidth() > rail->getWidth());
+        }
+
+        mixer.setState (OutputLayout::stereo, settings, {});
+        auto& editor = mixer.channelStripEditor();
+        editor.setState (OutputLayout::stereo, defaultOutputCalibration(), {});
+        auto* rightEq = findControl<juce::TextButton> (mixer, "Edit R channel strip");
+        auto* speaker = findControl<juce::ComboBox> (editor, "Calibration speaker");
+        expect (rightEq != nullptr && speaker != nullptr);
+        if (rightEq != nullptr && speaker != nullptr)
+        {
+            rightEq->onClick();
+            expect (editor.isVisible());
+            expectEquals (speaker->getText(), juce::AudioChannelSet::getChannelTypeName (juce::AudioChannelSet::right));
+            mixer.closeStripEditor();
+            expect (! editor.isVisible());
+            expect (rail != nullptr && rail->isVisible());
+        }
         mixer.setLookAndFeel (nullptr);
     }
 } outputMixerTests;
+
+class OutputStripRendererTests final : public juce::UnitTest
+{
+public:
+    OutputStripRendererTests() : UnitTest ("Output strip renderer", "skin") {}
+    void runTest() override
+    {
+        beginTest ("strip controls resolve within the compact cell for both Studio themes");
+        SkinValidationReport report;
+        const auto base = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::foundation, report);
+        const auto foundation = base ? SkinCompiler::compile (*base, {}, report) : nullptr;
+        const auto builtIn = SkinBuiltInPackages::create (SkinBuiltInPackages::Package::defaultSkin, report);
+        const auto skin = builtIn && foundation ? SkinCompiler::compile (*builtIn, foundation, report) : nullptr;
+        expect (skin != nullptr, report.toText());
+        if (skin == nullptr) return;
+
+        beginTest ("an inherited Studio rail retains EQ when an old skin customizes Settings calibration");
+        auto legacy = *foundation;
+        auto& olderSettingsRenderer = legacy.renderers.at ("outputCalibration.default").renderer;
+        olderSettingsRenderer.rowLayout->base.slots.erase ("calibration.eqBand");
+        const auto* inheritedRail = legacy.resolveStyle (SkinRenderTarget::channelMixer, "channelMixer.strips");
+        expect (inheritedRail != nullptr);
+        if (inheritedRail != nullptr)
+        {
+            const auto* strip = legacy.resolveSlotStyle (*inheritedRail, "panel.strip", SkinRenderTarget::outputCalibration);
+            expect (strip != nullptr);
+            if (strip != nullptr)
+            {
+                SkinRenderContext context;
+                context.bounds = { 0.0f, 0.0f, 166.0f, 320.0f };
+                const auto detail = resolveSkinRowLayout (strip->renderer, context, report);
+                expect (detail.has_value(), report.toText());
+                if (detail) expect (detail->slots.contains ("calibration.eqBand"));
+            }
+        }
+
+        beginTest ("Studio layouts position the meter and fader inside each strip");
+        for (const auto* name : { "channelMixer.stripStudio", "channelMixer.stripLightStudio" })
+        {
+            const auto* style = skin->resolveStyle (SkinRenderTarget::channelMixer, name);
+            expect (style != nullptr);
+            if (style == nullptr) continue;
+            expect (skin->resolveSlotStyle (*style, "panel.strip", SkinRenderTarget::outputCalibration) != nullptr);
+            const auto* meterStyle = skin->resolveSlotStyle (*style, "row.meter", SkinRenderTarget::progressBar);
+            expect (meterStyle != nullptr);
+            if (meterStyle != nullptr)
+            {
+                struct Faults final : SkinRuntimeFaultSink
+                {
+                    void reportRenderFault (const SkinDiagnostic&, SkinRenderStatus) override { ++count; }
+                    int count = 0;
+                } faults;
+                const auto dark = juce::String (name) == "channelMixer.stripStudio";
+                const auto nominal = *skin->tokens.find<juce::Colour> (dark ? "colors.studio.meter.nominal" : "colors.listening.meter.nominal");
+                const auto warn = *skin->tokens.find<juce::Colour> (dark ? "colors.studio.meter.warn" : "colors.listening.meter.warn");
+                const auto clip = *skin->tokens.find<juce::Colour> (dark ? "colors.studio.meter.clip" : "colors.listening.meter.clip");
+                const auto well = *skin->tokens.find<juce::Colour> (dark ? "colors.studio.strip.well" : "colors.listening.strip.well");
+                juce::Image image (juce::Image::ARGB, 96, 120, true);
+                juce::Graphics graphics (image);
+                SkinRenderContext context;
+                context.bounds = { 6.0f, 31.0f, 8.0f, 80.0f };
+                context.contentBounds = context.bounds;
+                context.normalisedValue = 0.5;
+                expect (SkinRenderer().draw (graphics, meterStyle->renderer, context, true, faults) == SkinRenderStatus::ok);
+                expectEquals (faults.count, 0);
+                expect (image.getPixelAt (9, 85) == nominal);
+                expect (image.getPixelAt (9, 45) == well);
+                expect (image.getPixelAt (2, 70).isTransparent());
+
+                image.clear (image.getBounds());
+                context.normalisedValue = 0.98;
+                expect (SkinRenderer().draw (graphics, meterStyle->renderer, context, true, faults) == SkinRenderStatus::ok);
+                expectEquals (faults.count, 0);
+                expect (image.getPixelAt (9, 85) == nominal);
+                expect (image.getPixelAt (9, 45) == warn);
+                expect (image.getPixelAt (9, 34) == clip);
+            }
+            for (const auto height : { 150.0f, 196.0f, 360.0f })
+            {
+                SkinRenderContext context;
+                context.bounds = { 0.0f, 0.0f, 84.0f, height };
+                const auto layout = resolveSkinRowLayout (style->renderer, context, report);
+                expect (layout.has_value(), report.toText());
+                if (! layout) continue;
+                const auto gain = layout->slots.at ("row.gain");
+                const auto meter = layout->slots.at ("row.meter");
+                const auto eq = layout->slots.at ("row.editStrip");
+                expect (gain.getHeight() > 0);
+                expectWithinAbsoluteError (meter.getHeight(), gain.getHeight(), 0.001f);
+                expect (meter.getRight() < gain.getX());
+                expect (gain.getBottom() < eq.getY() && eq.getBottom() <= layout->rowHeight);
+            }
+        }
+    }
+} outputStripRendererTests;
 }

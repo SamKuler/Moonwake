@@ -94,6 +94,11 @@ public:
                                         "Notifications appear below the top controls");
                                 expect (bounds.contains (notice->bounds) && notice->bounds.getWidth() < bounds.getWidth() / 2,
                                         "Notifications occupy a compact area within the window");
+                                const auto* actions = layout->component ("app.statusActions");
+                                expect (actions && notice->bounds.contains (actions->bounds),
+                                        "Notification actions belong inside the notice, clear of the toolbar behind it");
+                                if (actions)
+                                    expectWithinAbsoluteError (actions->bounds.getCentreY(), notice->bounds.getCentreY(), .01f);
                             }
                             const auto* mini = layout->component ("player.mini");
                             const auto* appearance = layout->component ("player.appearance");

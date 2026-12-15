@@ -1,6 +1,7 @@
 #include "app/PlayerViewMode.h"
 #include "state/AppStateStore.h"
 #include "ui/AlbumArtworkComponent.h"
+#include "ui/VinylArm.h"
 #include "ui/CurrentArtwork.h"
 #include "ui/JuceSkinAdapter.h"
 #include "ui/SkinLayoutHost.h"
@@ -20,19 +21,29 @@ public:
     }
     static void advance (AlbumArtworkComponent& view, double now) { view.updatePlaybackMotion (now); }
     static juce::Point<float> needle (const AlbumArtworkComponent& view)
-    { return AlbumArtworkComponent::needlePosition (view.tonearmAngle, view.tonearmLift); }
+    { return AlbumArtworkComponent::needlePosition (view.tonearmAngle); }
     static float lift (const AlbumArtworkComponent& view) { return view.tonearmLift; }
     static float angle (const AlbumArtworkComponent& view) { return view.tonearmAngle; }
     static bool moving (const AlbumArtworkComponent& view) { return view.playbackMove.has_value(); }
     static void stopClock (AlbumArtworkComponent& view) { view.stopTimer(); }
     static TapeMachineArtwork::Frame tape (const AlbumArtworkComponent& view) { return view.tapeFrame(); }
+    static float turn (AlbumArtworkComponent& view, double ms)
+    {
+        view.updatePlatter (view.lastRotationTick + ms);
+        return view.displayedRotation();
+    }
+    static const ArtworkScene::Geometry& geometry (const AlbumArtworkComponent& view) { return view.scene.geometry; }
     static bool ticking (const AlbumArtworkComponent& view) { return view.isTimerRunning(); }
 
 };
 
 namespace
 {
-bool awaitArtworkPresentation (const std::function<bool()>& ready);
+bool awaitArtworkPresentation (const std::function<bool()>& ready, double timeoutMs = 3000.);
+// Full-resolution atlases decode on a low-priority worker. Their readiness
+// gates pixel comparisons independently of the message-thread gesture deadline.
+constexpr double tapeAtlasTimeoutMs = 30000.;
+int artworkPixelChanges (const juce::Image&, const juce::Image&);
 
 class TapeMechanismGeometryTests final : public juce::UnitTest
 {
@@ -59,6 +70,21 @@ public:
         const auto alreadyReady = artwork.isReady();
         const auto startup = render (0.2, 0.7, false, 0.25f);
         const auto movedStartup = render (0.8, 1.9, false, 0.75f);
+        ArtworkScene scene;
+        const auto renderControls = [&] (bool pressed)
+        {
+            juce::Image image (juce::Image::ARGB, 1000, 571, true, juce::SoftwareImageType());
+            juce::Graphics g (image);
+            scene.geometry = {};
+            scene.panel.hover = scene.panel.repeatOne ? ArtworkScene::Part::repeat : ArtworkScene::Part::play;
+            scene.panel.pressed = pressed ? scene.panel.hover : ArtworkScene::Part::none;
+            scene.drawTape (g, image.getBounds().toFloat(), artwork, {}, {}, true);
+            return image;
+        };
+        const auto firstPanel = renderControls (false);
+        const auto initialControls = scene.geometry;
+        const auto playCentre = initialControls.play.getCentre().roundToInt();
+        expect (firstPanel.getPixelAt (playCentre.x, playCentre.y).isOpaque());
         int visible = 0, moved = 0;
         for (int y = 0; y < startup.getHeight(); ++y)
             for (int x = 0; x < startup.getWidth(); ++x)
@@ -75,7 +101,7 @@ public:
         artwork.onReady = [&]
         { notifiedOnMessageThread = juce::MessageManager::getInstance()->isThisTheMessageThread(); };
         artwork.prepare();
-        expect (awaitArtworkPresentation ([&] { return artwork.isReady(); }));
+        expect (awaitArtworkPresentation ([&] { return artwork.isReady(); }, tapeAtlasTimeoutMs));
         if (! artwork.isReady()) return;
         if (! alreadyReady) expect (awaitArtworkPresentation ([&] { return notifiedOnMessageThread; }));
         const auto detailed = render (0.2, 0.7, false, 0.25f).rescaled (125, 56);
@@ -94,9 +120,37 @@ public:
         TapeMachineArtwork anotherView;
         expect (anotherView.isReady(), "Other views reuse the prepared images without another load");
 
+        beginTest ("The refined face preserves hit regions and moving one key leaves both neighbours at rest");
+        const auto atRest = renderControls (false);
+        expect (scene.geometry.play == initialControls.play && scene.geometry.ruler == initialControls.ruler
+                && scene.geometry.volume == initialControls.volume && scene.geometry.reference == initialControls.reference);
+        const auto pressed = renderControls (true);
+        const auto changedIn = [&] (juce::Rectangle<float> key)
+        {
+            const auto area = key.reduced (3).toNearestInt();
+            return artworkPixelChanges (atRest.getClippedImage (area), pressed.getClippedImage (area));
+        };
+        expect (changedIn (scene.geometry.play) > 100);
+        expectEquals (changedIn (scene.geometry.previous), 0);
+        expectEquals (changedIn (scene.geometry.next), 0);
+
+        beginTest ("Pressing repeat leaves the brushed metal below its socket untouched");
+        scene.panel.repeatOne = true;
+        const auto repeatOne = renderControls (true);
+        const auto repeat = scene.geometry.repeat;
+        const auto metal = repeat.withY (repeat.getBottom() + 5).withHeight (7).toNearestInt();
+        expectEquals (artworkPixelChanges (atRest.getClippedImage (metal), repeatOne.getClippedImage (metal)), 0);
+        expect (artworkPixelChanges (atRest.getClippedImage (repeat.toNearestInt()),
+                                     repeatOne.getClippedImage (repeat.toNearestInt())) > 8);
+
         beginTest ("Complete reel revolutions preserve the atlas phase in either direction and renderer");
         for (const auto native : { false, true })
         {
+            const auto rest = render (0.5, 0.0, native);
+            const auto nudge = render (0.5, 0.008, native);
+            const juce::Rectangle<int> supply (72, 86, 402, 185);
+            expect (artworkPixelChanges (rest.getClippedImage (supply), nudge.getClippedImage (supply)) > 100,
+                    "A small finger movement must turn the reel between baked angles");
             const auto first = render (0.5, 0.12, native);
             for (const auto turns : { -4, -1, 1, 7 })
             {
@@ -109,6 +163,27 @@ public:
             }
         }
 
+        beginTest ("Slow winding crosses the midpoint between baked poses without a flash");
+        for (bool native : { false, true })
+        {
+            const auto step = [&] (double degrees)
+            {
+                return render (.5, juce::degreesToRadians (degrees), native);
+            };
+            const auto difference = [] (const juce::Image& a, const juce::Image& b)
+            {
+                int sum = 0;
+                for (int y = 98; y < 255; ++y)
+                    for (int x = 78; x < 470; ++x)
+                        sum += std::abs (int (a.getPixelAt (x, y).getGreen()) - int (b.getPixelAt (x, y).getGreen()));
+                return sum;
+            };
+            const auto a = step (.60), b = step (.70), c = step (.80), d = step (.90);
+            const auto adjacent = difference (a, b) + difference (c, d);
+            expect (adjacent > 0 && difference (b, c) < adjacent,
+                    "An equal angular step changed more pixels than both neighbouring steps together");
+        }
+
         beginTest ("Animated reels remain inside their fixed physical envelope");
         for (const auto native : { false, true })
         {
@@ -118,7 +193,7 @@ public:
             {
                 const auto image = render (0.5, juce::MathConstants<double>::twoPi * step / 36.0, native);
                 int outsideChanges = 0, movingPixels = 0;
-                const juce::Rectangle<int> leftReel (34, 144, 439, 158), rightReel (527, 144, 439, 158);
+                const juce::Rectangle<int> leftReel (72, 86, 402, 185), rightReel (526, 86, 402, 185);
                 for (int y = 0; y < image.getHeight(); ++y)
                     for (int x = 0; x < image.getWidth(); ++x)
                         if (image.getPixelAt (x, y) != first.getPixelAt (x, y))
@@ -231,13 +306,61 @@ public:
             expect (! AlbumArtworkTestAccess::moving (cover));
             expectWithinAbsoluteError (previous.progress, previous.positionSeconds / 300.0, 0.00001);
         }
+        beginTest ("Between clock reports reel speed stays steady and changing tracks never rewinds the previous song");
+        {
+            AlbumArtworkComponent cover;
+            window.addAndMakeVisible (cover);
+            cover.setBounds (window.getLocalBounds());
+            cover.setArtworkStyle (ArtworkStyle::tapeMachine);
+            session->animations().setReduceMotionEnabled (true);
+            AlbumArtworkTestAccess::position (cover, "first", 210, 300, 1000);
+            session->animations().setReduceMotionEnabled (false);
+            cover.setPlaybackActive (true);
+            auto previous = AlbumArtworkTestAccess::tape (cover);
+            int irregular = 0;
+            for (int tick = 1; tick <= 72; ++tick)
+            {
+                const auto elapsed = tick / 60.0;
+                const auto now = 1000 + elapsed * 1000;
+                if (tick % 12 == 0)
+                    AlbumArtworkTestAccess::position (cover, "first", 210 + elapsed, 300, now);
+                AlbumArtworkTestAccess::advance (cover, now);
+                const auto frame = AlbumArtworkTestAccess::tape (cover);
+                const double speed = (frame.positionSeconds - previous.positionSeconds) * 60;
+                if (tick > 36 && (speed < .8 || speed > 1.2)) ++irregular;
+                previous = frame;
+            }
+            expectEquals (irregular, 0);
+            beginTest ("Redundant transport notifications do not restart the motor clock");
+            for (int tick = 1; tick <= 60; ++tick)
+            {
+                const auto elapsed = tick / 60.0;
+                const auto now = 2200 + elapsed * 1000;
+                if (tick % 12 == 0 || tick % 12 == 1)
+                {
+                    const auto sample = 211.2 + (tick / 12) * .2;
+                    AlbumArtworkTestAccess::position (cover, "first", sample, 300, now);
+                }
+                AlbumArtworkTestAccess::advance (cover, now);
+                const auto frame = AlbumArtworkTestAccess::tape (cover);
+                const auto speed = (frame.positionSeconds - previous.positionSeconds) * 60;
+                if (speed < .75 || speed > 1.25) ++irregular;
+                previous = frame;
+            }
+            expectEquals (irregular, 0);
+            AlbumArtworkTestAccess::position (cover, "second", 0, 195, 3200);
+            AlbumArtworkTestAccess::advance (cover, 3310);
+            const auto next = AlbumArtworkTestAccess::tape (cover);
+            expect (next.positionSeconds < .25 && next.progress < .002);
+            expect (std::abs (previous.supplyAngle - next.supplyAngle) < 1.0);
+        }
         window.setLookAndFeel (nullptr);
     }
 } tapeSeekContinuityTests;
 
-bool awaitArtworkPresentation (const std::function<bool()>& ready)
+bool awaitArtworkPresentation (const std::function<bool()>& ready, double timeoutMs)
 {
-    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 3000.0;
+    const auto deadline = juce::Time::getMillisecondCounterHiRes() + timeoutMs;
     while (! ready() && juce::Time::getMillisecondCounterHiRes() < deadline)
         juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
     return ready();
@@ -281,6 +404,24 @@ public:
         expect (AppStateStore::fromValueTree (tree).artworkStyle == ArtworkStyle::vinyl);
         tree.removeProperty ("artworkStyle", nullptr);
         expect (AppStateStore::fromValueTree (tree).artworkStyle == ArtworkStyle::cover);
+        beginTest ("Each source retains its controls across a state round trip; older links resolve to one deck");
+        expect (! AppStateStore::fromValueTree (tree).sourceEffects.enabled);
+        tree.removeChild (tree.getChildWithName ("SourceEffects"), nullptr);
+        tree.setProperty ("artworkStyle", "tapeMachine", nullptr);
+        tree.setProperty ("artworkVinylApplySpeed", true, nullptr);
+        tree.setProperty ("artworkTapeApplySpeed", true, nullptr);
+        expect (AppStateStore::fromValueTree (tree).sourceEffects.active (SourceDeck::tape));
+        stored.sourceEffects.vinyl = { true, true, -3.25f };
+        stored.sourceEffects.tape.speed = 6.15f;
+        stored.sourceEffects.toggle (SourceDeck::tape);
+        for (const auto bypass : { false, true })
+        {
+            stored.sourceEffects.enabled = ! bypass;
+            const auto xml = AppStateStore::toValueTree (stored).createXml();
+            const auto restored = AppStateStore::fromValueTree (juce::ValueTree::fromXml (*xml));
+            expect (restored.sourceEffects == stored.sourceEffects);
+            expectWithinAbsoluteError (restored.sourceEffects.playbackRate(), bypass ? 1. : 1.0615, .00001);
+        }
 
         juce::TemporaryFile temp;
         SkinManager manager;
@@ -348,7 +489,7 @@ public:
             state.fullscreen = entry == SkinLayoutEntry::immersive;
             window.setSize (size.x, size.y);
             expect (host.apply (entry, window.getLocalBounds(), 1, report, WorkspaceMode::listening, state), report.toText());
-            bindings.find ("app.status")->setVisible (false);
+            hideTestNotification (bindings);
             const auto coverBounds = window.getLocalArea (&cover, cover.getLocalBounds());
             expect (std::min (coverBounds.getWidth(), coverBounds.getHeight()) > 355,
                     "Focused cover uses the available content height: " + coverBounds.toString());
@@ -388,7 +529,500 @@ public:
             expect (host.apply (entry, window.getLocalBounds(), 1, report, WorkspaceMode::listening, lyricsState), report.toText());
             expect (window.getLocalArea (artworkTab, artworkTab->getLocalBounds()) == tabBounds);
         }
-        beginTest ("Vinyl advances only during visible playback and honours reduced motion");
+        beginTest ("All Artwork presentations fit the focused view and preserve the playback position");
+        {
+            SkinLayoutState view;
+            view.listeningView = ListeningView::artwork;
+            window.setSize (1040, 700);
+            cover.setCredits ("Night Windows", "Moonwake Sessions");
+            AlbumArtworkTestAccess::position (cover, "presentation-fixture", 96, 240, 1000);
+            for (const auto style : { ArtworkStyle::cover, ArtworkStyle::vinyl, ArtworkStyle::tapeMachine })
+            {
+                view.artworkStyle = style;
+                for (const bool paired : { false, true })
+                {
+                    if (paired && style == ArtworkStyle::cover) continue;
+                    expect (host.apply (SkinLayoutEntry::listening, window.getLocalBounds(), 1, report,
+                                        WorkspaceMode::listening, view), report.toText());
+                    juce::Image flat;
+                    for (const bool physical : { false, true })
+                    {
+                        cover.setArtworkStyle (style, { physical, paired });
+                        const auto frame = cover.createComponentSnapshot (cover.getLocalBounds());
+                        expect (frame.isValid());
+                        if (physical) expect (artworkPixelChanges (flat, frame) > 500);
+                        else flat = frame;
+                        expectWithinAbsoluteError (AlbumArtworkTestAccess::tape (cover).progress, .4, .001);
+                    }
+                }
+            }
+        }
+        beginTest ("The page shows around the flat record and tints the flat tape casing");
+        for (const auto style : { ArtworkStyle::vinyl, ArtworkStyle::tapeMachine })
+        {
+            SkinLayoutState view;
+            view.listeningView = ListeningView::artwork;
+            view.artworkStyle = style;
+            cover.setArtworkStyle (style, { false, false });
+            for (const bool dark : { true, false })
+            {
+                view.darkAppearance = dark;
+                expect (host.apply (SkinLayoutEntry::listening, window.getLocalBounds(), 1, report,
+                                    WorkspaceMode::listening, view), report.toText());
+                cover.setDarkAppearance (dark);
+                const auto image = cover.createComponentSnapshot (cover.getLocalBounds());
+                const auto& shape = AlbumArtworkTestAccess::geometry (cover);
+                if (style == ArtworkStyle::vinyl)
+                {
+                    for (const auto offset : { juce::Point<float> (-.85f, .85f), juce::Point<float> (-1.04f, 0) })
+                    {
+                        const auto edge = offset.transformedBy (shape.record);
+                        expect (image.getPixelAt (juce::roundToInt (edge.x), juce::roundToInt (edge.y)).isTransparent());
+                        expect (shape.partAt (edge) == ArtworkScene::Part::none);
+                    }
+                    continue;
+                }
+                const auto point = juce::Point<float> (1.5f, 0).transformedBy (shape.reels[0]);
+                const auto casing = image.getPixelAt (juce::roundToInt (point.x), juce::roundToInt (point.y));
+                const auto warm = juce::Colour (dark ? 0xff392526 : 0xffead7d3).overlaidWith (casing);
+                const auto cool = juce::Colour (dark ? 0xff252639 : 0xffd3d7ea).overlaidWith (casing);
+                expect (dark ? warm.getPerceivedBrightness() < .4f : warm.getPerceivedBrightness() > .6f);
+                expect (warm.getRed() > cool.getRed() && cool.getBlue() > warm.getBlue());
+            }
+        }
+        beginTest ("Deck switches follow the bound transport and cancel on drag-out or source change");
+        {
+            juce::TextButton previous, start, next;
+            juce::Slider seek, volume;
+            seek.setRange (0, 1);
+            volume.setRange (0, 1, .01);
+            volume.setValue (.5, juce::dontSendNotification);
+            int actions = 0, seeks = 0;
+            start.onClick = [&] { ++actions; };
+            seek.onValueChange = [&] { ++seeks; };
+            cover.setTransport ({ &previous, &start, &next, &seek, &volume });
+            using Point = juce::Point<float>;
+            const auto renderDeck = [&] (ArtworkStyle style, bool physical, bool paired)
+            {
+                SkinLayoutState view;
+                view.listeningView = ListeningView::artwork;
+                view.artworkStyle = style;
+                expect (host.apply (SkinLayoutEntry::listening, window.getLocalBounds(), 1,
+                                    report, WorkspaceMode::listening, view), report.toText());
+                cover.setArtworkStyle (style, { physical, paired });
+                cover.setPlaybackPosition ("disc", 96, 240);
+                seek.setValue (.4, juce::dontSendNotification);
+                return cover.createComponentSnapshot (cover.getLocalBounds());
+            };
+            auto time = juce::Time::currentTimeMillis();
+            const auto mouse = [&] (Point local, bool down)
+            {
+                window.getPeer()->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse,
+                    window.getLocalPoint (&cover, local), down ? juce::ModifierKeys::leftButtonModifier : 0,
+                    0, 0, time += 20);
+            };
+            const auto press = [&] (Point p) { mouse (p, false); mouse (p, true); };
+            const auto& geometry = AlbumArtworkTestAccess::geometry (cover);
+            window.setSize (1040, 700);
+            const auto up = renderDeck (ArtworkStyle::tapeMachine, true, true);
+            const auto key = geometry.play.getCentre();
+            press (key);
+            expect (artworkPixelChanges (up, cover.createComponentSnapshot (cover.getLocalBounds())) > 10);
+            expectEquals (actions, 0);
+            mouse (key, false);
+            expectEquals (actions, 1);
+            press (key);
+            mouse (geometry.next.getCentre(), true);
+            mouse (geometry.next.getCentre(), false);
+            start.setEnabled (false);
+            press (key);
+            mouse (key, false);
+            start.setEnabled (true);
+            press (key);
+            cover.setPlaybackPosition ("replacement", 72, 240);
+            mouse (key, false);
+            expectEquals (actions, 1);
+            const auto dial = geometry.volume.getCentre();
+            press (dial);
+            mouse (dial.translated (0, -40), true);
+            mouse (dial.translated (0, -40), false);
+            expectWithinAbsoluteError (volume.getValue(), .75, .001);
+
+            beginTest ("The machine operates the same commands when the player dock is absent");
+            renderDeck (ArtworkStyle::tapeMachine, true, false);
+            expect (cover.getWantsKeyboardFocus() && ! bindings.find ("transport.playPause")->isShowing());
+            expect (cover.keyPressed (juce::KeyPress (juce::KeyPress::spaceKey)));
+            expectEquals (actions, 2);
+            start.setEnabled (false);
+            expect (! cover.keyPressed (juce::KeyPress (juce::KeyPress::spaceKey)));
+            expectEquals (actions, 2);
+            start.setEnabled (true);
+            expect (cover.keyPressed (juce::KeyPress (juce::KeyPress::rightKey)));
+            expectWithinAbsoluteError (seek.getValue() * 240, 101.0, .001);
+            expect (cover.keyPressed (juce::KeyPress (juce::KeyPress::downKey)));
+            expectWithinAbsoluteError (volume.getValue(), .73, .001);
+            beginTest ("The album moves between the front panel and the sleeve without changing the transport");
+            bool expanded = false;
+            cover.onToggleTapeSleeve = [&]
+            {
+                expanded = ! expanded;
+                cover.setArtworkStyle (ArtworkStyle::tapeMachine, { true, expanded });
+            };
+            const auto compact = renderDeck (ArtworkStyle::tapeMachine, true, false);
+            const auto thumbnailBounds = geometry.sleeve.getBounds();
+            expect (! thumbnailBounds.isEmpty() && thumbnailBounds.getRight() < geometry.ruler.getX());
+            const auto countBeforeCover = seeks;
+            press (thumbnailBounds.getCentre());
+            mouse (thumbnailBounds.getCentre(), false);
+            const auto enlarged = cover.createComponentSnapshot (cover.getLocalBounds());
+            const auto sleeveBounds = geometry.sleeve.getBounds();
+            expect (expanded && sleeveBounds.getWidth() > 2 * thumbnailBounds.getWidth());
+            expect (sleeveBounds.getRight() < geometry.volume.getX());
+            expect (artworkPixelChanges (compact, enlarged) > 500);
+            const auto dragSleeve = sleeveBounds.getCentre().translated (sleeveBounds.getWidth() * .28f, -15);
+            press (sleeveBounds.getCentre());
+            mouse (dragSleeve, true);
+            mouse (dragSleeve, false);
+            const auto turned = cover.createComponentSnapshot (cover.getLocalBounds());
+            expect (expanded && artworkPixelChanges (enlarged, turned) > 500,
+                    "Turning a sleeve inside its silhouette must not collapse it on release");
+            expect (geometry.sleeve.getBounds().getWidth() < sleeveBounds.getWidth() * .94f);
+            press (sleeveBounds.getCentre());
+            mouse (sleeveBounds.getCentre(), false);
+            expect (! expanded);
+            expectEquals (seeks, countBeforeCover);
+            expectEquals (actions, 2);
+            cover.onToggleTapeSleeve = nullptr;
+
+            beginTest ("A tilted 3D sleeve fits the artwork viewport when turning through its edge");
+            {
+                juce::Image image (juce::Image::ARGB, 980, 498, true);
+                juce::Graphics g (image);
+                ArtworkScene artwork;
+                artwork.sleevePose = { 1.17f, .91f };
+                auto canvas = artwork.compose (g, image.getBounds().toFloat(), ArtworkStyle::cover, { true, false });
+                artwork.drawSleeve (g, canvas, ArtworkStyle::cover, true);
+                const auto extent = artwork.geometry.sleeve.getBounds();
+                expect (image.getBounds().toFloat().contains (extent) && extent.getHeight() > 300);
+            }
+
+            beginTest ("An open artwork queue leaves the complete machine visible in both appearances");
+            for (const bool dark : { false, true })
+            {
+                SkinLayoutState view;
+                view.listeningView = ListeningView::artwork;
+                view.artworkStyle = ArtworkStyle::tapeMachine;
+                view.darkAppearance = dark;
+                view.queueOpen = true;
+                expect (host.apply (SkinLayoutEntry::listening, window.getLocalBounds(), 1, report,
+                                    WorkspaceMode::listening, view), report.toText());
+                auto* list = bindings.find ("queue.table");
+                const auto listArea = window.getLocalArea (list, list->getLocalBounds());
+                expect (list->isShowing() && listArea.getWidth() > 200);
+                expect (! window.getLocalArea (&cover, cover.getLocalBounds()).intersects (listArea));
+            }
+
+            beginTest ("Machine keys keep shuffle, repeat, queue and the three VU positions reachable");
+            juce::ToggleButton shuffle;
+            juce::TextButton repeat, queue, processing;
+            juce::Slider reference;
+            reference.setRange (0, 2, 1);
+            int shuffles = 0, repeats = 0, queues = 0, processingClicks = 0;
+            shuffle.onClick = [&] { ++shuffles; };
+            repeat.onClick = [&] { ++repeats; };
+            queue.onClick = [&] { ++queues; };
+            processing.onClick = [&] { ++processingClicks; };
+            cover.setTransport ({ &previous, &start, &next, &seek, &volume, &shuffle, &repeat, &queue, nullptr, &reference });
+            const auto click = [&] (Point p)
+            {
+                press (p);
+                mouse (p, false);
+            };
+            for (const bool physical : { true, false })
+            {
+                renderDeck (ArtworkStyle::tapeMachine, physical, ! physical);
+                const auto before = shuffles;
+                click (geometry.shuffle.getCentre());
+                expect (awaitArtworkPresentation ([&] { return shuffles == before + 1; }));
+                expect (shuffle.getToggleState() == physical);
+                click (geometry.repeat.getCentre());
+                click (geometry.queue.getCentre());
+                expectEquals (repeats, before + 1);
+                expectEquals (queues, before + 1);
+                expectEquals (actions, 2);
+                const auto lever = geometry.reference;
+                press (lever.getRelativePoint (.5f, .08f));
+                expectWithinAbsoluteError (reference.getValue(), 2.0, .001);
+                mouse (lever.getCentre(), true);
+                expectWithinAbsoluteError (reference.getValue(), 1.0, .001);
+                mouse (lever.getRelativePoint (.5f, .92f), true);
+                mouse (lever.getRelativePoint (.5f, .92f), false);
+                expectWithinAbsoluteError (reference.getValue(), 0.0, .001);
+            }
+
+            beginTest ("The system deck separates source playback and processing and honours unavailable controls");
+            cover.setTransport ({ &previous, &start, &next, &seek, &volume, &shuffle, &repeat, nullptr, &processing, &reference });
+            renderDeck (ArtworkStyle::tapeMachine, true, false);
+            expect (geometry.queue.isEmpty() && ! geometry.processing.isEmpty());
+            click (geometry.processing.getCentre());
+            expectEquals (processingClicks, 1);
+            expectEquals (queues, 2);
+            expectEquals (actions, 2);
+            repeat.setEnabled (false);
+            reference.setEnabled (false);
+            click (geometry.repeat.getCentre());
+            click (geometry.reference.getRelativePoint (.5f, .08f));
+            expectEquals (repeats, 2);
+            expectWithinAbsoluteError (reference.getValue(), 0.0, .001);
+            cover.setTransport ({ &previous, &start, &next, &seek, &volume });
+
+            beginTest ("Tape ruler previews one position and seeks on release without pressing a transport key");
+            for (bool physical : { true, false })
+            {
+                renderDeck (ArtworkStyle::tapeMachine, physical, physical);
+                const auto count = seeks;
+                const auto point = [&] (float fraction)
+                {
+                    return geometry.ruler.getRelativePoint (fraction, .75f);
+                };
+                press (point (.20f));
+                expectWithinAbsoluteError (AlbumArtworkTestAccess::tape (cover).progress, .20, .01);
+                mouse (point (.75f), true);
+                expectWithinAbsoluteError (AlbumArtworkTestAccess::tape (cover).progress, .75, .01);
+                expectEquals (seeks, count);
+                mouse (point (.75f), false);
+                expectEquals (seeks, count + 1);
+                expectWithinAbsoluteError (seek.getValue(), .75, .01);
+                expectEquals (actions, 2);
+                seek.setEnabled (false);
+                press (point (.20f));
+                mouse (point (.20f), false);
+                expectEquals (seeks, count + 1);
+                seek.setEnabled (true);
+            }
+
+            beginTest ("Turning either reel previews winding across the angle seam and commits one seek on release");
+            for (bool physical : { true, false })
+            {
+                renderDeck (ArtworkStyle::tapeMachine, physical, physical);
+                for (const auto& reel : geometry.reels)
+                {
+                    const auto count = seeks;
+                    const auto point = [&] (float a) { return Point (-.7f, a).transformedBy (reel); };
+                    const auto origin = AlbumArtworkTestAccess::tape (cover);
+                    press (point (-.35f));
+                    mouse (point (0), true);
+                    mouse (point (.35f), true);
+                    const auto wound = AlbumArtworkTestAccess::tape (cover);
+                    expect (wound.supplyAngle > origin.supplyAngle && wound.takeupAngle > origin.takeupAngle);
+                    expect (wound.positionSeconds > origin.positionSeconds && wound.positionSeconds < origin.positionSeconds + 1);
+                    expectEquals (seeks, count);
+                    mouse (point (.35f), false);
+                    expectEquals (seeks, count + 1);
+                    expectWithinAbsoluteError (seek.getValue(), wound.progress, .00001);
+                }
+            }
+
+            beginTest ("The cartridge takes precedence over the platter and an interrupted seek stays local");
+            const auto tapeTravel = AlbumArtworkTestAccess::tape (cover).travel;
+            window.setSize (1240, 800);
+            for (bool physical : { true, false })
+            {
+                renderDeck (ArtworkStyle::vinyl, physical, ! physical);
+                const auto beforeStart = actions;
+                if (! physical)
+                {
+                    const auto spindle = Point().transformedBy (geometry.record);
+                    expect (geometry.partAt (spindle) == ArtworkScene::Part::play);
+                    press (spindle);
+                    const auto groove = Point (-.75f, 0).transformedBy (geometry.record);
+                    mouse (groove, true);
+                    mouse (groove, false);
+                    expectEquals (actions, beforeStart);
+                }
+                expect (geometry.partAt (geometry.play.getCentre()) == ArtworkScene::Part::play);
+                press (geometry.play.getCentre());
+                mouse (geometry.play.getCentre(), false);
+                expectEquals (actions, beforeStart + 1);
+                const auto at = [&] (float x, float y) { return Point (x, y).transformedBy (geometry.record); };
+                const auto count = seeks;
+                press (at (-.75f, 0));
+                mouse (at (0, -.75f), true);
+                mouse (at (0, -.75f), false);
+                expectWithinAbsoluteError (seek.getValue() * 240, 96.45, .015);
+                const auto handle = geometry.stylus;
+                const auto inward = handle + (at (0, 0) - handle) * .20f;
+                press (handle);
+                mouse (inward, true);
+                expectEquals (seeks, count + 1);
+                mouse (inward, false);
+                expect (seek.getValue() > .6 && seek.getValue() < .95);
+                press (at (-.75f, 0));
+                mouse (at (0, .75f), true);
+                cover.setPlaybackPosition ("another", 12, 120);
+                mouse (at (0, .75f), false);
+                expectEquals (seeks, count + 2);
+            }
+            expectWithinAbsoluteError (AlbumArtworkTestAccess::tape (cover).travel, tapeTravel, .00001);
+
+            beginTest ("Turntable controls are operable in preview mode and audio speed requires an explicit link");
+            SourceEffects fx;
+            int edits = 0;
+            cover.onSourceEffectsChange = [&] (SourceEffects value) { fx = value; ++edits; };
+            cover.setSourceEffects (fx, true);
+            renderDeck (ArtworkStyle::vinyl, true, true);
+            click (geometry.rpm.getCentre());
+            expect (fx.vinyl.fast);
+            expectWithinAbsoluteError (fx.playbackRate(), 1., .00001);
+            fx.toggle (SourceDeck::vinyl);
+            cover.setSourceEffects (fx, true);
+            cover.createComponentSnapshot (cover.getLocalBounds());
+            expectWithinAbsoluteError (fx.playbackRate(), 1.35, .00001);
+            const auto cap = geometry.carriage.getCentre();
+            press (cap);
+            const auto high = cap.translated (0, -geometry.pitch.getHeight() * .48f);
+            mouse (high, true);
+            mouse (high, false);
+            expectWithinAbsoluteError (fx.playbackRate(), 1.458, .00001);
+            click (geometry.lock.getCentre());
+            expectWithinAbsoluteError (fx.playbackRate(), 1.35, .00001);
+            click (geometry.lock.getCentre());
+            expectWithinAbsoluteError (fx.playbackRate(), 1.458, .00001);
+            const auto beforeNavigation = edits;
+            cover.setSourceEffects (fx, false);
+            cover.setArtworkStyle (ArtworkStyle::cover);
+            cover.setSourceEffects (fx, true);
+            cover.setArtworkStyle (ArtworkStyle::tapeMachine);
+            renderDeck (ArtworkStyle::vinyl, true, true);
+            expectEquals (edits, beforeNavigation);
+            expectWithinAbsoluteError (fx.playbackRate(), 1.458, .00001);
+            const auto lampOff = cover.createComponentSnapshot (cover.getLocalBounds());
+            click (geometry.lamp.getCentre());
+            const auto lampOn = cover.createComponentSnapshot (cover.getLocalBounds());
+            expect (artworkPixelChanges (lampOff, lampOn) > 100);
+            const auto plays = actions;
+            click (geometry.cue.getCentre());
+            expectEquals (actions, plays + 1);
+            const auto level = geometry.volume.getCentre();
+            const auto oldGain = volume.getValue();
+            press (level);
+            mouse (level.translated (0, 32), true);
+            mouse (level.translated (0, 32), false);
+            expectWithinAbsoluteError (volume.getValue(), oldGain - .2, .001);
+            fx.tape.speed = -8;
+            fx.toggle (SourceDeck::tape);
+            cover.setSourceEffects (fx, true);
+            click (geometry.rpm.getCentre());
+            expect (! fx.vinyl.fast);
+            expectWithinAbsoluteError (fx.playbackRate(), .92, .00001);
+            cover.onSourceEffectsChange = {};
+            cover.setSourceEffects ({}, true);
+            beginTest ("Both vinyl views share the parked S bend and leave its empty chord clear");
+            for (const bool physical : { false, true })
+            {
+                renderDeck (ArtworkStyle::vinyl, physical, true);
+                cover.setPlaybackPosition ("disc", 0, 240);
+                cover.createComponentSnapshot (cover.getLocalBounds());
+                const auto bend = Point (1.375f, .22f).transformedBy (geometry.record);
+                const auto chord = Point (1.211f, .22f).transformedBy (geometry.record);
+                expect (geometry.partAt (bend) == ArtworkScene::Part::pickup);
+                expect (geometry.partAt (chord) == ArtworkScene::Part::none);
+                expect (cover.getLocalBounds().toFloat().contains (geometry.pickup.getBounds()));
+            }
+            beginTest ("The physical pickup leaves its cradle and moves independently of the motor");
+            renderDeck (ArtworkStyle::vinyl, true, true);
+            cover.setPlaybackPosition ("disc", 0, 240);
+            cover.createComponentSnapshot (cover.getLocalBounds());
+            const auto atRest = geometry.stylus;
+            expect (geometry.onDisc (ArtworkScene::Part::pickup, atRest).getDistanceFromOrigin() > 1.0f);
+            press (atRest);
+            cover.createComponentSnapshot (cover.getLocalBounds());
+            expect (geometry.stylus.getDistanceFrom (atRest) < 1.0f);
+            mouse (atRest, false);
+            session->animations().setReduceMotionEnabled (false);
+            cover.setPlaybackActive (true);
+            AlbumArtworkTestAccess::advance (cover, juce::Time::getMillisecondCounterHiRes() + 850);
+            cover.createComponentSnapshot (cover.getLocalBounds());
+            expect (geometry.onDisc (ArtworkScene::Part::pickup, geometry.stylus).getDistanceFromOrigin() < 1.0f);
+            expectWithinAbsoluteError (geometry.onDisc (ArtworkScene::Part::pickup, geometry.stylus).getDistanceFromOrigin(),
+                                       .92f, .004f, "The stylus must meet the actual lead-in");
+            press (geometry.stylus);
+            const auto initial = AlbumArtworkTestAccess::turn (cover, 0);
+            const auto quarter = AlbumArtworkTestAccess::turn (cover, 450);
+            expectWithinAbsoluteError (std::remainder (quarter - initial, juce::MathConstants<float>::twoPi),
+                                       juce::MathConstants<float>::halfPi, .0001f);
+            mouse (geometry.stylus, false);
+            const auto edge = Point (-.75f, 0).transformedBy (geometry.record);
+            press (edge);
+            expectWithinAbsoluteError (AlbumArtworkTestAccess::turn (cover, 450), quarter, .0001f);
+            mouse (edge, false);
+            beginTest ("Changing vinyl clears the record before the pickup returns to the lead-in");
+            const auto switchTime = juce::Time::getMillisecondCounterHiRes() + 2000;
+            AlbumArtworkTestAccess::position (cover, "next-record", 0, 210, switchTime);
+            AlbumArtworkTestAccess::advance (cover, switchTime + 360);
+            cover.createComponentSnapshot (cover.getLocalBounds());
+            expect (geometry.onDisc (ArtworkScene::Part::pickup, geometry.stylus).getDistanceFromOrigin() > 1.0f);
+            AlbumArtworkTestAccess::advance (cover, switchTime + 850);
+            cover.createComponentSnapshot (cover.getLocalBounds());
+            expectWithinAbsoluteError (geometry.onDisc (ArtworkScene::Part::pickup, geometry.stylus).getDistanceFromOrigin(),
+                                       .92f, .004f);
+            cover.setPlaybackActive (false);
+            beginTest ("An unknown duration parks the cartridge clear of a spinning record");
+            cover.setPlaybackActive (true);
+            cover.setPlaybackPosition ("stream", 0, 0);
+            AlbumArtworkTestAccess::advance (cover, juce::Time::getMillisecondCounterHiRes() + 1500);
+            cover.createComponentSnapshot (cover.getLocalBounds());
+            expect (geometry.onDisc (ArtworkScene::Part::pickup, geometry.stylus).getDistanceFromOrigin() > 1);
+            cover.setPlaybackActive (false);
+            session->animations().setReduceMotionEnabled (true);
+            cover.setTransport ({});
+            cover.setPlaybackPosition ("presentation-fixture", 96, 240);
+        }
+        beginTest ("The folded metal face stays continuous across the deck and control panel");
+        TapeMachineArtwork coverMachine;
+        for (const auto size : { juce::Point<int> (1040, 700), juce::Point<int> (1240, 800),
+                                 juce::Point<int> (1600, 700), juce::Point<int> (1600, 1000) })
+        {
+            SkinLayoutState tape;
+            tape.listeningView = ListeningView::artwork;
+            tape.artworkStyle = ArtworkStyle::tapeMachine;
+            window.setSize (size.x, size.y);
+            cover.setArtworkStyle (tape.artworkStyle);
+            expect (host.apply (SkinLayoutEntry::listening, window.getLocalBounds(), 1, report,
+                                WorkspaceMode::listening, tape), report.toText());
+            expect (awaitArtworkPresentation ([&] { return cover.isTapeArtworkReady(); }, tapeAtlasTimeoutMs));
+            if (! cover.isTapeArtworkReady()) break;
+            ArtworkScene composition;
+            const auto available = cover.getLocalBounds().toFloat();
+            for (const bool paired : { false, true })
+                for (int scale : { 1, 2 })
+                {
+                    juce::Image image (juce::Image::ARGB, cover.getWidth() * scale, cover.getHeight() * scale, true);
+                    juce::Graphics g (image);
+                    g.addTransform (juce::AffineTransform::scale (static_cast<float> (scale)));
+                    const auto device = composition.compose (g, available, ArtworkStyle::tapeMachine, { true, paired });
+                    composition.drawTape (g, device, coverMachine, AlbumArtworkTestAccess::tape (cover), {}, true);
+                    const auto face = device * static_cast<float> (scale);
+                    const int y = juce::roundToInt (face.getBottom() - face.getWidth() * TapeMachineArtwork::panelHeight / 1000);
+                    const int band = juce::roundToInt (face.getWidth() * 0.015f);
+                    int weakestHighlight = 255, largestStep = 0;
+                    for (int column = 1; column < 40; ++column)
+                    {
+                        const int x = juce::roundToInt (face.getX() + face.getWidth() * static_cast<float> (column) / 40);
+                        int peak = 0;
+                        for (int row = y - band * 2; row < y - band; ++row)
+                            peak = std::max<int> (peak, image.getPixelAt (x, row).getGreen());
+                        weakestHighlight = std::min (weakestHighlight, peak - image.getPixelAt (x, y - band).getGreen());
+                        for (int row = y - band / 3; row <= y + 1; ++row)
+                            largestStep = std::max (largestStep, std::abs (image.getPixelAt (x, row).getGreen()
+                                                                       - image.getPixelAt (x, row - 1).getGreen()));
+                    }
+                    expect (weakestHighlight >= 10, "Fold contrast " + juce::String (weakestHighlight));
+                    expect (largestStep < 24, "Flat aluminium joint step " + juce::String (largestStep));
+                }
+        }
+        window.setSize (1240, 800);
+        beginTest ("Vinyl rotates steadily after cueing, coasts to rest and honours reduced motion");
         SkinLayoutState state;
         state.listeningView = ListeningView::artwork;
         expect (host.apply (SkinLayoutEntry::listening, window.getLocalBounds(), 1, report, WorkspaceMode::listening, state), report.toText());
@@ -396,6 +1030,7 @@ public:
         const auto snapshot = [&] { return cover.createComponentSnapshot (cover.getLocalBounds()); };
         session->animations().setReduceMotionEnabled (false);
         cover.setPlaybackActive (true);
+        AlbumArtworkTestAccess::advance (cover, juce::Time::getMillisecondCounterHiRes() + 850);
         auto before = snapshot();
         juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
         const auto advanced = snapshot();
@@ -424,6 +1059,13 @@ public:
                 expect (stream != nullptr && juce::PNGImageFormat().writeImageToStream (image, *stream));
             }
         cover.setPlaybackActive (false);
+        const auto stopTime = juce::Time::getMillisecondCounterHiRes();
+        AlbumArtworkTestAccess::advance (cover, stopTime + 120);
+        const auto coasting = AlbumArtworkTestAccess::turn (cover, 0);
+        const auto coastStep = std::remainder (AlbumArtworkTestAccess::turn (cover, 60) - coasting,
+                                               juce::MathConstants<float>::twoPi);
+        expectWithinAbsoluteError (coastStep, juce::MathConstants<float>::pi / 30.f, .001f);
+        AlbumArtworkTestAccess::advance (cover, stopTime + 300);
         before = snapshot();
         juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
         expectEquals (artworkPixelChanges (before, snapshot()), 0);
@@ -447,7 +1089,7 @@ public:
             expect (stream != nullptr && stream->setPosition (0) && stream->truncate().wasOk()
                 && juce::PNGImageFormat().writeImageToStream (snapshot(), *stream));
         };
-        cover.setPlaybackActive (false);
+        cover.setPlaybackActive (true);
         session->animations().setReduceMotionEnabled (true);
         const juce::Point<float> discCentre { 0.5f, 0.5f };
         for (const auto fraction : { 0.0, 0.5, 1.0 })
@@ -455,7 +1097,22 @@ public:
             AlbumArtworkTestAccess::position (cover, "groove", fraction * 240.0, 240.0, 1000.0 + fraction * 1000.0);
             const auto needle = AlbumArtworkTestAccess::needle (cover);
             expectWithinAbsoluteError (needle.getDistanceFrom (discCentre), static_cast<float> (0.46 - 0.185 * fraction), 0.0001f);
-            expectWithinAbsoluteError (needle.getDistanceFrom ({ 0.89f, 0.11f }), 0.6091813f, 0.0001f);
+            snapshot();
+            const auto& deck = AlbumArtworkTestAccess::geometry (cover);
+            const auto tip = deck.onDisc (ArtworkScene::Part::pickup, deck.stylus) * .5f + discCentre;
+            expectWithinAbsoluteError (tip.getDistanceFrom (needle), 0.f, .0001f,
+                                       "The drag anchor rests on the needle at every groove");
+            expect (deck.partAt (deck.stylus) == ArtworkScene::Part::pickup);
+            const auto pivot = discCentre + VinylArm::pivot / VinylArm::diameter;
+            expectWithinAbsoluteError (needle.getDistanceFrom (pivot) / pivot.getDistanceFrom (discCentre),
+                                       230.f / 215.f, .0001f);
+            cover.setArtworkStyle (ArtworkStyle::vinyl, { true, false });
+            snapshot();
+            const auto physicalTip = deck.onDisc (ArtworkScene::Part::pickup, deck.stylus) * .5f + discCentre;
+            expectWithinAbsoluteError (physicalTip.getDistanceFrom (tip), 0.f, .0001f,
+                                       "Changing projection preserves the stylus position on the record");
+            expect (deck.partAt (deck.stylus) == ArtworkScene::Part::pickup);
+            cover.setArtworkStyle (ArtworkStyle::vinyl, { false, false });
             expect (! AlbumArtworkTestAccess::moving (cover));
             expectWithinAbsoluteError (AlbumArtworkTestAccess::lift (cover), 0.0f, 0.0001f);
             captureNeedle ("vinyl-progress-" + juce::String (juce::roundToInt (fraction * 100)));
@@ -540,7 +1197,9 @@ public:
         const auto corner = discBounds.getTopLeft() + juce::Point<int> (discDiameter / 10, discDiameter / 10);
         expect (withoutCover.getPixelAt (groovePoint.x, groovePoint.y) == beforeTrackChange.getPixelAt (groovePoint.x, groovePoint.y),
                 "The record grooves remain visible while artwork is missing");
-        expect (withoutCover.getPixelAt (corner.x, corner.y).isTransparent(), "Missing Vinyl artwork keeps a circular silhouette");
+        expect (withoutCover.getPixelAt (corner.x, corner.y).isTransparent()
+                && withoutCover.getPixelAt (groovePoint.x, groovePoint.y).isOpaque(),
+                "The circular record keeps its silhouette while the cover loads");
         captureNeedle ("vinyl-next-cover-pending");
         pendingArtwork.setFile ("async-B", "Next recording", temp.getFile().getChildFile ("next-cover.png"));
         expect (readingCover.wait (1000));
@@ -587,7 +1246,7 @@ public:
 
         beginTest ("Tape reels conserve tape area and follow playback, seeking and reduced motion");
         cover.setArtworkStyle (ArtworkStyle::tapeMachine);
-        expect (awaitArtworkPresentation ([&] { return cover.isTapeArtworkReady(); }));
+        expect (awaitArtworkPresentation ([&] { return cover.isTapeArtworkReady(); }, tapeAtlasTimeoutMs));
         for (const auto fraction : { 0.0, 0.5, 1.0 })
         {
             AlbumArtworkTestAccess::position (cover, "tape", fraction * 240.0, 240.0, 1000.0 + fraction * 1000.0);
@@ -602,14 +1261,18 @@ public:
         session->animations().setReduceMotionEnabled (false);
         cover.setPlaybackActive (true);
         AlbumArtworkTestAccess::position (cover, "tape", 0.0, 240.0, 8000.0);
+        const auto initialTape = AlbumArtworkTestAccess::tape (cover);
         AlbumArtworkTestAccess::advance (cover, 8200.0);
         expect (AlbumArtworkTestAccess::tape (cover).engagement > 0.8f);
         AlbumArtworkTestAccess::position (cover, "tape", 1.0, 240.0, 9000.0);
         AlbumArtworkTestAccess::advance (cover, 9600.0);
         const auto runningTape = AlbumArtworkTestAccess::tape (cover);
-        expect (runningTape.supplyAngle > 0.0 && runningTape.takeupAngle > runningTape.supplyAngle,
+        const auto supplyTurn = runningTape.supplyAngle - initialTape.supplyAngle;
+        const auto takeupTurn = runningTape.takeupAngle - initialTape.takeupAngle;
+        expect (supplyTurn > 0.0 && takeupTurn > supplyTurn,
                 "Both reels turn forward and the smaller take-up reel turns faster");
-        expectWithinAbsoluteError (runningTape.travel, runningTape.positionSeconds * 0.24, 0.00001);
+        expectWithinAbsoluteError (runningTape.travel - initialTape.travel,
+                                   (runningTape.positionSeconds - initialTape.positionSeconds) * 0.24, 0.00001);
         expect (! AlbumArtworkTestAccess::moving (cover));
         captureNeedle ("tape-playing");
         cover.setPlaybackActive (false);

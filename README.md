@@ -29,8 +29,8 @@ Moonwake 是一款音乐播放器，可以播放本地文件和 WebDAV 上的音
 
 - 按歌单、专辑、艺人和文件夹浏览，支持收藏、播放历史和搜索历史。
 - 拖入文件或文件夹即可导入，也可设置自动扫描目录和排除规则。
-- 支持智能歌单，以及 M3U/M3U8 歌单的导入与导出。
-- 浏览 WebDAV 上的音乐。在线音乐扩展可提供搜索、榜单、新发行、艺人和专辑页面，具体功能取决于所装扩展。
+- 支持智能歌单，支持导入 M3U、M3U8、CSV、TXT、Apple Music 和 Spotify 歌单导出文件，并可导出本地 M3U8 歌单。
+- 浏览 WebDAV 上的音乐，并保存曲目、专辑和歌单供离线播放。在线音乐扩展可提供搜索、榜单、新发行、艺人和专辑页面，具体功能取决于所装扩展。
 
 本地曲库记录音乐文件的位置。移出歌单或停止扫描文件夹后，原文件仍保留在磁盘上。
 
@@ -45,8 +45,11 @@ Moonwake 是一款音乐播放器，可以播放本地文件和 WebDAV 上的音
 
 - 加载 VST3 / AU 效果器，打开插件自带的编辑器并使用预设。插件扫描在独立进程中运行。
 - 提供 17 种输出布局，最多 16 声道，包括 Stereo、5.1、5.1.2 和 7.1.2；实际可用声道取决于音频设备和插件。
-- 对整条总线、单个声道或声道对添加效果，支持延迟补偿、逐声道增益、静音、独听和扬声器校准。
-- 支持响度归一化，提供 LUFS / True Peak 仪表和输出分析。macOS 14.2 及以上可直接监听系统音频。
+- Studio B 的 **Input** 显示解码后的源声道，**Output** 为每个输出声道提供独立推子、电平表、静音与独听。右侧 Master 显示混音结果。点击轨名下的频响曲线可调整前级、极性和五段参数均衡。
+- 在轨名旁的 **…** 菜单中添加插入效果、设置发送或更改路由。**Racks → Show all controls** 可展开常用参数和添加按钮。支持 Group、Aux、推子前后发送和插件延迟补偿。Master 同时显示指针表和各路电平。扬声器延时与房间均衡在 Settings → Room Calibration 中调整。
+- 支持响度归一化，提供 LUFS / True Peak 仪表。每个 Visualizer 面板和独立窗口都能在 **Signal source** 中选择处理前的输入或 Master 输出，可并排对比。macOS 14.2 及以上可直接监听系统音频。
+- 在 Studio B 顶部选择 [Spatial](docs/daily-listening.md#空间音频与声道映射)，选择原始立体声、虚拟音箱或可移动声源。**Edit speakers** 可调整音箱方向、虚拟声道分配和设备输出端口。
+- macOS 支持用 LinkBuds S 和兼容的 AirPods 控制听者朝向。选中耳机作为 Stereo 输出，在 Spatial 选择 **Virtual pair** 或开启 **Headphones**。戴好两只耳机并面向前方，点击 **Track head**。需要重新设定正前方时点击 **Recenter**。
 
 对象音频需在构建时[单独启用](docs/object-audio-support.md)。选择 **Use system playback** 时，声音由系统播放器直接输出，跳过 Moonwake 的效果链、路由和校准。
 
@@ -58,6 +61,8 @@ Moonwake 是一款音乐播放器，可以播放本地文件和 WebDAV 上的音
 ## 安装与使用
 
 目前尚未发布安装包，需要[从源码构建](#从源码构建)。版本发布情况可查看 [GitHub Releases](https://github.com/SamKuler/Moonwake/releases)。
+
+在 macOS 上，将 `Moonwake.app` 拖入“应用程序”即可。部分双向声卡在初始化时可能触发麦克风授权提示。硬件输入监听由 Moonwake 直接处理。
 
 1. 将音频文件或文件夹拖入窗口。自动扫描目录在 **Settings → Music Sources → Folders** 中添加。
 2. 在 Library 双击曲目播放，通过队列按钮查看待播歌曲。
@@ -81,15 +86,36 @@ open build/Moonwake_artefacts/Debug/Moonwake.app
 已有仓库可运行 `git submodule update --init --recursive` 下载依赖。
 
 <details>
-<summary><strong>构建 Release 与 DMG</strong></summary>
+<summary><strong>在 macOS 开发构建间保留隐私授权</strong></summary>
+
+默认的 ad hoc 签名随程序内容变化，重新编译后 macOS 可能再次请求麦克风等权限。日常开发可为同一构建目录固定一个签名身份。先列出本机可用的身份，再将示例中的占位符替换为 Apple Development 或 Developer ID Application 证书的完整名称或 40 位 SHA-1 指纹。
 
 ```sh
-cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
+security find-identity -v -p codesigning
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug \
+    -DMOONWAKE_SIGNING_IDENTITY="<证书完整名称或 SHA-1 指纹>"
+cmake --build build --target Moonwake -j 8
+ctest --test-dir build -R '^MoonwakeBundleSignature' --output-on-failure
+```
+
+Moonwake、两个内嵌辅助程序和启用的 MediaRemoteAdapter 使用同一签名身份，签名时关闭在线时间戳。指定身份无法签名时构建会失败。首次使用或切换证书类型后，macOS 可能再次请求授权，详见 [Apple 对代码身份的说明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)。
+
+CMake 会在该构建目录保存选择。用 `-DMOONWAKE_SIGNING_IDENTITY=` 清空身份后，`MOONWAKE_ADHOC_SIGN_LOCAL_BUILDS` 控制是否执行 ad hoc 签名，默认开启。
+
+</details>
+
+<details>
+<summary><strong>构建 Release 与 DMG</strong></summary>
+
+以下示例将最低系统版本设为 macOS 14.0。启用对象音频时，先按[部署目标说明](docs/object-audio-packaging.md#macos-部署目标)构建配套的 OpenObjectAudio 与 FFmpeg，再按该文档的 DMG 命令打包。
+
+```sh
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
 cmake --build build-release --target Moonwake -j 8
 ./scripts/package-macos.sh build-release
 ```
 
-DMG 安装镜像与 SHA256 校验文件位于 `build-release/packages/`。本地构建默认使用 ad-hoc 签名。
+DMG 安装镜像与 SHA256 校验文件位于 `build-release/packages/`。将镜像中的两个应用一起拖入“应用程序”文件夹。公开分发前还需完成 Developer ID 发行签名和公证。
 
 </details>
 
