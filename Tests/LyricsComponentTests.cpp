@@ -229,6 +229,54 @@ public:
             component.setDocument (document, {}, 9.0);
         }
 
+        beginTest ("Resuming lyric updates aligns the first frame and animates the next cue");
+        {
+            animation.setReduceMotionEnabled (false);
+            component.setDocument (document, "song", 1.0);
+            const auto anchor = static_cast<float> (component.getHeight()) * component.followAnchor;
+            const auto expectAligned = [&] (int line)
+            {
+                expectEquals (component.activeLine, line);
+                expectWithinAbsoluteError (component.rows[static_cast<size_t> (line)].y - component.scrollPosition, anchor, 0.01f);
+                expectWithinAbsoluteError (component.focusActivation, 1.0f, 0.001f);
+                expect (! component.isTimerRunning());
+            };
+            component.suspendPlaybackUpdates();
+            component.setPlaybackPosition (4.0, "other-song");
+            component.setPlaybackPosition (9.5, "song");
+            expectAligned (2);
+
+            const auto previous = component.scrollPosition;
+            component.setPlaybackPosition (14.0, "song");
+            expect (component.isTimerRunning());
+            expect (component.targetScroll > previous);
+            expectWithinAbsoluteError (component.scrollPosition, previous, 0.01f);
+            component.suspendPlaybackUpdates();
+            expect (! component.isTimerRunning());
+            component.setPlaybackPosition (14.0, "song");
+            expectAligned (3);
+
+            beginTest ("A hidden lyric view preserves browsing until its original idle deadline");
+            expect (component.keyPressed (juce::KeyPress (juce::KeyPress::upKey)));
+            const auto browsed = component.scrollPosition;
+            const auto deadline = component.followResumeTime;
+            component.suspendPlaybackUpdates();
+            component.setPlaybackPosition (1.0, "song");
+            expect (! component.isFollowing() && component.isTimerRunning());
+            expectEquals (component.keyboardLine, 2);
+            expectWithinAbsoluteError (component.scrollPosition, browsed, 0.01f);
+            expectWithinAbsoluteError (component.followResumeTime, deadline, 0.001);
+
+            component.suspendPlaybackUpdates();
+            component.followResumeTime = juce::Time::getMillisecondCounterHiRes() - 1;
+            component.timerCallback();
+            expect (component.isFollowing() && ! component.isTimerRunning());
+            component.setPlaybackPosition (14.0, "song");
+            expectAligned (3);
+            animation.setReduceMotionEnabled (true);
+            component.setDocument (document, {}, 9.0);
+        }
+
         beginTest ("A stationary pointer follows the row beneath it when lyrics scroll");
         {
             component.onSeek = [] (double) { return true; };
@@ -387,21 +435,34 @@ public:
                 }
             }
 
-            beginTest ("Line-only timing follows the playback clock across seeks and unknown endings");
+            beginTest ("Line cues change together at the timestamp without a speculative word sweep");
             auto lines = std::make_shared<LyricsDocument>();
-            lines->lines = { { 1, "A line with no word tags" }, { 5, "End of the song" } };
+            expect (parseLyrics ("[00:01]A line with no word tags\n[00:05]End of the song", *lines).wasOk());
             reader.setDocument (lines, "clock", 4);
-            const auto at = [&] (double seconds, double endTime = 0.0)
+            const auto checkLine = [&] (double seconds, int expected, double endTime = 0.0)
             {
                 reader.setPlaybackPosition (seconds, "clock", endTime);
-                auto context = reader.contextFor (reader.activeLine, reader.getLocalBounds().toFloat());
-                reader.applyWordAnimation (context, reader.activeLine);
-                return context.primaryGlyphStyle ? context.primaryGlyphStyle (0).progress : 1.0f;
+                expectEquals (reader.activeLine, expected);
+                for (int i = 0; i < 2; ++i)
+                {
+                    auto context = reader.contextFor (i, reader.getLocalBounds().toFloat());
+                    reader.applyWordAnimation (context, i);
+                    expect (context.state.selected == (i == expected));
+                    expect (! context.primaryGlyphStyle);
+                }
             };
-            expectWithinAbsoluteError (at (4), 0.75f, 0.001f);
-            expectWithinAbsoluteError (at (2), 0.25f, 0.001f);
-            expectWithinAbsoluteError (at (6), 1.0f, 0.001f);
-            expectWithinAbsoluteError (at (6, 9), 0.25f, 0.001f);
+            for (const int displayed : { 0, 2 })
+            {
+                reader.setDisplayedCueCount (displayed);
+                checkLine (0.9, -1);
+                checkLine (1, 0);
+                checkLine (4.999, 0);
+                checkLine (5, 1);
+                checkLine (6, 1, 9);
+                checkLine (9, 2, 9);
+                checkLine (2, 0);
+            }
+            reader.setDisplayedCueCount (0);
 
             beginTest ("Blur levels preserve the playback position and the focused row");
             reader.setPlaybackPosition (2, "clock");

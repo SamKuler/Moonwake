@@ -99,7 +99,12 @@ public:
         const auto stableHeight = group.height;
         component.setPlaybackPosition (8);
         expectWithinAbsoluteError (component.rows[1].height, stableHeight, 0.001f);
+        component.setPlaybackPosition (-std::numeric_limits<double>::infinity());
+        expectEquals (component.activeLine, -1);
+        expectEquals (static_cast<int> (component.rows.size()), 4);
+        expect (! component.contextFor (1, component.getLocalBounds().toFloat()).state.selected);
         component.setPlaybackPosition (4);
+        expectEquals (component.activeLine, 1);
         const auto event = [&] (juce::Point<float> point)
         {
             const auto now = juce::Time::getCurrentTime();

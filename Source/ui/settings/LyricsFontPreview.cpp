@@ -108,5 +108,7 @@ std::shared_ptr<const LyricsDocument> makeLyricsFontPreview (const juce::StringA
     auto document = std::make_shared<LyricsDocument>();
     for (int index = 0; index < originals.size(); ++index)
         document->lines.push_back ({ static_cast<double> (index), originals[index], romanizations[index], translations[index] });
+    // The preview's horizontal scrubber spans one second of the first sample.
+    document->lines.front().words.push_back ({ { 0, originals[0].length() }, 0.0, 1.0 });
     return document;
 }

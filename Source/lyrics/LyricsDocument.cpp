@@ -71,6 +71,14 @@ LyricLine parseWords (const juce::String& text, double lineTime)
         }
         else { append ("<"); position = open + 1; }
     }
+    // A lone opening tag duplicating the line timestamp provides no word boundaries.
+    if (line.words.size() == 1)
+    {
+        const auto& word = line.words.front();
+        if (word.characters.getStart() == 0 && juce::exactlyEqual (word.startSeconds, lineTime)
+            && word.endSeconds < word.startSeconds)
+            line.words.clear();
+    }
     return line;
 }
 }

@@ -109,8 +109,10 @@ public:
             expectWithinAbsoluteError (document.lines[1].words[0].startSeconds, 2.8, 0.00001);
         }
         expect (parseLyrics ("[00:01]<00:01>One\n[00:03]<00:03>Last", document).wasOk());
-        expectWithinAbsoluteError (document.lines.front().words.front().endSeconds, 3.0, 0.00001);
-        expectWithinAbsoluteError (document.lines.back().words.front().endSeconds, 3.0, 0.00001);
+        expect (document.lines.front().words.empty() && document.lines.back().words.empty());
+        expect (parseLyrics ("[00:01]<00:01>One <00:02>two\n[00:03]<00:03>Last <00:04>word", document).wasOk());
+        expectWithinAbsoluteError (document.lines.front().words.back().endSeconds, 3.0, 0.00001);
+        expectWithinAbsoluteError (document.lines.back().words.back().endSeconds, 4.0, 0.00001);
         expect (parseLyrics ("[00:01]<00:01>A < B<00:02>", document).wasOk());
         expect (document.lines.front().words.front().characters == juce::Range<int> (0, 5));
         expectWithinAbsoluteError (document.lines.front().words.front().endSeconds, 2.0, 0.00001);

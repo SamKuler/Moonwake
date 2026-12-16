@@ -4,6 +4,7 @@
 #include "UiContentTransition.h"
 
 #include <cmath>
+#include <utility>
 
 LyricsComponent::LyricsComponent()
 {
@@ -67,16 +68,26 @@ int LyricsComponent::visibleLineAt (double seconds) const
     return index;
 }
 
+void LyricsComponent::suspendPlaybackUpdates()
+{
+    if (playbackSuspended) return;
+    playbackSuspended = true;
+    // Manual browsing shares this timer and keeps its original idle deadline.
+    if (following) stopTimer();
+}
+
 void LyricsComponent::setPlaybackPosition (double seconds, const juce::String& trackIdentity, double endPosition)
 {
-    if (documentTrackIdentity != trackIdentity
-        || (juce::exactlyEqual (playbackPosition, seconds) && juce::exactlyEqual (playbackEndPosition, endPosition))) return;
+    if (documentTrackIdentity != trackIdentity) return;
+    const auto resumed = std::exchange (playbackSuspended, false);
+    if (! resumed && juce::exactlyEqual (playbackPosition, seconds) && juce::exactlyEqual (playbackEndPosition, endPosition)) return;
     playbackPosition = seconds;
     playbackEndPosition = endPosition;
     const auto next = visibleLineAt (seconds);
-    if (activeLine == next)
+    if (activeLine == next && ! resumed)
     {
         if (! document || ! juce::isPositiveAndBelow (activeLine, static_cast<int> (document->lines.size()))) return;
+        if (document->lines[static_cast<size_t> (activeLine)].words.empty()) return;
         if (displayedCueCount > 0 || compact()) repaint();
         else if (juce::isPositiveAndBelow (activeLine, static_cast<int> (rows.size())))
         {
@@ -86,11 +97,12 @@ void LyricsComponent::setPlaybackPosition (double seconds, const juce::String& t
         }
         return;
     }
-    for (size_t index = 0; index < rows.size(); ++index)
-        if ((static_cast<int> (index) < activeLine) != (static_cast<int> (index) < next))
-            for (auto& part : rows[index].parts) part.blurredText = {};
+    const auto firstChanged = juce::jmax (0, juce::jmin (activeLine, next));
+    const auto afterLastChanged = juce::jmin (static_cast<int> (rows.size()), juce::jmax (activeLine, next));
+    for (int index = firstChanged; index < afterLastChanged; ++index)
+        for (auto& part : rows[static_cast<size_t> (index)].parts) part.blurredText = {};
     activeLine = next;
-    updateFollowPosition (true);
+    updateFollowPosition (! resumed);
     repaint();
 }
 
@@ -118,7 +130,7 @@ void LyricsComponent::setFollowing (bool next)
     followResumeTime = 0;
     stopTimer();
     if (following) keyboardLine = -1;
-    updateFollowPosition (true);
+    updateFollowPosition (! playbackSuspended);
     repaint();
     if (onFollowingChanged) onFollowingChanged (following);
 }
@@ -521,6 +533,7 @@ void LyricsComponent::applyWordAnimation (SkinRenderContext& context, int index,
     if (index != activeLine || ! document
         || ! juce::isPositiveAndBelow (index, static_cast<int> (document->lines.size()))) return;
     const auto& line = document->lines[static_cast<size_t> (index)];
+    if (line.words.empty()) return;
     const float pending = displayedCueCount > 0 ? 0.65f : 0.52f;
     const auto count = context.primaryText.length();
     // A very long cue can span multiple skin text layers. Keep one clock across the batches.
@@ -530,17 +543,6 @@ void LyricsComponent::applyWordAnimation (SkinRenderContext& context, int index,
         const auto elapsed = fraction * characters.getLength() + characters.getStart() - visible.getStart();
         return static_cast<float> (juce::jlimit (0.0, 1.0, elapsed / juce::jmax (1, visible.getLength())));
     };
-    if (line.words.empty())
-    {
-        const auto cue = document->originalCueAt (playbackPosition, playbackEndPosition);
-        if (cue.line != &line || ! cue.progress) return;
-        const auto progress = localProgress ({ 0, line.text.length() }, *cue.progress);
-        context.primaryGlyphStyle = [progress, count, pending] (int)
-        {
-            return SkinRenderContext::GlyphStyle { { 0, count }, progress, pending };
-        };
-        return;
-    }
     const auto* adapter = dynamic_cast<JuceSkinAdapter*> (&getLookAndFeel());
     const auto reduceMotion = adapter && adapter->reduceMotionFor (*this, SkinRenderTarget::lyrics);
     const auto lift = reduceMotion || displayedCueCount > 0 ? 0.0f : 2.0f * context.textScale;
@@ -664,7 +666,7 @@ void LyricsComponent::paint (juce::Graphics& graphics)
     if (displayedCueCount > 0)
     {
         const auto area = getLocalBounds().toFloat().reduced (padding);
-        const auto first = document && document->isSynced() ? activeLine : 0;
+        const auto first = document && document->isSynced() && std::isfinite (playbackPosition) ? activeLine : 0;
         if (rows.empty() || first < 0)
         {
             auto status = contextFor (-1, area);
@@ -713,7 +715,7 @@ void LyricsComponent::paint (juce::Graphics& graphics)
         {
             const auto width = juce::jmax (area.getWidth(), line.width);
             double fraction = 0;
-            if (line.cue == first && document->isSynced() && width > area.getWidth())
+            if (line.cue == activeLine && document->isSynced() && width > area.getWidth())
             {
                 const auto& cue = document->lines[static_cast<size_t> (first)];
                 auto end = first + 1 < limit ? document->lines[static_cast<size_t> (first + 1)].timeSeconds : playbackEndPosition;
@@ -758,7 +760,7 @@ void LyricsComponent::paint (juce::Graphics& graphics)
     }
     if (compact())
     {
-        const auto index = document->isSynced() ? activeLine : 0;
+        const auto index = document->isSynced() && std::isfinite (playbackPosition) ? activeLine : 0;
         if (document->isSynced() && index >= static_cast<int> (document->lines.size())) return;
         if (juce::isPositiveAndBelow (index, static_cast<int> (rows.size())) && ! rows[static_cast<size_t> (index)].parts.empty())
             drawPart (graphics, index, 0, getLocalBounds().toFloat().reduced (padding));

@@ -19,6 +19,7 @@ public:
 
     void setDocument (std::shared_ptr<const LyricsDocument>, juce::String trackIdentity = {},
                       std::optional<double> initialPosition = {}, double endPosition = 0.0);
+    void suspendPlaybackUpdates();
     void setPlaybackPosition (double lyricTimeSeconds, const juce::String& trackIdentity = {}, double endPosition = 0.0);
     void setStatus (juce::String title, juce::String detail);
     const juce::String& getStatusTitle() const noexcept { return statusTitle; }
@@ -109,7 +110,7 @@ private:
     juce::Image topEdgeMask, bottomEdgeMask;
     float edgeFadeHeight = 0;
     int displayedCueCount = 0;
-    bool following = true, seekEnabled = true;
+    bool following = true, seekEnabled = true, playbackSuspended = false;
     bool showTranslation = true, showRomanization = true;
     std::unique_ptr<UiContentTransition> annotationTransition;
     double lastAnimationTime = 0, followResumeTime = 0;
