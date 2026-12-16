@@ -1,12 +1,58 @@
 # macOS 对象音频构建与重链接
 
-9.1.6 构建使用 OpenObjectAudio 源码 `49b5d021a85ec21b15dd87861368563942fef3ea`（库版本 0.2.0，C ABI 1.5），启用 JOC 解码和 OAMD 原生渲染。头文件与共享库应来自同一份 SDK。
+静态依赖配置的 9.1.6 构建使用 OpenObjectAudio 源码 `49b5d021a85ec21b15dd87861368563942fef3ea`（库版本 0.2.0，C ABI 1.5），启用 JOC 解码和 OAMD 原生渲染。头文件与共享库应来自同一份 SDK。
 
 早期 0.2.0 SDK（如 `25dd0f3d94d7fea6f602e18145ca2b4e98114359`）只提供到 7.1.4 的原生布局。启用 `MOONWAKE_OBJECT_AUDIO` 时，CMake 编译探测 `OOA_9_1_6`，结果记录在 `MOONWAKE_OOA_HAS_916`。使用旧 SDK 构建时，原有目标仍可用，选择 9.1.6 播放对象节目会报告所需的渲染能力。
 
-启用对象音频时，Moonwake 从 OpenObjectAudio 0.2.0 SDK 复制共享库和许可材料至应用包。库位于 `Contents/Frameworks/libooa.0.dylib`，来源摘要和许可原文位于 `Contents/Resources/licenses/object-audio`。主程序使用 FFmpeg 9.0.2 的 avformat、avcodec、avutil 静态归档；OpenObjectAudio 的共享库链接 avcodec 和 avutil。解码器使用本地 E-AC-3 观察接口补丁。文件 I/O 配置还为 Matroska 解复用器增加按块读取带符号 DiscardPadding 的选项；此选项由主程序链接的 libavformat 提供。FFmpeg 的完整版权声明保留在源码各文件中，适用许可证为 LGPL-2.1-or-later。[FFmpeg 上游许可说明](https://ffmpeg.org/legal.html)
+原生 7.1.6 和 9.1.4 另行探测 `OOA_7_1_6`、`OOA_9_1_4`，结果记录在 `MOONWAKE_OOA_HAS_716_914`。两种目标各自直接生成 14 路。构建后应使用包含前宽和顶侧位置的 JOC 片段验证两种布局之间的切换和插件总线身份。
+
+启用对象音频时，Moonwake 从 OpenObjectAudio 0.2.0 SDK 复制共享库和许可材料至应用包。库位于 `Contents/Frameworks/libooa.0.dylib`，来源摘要和许可原文位于 `Contents/Resources/licenses/object-audio`。默认直装版使用 FFmpeg 9.0.2 的 avformat、avcodec、avutil 静态归档；OpenObjectAudio 的共享库链接 avcodec 和 avutil。解码器使用本地 E-AC-3 观察接口补丁。文件 I/O 配置还为 Matroska 解复用器增加按块读取带符号 DiscardPadding 的选项；此选项由主程序链接的 libavformat 提供。FFmpeg 的完整版权声明保留在源码各文件中，适用许可证为 LGPL-2.1-or-later。[FFmpeg 上游许可说明](https://ffmpeg.org/legal.html)
+
+本地 Matroska 的 TrueHD 声道播放要求 FFmpeg 文件 I/O 配方启用 `--enable-decoder=truehd`。在 FFmpeg 前缀的 `ooa-backend.json` 中检查 `FFMPEG_CONFIGURATION`。更改配方后，使用同一份新前缀重建 OpenObjectAudio SDK 和 Moonwake，保持两者的库摘要一致。早期 SDK 可继续用于 AC-3 和 E-AC-3。
 
 完整配置还使用 EBU libear 0.9.0、Eigen 3.4.0、xsimd 12.1.1、Boost 1.92.0 和 libear 自带的 KISS FFT 实现。QMF 另行链接 KISS FFT 131.2.0 的双精度静态归档。libear 私有静态构建保留 Objects 和 DirectSpeakers，裁去 HOA 解码器及其球面点集。另一项补丁调整未覆盖方向的报错行为。SDK 清单记录归档、补丁、编译输入摘要与各自许可，两个 KISS FFT 实现分别保留 Mark Borgerding 的声明。
+
+## 商店渠道的本地解码验证
+
+商店渠道默认关闭可选对象解码。开发构建可启用 OpenObjectAudio 和共享 FFmpeg，保留商店渠道的 JUCE 许可选择和 MediaRemote 排除设置。使用 Release 优化和 `MOONWAKE_RELEASE_BUILD=OFF`。后者控制正式发行标记。正式商店发行仍受构建限制。
+
+准备带 `--macos-shared` 的 OpenObjectAudio 源码、固定的 FFmpeg 原始归档、libear 与 KISS FFT 前缀和 ETSI 提取目录。变量 `joc` 指向 TS 103 420 提取目录，`isf` 指向 TS 103 190-2 提取目录。按 OpenObjectAudio 的 `docs/SDK_BUILD.md` 和 `third_party/etsi/README.md` 准备输入。以下命令从 Moonwake 源码目录运行。
+
+```sh
+export MACOSX_DEPLOYMENT_TARGET=14.0
+build="$PWD/build-appstore-object"
+deps="$build/deps"
+python3 "$ooa/tools/build_ffmpeg_backend.py" --macos-shared --with-file-io \
+    --archive "$archive" --output "$deps/ffmpeg" --jobs 8
+cmake -S "$ooa" -B "$deps/ooa" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$deps/sdk" -DOOA_FFMPEG_PREFIX="$deps/ffmpeg" \
+    -DOOA_KISSFFT_PREFIX="$kissfft" -DOOA_LIBEAR_PREFIX="$libear" \
+    -DOOA_ETSI_TABLES_DIR="$joc" -DOOA_ETSI_ISF_TABLES_DIR="$isf"
+cmake --build "$deps/ooa" -j 8
+ctest --test-dir "$deps/ooa" --output-on-failure
+cmake --install "$deps/ooa"
+cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DMOONWAKE_DISTRIBUTION_CHANNEL=APPSTORE -DMOONWAKE_RELEASE_BUILD=OFF \
+    -DMOONWAKE_OBJECT_AUDIO=ON \
+    -DOpenObjectAudio_DIR="$deps/sdk/lib/cmake/OpenObjectAudio" \
+    -DMOONWAKE_FFMPEG_PREFIX="$deps/ffmpeg"
+cmake --build "$build" -j 8 --target Moonwake MoonwakeTests
+ctest --test-dir "$build" -R '^Moonwake(ObjectAudio|BundleSignature.*|Distribution.*|DocumentRole)$' --output-on-failure
+python3 "$ooa/tools/package_ffmpeg_source.py" --archive "$archive" \
+    --prefix "$deps/ffmpeg" --output "$build/FFmpeg-9.0.2-source.tar"
+```
+
+### 运行库和对应源码
+
+应用的 `Contents/Frameworks` 包含 `libooa.0.dylib`、`libavformat.63.dylib`、`libavcodec.63.dylib` 和 `libavutil.61.dylib`。宿主和解码器共用一套动态库。SDK 清单的摘要对应签名前的输入，嵌入时由内到外签名。常规静态链接 DMG 的重链接套件仅适用于下文的直装版配置。
+
+FFmpeg 9.0.2 由 FFmpeg 开发者及各文件贡献者持有版权，采用 LGPL-2.1-or-later。OpenObjectAudio 的改动包含 E-AC-3 帧观察与节目选择、Matroska 块填充信息以及 macOS 的两个观察器导出符号。应用内的 `Resources/licenses/object-audio` 提供原始许可证、输入摘要和来源说明。对应源码包与应用分开生成，包含固定 FFmpeg 源码、补丁、头文件和可独立运行的构建脚本。按包内 BUILD.txt 重建后，在测试副本中替换同名兼容库，按新签名身份验证解析、声源和渲染结果。用户许可与交付方式需覆盖 [LGPL 2.1 §§2、4、6](https://opensource.org/license/lgpl-2-1) 的源码获取、修改、调试与替换条件。
+
+### 表格和适用范围
+
+- `manifest.json` 中的 `etsi` 对应六棵 Huffman 树及 QWIN。核对 TS 103 420 合规范围、贡献者声明与 EBU 权利。
+- `isf` 对应 TS 103 190-2 的 60 张 AC-4 矩阵。用于 E-AC-3/OAMD 时单独核对跨规范授权。可将 `OOA_ETSI_ISF_TABLES_DIR` 留空构建独立的 JOC 配置，遇到需要这些矩阵的场景时仍须遵循解码器报告的能力边界。
+- [ETSI Directives v54 Annex 6](https://portal.etsi.org/directives/54_ETSI_directives_dec_2026.pdf#page=53) 分别说明实现评估、合规实现、贡献者例外和专利许可。对外分发前还需确认发行地区的专利与标识使用范围、商店授权条款和实际沙盒运行条件。
 
 ## macOS 部署目标
 
@@ -65,7 +111,7 @@ python3 relink.py --ffmpeg-prefix rebuilt-ffmpeg
 
 | 材料 | 来源与随包内容 | 分发前需确认 |
 | --- | --- | --- |
-| ETSI TS 103 420 V1.2.1 表、TS 103 190-2 V1.2.1 ISF 矩阵 | TS 103 420 标注 © ETSI 2018、© European Broadcasting Union 2018；TS 103 190-2 标注 © ETSI 2018。两份电子附件分别提供 Huffman/QWIN 与 ISF 系数。SDK 清单记录附件、成员及生成头文件摘要。 | ETSI Directives Annex 6 §9.2 区分评估、合规产品使用、贡献者声明例外及专利权。公开分发需核对具体实现和适用声明。[TS 103 420](https://www.etsi.org/deliver/etsi_ts/103400_103499/103420/01.02.01_60/ts_103420v010201p.pdf) · [TS 103 190-2](https://www.etsi.org/deliver/etsi_ts/103100_103199/10319002/01.02.01_60/ts_10319002v010201p.pdf) · [ETSI Directives](https://portal.etsi.org/directives/53_ETSI_directives_sep_2026.pdf) · [ETSI IPR](https://www.etsi.org/resources/intellectual-property-rights/) |
+| ETSI TS 103 420 V1.2.1 表、TS 103 190-2 V1.2.1 ISF 矩阵 | TS 103 420 标注 © ETSI 2018、© European Broadcasting Union 2018；TS 103 190-2 标注 © ETSI 2018。两份电子附件分别提供 Huffman/QWIN 与 ISF 系数。SDK 清单记录附件、成员及生成头文件摘要。 | ETSI Directives Annex 6 §9.2 区分评估、合规产品使用、贡献者声明例外及专利权。公开分发需核对具体实现和适用声明。[TS 103 420](https://www.etsi.org/deliver/etsi_ts/103400_103499/103420/01.02.01_60/ts_103420v010201p.pdf) · [TS 103 190-2](https://www.etsi.org/deliver/etsi_ts/103100_103199/10319002/01.02.01_60/ts_10319002v010201p.pdf) · [ETSI Directives](https://portal.etsi.org/directives/54_ETSI_directives_dec_2026.pdf#page=53) · [ETSI IPR](https://www.etsi.org/resources/intellectual-property-rights/) |
 | 静态链接的 FFmpeg 和 Eigen 头文件 | 镜像随附 FFmpeg 对应源码和两个二进制的重链接材料，以及 Eigen 原版源码和逐文件声明。 | 发布方需为实际发布版本提供相应材料，同时核对完整应用的源码交付与适用条款。[FFmpeg](https://ffmpeg.org/legal.html) · [Eigen](https://libeigen.gitlab.io/) |
 
-本地构建默认使用 ad hoc 签名，也可通过 [`MOONWAKE_SIGNING_IDENTITY`](../README.md#从源码构建) 固定签名身份。`libooa.0.dylib` 保留 SDK 原件，打包时核对其 SHA-256 与 SDK 清单和原始构建产物是否一致。打包脚本检查应用、辅助程序与动态库签名，并通过 hdiutil 和 SHA-256 校验镜像。公开分发前需确认依赖许可，并完成 Developer ID 发行签名与公证。
+直装版静态依赖配置默认使用 ad hoc 签名，也可通过 [`MOONWAKE_SIGNING_IDENTITY`](../README.md#从源码构建) 固定签名身份。`libooa.0.dylib` 保留 SDK 原件，打包时核对其 SHA-256 与 SDK 清单和原始构建产物是否一致。打包脚本检查应用、辅助程序与动态库签名，并通过 hdiutil 和 SHA-256 校验镜像。公开分发前需确认依赖许可，并完成 Developer ID 发行签名与公证。

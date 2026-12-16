@@ -1,4 +1,7 @@
 #include "AssociatedVideoWindow.h"
+#if MOONWAKE_OBJECT_AUDIO
+ #include "app/MoviePresentation.h"
+#endif
 #include <juce_gui_extra/juce_gui_extra.h>
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
@@ -9,17 +12,30 @@ struct AssociatedVideoWindow::Surface final : juce::NSViewComponent
 {
     Surface()
     {
-        NSView* host = [[NSView alloc] init];
         layer = [AVPlayerLayer playerLayerWithPlayer:nil];
         layer.videoGravity = AVLayerVideoGravityResizeAspect;
-        host.layer = layer;
         host.wantsLayer = YES;
+        attach (layer);
         setView ((__bridge void*) host);
         setTitle ("Associated video");
     }
 
+    void attach (CALayer* picture)
+    {
+        picture.frame = host.bounds;
+        picture.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+        host.layer.sublayers = @[ picture ];
+    }
+
     void releasePlayer()
     {
+       #if MOONWAKE_OBJECT_AUDIO
+        if (movie)
+        {
+            attach (layer);
+            movie.reset();
+        }
+       #endif
         [player pause];
         layer.player = nil;
         [player replaceCurrentItemWithPlayerItem:nil];
@@ -29,10 +45,19 @@ struct AssociatedVideoWindow::Surface final : juce::NSViewComponent
         errorReported = false;
     }
 
-    void open (const juce::File& file)
+    void open (const VideoAssociation& association, [[maybe_unused]] int streamIndex)
     {
         releasePlayer();
+        const auto& file = association.file;
         activeFile = file;
+       #if MOONWAKE_OBJECT_AUDIO
+        if (association.embedded)
+        {
+            movie = std::make_unique<MoviePresentation> (file.getFullPathName().toStdString(), streamIndex);
+            attach (movie->layer());
+            return;
+        }
+       #endif
         NSString* path = [NSString stringWithUTF8String:file.getFullPathName().toRawUTF8()];
         AVURLAsset* asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:nil];
         auto missing = std::make_shared<std::atomic_bool> (false);
@@ -48,6 +73,10 @@ struct AssociatedVideoWindow::Surface final : juce::NSViewComponent
         layer.player = player;
     }
 
+    NSView* host = [[NSView alloc] init];
+   #if MOONWAKE_OBJECT_AUDIO
+    std::unique_ptr<MoviePresentation> movie;
+   #endif
     AVPlayerLayer* layer = nil;
     AVPlayer* player = nil;
     juce::File activeFile;
@@ -72,10 +101,11 @@ AssociatedVideoWindow::~AssociatedVideoWindow()
 }
 
 void AssociatedVideoWindow::update (const juce::String& trackKey, const std::optional<VideoAssociation>& association,
-                                    double seconds, bool playing, double length, double playbackRate)
+                                    double seconds, bool playing, double length, double playbackRate, int selectedAudioStream)
 {
-    if (key != trackKey) surface->releasePlayer();
+    if (key != trackKey || audioStream != selectedAudioStream) surface->releasePlayer();
     key = trackKey;
+    audioStream = selectedAudioStream;
     linked = association;
     position = seconds;
     running = playing;
@@ -89,31 +119,48 @@ void AssociatedVideoWindow::refresh()
     if (! surface) return;
     if (! isShowing() || isMinimised() || ! linked || key.isEmpty())
     {
-        if (surface->player != nil) surface->releasePlayer();
+        if (surface->activeFile != juce::File {}) surface->releasePlayer();
         if (! linked || key.isEmpty()) setName ("Associated video");
         return;
     }
     if (surface->activeFile != linked->file)
     {
-        surface->open (linked->file);
+        try { surface->open (*linked, audioStream); }
+        catch (const std::exception& e)
+        {
+            surface->errorReported = true;
+            if (onError) onError (juce::String::fromUTF8 (e.what()));
+            return;
+        }
         setName (linked->file.getFileNameWithoutExtension() + juce::String::fromUTF8 (" — Associated video"));
     }
 
+    if (surface->errorReported) return;
+   #if MOONWAKE_OBJECT_AUDIO
+    if (surface->movie)
+    {
+        const auto error = surface->movie->update (position + linked->offsetSeconds, running ? rate : 0.0);
+        if (! error.empty())
+        {
+            surface->errorReported = true;
+            setName (juce::String::fromUTF8 (error.c_str()));
+            if (onError) onError (getName());
+        }
+        return;
+    }
+   #endif
     AVPlayer* player = surface->player;
     AVPlayerItem* item = player.currentItem;
     if (item.status == AVPlayerItemStatusFailed || player.status == AVPlayerStatusFailed
         || surface->missingVideo->load())
     {
-        if (! surface->errorReported)
-        {
-            surface->errorReported = true;
-            [player pause];
-            auto message = "Could not play video " + linked->file.getFileName();
-            NSError* error = item.error != nil ? item.error : player.error;
-            if (error != nil) message += ": " + juce::String::fromUTF8 (error.localizedDescription.UTF8String);
-            setName (message);
-            if (onError) onError (message);
-        }
+        surface->errorReported = true;
+        [player pause];
+        auto message = "Could not play video " + linked->file.getFileName();
+        NSError* error = item.error != nil ? item.error : player.error;
+        if (error != nil) message += ": " + juce::String::fromUTF8 (error.localizedDescription.UTF8String);
+        setName (message);
+        if (onError) onError (message);
         return;
     }
     if (item.status != AVPlayerItemStatusReadyToPlay) return;
@@ -132,12 +179,12 @@ void AssociatedVideoWindow::refresh()
     if (target.playing && ! juce::approximatelyEqual (player.rate, static_cast<float> (rate))) player.rate = static_cast<float> (rate);
 }
 
-void AssociatedVideoWindow::show()
+void AssociatedVideoWindow::show (bool takeFocus)
 {
     if (! isOnDesktop()) addToDesktop();
     setMinimised (false);
     setVisible (true);
-    toFront (true);
+    toFront (takeFocus);
     refresh();
 }
 

@@ -2,6 +2,7 @@
 #include <juce_cryptography/juce_cryptography.h>
 
 extern "C" {
+#include <libavcodec/codec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/intreadwrite.h>
 #include <libavutil/sha.h>
@@ -10,6 +11,10 @@ extern "C" {
 #include <charconv>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
+#if JUCE_MAC
+ #include <sys/stat.h>
+#endif
 
 namespace ObjectAudio
 {
@@ -28,6 +33,13 @@ struct Dictionary
     AVDictionary* values = nullptr;
     ~Dictionary() { av_dict_free (&values); }
 };
+
+juce::String trackTag (const AVStream& source, const char* key)
+{
+    if (const auto* entry = av_dict_get (source.metadata, key, nullptr, 0))
+        return juce::String::fromUTF8 (entry->value).trim();
+    return {};
+}
 
 int64_t blockPaddingNs (const AVPacket& packet)
 {
@@ -63,6 +75,54 @@ struct Entry : PacketIdentity
     int64_t frames = 0;
 };
 struct Interval { int64_t first, last; };
+
+juce::String fileVersion (const juce::File& file)
+{
+#if JUCE_MAC
+    struct stat st {};
+    if (::stat (file.getFullPathName().toRawUTF8(), &st) == 0)
+        return juce::String (st.st_dev) + ":" + juce::String (st.st_ino) + ":" + juce::String (st.st_size)
+               + ":" + juce::String (st.st_mtimespec.tv_sec) + ":" + juce::String (st.st_mtimespec.tv_nsec)
+               + ":" + juce::String (st.st_ctimespec.tv_sec) + ":" + juce::String (st.st_ctimespec.tv_nsec);
+#else
+    juce::ignoreUnused (file);
+#endif
+    return {};
+}
+
+struct MovieClock
+{
+    int64_t origin, ticks, samples;
+    int64_t end = 0, expected = 0;
+    bool locating = false;
+
+    bool accepts (const PacketIdentity& row) const
+    {
+        return row.pts >= origin && (row.pts - origin) % ticks == 0
+            && (row.duration == 0 || row.duration == ticks)
+            && ! row.skip && ! row.discardPadding && ! row.blockPadding && ! row.discard;
+    }
+};
+}
+
+const char* audioTrackCodec (const AVStream& source)
+{
+    if (source.codecpar->codec_type != AVMEDIA_TYPE_AUDIO) return nullptr;
+    const auto codec = source.codecpar->codec_id;
+    if (codec == AV_CODEC_ID_AC3) return "AC-3";
+    if (codec == AV_CODEC_ID_EAC3) return "E-AC-3";
+    if (codec == AV_CODEC_ID_TRUEHD) return "TrueHD";
+    return nullptr;
+}
+
+bool preferAudioTrack (const AVStream& candidate, const AVStream* current)
+{
+    const auto priority = [] (const AVStream& source)
+    {
+        return std::pair { source.codecpar->codec_id != AV_CODEC_ID_TRUEHD,
+                           (source.disposition & AV_DISPOSITION_DEFAULT) != 0 };
+    };
+    return ! current || priority (candidate) > priority (*current);
 }
 
 struct Input::Impl
@@ -74,7 +134,12 @@ struct Input::Impl
     AVPacket* packet = nullptr;
     AVSHA* hash = nullptr;
     juce::String programme;
-    int track = -1;
+    std::vector<AudioTrack> tracks;
+    AVCodecID codec = AV_CODEC_ID_NONE;
+    int track = -1, video = -1;
+    juce::File file;
+    juce::String version;
+    std::optional<MovieClock> movie;
     AVRational sourceTimeBase {};
     int64_t sourceStart = 0, sourceDuration = 0;
     bool raw = false, isMov = false, isMatroska = false, indexed = false;
@@ -82,8 +147,8 @@ struct Input::Impl
     uint64_t nextOffset = 0;
     std::vector<Entry> index;
     std::vector<Interval> cuts;
-    Impl (juce::InputStream& s, std::function<bool()> cancel)
-        : stream (s), cancelled (std::move (cancel)) {}
+    Impl (juce::InputStream& s, std::function<bool()> cancel, const juce::File* local)
+        : stream (s), cancelled (std::move (cancel)), file (local ? *local : juce::File {}) {}
     ~Impl() { close(); av_freep (&hash); }
     void close()
     {
@@ -91,6 +156,26 @@ struct Input::Impl
         avformat_close_input (&context);
         if (io) av_freep (&io->buffer);
         avio_context_free (&io);
+    }
+    void checkFile() const
+    {
+        if (version != fileVersion (file))
+            throw std::runtime_error ("The movie changed during audio playback.");
+    }
+    bool seekMovie (int64_t pts)
+    {
+        // MOV has a per-track sample table. Matroska Cues normally index
+        // video, so seeking on the audio track could scan the entire file.
+        const auto reference = isMov || video < 0 ? track : video;
+        const auto ts = av_rescale_q (pts, sourceTimeBase, context->streams[reference]->time_base);
+        return av_seek_frame (context, reference, ts, AVSEEK_FLAG_BACKWARD) >= 0;
+    }
+    void finishIdentity()
+    {
+        uint8_t digest[32];
+        av_sha_final (hash, digest);
+        programme = juce::String::toHexString (digest, sizeof (digest), 0);
+        indexed = true;
     }
     static int read (void* opaque, uint8_t* dest, int count)
     {
@@ -114,7 +199,57 @@ struct Input::Impl
         }
         return pos >= 0 && (length < 0 || pos <= length) && s.stream.setPosition (pos) ? pos : AVERROR (EIO);
     }
-    void open()
+    const char* unavailableReason (const AVCodecParameters& par) const
+    {
+        if (av_packet_side_data_get (par.coded_side_data, par.nb_coded_side_data, AV_PKT_DATA_ENCRYPTION_INIT_INFO))
+            return "Encrypted audio programme.";
+        if (par.codec_id == AV_CODEC_ID_TRUEHD)
+        {
+            if (! isMatroska || file == juce::File {}) return "TrueHD playback requires a local Matroska file.";
+            if (! avcodec_find_decoder (AV_CODEC_ID_TRUEHD)) return "This build lacks the FFmpeg TrueHD decoder.";
+        }
+        return nullptr;
+    }
+    void selectTrack (int requested)
+    {
+        const AVStream* selected = nullptr;
+        const char* failure = nullptr;
+        video = -1;
+        for (unsigned i = 0; i < context->nb_streams; ++i)
+        {
+            const auto& source = *context->streams[i];
+            const auto& par = *source.codecpar;
+            const bool isDefault = (source.disposition & AV_DISPOSITION_DEFAULT) != 0;
+            if (par.codec_type == AVMEDIA_TYPE_VIDEO && (video < 0 || isDefault)
+                && ! (source.disposition & (AV_DISPOSITION_ATTACHED_PIC
+                    | AV_DISPOSITION_TIMED_THUMBNAILS | AV_DISPOSITION_STILL_IMAGE)))
+                video = source.index;
+
+            const auto* label = audioTrackCodec (source);
+            if (! label) continue;
+            if (const auto* reason = unavailableReason (par))
+            {
+                if (requested == -1 || requested == source.index) failure = reason;
+                continue;
+            }
+            if (track < 0)
+                tracks.push_back ({ source.index, label, trackTag (source, "language"), trackTag (source, "title"),
+                                    par.ch_layout.nb_channels, isDefault });
+            if (requested == source.index || (requested == -1 && preferAudioTrack (source, selected)))
+                selected = &source;
+        }
+        if (! selected)
+        {
+            if (failure) throw std::runtime_error (failure);
+            if (requested != -1) throw std::runtime_error ("The selected audio track is unavailable.");
+            return;
+        }
+        if (track >= 0 && selected->codecpar->codec_id != codec)
+            throw std::runtime_error ("The audio track codec changed during playback.");
+        track = selected->index;
+        codec = selected->codecpar->codec_id;
+    }
+    void open (int requested)
     {
         close();
         if (! stream.setPosition (0)) throw std::runtime_error ("Could not seek to the beginning of the audio source.");
@@ -134,7 +269,7 @@ struct Input::Impl
         auto result = avformat_open_input (&context, nullptr, nullptr, &options.values);
         if (result == AVERROR_INVALIDDATA || result == AVERROR_EOF)
         {
-            if (indexed) checkAv (result, "Reopen compressed source");
+            if (requested != -1) checkAv (result, "Open selected audio track");
             return;
         }
         checkAv (result, "Probe compressed input");
@@ -144,27 +279,10 @@ struct Input::Impl
         isMatroska = name.starts_with ("matroska");
         if (isMatroska && av_dict_get (options.values, "ooa_export_block_padding", nullptr, 0))
             throw std::runtime_error ("The FFmpeg build lacks Matroska Block padding support.");
-        track = -1;
-        bool trueHd = false;
-        for (unsigned i = 0; i < context->nb_streams; ++i)
-        {
-            auto* par = context->streams[i]->codecpar;
-            trueHd |= par->codec_id == AV_CODEC_ID_TRUEHD;
-            if (par->codec_id != AV_CODEC_ID_AC3 && par->codec_id != AV_CODEC_ID_EAC3) continue;
-            if (track >= 0) throw std::runtime_error ("Select one AC-3 or E-AC-3 programme before playback.");
-            track = static_cast<int> (i);
-        }
-        if (track < 0)
-        {
-            if (indexed) throw std::runtime_error ("The source programme changed during playback.");
-            if (trueHd) throw std::runtime_error ("Dolby TrueHD playback is unsupported.");
-            return;
-        }
-        if (! raw && ! isMov && ! name.starts_with ("matroska") && name != "wav")
+        selectTrack (requested);
+        if (track < 0) return;
+        if (! raw && ! isMov && ! isMatroska && name != "wav")
             throw std::runtime_error ("Unsupported compressed audio container.");
-        const auto* par = context->streams[track]->codecpar;
-        if (av_packet_side_data_get (par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_ENCRYPTION_INIT_INFO))
-            throw std::runtime_error ("Encrypted audio programme.");
         const auto& source = *context->streams[track];
         if (indexed && (av_cmp_q (source.time_base, sourceTimeBase) != 0
             || (isMov && (source.start_time != sourceStart || source.duration != sourceDuration))))
@@ -174,9 +292,22 @@ struct Input::Impl
         sourceDuration = source.duration;
         packet = av_packet_alloc();
         if (! packet) throw std::bad_alloc();
+        if (codec == AV_CODEC_ID_TRUEHD)
+        {
+            if (! indexed)
+            {
+                version = fileVersion (file);
+                const auto identity = version + ":" + juce::String (track);
+                programme = juce::SHA256 (identity.toRawUTF8(), identity.getNumBytesAsUTF8()).toHexString();
+                indexed = true;
+            }
+            return;
+        }
         if (! indexed)
         {
-            hash = av_sha_alloc();
+            if ((isMatroska || isMov) && video >= 0 && file != juce::File {}) version = fileVersion (file);
+            index.clear();
+            if (! hash) hash = av_sha_alloc();
             if (! hash) throw std::bad_alloc();
             checkAv (av_sha_init (hash, 256), "Initialize audio programme hash");
         }
@@ -184,24 +315,47 @@ struct Input::Impl
     }
 };
 
-Input::Input (juce::InputStream& stream, std::function<bool()> cancelled)
-    : impl (std::make_unique<Impl> (stream, std::move (cancelled)))
-{ impl->open(); }
+Input::Input (juce::InputStream& stream, std::function<bool()> cancelled, const juce::File* file, int requested)
+    : impl (std::make_unique<Impl> (stream, std::move (cancelled), file))
+{ impl->open (requested); }
 Input::~Input() = default;
 bool Input::supportedCodec() const { return impl->track >= 0; }
+const std::vector<AudioTrack>& Input::tracks() const { return impl->tracks; }
+int Input::selectedTrack() const { return impl->track; }
+bool Input::hasVideo() const { return impl->video >= 0; }
 bool Input::mov() const { return impl->isMov; }
+bool Input::trueHD() const { return impl->codec == AV_CODEC_ID_TRUEHD; }
+AVRational Input::timeBase() const { return impl->sourceTimeBase; }
+int64_t Input::durationTicks() const
+{
+    return impl->context->duration > 0 ? av_rescale_q (impl->context->duration, AV_TIME_BASE_Q, timeBase()) : 0;
+}
+void Input::checkFile() const { impl->checkFile(); }
+bool Input::seekToPTS (int64_t pts)
+{
+    checkCancellation();
+    return impl->seekMovie (pts);
+}
 juce::String Input::codecName() const
-{ return impl->context->streams[impl->track]->codecpar->codec_id == AV_CODEC_ID_AC3 ? "AC-3" : "E-AC-3"; }
+{
+    return supportedCodec() ? audioTrackCodec (*impl->context->streams[impl->track]) : "";
+}
 void Input::checkCancellation() const
 {
     if (impl->cancelled && impl->cancelled()) throw std::runtime_error ("Audio preparation cancelled.");
 }
-void Input::rewind() { impl->open(); }
+void Input::rewind()
+{
+    checkCancellation();
+    // Reopen the resolved index even when the original choice was automatic.
+    impl->open (impl->track);
+}
 juce::String Input::programme() const { return impl->programme; }
-Packet Input::next()
+const AVPacket* Input::nextPacket()
 {
     auto& s = *impl;
     auto& stream = *s.context->streams[s.track];
+    if (s.movie) s.checkFile();
     for (;;)
     {
         checkCancellation();
@@ -210,7 +364,8 @@ Packet Input::next()
         if (result == AVERROR_EOF)
         {
             checkAv (s.io->error, "Read audio stream");
-            if (s.indexed && s.cursor != s.index.size()) throw std::runtime_error ("Audio source ended before its indexed packets.");
+            if (s.movie ? s.movie->expected != s.movie->end : s.indexed && s.cursor != s.index.size())
+                throw std::runtime_error ("Audio source ended before its indexed packets.");
             if (s.isMov)
             {
                 const auto length = s.stream.getTotalLength();
@@ -228,16 +383,42 @@ Packet Input::next()
         if (p.stream_index != s.track || p.size == 0) continue;
         if ((p.flags & AV_PKT_FLAG_CORRUPT) || av_packet_get_side_data (&p, AV_PKT_DATA_ENCRYPTION_INFO, nullptr))
             throw std::runtime_error ("Corrupt or encrypted audio packet.");
+        if (trueHD() && (blockPaddingNs (p) || (p.flags & AV_PKT_FLAG_DISCARD)
+                         || av_packet_get_side_data (&p, AV_PKT_DATA_SKIP_SAMPLES, nullptr)))
+            throw std::runtime_error ("TrueHD playback requires an untrimmed Matroska track.");
+        return &p;
+    }
+}
+
+Packet Input::next()
+{
+    auto& s = *impl;
+    auto& stream = *s.context->streams[s.track];
+    while (const auto* packet = nextPacket())
+    {
+        const auto& p = *packet;
         if ((s.raw || s.isMov) && p.pos < 0) throw std::runtime_error ("Missing compressed audio byte position.");
         const auto offset = s.raw || s.isMov ? static_cast<uint64_t> (p.pos) : s.nextOffset;
         s.nextOffset += static_cast<unsigned> (p.size);
         size_t sideSize = 0;
         const auto* side = av_packet_get_side_data (&p, AV_PKT_DATA_SKIP_SAMPLES, &sideSize);
         if (side && sideSize < 10) throw std::runtime_error ("Truncated packet trim metadata.");
-        const PacketIdentity identity { offset, p.pos, s.isMatroska ? blockPaddingNs (p) : 0,
+        const auto time = [&stream] (int64_t ticks) -> ooa_time
+        { return { ticks, { stream.time_base.num, stream.time_base.den }, ticks != AV_NOPTS_VALUE, 0 }; };
+        PacketIdentity identity { offset, p.pos, s.isMatroska ? blockPaddingNs (p) : 0,
             p.size, p.pts, p.dts, p.duration,
-            side ? AV_RL32 (side) : 0, side ? AV_RL32 (side + 4) : 0, (p.flags & AV_PKT_FLAG_DISCARD) != 0,
-            juce::SHA256 (p.data, static_cast<size_t> (p.size)) };
+            side ? AV_RL32 (side) : 0, side ? AV_RL32 (side + 4) : 0, (p.flags & AV_PKT_FLAG_DISCARD) != 0, {} };
+        if (s.movie)
+        {
+            auto& clock = *s.movie;
+            if (clock.locating && p.pts != AV_NOPTS_VALUE && p.pts < clock.expected) continue;
+            if (! clock.accepts (identity) || p.pts != clock.expected || p.pts >= clock.end)
+                throw std::runtime_error ("Movie audio no longer follows its presentation clock.");
+            clock.locating = false;
+            clock.expected += clock.ticks;
+            return { { p.data, static_cast<size_t> (p.size) }, offset, 0, time (p.pts), time (p.dts) };
+        }
+        identity.digest = juce::SHA256 (p.data, static_cast<size_t> (p.size));
         if (! s.indexed)
         {
             av_sha_update (s.hash, p.data, static_cast<size_t> (p.size));
@@ -246,11 +427,114 @@ Packet Input::next()
         if (s.cursor >= s.index.size() || ! (s.index[s.cursor] == identity))
             throw std::runtime_error ("Indexed audio representation changed during playback.");
         const auto& row = s.index[s.cursor++];
-        const auto time = [&stream] (int64_t ticks) -> ooa_time
-        { return { ticks, { stream.time_base.num, stream.time_base.den }, ticks != AV_NOPTS_VALUE, 0 }; };
         return { { p.data, static_cast<size_t> (p.size) }, offset, s.indexed ? row.anchor : std::nullopt,
                  time (p.pts), time (p.dts) };
     }
+    return {};
+}
+
+bool Input::canProbeMovie() const
+{
+    const auto& s = *impl;
+    return s.version.isNotEmpty() && (s.isMov ? s.sourceDuration > 0 : s.context->duration > 0);
+}
+
+int64_t Input::finishMovie (unsigned rate, const ooa_api_v1& api)
+{
+#if OOA_ABI_MINOR >= 2
+    auto& s = *impl;
+    const auto& first = s.index.front();
+    if (first.pts < 0 || first.frames <= 0 || ! rate) return 0;
+    const AVRational samples { 1, static_cast<int> (rate) };
+    const auto ticks = av_rescale_q (first.frames, samples, s.sourceTimeBase);
+    if (ticks <= 0 || av_compare_ts (ticks, s.sourceTimeBase, first.frames, samples) != 0) return 0;
+    MovieClock clock { first.pts, ticks, first.frames };
+    int64_t expected = first.pts;
+    for (const auto& row : s.index)
+    {
+        // The byte-stream decoder may already have requested the next packet.
+        if (! clock.accepts (row) || row.pts != expected
+            || (row.frames && (row.anchor != 0 || row.frames != clock.samples))) return 0;
+        expected = av_sat_add64 (expected, ticks);
+    }
+
+    if (s.isMov && clock.origin != s.sourceStart) return 0;
+    const auto end = s.isMov ? av_sat_add64 (s.sourceStart, s.sourceDuration)
+                             : av_rescale_q (s.context->duration, AV_TIME_BASE_Q, s.sourceTimeBase);
+    const auto second = av_rescale_q (1, { 1, 1 }, s.sourceTimeBase);
+    if (end <= clock.origin || end - clock.origin <= second) return 0;
+    // Credits and slates can extend past the audio track. Back up until the
+    // demuxer can deliver at least the last access unit.
+    auto lead = second;
+    if (! s.seekMovie (end - lead)) return 0;
+    for (;;)
+    {
+        auto packet = next();
+        if (packet.bytes.empty())
+        {
+            if (clock.end) break;
+            lead = av_sat_add64 (lead, lead);
+            if (lead >= end - clock.origin || ! s.seekMovie (end - lead)) return 0;
+            continue;
+        }
+        const auto& row = s.index.back();
+        if (! clock.accepts (row) || (clock.end && row.pts != clock.end) || row.pts > INT64_MAX - ticks)
+            return 0;
+        ooa_probe_input probe {};
+        probe.struct_size = sizeof (probe);
+        probe.bytes = packet.bytes.data();
+        probe.byte_count = packet.bytes.size();
+        probe.at_end = 1;
+        ooa_access_unit_info unit {};
+        unit.struct_size = sizeof (unit);
+        if (api.access_unit_probe (&probe, &unit) != OOA_OK || unit.byte_count != probe.byte_count
+            || unit.sample_rate != rate || unit.sample_count != clock.samples) return 0;
+        clock.end = row.pts + ticks;
+    }
+    if (clock.end <= expected || (s.isMov && clock.end != end)) return 0;
+    const auto packets = (clock.end - clock.origin) / ticks;
+    if (packets > INT64_MAX / clock.samples) return 0;
+
+    // The local version binds the untouched middle of the file. The digest
+    // already includes the packets probed at both ends of this presentation.
+    s.checkFile();
+    const auto identity = s.version + ":" + juce::String (s.track) + ":" + juce::String (clock.origin)
+                        + ":" + juce::String (clock.end) + ":" + juce::String (ticks);
+    av_sha_update (s.hash, reinterpret_cast<const uint8_t*> (identity.toRawUTF8()), identity.getNumBytesAsUTF8());
+    s.finishIdentity();
+    s.movie = clock;
+    s.index.clear();
+    s.cuts.push_back ({ 0, packets * clock.samples });
+    return packets * clock.samples;
+#else
+    juce::ignoreUnused (rate, api);
+    return 0;
+#endif
+}
+
+bool Input::canSeek() const { return impl->movie.has_value(); }
+
+int64_t Input::seek (int64_t target)
+{
+    auto& s = *impl;
+    if (! s.movie) { rewind(); return 0; }
+    checkCancellation();
+    s.checkFile();
+    auto& clock = *s.movie;
+    const auto packet = target / clock.samples;
+    clock.expected = clock.origin + packet * clock.ticks;
+    clock.locating = packet > 0;
+    // Seek before the required packet. A cue can fall inside a laced Block,
+    // in which case FFmpeg starts with the following Block.
+    const auto lead = s.isMatroska ? av_rescale_q (1, { 1, 2 }, s.sourceTimeBase) : 0;
+    if (clock.expected - clock.origin <= lead) rewind();
+    else
+    {
+        if (! s.seekMovie (clock.expected - lead))
+            throw std::runtime_error ("Cannot seek to the requested movie audio position.");
+        s.nextOffset = 0;
+    }
+    return packet * clock.samples;
 }
 
 // The inspect decoder reports the source offset of every primary time group. Match its
@@ -351,14 +635,12 @@ int64_t Input::finishIndex (unsigned rate)
         AV_WL64 (bytes, static_cast<uint64_t> (value));
         av_sha_update (s.hash, bytes, sizeof (bytes));
     };
+    add (s.track);
     add (stream.time_base.num);
     add (stream.time_base.den);
     for (const auto& row : s.index) { add (row.bytes); add (row.pts); add (row.dts); }
     for (auto range : s.cuts) { add (range.first); add (range.last); }
-    uint8_t digest[32];
-    av_sha_final (s.hash, digest);
-    s.programme = juce::String::toHexString (digest, sizeof (digest), 0);
-    s.indexed = true;
+    s.finishIdentity();
     return valid;
 }
 void Input::visit (int64_t begin, int64_t end, const std::function<void (int64_t, int64_t)>& visitor) const

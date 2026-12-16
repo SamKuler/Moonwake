@@ -1,4 +1,5 @@
 #include "audio/ObjectAudioReader.h"
+#include "audio/HeadphoneFrame.h"
 #include "fixtures/ObjectAudioProgramme.h"
 
 #include <algorithm>
@@ -32,6 +33,24 @@ public:
             expectWithinAbsoluteError (middle.points[0].x, .25f, .00001f);
             expectWithinAbsoluteError (middle.points[0].y, .50f, .00001f);
         }
+        beginTest ("Object editing follows the playhead after read-ahead evicts the original voice buffers");
+        auto retained = std::make_shared<ObjectAudio::HeadphoneFrame>();
+        retained->native.setSize (1, 2772);
+        retained->native.clear();
+        retained->native.setSample (0, 53, -.25f);
+        retained->speakers.setSize (2, 2772);
+        retained->slots.push_back ({ id, 0, true, juce::AudioChannelSet::unknown });
+        scene.appendHeadphones (retained);
+        auto ahead = std::make_shared<ObjectAudio::HeadphoneFrame>();
+        ahead->start = 131072;
+        scene.appendHeadphones (ahead);
+        const auto retainedScene = scene.at (383.0 / 48000);
+        expect (! scene.headphonesAt (383) && retainedScene.editable);
+        expect (retainedScene.signals && retainedScene.signals->size() == 1
+                && retainedScene.signals->front().id == id
+                && juce::approximatelyEqual (retainedScene.signals->front().peak, .25f));
+
+        beginTest ("An object reactivation starts a fresh trail");
         const std::array<Timeline::Update, 2> reactivated {{
             { 3000, 0, {} }, { 3001, 0, {{ id, 0, { 1, 0, 0 } }} }
         }};

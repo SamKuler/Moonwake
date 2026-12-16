@@ -42,6 +42,15 @@ std::optional<VideoAssociation> VideoAssociations::find (const juce::String& key
     return it == entries.end() ? std::nullopt : std::optional { it->second };
 }
 
+std::optional<VideoAssociation> VideoAssociations::resolve (const juce::String& key, const juce::File& movie) const
+{
+    auto selected = find (key);
+    if (movie == juce::File {}) return selected;
+    if (! selected) selected = VideoAssociation { movie };
+    selected->embedded = selected->file == movie;
+    return selected;
+}
+
 juce::Result VideoAssociations::save (Entries next)
 {
     juce::Array<juce::var> rows;

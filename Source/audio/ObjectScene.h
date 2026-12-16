@@ -1,5 +1,6 @@
 #pragma once
 
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -22,11 +23,27 @@ struct Point
     uint32_t ordinal = 0;
 };
 
+struct ObjectSignal
+{
+    uint64_t id;
+    uint32_t ordinal;
+    float peak;
+};
+
+struct BedSignal
+{
+    juce::AudioChannelSet::ChannelType speaker;
+    float peak;
+};
+
 struct Scene
 {
     bool available = false;
     std::vector<Point> points;
     double positionSeconds = 0.0;
+    bool editable = false;
+    std::shared_ptr<const std::vector<ObjectSignal>> signals {};
+    std::shared_ptr<const std::vector<BedSignal>> bed {};
 };
 
 // Written by one decoder. Queries use the consumed, trimmed reader clock on the UI thread.

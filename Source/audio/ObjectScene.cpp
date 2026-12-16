@@ -46,6 +46,8 @@ struct Slice
     int64_t end, source;
     uint64_t epoch;
     std::shared_ptr<const Transition> state;
+    std::shared_ptr<const std::vector<ObjectSignal>> signals {};
+    std::shared_ptr<const std::vector<BedSignal>> bed {};
 };
 }
 
@@ -121,7 +123,29 @@ void SceneTimeline::appendHeadphones (std::shared_ptr<const HeadphoneFrame> fram
     // Cover the current JUCE buffering window on either side of a seek.
     // Pages in the playback FIFO retain any older frames they still use.
     const auto start = frame->start;
+    // Keep source levels with the trajectory. The UI can be several seconds
+    // behind the decoder, beyond the PCM cache used for constructing pages.
+    std::shared_ptr<std::vector<ObjectSignal>> signals;
+    if (frame->native.getNumChannels() > 0)
+    {
+        signals = std::make_shared<std::vector<ObjectSignal>>();
+        signals->reserve (frame->slots.size());
+        for (size_t i = 0; i < frame->slots.size(); ++i)
+        {
+            const auto& slot = frame->slots[i];
+            if (! slot.dynamic) continue;
+            const auto peak = frame->native.getMagnitude (static_cast<int> (i), 0, frame->native.getNumSamples());
+            signals->push_back ({ slot.id, slot.ordinal, peak });
+        }
+        std::ranges::sort (*signals, {}, &ObjectSignal::ordinal);
+    }
     const std::lock_guard lock (impl->mutex);
+    const auto end = start + frame->speakers.getNumSamples();
+    for (auto it = impl->history.lower_bound (start); it != impl->history.end() && it->first < end; ++it)
+    {
+        it->second.signals = signals;
+        it->second.bed = frame->bed;
+    }
     auto& frames = impl->headphoneFrames;
     frames.insert_or_assign (start, std::move (frame));
     constexpr int64_t window = 3 * 32768;
@@ -175,7 +199,7 @@ Scene SceneTimeline::at (double seconds, double sinceSeconds) const
     {
         const std::lock_guard lock (impl->mutex);
         now = impl->lookup (sample);
-        if (! now.state) return { now.end != 0, {}, seconds };
+        if (! now.state) return { now.end != 0, {}, seconds, false, now.signals, now.bed };
         for (auto t = sample - stride; t >= first && count < history.size(); t -= stride)
         {
             auto old = impl->lookup (t);
@@ -184,7 +208,7 @@ Scene SceneTimeline::at (double seconds, double sinceSeconds) const
         }
     }
 
-    Scene result { true, {}, seconds };
+    Scene result { true, {}, seconds, now.signals && ! now.signals->empty(), now.signals, now.bed };
     result.points.reserve (now.state->objects.size());
     for (const auto& object : now.state->objects)
     {

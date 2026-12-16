@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include "audio/AudioTrackRange.h"
 #include "audio/LoudnessNormalization.h"
 #include "sources/TrackSource.h"
 #include "playlist/TrackFileIdentity.h"
@@ -22,6 +23,7 @@ struct TrackItem
     juce::String id { juce::Uuid().toString() };
     juce::String libraryId;
     bool inLibrary = true;
+    int metadataOverrides = 0;
     juce::String title;
     juce::String artist;
     juce::StringArray artists;
@@ -32,11 +34,13 @@ struct TrackItem
     int trackNumber = 0;
     int discNumber = 0;
     double durationSeconds = 0.0;
+    std::optional<AudioTrackRange> cueRange;
     double sampleRate = 0.0;
     int channelCount = 0;
     int bitDepth = 0;
     juce::String formatName;
     bool inspectedPresentation = false;
+    bool hasVideo = false;
     juce::String artworkCacheKey;
     // A completed lookup found no embedded or sidecar artwork.
     bool artworkAbsent = false;

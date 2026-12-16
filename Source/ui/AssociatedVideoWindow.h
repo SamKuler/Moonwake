@@ -9,8 +9,8 @@ public:
     ~AssociatedVideoWindow() override;
     void update (const juce::String& trackKey, const std::optional<VideoAssociation>&,
                  double originalSeconds, bool playing, double songDurationSeconds,
-                 double playbackRate = 1.0);
-    void show();
+                 double playbackRate = 1.0, int selectedAudioStream = -1);
+    void show (bool takeFocus = true);
     void hide();
     void toggleFullScreen();
     std::function<void (juce::String)> onError;
@@ -19,6 +19,7 @@ private:
     std::unique_ptr<Surface> surface;
     juce::String key;
     std::optional<VideoAssociation> linked;
+    int audioStream = -1;
     double position = 0, duration = 0, rate = 1;
     bool running = false;
     void refresh();

@@ -1,13 +1,17 @@
 #include "audio/ObjectAudioReader.h"
+#include "audio/AudioFormatName.h"
+#include <array>
 
 #if MOONWAKE_OBJECT_AUDIO
 #include "audio/NativeHeadphoneFeed.h"
 #include "audio/ObjectAudioInput.h"
+#include "audio/SpatialChannels.h"
+#include "audio/TrueHDAudioReader.h"
 #include "playlist/TrackFileIdentity.h"
 #include <ooa/ooa.h>
 
 #include <algorithm>
-#include <array>
+#include <deque>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -19,6 +23,8 @@ using Frame = std::unique_ptr<ooa_frame, decltype (ooa_api_v1::frame_release)>;
 using Decoder = std::unique_ptr<ooa_decoder, decltype (ooa_api_v1::decoder_destroy)>;
 using Renderer = std::unique_ptr<ooa_renderer, decltype (ooa_api_v1::renderer_destroy)>;
 using Timeline = ObjectAudio::SceneTimeline;
+
+struct MissingPredecessor : std::runtime_error { using std::runtime_error::runtime_error; };
 
 template <class T> T sized()
 {
@@ -47,13 +53,21 @@ uint32_t layoutId (const Set& layout)
     if (layout == Set::create7point1point2()) return OOA_7_1_2_TOP_SIDE;
     if (layout == Set::create5point1point4()) return OOA_5_1_4;
     if (layout == Set::create7point1point4()) return OOA_7_1_4;
+#if MOONWAKE_OOA_HAS_716_914
+    if (layout == Set::create7point1point6()) return OOA_7_1_6;
+    if (layout == Set::create9point1point4()) return OOA_9_1_4;
+#else
+    if (layout == Set::create7point1point6() || layout == Set::create9point1point4())
+        throw std::runtime_error ("This build needs native OpenObjectAudio 7.1.6 and 9.1.4 support for JOC playback.");
+#endif
 #if MOONWAKE_OOA_HAS_916
     if (layout == Set::create9point1point6()) return OOA_9_1_6;
 #else
     if (layout == Set::create9point1point6())
         throw std::runtime_error ("9.1.6 requires a build with native OpenObjectAudio 9.1.6 support.");
 #endif
-    throw std::runtime_error ("Unsupported object-audio speaker layout: " + layout.getDescription().toStdString());
+    throw std::runtime_error ("Unsupported object-audio speaker layout (" + layout.getDescription().toStdString()
+                              + "). Choose a different mix or select Channels in Source.");
 }
 Set::ChannelType channelType (uint32_t role)
 {
@@ -114,35 +128,29 @@ public:
         decoder.reset (result);
     }
 
-    Frame next()
+    Frame next (Cursor* compatibility = nullptr)
     {
         for (;;)
         {
             input.checkCancellation();
-            ooa_frame* result = nullptr;
-            const auto status = api().decoder_receive (decoder.get(), &result);
-            if (status == OOA_OK) return Frame (result, api().frame_release);
-            if (status == OOA_CONFIG_CHANGED) { configure(); continue; }
-            if (status == OOA_END)
-            {
-                drain();
-                return Frame (nullptr, api().frame_release);
-            }
-            if (status != OOA_NEED_INPUT) check (status, "decode");
+            auto frame = receive();
+            if (frame || finished) return frame;
             if (packetOffset == packet.bytes.size())
             {
-                if (finished) throw std::runtime_error ("Decoder requested input after EOF.");
                 packet = input.next();
                 packetOffset = 0;
                 if (packet.bytes.empty())
                 {
-                    finished = true;
-                    check (api().decoder_finish (decoder.get()), "end of stream");
+                    finish();
+                    if (compatibility)
+                    {
+                        compatibility->finish();
+                        compatibility->collectBase();
+                    }
                     continue;
                 }
             }
             auto in = sized<ooa_input>();
-            in.epoch = epoch;
             in.bytes = packet.bytes.data() + packetOffset;
             in.byte_count = packet.bytes.size() - packetOffset;
             in.offset_known = 1;
@@ -150,11 +158,15 @@ public:
             if (packet.anchor && *packet.anchor > packetOffset)
                 in.byte_count = *packet.anchor - packetOffset;
             if (packet.anchor == packetOffset) { in.pts = packet.pts; in.dts = packet.dts; }
-            uint64_t used = 0;
-            const auto pushed = api().decoder_push (decoder.get(), &in, &used);
-            if (pushed != OOA_NEED_INPUT && pushed != OOA_NEED_OUTPUT) check (pushed, "push");
-            if (used > in.byte_count || (used == 0 && pushed != OOA_NEED_OUTPUT))
-                throw std::runtime_error ("Decoder reported an invalid input extent.");
+            const auto used = push (in);
+            // OOA exposes reconstructed signals only on a bound frame. Feed the
+            // same accepted bytes and time anchors to the compatibility decoder
+            // while the demuxer still owns this packet.
+            if (compatibility && used > 0)
+            {
+                in.byte_count = used;
+                compatibility->feedBase (in);
+            }
             packetOffset += used;
         }
     }
@@ -167,7 +179,7 @@ public:
     }
 
     void publish (Timeline& timeline, const ooa_frame* frame, const ooa_frame_info& description,
-                  int64_t readerStart, std::span<const Timeline::Interval> kept)
+                  int64_t readerStart, int sampleCount, std::span<const Timeline::Interval> kept, Cursor& compatibility)
     {
         // Only a new epoch needs historical endpoints. Reapplying the initial
         // snapshot on every frame would restart a ramp interrupted by an update.
@@ -175,7 +187,7 @@ public:
         sceneEpoch = description.epoch;
         std::vector<Timeline::Update> updates;
         std::vector<ooa_update_view> bound;
-        if (captureHeadphones) bound.reserve (description.update_count);
+        if (captureSignals) bound.reserve (description.update_count);
         for (uint32_t i = 0; i < description.update_count; ++i)
         {
             auto change = sized<ooa_update_view>();
@@ -183,7 +195,7 @@ public:
             if (change.kind != OOA_OAMD_NATIVE || ! change.absolute_time_known || ! change.slot_known
                 || (! first && change.activation != OOA_UPDATE))
                 continue;
-            if (captureHeadphones) bound.push_back (change);
+            if (captureSignals) bound.push_back (change);
             if (change.slot.kind != OOA_OAMD_DYNAMIC) continue;
 
             // Each OAMD update contains all slots. An empty set ends previously active positions.
@@ -196,29 +208,46 @@ public:
                 { static_cast<float> (p.x), static_cast<float> (p.y), static_cast<float> (p.z) } });
         }
         timeline.append (readerStart, description.epoch, updates, kept);
-        if (! captureHeadphones) return;
-        try
+        auto headphones = std::make_shared<ObjectAudio::HeadphoneFrame>();
+        headphones->start = readerStart;
+        headphones->layout = referenceLayout;
+        auto& speakers = headphones->speakers;
+        if (captureReference)
         {
-            if (! virtualSpeakers.renderer)
-                createRenderer (virtualSpeakers, description.profile, toAudioChannelSet (headphoneLayout));
-            auto headphones = std::make_shared<ObjectAudio::HeadphoneFrame>();
-            headphones->start = readerStart;
-            headphones->layout = headphoneLayout;
-            auto& speakers = headphones->speakers;
-            const auto output = render (virtualSpeakers, frame, description, speakers);
-            int written = 0;
-            for (auto [begin, end] : kept)
-                retainSamples (speakers, output.start_sample, begin, end, written);
-            speakers.setSize (speakers.getNumChannels(), written, true, false, true);
-            nativeFeed.render (api(), frame, description, bound, kept, *headphones);
-            if (written > 0) timeline.appendHeadphones (std::move (headphones));
+            try
+            {
+                if (! virtualSpeakers.renderer)
+                    createRenderer (virtualSpeakers, description.profile, toAudioChannelSet (referenceLayout));
+                const auto start = render (virtualSpeakers, frame, description, speakers).start_sample;
+                int written = 0;
+                for (auto [begin, end] : kept)
+                    retainSamples (speakers, start, begin, end, written);
+            }
+            catch (const std::runtime_error& e)
+            {
+                juce::Logger::writeToLog (juce::String ("Virtual speaker reference unavailable: ") + e.what());
+                captureReference = false;
+                virtualSpeakers.renderer.reset();
+            }
         }
-        catch (const std::runtime_error& e)
+        speakers.setSize (captureReference ? speakers.getNumChannels() : 0, sampleCount, true, false, true);
+        if (captureSignals)
         {
-            // A failed optional renderer cannot resume mid-epoch. Keep delivering the primary render.
-            juce::Logger::writeToLog (juce::String ("Object headphone rendering unavailable: ") + e.what());
-            captureHeadphones = false;
-            virtualSpeakers.renderer.reset();
+            try
+            {
+                nativeFeed.render (api(), frame, description, bound, kept, *headphones);
+            }
+            catch (const std::runtime_error& e)
+            {
+                juce::Logger::writeToLog (juce::String ("Independent object signals unavailable: ") + e.what());
+                captureSignals = false;
+                headphones->clearVoices();
+            }
+        }
+        if (sampleCount > 0)
+        {
+            compatibility.attachBase (*headphones, kept);
+            timeline.appendHeadphones (std::move (headphones));
         }
     }
 
@@ -231,8 +260,113 @@ public:
     unsigned rate = 0;
     int sourceChannels = 0;
     Set baseLayout;
-    std::vector<int> baseOrder;
+
+    void decodeBase (const ooa_frame* frame, const ooa_frame_info& description, juce::AudioBuffer<float>& output)
+    {
+        const auto count = description.sample_count;
+        if (description.signal_count != baseOrder.size() || count > INT_MAX)
+            throw std::runtime_error ("Invalid decoded base-channel layout.");
+        output.setSize (sourceChannels, static_cast<int> (count), false, false, true);
+        for (uint32_t i = 0; i < description.signal_count; ++i)
+        {
+            auto view = sized<ooa_signal_view>();
+            if (api().frame_signal (frame, i, &view) != OOA_OK || view.sample_count != count)
+                throw std::runtime_error ("Could not read the decoded base channel.");
+            auto* dst = output.getWritePointer (baseOrder[i]);
+            for (uint32_t j = 0; j < count; ++j) dst[j] = view.samples[static_cast<size_t> (j) * view.sample_stride];
+        }
+    }
+
+    void discardBaseBefore (int64_t sample)
+    {
+        while (! baseFrames.empty() && baseFrames.front().end() <= sample)
+            baseFrames.pop_front();
+    }
+
 private:
+    Frame receive()
+    {
+        for (;;)
+        {
+            ooa_frame* result = nullptr;
+            const auto status = api().decoder_receive (decoder.get(), &result);
+            if (status == OOA_OK) return Frame (result, api().frame_release);
+            if (status == OOA_CONFIG_CHANGED) { configure(); continue; }
+            if (status == OOA_END) drain();
+            else if (status != OOA_NEED_INPUT) check (status, "decode");
+            else if (finished) throw std::runtime_error ("Decoder requested input after EOF.");
+            return Frame (nullptr, api().frame_release);
+        }
+    }
+
+    uint64_t push (ooa_input in)
+    {
+        in.epoch = epoch;
+        uint64_t used = 0;
+        const auto status = api().decoder_push (decoder.get(), &in, &used);
+        if (status != OOA_NEED_INPUT && status != OOA_NEED_OUTPUT) check (status, "push");
+        if (used > in.byte_count || (used == 0 && status != OOA_NEED_OUTPUT))
+            throw std::runtime_error ("Decoder reported an invalid input extent.");
+        return used;
+    }
+
+    void finish()
+    {
+        finished = true;
+        check (api().decoder_finish (decoder.get()), "end of stream");
+    }
+
+    void feedBase (ooa_input in)
+    {
+        while (in.byte_count > 0)
+        {
+            const auto accepted = push (in);
+            collectBase();
+            if (accepted == 0) continue;
+            in.byte_count -= accepted;
+            in.bytes += accepted;
+            in.source_byte_offset += accepted;
+            in.pts = in.dts = {};
+        }
+    }
+
+    void collectBase()
+    {
+        while (auto frame = receive())
+        {
+            const auto description = info (frame.get());
+            auto& block = baseFrames.emplace_back();
+            block.start = description.start_sample;
+            decodeBase (frame.get(), description, block.audio);
+        }
+    }
+
+    void attachBase (ObjectAudio::HeadphoneFrame& out, std::span<const Timeline::Interval> kept)
+    {
+        if (const auto* speakers = Spatial::speakerLayout (baseLayout))
+            out.baseLayout = speakers->layout;
+        else
+            out.baseDiscreteChannels = sourceChannels;
+
+        // JOC start_sample includes the QMF delay. One retained scene interval
+        // can span two base frames, and the filter tail can consume the last one.
+        out.base.setSize (sourceChannels, out.speakers.getNumSamples());
+        int written = 0;
+        for (auto [begin, end] : kept)
+            while (begin < end)
+            {
+                discardBaseBefore (begin);
+                if (baseFrames.empty() || baseFrames.front().start > begin)
+                    throw std::runtime_error ("Missing compatibility audio for the rendered scene.");
+                const auto& block = baseFrames.front();
+                const auto count = static_cast<int> (std::min (end, block.end()) - begin);
+                for (int c = 0; c < sourceChannels; ++c)
+                    out.base.copyFrom (c, written, block.audio, c, static_cast<int> (begin - block.start), count);
+                begin += count;
+                written += count;
+            }
+    }
+
     ooa_render_result render (SpeakerOutput& output, const ooa_frame* f, const ooa_frame_info& info,
                               juce::AudioBuffer<float>& audio)
     {
@@ -264,6 +398,8 @@ private:
             if (d.au_known) message += ", AU " + std::to_string (d.access_unit);
             if (d.sample_known) message += ", sample " + std::to_string (d.sample);
             if (d.message) message += ": " + std::string (d.message);
+            if (renderer && d.origin_known && d.property_origin == OOA_MISSING_PREDECESSOR)
+                throw MissingPredecessor (message);
         }
         throw std::runtime_error (message);
     }
@@ -310,13 +446,20 @@ private:
         rate = c.sample_rate;
         if (intent != OOA_COMPLETE_SCENE)
         {
-            Set layout;
             std::vector<Set::ChannelType> roles;
             for (uint32_t i = 0; i < c.speakers.count; ++i)
             {
                 const auto* addr = static_cast<const uint8_t*> (c.speakers.data) + static_cast<size_t> (i) * c.speakers.stride;
-                auto type = channelType (reinterpret_cast<const ooa_speaker*> (addr)->role);
-                roles.push_back (type);
+                roles.push_back (channelType (reinterpret_cast<const ooa_speaker*> (addr)->role));
+            }
+            // OOA retains the E-AC-3 surround names alongside a separate rear
+            // pair. JUCE calls the first pair side surrounds in those layouts.
+            const bool hasRears = std::ranges::find (roles, Set::leftSurroundRear) != roles.end();
+            Set layout;
+            for (auto& type : roles)
+            {
+                if (hasRears && type == Set::leftSurround) type = Set::leftSurroundSide;
+                if (hasRears && type == Set::rightSurround) type = Set::rightSurroundSide;
                 layout.addChannel (type);
             }
             if (layout.size() != static_cast<int> (roles.size()) || (! baseLayout.isDisabled() && baseLayout != layout))
@@ -332,29 +475,38 @@ private:
         {
             drain();
             createRenderer (primary, c.profile, target);
-            captureHeadphones = target == Set::stereo();
-            if (captureHeadphones)
-            {
-                const auto fallback = nativeFeed.configure ({ c.slots, c.slot_count });
+            captureSignals = true;
+            captureReference = target.size() == 2;
+            const auto fallback = nativeFeed.configure ({ c.slots, c.slot_count }, target);
+            if (const auto* physical = Spatial::speakerLayout (target))
+                referenceLayout = physical->layout;
 #if MOONWAKE_OOA_HAS_916
+            else
                 // 7.1.4 is the largest named target with an ISF matrix.
-                headphoneLayout = fallback == ObjectAudio::NativeFallback::isf
+                referenceLayout = fallback == ObjectAudio::NativeFallback::isf
                                 ? OutputLayout::sevenOneFour : OutputLayout::nineOneSix;
 #else
-                juce::ignoreUnused (fallback);
+            juce::ignoreUnused (fallback);
 #endif
-            }
         }
         check (api().decoder_accept_config (decoder.get(), c.config_id, epoch), "accept configuration");
     }
     ObjectAudio::Input& input;
+    struct BaseFrame
+    {
+        int64_t start;
+        juce::AudioBuffer<float> audio;
+        int64_t end() const { return start + audio.getNumSamples(); }
+    };
+    std::vector<int> baseOrder;
+    std::deque<BaseFrame> baseFrames;
     uint32_t intent;
     Set target;
     Decoder decoder { nullptr, api().decoder_destroy };
     SpeakerOutput primary, virtualSpeakers;
     ObjectAudio::detail::NativeHeadphoneFeed nativeFeed;
-    OutputLayout headphoneLayout = OutputLayout::sevenOneFour;
-    bool captureHeadphones = false;
+    OutputLayout referenceLayout = OutputLayout::sevenOneFour;
+    bool captureSignals = false, captureReference = false;
     uint64_t epoch = 1, sceneEpoch = 0;
     bool configured = false, finished = false;
     ObjectAudio::Packet packet;
@@ -371,10 +523,11 @@ struct Description
     juce::String name;
 };
 
-Description inspect (ObjectAudio::Input& input)
+Description inspect (ObjectAudio::Input& input, bool probeMovie)
 {
     Description result;
     Cursor cursor (input, OOA_INSPECT, {});
+    int inspected = 0;
     while (auto frame = cursor.next())
     {
         auto info = cursor.info (frame.get());
@@ -383,8 +536,16 @@ Description inspect (ObjectAudio::Input& input)
         result.scene |= info.eac3_extension_type_a != 0 || info.carrier_status != OOA_CARRIER_MISSING_BOTH || info.inspect_joc_source.known
                         || info.inspect_oamd_source.known;
         input.record (info);
+        if (probeMovie && ++inspected == 4 && result.scene)
+        {
+            result.samples = input.finishMovie (cursor.rate, api());
+            if (result.samples > 0) break;
+            // Complex trim or a variable clock needs a complete presentation index.
+            input.rewind();
+            return inspect (input, false);
+        }
     }
-    result.samples = input.finishIndex (cursor.rate);
+    if (result.samples == 0) result.samples = input.finishIndex (cursor.rate);
     result.rate = cursor.rate;
     result.sourceChannels = cursor.sourceChannels;
     result.baseLayout = cursor.baseLayout;
@@ -407,7 +568,7 @@ public:
         lengthInSamples = desc.samples;
         numChannels = static_cast<unsigned> (layout.size());
         usesFloatingPointData = true;
-        restart();
+        restart (0);
     }
     Set getChannelLayout() override { return layout; }
     bool readSamples (int* const* dest, int channels, int offset, juce::int64 start, int count) override
@@ -416,10 +577,22 @@ public:
         {
             clearSamplesBeyondAvailableLength (dest, channels, offset, start, count, lengthInSamples);
             if (count == 0) return true;
-            if (start < position) restart();
+            if (! cursor || start < position || (inputFile->canSeek() && start - position > desc.rate / 2))
+                restart (std::max<int64_t> (0, start - desc.rate / 4));
             while (count > 0)
             {
-                if (consumed == available && ! fill()) throw std::runtime_error ("Unexpected end of decoded audio.");
+                try
+                {
+                    if (consumed == available && ! fill()) throw std::runtime_error ("Unexpected end of decoded audio.");
+                }
+                catch (const MissingPredecessor&)
+                {
+                    // An inherited OAMD property needs an earlier authored update.
+                    // Double the preroll until the renderer can recover that state.
+                    if (origin == 0) throw;
+                    restart (std::max<int64_t> (0, origin - (start - origin)));
+                    continue;
+                }
                 if (position < start)
                 {
                     const auto skip = static_cast<int> (std::min<int64_t> (start - position, available - consumed));
@@ -438,6 +611,7 @@ public:
                 count -= copy;
                 offset += copy;
                 position += copy;
+                start += copy;
                 consumed += copy;
             }
             if (position == lengthInSamples && (consumed != available || fill()))
@@ -446,17 +620,22 @@ public:
         }
         catch (const std::exception& e)
         {
+            cursor.reset();
             if (reportError) reportError (e.what());
             return false;
         }
     }
 private:
-    void restart()
+    void restart (int64_t target)
     {
         cursor.reset();
-        inputFile->rewind();
+        compatibility.reset();
+        // Rebuild the codec filter history, JOC matrices and OAMD ramps before
+        // the requested sample. The normal read loop consumes the preroll.
+        origin = position = inputFile->seek (target);
         cursor = std::make_unique<Cursor> (*inputFile, desc.scene ? OOA_COMPLETE_SCENE : OOA_BASE_AUDIO, layout);
-        position = 0;
+        if (! timeline.expired())
+            compatibility = std::make_unique<Cursor> (*inputFile, OOA_BASE_AUDIO, desc.baseLayout);
         available = consumed = 0;
         ended = false;
     }
@@ -464,10 +643,12 @@ private:
     {
         available = consumed = 0;
         const auto scene = timeline.lock();
+        if (! scene) compatibility.reset();
         while (! ended)
         {
-            auto frame = cursor->next();
+            auto frame = cursor->next (compatibility.get());
             if (! frame) { ended = true; break; }
+            if (cursor->rate != desc.rate) throw std::runtime_error ("Object audio changed sample rate.");
             const auto info = cursor->info (frame.get());
             int64_t start = info.start_sample;
             auto count = info.sample_count;
@@ -481,17 +662,9 @@ private:
             }
             else
             {
-                if (cursor->baseLayout != layout || info.signal_count != cursor->baseOrder.size() || count > INT_MAX)
+                if (cursor->baseLayout != layout)
                     throw std::runtime_error ("Invalid decoded base-channel layout.");
-                output.setSize (layout.size(), static_cast<int> (count), false, false, true);
-                for (uint32_t i = 0; i < info.signal_count; ++i)
-                {
-                    auto view = sized<ooa_signal_view>();
-                    if (api().frame_signal (frame.get(), i, &view) != OOA_OK || view.sample_count != count)
-                        throw std::runtime_error ("Could not read the decoded base channel.");
-                    auto* dst = output.getWritePointer (cursor->baseOrder[i]);
-                    for (uint32_t j = 0; j < count; ++j) dst[j] = view.samples[static_cast<size_t> (j) * view.sample_stride];
-                }
+                cursor->decodeBase (frame.get(), info, output);
             }
             const auto first = valid.begin_known ? valid.begin : 0;
             const auto last = valid.end_known ? valid.end : count;
@@ -504,19 +677,24 @@ private:
             });
             // Rendered time already includes the codec delay. Apply the identical
             // retained intervals to metadata before releasing the borrowed frame.
-            if (scene) cursor->publish (*scene, frame.get(), info, position, kept);
+            if (scene)
+            {
+                cursor->publish (*scene, frame.get(), info, position, available, kept, *compatibility);
+                // Even fully trimmed scene frames advance the compatibility clock.
+                compatibility->discardBaseBefore (start + last);
+            }
             if (available != 0) return true;
         }
         return false;
     }
     std::unique_ptr<ObjectAudio::Input> inputFile;
-    std::unique_ptr<Cursor> cursor;
+    std::unique_ptr<Cursor> cursor, compatibility;
     Description desc;
     Set layout;
     std::function<void (juce::String)> reportError;
     std::weak_ptr<Timeline> timeline;
     juce::AudioBuffer<float> output;
-    int64_t position = 0;
+    int64_t origin = 0, position = 0;
     int consumed = 0, available = 0;
     bool ended = false;
 };
@@ -527,26 +705,71 @@ namespace ObjectAudio
 {
 static Opened openInput (juce::AudioFormatManager& formats, std::unique_ptr<juce::InputStream> stream,
              const juce::File* file, const juce::AudioChannelSet& target, std::function<bool()> cancelled,
-             std::function<void (juce::String)> reportError, bool requireScene)
+             std::function<void (juce::String)> reportError, bool requireScene, Selection selection)
 {
     Opened result;
+    result.presentation.selection = selection;
+    requireScene = requireScene || selection.mode == DecodeMode::objects;
 #if MOONWAKE_OBJECT_AUDIO
     if (file) stream = file->createInputStream();
     if (! stream) { result.error = "Could not open audio input."; return result; }
+#endif
+    // A recognised DSD container stays with its decoder, including unsupported
+    // compressed DFF. Searching the payload for unrelated frame syncs is unsafe.
+    if (stream)
+    {
+        const auto position = stream->getPosition();
+        std::array<uint8_t, 32> header {};
+        const int count = stream->read (header.data(), static_cast<int> (header.size()));
+        if (! stream->setPosition (position))
+        { result.error = "Could not rewind the audio source after probing."; return result; }
+        const auto name = identifyAudioFormatFromBytes (header.data(), static_cast<size_t> (juce::jmax (0, count)));
+        if (name == "DSF" || name == "DFF")
+        {
+            if (requireScene || selection.stream != -1)
+            { result.error = "The requested presentation is unavailable in a DSD stream."; return result; }
+            if (auto* format = formats.findFormatForFileExtension (name))
+                result.reader.reset (format->createReaderFor (stream.release(), true));
+            if (result.reader) result.sourceChannels = static_cast<int> (result.reader->numChannels);
+            else result.error = "Unsupported or damaged DSD stream. Uncompressed DSF and DFF are supported.";
+            return result;
+        }
+    }
+#if MOONWAKE_OBJECT_AUDIO
     try
     {
-        auto media = std::make_unique<Input> (*stream, std::move (cancelled));
+        auto media = std::make_unique<Input> (*stream, std::move (cancelled), file, selection.stream);
+        result.hasVideo = file && media->hasVideo();
         if (media->supportedCodec())
         {
-            auto desc = inspect (*media);
-            if (requireScene && ! desc.scene)
-            { result.error = "The declared object-audio presentation is unavailable in this source."; return result; }
-            result.programme = media->programme();
-            result.sourceChannels = desc.sourceChannels;
-            result.objectScene = desc.scene;
-            if (desc.scene) result.timeline = std::make_shared<SceneTimeline> (desc.rate);
-            result.reader = std::make_unique<Reader> (std::move (stream), std::move (media), std::move (desc), target,
-                                                       std::move (reportError), result.timeline);
+            auto& presentation = result.presentation;
+            presentation.tracks = media->tracks();
+            presentation.selectedStream = media->selectedTrack();
+            if (media->trueHD())
+            {
+                if (requireScene)
+                { result.error = "TrueHD playback provides channels only. Object audio is unavailable."; return result; }
+                result.programme = media->programme();
+                result.reader = openTrueHD (std::move (stream), std::move (media), std::move (reportError));
+                result.sourceChannels = static_cast<int> (result.reader->numChannels);
+            }
+            else
+            {
+                auto desc = inspect (*media, media->canProbeMovie());
+                presentation.hasObjects = desc.scene;
+                if (requireScene && ! desc.scene)
+                { result.error = "The declared object-audio presentation is unavailable in this source."; return result; }
+                desc.scene = presentation.hasObjects && selection.mode != DecodeMode::channels;
+                result.programme = media->programme();
+                result.sourceChannels = desc.sourceChannels;
+                result.objectScene = desc.scene;
+                if (desc.scene) result.timeline = std::make_shared<SceneTimeline> (desc.rate);
+                result.reader = std::make_unique<Reader> (std::move (stream), std::move (media), std::move (desc), target,
+                                                           std::move (reportError), result.timeline);
+            }
+            for (auto& track : presentation.tracks)
+                if (track.index == presentation.selectedStream)
+                    track.channels = result.sourceChannels;
             return result;
         }
     }
@@ -554,6 +777,8 @@ static Opened openInput (juce::AudioFormatManager& formats, std::unique_ptr<juce
     if (! file && ! stream->setPosition (0)) { result.error = "Could not rewind the audio source after probing."; return result; }
 #else
     juce::ignoreUnused (target, cancelled, reportError);
+    if (selection.stream != -1)
+    { result.error = "The selected audio stream is unavailable in this build."; return result; }
 #endif
     if (requireScene)
     { result.error = "The declared object-audio presentation is unavailable in this source or build."; return result; }
@@ -564,13 +789,13 @@ static Opened openInput (juce::AudioFormatManager& formats, std::unique_ptr<juce
 
 Opened open (juce::AudioFormatManager& formats, std::unique_ptr<juce::InputStream> stream,
              const juce::AudioChannelSet& target, std::function<bool()> cancelled,
-             std::function<void (juce::String)> reportError, bool requireScene)
+             std::function<void (juce::String)> reportError, bool requireScene, Selection selection)
 {
-    return openInput (formats, std::move (stream), nullptr, target, std::move (cancelled), std::move (reportError), requireScene);
+    return openInput (formats, std::move (stream), nullptr, target, std::move (cancelled), std::move (reportError), requireScene, selection);
 }
 Opened open (juce::AudioFormatManager& formats, const juce::File& file,
              const juce::AudioChannelSet& target, std::function<bool()> cancelled,
-             std::function<void (juce::String)> reportError, bool requireScene)
+             std::function<void (juce::String)> reportError, bool requireScene, Selection selection)
 {
 #if MOONWAKE_OBJECT_AUDIO
     // JUCE's File overload opens its own handle after the content probe. A replacement
@@ -578,14 +803,15 @@ Opened open (juce::AudioFormatManager& formats, const juce::File& file,
     for (int attempt = 0; attempt < 2; ++attempt)
     {
         const auto version = trackFileStamp (file);
-        auto result = openInput (formats, {}, &file, target, cancelled, reportError, requireScene);
-        if (result.programme.isNotEmpty() || (cancelled && cancelled()) || version == trackFileStamp (file)) return result;
+        auto result = openInput (formats, {}, &file, target, cancelled, reportError, requireScene, selection);
+        if ((result.programme.isNotEmpty() && ! result.hasVideo) || (cancelled && cancelled()) || version == trackFileStamp (file))
+            return result;
     }
     Opened result;
     result.error = "The local file changed during format inspection.";
     return result;
 #else
-    return openInput (formats, {}, &file, target, std::move (cancelled), std::move (reportError), requireScene);
+    return openInput (formats, {}, &file, target, std::move (cancelled), std::move (reportError), requireScene, selection);
 #endif
 }
 
@@ -602,7 +828,7 @@ bool needsPreparation (const juce::File& file, const juce::String& format, bool 
 {
     if (format == "E-AC-3 JOC") return true;
 #if MOONWAKE_OBJECT_AUDIO
-    if (format == "E-AC-3" || format == "AC-3") return true;
+    if (format == "E-AC-3" || format == "AC-3" || format == "TrueHD") return true;
 #endif
     return ! inspectedPresentation && requiresProbe (file);
 }

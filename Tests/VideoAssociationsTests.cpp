@@ -35,6 +35,22 @@ public:
         const auto previous = recovered.find ("song-b");
         expect (previous && juce::approximatelyEqual (previous->offsetSeconds, 0.25));
 
+        beginTest ("Embedded picture follows the movie unless explicitly replaced, including after a timing edit");
+        const auto movie = folder.getChildFile ("feature.mkv");
+        expect (movie.create().wasOk());
+        expect (! recovered.resolve ("feature", {}));
+        const auto initial = recovered.resolve ("feature", movie);
+        expect (initial && initial->embedded && initial->file == movie && ! recovered.find ("feature"));
+        expect (recovered.set ("feature", movie, -0.25).wasOk());
+        const auto shifted = recovered.resolve ("feature", movie);
+        expect (shifted && shifted->embedded && juce::approximatelyEqual (shifted->offsetSeconds, -0.25));
+        expect (recovered.set ("feature", clip, 0).wasOk());
+        const auto replacement = recovered.resolve ("feature", movie);
+        expect (replacement && ! replacement->embedded && replacement->file == clip);
+        expect (recovered.clear ("feature").wasOk());
+        const auto automatic = recovered.resolve ("feature", movie);
+        expect (automatic && automatic->embedded && automatic->file == movie);
+
         beginTest ("Video follows the original song across seeks, offsets, drift and media boundaries");
         const auto lead = videoSyncTarget (1, true, 180, -2, 60, 0);
         expect (! lead.playing && ! lead.seek && juce::approximatelyEqual (lead.position, 0.0));

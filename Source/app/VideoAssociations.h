@@ -7,6 +7,7 @@ struct VideoAssociation
 {
     juce::File file;
     double offsetSeconds = 0.0; // Video time minus original-song time.
+    bool embedded = false; // Derived from the playing file, never persisted.
 };
 
 class VideoAssociations
@@ -15,6 +16,7 @@ public:
     explicit VideoAssociations (juce::File location) : file (std::move (location)) {}
     juce::Result load();
     std::optional<VideoAssociation> find (const juce::String& key) const;
+    std::optional<VideoAssociation> resolve (const juce::String& key, const juce::File& movie) const;
     juce::Result set (const juce::String& key, const juce::File& video, double offsetSeconds);
     juce::Result clear (const juce::String& key);
 
