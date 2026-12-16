@@ -370,6 +370,9 @@ set(MOONWAKE_SOURCES
     Source/audio/ConsoleGraph.cpp
     Source/audio/ConsoleStripProcessor.cpp
     Source/audio/AudioFormatName.cpp
+    Source/audio/ExclusiveOutput.cpp
+    Source/audio/DopOutput.cpp
+    Source/audio/DsdAudioFormat.cpp
     Source/audio/LiveAudioInput.cpp
     Source/audio/LiveAudioCapture.cpp
     Source/audio/LiveAudioRoute_windows.cpp
@@ -857,6 +860,9 @@ add_executable(MoonwakeTests
     Source/audio/ConsoleGraph.cpp
     Source/audio/ConsoleStripProcessor.cpp
         Source/audio/AudioFormatName.cpp
+        Source/audio/ExclusiveOutput.cpp
+        Source/audio/DopOutput.cpp
+        Source/audio/DsdAudioFormat.cpp
         Source/audio/LiveAudioInput.cpp
         Source/audio/LiveAudioCapture.cpp
         Source/audio/LiveAudioRoute_windows.cpp
@@ -1064,6 +1070,9 @@ add_executable(MoonwakeTests
         Tests/SmartPlaylistRulesTests.cpp
         Tests/MusicDirectoryScanServiceTests.cpp
         Tests/PlaylistFileTests.cpp
+        Tests/DsdAudioFormatTests.cpp
+        Tests/ExclusiveOutputTests.cpp
+        Tests/DopOutputTests.cpp
         Tests/SpotifyPlaylistFileTests.cpp
         Tests/PlaylistModelTests.cpp
         Tests/PluginManagerTests.cpp

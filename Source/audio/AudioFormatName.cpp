@@ -65,6 +65,8 @@ juce::String mapExtensionToFormat (const juce::String& rawExtension)
     const auto ext = rawExtension.trim().trimCharactersAtStart (".").toLowerCase();
     struct Mapping { const char* extension; const char* format; };
     static constexpr Mapping mappings[] {
+        { "dsf", "DSF" },
+        { "dff", "DFF" },
         { "wav", "WAV" },
         { "bwf", "WAV" },
         { "aif", "AIFF" },
@@ -344,6 +346,10 @@ juce::String identifyAudioFormatFromBytes (const void* rawData, size_t size)
     if (hasBytes (data, 0, 12) && tagEquals (data, 0, "FORM")
         && (tagEquals (data, 8, "AIFF") || tagEquals (data, 8, "AIFC")))
         return "AIFF";
+    if (tagEquals (data, 0, "DSD ") && tagEquals (data, 28, "fmt "))
+        return "DSF";
+    if (tagEquals (data, 0, "FRM8") && tagEquals (data, 12, "DSD "))
+        return "DFF";
     if (tagEquals (data, 0, "fLaC"))
         return "FLAC";
     if (tagEquals (data, 0, "caff"))
@@ -387,6 +393,10 @@ juce::String identifyAudioFormatFromMimeType (const juce::String& mimeType)
         { "audio/x-aac", "AAC" },
         { "audio/alac", "ALAC" },
         { "audio/x-alac", "ALAC" },
+        { "audio/dsf", "DSF" },
+        { "audio/x-dsf", "DSF" },
+        { "audio/dff", "DFF" },
+        { "audio/x-dff", "DFF" },
         { "audio/flac", "FLAC" },
         { "audio/x-flac", "FLAC" },
         { "audio/wav", "WAV" },
