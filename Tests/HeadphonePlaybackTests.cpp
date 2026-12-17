@@ -122,7 +122,7 @@ private:
         if (! prefetched (source, repetitions * unit)) return;
         Buffer output (2, unit);
         Spatial::Settings settings;
-        settings.headphones = true;
+        source.setMonitorMode (MonitorMode::before);
         const auto checkPose = [&]
         {
             render (source, output, settings);
@@ -135,6 +135,7 @@ private:
             }, settings);
         };
         checkPose();
+        settings.bypassed = true;
         settings.yaw = 160;
         checkPose();
         settings.pitch = 35;
@@ -147,7 +148,7 @@ private:
         expect (source.spatialMonitor().layout == (heights ? OutputLayout::fiveOne : OutputLayout::sevenOneFour));
         for (int ch = 0; ch < 2; ++ch) original.addFrom (ch, 0, output, ch, 0, unit, -1.f);
         expect (original.getMagnitude (0, unit) > .001f && output.getMagnitude (0, unit) > .001f);
-        settings.headphones = false;
+        settings.monitorBypassed = true;
         render (source, output, settings);
         Buffer dry (2, unit);
         ChannelRouter::route (impulses, wave, dry, Set::stereo(), 0, unit);
@@ -155,7 +156,8 @@ private:
         expect (! source.spatialMonitor().binaural);
 
         beginTest ("Physical speaker outputs keep the normal " + toString (layout) + " routing");
-        settings.headphones = true;
+        settings.monitorBypassed = false;
+        source.setMonitorMode (MonitorMode::speakers);
         for (auto target : physicalLayouts)
         {
             const auto channels = toAudioChannelSet (target);
@@ -189,7 +191,7 @@ private:
 
         Buffer output (2, unit), dry (2, unit);
         Spatial::Settings settings;
-        settings.headphones = true;
+        source.setMonitorMode (MonitorMode::before);
         const auto checkUnit = [&] (int index, bool native)
         {
             expect (decoded.reader->read (&dry, 0, unit, index * unit, true, true));
@@ -216,6 +218,7 @@ private:
             expectHrtf (output, voices, settings, 256);
         };
         checkUnit (0, true);
+        settings.bypassed = true;
         settings.yaw = -75;
         settings.pitch = 25;
         checkUnit (1, true);
@@ -223,7 +226,7 @@ private:
         checkUnit (2, false);
         settings.renderer = Spatial::Renderer::native;
         checkUnit (3, true);
-        settings.headphones = false;
+        settings.monitorBypassed = true;
         render (source, output, settings);
         expect (decoded.reader->read (&dry, 0, unit, 4 * unit, true, true));
         expectPcm (output, dry, referenceStart);
@@ -236,7 +239,7 @@ private:
         if (! prefetched (source, juce::roundToInt ((duration - .144) * 44100))) return;
         expect (source.seekToSeconds (.020));
         if (! prefetched (source, juce::roundToInt ((duration - .020) * 44100))) return;
-        settings.headphones = true;
+        settings.monitorBypassed = false;
         Buffer resampled (2, 3584);
         render (source, resampled, settings);
         expect (source.spatialMonitor().native && resampled.getMagnitude (0, 3584) > .0001f);

@@ -450,6 +450,7 @@ set(MOONWAKE_SOURCES
     Source/plugins/PluginManager.cpp
     Source/plugins/PluginScanProcess.cpp
     Source/state/AppStateStore.cpp
+    Source/state/ListeningContext.cpp
     Source/state/ConsoleSerialization.cpp
     Source/app/VisualiserLayout.cpp
     Source/state/VisualiserPreferences.cpp
@@ -980,6 +981,7 @@ add_executable(MoonwakeTests
         Source/app/NowPlayingCoordinator.cpp
         Source/audio/OutputLayout.cpp
         Source/state/AppStateStore.cpp
+        Source/state/ListeningContext.cpp
         Source/state/ConsoleSerialization.cpp
         Source/app/VisualiserLayout.cpp
         Source/state/VisualiserPreferences.cpp
@@ -1172,6 +1174,7 @@ add_executable(MoonwakeTests
         Tests/AppleSpatialMixerTests.cpp
         Tests/MonitorRendererTests.cpp
         Tests/SpatialSpeakersTests.cpp
+        Tests/SpatialUpmixTests.cpp
         Tests/SpatialBinauralTests.cpp
         Tests/VirtualSpeakersTests.cpp
         Tests/SpatialHeadphonesTests.cpp

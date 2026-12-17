@@ -36,7 +36,8 @@ public:
             input.clear();
             for (int ch = 0; ch < count; ++ch) input.setSample (ch, ch, 1.0f);
 
-            for (const auto choice : { Layout::source, Layout::fiveOne, Layout::sevenOneFour, Layout::nineOneSix })
+            for (const auto choice : { Layout::source, Layout::fiveOne, Layout::sevenOneFour, Layout::sevenOneSix,
+                                       Layout::nineOneFour, Layout::nineOneSix })
             {
                 const auto target = virtualLayout (source.layout, choice);
                 const auto channels = toAudioChannelSet (target);

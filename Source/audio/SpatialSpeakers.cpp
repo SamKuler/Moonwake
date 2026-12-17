@@ -54,6 +54,40 @@ Position speakerPosition (C::ChannelType type) noexcept
     return { 0, 0, 0 };
 }
 
+FieldSource fieldSource (const Settings& settings, OutputLayout layout, int slot, Position nominal, bool before, double seconds) noexcept
+{
+    int feed = slot;
+    if (before)
+    {
+        const auto& entry = settings.map (layout, true).slots[static_cast<size_t> (slot)];
+        feed = entry.input (slot);
+        if (layout == OutputLayout::stereo) nominal.azimuth = slot == 0 ? -settings.speakerAngle : settings.speakerAngle;
+        nominal = entry.position (nominal);
+    }
+    if (feed >= 0)
+        nominal = settings.field (layout).resolve (static_cast<size_t> (feed), nominal, seconds);
+    return { feed, nominal };
+}
+
+Trajectory MotionTarget::read (const Settings& settings) const
+{
+    if (channel < 0) return settings;
+    if (const auto* track = settings.field (layout).find (static_cast<size_t> (channel))) return *track;
+
+    const auto channels = toAudioChannelSet (layout);
+    Trajectory result;
+    result.centre = speakerPosition (channels.getTypeOfChannel (channel));
+    if (before)
+        for (int slot = 0; slot < channels.size(); ++slot)
+        {
+            const auto voice = fieldSource (settings, layout, slot, speakerPosition (channels.getTypeOfChannel (slot)), true, 0);
+            if (voice.feed != channel) continue;
+            result.centre = voice.position;
+            break;
+        }
+    return result;
+}
+
 void Speakers::prepare (const juce::AudioChannelSet& layout)
 {
     channels = static_cast<size_t> (layout.size());

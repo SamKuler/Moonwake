@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SpatialMotion.h"
+#include "ObjectMix.h"
 
 #include <array>
 
@@ -14,7 +15,7 @@ public:
     void reset() noexcept;
     float roomRightMix (size_t channel) const noexcept { return drivers[channel].roomMix; }
 
-    // Add one of two independent mono sources. Angles are in degrees, positive right and up.
+    // Add one independent mono source. Angles are in degrees, positive right and up.
     void render (int voice, const float* mono, int count, float azimuth, float elevation,
                  float* const* outputs) noexcept;
 
@@ -49,7 +50,7 @@ private:
         int remaining = 0;
         bool active = false;
     };
-    std::array<Voice, 2> voices {};
+    std::array<Voice, ObjectAudio::ObjectMix::capacity> voices {};
     Ring bed, heights;
     std::array<Driver, maximumOutputChannels> drivers {};
     SpeakerMap edits;

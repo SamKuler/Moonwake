@@ -15,7 +15,7 @@ namespace ObjectAudio::detail
 class NativeHeadphoneFeed
 {
 public:
-    NativeFallback configure (std::span<const ooa_slot> slots)
+    NativeFallback configure (std::span<const ooa_slot> slots, const juce::AudioChannelSet& target)
     {
         voices.clear();
         if (std::ranges::any_of (slots, [] (auto& s) { return s.kind == OOA_OAMD_ISF; }))
@@ -24,9 +24,18 @@ public:
             fallback = NativeFallback::noDynamicObjects;
         else
         {
-            voices.resize (slots.size());
+            // S448 Table 7 groups targets by surround and height counts.
+            // Stereo monitoring uses the 7.1.4 or 9.1.6 virtual room.
+            using Set = juce::AudioChannelSet;
+            const int row = target.getChannelIndexForType (Set::leftSurround) >= 0 ? 1 : 2;
+            const int column = target.size() == 2 || target.getChannelIndexForType (Set::topFrontLeft) >= 0 ? 2
+                             : target.getChannelIndexForType (Set::topSideLeft) >= 0 ? 1 : 0;
+            selectedTrimIndex = row + 3 * column;
             fallback = NativeFallback::none;
         }
+        if (fallback == NativeFallback::none
+            || std::ranges::any_of (slots, [] (auto& s) { return s.kind == OOA_OAMD_BED; }))
+            voices.resize (slots.size());
         return fallback;
     }
 
@@ -35,7 +44,7 @@ public:
                  HeadphoneFrame& result)
     {
         result.fallback = fallback;
-        if (fallback != NativeFallback::none) return;
+        if (voices.empty()) return;
 
         std::vector<ooa_signal_view> signals (info.signal_count);
         for (uint32_t i = 0; i < info.signal_count; ++i)
@@ -53,25 +62,36 @@ public:
         }
 
         const auto count = result.speakers.getNumSamples();
-        result.native.setSize (static_cast<int> (voices.size()), count);
-        result.positions.resize (voices.size());
-        result.lfe.resize (voices.size());
+        const auto exposeVoices = fallback == NativeFallback::none;
+        std::shared_ptr<std::vector<BedSignal>> bedLevels;
+        if (exposeVoices)
+        {
+            result.native.setSize (static_cast<int> (voices.size()), count);
+            result.slots.reserve (voices.size());
+            result.positions.resize (voices.size());
+            result.lfe.resize (voices.size());
+        }
         for (uint32_t i = 0; i < voices.size(); ++i)
         {
             ooa_element_view element {};
             element.struct_size = sizeof (element);
             if (api.frame_element (frame, i, &element) != OOA_OK || element.signal_count != 1)
                 throw std::runtime_error ("Could not read a bound OAMD slot.");
+            const bool bed = element.kind == OOA_OAMD_BED;
+            if (! exposeVoices && ! bed) continue;
             const auto signal = std::ranges::find (signals, element.signal_ids[0], &ooa_signal_view::signal_id);
             if (signal == signals.end() || signal->sample_count != info.sample_count)
                 throw std::runtime_error ("OAMD element has no matching JOC signal.");
 
-            const bool bed = element.kind == OOA_OAMD_BED;
             const auto speaker = bed ? bedSpeaker (element.bed_role) : juce::AudioChannelSet::unknown;
             const auto fixed = bed ? Spatial::speakerPosition (speaker) : Spatial::Position {};
-            result.lfe[i] = element.lfe_bypass || speaker == juce::AudioChannelSet::LFE;
-            auto& positions = result.positions[i];
-            positions.reserve (static_cast<size_t> ((count + HeadphoneFrame::stride - 1) / HeadphoneFrame::stride));
+            const bool lfe = element.lfe_bypass || speaker == juce::AudioChannelSet::LFE;
+            if (exposeVoices)
+            {
+                result.slots.push_back ({ element.element_id, element.dynamic_ordinal, ! bed, speaker });
+                result.lfe[i] = lfe;
+                result.positions[i].reserve (static_cast<size_t> ((count + HeadphoneFrame::stride - 1) / HeadphoneFrame::stride));
+            }
             auto& voice = voices[i];
             auto update = updates.begin();
             const auto advance = [&] (int64_t sample)
@@ -79,35 +99,42 @@ public:
                 while (update != updates.end() && update->begin_sample <= sample)
                 {
                     if (update->element_id == element.element_id && update->activation != OOA_PREVIOUS)
-                        voice.activate (*update, controls, result.lfe[i]);
+                        voice.activate (*update, controls, lfe, selectedTrimIndex);
                     ++update;
                 }
             };
             int written = 0;
+            float peak = 0;
             for (auto [begin, end] : kept)
             {
-                auto* output = result.native.getWritePointer (static_cast<int> (i));
+                auto* output = exposeVoices ? result.native.getWritePointer (static_cast<int> (i)) : nullptr;
                 for (auto sample = begin; sample < end; ++sample, ++written)
                 {
                     advance (sample);
                     const auto t = voice.phase (sample);
-                    if (voice.to.indirect || (voice.from.indirect && t < 1))
-                        result.fallback = NativeFallback::unsupportedControls;
-                    if (written % HeadphoneFrame::stride == 0)
-                        positions.push_back (bed ? fixed : voice.direction (t));
                     const auto offset = static_cast<size_t> (sample - info.start_sample) * signal->sample_stride;
-                    output[written] = signal->samples[offset] * std::lerp (voice.from.gain, voice.to.gain, t);
+                    const auto value = signal->samples[offset] * std::lerp (voice.from.gain, voice.to.gain, t);
+                    if (bed) peak = std::max (peak, std::abs (value));
+                    if (output)
+                    {
+                        if (voice.to.indirect || (voice.from.indirect && t < 1))
+                            result.fallback = NativeFallback::unsupportedControls;
+                        if (written % HeadphoneFrame::stride == 0)
+                            result.positions[i].push_back (bed ? fixed : voice.direction (t));
+                        output[written] = value;
+                    }
                 }
+            }
+            if (bed && written > 0)
+            {
+                if (! bedLevels) bedLevels = std::make_shared<std::vector<BedSignal>>();
+                bedLevels->push_back ({ speaker, peak });
             }
             // A discarded interval can include a complete update or interrupt an earlier ramp.
             advance (info.start_sample + info.sample_count - 1);
         }
-        if (result.fallback != NativeFallback::none)
-        {
-            result.native.setSize (0, 0);
-            result.positions.clear();
-            result.lfe.clear();
-        }
+        result.bed = std::move (bedLevels);
+        if (result.fallback == NativeFallback::unsupportedControls) result.clearVoices();
     }
 
 private:
@@ -137,7 +164,7 @@ private:
         }
     }
 
-    static bool needsRoom (const ooa_update_view& update, std::span<const ooa_control_view> controls)
+    static bool needsRoom (const ooa_update_view& update, std::span<const ooa_control_view> controls, int trimIndex)
     {
         const auto& s = *update.effective_state;
         if (update.slot.kind == OOA_OAMD_DYNAMIC
@@ -145,13 +172,14 @@ private:
                 || s.size.x > 0 || s.size.y > 0 || s.size.z > 0 || s.horizontal_zone != OOA_ZONE_ALL || ! s.elevation_zone))
             return true;
 
-        // Both 7.1.4 and 9.1.6 select S448 trim configuration 8, bypass 5.1 warp
-        // and have 0 dB default trim. LFE and individually exempt slots bypass trim.
+        // Warp applies across 5.1.x even when the slot is exempt from trim.
         for (const auto& c : controls)
-            if (c.source_index == update.source_index && ! c.alternate_id && c.trim_present
-                && c.trim_mode == OOA_TRIM_CUSTOM && ! (c.disable_count && c.disable_for_object[update.slot_index]))
+            if (c.source_index == update.source_index && ! c.alternate_id && c.trim_present)
             {
-                const auto& trim = c.trim_configs[8];
+                if (trimIndex % 3 == 1 && c.warp_mode == 1) return true;
+                if (c.trim_mode != OOA_TRIM_CUSTOM || (c.disable_count && c.disable_for_object[update.slot_index]))
+                    return false;
+                const auto& trim = c.trim_configs[trimIndex];
                 return trim.mode == OOA_TRIM_CUSTOM
                     && (std::abs (trim.surround_db.value) > 0 || std::abs (trim.height_db.value) > 0
                         || std::abs (trim.balance_listener.value) > 0 || std::abs (trim.balance_top_bottom.value) > 0);
@@ -188,12 +216,10 @@ private:
         Spatial::Position direction (float t) const
         {
             const auto p = position (t);
-            auto result = Spatial::fromCartesian ({ 2 * p.x - 1, p.z, 2 * p.y - 1 });
-            result.distance = 1;
-            return result;
+            return Spatial::fromCartesian ({ 2 * p.x - 1, p.z, 2 * p.y - 1 });
         }
 
-        void activate (const ooa_update_view& update, std::span<const ooa_control_view> controls, bool lfe)
+        void activate (const ooa_update_view& update, std::span<const ooa_control_view> controls, bool lfe, int trimIndex)
         {
             // D+1 interpolation starts at the actual preceding sample, even on interruption.
             const auto t = phase (update.begin_sample - 1);
@@ -207,7 +233,7 @@ private:
                 to.gain = static_cast<float> (std::pow (10.0, s.gain_db.value / 20.0));
                 to.point = { static_cast<float> (s.position.x), static_cast<float> (s.position.y),
                              static_cast<float> (s.position.z) };
-                to.indirect = ! lfe && needsRoom (update, controls);
+                to.indirect = ! lfe && needsRoom (update, controls, trimIndex);
                 if (! active) from.point = to.point;
             }
             active = s.active != 0;
@@ -215,6 +241,7 @@ private:
     };
 
     std::vector<Voice> voices;
+    int selectedTrimIndex = 0;
     NativeFallback fallback = NativeFallback::none;
 };
 }

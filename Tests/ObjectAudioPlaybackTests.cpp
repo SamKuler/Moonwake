@@ -1,5 +1,6 @@
 #include "app/PlayerController.h"
 #include "audio/ObjectAudioReader.h"
+#include "audio/AppleSpatialMixer.h"
 #include "fixtures/LibraryAudioBackend.h"
 #include "fixtures/TemporaryDirectoryCleanup.h"
 #include "fixtures/WavServer.h"
@@ -61,24 +62,12 @@ public:
             auto backend = std::make_unique<LibraryAudioBackend>();
             auto* device = backend.get();
             device->addOutput ("Offline 44k", 44100);
-            PluginScannerConfiguration scanner;
-            scanner.executable = juce::File (MOONWAKE_PLUGIN_SCANNER_PATH);
-            scanner.resultDirectory = root.getChildFile ("scan");
-            scanner.candidateProvider = [] (const juce::String&, const juce::FileSearchPath&)
-            { return juce::StringArray { MOONWAKE_TEST_VST3_PATH }; };
+            auto scanner = fixtureScanner (root);
             ObjectAudioPlayer player (std::move (backend), scanner, root.getChildFile ("covers"), root.getChildFile ("cache"));
             const auto presets = root.getChildFile (remote ? "remote-presets" : "local-presets");
             expect (presets.createDirectory().wasOk());
             expect (player.loadState (presets.getChildFile ("state.xml"), presets.getChildFile ("plugins.xml")));
-            expect (player.startPluginScan ({}, PluginScanScope::vst3));
-            expect (await ([&] { return ! player.getPluginScanStatus().scanning; }));
-            const auto plugins = player.getInsertEffectPlugins();
-            if (plugins.size() != 1) { expect (false, player.getPluginScanStatus().message); continue; }
-            std::optional<bool> inserted;
-            player.addPluginByIdentifierAsync (plugins[0].createIdentifierString(),
-                [&] (bool success, const juce::String& error) { inserted = success; expect (success, error); });
-            if (! await ([&] { return inserted.has_value(); }) || ! inserted.value_or (false))
-            { expect (false, "The gain fixture could not be inserted."); continue; }
+            if (! insertGain (player)) continue;
             player.setRemotePlaybackResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
             { resource = server.resource(); return juce::Result::ok(); });
             auto track = local;
@@ -168,6 +157,8 @@ public:
             expect (player.setOutputLayout (OutputLayout::quad).isEmpty());
             expect (await ([&] { return player.getLastStatusMessage().containsIgnoreCase ("unsupported"); }));
             expect (player.getViewState().outputLayout == old);
+            expect (player.takeAudioOutputError().isNotEmpty(), "A failed async layout change must reach the player notification");
+            expect (player.takeAudioOutputError().isEmpty());
             const auto position = player.getCurrentPositionSeconds();
             std::optional<bool> applied;
             expect (player.applyPreset (Kind::listening, stereoPreset, [&] (bool ok, const juce::String& message)
@@ -515,6 +506,30 @@ public:
         }
     }
 private:
+    static PluginScannerConfiguration fixtureScanner (const juce::File& directory)
+    {
+        PluginScannerConfiguration scanner;
+        scanner.executable = juce::File (MOONWAKE_PLUGIN_SCANNER_PATH);
+        scanner.resultDirectory = directory.getChildFile ("scan");
+        scanner.candidateProvider = [] (const juce::String&, const juce::FileSearchPath&)
+        { return juce::StringArray { MOONWAKE_TEST_VST3_PATH }; };
+        return scanner;
+    }
+
+    bool insertGain (ObjectAudioPlayer& player)
+    {
+        expect (player.startPluginScan ({}, PluginScanScope::vst3));
+        expect (await ([&] { return ! player.getPluginScanStatus().scanning; }));
+        const auto plugins = player.getInsertEffectPlugins();
+        if (plugins.size() != 1) { expect (false, player.getPluginScanStatus().message); return false; }
+        auto inserted = std::make_shared<std::optional<bool>>();
+        player.addPluginByIdentifierAsync (plugins[0].createIdentifierString(),
+            [inserted] (bool ok, const juce::String&) { *inserted = ok; });
+        const bool ok = await ([&] { return inserted->has_value(); }) && inserted->value_or (false);
+        expect (ok, player.getLastStatusMessage());
+        return ok;
+    }
+
     void testProgrammeReopen (const juce::File& root, WavServer& server)
     {
         beginTest ("An indexed programme refreshes its address while sharing an unchanged preload");
@@ -580,11 +595,7 @@ private:
 
             const auto directory = root.getChildFile (juce::Uuid().toString());
             expect (directory.createDirectory().wasOk());
-            PluginScannerConfiguration scanner;
-            scanner.executable = juce::File (MOONWAKE_PLUGIN_SCANNER_PATH);
-            scanner.resultDirectory = directory.getChildFile ("scan");
-            scanner.candidateProvider = [] (const juce::String&, const juce::FileSearchPath&)
-            { return juce::StringArray { MOONWAKE_TEST_VST3_PATH }; };
+            auto scanner = fixtureScanner (directory);
             auto backend = std::make_unique<LibraryAudioBackend>();
             auto* device = backend.get();
             device->addOutput ("Offline 44k", 44100);
@@ -593,15 +604,7 @@ private:
             expect (player.loadState (directory.getChildFile ("state.xml"), directory.getChildFile ("plugins.xml")));
             // Only the serial PCM worker should resolve the next track used as the ordering witness.
             if (! listening) expect (player.musicSources().setAudioCachePolicy (true, 0).wasOk());
-            expect (player.startPluginScan ({}, PluginScanScope::vst3));
-            expect (await ([&] { return ! player.getPluginScanStatus().scanning; }));
-            const auto plugins = player.getInsertEffectPlugins();
-            if (plugins.size() != 1) { expect (false, player.getPluginScanStatus().message); continue; }
-            std::optional<bool> inserted;
-            player.addPluginByIdentifierAsync (plugins[0].createIdentifierString(),
-                [&] (bool ok, const juce::String& error) { inserted = ok; expect (ok, error); });
-            if (! await ([&] { return inserted.has_value(); }) || ! inserted.value_or (false))
-            { expect (false, "The gain fixture could not be inserted."); continue; }
+            if (! insertGain (player)) continue;
 
             const auto kind = listening ? Kind::listening : Kind::effectChain;
             if (listening) expect (player.setOutputLayout (OutputLayout::fiveOne).isEmpty());
@@ -921,7 +924,8 @@ private:
             beginTest (remote ? "Remote JOC to 9.1.6" : "Local JOC to 9.1.6");
             auto backend = std::make_unique<LibraryAudioBackend>();
             auto* device = backend.get();
-            ObjectAudioPlayer player (std::move (backend), {}, root.getChildFile ("covers"), root.getChildFile ("wide-cache"));
+            ObjectAudioPlayer player (std::move (backend), fixtureScanner (root), root.getChildFile ("covers"),
+                                      root.getChildFile ("wide-cache"));
             player.setRemotePlaybackResolver ([&] (const TrackSource&, const std::atomic_bool&, ResolvedMusicResource& resource)
             { resource = server.resource(); return juce::Result::ok(); });
             const auto track = remote ? catalogTrack ("wide-top") : TrackMetadataReader().read (file, false);
@@ -961,6 +965,101 @@ private:
                 const bool primary = role == Set::wideLeft || role == Set::topSideRight;
                 expect (primary ? peak > 0.05f : peak < 0.01f, Set::getChannelTypeName (role) + " " + juce::String (peak));
             }
+
+            beginTest (remote ? "Remote JOC keeps its 16-channel insert through monitor swaps"
+                              : "Local JOC keeps its 16-channel insert through monitor swaps");
+            if (! insertGain (player)) continue;
+            auto* gain = player.getEffectPluginForEditor (0);
+            expect (gain && gain->getBusesLayout().getMainInputChannelSet() == target
+                         && gain->getBusesLayout().getMainOutputChannelSet() == target);
+            if (! gain) continue;
+            const std::vector<int> headphones { 12, 3 };
+            for (const auto mode : { MonitorMode::binaural, MonitorMode::apple, MonitorMode::speakers })
+            {
+                if (mode == MonitorMode::apple && ! AppleSpatialMixer::available()) continue;
+                const auto position = player.getCurrentPositionSeconds();
+                const auto error = player.setMonitorMode (mode);
+                expect (error.isEmpty(), error);
+                if (error.isNotEmpty()) break;
+                if (mode == MonitorMode::binaural)
+                    expect (player.setOutputRouting (headphones).isEmpty());
+                const bool direct = mode == MonitorMode::speakers;
+                expect (player.getAudioDeviceSettings().outputRouting == (direct ? ports : headphones));
+                expect (player.getEffectPluginForEditor (0) == gain && player.isPlaying());
+                expectWithinAbsoluteError (player.getCurrentPositionSeconds(), position, 1.0 / 48000);
+                expectEquals (player.getVisualiser().snapshot().channelLabels.size(), 16);
+                expectEquals (player.getMonitorVisualiser().snapshot().channelLabels.size(), direct ? 16 : 2);
+                std::array<float, 16> measured {};
+                for (int block = 0; block < 8; ++block)
+                {
+                    device->renderPhysicalOutputs (output);
+                    for (int ch = 0; ch < 16; ++ch)
+                    {
+                        auto& level = measured[static_cast<size_t> (ch)];
+                        level = std::max (level, output.getMagnitude (ch, 0, 256));
+                    }
+                }
+                if (! direct)
+                {
+                    for (int port = 0; port < 16; ++port)
+                        expect (port == headphones[0] || port == headphones[1]
+                                    ? measured[static_cast<size_t> (port)] > 0.0001f
+                                    : measured[static_cast<size_t> (port)] == 0.f, "Port " + juce::String (port));
+                }
+                else
+                    for (const auto role : { Set::wideLeft, Set::topSideRight })
+                        expect (measured[static_cast<size_t> (15 - target.getChannelIndexForType (role))] > 0.01f);
+            }
+
+           #if MOONWAKE_OOA_HAS_716_914
+            beginTest (remote ? "Remote JOC switches between distinct 14-channel mixes"
+                              : "Local JOC switches between distinct 14-channel mixes");
+            for (const auto layout : { OutputLayout::nineOneFour, OutputLayout::sevenOneSix })
+            {
+                const auto position = player.getCurrentPositionSeconds();
+                const auto error = player.setOutputLayout (layout);
+                expect (error.isEmpty(), error);
+                if (! await ([&] { return player.getOutputLayout() == layout; }))
+                {
+                    expect (false, toString (layout) + " " + player.getLastStatusMessage());
+                    continue;
+                }
+                expect (player.isPlaying());
+                expectWithinAbsoluteError (player.getCurrentPositionSeconds(), position, 1.0 / 48000);
+                const auto bus = toAudioChannelSet (layout);
+                const auto* insert = player.getEffectPluginForEditor (0);
+                expect (insert && insert->getBusesLayout().getMainInputChannelSet() == bus
+                               && insert->getBusesLayout().getMainOutputChannelSet() == bus);
+                const auto routing = player.getAudioDeviceSettings().outputRouting;
+                expectEquals (static_cast<int> (routing.size()), 14);
+                if (routing.size() != 14) continue;
+                peaks.fill (0.f);
+                for (int block = 0; block < 8; ++block)
+                {
+                    juce::UnitTestAllocationChecker allocations (*this);
+                    device->renderPhysicalOutputs (output);
+                    for (int c = 0; c < bus.size(); ++c)
+                    {
+                        const auto port = routing[static_cast<size_t> (c)];
+                        if (! juce::isPositiveAndBelow (port, output.getNumChannels())) continue;
+                        auto& peak = peaks[static_cast<size_t> (c)];
+                        peak = std::max (peak, output.getMagnitude (port, 0, output.getNumSamples()));
+                    }
+                }
+                for (int c = 0; c < bus.size(); ++c)
+                {
+                    const auto role = bus.getTypeOfChannel (c);
+                    const auto level = peaks[static_cast<size_t> (c)];
+                    // A fully elevated point stays on the upper plane, including
+                    // when it lies halfway between two height speakers.
+                    const bool audible = layout == OutputLayout::nineOneFour
+                        ? role == Set::wideLeft || role == Set::topFrontRight || role == Set::topRearRight
+                        : role == Set::left || role == Set::leftSurroundSide || role == Set::topSideRight;
+                    expect (audible ? level > 0.01f : level < 0.01f,
+                            toString (layout) + " " + Set::getChannelTypeName (role) + " " + juce::String (level));
+                }
+            }
+           #endif
         }
     }
 #endif

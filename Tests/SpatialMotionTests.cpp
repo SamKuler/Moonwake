@@ -113,6 +113,35 @@ public:
         expect (entering > 0.01f);
         expectWithinAbsoluteError (entering, leaving, 0.002f);
 
+        beginTest ("Motion changes preserve both sources at the current media time, including near the rear seam");
+        for (float distance : { .25f, .7f, 2.14f, 4.f })
+        {
+            auto moving = s;
+            moving.mode = Mode::pair;
+            moving.motion = Motion::still;
+            moving.centre = { 179.f, 44.f, distance };
+            moving.width = 92.6f;
+            moving.rotation = -4.3f;
+            double time = 197.16;
+            for (const auto next : { Motion::flyBy, Motion::orbit, Motion::pendulum, Motion::custom, Motion::still })
+            {
+                const auto beforePair = sources (moving, at (moving, time));
+                changeMotion (moving, next, time);
+                moving = sanitise (moving);
+                const auto afterPair = sources (moving, at (moving, time));
+                for (size_t channel : { 0u, 1u }) expectPosition (afterPair[channel], beforePair[channel]);
+                time += 1.34;
+                const auto p = at (moving, time);
+                changePeriod (moving, moving.period * .75f, time);
+                expectPosition (at (moving, time), p);
+                expectPosition (at (moving, time + moving.period), p);
+                if (next == Motion::still) expectPosition (at (moving, time + .5), moving.centre);
+                else expect (at (moving, time + .5) != p);
+                time += .5;
+            }
+            expect (moving.path == s.path);
+        }
+
         beginTest ("Out-of-range edits become stable, finite settings for audio and storage");
         s.period = std::numeric_limits<float>::quiet_NaN();
         s.pathSize = 33;
