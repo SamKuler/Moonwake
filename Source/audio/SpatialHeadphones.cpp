@@ -44,7 +44,7 @@ void Headphones::reset() noexcept
 }
 
 void Headphones::render (std::span<const Voice> voices, int count, const Parameters& settings,
-                         float* left, float* right, float roll) noexcept
+                         float* left, float* right, float roll, const HrtfProfile* hrtf) noexcept
 {
     // Keep the mix separate from the input planes until both ears have consumed every slot.
     float a[Binaural::blockSize] {}, b[Binaural::blockSize] {};
@@ -55,7 +55,7 @@ void Headphones::render (std::span<const Voice> voices, int count, const Paramet
         // The per-voice filter crossfade smooths source motion and listener motion together.
         const auto p = voice.samples == nullptr ? Position {}
             : relativeToListener ({ voice.azimuth, voice.elevation }, settings.yaw, settings.pitch, roll);
-        ears.render (static_cast<int> (i), voice.samples, count, p.azimuth, p.elevation, a, b);
+        ears.render (static_cast<int> (i), voice.samples, count, p.azimuth, p.elevation, a, b, hrtf);
     }
 
     if (initial)
@@ -84,12 +84,11 @@ void Headphones::render (std::span<const Voice> voices, int count, const Paramet
     for (const auto& voice : voices)
         if (voice.lfe && voice.samples != nullptr)
         {
-            Ops::addWithMultiply (a, voice.samples, 0.5f, count);
-            Ops::addWithMultiply (b, voice.samples, 0.5f, count);
+            Ops::addWithMultiply (a, voice.samples, lfeFold, count);
+            Ops::addWithMultiply (b, voice.samples, lfeFold, count);
         }
 
-    // Fixed 6 dB near-ear headroom preserves relative programme levels as slots go quiet.
-    Ops::copyWithMultiply (left, a, 0.5f, count);
-    Ops::copyWithMultiply (right, b, 0.5f, count);
+    Ops::copyWithMultiply (left, a, outputGain, count);
+    Ops::copyWithMultiply (right, b, outputGain, count);
 }
 }

@@ -1,4 +1,8 @@
 #include "audio/SpatialBinaural.h"
+#include "audio/HrtfProfile.h"
+#include "audio/HeadphonePage.h"
+#include "audio/SpatialPanner.h"
+#include "fixtures/TemporaryDirectoryCleanup.h"
 #include <juce_core/juce_core.h>
 #include <numeric>
 
@@ -141,6 +145,130 @@ public:
         expect (difference (initial, final, 384, 400) > 0.1f);
         expect (difference (initial, moved, 384, 400) < 0.1f);
         expect (difference (final, moved, 640) < 1.0e-6f);
+        checkPersonalProfile();
+    }
+
+    void checkPersonalProfile()
+    {
+        using namespace Spatial;
+        beginTest ("Import validates a SOFA file and restores the stored copy independently of its source");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                              .getNonexistentChildFile ("MoonwakeHrtf", {}, true);
+        expect (root.createDirectory().wasOk());
+        const auto fixture = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/Hrtf/asymmetric.sofa");
+        const auto file = root.getChildFile ("Listener.sofa");
+        expect (fixture.copyFileTo (file));
+        Settings original;
+        const auto result = HrtfProfile::install (root, file, original);
+        expect (result.wasOk(), result.getErrorMessage());
+        if (result.failed()) { expect (deleteTestDirectory (root)); return; }
+        expect (HrtfProfile::installed (root).contains (original.hrtfId));
+        expect (file.replaceWithText ("invalid SOFA"));
+        const auto active = original.hrtf;
+        expect (HrtfProfile::install (root, file, original).failed());
+        expect (active == original.hrtf);
+        Settings settings;
+        settings.hrtfId = original.hrtfId;
+        expect (HrtfProfile::restore (root, settings).wasOk());
+        expect (settings.hrtf != nullptr);
+        if (! settings.hrtf) { expect (deleteTestDirectory (root)); return; }
+
+        beginTest ("SOFA azimuth and asymmetric Data.Delay reach the virtual pair at the device rate");
+        Panner panner;
+        panner.prepare (juce::AudioChannelSet::stereo(), 48000);
+        panner.setMonitorMode (MonitorMode::before);
+        settings.speakerAngle = 90;
+        panner.setSettings (settings);
+        constexpr int count = Binaural::blockSize;
+        juce::AudioBuffer<float> output (2, count);
+        const auto render = [&] (int side)
+        {
+            panner.reset();
+            output.clear();
+            output.setSample (side, 0, 1.f);
+            juce::UnitTestAllocationChecker guard (*this);
+            panner.process (output, 0, count, 0);
+        };
+        const auto peak = [&] (int side)
+        {
+            const auto* signal = output.getReadPointer (side);
+            return static_cast<int> (std::max_element (signal, signal + count) - signal);
+        };
+        render (1);
+        expectEquals (peak (0) - peak (1), 12);
+        expect (output.getMagnitude (1, 0, count) > 2.5f * output.getMagnitude (0, 0, count));
+        render (0);
+        expectEquals (peak (1) - peak (0), 24);
+        expect (output.getMagnitude (0, 0, count) > 3.f * output.getMagnitude (1, 0, count));
+        const juce::AudioBuffer<float> reference (output);
+        settings.speakerAngle = 30;
+        panner.setSettings (settings);
+        render (0);
+        const auto intermediate = peak (1) - peak (0);
+        expect (intermediate > 0 && intermediate < 24);
+
+        beginTest ("Virtual beds and a native object at the same position share the personal filters");
+        HeadphonePage page {};
+        page.pcm.setSize (maximumOutputChannels + 1, count);
+        page.pcm.clear();
+        page.pcm.setSample (0, 0, 1);
+        const auto compare = [&]
+        {
+            panner.reset();
+            panner.setSettings (settings);
+            output.clear();
+            {
+                juce::UnitTestAllocationChecker guard (*this);
+                panner.monitor (output, 0, count, page, 0);
+            }
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                output.addFrom (ch, 0, reference, ch, 0, count, -1.f);
+                expect (output.getMagnitude (ch, 0, count) < 1.e-5f);
+            }
+        };
+        for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne,
+                                   OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })
+        {
+            page.layout = layout;
+            settings.map (layout, true).slots[0].setPosition ({ -90, 0 });
+            compare();
+        }
+        auto frame = std::make_shared<ObjectAudio::HeadphoneFrame>();
+        frame->native.setSize (1, count);
+        frame->positions = { { { -90, 0 } } };
+        frame->lfe = { false };
+        page.controls.resize (count / HeadphonePage::stride, { frame, 0 });
+        page.pcm.clear();
+        page.pcm.setSample (maximumOutputChannels, 0, 1);
+        compare();
+        expect (panner.status().native);
+
+        beginTest ("Returning to MIT KEMAR crossfades a stationary source and damaged storage falls back");
+        Binaural ears;
+        ears.prepare (44100);
+        Signal tone;
+        tone.fill (0.25f);
+        const auto steady = [&] (bool change)
+        {
+            Ears out;
+            ears.reset();
+            juce::UnitTestAllocationChecker guard (*this);
+            for (size_t i = 0; i < tone.size(); i += count)
+                ears.render (0, tone.data() + i, count, 90, 0, out.left.data() + i, out.right.data() + i,
+                             change && i < 384 ? settings.hrtf.get() : nullptr);
+            return out.right;
+        };
+        const auto kemar = steady (false);
+        const auto changed = steady (true);
+        expect (difference (kemar, changed, 256, 384) > 0.01f);
+        expect (std::abs (changed[384] - changed[383]) < 0.005f);
+        expect (difference (kemar, changed, 640) < 1.e-6f);
+        const auto copy = root.getChildFile ("HRTFs").getChildFile (settings.hrtfId + ".sofa");
+        expect (copy.replaceWithText ("invalid SOFA"));
+        expect (HrtfProfile::restore (root, settings).failed());
+        expect (! settings.hrtf && settings.hrtfId.isEmpty());
+        expect (deleteTestDirectory (root));
     }
 };
 

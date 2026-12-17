@@ -1,8 +1,11 @@
 #include "audio/HeadMotionReference.h"
 #include "audio/HeadTrackerHID.h"
+#include "audio/MonitorRenderer.h"
+#include "audio/AppleSpatialMixer.h"
 #include "audio/SpatialPanner.h"
 #include "audio/SpatialHeadphones.h"
 #include "audio/HeadphonePage.h"
+#include "fixtures/LibraryAudioBackend.h"
 
 #include <cmath>
 
@@ -79,8 +82,9 @@ public:
         expect (pose.load() == neutral);
         receiver.connection (false);
         receiver.receive (turn, 2., 2.);
-        expect (! pose.load().live());
+        expect (pose.load().state == TrackingState::noSensor);
         receiver.connection (true);
+        expect (pose.load().state == TrackingState::waiting);
         receiver.receive (turn, 2.05, 2.05);
         expect (pose.load() == neutral);
         receiver.recenter();
@@ -93,6 +97,41 @@ public:
         receiver.stop();
         receiver.receive (tilted, 2.3, 2.3);
         expect (pose.load().state == TrackingState::denied);
+
+        beginTest ("Stationary sensor noise holds the binaural filters while slow movement accumulates");
+        {
+            std::atomic<HeadPose> output {};
+            MotionReceiver sensor (output);
+            sensor.receive (initial, 5., 5.);
+            for (int n = 1; n <= 80; ++n)
+            {
+                const auto t = 5. + n * .01;
+                const auto noise = simd_quaternion ((n % 2 ? .04 : -.04) * radians, z);
+                sensor.receive (simd_mul (initial, noise), t, t);
+            }
+            expect (output.load() == neutral);
+            sensor.check (5.81, TrackingState::waiting);
+            expect (output.load().live());
+            expect (sensor.statistics().samples == 81 && sensor.statistics().updates == 1);
+            for (int n = 1; n <= 20; ++n)
+                sensor.receive (simd_mul (initial, simd_quaternion (-n * .02 * radians, z)), 6. + n * .01, 6. + n * .01);
+            expectWithinAbsoluteError (output.load().yawDegrees(), .4f, .1f);
+            sensor.receive (simd_quaternion (0., 0., 0., 0.), 6.21, 6.21);
+            expectWithinAbsoluteError (output.load().yawDegrees(), .4f, .1f);
+            sensor.receive (turn, 6.22, 6.22);
+            expect (output.load() == right);
+            expect (sensor.statistics().invalid == 1 && sensor.statistics().timeouts == 0);
+            sensor.check (7., TrackingState::waiting);
+            sensor.check (7.2, TrackingState::waiting);
+            expect (sensor.statistics().timeouts == 1);
+        }
+
+        for (auto mode : { MonitorMode::binaural, MonitorMode::apple })
+            if (mode != MonitorMode::apple || AppleSpatialMixer::available())
+            {
+                checkMovingStereo (mode);
+                checkLiveRoute (mode, right);
+            }
 
         beginTest ("The Bluetooth output, sensor serial and v1 tracker identity must select the same headphones");
         const HID::Address address { 2, 0x11, 0x22, 0x33, 0x44, 0xab };
@@ -150,12 +189,78 @@ public:
     }
 
 private:
+    void checkLiveRoute (MonitorMode mode, HeadPose turn)
+    {
+        beginTest (monitorModeDisplayName (mode) + " tracks the headphone output across library and live inputs");
+        auto backend = std::make_unique<LibraryAudioBackend> (2);
+        auto& device = *backend;
+        AudioEngine engine (std::move (backend));
+        expect (engine.initialise().isEmpty());
+        expect (engine.setMonitorMode (mode).isEmpty());
+        // Supply a calibrated sensor without opening a physical tracker or a capture device.
+        auto& tracker = engine.headTracking();
+        tracker.pose.store (turn);
+        const auto attachments = device.callbackAttachments;
+        expect (engine.selectLiveInput ("fixture-input").isEmpty());
+        expect (engine.supportsHeadTracking() && tracker.read() == turn);
+        expectEquals (device.callbackAttachments, attachments);
+        expect (engine.setOutputLayout (OutputLayout::nineOneFour).isEmpty());
+        expect (engine.getDeviceOutputLayout() == OutputLayout::stereo && tracker.read() == turn);
+        expect (engine.selectLiveInput ({}).isEmpty());
+        expect (tracker.read() == turn);
+        expect (engine.setOutputLayout (OutputLayout::stereo).isEmpty());
+        expect (engine.selectLiveInput ("fixture-input").isEmpty());
+        expect (engine.setMonitorMode (MonitorMode::speakers).isEmpty());
+        expect (! engine.supportsHeadTracking() && tracker.read().state == TrackingState::off);
+    }
+
+    void checkMovingStereo (MonitorMode mode)
+    {
+        beginTest (monitorModeDisplayName (mode) + " keeps stereo audio continuous during live head turns");
+        constexpr int rate = 48000, size = 128;
+        MonitorRenderer renderer;
+        const auto setup = renderer.prepare (mode, juce::AudioChannelSet::stereo(), rate, size);
+        if (! setup.wasOk()) { expect (false, setup.getErrorMessage()); return; }
+        std::atomic<HeadPose> pose {};
+        MotionReceiver sensor (pose);
+        Settings settings;
+        juce::AudioBuffer<float> input (2, size), out (2, size);
+        input.clear();
+        double next = 0;
+        int silent = 0;
+        bool valid = true;
+        float peak = 0;
+        for (int b = 0; b < 750; ++b)
+        {
+            const auto seconds = static_cast<double> (b * size) / rate;
+            if (seconds >= next)
+            {
+                sensor.receive (simd_quaternion (std::sin (next * 5), simd_double3 { 0, 0, 1 }), 1 + next, 1 + seconds);
+                next += .01;
+            }
+            for (int i = 0; i < size; ++i)
+                input.setSample (0, i, .2f * static_cast<float> (std::sin ((b * size + i) * .13)));
+            {
+                juce::UnitTestAllocationChecker check (*this);
+                valid &= renderer.process (input, out, size, settings, pose.load());
+            }
+            const float level = out.getMagnitude (0, size);
+            valid &= std::isfinite (level);
+            peak = std::max (level, peak);
+            if (b * size > renderer.latencySamples() + 2048 && level < 1.e-5f) ++silent;
+        }
+        expect (sensor.statistics().updates > 160);
+        expect (valid && peak > .001f && peak < 1.f);
+        expectEquals (silent, 0);
+    }
+
     void checkRenderer (int kind, HeadPose pose)
     {
         Panner engine;
         engine.prepare (juce::AudioChannelSet::stereo(), 48000);
+        engine.setMonitorMode (MonitorMode::before);
         Settings settings;
-        settings.headphones = true;
+        settings.bypassed = kind != 0;
         settings.mode = Mode::point;
         settings.yaw = -35;
         settings.centre.azimuth = 90;

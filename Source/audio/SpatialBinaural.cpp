@@ -1,4 +1,5 @@
 #include "SpatialBinaural.h"
+#include "HrtfProfile.h"
 #include <juce_dsp/juce_dsp.h>
 #include <numeric>
 
@@ -10,25 +11,15 @@ namespace Spatial
 {
 namespace
 {
-constexpr int nativeLength = 128;
-constexpr double nativeRate = 44100.0;
-
-struct Ear
-{
-    float arrival;
-    std::int16_t samples[nativeLength];
-};
+constexpr int nativeLength = HrtfProfile::length;
+constexpr double nativeRate = HrtfProfile::rate;
+using Ear = HrtfProfile::Ear;
 using Measurement = Ear[2];
 struct Ring { int offset, directions; };
 
 #include "../../ThirdParty/mit-kemar/KemarDiffuse.inc"
 
-struct Neighbour
-{
-    const Ear* pair;
-    size_t swap;
-    float weight;
-};
+using Neighbour = HrtfProfile::Neighbour;
 
 std::array<Neighbour, 4> neighbours (float azimuth, float elevation) noexcept
 {
@@ -94,11 +85,16 @@ void Binaural::prepare (double sampleRate, size_t voiceCount)
         voice.history.resize (length - 1 + blockSize);
     }
 
-    // One windowed-sinc bank handles fractional arrival times and conversion to the device rate.
-    const auto cutoff = static_cast<float> (0.5 * std::min (sampleRate, nativeRate));
+    phases = HrtfKernel::create (nativeRate, sampleRate, 1.0 / 32768);
+    reset();
+}
+
+HrtfKernel::Bank HrtfKernel::create (double inputRate, double outputRate, double gain)
+{
+    const auto cutoff = static_cast<float> (0.5 * std::min (inputRate, outputRate));
     const auto sinc = juce::dsp::FilterDesign<float>::designFIRLowpassWindowMethod (
-        cutoff, nativeRate * phaseCount, width * phaseCount, juce::dsp::WindowingFunction<float>::hann);
-    phases.resize (phaseCount);
+        cutoff, inputRate * phaseCount, width * phaseCount, juce::dsp::WindowingFunction<float>::hann);
+    Bank phases (phaseCount);
     for (size_t phase = 0; phase < phases.size(); ++phase)
     {
         auto& coefficients = phases[phase];
@@ -107,9 +103,9 @@ void Binaural::prepare (double sampleRate, size_t voiceCount)
 
         // Preserve frequency-response gain when changing the number of impulse samples.
         const auto sum = std::accumulate (coefficients.begin(), coefficients.end(), 0.0);
-        for (auto& c : coefficients) c *= static_cast<float> (sourceStep / (32768.0 * sum));
+        for (auto& c : coefficients) c *= static_cast<float> (gain * (inputRate / outputRate) / sum);
     }
-    reset();
+    return phases;
 }
 
 void Binaural::reset() noexcept
@@ -121,9 +117,10 @@ void Binaural::reset() noexcept
     }
 }
 
-void Binaural::interpolate (Filter& filter, float azimuth, float elevation) const noexcept
+void Binaural::interpolate (Filter& filter, float azimuth, float elevation, const HrtfProfile* profile) const noexcept
 {
-    const auto points = neighbours (azimuth, elevation);
+    constexpr int width = HrtfKernel::width, phaseCount = HrtfKernel::phaseCount;
+    const auto points = profile ? profile->neighbours (azimuth, elevation) : neighbours (azimuth, elevation);
     for (size_t ear = 0; ear < 2; ++ear)
     {
         auto& taps = filter[ear];
@@ -162,7 +159,7 @@ void Binaural::interpolate (Filter& filter, float azimuth, float elevation) cons
 }
 
 void Binaural::render (int voice, const float* mono, int count, float azimuth, float elevation,
-                       float* left, float* right) noexcept
+                       float* left, float* right, const HrtfProfile* profile) noexcept
 {
     auto& state = voices[static_cast<size_t> (voice)];
     // Unused object slots and quiet height channels need only drain their last impulse.
@@ -174,9 +171,11 @@ void Binaural::render (int voice, const float* mono, int count, float azimuth, f
     const auto tail = state.current.front().size() - 1;
     state.tailFrames = silent ? std::max (0, state.tailFrames - count) : static_cast<int> (tail);
     const bool moved = ! juce::exactlyEqual (azimuth, state.azimuth) || ! juce::exactlyEqual (elevation, state.elevation);
-    if (! silent && (! active || (state.remaining == 0 && moved)))
+    const auto revision = profile ? profile->revision() : 0;
+    if (! silent && (! active || (state.remaining == 0 && (moved || state.profile != revision))))
     {
-        interpolate (active ? state.target : state.current, azimuth, elevation);
+        interpolate (active ? state.target : state.current, azimuth, elevation, profile);
+        state.profile = revision;
         state.remaining = active ? fadeFrames : 0;
         state.azimuth = azimuth;
         state.elevation = elevation;

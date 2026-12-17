@@ -1169,6 +1169,8 @@ add_executable(MoonwakeTests
         Tests/OutputStageTests.cpp
         Tests/SpatialRoomViewTests.cpp
         Tests/SpatialMotionTests.cpp
+        Tests/AppleSpatialMixerTests.cpp
+        Tests/MonitorRendererTests.cpp
         Tests/SpatialSpeakersTests.cpp
         Tests/SpatialBinauralTests.cpp
         Tests/VirtualSpeakersTests.cpp

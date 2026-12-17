@@ -1,0 +1,6 @@
+https://github.com/hoene/libmysofa/tree/6cc5b15a73e9bd97810d03767082edda7f315881
+v1.3.5, BSD-3-Clause (LICENSE)
+
+Moonwake builds the HDF5 reader, SimpleFreeFieldHRIR validation and coordinate
+helpers. The source subset retains upstream layout and license notices.
+Trailing whitespace was trimmed.

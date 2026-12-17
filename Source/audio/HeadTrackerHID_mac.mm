@@ -97,29 +97,58 @@ IOReturn setMode (IOHIDDeviceRef device, uint8_t mode)
     const uint8_t bytes[] { 1, mode };
     return IOHIDDeviceSetReport (device, kIOHIDReportTypeFeature, 1, bytes, 2);
 }
+
+IOHIDManagerRef sensorManager()
+{
+    const auto manager = IOHIDManagerCreate (nullptr, kIOHIDManagerOptionIndependentDevices);
+    if (manager)
+        IOHIDManagerSetDeviceMatching (manager, (__bridge CFDictionaryRef) @{
+            @kIOHIDPrimaryUsagePageKey: @0x20, @kIOHIDPrimaryUsageKey: @0xe1
+        });
+    return manager;
+}
 }
 
-std::unique_ptr<Tracker> Tracker::forOutput (const juce::String& uid, MotionReceiver& receiver)
+Discovery::Discovery (const juce::String& uid) : address (bluetoothAddress (uid))
 {
-    const auto address = bluetoothAddress (uid);
-    if (! address) return {};
-
-    const auto manager = IOHIDManagerCreate (nullptr, kIOHIDManagerOptionIndependentDevices);
-    if (! manager) return {};
-    IOHIDManagerSetDeviceMatching (manager, (__bridge CFDictionaryRef) @{
-        @kIOHIDPrimaryUsagePageKey: @0x20, @kIOHIDPrimaryUsageKey: @0xe1
-    });
+    if (! address) return;
+    manager = sensorManager();
+    if (! manager) return;
     NSSet* devices = CFBridgingRelease (IOHIDManagerCopyDevices (manager));
     for (id object in devices)
     {
         const auto device = (__bridge IOHIDDeviceRef) object;
-        if (! matches (device, *address) || ! standardLayout (device)) continue;
-        std::unique_ptr<Tracker> tracker (new Tracker (manager, *address, receiver));
-        if (! tracker->startThread()) receiver.fail (TrackingState::failed);
-        return tracker;
+        if (matches (device, *address) && standardLayout (device)) { found = true; break; }
     }
+    IOHIDManagerRegisterDeviceMatchingCallback (manager, [] (void* ctx, IOReturn result, void*, IOHIDDeviceRef device)
+    {
+        auto& watcher = *static_cast<Discovery*> (ctx);
+        if (result == kIOReturnSuccess && matches (device, *watcher.address) && standardLayout (device))
+            watcher.found = true;
+    }, this);
+    IOHIDManagerScheduleWithRunLoop (manager, CFRunLoopGetMain(), kCFRunLoopDefaultMode);
+}
+
+Discovery::~Discovery() { stopWatching(); }
+
+void Discovery::stopWatching()
+{
+    if (! manager) return;
+    IOHIDManagerUnscheduleFromRunLoop (manager, CFRunLoopGetMain(), kCFRunLoopDefaultMode);
     CFRelease (manager);
-    return {};
+    manager = nullptr;
+    found = false;
+}
+
+std::unique_ptr<Tracker> Discovery::start (MotionReceiver& receiver)
+{
+    stopWatching();
+    // The worker owns its run loop and handles subsequent reconnects.
+    const auto devices = sensorManager();
+    if (! devices) { receiver.fail (TrackingState::failed); return {}; }
+    std::unique_ptr<Tracker> tracker (new Tracker (devices, *address, receiver));
+    if (! tracker->startThread()) receiver.fail (TrackingState::failed);
+    return tracker;
 }
 
 Tracker::Tracker (IOHIDManagerRef devices, Address selected, MotionReceiver& destination)

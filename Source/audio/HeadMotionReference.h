@@ -38,7 +38,7 @@ private:
     std::optional<simd_quatd> reference;
 };
 
-// The operation queue can finish delivering a sample after cancellation.
+// A sensor callback can finish delivering a sample after cancellation.
 // Only the message thread and the motion queue take this mutex.
 struct MotionReceiver
 {
@@ -48,9 +48,22 @@ struct MotionReceiver
     std::atomic<HeadPose>* sink;
     Spatial::HeadMotionReference reference;
     double latest = 0;
+    std::optional<simd_quatd> published;
     uint8_t frame = 0;
     bool connected = true;
     static constexpr double timeLimit = .5;
+
+    struct Statistics
+    {
+        uint64_t samples = 0, updates = 0, invalid = 0, timeouts = 0, disconnects = 0;
+        double maxGap = 0, maxAge = 0;
+    } stats;
+
+    Statistics statistics()
+    {
+        const std::lock_guard lock (mutex);
+        return stats;
+    }
 
     void stop()
     {
@@ -61,6 +74,7 @@ struct MotionReceiver
     void clear (TrackingState status)
     {
         reference.reset();
+        published.reset();
         latest = 0;
         if (sink) sink->store ({ status });
     }
@@ -68,14 +82,18 @@ struct MotionReceiver
     void connection (bool present)
     {
         const std::lock_guard lock (mutex);
+        if (connected && ! present) ++stats.disconnects;
         connected = present;
-        if (! present && sink && sink->load().state != TrackingState::denied) clear (TrackingState::waiting);
+        if (! sink || sink->load().state == TrackingState::denied) return;
+        if (! present) clear (TrackingState::noSensor);
+        else if (sink->load().state == TrackingState::noSensor) clear (TrackingState::waiting);
     }
 
     void recenter()
     {
         const std::lock_guard lock (mutex);
         reference.reset();
+        published.reset();
         if (sink && sink->load().live()) sink->store ({ TrackingState::tracking });
     }
 
@@ -85,7 +103,10 @@ struct MotionReceiver
         if (authorization == TrackingState::denied)
             clear (TrackingState::denied);
         else if (latest > 0 && now - latest > timeLimit)
+        {
+            ++stats.timeouts;
             clear (TrackingState::waiting);
+        }
         else if (sink && sink->load().state == TrackingState::permission && authorization == TrackingState::waiting)
             clear (TrackingState::waiting);
     }
@@ -99,11 +120,33 @@ struct MotionReceiver
     void receive (simd_quatd attitude, double timestamp, double now, uint8_t referenceFrame = 0)
     {
         const std::lock_guard lock (mutex);
-        if (! sink || ! connected || sink->load().state == TrackingState::denied
-            || timestamp <= latest || now - timestamp > timeLimit) return;
-        if (frame != referenceFrame || (latest > 0 && timestamp - latest > timeLimit)) reference.reset();
+        if (! sink || ! connected || sink->load().state == TrackingState::denied || timestamp <= latest) return;
+        const double length = simd_length (attitude);
+        if (! std::isfinite (timestamp) || ! std::isfinite (length) || length < 1.e-8)
+        {
+            ++stats.invalid;
+            return;
+        }
+        stats.maxAge = std::max (stats.maxAge, now - timestamp);
+        if (now - timestamp > timeLimit) return;
+        ++stats.samples;
+        const double gap = latest > 0 ? timestamp - latest : 0.;
+        stats.maxGap = std::max (stats.maxGap, gap);
+        if (gap > timeLimit) ++stats.timeouts;
+        if (frame != referenceFrame || gap > timeLimit)
+        {
+            reference.reset();
+            published.reset();
+        }
         frame = referenceFrame;
         latest = timestamp;
+        // Measure from the last published orientation so slow turns accumulate.
+        // q and -q represent the same rotation, including at the yaw seam.
+        attitude = simd_normalize (attitude);
+        constexpr auto halfAngle = .1 * std::numbers::pi / 360.;
+        if (published && std::abs (simd_dot (published->vector, attitude.vector)) > std::cos (halfAngle)) return;
+        published = attitude;
+        ++stats.updates;
         sink->store (reference.measure (attitude), std::memory_order_relaxed);
     }
 };

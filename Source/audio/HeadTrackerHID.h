@@ -20,10 +20,31 @@ std::optional<Address> bluetoothAddress (const juce::String& uid);
 bool paired (std::span<const uint8_t> info, const Address&);
 std::optional<Sample> decode (std::span<const uint8_t> input);
 
+class Tracker;
+
+// Bluetooth audio and the motion service may be published in either order.
+// Keep discovery on the main run loop until the selected output is present.
+class Discovery
+{
+public:
+    explicit Discovery (const juce::String& outputUID);
+    ~Discovery();
+    Discovery (const Discovery&) = delete;
+    Discovery& operator= (const Discovery&) = delete;
+    bool available() const { return found; }
+    std::unique_ptr<Tracker> start (MotionReceiver&);
+
+private:
+    void stopWatching();
+    std::optional<Address> address;
+    IOHIDManagerRef manager = nullptr;
+    bool found = false;
+};
+
 class Tracker final : private juce::Thread
 {
 public:
-    static std::unique_ptr<Tracker> forOutput (const juce::String& uid, MotionReceiver&);
+    friend class Discovery;
     ~Tracker() override;
 
 private:

@@ -9,7 +9,7 @@ namespace juce { class String; }
 
 namespace Spatial
 {
-enum class TrackingState : int16_t { off, waiting, permission, tracking, denied, hidDenied, unavailable, failed };
+enum class TrackingState : int16_t { off, waiting, permission, tracking, denied, hidDenied, unavailable, failed, noSensor };
 
 // One lock-free snapshot shared by the 3D view and both binaural paths.
 // Signed hundredths of a degree cover a full turn on each axis.
@@ -44,6 +44,7 @@ public:
     void start (const juce::String& outputUID);
     void stop();
     void recenter();
+    [[nodiscard]] juce::String diagnostics() const;
 
    #else
     void start (const juce::String&) {}
