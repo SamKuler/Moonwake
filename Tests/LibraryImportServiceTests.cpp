@@ -559,13 +559,22 @@ public:
                     completed = true;
                 }));
 
-            // Leave queued progress and completion callbacks undispatched while metadata and artwork finish.
+            // TemporaryFile also uses .png. Wait for a decodable cover under
+            // the track's final key before dispatching the queued callbacks.
+            const ArtworkStore store (cache);
+            const auto hasImportedCover = [&]
+            {
+                for (const auto& file : cache.findChildFiles (juce::File::findFiles, false, "*.png"))
+                {
+                    const auto key = file.getFileNameWithoutExtension();
+                    if (juce::Uuid (key).toString() == key && store.isValid (key)) return true;
+                }
+                return false;
+            };
             const auto preparationDeadline = juce::Time::getMillisecondCounterHiRes() + 5000.0;
-            while (cache.findChildFiles (juce::File::findFiles, false, "*.png").size() < 2
-                   && juce::Time::getMillisecondCounterHiRes() < preparationDeadline)
+            while (! hasImportedCover() && juce::Time::getMillisecondCounterHiRes() < preparationDeadline)
                 juce::Thread::sleep (1);
-            expectEquals (cache.findChildFiles (juce::File::findFiles, false, "*.png").size(), 2);
-            juce::Thread::sleep (20);
+            expect (hasImportedCover());
             expect (! completed);
             expect (service.isRunning());
             expect (dispatchImportUntil ([&] { return completed; }));
@@ -640,6 +649,131 @@ public:
                 }
                 completed = true;
             }, LibraryImportService::InputPurpose::playback));
+            expect (dispatchImportUntil ([&] { return completed; }));
+            expect (root.deleteRecursively());
+        }
+
+        beginTest ("Spotify review preserves source order, repeated choices, skipped rows and empty playlists");
+        {
+            const auto root = importFixtureDirectory();
+            expect (root.createDirectory());
+            const auto json = root.getChildFile ("Playlists.json");
+            expect (json.replaceWithText (R"json({"playlists":[
+                {"name":"First","items":[
+                    {"track":{"trackName":"Mix","artistName":"Band"}},
+                    {"track":{"trackName":"Single","artistName":"Band"}},
+                    {"track":{"trackName":"Mix","artistName":"Band"}},
+                    {"track":{"trackName":"Skip","artistName":"Unknown"}}]},
+                {"name":"Empty","items":[]},
+                {"name":"Last","items":[
+                    {"track":{"trackName":"Misspelt","artistName":"Band"}},
+                    {"track":{"trackName":"Single","artistName":"Band"}}]}]})json"));
+            TrackItem web;
+            web.title = "Mix";
+            web.artist = "Band";
+            web.source.kind = TrackSource::Kind::webdav;
+            web.source.connectionId = "web";
+            web.source.path = "music/song.flac";
+            TrackItem catalog;
+            catalog.title = "Mix";
+            catalog.artist = "Band";
+            catalog.source.kind = TrackSource::Kind::catalog;
+            catalog.source.provider = "provider";
+            catalog.source.itemId = "item";
+            auto single = web;
+            single.id = juce::Uuid().toString();
+            single.title = "Single";
+            single.source.path = "music/single.flac";
+            const std::vector library { web, catalog, single };
+            LibraryImportService service;
+            bool completed = false;
+            expect (service.startPlaylist (json, {}, [&] (LibraryImportResult result)
+            {
+                expect (result.error.isEmpty(), result.error);
+                expect (result.skippedPaths.isEmpty() && result.playlistWarnings.isEmpty());
+                expectEquals (result.reviewRows.size(), size_t { 4 });
+                expectEquals (result.tracks.size(), size_t { 2 });
+                if (result.reviewRows.size() == 4)
+                {
+                    auto& rows = result.reviewRows;
+                    expect (rows[0].ambiguous && rows[0].candidates && *rows[0].candidates == std::vector<size_t> { 0, 1 });
+                    expect (! rows[3].ambiguous && ! rows[3].candidates);
+                    result.choosePlaylistTrack (0, 1, true);
+                    expect (rows[1].choice == 1 && ! rows[2].choice && ! rows[3].choice);
+                    result.choosePlaylistTrack (2, 0, false);
+                    result.choosePlaylistTrack (2, std::nullopt, false);
+                    result.choosePlaylistTrack (3, 0, false);
+                    expectEquals (result.assignedReviewRows, size_t { 3 });
+                    result.applyPlaylistChoices();
+                    expect (result.reviewRows.empty());
+                    expectEquals (result.playlistGroups.size(), size_t { 3 });
+                    if (result.playlistGroups.size() == 3)
+                    {
+                        const auto& groups = result.playlistGroups;
+                        expect (groups[0].firstEntry == 0 && groups[0].count == 3);
+                        expect (groups[1].firstEntry == 3 && groups[1].count == 0);
+                        expect (groups[2].firstEntry == 3 && groups[2].count == 2);
+                    }
+                    std::vector<juce::String> ids;
+                    MusicLibrary imported;
+                    for (const auto& entry : result.tracks)
+                    {
+                        expect (entry.ok && entry.track.source.isRemote());
+                        ids.push_back (imported.upsertTrack (entry.track));
+                    }
+                    expect (ids == std::vector<juce::String> { catalog.id, single.id, catalog.id, web.id, single.id });
+                    expectEquals (imported.getTracks().size(), size_t { 3 });
+                }
+                completed = true;
+            }, library));
+            expect (dispatchImportUntil ([&] { return completed; }));
+
+            const auto audio = root.getChildFile ("Local.wav");
+            const auto outro = root.getChildFile ("Outro.wav");
+            expect (writeImportWav (audio, "Local"));
+            expect (writeImportWav (outro, "Outro"));
+            completed = false;
+            expect (service.start ({ audio, json, audio, outro }, {}, [&] (LibraryImportResult result)
+            {
+                expect (result.reviewRows.empty());
+                expectEquals (result.tracks.size(), size_t { 4 }, "Direct drops deduplicate while playlist occurrences retain their positions.");
+                if (result.tracks.size() == 4)
+                {
+                    expect (result.tracks[0].track.file == audio && result.tracks[3].track.file == outro);
+                    expect (result.tracks[1].track.id == single.id && result.tracks[2].track.id == single.id);
+                }
+                completed = true;
+            }, LibraryImportService::InputPurpose::playback, library));
+            expect (dispatchImportUntil ([&] { return completed; }));
+            expect (root.deleteRecursively());
+        }
+
+        beginTest ("Cancelling CSV review removes only artwork newly prepared by that import");
+        {
+            const auto root = importFixtureDirectory();
+            expect (root.createDirectory());
+            const auto local = root.getChildFile ("Local.wav");
+            expect (writeImportWav (local, "Local"));
+            expect (writeImportArtwork (root.getChildFile ("cover.png")));
+            const auto cache = root.getChildFile ("cache");
+            expect (cache.createDirectory());
+            const auto existing = cache.getChildFile ("retained.png");
+            expect (writeImportArtwork (existing));
+            const auto csv = root.getChildFile ("Review.csv");
+            expect (csv.replaceWithText ("Title,Artist,Path\nLocal,Artist,Local.wav\nUnknown,Artist,\n"));
+            LibraryImportService service (cache);
+            bool completed = false;
+            expect (service.startPlaylist (csv, {}, [&] (LibraryImportResult result)
+            {
+                expectEquals (result.reviewRows.size(), size_t { 1 });
+                expectEquals (result.preparedArtwork.size(), 1);
+                const auto keys = result.preparedArtwork;
+                service.discardPlaylistReview (result);
+                expect (result.cancelled && result.tracks.empty() && result.reviewRows.empty());
+                for (const auto& key : keys) expect (! ArtworkStore (cache).isValid (key));
+                expect (existing.existsAsFile());
+                completed = true;
+            }));
             expect (dispatchImportUntil ([&] { return completed; }));
             expect (root.deleteRecursively());
         }

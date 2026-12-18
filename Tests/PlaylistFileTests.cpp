@@ -410,6 +410,73 @@ public:
             }
         }
 
+        beginTest ("CSV and TXT exchange only music metadata, preserving quoted titles, duplicate sources and order");
+        {
+            TrackItem web;
+            web.source.kind = TrackSource::Kind::webdav;
+            web.source.connectionId = "privateConnection";
+            web.source.path = "privateFolder/secret.flac";
+            web.source.etag = "opaqueVersion";
+            web.title = juce::String::fromUTF8 (u8"月光, \"Live\"");
+            web.artist = "Band, Jr.";
+            web.album = "First\tNight";
+            web.artworkUrl = "https://private.example/art?token=secret";
+            web.externalUrl = "https://account:password@private.example/item";
+            TrackItem local { existing, "Local song", 3.0 };
+            local.artist = "Artist";
+            const std::vector library { local, web };
+            const std::vector ordered { web, local, web };
+            for (const auto format : { PlaylistFile::TableFormat::csv, PlaylistFile::TableFormat::txt })
+            {
+                const auto output = root.getChildFile (format == PlaylistFile::TableFormat::csv ? "songs.csv" : "songs.txt");
+                juce::String error;
+                expect (PlaylistFile::writeTable (output, ordered, format, error), error);
+                const auto text = output.loadFileAsString();
+                for (const auto& privateValue : { web.source.connectionId, web.source.path, web.source.etag, web.externalUrl,
+                                                web.artworkUrl, existing.getFullPathName() })
+                    expect (! text.contains (privateValue));
+                const auto parsed = PlaylistFile::read (output, library);
+                expect (parsed.ok(), parsed.error);
+                expect (parsed.warnings.isEmpty(), parsed.warnings.joinIntoString (" "));
+                expectEquals (parsed.entries.size(), size_t { 3 });
+                if (parsed.entries.size() == 3)
+                {
+                    expect (parsed.entries[0].libraryIndex == 1 && parsed.entries[0].file == juce::File());
+                    expect (parsed.entries[1].file == existing);
+                    expect (parsed.entries[2].libraryIndex == 1);
+                }
+                const auto previous = output.loadFileAsString();
+                expect (! PlaylistFile::writeM3u8 (output, ordered, true, error));
+                expectEquals (output.loadFileAsString(), previous);
+            }
+        }
+
+        beginTest ("Apple Music XML retains unresolved metadata at its original position across empty groups");
+        {
+            TrackItem local { existing, "One", 22.0 };
+            local.artist = "Artist";
+            local.album = "Recording";
+            const auto xml = root.getChildFile ("Review.xml");
+            expect (xml.replaceWithText (R"xml(<plist><dict><key>Tracks</key><dict>
+                <key>1</key><dict><key>Name</key><string>One</string><key>Artist</key><string>Artist</string>
+                    <key>Location</key><string>missing.flac</string><key>Album</key><string>Different</string></dict>
+                </dict><key>Playlists</key><array>
+                <dict><key>Name</key><string>Empty</string></dict>
+                <dict><key>Name</key><string>Live</string><key>Playlist Items</key><array>
+                    <dict><key>Track ID</key><integer>1</integer></dict>
+                </array></dict></array></dict></plist>)xml"));
+            const auto result = PlaylistFile::read (xml, std::span (&local, 1), PlaylistFile::Unmatched::review);
+            expect (result.ok(), result.error);
+            expect (result.entries.empty());
+            expectEquals (result.reviewRows.size(), size_t { 1 });
+            if (result.reviewRows.size() == 1)
+            {
+                const auto& item = result.reviewRows.front();
+                expect (item.groupIndex == 1 && item.beforeEntry == 0 && ! item.ambiguous);
+                expect (item.candidates && *item.candidates == std::vector<size_t> { 0 });
+            }
+        }
+
         beginTest ("Localized text exports are parsed as tables or rejected before creating file references");
         {
             TrackItem track { existing, "Evening Song", 22.0 };

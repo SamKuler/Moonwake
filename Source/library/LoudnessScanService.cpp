@@ -1,4 +1,5 @@
 #include "library/LoudnessScanService.h"
+#include "audio/PlaybackFormats.h"
 #include "audio/ObjectAudioReader.h"
 #include "library/LibraryProjection.h"
 #include "audio/ChannelMappedAudioSource.h"
@@ -9,7 +10,7 @@
 
 juce::String loudnessAlbumKey (const TrackItem& track)
 {
-    if (track.album.trim().isEmpty()) return "track:" + track.file.getFullPathName();
+    if (track.album.trim().isEmpty()) return "track:" + localTrackKey (track.file.getFullPathName(), track.cueRange);
     return libraryAlbumId (track);
 }
 
@@ -18,6 +19,7 @@ juce::String loudnessAlbumSignature (const std::vector<TrackItem>& tracks)
     juce::StringArray members;
     for (const auto& track : tracks)
         members.add ((track.fileIdentity.isNotEmpty() ? track.fileIdentity : track.file.getFullPathName()) + "\t"
+                     + (track.cueRange ? track.cueRange->key() + "\t" : juce::String())
                      + juce::String (track.fileSizeBytes) + "\t" + juce::String (track.fileModifiedAtMs)
                      + (track.formatName == "E-AC-3 JOC" ? "\t" + juce::String (ObjectAudio::loudnessReference) : juce::String()));
     members.sort (false);
@@ -29,7 +31,7 @@ bool sameLoudnessSource (const TrackItem& a, const TrackItem& b)
 {
     return (a.formatName != "E-AC-3 JOC" || ! b.loudness.measured
             || b.loudness.presentation == ObjectAudio::loudnessReference) && a.file == b.file && a.fileIdentity == b.fileIdentity
-        && a.fileSizeBytes == b.fileSizeBytes && a.fileModifiedAtMs == b.fileModifiedAtMs;
+        && a.cueRange == b.cueRange && a.fileSizeBytes == b.fileSizeBytes && a.fileModifiedAtMs == b.fileModifiedAtMs;
 }
 
 namespace
@@ -77,7 +79,7 @@ LoudnessScanUpdate LoudnessScanService::drainUpdates()
 void LoudnessScanService::run()
 {
     juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
+    registerPlaybackFormats (formats);
     std::map<juce::String, std::vector<TrackItem>> albums;
     for (const auto& track : input) albums[loudnessAlbumKey (track)].push_back (track);
     constexpr int blockSize = 4096;
@@ -100,6 +102,8 @@ void LoudnessScanService::run()
                 [&error] (juce::String message) { error = std::move (message); }, track.formatName == "E-AC-3 JOC");
             auto reader = std::move (opened.reader);
             error = opened.error;
+            if (reader && track.cueRange && ! track.cueRange->restrictReader (reader))
+                error = "The CUE range no longer fits this audio file.";
             auto state = std::make_unique<EbuState>();
             const auto rate = reader != nullptr ? reader->sampleRate : 0.0;
             const auto frames = reader != nullptr ? reader->lengthInSamples : 0;

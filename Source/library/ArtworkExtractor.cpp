@@ -1,4 +1,5 @@
 #include "ArtworkExtractor.h"
+#include "TrackTagReader.h"
 
 #include <array>
 #include <algorithm>
@@ -64,9 +65,11 @@ juce::MemoryBlock pictureBytes (Bytes bytes, int version, bool& frontCover)
 
 juce::MemoryBlock readId3Artwork (const juce::File& file)
 {
-    juce::FileInputStream input (file);
+    auto stream = openTrackTagStream (file);
+    if (! stream) return {};
+    auto& input = *stream;
     std::array<unsigned char, 10> header {};
-    if (! input.openedOk() || input.read (header.data(), 10) != 10
+    if (input.read (header.data(), 10) != 10
         || std::memcmp (header.data(), "ID3", 3) != 0) return {};
     const auto version = header[3];
     if ((version != 3 && version != 4) || header[4] == 0xff

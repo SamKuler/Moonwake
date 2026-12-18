@@ -1,5 +1,6 @@
 #include "audio/ObjectAudioReader.h"
 #include "MusicDirectoryScanService.h"
+#include "CueSheet.h"
 
 #include "LibraryReadBatch.h"
 
@@ -215,7 +216,7 @@ void MusicDirectoryScanService::run()
                 else if (iterator->is_regular_file (entryError))
                 {
                     const juce::File file (entryPath);
-                    if (LibraryImportService::isSupportedAudioFile (file))
+                    if (LibraryImportService::isSupportedAudioExtension (file.getFileExtension()))
                     {
                         const auto identity = trackFileIdentity (file);
                         rootFiles.insert (identity);
@@ -317,8 +318,8 @@ void MusicDirectoryScanService::run()
             records.push_back (known);
             if (const auto aliases = knownByIdentity.find (known->fileIdentity); aliases != knownByIdentity.end())
                 for (const auto* alias : aliases->second)
-                    if (alias != known && alias->file.existsAsFile()
-                        && trackFileIdentity (alias->file) == before.identity)
+                    if (alias != known && (alias->file == known->file
+                        || (alias->file.existsAsFile() && trackFileIdentity (alias->file) == before.identity)))
                     {
                         records.push_back (alias);
                         seenTrackIds.insert (alias->id);
@@ -330,11 +331,15 @@ void MusicDirectoryScanService::run()
         {
             if (known->file != file)
             {
-                TrackMetadataResult moved;
-                moved.ok = true;
-                moved.track = *known;
-                moved.track.file = file;
-                updates[index].push_back (std::move (moved));
+                for (const auto* record : records)
+                    if (record->file == known->file)
+                    {
+                        TrackMetadataResult moved;
+                        moved.ok = true;
+                        moved.track = *record;
+                        moved.track.file = file;
+                        updates[index].push_back (std::move (moved));
+                    }
             }
             else ++result.unchangedFiles;
             continue;
@@ -354,7 +359,7 @@ void MusicDirectoryScanService::run()
             const auto& before = request.stamp;
             const auto* known = request.known;
             ++metadataReads;
-            auto metadata = reader.read (file, true, cancelled, known);
+            auto metadata = reader.read (file, true, cancelled, known && known->cueRange ? nullptr : known);
             if (cancelled()) return;
             if (before.identity.isEmpty() || before != trackFileStamp (file))
             {
@@ -368,7 +373,7 @@ void MusicDirectoryScanService::run()
                 {
                     TrackMetadataResult failed;
                     failed.track = *record;
-                    if (record == known) failed.track.file = file;
+                    if (record->file == known->file) failed.track.file = file;
                     failed.track.available = false;
                     failed.error = metadata.error;
                     updates[index].push_back (std::move (failed));
@@ -376,7 +381,6 @@ void MusicDirectoryScanService::run()
                 return;
             }
 
-            if (known != nullptr) preserveLibraryFields (metadata.track, *known);
             metadata.track.fileIdentity = before.identity;
             metadata.track.fileSizeBytes = before.size;
             metadata.track.fileModifiedAtMs = before.modifiedAtMs;
@@ -395,11 +399,21 @@ void MusicDirectoryScanService::run()
                 else if (artworkError.isNotEmpty())
                     artworkWarnings[index] = file.getFullPathName() + " (" + artworkError + ")";
             }
+            const auto refresh = [&] (TrackMetadataResult& update, const TrackItem& record)
+            {
+                if (record.cueRange)
+                {
+                    CueSheet::restore (update, record);
+                    if (! update.ok) errors[index] = update.error;
+                }
+                preserveLibraryFields (update.track, record);
+            };
             for (const auto* record : request.records)
                 if (record != known)
                 {
                     auto alias = metadata;
-                    if (trackFileStamp (record->file) != before)
+                    const auto path = record->file == known->file ? file : record->file;
+                    if (trackFileStamp (path) != before)
                     {
                         alias.ok = false;
                         alias.track = *record;
@@ -411,11 +425,12 @@ void MusicDirectoryScanService::run()
                     }
                     else
                     {
-                        preserveLibraryFields (alias.track, *record);
-                        alias.track.file = record->file;
+                        refresh (alias, *record);
+                        alias.track.file = path;
                     }
                     updates[index].push_back (std::move (alias));
                 }
+            if (known) refresh (metadata, *known);
             updates[index].push_back (std::move (metadata));
         },
         [&] (size_t completed, size_t index)

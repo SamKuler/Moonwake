@@ -97,7 +97,7 @@ public:
     [[nodiscard]] const TrackItem* getTrack (int index) const;
     [[nodiscard]] const std::vector<TrackItem>& getTracks() const;
     [[nodiscard]] int indexOfId (const juce::String& trackId) const;
-    [[nodiscard]] bool containsFile (const juce::File& file) const;
+    [[nodiscard]] bool containsFile (const juce::File& file, const std::optional<AudioTrackRange>& = {}) const;
 
 private:
     FileIdentityResolver resolveFileIdentity;

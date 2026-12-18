@@ -6,6 +6,8 @@
 
 #include <atomic>
 
+class LibraryFileAccess;
+
 struct LibraryRestoreProgress
 {
     std::atomic<size_t> completed { 0 }, total { 0 };
@@ -30,4 +32,4 @@ struct PreparedRestoreArtwork
     juce::StringArray& warnings,
     const std::vector<MusicDirectory>& managedDirectories = {},
     PreparedRestoreArtwork* preparedArtwork = nullptr,
-    LibraryRestoreProgress* progress = nullptr);
+    LibraryRestoreProgress* progress = nullptr, LibraryFileAccess* = nullptr);

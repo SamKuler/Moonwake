@@ -51,8 +51,8 @@ bool PlaylistModel::insertTracks (int beforeIndex, std::vector<TrackItem> insert
         }
         else
         {
-            identities.push_back (resolveFileIdentity (track.file));
-            paths.push_back (track.file.getFullPathName());
+            identities.push_back (localTrackKey (resolveFileIdentity (track.file), track.cueRange));
+            paths.push_back (localTrackKey (track.file.getFullPathName(), track.cueRange));
             identityKeys.push_back (identities.back().toStdString());
             pathKeys.push_back (paths.back().toStdString());
         }
@@ -299,11 +299,11 @@ bool PlaylistModel::replaceTracks (std::vector<TrackItem> replacement)
             paths.emplace_back();
             continue;
         }
-        const auto path = track.file.getFullPathName();
+        const auto path = localTrackKey (track.file.getFullPathName(), track.cueRange);
         identities.push_back (old != oldIndices.end() && ! tracks[old->second].source.isRemote()
                               && trackFilePaths[old->second] == path
                                   ? trackFileIdentities[old->second]
-                                  : resolveFileIdentity (track.file));
+                                  : localTrackKey (resolveFileIdentity (track.file), track.cueRange));
         paths.push_back (path);
         ++identityCounts[identities.back().toStdString()];
         ++pathCounts[path.toStdString()];
@@ -767,10 +767,10 @@ int PlaylistModel::indexOfId (const juce::String& trackId) const
     return position == tracks.end() ? -1 : static_cast<int> (std::distance (tracks.begin(), position));
 }
 
-bool PlaylistModel::containsFile (const juce::File& file) const
+bool PlaylistModel::containsFile (const juce::File& file, const std::optional<AudioTrackRange>& range) const
 {
-    const auto identity = resolveFileIdentity (file).toStdString();
-    const auto path = file.getFullPathName().toStdString();
+    const auto identity = localTrackKey (resolveFileIdentity (file), range).toStdString();
+    const auto path = localTrackKey (file.getFullPathName(), range).toStdString();
     return fileIdentityCounts.find (identity) != fileIdentityCounts.end()
         || filePathCounts.find (path) != filePathCounts.end();
 }

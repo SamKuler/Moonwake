@@ -1,5 +1,6 @@
 #include "TrackTagReader.h"
 #include "TrackMetadataText.h"
+#include "audio/DsdAudioFormat.h"
 
 #include <array>
 #include <cstring>
@@ -371,15 +372,24 @@ juce::StringArray readOgg (juce::InputStream& input, TagField field, TrackTagDat
 
 juce::StringArray readTags (const juce::File& file, TagField field, TrackTagData* tags = nullptr)
 {
-    juce::FileInputStream input (file);
+    auto stream = openTrackTagStream (file);
+    if (! stream) return {};
+    auto& input = *stream;
     std::array<unsigned char, 10> header {};
-    if (! input.openedOk() || input.read (header.data(), 10) != 10) return {};
+    if (input.read (header.data(), 10) != 10) return {};
     if (startsWith (header, "ID3", 3)) return readId3 (input, header, field, tags);
     if (startsWith (header, "fLaC", 4) && input.setPosition (4)) return readFlac (input, field, tags);
     if (startsWith (header, "OggS", 4) && input.setPosition (0)) return readOgg (input, field, tags);
     return {};
 }
 
+}
+
+std::unique_ptr<juce::InputStream> openTrackTagStream (const juce::File& file)
+{
+    auto stream = file.createInputStream();
+    if (file.hasFileExtension ("dsf;dff")) return Dsd::id3Stream (std::move (stream));
+    return stream;
 }
 
 juce::StringArray readTrackArtistTags (const juce::File& file)

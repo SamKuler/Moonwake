@@ -435,6 +435,9 @@ set(MOONWAKE_SOURCES
     Source/library/ArtworkStore.cpp
     Source/library/LibraryProjection.cpp
     Source/library/MusicLibrary.cpp
+    Source/library/LibraryMaintenance.cpp
+    Source/library/ListeningStats.cpp
+    Source/library/CueSheet.cpp
     Source/library/SmartPlaylistRules.cpp
     Source/library/MusicDirectoryScanService.cpp
     Source/playlist/PlaylistFile.cpp
@@ -497,6 +500,8 @@ set(MOONWAKE_SOURCES
     Source/ui/OnlineMusicPanel.cpp
     Source/ui/settings/MusicSourcesPanel.cpp
     Source/ui/SmartPlaylistEditor.cpp
+    Source/ui/PlaylistImportReview.cpp
+    Source/ui/LibraryMetadataEditor.cpp
     Source/ui/settings/MusicDirectoriesPanel.cpp
     Source/ui/PlaylistGridComponent.cpp
     Source/ui/SkinTableListBox.cpp
@@ -959,6 +964,9 @@ add_executable(MoonwakeTests
         Source/library/ArtworkStore.cpp
         Source/library/LibraryProjection.cpp
         Source/library/MusicLibrary.cpp
+        Source/library/LibraryMaintenance.cpp
+        Source/library/ListeningStats.cpp
+        Source/library/CueSheet.cpp
         Source/library/SmartPlaylistRules.cpp
         Source/library/MusicDirectoryScanService.cpp
         Source/playlist/PlaylistFile.cpp
@@ -1029,6 +1037,8 @@ add_executable(MoonwakeTests
         Source/ui/OnlineMusicPanel.cpp
         Source/ui/settings/MusicSourcesPanel.cpp
         Source/ui/SmartPlaylistEditor.cpp
+        Source/ui/PlaylistImportReview.cpp
+        Source/ui/LibraryMetadataEditor.cpp
         Source/ui/settings/MusicDirectoriesPanel.cpp
         Source/ui/PlaylistGridComponent.cpp
         Source/ui/SkinTableListBox.cpp
@@ -1148,6 +1158,8 @@ add_executable(MoonwakeTests
         Tests/DsdAudioFormatTests.cpp
         Tests/ExclusiveOutputTests.cpp
         Tests/DopOutputTests.cpp
+        Tests/ListeningStatsTests.cpp
+        Tests/CueSheetTests.cpp
         Tests/SpotifyPlaylistFileTests.cpp
         Tests/PlaylistModelTests.cpp
         Tests/PluginManagerTests.cpp

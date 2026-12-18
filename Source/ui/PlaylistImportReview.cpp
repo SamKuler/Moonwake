@@ -1,0 +1,250 @@
+#include "PlaylistImportReview.h"
+
+#include "JuceSkinAdapter.h"
+#include "library/LibraryFilter.h"
+
+#include <algorithm>
+#include <array>
+
+namespace
+{
+juce::String trackOrigin (const TrackItem& track)
+{
+    if (track.source.kind == TrackSource::Kind::webdav)
+        return "WebDAV / " + juce::URL::removeEscapeChars (track.source.path);
+    if (track.source.kind == TrackSource::Kind::catalog) return track.source.provider + " / " + track.source.itemId;
+    return track.file.getFullPathName();
+}
+
+juce::String describe (const TrackItem& track)
+{
+    return track.title + " / " + track.artist + " / " + track.album + " / " + trackOrigin (track);
+}
+
+class PlaylistImportReview final : public juce::Component, private juce::ListBoxModel
+{
+public:
+    PlaylistImportReview (JuceSkinAdapter& skin, LibraryImportResult imported)
+        : adapter (skin), result (std::move (imported))
+    {
+        setName ("Review playlist matches");
+        setFocusContainerType (FocusContainerType::keyboardFocusContainer);
+        query.setName ("Search library for a replacement track");
+        query.setTextToShowWhenEmpty ("Search by song, artist or album", juce::Colours::transparentBlack);
+        scope.setName ("Candidate source");
+        scope.addItem ("Suggested tracks", 1);
+        scope.addItem ("Search library", 2);
+        int order = 1;
+        for (auto* control : std::array<juce::Component*, 13> {
+                &heading, &details, &query, &scope, &matches, &previous, &use, &repeat, &skip, &next, &preview, &save, &cancel })
+        {
+            addAndMakeVisible (control);
+            control->setExplicitFocusOrder (order++);
+        }
+        adapter.configureListBox (matches);
+        matches.setModel (this);
+        query.onTextChange = [this]
+        {
+            scope.setSelectedId (2, juce::dontSendNotification);
+            refreshCandidates();
+        };
+        query.onEscapeKey = [this] { exitModalState (0); };
+        query.onReturnKey = [this]
+        {
+            if (getNumRows() > 0) { matches.selectRow (0); matches.grabKeyboardFocus(); }
+        };
+        scope.onChange = [this]
+        {
+            if (scope.getSelectedId() == 1) query.setText ({}, false);
+            refreshCandidates();
+        };
+        previous.onClick = [this] { showRow (current - 1); };
+        next.onClick = [this] { showRow (current + 1); };
+        use.onClick = [this] { assign (matches.getSelectedRow()); };
+        repeat.onClick = [this] { assign (matches.getSelectedRow(), true); };
+        repeat.setTooltip ("Use this track for every occurrence of the same title, artist and album in this import");
+        skip.onClick = [this] { assign (-1); };
+        save.onClick = [this] { exitModalState (1); };
+        cancel.onClick = [this] { exitModalState (0); };
+        showRow (0);
+    }
+
+    ~PlaylistImportReview() override { matches.setModel (nullptr); }
+
+    void open (juce::Component& owner, LibraryImportService::CompletionCallback completion)
+    {
+        owner.addAndMakeVisible (*this);
+        setBounds (owner.getLocalBounds());
+        setAlwaysOnTop (true);
+        enterModalState (false, juce::ModalCallbackFunction::create (
+            [safe = SafePointer<PlaylistImportReview> (this), finish = std::move (completion)] (int accepted)
+            {
+                if (safe == nullptr) return;
+                safe->result.cancelled = accepted == 0;
+                finish (std::move (safe->result));
+            }));
+        query.grabKeyboardFocus();
+    }
+
+    void parentSizeChanged() override
+    {
+        if (const auto* owner = getParentComponent()) setBounds (owner->getLocalBounds());
+    }
+
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        if (key != juce::KeyPress::escapeKey) return false;
+        exitModalState (0);
+        return true;
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        SkinRenderContext context;
+        context.bounds = context.contentBounds = getLocalBounds().toFloat();
+        adapter.drawCustomComponent (g, *this, target, context);
+    }
+
+    void resized() override
+    {
+        SkinRenderContext context;
+        context.bounds = context.contentBounds = getLocalBounds().toFloat();
+        const auto layout = adapter.rowLayoutFor (*this, target, context);
+        if (! layout) return;
+        for (const auto& [control, slot] : std::array<std::pair<juce::Component*, const char*>, 9> {{
+            { &heading, "editor.heading" }, { &details, "editor.nameLabel" }, { &query, "editor.name" },
+            { &scope, "editor.match" }, { &matches, "editor.rules" }, { &previous, "editor.add" },
+            { &preview, "editor.preview" }, { &save, "editor.save" }, { &cancel, "editor.cancel" }
+        }})
+        {
+            if (control != &matches) adapter.applySlotStyle (*control, *this, target, slot);
+            if (const auto frame = layout->slots.find (slot); frame != layout->slots.end())
+                control->setBounds (frame->second.toNearestInt());
+        }
+        auto bar = previous.getBounds().withWidth (matches.getWidth());
+        const auto stride = bar.getWidth() / 5;
+        for (auto* button : { &previous, &use, &repeat, &skip, &next })
+        {
+            adapter.applySlotStyle (*button, *this, target, "editor.add");
+            button->setBounds (bar.removeFromLeft (stride).reduced (bar.getHeight() / 8, 0));
+        }
+        adapter.configureTextEditor (query);
+        context.bounds = context.contentBounds = matches.getLocalBounds().toFloat();
+        if (const auto rows = adapter.rowLayoutFor (matches, SkinRenderTarget::table, context))
+            matches.setRowHeight (juce::roundToInt (rows->rowHeight + rows->rowGap));
+    }
+
+private:
+    PlaylistFileReviewRow& row() { return result.reviewRows[current]; }
+
+    void showRow (size_t index)
+    {
+        current = index;
+        auto& item = row();
+        heading.setText ("Review " + juce::String (index + 1) + " / " + juce::String (result.reviewRows.size())
+            + (item.choice ? "    Matched" : item.ambiguous ? "    Multiple matches" : "    No exact match"),
+            juce::dontSendNotification);
+        const auto label = item.location + "    " + (item.title.isEmpty() ? "Unknown track" : item.title)
+            + (item.artist.isNotEmpty() ? " / " + item.artist : juce::String())
+            + (item.album.isNotEmpty() ? " / " + item.album : juce::String());
+        details.setText (label, juce::dontSendNotification);
+        details.setTooltip (label);
+        previous.setEnabled (index > 0);
+        next.setEnabled (index + 1 < result.reviewRows.size());
+        scope.setItemEnabled (1, item.candidates != nullptr);
+        const auto suggestions = item.candidates && ! item.choice;
+        scope.setSelectedId (suggestions ? 1 : 2, juce::dontSendNotification);
+        query.setText (suggestions || item.choice ? juce::String() : item.title, false);
+        refreshCandidates();
+        const auto included = result.tracks.size() + result.assignedReviewRows;
+        const auto summary = juce::String (included) + " to import, "
+            + juce::String (result.reviewRows.size() - result.assignedReviewRows) + " to skip";
+        preview.setText (summary, juce::dontSendNotification);
+        preview.setTooltip (summary);
+        save.setEnabled (included > 0);
+    }
+
+    void refreshCandidates()
+    {
+        indices.clear();
+        if (scope.getSelectedId() == 1)
+            indices = *row().candidates;
+        else
+        {
+            filter.setQuery (query.getText());
+            filter.rebuild (result.reviewLibrary);
+            for (int i = 0; i < filter.visibleCount(); ++i)
+                indices.push_back (static_cast<size_t> (filter.playlistIndexForRow (i)));
+        }
+        matches.deselectAllRows();
+        matches.updateContent();
+        matches.setVerticalPosition (0);
+        if (row().choice)
+        {
+            const auto found = std::find (indices.begin(), indices.end(), *row().choice);
+            if (found != indices.end()) matches.selectRow (static_cast<int> (found - indices.begin()));
+        }
+        selectedRowsChanged (matches.getSelectedRow());
+        use.setButtonText (indices.empty() ? "No results" : "Use track");
+        matches.repaint();
+    }
+
+    void assign (int selected, bool all = false)
+    {
+        std::optional<size_t> choice;
+        if (selected >= 0) choice = indices[static_cast<size_t> (selected)];
+        result.choosePlaylistTrack (current, choice, all);
+        auto destination = juce::jmin (current + 1, result.reviewRows.size() - 1);
+        if (all)
+            while (destination + 1 < result.reviewRows.size() && result.reviewRows[destination].choice)
+                ++destination;
+        showRow (destination);
+    }
+
+    int getNumRows() override { return static_cast<int> (indices.size()); }
+    const TrackItem& candidate (int index) const { return result.reviewLibrary[indices[static_cast<size_t> (index)]]; }
+    void selectedRowsChanged (int index) override
+    {
+        use.setEnabled (index >= 0);
+        repeat.setEnabled (index >= 0 && row().title.isNotEmpty() && result.reviewRows.size() > 1);
+    }
+    void listBoxItemDoubleClicked (int index, const juce::MouseEvent&) override
+    {
+        if (juce::isPositiveAndBelow (index, getNumRows())) assign (index);
+    }
+    void returnKeyPressed (int index) override { if (index >= 0) assign (index); }
+    juce::String getNameForRow (int index) override
+    {
+        return juce::isPositiveAndBelow (index, getNumRows()) ? describe (candidate (index)) : juce::String();
+    }
+    juce::String getTooltipForRow (int index) override { return getNameForRow (index); }
+    void paintListBoxItem (int index, juce::Graphics& g, int width, int height, bool selected) override
+    {
+        if (! juce::isPositiveAndBelow (index, getNumRows())) return;
+        const auto& track = candidate (index);
+        adapter.drawListBoxRow (g, matches, index, width, height, selected, track.title + " / " + track.artist,
+                                track.album, trackOrigin (track));
+    }
+
+    static constexpr auto target = SkinRenderTarget::smartPlaylistEditor;
+    JuceSkinAdapter& adapter;
+    LibraryImportResult result;
+    LibraryFilter filter;
+    size_t current = 0;
+    std::vector<size_t> indices;
+    juce::Label heading, details, preview;
+    juce::TextEditor query;
+    juce::ComboBox scope;
+    juce::ListBox matches { "Matching library tracks" };
+    juce::TextButton previous { "Previous" }, use { "Use track" }, repeat { "Use for repeats" }, skip { "Skip" }, next { "Next" };
+    juce::TextButton save { "Import" }, cancel { "Cancel" };
+};
+}
+
+std::unique_ptr<juce::Component> showPlaylistImportReview (
+    juce::Component& parent, JuceSkinAdapter& adapter, LibraryImportResult result, LibraryImportService::CompletionCallback completion)
+{
+    auto review = std::make_unique<PlaylistImportReview> (adapter, std::move (result));
+    review->open (parent, std::move (completion));
+    return review;
+}

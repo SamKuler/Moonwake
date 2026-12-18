@@ -8,6 +8,9 @@ struct TrackTagData
     juce::StringArray artists;
 };
 
+// DSD files embed ID3 in a bounded region following or alongside the audio.
+[[nodiscard]] std::unique_ptr<juce::InputStream> openTrackTagStream (const juce::File&);
+
 // Reads metadata and format-defined artist values in one bounded container pass.
 [[nodiscard]] TrackTagData readTrackTags (const juce::File&);
 

@@ -2,6 +2,7 @@
 
 #include "playlist/TrackItem.h"
 #include "SmartPlaylistRules.h"
+#include "LibraryMaintenance.h"
 
 #include <optional>
 #include <vector>
@@ -29,6 +30,7 @@ struct SavedPlaylist
     juce::String artworkCacheKey;
     std::optional<SmartPlaylistRules> smartRules;
     juce::String catalogSourceId, catalogProvider, catalogPlaylistId;
+    juce::String catalogAccountBinding;
 };
 
 struct PlayHistoryEntry
@@ -46,17 +48,21 @@ public:
     [[nodiscard]] const std::vector<SavedPlaylist>& getPlaylists() const noexcept;
     [[nodiscard]] const TrackItem* getTrack (const juce::String& id) const;
     [[nodiscard]] const TrackItem* findTrackBySource (const TrackSource&) const;
-    [[nodiscard]] const TrackItem* findTrackByFile (const juce::File&) const;
+    [[nodiscard]] const TrackItem* findTrackByFile (const juce::File&,
+                                                    const std::optional<AudioTrackRange>& = {}) const;
     [[nodiscard]] const SavedPlaylist* getPlaylist (const juce::String& id) const;
     juce::String upsertTrack (TrackItem);
     bool replaceTrack (const juce::String& id, TrackItem);
+    juce::Result editMetadata (const std::vector<juce::String>& ids, LibraryMetadataEdit changes);
+    bool applyRelocation (const LibraryRelocation&);
 
     juce::String createPlaylist (juce::String name, const std::vector<juce::String>& trackIds = {});
     juce::String createSmartPlaylist (juce::String name, SmartPlaylistRules);
     bool setSmartPlaylistRules (const juce::String& id, SmartPlaylistRules);
     juce::String materializeSmartPlaylist (const juce::String& id, juce::String name,
                                           juce::int64 nowMs = juce::Time::currentTimeMillis());
-    bool setCatalogOrigin (const juce::String& id, juce::String source, juce::String provider, juce::String playlistId);
+    bool setCatalogOrigin (const juce::String& id, juce::String source, juce::String provider, juce::String playlistId,
+                           juce::String accountBinding = {});
     bool renamePlaylist (const juce::String& id, juce::String name);
     juce::String duplicatePlaylist (const juce::String& id, juce::String name);
     bool setPlaylistArtwork (const juce::String& id, juce::String cacheKey);
@@ -73,6 +79,9 @@ public:
                       const std::vector<juce::String>& entryIds, int insertBeforeIndex);
     bool replacePlaylistEntries (const juce::String& playlistId,
                                  std::vector<PlaylistEntry> entries);
+    [[nodiscard]] const TrackItem* findSavedRecording (const TrackItem& metadata) const;
+    // Source-specific IDs remain the storage and playback keys.
+    [[nodiscard]] std::vector<const TrackItem*> recordingVersions (const juce::String& id) const;
     bool setFavourite (const juce::String& trackId, bool favourite);
     [[nodiscard]] bool isFavourite (const juce::String& trackId) const;
     [[nodiscard]] const std::vector<juce::String>& getFavouriteTrackIds() const noexcept;
@@ -94,6 +103,9 @@ private:
     // Restored records can share a physical file; the first record remains the alias match.
     std::unordered_map<std::string, std::set<size_t>> filePathIndices, fileIdentityIndices;
 
+    std::unordered_map<std::string, std::set<size_t>> recordingIndices;
+    static std::string recordingKey (const TrackItem&);
+    void reindexRecording (size_t, const std::string& previous);
     void indexTrack (size_t index);
     void includeTrackInLibrary (const juce::String& id);
     bool replaceTrackAt (size_t index, TrackItem, juce::String fileIdentity);

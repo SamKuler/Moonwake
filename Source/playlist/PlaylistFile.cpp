@@ -3,6 +3,7 @@
 #include "library/TrackMetadataText.h"
 #include "platform/FilesystemPath.h"
 #include "platform/StrictUtf8.h"
+#include "state/AtomicTextFile.h"
 
 #include <csv_parser.h>
 
@@ -102,12 +103,12 @@ bool readLocalFileUrl (const juce::String& reference, juce::File& file, juce::St
     const auto authority = reference.substring (7, pathStart < 0 ? reference.length() : pathStart);
     if (authority.isNotEmpty() && ! authority.equalsIgnoreCase ("localhost"))
     {
-        warning = "Remote file URL hosts are not supported: " + reference;
+        warning = "Remote file URL hosts are not supported.";
         return false;
     }
     if (pathStart < 0 || reference.containsAnyOf ("?#"))
     {
-        warning = "Invalid local file URL; use an absolute path and percent-encode ? and #: " + reference;
+        warning = "Invalid local file URL. Use an absolute path and percent-encode ? and #.";
         return false;
     }
 
@@ -168,7 +169,7 @@ juce::File localReference (const juce::File& directory, const juce::String& path
     }
     if (isUrlOrNetworkPath (reference))
     {
-        warning = "Unsupported URL or network reference: " + path;
+        warning = "Unsupported URL or network reference.";
         return {};
     }
     // Keep a leading tilde literal in relative file references.
@@ -213,68 +214,72 @@ juce::String normalizedMetadata (const juce::String& value)
 class PlaylistLibraryMatcher
 {
 public:
-    explicit PlaylistLibraryMatcher (std::span<const TrackItem> library)
+    explicit PlaylistLibraryMatcher (std::span<const TrackItem> snapshot) : library (snapshot)
     {
-        const auto add = [this] (TrackKey key, const TrackItem& track)
+        for (size_t index = 0; index < library.size(); ++index)
         {
-            const auto [found, inserted] = tracks.try_emplace (std::move (key), &track);
-            if (! inserted && found->second != nullptr && found->second->file != track.file)
-                found->second = nullptr;
-        };
-        for (const auto& track : library)
-        {
-            if (track.source.isRemote() || track.file == juce::File()) continue;
+            const auto& track = library[index];
+            if (! track.inLibrary || (track.source.isRemote() ? track.source.identity().isEmpty() : track.file == juce::File()))
+                continue;
             const auto title = normalizedMetadata (track.title);
             const auto album = normalizedMetadata (track.album);
             if (title.isEmpty()) continue;
+            add ({ title, {}, {} }, index);
             const auto addArtist = [&] (const juce::String& name)
             {
                 const auto artist = normalizedMetadata (name);
                 if (artist.isEmpty()) return;
-                add ({ title, artist, {} }, track);
-                if (album.isNotEmpty()) add ({ title, artist, album }, track);
+                add ({ title, artist, {} }, index);
+                if (album.isNotEmpty()) add ({ title, artist, album }, index);
             };
             addArtist (track.artist);
 
             // Some CSV exports represent artist lists with commas escaped inside each name.
             auto artistNames = track.artistNames();
-            for (int index = 0; index < artistNames.size(); ++index)
-                artistNames.set (index, artistNames[index].replace (",", "\\,"));
+            for (int i = 0; i < artistNames.size(); ++i)
+                artistNames.set (i, artistNames[i].replace (",", "\\,"));
             addArtist (artistNames.joinIntoString (", "));
         }
     }
 
-    const TrackItem* find (const juce::String& title, const juce::String& artist, const juce::String& album,
-                           juce::String& warning) const
+    void append (PlaylistFileReadResult& result, const juce::String& location,
+                 const juce::String& title, const juce::String& artist, const juce::String& album) const
     {
-        const TrackKey key { normalizedMetadata (title), normalizedMetadata (artist), normalizedMetadata (album) };
-        if (key[0].isEmpty() || key[1].isEmpty())
+        TrackKey key { normalizedMetadata (title), normalizedMetadata (artist), normalizedMetadata (album) };
+        auto found = key[1].isEmpty() ? tracks.end() : tracks.find (key);
+        const auto exact = found != tracks.end();
+        if (exact && found->second->size() == 1)
         {
-            warning = "Missing title or artist.";
-            return nullptr;
+            const auto index = found->second->front();
+            const auto& track = library[index];
+            PlaylistFileEntry entry { track.file, track.title, track.durationSeconds, index };
+            if (track.source.isRemote()) result.entries.push_back (std::move (entry));
+            else appendLocalEntry (result, location, std::move (entry));
+            return;
         }
 
-        const auto found = tracks.find (key);
-        if (found != tracks.end() && found->second != nullptr) return found->second;
-        warning = (found == tracks.end() ? "No local library track matches: " : "Multiple local library tracks match: ")
-            + title + " / " + artist + (key[2].isNotEmpty() ? " / " + album : juce::String{});
-        return nullptr;
+        if (! exact && key[1].isNotEmpty() && key[2].isNotEmpty())
+        {
+            key[2].clear();
+            found = tracks.find (key);
+        }
+        if (found == tracks.end()) found = tracks.find ({ key[0], {}, {} });
+        const auto group = result.groups.empty() ? size_t {} : result.groups.size() - 1;
+        result.reviewRows.push_back ({ result.entries.size(), group, location, title, artist, album,
+                                       exact, found == tracks.end() ? nullptr : found->second });
     }
 
 private:
-    // A null value means that distinct local files share this metadata.
-    std::map<TrackKey, const TrackItem*> tracks;
-};
+    void add (TrackKey key, size_t index)
+    {
+        auto& matches = tracks[std::move (key)];
+        if (! matches) matches = std::make_shared<std::vector<size_t>>();
+        if (matches->empty() || matches->back() != index) matches->push_back (index);
+    }
 
-void appendMatch (PlaylistFileReadResult& result, const PlaylistLibraryMatcher& matcher, const juce::String& location,
-                  const juce::String& title, const juce::String& artist, const juce::String& album)
-{
-    juce::String warning;
-    if (const auto* track = matcher.find (title, artist, album, warning))
-        appendLocalEntry (result, location, { track->file, track->title, track->durationSeconds });
-    else
-        warn (result, location, warning);
-}
+    std::span<const TrackItem> library;
+    std::map<TrackKey, std::shared_ptr<std::vector<size_t>>> tracks;
+};
 
 void appendTrackReference (PlaylistFileReadResult& result, const juce::File& directory, const juce::String& location,
                            const juce::String& path, const juce::String& title, const juce::String& artist,
@@ -282,22 +287,18 @@ void appendTrackReference (PlaylistFileReadResult& result, const juce::File& dir
 {
     if (path.trim().isEmpty())
     {
-        if (matcher != nullptr) appendMatch (result, *matcher, location, title, artist, album);
+        if (matcher != nullptr) matcher->append (result, location, title, artist, album);
         else warn (result, location, "Missing file path.");
         return;
     }
 
     juce::String pathWarning;
     const auto local = localReference (directory, path, pathWarning);
-    if (matcher != nullptr && ! nativeFilesystem::isRegularFile (local))
+    if (matcher != nullptr && ! nativeFilesystem::isRegularFile (local)
+        && title.trim().isNotEmpty() && artist.trim().isNotEmpty())
     {
-        juce::String matchWarning;
-        if (const auto* match = matcher->find (title, artist, album, matchWarning))
-        {
-            appendLocalEntry (result, location, { match->file, match->title, match->durationSeconds });
-            return;
-        }
-        if (local == juce::File()) pathWarning += " " + matchWarning;
+        matcher->append (result, location, title, artist, album);
+        return;
     }
 
     if (local != juce::File()) appendLocalEntry (result, location, { local, title, duration });
@@ -459,6 +460,7 @@ PlaylistFileReadResult readAppleXml (const juce::File& source, std::string_view 
         if (name.isEmpty()) return failedPlaylist ("Apple Music XML contains a playlist without a name.");
         const auto* items = plistValue (*playlist, "Playlist Items");
         const auto first = result.entries.size();
+        result.groups.push_back ({ name, first, 0 });
         if (items != nullptr)
         {
             if (! items->hasTagName ("array")) return failedPlaylist ("Apple Music XML has invalid playlist items.");
@@ -480,7 +482,7 @@ PlaylistFileReadResult readAppleXml (const juce::File& source, std::string_view 
                     &matcher, millis > 0 ? static_cast<double> (millis) / 1000.0 : -1.0);
             }
         }
-        result.groups.push_back ({ std::move (name), first, result.entries.size() - first });
+        result.groups.back().count = result.entries.size() - first;
     }
     if (result.groups.empty()) return failedPlaylist ("Apple Music XML contains no user playlists.");
     return result;
@@ -495,7 +497,7 @@ PlaylistFileReadResult readSpotifyJson (std::string_view text, std::span<const T
         [&] (size_t row, const juce::String& title, const juce::String& artist, const juce::String& album)
         {
             auto& group = result.groups.back();
-            appendMatch (result, matcher, group.name + ", row " + juce::String (row), title, artist, album);
+            matcher.append (result, group.name + ", row " + juce::String (row), title, artist, album);
             group.count = result.entries.size() - group.firstEntry;
         });
     if (error.isNotEmpty()) return failedPlaylist (error);
@@ -626,8 +628,21 @@ juce::String PlaylistFile::importWildcard()
         + ";*." + csvExtension + ";*." + textExtension + ";*." + appleExtension + ";*." + spotifyExtension;
 }
 
-PlaylistFileReadResult PlaylistFile::read (const juce::File& source, std::span<const TrackItem> library)
+PlaylistFileReadResult PlaylistFile::read (const juce::File& source, std::span<const TrackItem> library,
+                                           Unmatched unmatched)
 {
+    const auto finish = [unmatched] (PlaylistFileReadResult parsed)
+    {
+        if (unmatched == Unmatched::warn)
+        {
+            for (const auto& row : parsed.reviewRows)
+                warn (parsed, row.location, (row.ambiguous ? "Multiple library matches: " : "No library match: ")
+                    + row.title + " / " + row.artist + (row.album.isEmpty() ? juce::String() : " / " + row.album));
+            parsed.reviewRows.clear();
+        }
+        return parsed;
+    };
+
     if (! nativeFilesystem::isRegularFile (source))
         return failedPlaylist ("Playlist file is missing or is not a regular file: " + source.getFullPathName());
 
@@ -650,17 +665,17 @@ PlaylistFileReadResult PlaylistFile::read (const juce::File& source, std::span<c
         && (text.starts_with ("\xff\xfe") || text.starts_with ("\xfe\xff")))
     {
         if (const auto decoded = decodeUtf16Text (text, text.starts_with ("\xff\xfe")))
-            return readText (source, { decoded->toRawUTF8(), decoded->getNumBytesAsUTF8() }, library);
+            return finish (readText (source, { decoded->toRawUTF8(), decoded->getNumBytesAsUTF8() }, library));
         return failedPlaylist ("TXT playlist must contain valid UTF-16 text without binary control characters.");
     }
     if (! bytes.isEmpty() && ! isValidUtf8Text (bytes))
         return failedPlaylist ("Playlist must contain valid UTF-8 text without binary control characters.");
 
     if (text.starts_with ("\xef\xbb\xbf")) text.remove_prefix (3);
-    if (source.hasFileExtension (csvExtension)) return readCsv (source, text, library);
-    if (source.hasFileExtension (textExtension)) return readText (source, text, library);
-    if (source.hasFileExtension (appleExtension)) return readAppleXml (source, text, library);
-    if (source.hasFileExtension (spotifyExtension)) return readSpotifyJson (text, library);
+    if (source.hasFileExtension (csvExtension)) return finish (readCsv (source, text, library));
+    if (source.hasFileExtension (textExtension)) return finish (readText (source, text, library));
+    if (source.hasFileExtension (appleExtension)) return finish (readAppleXml (source, text, library));
+    if (source.hasFileExtension (spotifyExtension)) return finish (readSpotifyJson (text, library));
 
     PlaylistFileReadResult result;
     const auto directory = source.getParentDirectory();
@@ -718,10 +733,9 @@ PlaylistFileReadResult PlaylistFile::read (const juce::File& source, std::span<c
     return result;
 }
 
-bool PlaylistFile::writeM3u8 (const juce::File& target,
-                              const std::vector<TrackItem>& tracks,
-                              bool relativePaths,
-                              juce::String& error)
+namespace
+{
+bool validateExport (const juce::File& target, std::span<const TrackItem> tracks, juce::String& error)
 {
     error.clear();
     if (target == juce::File() || target.isDirectory())
@@ -729,16 +743,65 @@ bool PlaylistFile::writeM3u8 (const juce::File& target,
         error = "Choose a playlist file as the export destination.";
         return false;
     }
-    if (tracks.size() > maximumEntries)
+    if (tracks.size() > PlaylistFile::maximumEntries)
     {
         error = "Playlist exceeds the 100,000 file reference limit.";
         return false;
     }
 
+    return true;
+}
+
+bool saveExport (const juce::File& target, const juce::MemoryOutputStream& contents, juce::String& error)
+{
+    const auto result = Moonwake::writeBytesAtomically (target, contents.getData(), contents.getDataSize());
+    if (result.failed()) error = "Could not export the playlist. " + result.getErrorMessage();
+    return result.wasOk();
+}
+}
+
+bool PlaylistFile::writeTable (const juce::File& target, std::span<const TrackItem> tracks,
+                               TableFormat format, juce::String& error)
+{
+    if (! validateExport (target, tracks, error)) return false;
+    const auto csv = format == TableFormat::csv;
+    const auto cell = [csv] (const juce::String& value)
+    {
+        const auto text = singleLineTitle (value);
+        return csv ? "\"" + text.replace ("\"", "\"\"") + "\"" : text;
+    };
+    const auto separator = csv ? "," : "\t";
+    juce::MemoryOutputStream contents;
+    contents << "Title" << separator << "Artist" << separator << "Album\r\n";
+    for (const auto& track : tracks)
+    {
+        const auto artist = track.artist.isNotEmpty() ? track.artist : track.artistNames().joinIntoString (", ");
+        const auto line = cell (track.title) + separator + cell (artist) + separator + cell (track.album) + "\r\n";
+        if (contents.getDataSize() + line.getNumBytesAsUTF8() > maximumFileBytes)
+        {
+            error = "Playlist exceeds the 16 MiB file limit.";
+            return false;
+        }
+        contents << line;
+    }
+    return saveExport (target, contents, error);
+}
+
+bool PlaylistFile::writeM3u8 (const juce::File& target,
+                              const std::vector<TrackItem>& tracks,
+                              bool relativePaths,
+                              juce::String& error)
+{
+    if (! validateExport (target, tracks, error)) return false;
     juce::MemoryOutputStream contents;
     contents << "#EXTM3U\n";
     for (const auto& track : tracks)
     {
+        if (track.source.isRemote() || track.cueRange)
+        {
+            error = "Use CSV or TXT to export playlists containing remote tracks or CUE segments.";
+            return false;
+        }
         if (track.file == juce::File() || containsUnrepresentablePathCharacter (track.file.getFullPathName()))
         {
             error = "Track has an empty path or control characters that M3U8 cannot represent: " + track.title;
@@ -762,27 +825,5 @@ bool PlaylistFile::writeM3u8 (const juce::File& target,
         contents << entry;
     }
 
-    juce::TemporaryFile temporary (target);
-    {
-        juce::FileOutputStream output (temporary.getFile());
-        if (output.failedToOpen())
-        {
-            error = "Could not create playlist export: " + output.getStatus().getErrorMessage();
-            return false;
-        }
-        const auto written = output.write (contents.getData(), contents.getDataSize());
-        output.flush();
-        if (! written || output.getStatus().failed())
-        {
-            error = "Could not write playlist export: " + output.getStatus().getErrorMessage();
-            return false;
-        }
-    }
-
-    if (! temporary.overwriteTargetFileWithTemporary())
-    {
-        error = "Could not replace playlist file: " + target.getFullPathName();
-        return false;
-    }
-    return true;
+    return saveExport (target, contents, error);
 }

@@ -12,6 +12,88 @@ public:
 
     void runTest() override
     {
+        beginTest ("A heart follows one recording across local, WebDAV and catalogue versions");
+        {
+            MusicLibrary library;
+            PlaylistModel queue;
+            TrackItem local { juce::File ("/library/sunrise.wav"), "Sunrise", 212.2 };
+            local.artist = "North"; local.album = "At Sea";
+            auto web = local;
+            web.file = juce::File(); web.id = "server"; web.title = " SUNRISE ";
+            web.source.kind = TrackSource::Kind::webdav;
+            web.source.connectionId = "home"; web.source.path = "sunrise.wav";
+            web.durationSeconds = 213.0;
+            auto online = web;
+            online.id = "stream"; online.source = {};
+            online.source.kind = TrackSource::Kind::catalog;
+            online.source.provider = "radio"; online.source.itemId = "one";
+            expect (library.restore ({ local, web, online }, {}, { web.id }));
+            expect (library.isFavourite (local.id) && library.isFavourite (online.id));
+            auto system = local;
+            system.id = "system:player"; system.file = juce::File();
+            const auto* match = library.findSavedRecording (system);
+            expect (match && library.isFavourite (match->id));
+            system.durationSeconds = 290.0;
+            expect (! library.findSavedRecording (system));
+            const auto liked = libraryTracks (library, queue, "favourites");
+            expect (liked.size() == 1 && liked.front().libraryId == web.id);
+            expectEquals (static_cast<int> (libraryTracks (library, queue, "daily").size()), 1);
+            expectEquals (static_cast<int> (libraryTracks (library, queue, "all").size()), 3);
+            web.available = false;
+            expect (library.replaceTrack (web.id, web));
+            const auto alternative = libraryTracks (library, queue, "favourites");
+            expect (alternative.size() == 1 && alternative.front().libraryId == local.id);
+            expect (library.getFavouriteTrackIds() == std::vector<juce::String> { web.id });
+            expect (library.editMetadata ({ local.id }, { { LibraryMetadataField::album, "Live" } }).wasOk());
+            expect (! library.isFavourite (local.id) && library.isFavourite (online.id));
+            expect (library.setFavourite (online.id, false) && ! library.isFavourite (web.id));
+            expect (library.restore ({ local, web, online }, {}, { local.id, online.id }));
+            expect (libraryTracks (library, queue, "favourites").size() == 1);
+            expect (library.setFavourite (web.id, false) && library.getFavouriteTrackIds().empty());
+            online.durationSeconds = 215.0;
+            expect (library.restore ({ local, web, online }, {}, { local.id }));
+            expect (! library.isFavourite (online.id));
+            online.durationSeconds = 213;
+            auto duplicate = web;
+            duplicate.id = "other"; duplicate.source.path = "other.wav";
+            expect (library.restore ({ local, web, online, duplicate }, {}, { local.id }));
+            expect (! library.isFavourite (web.id) && ! library.isFavourite (online.id));
+            expect (! library.findSavedRecording (local));
+        }
+
+        beginTest ("Daily Mix is stable within a local date, changes across dates and skips unavailable tracks");
+        {
+            MusicLibrary library;
+            PlaylistModel queue;
+            const auto noon = juce::Time (2026, 5, 1, 12, 0).toMilliseconds();
+            std::vector<TrackItem> pool;
+            for (int i = 0; i < 48; ++i)
+            {
+                const auto number = juce::String (i);
+                TrackItem item { juce::File ("/songs/" + number + ".flac"), "Song " + number, 200 };
+                item.id = number;
+                item.artist = i % 2 == 0 ? "First" : "Second";
+                item.available = i != 0;
+                item.inLibrary = i != 1;
+                pool.push_back (item);
+            }
+            const auto ids = [&] (juce::int64 time)
+            {
+                juce::StringArray result;
+                for (const auto& item : libraryTracks (library, queue, "daily", time)) result.add (item.libraryId);
+                return result;
+            };
+            expect (library.restore (pool, {}, {}));
+            const auto baseline = ids (noon);
+            expect (library.restore (pool, {}, { "2" }, { { "play", "4", noon - 86400000 } }));
+            const auto today = ids (noon);
+            expect (today != baseline && today.size() == 20 && ! today.contains ("0") && ! today.contains ("1"));
+            expect (library.restore (pool, {}, { "2" }, { { "today", "6", noon }, { "play", "4", noon - 86400000 } }));
+            expect (today == ids (noon + 1000) && today != ids (noon + 86400000));
+            const auto cards = libraryCollectionSummaries (library, "playlists", noon);
+            expect (cards.back() == libraryCollectionSummary (library, queue, "daily", noon));
+        }
+
         beginTest ("managed folder views resolve direct children and preserve recording identity without a disk crawl");
         {
             const juce::File root ("/virtual-library");
@@ -112,8 +194,8 @@ public:
             expectWithinAbsoluteError (summary.durationSeconds, 12.0, 0.001);
             expect (summary.artworkKeys == juce::StringArray { "cover-a" });
             const auto cards = libraryCollectionSummaries (library, "playlists", 10 * day);
-            expectEquals (static_cast<int> (cards.size()), 3);
-            if (cards.size() == 3) expect (cards[2] == summary);
+            expectEquals (static_cast<int> (cards.size()), 4);
+            if (cards.size() == 4) expect (cards.back() == summary);
             expect (libraryTracks (library, queue, "playlist:" + id, 10 * day + 1).empty());
             expect (library.setFavourite (b.id, true));
             const auto later = libraryTracks (library, queue, "playlist:" + id, 10 * day + 1);
@@ -128,7 +210,7 @@ public:
             MusicLibrary library;
             PlaylistModel queue;
             const auto empty = libraryCollectionSummaries (library, "playlists");
-            expectEquals (static_cast<int> (empty.size()), 2);
+            expectEquals (static_cast<int> (empty.size()), 3);
             expectEquals (empty.front().id, juce::String ("favourites"));
             const auto id = library.createPlaylist ("Custom cover");
             expect (library.setPlaylistArtwork (id, "custom-key"));
@@ -261,23 +343,23 @@ public:
             saved[1].createdAtMs = saved[1].updatedAtMs = 0;
             expect (library.restore (library.getTracks(), saved, { ids[0], ids[1] }));
             const auto summaries = libraryCollectionSummaries (library, "playlists");
-            expectEquals (static_cast<int> (summaries.size()), 4);
+            expectEquals (static_cast<int> (summaries.size()), 5);
             expectEquals (summaries.front().id, juce::String ("favourites"));
-            if (summaries.size() == 4)
+            if (summaries.size() == 5)
             {
-                expectEquals (summaries[2].id, "playlist:" + firstId);
-                expectEquals (summaries[3].id, "playlist:" + secondId);
-                expectEquals (summaries[2].name, juce::String ("Shared name"));
-                expectEquals (summaries[3].name, summaries[2].name);
-                expectEquals (summaries[2].trackCount, 8);
-                expectWithinAbsoluteError (summaries[2].durationSeconds, 74.25, 0.000001);
-                expectEquals (summaries[2].createdAtMs, saved[0].createdAtMs);
-                expect (summaries[2].artworkKeys == juce::StringArray { "cover-a", "cover-b", "cover-c", "cover-d" });
-                expectEquals (summaries[3].trackCount, 0);
-                expectWithinAbsoluteError (summaries[3].durationSeconds, 0.0, 0.000001);
-                expectEquals (summaries[3].createdAtMs, juce::int64 { 0 });
-                expect (summaries[3].artworkKeys.isEmpty());
-                expect (libraryCollectionSummary (library, queue, "playlist:" + firstId) == summaries[2]);
+                expectEquals (summaries[3].id, "playlist:" + firstId);
+                expectEquals (summaries[4].id, "playlist:" + secondId);
+                expectEquals (summaries[3].name, juce::String ("Shared name"));
+                expectEquals (summaries[4].name, summaries[3].name);
+                expectEquals (summaries[3].trackCount, 8);
+                expectWithinAbsoluteError (summaries[3].durationSeconds, 74.25, 0.000001);
+                expectEquals (summaries[3].createdAtMs, saved[0].createdAtMs);
+                expect (summaries[3].artworkKeys == juce::StringArray { "cover-a", "cover-b", "cover-c", "cover-d" });
+                expectEquals (summaries[4].trackCount, 0);
+                expectWithinAbsoluteError (summaries[4].durationSeconds, 0.0, 0.000001);
+                expectEquals (summaries[4].createdAtMs, juce::int64 { 0 });
+                expect (summaries[4].artworkKeys.isEmpty());
+                expect (libraryCollectionSummary (library, queue, "playlist:" + firstId) == summaries[3]);
             }
             const auto all = libraryCollectionSummary (library, queue, "all");
             expectEquals (all.name, juce::String ("All songs"));

@@ -693,6 +693,11 @@ public:
             expect (! controller.saveState (blocked.getChildFile ("state.xml"), pluginFile));
             expect (controller.resolveArtworkFile (key).existsAsFile(), "A failed save must not orphan the durable cover.");
             expect (controller.saveState (stateFile, pluginFile));
+            PlayerAppState backup;
+            expect (AppStateStore::readFromFile (AppStateStore::backupFileFor (stateFile), backup, error), error);
+            expect (backup.library.getPlaylist (id) && backup.library.getPlaylist (id)->artworkCacheKey == key);
+            expect (controller.resolveArtworkFile (key).existsAsFile(), "The recovery session owns its custom cover.");
+            expect (controller.saveState (stateFile, pluginFile));
             expect (! controller.resolveArtworkFile (key).existsAsFile());
         }
 
@@ -1496,6 +1501,8 @@ public:
             }
             expect (artwork.resolve (oldKey).existsAsFile());
             expect (controller.captureStateSnapshot (snapshot, error), error);
+            controller.acknowledgeSavedArtwork (controller.retainArtworkForStateSave (snapshot));
+            expect (artwork.resolve (oldKey).existsAsFile(), "The preceding snapshot still owns this cover.");
             controller.acknowledgeSavedArtwork (controller.retainArtworkForStateSave (snapshot));
             expect (! artwork.resolve (oldKey).existsAsFile());
         }

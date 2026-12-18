@@ -1,4 +1,6 @@
 #include "TrackMetadataReader.h"
+#include "CueSheet.h"
+#include "audio/PlaybackFormats.h"
 #include "audio/AudioFormatName.h"
 #include "audio/ObjectAudioReader.h"
 #include "platform/FilesystemPath.h"
@@ -196,7 +198,7 @@ MacAudioMetadata readMacAudioMetadata (const juce::File& file,
 
 TrackMetadataReader::TrackMetadataReader()
 {
-    formatManager.registerBasicFormats();
+    registerPlaybackFormats (formatManager);
 }
 
 bool TrackMetadataReader::retainDeclaredPresentation (TrackItem& read, const TrackItem& saved)
@@ -210,6 +212,7 @@ bool TrackMetadataReader::retainDeclaredPresentation (TrackItem& read, const Tra
     read.bitDepth = saved.bitDepth;
     read.formatName = saved.formatName;
     read.inspectedPresentation = saved.inspectedPresentation;
+    read.hasVideo = saved.hasVideo;
     return true;
 }
 
@@ -257,8 +260,10 @@ TrackMetadataResult TrackMetadataReader::read (const juce::File& file,
         }
 
         result.track.durationSeconds = static_cast<double> (reader->lengthInSamples) / reader->sampleRate;
-        result.track.sampleRate = reader->sampleRate;
+        const auto dsdRate = Dsd::sourceRate (*reader);
+        result.track.sampleRate = dsdRate > 0 ? dsdRate : reader->sampleRate;
         result.track.channelCount = opened.sourceChannels;
+        result.track.hasVideo = opened.hasVideo;
 #if MOONWAKE_OBJECT_AUDIO
         result.track.inspectedPresentation = true;
 #endif
@@ -341,6 +346,7 @@ TrackMetadataResult TrackMetadataReader::read (const juce::File& file,
     result.track.fileIdentity = after.identity;
     result.track.available = true;
     result.ok = true;
+    if (known && known->cueRange) CueSheet::restore (result, *known);
     return result;
 }
 

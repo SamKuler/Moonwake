@@ -4,6 +4,8 @@
 #include "MusicDirectory.h"
 #include "playlist/PlaylistModel.h"
 
+struct MusicSourceConfiguration;
+
 struct LibraryCollection
 {
     juce::String id;
@@ -16,7 +18,7 @@ struct LibraryCollection
 // Projected IDs identify list occurrences; libraryId identifies the shared recording.
 [[nodiscard]] std::vector<TrackItem> libraryTracks (
     const MusicLibrary&, const PlaylistModel& queue, const juce::String& collectionId,
-    juce::int64 nowMs = juce::Time::currentTimeMillis());
+    juce::int64 nowMs = juce::Time::currentTimeMillis(), const MusicSourceConfiguration* sources = nullptr);
 [[nodiscard]] juce::String libraryAlbumId (const TrackItem&);
 
 struct LibraryCollectionSummary
@@ -40,7 +42,7 @@ struct LibraryCollectionSummary
 
 [[nodiscard]] std::vector<LibraryCollectionSummary> libraryCollectionSummaries (
     const MusicLibrary&, const juce::String& category,
-    juce::int64 nowMs = juce::Time::currentTimeMillis());
+    juce::int64 nowMs = juce::Time::currentTimeMillis(), const MusicSourceConfiguration* sources = nullptr);
 [[nodiscard]] LibraryCollectionSummary libraryCollectionSummary (
     const MusicLibrary&, const PlaylistModel&, const juce::String& collectionId,
-    juce::int64 nowMs = juce::Time::currentTimeMillis());
+    juce::int64 nowMs = juce::Time::currentTimeMillis(), const MusicSourceConfiguration* sources = nullptr);

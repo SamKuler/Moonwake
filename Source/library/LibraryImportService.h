@@ -6,9 +6,12 @@
 
 #include <atomic>
 #include <functional>
+#include <map>
 #include <memory>
 #include <span>
 #include <vector>
+
+class LibraryFileAccess;
 
 struct LibraryImportProgress
 {
@@ -29,9 +32,16 @@ struct LibraryImportResult
     juce::StringArray playlistWarnings;
     juce::String playlistName;
     std::vector<PlaylistFileGroup> playlistGroups;
+    std::vector<PlaylistFileReviewRow> reviewRows;
+    std::vector<TrackItem> reviewLibrary;
+    juce::StringArray preparedArtwork;
     juce::String error;
     bool playlistImport = false;
     bool cancelled = false;
+
+    size_t assignedReviewRows = 0;
+    void choosePlaylistTrack (size_t row, std::optional<size_t> libraryIndex, bool includeRepeats);
+    void applyPlaylistChoices();
 };
 
 struct LibraryDiscoveryLimits
@@ -48,7 +58,7 @@ public:
     using ProgressCallback = std::function<void (const LibraryImportProgress&)>;
     using CompletionCallback = std::function<void (LibraryImportResult)>;
 
-    explicit LibraryImportService (juce::File artworkCacheRoot = {});
+    explicit LibraryImportService (juce::File artworkCacheRoot = {}, LibraryFileAccess* = nullptr);
     ~LibraryImportService() override;
 
     bool start (juce::Array<juce::File> inputs,
@@ -61,6 +71,7 @@ public:
                         CompletionCallback,
                         std::vector<TrackItem> playlistLibrary = {});
     void cancel();
+    void discardPlaylistReview (LibraryImportResult&) const;
     [[nodiscard]] bool isRunning() const noexcept;
 
     [[nodiscard]] static juce::Array<juce::File> collectAudioFiles (
@@ -69,7 +80,8 @@ public:
         juce::StringArray* skippedPaths = nullptr,
         LibraryDiscoveryLimits limits = {},
         InputPurpose = InputPurpose::library,
-        std::span<const TrackItem> playlistLibrary = {});
+        std::span<const TrackItem> playlistLibrary = {},
+        std::map<int, size_t>* libraryRows = nullptr);
     [[nodiscard]] static juce::String audioFileWildcard();
     static bool isSupportedAudioExtension (const juce::String&);
     [[nodiscard]] static bool isSupportedAudioFile (const juce::File&);
@@ -87,6 +99,9 @@ private:
     ProgressCallback progressCallback;
     CompletionCallback completionCallback;
     ArtworkStore artworkStore;
+   #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+    LibraryFileAccess* fileAccess;
+   #endif
     std::shared_ptr<std::atomic_bool> cancellationRequested {
         std::make_shared<std::atomic_bool> (false)
     };

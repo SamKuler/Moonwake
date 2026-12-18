@@ -1,8 +1,11 @@
 #include "audio/AudioFormatName.h"
 #include "audio/ObjectAudioReader.h"
 #include "LibraryRestore.h"
+#include "app/LibraryFileAccess.h"
 
 #include "library/TrackMetadataReader.h"
+#include "sources/MusicSourceRuntime.h"
+#include "library/LibraryMaintenance.h"
 #include "library/ArtworkStore.h"
 #include "library/ArtworkExtractor.h"
 #include "playlist/TrackFileIdentity.h"
@@ -47,6 +50,8 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
         if (saved.source.isRemote() || excludedFromMusicDirectories (saved.file, managedDirectories))
         {
             prepared.push_back (saved);
+            if (saved.source.kind == TrackSource::Kind::catalog)
+                prepared.back().available = MusicSourceRuntime::available;
             continue;
         }
 
@@ -131,6 +136,7 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
                 restored.bitDepth = metadata.track.bitDepth;
                 restored.formatName = metadata.track.formatName;
                 restored.inspectedPresentation = metadata.track.inspectedPresentation;
+                restored.hasVideo = metadata.track.hasVideo;
                 restored.fileSizeBytes = metadata.track.fileSizeBytes;
                 restored.fileModifiedAtMs = metadata.track.fileModifiedAtMs;
                 restored.fileIdentity = metadata.track.fileIdentity;
@@ -154,6 +160,7 @@ bool prepareTracks (std::vector<TrackItem>& tracks,
                 if (metadata.track.discNumber > 0)
                     restored.discNumber = metadata.track.discNumber;
             }
+            retainLibraryMetadata (restored, saved);
             if (needsArtwork) restored.artworkAbsent = metadata.track.artworkAbsent;
             if (needsArtwork && metadata.artworkData.getSize() > 0)
             {
@@ -209,10 +216,17 @@ bool prepareLibraryRestore (MusicLibrary& library, PlaylistModel& playlist,
                             juce::StringArray& warnings,
                             const std::vector<MusicDirectory>& managedDirectories,
                             PreparedRestoreArtwork* preparedArtwork,
-                            LibraryRestoreProgress* progress)
+                            LibraryRestoreProgress* progress, LibraryFileAccess* access)
 {
     PreparedRestoreArtwork stagedArtwork (artworkCacheRoot);
     auto tracks = library.getTracks();
+   #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+    if (access)
+        for (auto& track : tracks)
+            if (! track.source.isRemote()) track.file = access->resolvedPath (track.file);
+   #else
+    juce::ignoreUnused (access);
+   #endif
     if (progress != nullptr)
     {
         progress->completed.store (0);
