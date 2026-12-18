@@ -1,4 +1,7 @@
 #include "DesktopIntegration.h"
+#if defined(MOONWAKE_USE_SPARKLE)
+ #include "app/MacUpdater.h"
+#endif
 #include <charconv>
 #include <utility>
 
@@ -12,8 +15,9 @@ bool readNumber (const juce::XmlElement& xml, const juce::String& name, T& value
     const auto parsed = std::from_chars (text.data(), end, value);
     return parsed.ec == std::errc{} && parsed.ptr == end;
 }
+}
 
-std::optional<DesktopPreferences> readPreferences (const juce::File& source)
+std::optional<DesktopPreferences> DesktopPreferences::read (const juce::File& source)
 {
     auto xml = juce::XmlDocument::parse (source);
     if (! xml || ! xml->hasTagName ("DesktopPreferences")) return {};
@@ -26,7 +30,8 @@ std::optional<DesktopPreferences> readPreferences (const juce::File& source)
     if (xml->hasAttribute ("captionWidth")
         && (! readNumber (*xml, "captionWidth", prefs.captionWidth) || prefs.captionWidth < 80 || prefs.captionWidth > 360))
         return {};
-    prefs.weekly = weekly != 0;
+    prefs.weekly = weekly != 0 && ! UpdateService::managedByStore;
+    prefs.retryPending = xml->getBoolAttribute ("retryPending");
     prefs.menuBar = menuBar != 0;
     prefs.caption = static_cast<DesktopPreferences::Caption> (caption);
     for (int i = 0; i < 5; ++i)
@@ -39,6 +44,15 @@ std::optional<DesktopPreferences> readPreferences (const juce::File& source)
     }
     return prefs;
 }
+
+bool DesktopPreferences::updateDue (juce::int64 now) const
+{
+    constexpr juce::int64 day = 86400000;
+    return weekly && (lastCheck == 0 || now < lastCheck || now - lastCheck >= (retryPending ? day : 7 * day));
+}
+
+namespace
+{
 juce::File backupOf (const juce::File& file)
 {
     return file.getSiblingFile (file.getFileName() + ".bak");
@@ -51,14 +65,15 @@ bool writeCopy (const juce::File& source, const juce::File& destination)
 }
 
 
-DesktopIntegration::DesktopIntegration (juce::File f, juce::String v, std::function<void(DesktopAction)> cb, Factory factory)
-    : file (std::move (f)), updates (std::move (v)), dispatch (std::move (cb))
+DesktopIntegration::DesktopIntegration (juce::File f, juce::String v, std::function<void(DesktopAction)> cb,
+                                        Factory factory, UpdateService::Transport transport)
+    : file (std::move (f)), updates (std::move (v), std::move (transport)), dispatch (std::move (cb))
 {
     load();
     backend = factory ? factory (*this) : makeDesktopBackend (*this);
     apply ({});
     backend->refresh();
-    startTimer (5000);
+    configureAutomaticUpdates();
 }
 DesktopIntegration::~DesktopIntegration()
 {
@@ -69,11 +84,11 @@ DesktopIntegration::~DesktopIntegration()
 }
 void DesktopIntegration::load()
 {
-    if (auto primary = readPreferences (file)) { prefs = *primary; return; }
+    if (auto primary = DesktopPreferences::read (file)) { prefs = *primary; return; }
     const auto backup = backupOf (file);
     if (! file.exists() && ! backup.exists()) return;
     recoveryPending = true;
-    if (auto recovered = readPreferences (backup))
+    if (auto recovered = DesktopPreferences::read (backup))
     {
         prefs = *recovered;
         storageError = "Desktop preferences recovered from backup. Change a setting to save.";
@@ -83,20 +98,27 @@ void DesktopIntegration::load()
     prefs.shortcuts.fill (DesktopShortcut{});
     storageError = "Could not read desktop preferences. Automatic checks and shortcuts are off.";
 }
-void DesktopIntegration::save()
+juce::XmlElement DesktopPreferences::toXml() const
 {
     juce::XmlElement xml ("DesktopPreferences");
-    xml.setAttribute ("captionWidth", prefs.captionWidth);
-    xml.setAttribute ("weekly", prefs.weekly);
-    xml.setAttribute ("menuBar", prefs.menuBar);
-    xml.setAttribute ("lastCheck", juce::String (prefs.lastCheck));
-    xml.setAttribute ("caption", static_cast<int> (prefs.caption));
+    xml.setAttribute ("captionWidth", captionWidth);
+    xml.setAttribute ("weekly", weekly);
+    xml.setAttribute ("menuBar", menuBar);
+    xml.setAttribute ("lastCheck", juce::String (lastCheck));
+    if (lastCheck > 0 && retryPending) xml.setAttribute ("retryPending", true);
+    xml.setAttribute ("caption", static_cast<int> (caption));
     for (int i = 0; i < 5; ++i)
     {
-        auto key = prefs.shortcuts[static_cast<size_t> (i)];
+        auto key = shortcuts[static_cast<size_t> (i)];
         xml.setAttribute ("key" + juce::String (i), key.key);
         xml.setAttribute ("mods" + juce::String (i), key.mods);
     }
+    return xml;
+}
+
+void DesktopIntegration::save()
+{
+    const auto xml = prefs.toXml();
     juce::TemporaryFile temporary (file);
     storageError = "Could not save " + file.getFullPathName();
     if (file.getParentDirectory().createDirectory().failed() || ! xml.writeTo (temporary.getFile())) return;
@@ -139,7 +161,10 @@ void DesktopIntegration::apply (const std::array<DesktopShortcut,5>& old)
 void DesktopIntegration::change (DesktopPreferences next)
 {
     auto old = prefs.shortcuts;
+    if (UpdateService::managedByStore) next.weekly = false;
+    const bool scheduleChanged = prefs.weekly != next.weekly;
     prefs = next;
+    if (scheduleChanged) configureAutomaticUpdates();
     apply (old);
     save();
     backend->refresh();
@@ -209,10 +234,50 @@ juce::String DesktopIntegration::shortcutDescription (int index) const
 }
 void DesktopIntegration::checkForUpdates()
 {
+    if (UpdateService::managedByStore) return;
+   #if defined(MOONWAKE_USE_SPARKLE)
+    MacUpdater::checkForUpdates();
+   #else
+    checkReleases (false);
+   #endif
+}
+
+void DesktopIntegration::configureAutomaticUpdates()
+{
+    if (UpdateService::managedByStore) return;
+   #if defined(MOONWAKE_USE_SPARKLE)
+    MacUpdater::setWeeklyChecks (prefs.weekly);
+   #else
+    if (prefs.weekly) startTimer (5000);
+    else
+    {
+        stopTimer();
+        if (automaticCheck)
+        {
+            updates.cancel();
+            automaticCheck = false;
+            result = {};
+        }
+    }
+   #endif
+}
+
+void DesktopIntegration::checkReleases (bool automatic)
+{
+    using Status = UpdateService::Status;
+    if (result.status == Status::checking)
+    {
+        if (! automatic) automaticCheck = false;
+        return;
+    }
+    automaticCheck = automatic;
     updates.check ([this] (UpdateService::Result r) {
         result = std::move (r);
-        if (result.status == UpdateService::Status::checking)
+        if (result.status != Status::checking)
         {
+            automaticCheck = false;
+            const bool retryable = result.status == Status::network || result.status == Status::missingAsset;
+            prefs.retryPending = retryable && ! prefs.retryPending;
             prefs.lastCheck = juce::Time::currentTimeMillis();
             if (! recoveryPending) save();
         }
@@ -222,6 +287,5 @@ void DesktopIntegration::checkForUpdates()
 void DesktopIntegration::timerCallback()
 {
     startTimer (3600000);
-    if (prefs.weekly && juce::Time::currentTimeMillis() - prefs.lastCheck >= 7LL * 86400000)
-        checkForUpdates();
+    if (prefs.updateDue (juce::Time::currentTimeMillis())) checkReleases (true);
 }

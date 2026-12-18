@@ -20,10 +20,14 @@ struct DesktopPreferences
     enum class Caption { icon, song, lyric };
     Caption caption = Caption::icon;
     int captionWidth = 210;
-    bool weekly = true, menuBar = true;
+    bool weekly = ! UpdateService::managedByStore, menuBar = true;
     juce::int64 lastCheck = 0;
+    bool retryPending = false;
+    bool updateDue (juce::int64 now) const;
     static constexpr std::array<DesktopShortcut,5> defaults {{{49,7},{123,7},{124,7},{46,7},{37,7}}};
     std::array<DesktopShortcut,5> shortcuts = defaults;
+    [[nodiscard]] juce::XmlElement toXml() const;
+    static std::optional<DesktopPreferences> read (const juce::File&);
 };
 class DesktopIntegration;
 class DesktopBackend
@@ -44,7 +48,7 @@ class DesktopIntegration : private juce::Timer
 public:
     using Factory = std::function<std::unique_ptr<DesktopBackend>(DesktopIntegration&)>;
     DesktopIntegration (juce::File preferencesFile, juce::String version,
-                        std::function<void(DesktopAction)>, Factory = {});
+                        std::function<void(DesktopAction)>, Factory = {}, UpdateService::Transport = {});
     ~DesktopIntegration() override;
     void update (DesktopSnapshot, std::optional<double> lyricProgress = std::nullopt);
     void perform (DesktopAction);
@@ -66,6 +70,8 @@ public:
     juce::String error() const { return storageError; }
 private:
     void timerCallback() override;
+    void configureAutomaticUpdates();
+    void checkReleases (bool automatic);
     void save();
     void load();
     void apply (const std::array<DesktopShortcut,5>& previous);
@@ -80,6 +86,7 @@ private:
     juce::String storageError, captureError;
     int recording = -1;
     bool recoveryPending = false;
+    bool automaticCheck = false;
     std::unique_ptr<DesktopBackend> backend;
 };
 std::unique_ptr<DesktopBackend> makeDesktopBackend (DesktopIntegration&);

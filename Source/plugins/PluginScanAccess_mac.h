@@ -1,0 +1,14 @@
+#pragma once
+
+#include "PluginScanProcess.h"
+
+namespace PluginScanAccess
+{
+constexpr auto scopedScan = "--scan-bookmarked";
+constexpr int accessDenied = 9;
+
+PluginScanProcessResult run (const juce::StringArray&, int timeoutMilliseconds,
+                             const PluginScanProcess::CancellationPredicate&);
+bool openCandidate (const juce::String& path);
+juce::File userVst3Directory();
+}

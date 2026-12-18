@@ -10,11 +10,22 @@ Moonwake 通过同一个应用播放音频和监听硬件输入。部分 USB 声
 
 ## 系统播放信息
 
-选择 **System audio** 后，Listening 显示系统当前媒体会话发布的曲名、艺人、专辑、封面与播放时间。媒体控制条按源播放器发布的能力提供上一曲、播放／暂停、下一曲和进度定位，命令交由源播放器执行。音频处理的启动、停止、音量和效果链继续由 Moonwake 管理。麦克风与其他硬件输入显示各自的输入信息。
+选择 **System audio** 后，Listening 显示源播放器提供的曲名、艺人、专辑、封面与播放时间。播放栏按播放器支持的功能提供上一曲、播放／暂停、下一曲和进度定位。Moonwake 负责监听、音量和效果链。即使没有曲目信息，也可以继续监听系统音频。
 
-macOS 的系统播放信息来自 [MediaRemote Adapter](https://github.com/ungive/mediaremote-adapter)。它依赖私有 MediaRemote API，macOS 更新可能影响可用性。源播放器未发布信息、会话结束或读取失败时，界面显示 **Live input**；音频监听仍可单独使用。曲名、封面和进度以源播放器发布的内容为准。
+在 **Playback → System player** 选择正在运行的 Music 或 Spotify。首次选择时 macOS 可能请求自动化权限。可在“系统设置 → 隐私与安全性 → 自动化”管理授权。选择仅在当前会话生效。
 
-系统播放信息目前仅在 macOS 的实时输入中提供；Windows 与 Linux 显示 **Live input**。
+两个版本都通过公开的 Apple Events 与 Music、Spotify 通信。选定播放器后，显示和控制固定到该播放器。切换来源或曲目后，已排队的旧控制请求会失效。
+
+### 自动选择
+
+- 商店版的 **Automatic** 只查询已授权的 Music 和 Spotify，优先显示正在播放的曲目。
+- 直装版先通过内置的 Moonwake Media Session 服务读取系统媒体会话。该服务使用私有 MediaRemote 接口，能获取的内容取决于 macOS 版本和源播放器。系统没有提供曲目或只返回暂停状态时，Moonwake 会继续查询已授权的播放器。正在播放的会话缺少进度时，只接受同一播放器中匹配曲目的时间信息。
+
+播放器发出变化通知时，Moonwake 会合并同时到达的事件，再向当前来源查询曲目和进度。播放器漏发通知时，后台定期查询会校正状态。如果只收到播放器状态，Moonwake 会继续监听音频。歌词来源可在[系统音频歌词设置](daily-listening.md#系统音频的歌词来源)中切换。
+
+选择 **System audio** 后，**Help → Copy Audio Diagnostics** 中的 **System player** 表示实际提供曲目信息的接口，**Clock** 表示播放器是否提供播放位置。直装版中，若 **Media session** 显示 `no-media`，而 **System player** 显示 `Apple Events`，说明曲目来自已授权的播放器。诊断信息省略曲名和艺人。
+
+系统播放信息目前仅在 macOS 的实时输入中提供。Windows 与 Linux 显示 **Live input**。
 
 ## 构建开发包
 
@@ -61,8 +72,6 @@ pkgutil --payload-files build-virtual-audio-macos/MoonwakeVirtual-0.6.0-develope
 移除时，删除 `/Library/Audio/Plug-Ins/HAL/MoonwakeVirtual.driver` 并重启 macOS。
 
 ## 上游与许可证
-
-系统播放信息使用的 MediaRemote Adapter 固定于提交 `0e82bf1c44ec39554fbfc402ec88a48c6ae2a0fd`，采用 BSD-3-Clause 许可证，源码随仓库提供。
 
 驱动基于 [Existential Audio BlackHole v0.6.0](https://github.com/ExistentialAudio/BlackHole/tree/79cd37dda712e215a28301529955210213df6bd7)，固定提交：
 

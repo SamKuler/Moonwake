@@ -67,19 +67,33 @@ else()
         "Invalid MOONWAKE_DISTRIBUTION_CHANNEL '${MOONWAKE_DISTRIBUTION_CHANNEL}'. Expected OPENSOURCE or APPSTORE.")
 endif()
 
-set(MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER "AUTO" CACHE STRING
-    "Bundle MediaRemoteAdapter for macOS system media source: AUTO, ON, or OFF")
-set_property(CACHE MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER PROPERTY STRINGS AUTO ON OFF)
-string(TOUPPER "${MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER}" MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER_UPPER)
-if (NOT MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER_UPPER MATCHES "^(AUTO|ON|OFF)$")
-    message(FATAL_ERROR
-        "Invalid MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER '${MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER}'. Expected AUTO, ON, or OFF.")
-endif()
-if (APPLE AND (MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER_UPPER STREQUAL "ON"
-        OR (MOONWAKE_BUNDLE_MEDIAREMOTE_ADAPTER_UPPER STREQUAL "AUTO" AND NOT MOONWAKE_IS_APPSTORE_BUILD)))
-    set(MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER ON)
-else()
-    set(MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER OFF)
+set(MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER OFF)
+if (APPLE)
+    list(APPEND MOONWAKE_MAC_SOURCES Source/app/SystemTrackLyrics.mm Source/app/PublicSystemPlayer.mm
+        Source/app/media/MediaChangeObserver.mm)
+    option(MOONWAKE_SIGNED_CHECKS "Include isolated checks in the signed macOS player" OFF)
+    list(APPEND MOONWAKE_MAC_SOURCES Source/state/AtomicFile_mac.mm)
+    set_source_files_properties(Source/state/AtomicFile_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    if (MOONWAKE_IS_APPSTORE_BUILD)
+        list(APPEND MOONWAKE_MAC_SOURCES Source/app/LibraryFileAccess_mac.mm Source/plugins/PluginScanAccess_mac.mm)
+        set_source_files_properties(Source/app/LibraryFileAccess_mac.mm Source/plugins/PluginScanAccess_mac.mm
+            PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        set(moonwake_sandbox_options
+            APP_SANDBOX_ENABLED TRUE
+            APP_SANDBOX_OPTIONS com.apple.security.network.client com.apple.security.device.microphone
+                com.apple.security.files.user-selected.read-write com.apple.security.files.bookmarks.app-scope)
+    endif()
+    set_source_files_properties(Source/app/SystemTrackLyrics.mm Source/app/PublicSystemPlayer.mm Source/app/media/MediaChangeObserver.mm
+        PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    set(moonwake_player_lyrics_entitlement com.apple.security.automation.apple-events)
+    set(moonwake_player_lyrics_permission
+        SEND_APPLE_EVENTS_PERMISSION_ENABLED TRUE
+        SEND_APPLE_EVENTS_PERMISSION_TEXT "Moonwake reads song details, progress and lyrics from your chosen music player and sends playback controls when you use System audio.")
+    if (NOT MOONWAKE_IS_APPSTORE_BUILD)
+        set(MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER ON)
+        list(APPEND MOONWAKE_MAC_SOURCES Source/app/PrivateSystemPlayer.mm)
+        set_source_files_properties(Source/app/PrivateSystemPlayer.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    endif()
 endif()
 
 option(MOONWAKE_OBJECT_AUDIO "Enable OpenObjectAudio AC-3 and E-AC-3 presentations" OFF)
@@ -211,12 +225,6 @@ include(cmake/PreparePatchedJuce.cmake)
 moonwake_prepare_patched_juce(MOONWAKE_JUCE_DIR)
 add_subdirectory("${MOONWAKE_JUCE_DIR}" "${MOONWAKE_JUCE_DIR_BINARY_DIR}")
 
-if (MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER)
-    # Pinned BSD-3-Clause source; only the system Perl child loads this framework.
-    add_subdirectory(ThirdParty/mediaremote-adapter
-        "${CMAKE_CURRENT_BINARY_DIR}/mediaremote-adapter" EXCLUDE_FROM_ALL)
-endif()
-
 add_library(MoonwakeEbur128 STATIC ThirdParty/libebur128/ebur128.c)
 target_include_directories(MoonwakeEbur128 PUBLIC ThirdParty/libebur128)
 set_target_properties(MoonwakeEbur128 PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED YES)
@@ -300,6 +308,8 @@ juce_add_gui_app(MoonwakePluginScanner
     PRODUCT_NAME "MoonwakePluginScanner"
     VERSION "${PROJECT_VERSION}"
     BUILD_VERSION "${PROJECT_VERSION}"
+    APP_SANDBOX_ENABLED ${MOONWAKE_IS_APPSTORE_BUILD}
+    APP_SANDBOX_INHERIT ${MOONWAKE_IS_APPSTORE_BUILD}
     PLIST_TO_MERGE "<plist><dict><key>LSBackgroundOnly</key><true/></dict></plist>"
 )
 
@@ -328,6 +338,23 @@ target_link_libraries(MoonwakePluginScanner
 
 if (APPLE)
     target_link_libraries(MoonwakePluginScanner PRIVATE "-framework CoreAudioKit")
+    if (MOONWAKE_IS_APPSTORE_BUILD)
+        target_sources(MoonwakePluginScanner PRIVATE Source/plugins/PluginScanAccess_mac.mm)
+        target_compile_definitions(MoonwakePluginScanner PRIVATE MOONWAKE_DISTRIBUTION_APPSTORE=1)
+    endif()
+endif()
+
+if (APPLE AND NOT MOONWAKE_IS_APPSTORE_BUILD)
+    add_executable(MoonwakeMediaSession MACOSX_BUNDLE
+        Source/app/media/MediaSessionMain.mm Source/app/media/MediaSessionReader.mm Source/app/media/MediaChangeObserver.mm)
+    set_target_properties(MoonwakeMediaSession PROPERTIES
+        BUNDLE_EXTENSION xpc
+        XCODE_PRODUCT_TYPE com.apple.product-type.xpc-service
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Source/app/media/MediaSessionInfo.plist.in"
+        OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED YES)
+    set_source_files_properties(Source/app/media/MediaSessionReader.mm Source/app/media/MediaSessionMain.mm
+        PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(MoonwakeMediaSession PRIVATE "-framework AppKit")
     juce_add_gui_app(MoonwakeSourceRunner
         COMPANY_NAME "Sam Kuler" BUNDLE_ID "com.samkuler.moonwake.source-runner"
         PRODUCT_NAME "MoonwakeSourceRunner" VERSION "${PROJECT_VERSION}"
@@ -397,6 +424,7 @@ set(MOONWAKE_SOURCES
     Source/app/AutoSaveScheduler.cpp
     Source/app/NowPlayingCoordinator.cpp
     Source/app/SystemNowPlayingService.cpp
+    Source/app/SystemTrackLyrics.cpp
     ${MOONWAKE_SYSTEM_PLAYBACK_SOURCE}
     Source/audio/SystemPlaybackTransport.cpp
     Source/audio/AudioEngine.cpp
@@ -549,6 +577,13 @@ set(MOONWAKE_SOURCES
     Source/ui/SkinFallbackDiagnostic.cpp
 )
 
+set(moonwake_movie_extensions "")
+if (APPLE AND MOONWAKE_OBJECT_AUDIO)
+    set(moonwake_movie_extensions "<string>mkv</string><string>mov</string><string>mp4</string>")
+endif()
+
+include(cmake/MacUpdater.cmake)
+
 juce_add_gui_app(Moonwake
     COMPANY_NAME "Sam Kuler"
     COMPANY_COPYRIGHT "Moonwake — by Sam Kuler"
@@ -558,10 +593,13 @@ juce_add_gui_app(Moonwake
     VERSION "${PROJECT_VERSION}"
     BUILD_VERSION "${PROJECT_VERSION}"
     HARDENED_RUNTIME_ENABLED TRUE
-    HARDENED_RUNTIME_OPTIONS com.apple.security.cs.disable-library-validation com.apple.security.device.audio-input
+    HARDENED_RUNTIME_OPTIONS com.apple.security.cs.disable-library-validation com.apple.security.device.audio-input ${moonwake_player_lyrics_entitlement}
+    ${moonwake_sandbox_options}
+    ${moonwake_player_lyrics_permission}
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "Moonwake uses your microphone or audio interface for live input monitoring and effects."
-    PLIST_TO_MERGE [=[<plist><dict>
+    PLIST_TO_MERGE "<plist><dict>
+        ${moonwake_updater_plist}
         <key>NSMotionUsageDescription</key>
         <string>Moonwake uses headphone motion to keep the sound field in place as you turn your head.</string>
         <key>NSAudioCaptureUsageDescription</key>
@@ -578,14 +616,16 @@ juce_add_gui_app(Moonwake
             <key>CFBundleTypeExtensions</key>
             <array>
                 <string>wav</string><string>aiff</string><string>aif</string>
+                <string>cue</string><string>dsf</string><string>dff</string>
                 <string>mp3</string><string>flac</string><string>m4a</string>
                 <string>aac</string><string>alac</string><string>caf</string><string>ogg</string>
+                ${moonwake_movie_extensions}
             </array>
             <key>CFBundleTypeName</key><string>Audio files</string>
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>Alternate</string>
         </dict></array>
-    </dict></plist>]=]
+    </dict></plist>"
 )
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -780,6 +820,17 @@ if (APPLE)
     set(moonwake_helpers MoonwakePluginScanner MoonwakeSourceRunner)
     set(moonwake_bundle "$<TARGET_BUNDLE_DIR:Moonwake>")
     set(moonwake_helpers_dir "${moonwake_bundle}/Contents/Helpers")
+    set(media_service "${moonwake_bundle}/Contents/XPCServices/MoonwakeMediaSession.xpc")
+    if (TARGET MoonwakeMediaSession)
+        add_dependencies(Moonwake MoonwakeMediaSession)
+        set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS
+            "$<TARGET_FILE:MoonwakeMediaSession>" "${CMAKE_CURRENT_SOURCE_DIR}/Source/app/media/MediaSessionInfo.plist.in")
+        list(APPEND moonwake_embedded_helpers "${media_service}")
+        add_custom_command(TARGET Moonwake POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "${media_service}"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_BUNDLE_DIR:MoonwakeMediaSession>" "${media_service}"
+            VERBATIM)
+    endif()
     get_target_property(MOONWAKE_INFO_PLIST Moonwake MACOSX_BUNDLE_INFO_PLIST)
     get_target_property(moonwake_entitlements Moonwake XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS)
     set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS
@@ -796,25 +847,13 @@ if (APPLE)
         ThirdParty/signalsmith-stretch/signalsmith-linear/LICENSE.txt)
     set_source_files_properties(ThirdParty/libebur128/COPYING PROPERTIES
         MACOSX_PACKAGE_LOCATION "Resources/licenses/libebur128")
-    if (MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER)
-        add_dependencies(Moonwake MediaRemoteAdapter)
-        set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS
-            "$<TARGET_FILE:MediaRemoteAdapter>"
-            "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl")
-        target_sources(Moonwake PRIVATE
-            ThirdParty/mediaremote-adapter/LICENSE
-            ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl)
-        set_source_files_properties(ThirdParty/mediaremote-adapter/LICENSE PROPERTIES
-            MACOSX_PACKAGE_LOCATION "Resources/licenses/mediaremote-adapter")
-        set_source_files_properties(ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl PROPERTIES
-            MACOSX_PACKAGE_LOCATION "Resources")
-    endif()
     target_link_libraries(Moonwake PRIVATE
         LibXml2::LibXml2
         ${MOONWAKE_SOURCE_HTTP_LIBRARIES}
         "-framework Security"
         "-framework AudioToolbox"
         "-framework AppKit"
+        "-framework CoreServices"
         "-framework AVFoundation"
         "-framework CoreMedia"
         "-framework CoreImage"
@@ -838,10 +877,8 @@ if (APPLE)
         # Xcode's automatic signing would replace the post-build signature and request a timestamp.
         set_target_properties(Moonwake ${moonwake_helpers}
             PROPERTIES XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO)
-        if (MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER)
-            set_target_properties(MediaRemoteAdapter PROPERTIES XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO)
-        endif()
     endif()
+    moonwake_configure_mac_updater(Moonwake)
     # Re-run the post-build steps when switching identities in an existing build tree.
     set(moonwake_signing_config "${CMAKE_CURRENT_BINARY_DIR}/generated/MoonwakeSigner.txt")
     file(CONFIGURE OUTPUT "${moonwake_signing_config}" CONTENT "@moonwake_signer@\n" @ONLY)
@@ -857,36 +894,66 @@ if (APPLE)
             COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_BUNDLE_DIR:${helper}>" "${helper_bundle}"
             VERBATIM)
     endforeach()
-    if (MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER)
+    # A build directory can have been used for a different channel or an older package.
+    add_custom_command(TARGET Moonwake POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E rm -rf "${moonwake_bundle}/Contents/Frameworks/MediaRemoteAdapter.framework"
+            "${moonwake_bundle}/Contents/Resources/licenses/mediaremote-adapter"
+            "${moonwake_bundle}/Contents/Resources/mediaremote-adapter.pl"
+        VERBATIM)
+    if (MOONWAKE_IS_APPSTORE_BUILD)
         add_custom_command(TARGET Moonwake POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory
-                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks"
-            COMMAND ${CMAKE_COMMAND} -E rm -rf
-                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/MediaRemoteAdapter.framework"
-            COMMAND /usr/bin/ditto
-                "$<TARGET_BUNDLE_DIR:MediaRemoteAdapter>"
-                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/MediaRemoteAdapter.framework"
-            VERBATIM)
-    else()
-        add_custom_command(TARGET Moonwake POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E rm -rf
-                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Frameworks/MediaRemoteAdapter.framework"
-                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/licenses/mediaremote-adapter"
-            COMMAND ${CMAKE_COMMAND} -E rm -f
-                "$<TARGET_BUNDLE_DIR:Moonwake>/Contents/Resources/mediaremote-adapter.pl"
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "${moonwake_helpers_dir}/MoonwakeSourceRunner.app"
+                "${moonwake_bundle}/Contents/Resources/ExtensionGuide"
+                "${media_service}"
             VERBATIM)
     endif()
     if (NOT moonwake_signer STREQUAL "")
         set(moonwake_codesign /usr/bin/codesign --force --timestamp=none --sign "${moonwake_signer}")
-        if (MOONWAKE_ENABLE_MEDIAREMOTE_ADAPTER)
-            set(moonwake_adapter "${moonwake_bundle}/Contents/Frameworks/MediaRemoteAdapter.framework")
+        if (TARGET MoonwakeMediaSession)
+            set_target_properties(MoonwakeMediaSession PROPERTIES XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO)
             add_custom_command(TARGET Moonwake POST_BUILD
-                COMMAND ${moonwake_codesign} "${moonwake_adapter}"
+                COMMAND ${moonwake_codesign} --options runtime "${media_service}" VERBATIM)
+        endif()
+        set(check_fixture "${moonwake_bundle}/Contents/PlugIns/Moonwake Hosting Fixture.vst3")
+        add_custom_command(TARGET Moonwake POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "${check_fixture}" VERBATIM)
+        if (MOONWAKE_SIGNED_CHECKS AND MOONWAKE_IS_APPSTORE_BUILD)
+            add_dependencies(Moonwake MoonwakeHostingFixture_VST3)
+            set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:MoonwakeHostingFixture_VST3>")
+            add_custom_command(TARGET Moonwake POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_BUNDLE_DIR:MoonwakeHostingFixture_VST3>" "${check_fixture}"
+                COMMAND ${moonwake_codesign} "${check_fixture}" VERBATIM)
+        endif()
+        if(moonwake_av_shared)
+            foreach(name IN ITEMS ${moonwake_ffmpeg_dylibs} libooa.0.dylib)
+                add_custom_command(TARGET Moonwake POST_BUILD
+                    COMMAND ${moonwake_codesign} "${moonwake_frameworks}/${name}" VERBATIM)
+            endforeach()
+        endif()
+        if (MOONWAKE_IS_APPSTORE_BUILD)
+            get_target_property(scanner_entitlements MoonwakePluginScanner XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS)
+            set_property(TARGET Moonwake APPEND PROPERTY LINK_DEPENDS "${scanner_entitlements}")
+            set(scanner_sign_options --entitlements "${scanner_entitlements}")
+            set(scripting_entitlements "${CMAKE_CURRENT_BINARY_DIR}/generated/MoonwakeStore.entitlements")
+            add_custom_command(TARGET Moonwake POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy "${moonwake_entitlements}" "${scripting_entitlements}"
+                COMMAND /usr/libexec/PlistBuddy -c "Add :com.apple.security.scripting-targets dict"
+                    -c "Add :com.apple.security.scripting-targets:com.apple.Music array"
+                    -c "Add :com.apple.security.scripting-targets:com.apple.Music:0 string com.apple.Music.playback"
+                    -c "Add :com.apple.security.scripting-targets:com.spotify.client array"
+                    -c "Add :com.apple.security.scripting-targets:com.spotify.client:0 string com.spotify.playback"
+                    -c "Add :com.apple.security.scripting-targets:com.spotify.client:1 string com.spotify.library"
+                    "${scripting_entitlements}"
+                VERBATIM)
+            set(moonwake_entitlements "${scripting_entitlements}")
+        endif()
+        if (TARGET MoonwakeSourceRunner)
+            add_custom_command(TARGET Moonwake POST_BUILD
+                COMMAND ${moonwake_codesign} --options runtime "${moonwake_helpers_dir}/MoonwakeSourceRunner.app"
                 VERBATIM)
         endif()
         add_custom_command(TARGET Moonwake POST_BUILD
-            COMMAND ${moonwake_codesign} "${moonwake_helpers_dir}/MoonwakePluginScanner.app"
-            COMMAND ${moonwake_codesign} --options runtime "${moonwake_helpers_dir}/MoonwakeSourceRunner.app"
+            COMMAND ${moonwake_codesign} ${scanner_sign_options} "${moonwake_helpers_dir}/MoonwakePluginScanner.app"
             COMMAND ${moonwake_codesign} --options runtime --entitlements "${moonwake_entitlements}" "${moonwake_bundle}"
             VERBATIM)
     endif()
@@ -925,6 +992,7 @@ add_executable(MoonwakeTests
         ${MOONWAKE_MUSIC_SOURCE_FILES}
         Tests/fixtures/ProductPaths.cpp
         Source/app/SystemNowPlayingService.cpp
+        Source/app/SystemTrackLyrics.cpp
         Source/app/PlaybackCoordinator.cpp
         Source/app/PlaybackCheckpoint.cpp
         Source/app/PlayerController.cpp
@@ -1330,6 +1398,7 @@ if (APPLE)
         "-framework Security"
         "-framework AudioToolbox"
         "-framework AppKit"
+        "-framework CoreServices"
         "-framework AVFoundation"
         "-framework CoreMedia"
         "-framework CoreImage"
@@ -1364,7 +1433,7 @@ if (APPLE AND NOT moonwake_signer STREQUAL "")
         endif()
         add_test(NAME MoonwakeBundleSignatureIdentity
             COMMAND /usr/bin/codesign --verify --strict --test-requirement "=${signer_requirement}"
-                "${moonwake_bundle}" ${moonwake_embedded_helpers} ${moonwake_adapter})
+                "${moonwake_bundle}" ${moonwake_embedded_helpers})
     endif()
 endif()
 if (APPLE)
