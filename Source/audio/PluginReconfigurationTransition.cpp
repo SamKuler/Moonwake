@@ -332,7 +332,8 @@ struct PluginReconfigurationTransition::Impl
 PluginReconfigurationTransition::PluginReconfigurationTransition() : impl (std::make_unique<Impl>()) {}
 PluginReconfigurationTransition::~PluginReconfigurationTransition() = default;
 
-juce::Result PluginReconfigurationTransition::prepare (double sampleRate, int channels, int, int graphLatency)
+juce::Result PluginReconfigurationTransition::prepare (double sampleRate, int channels, int graphLatency,
+                                                       uint64_t requiredRevision, uint64_t wetEpoch)
 {
     auto& s = *impl;
     jassert (channels > 0 && graphLatency >= 0 && sampleRate > 0.0);
@@ -365,8 +366,8 @@ juce::Result PluginReconfigurationTransition::prepare (double sampleRate, int ch
         // The old reference, cursors and tap ramp remain audio-owned. A fresh
         // configuration version closes wet admission and uses the usual control pump.
         if ((pending || (s.latest && s.latest->serial == 0)) && (s.latest || result.failed()))
-            s.publish (pending ? serial : 0, graphLatency, s.latest ? s.latest->revision : s.revision,
-                       s.latest ? s.latest->epoch : s.epoch, result.wasOk() && s.latest->success, false);
+            s.publish (pending ? serial : 0, graphLatency, requiredRevision, wetEpoch,
+                       result.wasOk() && s.latest->success, false);
         return result;
     }
 
@@ -398,8 +399,9 @@ juce::Result PluginReconfigurationTransition::prepare (double sampleRate, int ch
     {
         s.mode = (word & 1) ? Mode::temporaryDry : Mode::fadeToSilence;
         s.enterHold();
+        // A joined prepare can change the graph epoch while the previous fade is still in flight.
         if (s.latest)
-            s.publish (serial, graphLatency, s.latest->revision, s.latest->epoch,
+            s.publish (serial, graphLatency, requiredRevision, wetEpoch,
                        result.wasOk() && s.latest->success, false);
     }
     else
@@ -411,7 +413,7 @@ juce::Result PluginReconfigurationTransition::prepare (double sampleRate, int ch
 }
 
 juce::Result PluginReconfigurationTransition::prepareReplacementAfterJoin (
-    PluginReconfigurationTransition& fresh, double sampleRate, int channels, int maxBlockSize, int graphLatency)
+    PluginReconfigurationTransition& fresh, double sampleRate, int channels, int graphLatency)
 {
     jassert (this != &fresh && fresh.impl->channels == 0);
     jassert (sampleRate > 0.0 && channels > 0 && graphLatency >= 0);
@@ -425,7 +427,7 @@ juce::Result PluginReconfigurationTransition::prepareReplacementAfterJoin (
         return juce::Result::fail (budget.getErrorMessage() + " Retained " + juce::String (static_cast<juce::uint64> (retained))
                                    + " bytes; replacement requires " + juce::String (wanted) + " bytes.");
     }
-    return fresh.prepare (sampleRate, channels, maxBlockSize, graphLatency);
+    return fresh.prepare (sampleRate, channels, graphLatency, 0, 0);
 }
 
 void PluginReconfigurationTransition::swapAfterJoin (PluginReconfigurationTransition& other) noexcept

@@ -47,6 +47,8 @@ public:
                        juce::String pluginIdentifier,
                        EffectScope scope = {});
     bool removeSlot (int slotId);
+    void clearSlots() { slots.clear(); ++clearGeneration; }
+    [[nodiscard]] uint64_t getClearGeneration() const noexcept { return clearGeneration; }
     bool setBypassed (int slotId, bool shouldBeBypassed);
     bool setAvailability (int slotId, bool isAvailable, juce::String errorMessage = {});
     bool moveSlot (int fromIndex, int toIndex);
@@ -61,6 +63,7 @@ public:
 private:
     std::vector<EffectSlotState> slots;
     int nextSlotId = 1;
+    uint64_t clearGeneration = 0;
 
     [[nodiscard]] bool isValidIndex (int index) const;
 };

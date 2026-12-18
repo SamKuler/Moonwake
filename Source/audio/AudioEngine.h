@@ -1,13 +1,16 @@
 #pragma once
 
 #include "SourceEffects.h"
+#include "DopOutput.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "audio/ChannelMappedAudioSource.h"
 #include "audio/ConsoleGraph.h"
+#include "audio/ExclusiveOutput.h"
 #include "audio/SystemPlaybackTransport.h"
 #include "audio/OutputLayout.h"
+#include "audio/MonitorRenderer.h"
 #include "audio/OutputChannelMix.h"
 #include "audio/OutputMeter.h"
 #include "audio/AudioVisualiser.h"
@@ -50,6 +53,7 @@ struct AudioDeviceSettingsView
     std::vector<AudioDeviceOutputChannel> outputChannels;
     // Logical speaker order -> zero-based physical output, or -1 when disconnected.
     std::vector<int> outputRouting;
+    bool exclusiveOutputActive = false;
 };
 
 struct AudioDeviceBackendState
@@ -77,6 +81,7 @@ public:
     [[nodiscard]] virtual juce::String getSystemDefaultOutputDevice() const { return {}; }
     virtual bool takeSystemDefaultOutputChange() { return false; }
     [[nodiscard]] virtual AudioDeviceBackendState getCurrentDeviceState() const = 0;
+    [[nodiscard]] virtual int getXRunCount() const noexcept { return -1; }
     [[nodiscard]] virtual juce::AudioDeviceManager::AudioDeviceSetup
         getAudioDeviceSetup() const = 0;
     virtual juce::String setAudioDeviceSetup (
@@ -84,6 +89,7 @@ public:
     [[nodiscard]] virtual juce::String validateLiveInputOutput (const juce::String&) const { return {}; }
     // Device-owning backends release their platform handle after the callback has detached.
     virtual void closeAudioDevice() {}
+    virtual std::unique_ptr<ExclusiveOutput::HAL> createExclusiveOutputHAL() { return {}; }
     [[nodiscard]] virtual juce::String getOutputDeviceIdentifier (const juce::String&) const { return {}; }
     virtual void addAudioCallback (juce::AudioIODeviceCallback*) = 0;
     virtual void removeAudioCallback (juce::AudioIODeviceCallback*) = 0;
@@ -95,6 +101,8 @@ public:
 
 class AudioEngine
 {
+    enum class InputRoute { library, hardware, systemAudio };
+
 public:
     AudioEngine();
     explicit AudioEngine (std::unique_ptr<IAudioDeviceBackend>);
@@ -126,20 +134,23 @@ public:
     [[nodiscard]] bool isSystemPlaybackActive() const noexcept { return systemPlaybackEnabled && ! isLiveInputSelected(); }
     [[nodiscard]] static bool supportsSystemPlayback() noexcept;
     void pollPlayback();
+    DopOutput& singleTrackDop() noexcept { return dopOutput; }
     [[nodiscard]] bool isSystemPlaybackDeviceChangePending() const noexcept { return pendingSystemDevice.has_value(); }
     std::optional<juce::Result> takeSystemPlaybackDeviceChangeResult() { return std::exchange (systemDeviceChangeResult, {}); }
     [[nodiscard]] juce::String getPlaybackReadError() const;
 
-    juce::String selectLiveInput (bool selected);
-    juce::String startLiveInput (const juce::String& id);
+    juce::String selectLiveInput (const juce::String& deviceId);
+    juce::String startLiveInput();
     void stopLiveInput();
     void pollLiveInput();
-    [[nodiscard]] bool isLiveInputSelected() const noexcept { return liveInputSelected.load(); }
+    [[nodiscard]] bool isLiveInputSelected() const noexcept { return inputRoute.load() != InputRoute::library; }
     [[nodiscard]] LiveInputStatus getLiveInputStatus() const;
 
     bool loadFile (const juce::File& file);
     juce::String getSongTransitionStatus() const { return playbackSource.getSongTransitionStatus(); }
     void setSongTransitionSettings (SongTransitionSettings);
+    void setHighQualityResampling (bool enabled) noexcept { playbackSource.setHighQualityResampling (enabled); }
+    bool getHighQualityResampling() const noexcept { return playbackSource.getHighQualityResampling(); }
     void setSourceEffects (SourceEffects value) noexcept
     {
         sourceEffects = value;
@@ -154,9 +165,14 @@ public:
     [[nodiscard]] AudioPlaybackProgress getPlaybackProgress() const;
     [[nodiscard]] ObjectAudio::Scene getObjectScene() const;
     Spatial::HeadTracking& headTracking() { return playbackSource.headTracking(); }
+    [[nodiscard]] bool supportsHeadTracking() const;
     void setHeadTrackingEnabled (bool);
-    void setSpatialSettings (Spatial::Settings settings) { playbackSource.setSpatialSettings (settings); }
-    Spatial::Monitor spatialMonitor() const { return playbackSource.spatialMonitor(); }
+    [[nodiscard]] juce::String audioDiagnostics();
+    void setSpatialSettings (Spatial::Settings);
+    Spatial::Monitor spatialMonitor() const;
+    double livePosition() const noexcept { return effectProcessingSource.livePositionSeconds.load (std::memory_order_relaxed); }
+    ObjectAudio::ObjectMix getObjectMix() const;
+    bool setObjectMix (const ObjectAudio::ObjectMix&);
     Spatial::Settings getSpatialSettings() const { return playbackSource.getSpatialSettings(); }
     std::vector<AudioPreparationFailure> drainPreparationFailures();
     void unload();
@@ -173,6 +189,10 @@ public:
     juce::String setOutputCalibration (juce::AudioChannelSet::ChannelType, float trimDb,
                                        double delayMs, bool inverted);
     void resetOutputCalibration();
+    [[nodiscard]] OutputEqualizer getHeadphoneEqualizer() const;
+    juce::Result setHeadphoneEqualizer (const OutputEqualizer&);
+    [[nodiscard]] const HeadphoneEqualizers& getHeadphoneEqualizers() const noexcept { return headphoneEqualizers; }
+    void restoreHeadphoneEqualizers (HeadphoneEqualizers);
     [[nodiscard]] juce::String validateCalibrationTestSignal (const CalibrationTestSignal&) const;
     juce::String setCalibrationTestSignal (CalibrationTestSignal);
     void stopCalibrationTestSignal() noexcept;
@@ -213,8 +233,14 @@ public:
     juce::String setOutputLayout (OutputLayout layout,
                                  const std::vector<AudioOutputRoute>& savedRoutes = {},
                                  juce::String* routingWarning = nullptr,
-                                 std::shared_ptr<PreparedAudioReader> replacement = {});
+                                 std::shared_ptr<PreparedAudioReader> replacement = {},
+                                 std::optional<MonitorMode> nextMonitor = {});
     [[nodiscard]] AudioDeviceSettingsView getDeviceSettings() const;
+    [[nodiscard]] juce::String outputIdentifierFor (const juce::String& name) const { return deviceBackend->getOutputDeviceIdentifier (name); }
+    [[nodiscard]] juce::String systemDefaultDeviceName() const { return deviceBackend->getSystemDefaultOutputDevice(); }
+    juce::String setExclusiveOutputEnabled (bool);
+    [[nodiscard]] bool isExclusiveOutputActive() const;
+    [[nodiscard]] juce::String automaticRateChangeError() const;
     [[nodiscard]] uint64_t getDeviceConfigurationRevision() const noexcept;
     juce::String takeOutputError();
     juce::String selectOutputDevice (const juce::String& deviceName,
@@ -233,6 +259,7 @@ public:
     juce::String setSampleRate (double sampleRate, std::shared_ptr<PreparedAudioReader> replacement = {});
     juce::String setBufferSize (int bufferSize);
     juce::String setOutputRouting (const std::vector<int>& physicalOutputs);
+    [[nodiscard]] std::vector<int> defaultOutputRouting() const;
     juce::String openDeviceConfiguration();
     bool addEffectPlugin (int slotId,
                           std::unique_ptr<juce::AudioPluginInstance> plugin,
@@ -262,9 +289,15 @@ public:
     [[nodiscard]] bool hasStreamFinished() const;
     [[nodiscard]] bool hasReadError() const;
     [[nodiscard]] double getCurrentPositionSeconds() const;
+    [[nodiscard]] double outputLatencySeconds() const;
     [[nodiscard]] double getLengthInSeconds() const;
     [[nodiscard]] double getGain() const;
     [[nodiscard]] OutputLayout getOutputLayout() const;
+    [[nodiscard]] MonitorMode getMonitorMode() const noexcept { return effectProcessingSource.monitorMode; }
+    [[nodiscard]] OutputLayout getDeviceOutputLayout() const noexcept { return deviceLayoutFor (outputLayout, getMonitorMode()); }
+    juce::String setMonitorMode (MonitorMode, const std::vector<AudioOutputRoute>& savedRoutes = {});
+    [[nodiscard]] std::array<float, 2> getMonitorPeaks() const noexcept;
+    [[nodiscard]] AudioVisualiser& getMonitorVisualiser() noexcept { return effectProcessingSource.monitorVisualiser; }
     [[nodiscard]] int getAvailableOutputChannelCount() const;
     [[nodiscard]] juce::String getCurrentAudioDeviceName() const;
     [[nodiscard]] double getCurrentAudioSampleRate() const;
@@ -287,7 +320,7 @@ private:
         explicit DeviceOutputSource (EffectProcessingSource& source) : logicalSource (source) {}
         void setRouting (const std::vector<int>&);
         void setActiveOutputs (const juce::BigInteger&);
-        [[nodiscard]] int getLogicalChannelCount() const noexcept { return static_cast<int> (routes.size()); }
+        [[nodiscard]] int getLogicalChannelCount() const noexcept;
         void prepareToPlay (int, double);
         void releaseResources();
         void render (float* const* outputs, int channels, int samples);
@@ -324,6 +357,7 @@ private:
         [[nodiscard]] bool isOutputIsolated() const noexcept { return isolated; }
         [[nodiscard]] bool isRendering() const noexcept { return renderingEnabled.load(); }
         bool takePreparationFailure() noexcept { return preparationFailurePending.exchange (false); }
+        int outputLatencySamples = 0;
     private:
         struct LifecycleChange
         {
@@ -331,6 +365,7 @@ private:
             bool started = false, release = false;
             double sampleRate = 0.0;
             int blockSize = 0;
+            int outputLatency = 0;
             juce::BigInteger activeOutputs;
         };
         void submitLifecycle (LifecycleChange);
@@ -361,7 +396,7 @@ private:
     public:
         ~EffectProcessingSource() override;
         EffectProcessingSource (GaplessAudioSource& playbackToUse,
-                                LiveAudioInput& liveInputToUse, std::atomic_bool& liveInputSelectedToUse,
+                                LiveAudioInput& liveInputToUse, std::atomic<InputRoute>& inputRouteToUse,
                                 std::atomic<uint64_t>& liveOutputRevisionToUse, std::atomic<uint64_t>& deviceRevisionToUse,
                                 std::array<std::atomic<float>, maximumOutputChannels>& outputPeakLevelsToUse,
                                 std::atomic<float>& outputGainToUse,
@@ -393,7 +428,6 @@ private:
         std::unique_ptr<GraphReplacement> makeGraphReplacement (std::unique_ptr<EffectGraph>&,
             const juce::AudioChannelSet&, double previousRate, int previousBlock, juce::String& error);
         void retireGraph (std::unique_ptr<EffectGraph>);
-        void resetLiveTimeline() noexcept { liveTimelineRevision.fetch_add (1); }
 #if defined(MOONWAKE_AUDIO_TEST_HOOKS)
         void (*beforeReplacementAllocation)() = nullptr;
         void (*hostOutputPreparation) (void*) = nullptr;
@@ -404,6 +438,15 @@ private:
         void* beforeCalibrationContext = nullptr;
 #endif
         friend class AudioEngine;
+        friend class DeviceOutputSource;
+        MonitorMode monitorMode = MonitorMode::speakers;
+        std::unique_ptr<MonitorRenderer> monitorRenderer;
+        juce::AudioBuffer<float> headphoneBuffer;
+        AudioVisualiser monitorVisualiser;
+        std::array<std::atomic<float>, 2> monitorPeaks {};
+        std::atomic<bool> monitorFailed { false }, resetMonitor { false };
+        bool monitorMuted = false;
+        void installMonitor (MonitorMode, std::unique_ptr<MonitorRenderer>, double);
         ConsoleState consoleState = makeDefaultConsoleState();
         ConsoleGraph::Inserts stripInserts;
         OutputLayout consoleLayout = OutputLayout::stereo;
@@ -454,14 +497,13 @@ private:
 
         GaplessAudioSource& playback;
         LiveAudioInput& liveInput;
-        std::atomic_bool& liveInputSelected;
+        std::atomic<InputRoute>& inputRoute;
         std::atomic<uint64_t>& liveOutputRevision;
         std::atomic<uint64_t>& deviceRevision;
         double lastTransportPositionSeconds = 0.0; // Audio thread only.
         bool consoleWasPlaying = false;
-        double livePositionSeconds = 0.0, renderSampleRate = 0.0;
-        std::atomic<uint64_t> liveTimelineRevision { 0 };
-        uint64_t observedLiveTimelineRevision = 0;
+        std::atomic<double> livePositionSeconds { 0.0 };
+        double renderSampleRate = 0.0;
         PluginReconfigurationTransition transition;
         EffectGraph::ReconfigurationCallbacks callbacksFor (EffectGraph*);
         void bindGraph();
@@ -501,6 +543,14 @@ private:
     };
 
     std::unique_ptr<IAudioDeviceBackend> deviceBackend;
+    DopOutput dopOutput;
+    juce::String dopStopError;
+    void stopDop();
+    ExclusiveOutput exclusiveOutput;
+    bool exclusiveOutputEnabled = false, exclusivePlayback = false;
+    uint64_t exclusiveDeviceRevision = 0;
+    juce::String exclusiveOutputError;
+    void updateExclusiveOutput (bool playing);
     const bool systemPlaybackAvailable;
     SystemPlaybackTransport systemPlayback;
     SystemPlaybackDevice systemPlaybackDevice;
@@ -524,10 +574,12 @@ private:
     OutputMeter outputMeter;
     AudioVisualiser visualiser;
     LiveAudioInput liveInput;
-    std::atomic_bool liveInputSelected { false };
-    juce::String liveInputOutputError, activeLiveInputId;
+    std::atomic<InputRoute> inputRoute { InputRoute::library };
+    juce::String liveInputOutputError, selectedLiveInputId;
     std::atomic<uint64_t> liveInputOutputRevision { 0 };
     std::atomic<uint64_t> deviceConfigurationRevision { 0 };
+    uint64_t trackingStartRevision = 0;
+    int trackingStartXRuns = -1;
     EffectProcessingSource effectProcessingSource;
     DeviceOutputSource deviceOutputSource;
     RoutedSourcePlayer sourcePlayer;
@@ -535,6 +587,9 @@ private:
     OutputLayout outputLayout = OutputLayout::stereo;
     std::vector<OutputChannelMix> outputChannelMix = defaultOutputChannelMix();
     std::vector<OutputChannelCalibration> outputCalibration = defaultOutputCalibration();
+    HeadphoneEqualizers headphoneEqualizers;
+    juce::String headphoneDeviceId;
+    void selectHeadphoneEqualizer (const AudioDeviceBackendState&);
     CalibrationTestSignal calibrationTestSignal;
     std::vector<int> outputRouting { 0, 1 };
     bool initialised = false;

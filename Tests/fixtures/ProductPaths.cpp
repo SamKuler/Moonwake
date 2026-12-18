@@ -1,10 +1,11 @@
 #include "app/ProductPaths.h"
+#include "TestProfile.h"
 
 namespace ProductPaths
 {
-juce::File applicationDataRoot()
+juce::File& testProfileRoot()
 {
-    static const auto root = []
+    static auto root = []
     {
         const auto directory = juce::File::getSpecialLocation (juce::File::tempDirectory)
             .getChildFile ("moonwake-test-profile-" + juce::Uuid().toString());
@@ -14,6 +15,7 @@ juce::File applicationDataRoot()
     return root;
 }
 
+juce::File applicationDataRoot() { return testProfileRoot(); }
 juce::File installedSkinsRoot() { return applicationDataRoot().getChildFile ("Skins"); }
 juce::File artworkCacheRoot() { return applicationDataRoot().getChildFile ("Artwork"); }
 juce::File musicSourcesRoot() { return applicationDataRoot().getChildFile ("Music Sources"); }

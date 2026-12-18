@@ -106,6 +106,9 @@ public:
         checkBoundaries (source);
         checkQueueEdit (source);
         checkObjects (source);
+        source.setHighQualityResampling (true);
+        checkObjects (source);
+        source.setHighQualityResampling (false);
         checkDiscrete (source);
         checkSpeed (source);
        #if MOONWAKE_OBJECT_AUDIO
@@ -236,7 +239,8 @@ private:
 
     void checkObjects (GaplessAudioSource& source)
     {
-        beginTest ("A rendered stereo scene exposes its reference speakers on the device clock");
+        beginTest (source.getHighQualityResampling() ? "High-quality SRC keeps compatibility channels on the device clock"
+                                                   : "A stereo scene taps the compatible mix on the device clock");
         source.clear();
         source.setDestinationLayout (Set::stereo());
         source.prepareToPlay (257, 44100);
@@ -245,7 +249,10 @@ private:
         frame->layout = OutputLayout::sevenOneFour;
         frame->speakers.setSize (12, 4800);
         frame->speakers.clear();
-        frame->speakers.copyFrom (11, 0, reader->pcm, 1, 0, 4800);
+        frame->baseLayout = OutputLayout::fiveOne;
+        frame->base.setSize (6, 4800);
+        frame->base.clear();
+        frame->base.copyFrom (5, 0, reader->pcm, 1, 0, 4800);
         reader->timeline = std::make_shared<ObjectAudio::SceneTimeline> (rate);
         reader->timeline->appendHeadphones (frame);
         Capture tap (source);
@@ -254,11 +261,11 @@ private:
         Buffer output (2, 4410);
         for (int i = 0; i < 4410; i += 257) consume (source, output, i, std::min (257, 4410 - i));
         expectEquals (tap.frames, 4410);
-        expect (tap.layouts[1] == OutputLayout::sevenOneFour);
+        expect (tap.layouts[1] == OutputLayout::fiveOne);
         expectEquals (tap.data.getMagnitude (0, 0, 4410), 0.f);
-        expect (tap.data.getMagnitude (11, 0, 4410) > .05f);
-        tap.data.addFrom (11, 0, output, 1, 0, 4410, -2.f);
-        expectWithinAbsoluteError (tap.data.getMagnitude (11, 0, 4410), 0.f, 1.e-6f);
+        expect (tap.data.getMagnitude (5, 0, 4410) > .05f);
+        tap.data.addFrom (5, 0, output, 1, 0, 4410, -2.f);
+        expectWithinAbsoluteError (tap.data.getMagnitude (5, 0, 4410), 0.f, 1.e-6f);
     }
 
     void checkDiscrete (GaplessAudioSource& source)
@@ -331,15 +338,26 @@ private:
     void checkJoc (GaplessAudioSource& source, juce::AudioFormatManager& formats)
     {
         const auto programme = ObjectAudioFixture::movingProgramme();
-        for (auto layout : { OutputLayout::stereo, OutputLayout::fiveOne })
+        constexpr int frames = 3072;
+        const auto stream = [&] { return std::make_unique<juce::MemoryInputStream> (programme, false); };
+        auto base = ObjectAudio::open (formats, stream(), Set::stereo(), {}, {}, false,
+                                       { -1, ObjectAudio::DecodeMode::channels });
+        if (! base.reader) { expect (false, base.error); return; }
+        expect (base.reader->getChannelLayout() == Set::create5point0());
+        Buffer original (base.sourceChannels, frames);
+        expect (base.reader->read (&original, 0, frames, 0, true, true));
+        for (auto layout : { OutputLayout::stereo, OutputLayout::fiveOne,
+                            #if MOONWAKE_OOA_HAS_716_914
+                             OutputLayout::nineOneFour, OutputLayout::sevenOneSix,
+                            #endif
+                           })
         {
-            beginTest ("JOC taps the decoded speaker reference for " + toString (layout));
+            beginTest ("JOC retains the decoded 5.0 input when rendering to " + toString (layout));
             source.clear();
             const auto bus = toAudioChannelSet (layout);
             source.setDestinationLayout (bus);
-            auto decoded = ObjectAudio::open (formats, std::make_unique<juce::MemoryInputStream> (programme, false), bus);
+            auto decoded = ObjectAudio::open (formats, stream(), bus);
             if (! decoded.reader || ! decoded.timeline) { expect (false, decoded.error); return; }
-            constexpr int frames = 3072;
             auto reader = std::make_shared<InputReader> (bus, frames, true);
             reader->timeline = decoded.timeline;
             expect (decoded.reader->read (&reader->pcm, 0, frames, 0, true, true));
@@ -350,6 +368,8 @@ private:
             consume (source, output, 0, frames);
             expectEquals (tap.frames, frames);
             expect (tap.data.getMagnitude (0, frames) > .0001f);
+            expect (tap.layouts[1] == OutputLayout::fiveZero);
+            expectPcm (tap.data, 0, original, 0, frames);
             beginTest ("Rendered JOC follows varispeed after a seek on " + toString (layout));
             source.setPlaybackRate (1.35);
             expect (source.seekToSeconds (480. / rate));
@@ -362,21 +382,6 @@ private:
             expect (scene.available && ! scene.points.empty());
             expect (output.getMagnitude (0, 1024) > .0001f);
             source.setPlaybackRate (1.);
-            if (layout == OutputLayout::fiveOne)
-            {
-                expect (tap.layouts[1] == layout);
-                expectPcm (tap.data, 0, reader->pcm, 0, frames);
-                continue;
-            }
-            for (int i = 0; i < frames;)
-            {
-                const auto frame = decoded.timeline->headphonesAt (i);
-                if (! frame) { expect (false, "Missing decoded reference"); return; }
-                expect (tap.layouts[1] == frame->layout);
-                const int n = std::min (frames - i, frame->speakers.getNumSamples());
-                expectPcm (tap.data, i, frame->speakers, 0, n);
-                i += n;
-            }
         }
     }
    #endif

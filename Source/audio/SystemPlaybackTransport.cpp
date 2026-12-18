@@ -167,6 +167,8 @@ void SystemPlaybackTransport::beginCurrent (double startSeconds)
         ? juce::jmax (0.0, item.knownDurationSeconds) : 0.0;
     currentProgress.buffering = true;
 
+    if (item.cueRange)
+        return fail ("CUE tracks require Moonwake decoding. Switch off System Playback to play this track.");
     if (item.openSystemMedia)
     {
         preparedMedia = item.openSystemMedia();

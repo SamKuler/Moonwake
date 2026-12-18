@@ -2087,6 +2087,8 @@ public:
             };
             const auto expectAligned = [&] (int blocks, int latency, int clearedPrefix = 0)
             {
+                expectWithinAbsoluteError (playback.outputLatencySeconds(), latency / 48000.0, 1.0e-9,
+                                           "The video clock must follow the audible path after latency or bypass changes.");
                 auto maximumError = 0.0f;
                 for (int index = 0; index < blocks; ++index)
                 {

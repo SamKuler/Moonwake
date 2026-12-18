@@ -54,6 +54,9 @@ public:
     virtual bool waiting() const noexcept { return false; }
 };
 
+#if defined (MOONWAKE_TEST_LIVE_CAPTURE)
+inline std::unique_ptr<LiveAudioCapture> (*systemCaptureFixture) (CaptureSink&) = nullptr;
+#endif
 std::vector<LiveInputDevice> inputDevices();
 std::unique_ptr<LiveAudioCapture> openCapture (const juce::String& id, CaptureSink&,
                                              juce::String& error);

@@ -197,6 +197,9 @@ private:
 std::vector<LiveInputDevice> inputDevices()
 {
     std::vector<LiveInputDevice> result;
+#if defined (MOONWAKE_TEST_LIVE_CAPTURE)
+    if (systemCaptureFixture) return { { systemAudioDeviceID, "System audio", 2, true } };
+#endif
 #if JUCE_MAC
     if (systemAudioAvailable())
         result.push_back ({ systemAudioDeviceID, "System audio", 2, true });
@@ -218,6 +221,9 @@ std::unique_ptr<LiveAudioCapture> openCapture (const juce::String& id, CaptureSi
     error.clear();
     if (id == systemAudioDeviceID)
     {
+#if defined (MOONWAKE_TEST_LIVE_CAPTURE)
+        if (systemCaptureFixture) return systemCaptureFixture (sink);
+#endif
 #if JUCE_MAC
         return openSystemAudioCapture (sink, error);
 #else

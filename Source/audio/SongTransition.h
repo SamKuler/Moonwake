@@ -65,7 +65,8 @@ class SongTransitionPreparation
 public:
     SongTransitionPreparation();
     ~SongTransitionPreparation();
-    void request (const AudioPlaybackItem&, const AudioPlaybackItem&, juce::AudioChannelSet, SongTransitionSettings, double outputRate);
+    void request (const AudioPlaybackItem&, const AudioPlaybackItem&, juce::AudioChannelSet,
+                  SongTransitionSettings, double outputRate, bool highQualityResampling = false);
     void cancel();
     juce::String status() const;
     std::shared_ptr<const RenderedSongTransition> ready() const;

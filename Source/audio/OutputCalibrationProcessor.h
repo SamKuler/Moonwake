@@ -47,6 +47,9 @@ public:
     OutputCalibrationProcessor();
     void setCalibration (const juce::AudioChannelSet&, const std::vector<OutputChannelCalibration>&);
     void prepare (double sampleRate);
+    void setHeadphoneEqualizer (const OutputEqualizer& eq) noexcept { headphoneTargets.store (eq); }
+    void prepareHeadphones (double rate) noexcept;
+    void processHeadphones (juce::AudioBuffer<float>&, int frames) noexcept;
     void setTestSignal (CalibrationTestSignal) noexcept;
     void stopTestSignal() noexcept;
     [[nodiscard]] bool isTestSignalActive() const noexcept;
@@ -70,6 +73,7 @@ private:
         std::atomic<unsigned> revision { 0 };
     };
 
+    template<size_t Width>
     struct EqualizerState
     {
         void prepare (const EqualizerTargets&, double sampleRate) noexcept;
@@ -77,11 +81,13 @@ private:
         unsigned observed = 0;
         OutputEqualizer target;
         OutputEqualizer applied;
-        OutputEqualizerProcessor filter;
+        std::array<OutputEqualizerProcessor, Width> filters;
     };
 
     std::array<EqualizerTargets, maximumOutputChannels> equalizerTargets;
-    std::array<EqualizerState, maximumOutputChannels> equalizers;
+    std::array<EqualizerState<1>, maximumOutputChannels> equalizers;
+    EqualizerTargets headphoneTargets;
+    EqualizerState<2> headphones;
     std::array<std::atomic<float>, maximumOutputChannels> gainTargets;
     std::array<std::atomic<double>, maximumOutputChannels> delayTargets;
     std::array<juce::SmoothedValue<float>, maximumOutputChannels> gains;

@@ -1,6 +1,7 @@
 #include "audio/ObjectAudioReader.h"
 #include "GaplessAudioSource.h"
 #include "HeadphonePage.h"
+#include "PlaybackSinc.h"
 #include "SpatialChannels.h"
 
 #include <juce_dsp/juce_dsp.h>
@@ -212,6 +213,9 @@ struct GaplessAudioSource::RenderState
 // the same continuous clock as the PCM, including fractional device frames.
 struct GaplessAudioSource::NativeStream final : juce::AudioSource
 {
+    // JUCE holds up to four rounded input frames ahead of the media clock.
+    static constexpr int history = PlaybackSinc::maximumRadius + 4;
+
     struct Span
     {
         Boundary boundary;
@@ -223,15 +227,22 @@ struct GaplessAudioSource::NativeStream final : juce::AudioSource
     };
 
     explicit NativeStream (GaplessAudioSource& source) : owner (source),
-        samples (Page::planes (source.destinationLayout.size()), chunkFrames * 2) {}
+        samples (maximumOutputChannels, chunkFrames * 2 + history)
+    {
+        qualityMix.reset (owner.deviceSampleRate, .005);
+        qualityMix.setCurrentAndTargetValue (source.getHighQualityResampling() ? 1.f : 0.f);
+    }
     void prepareToPlay (int, double) override {}
     void releaseResources() override {}
     void getNextAudioBlock (const juce::AudioSourceChannelInfo& info) override
     {
-        info.clearActiveBufferRegion();
         const auto count = juce::jmin (info.numSamples, available);
-        for (int channel = 0; channel < juce::jmin (samples.getNumChannels(), info.buffer->getNumChannels()); ++channel)
+        for (int channel = 0; channel < samples.getNumChannels(); ++channel)
             info.buffer->copyFrom (channel, info.startSample, samples, channel, offset, count);
+        for (int channel = samples.getNumChannels(); channel < info.buffer->getNumChannels(); ++channel)
+            info.buffer->clear (channel, info.startSample, count);
+        if (count < info.numSamples)
+            info.buffer->clear (info.startSample + count, info.numSamples - count);
         offset += count;
         available -= count;
     }
@@ -258,6 +269,9 @@ struct GaplessAudioSource::NativeStream final : juce::AudioSource
     std::deque<Span> spans;
     juce::AudioBuffer<float> samples;
     int offset = 0, available = 0;
+    PlaybackSinc sinc;
+    juce::SmoothedValue<float> qualityMix;
+    double nativePosition = 0; // Relative to offset, including JUCE's buffered lookahead.
     juce::int64 nativeWritten = 0;
     long double decodedOutputFrames = 0.0L;
     bool ended = false, pending = false;
@@ -488,6 +502,11 @@ bool GaplessAudioSource::openLocal (Decoder& track, AudioPlaybackItem& item)
         return false;
     }
     if (! reader || reader->sampleRate <= 0 || reader->lengthInSamples <= 0) return false;
+    if (item.cueRange && ! item.cueRange->restrictReader (reader))
+    {
+        track.openError = "The CUE range no longer fits this audio file. Import the cue sheet again.";
+        return false;
+    }
     if (track.lengthFrames > 0 && (reader->lengthInSamples != track.lengthFrames
         || ! juce::approximatelyEqual (reader->sampleRate, track.sampleRate))) return false;
     track.sampleRate = item.localSampleRate = reader->sampleRate;
@@ -668,14 +687,16 @@ void GaplessAudioSource::requestTransition (uint64_t sequence)
     if (current < 0 || next < 0) { rendering->decoder->transitionRejected = true; transitionPreparation->cancel(); return; }
     const auto& a = rendering->plan.items[static_cast<size_t> (current)];
     const auto& b = rendering->plan.items[static_cast<size_t> (next)];
+    const bool sameFile = a.file != juce::File{} && a.file == b.file;
     const bool repeated = current == next || (a.trackIdentity.isNotEmpty() && a.trackIdentity == b.trackIdentity)
-                       || (a.file != juce::File{} && a.file == b.file);
+                       || (sameFile && a.cueRange == b.cueRange);
+    const bool contiguous = sameFile && a.cueRange && b.cueRange && a.cueRange->endSample == b.cueRange->startSample;
     const bool albumSequence = a.albumIdentity.isNotEmpty() && a.albumIdentity == b.albumIdentity
         && ((a.trackNumber > 0 && a.discNumber == b.discNumber && b.trackNumber == a.trackNumber+1)
             || (a.discNumber > 0 && b.discNumber == a.discNumber+1 && b.trackNumber == 1));
     const bool unnumberedAlbum = a.albumIdentity.isNotEmpty() && a.albumIdentity == b.albumIdentity
                               && (a.trackNumber <= 0 || b.trackNumber <= 0);
-    if (repeated || albumSequence || unnumberedAlbum)
+    if (repeated || contiguous || albumSequence || unnumberedAlbum)
     {
         rendering->decoder->transitionRejected = true;
         rendering->nextStatus = repeated ? "Gapless repeat" : "Keeping album continuity";
@@ -683,7 +704,7 @@ void GaplessAudioSource::requestTransition (uint64_t sequence)
     }
     rendering->decoder->transitionRejected = false;
     rendering->showPreparation = true;
-    transitionPreparation->request (a,b,destinationLayout,transitionSettings,deviceSampleRate);
+    transitionPreparation->request (a,b,destinationLayout,transitionSettings,deviceSampleRate,getHighQualityResampling());
 }
 
 void GaplessAudioSource::activateTransition (Decoder& track, int count)
@@ -726,13 +747,6 @@ void GaplessAudioSource::activateTransition (Decoder& track, int count)
 bool GaplessAudioSource::NativeStream::fill (int minimumFrames, long double throughOutputFrame, bool preparedOnly)
 {
     pending = false;
-    if (offset > 0)
-    {
-        for (int channel = 0; channel < samples.getNumChannels(); ++channel)
-            std::memmove (samples.getWritePointer (channel), samples.getReadPointer (channel, offset),
-                          static_cast<size_t> (available) * sizeof (float));
-        offset = 0;
-    }
     while (! ended && (available < minimumFrames || decodedOutputFrames < throughOutputFrame))
     {
         if (! owner.rendering->decoder)
@@ -774,15 +788,32 @@ bool GaplessAudioSource::NativeStream::fill (int minimumFrames, long double thro
             ++owner.rendering->producerSequence;
             continue;
         }
-        if (available + count > samples.getNumSamples())
-            samples.setSize (samples.getNumChannels(), juce::jmax (available + count, samples.getNumSamples() * 2), true);
+        // Compact only when necessary, retaining the left half of the sinc window.
+        if (offset > history && offset + available + count > samples.getNumSamples())
+        {
+            for (int channel = 0; channel < samples.getNumChannels(); ++channel)
+                std::memmove (samples.getWritePointer (channel), samples.getReadPointer (channel, offset - history),
+                              static_cast<size_t> (history + available) * sizeof (float));
+            offset = history;
+        }
+        const auto write = offset + available;
+        // The resampler spans the queue, but ordinary tracks only need the
+        // routed output and their own input channels in the decoding window.
+        const auto outputs = owner.destinationLayout.size();
+        const auto planes = track.boundary.targetSpecific ? Page::planes (outputs) : outputs + track.boundary.inputPlanes;
+        const auto size = samples.getNumSamples();
+        if (write + count > size || planes > samples.getNumChannels())
+            samples.setSize (std::max (planes, samples.getNumChannels()),
+                             write + count > size ? std::max (write + count, size * 2) : size, true, true);
         if (track.cached)
         {
             if (track.cached->timeline && track.emittedFrames == track.firstFrame)
                 owner.rendering->queue->bindScene (track.boundary.sequence, track.cached->timeline);
-            for (int channel = 0; channel < samples.getNumChannels(); ++channel)
-                samples.copyFrom (channel, available, track.cached->samples, channel,
+            for (int channel = 0; channel < planes; ++channel)
+                samples.copyFrom (channel, write, track.cached->samples, channel,
                                   static_cast<int> (track.emittedFrames), count);
+            for (int channel = planes; channel < samples.getNumChannels(); ++channel)
+                samples.clear (channel, write, count);
         }
         else
         {
@@ -796,8 +827,7 @@ bool GaplessAudioSource::NativeStream::fill (int minimumFrames, long double thro
                                           static_cast<double> (track.emittedFrames) / track.sampleRate)) continue;
                 if (pending) return false;
             }
-            const auto outputs = owner.destinationLayout.size();
-            const auto result = canRead ? track.source->readBlock ({ &samples, available, count },
+            const auto result = canRead ? track.source->readBlock ({ &samples, write, count },
                                                                      track.boundary.inputPlanes > 0)
                                         : PreparedRead::failed;
             if (result == PreparedRead::pending) { pending = true; return false; }
@@ -829,7 +859,7 @@ bool GaplessAudioSource::NativeStream::fill (int minimumFrames, long double thro
                     owner.rendering->queue->bindScene (track.boundary.sequence, timeline);
                 }
             }
-            if (track.timeline && outputs == 2)
+            if (track.timeline)
             {
                 for (int pos = 0; pos < count;)
                 {
@@ -838,9 +868,11 @@ bool GaplessAudioSource::NativeStream::fill (int minimumFrames, long double thro
                     const int first = static_cast<int> (track.emittedFrames + pos - frame->start);
                     const auto block = std::min (count - pos, frame->speakers.getNumSamples() - first);
                     for (int ch = 0; ch < frame->speakers.getNumChannels(); ++ch)
-                        samples.copyFrom (outputs + ch, available + pos, frame->speakers, ch, first, block);
+                        samples.copyFrom (outputs + ch, write + pos, frame->speakers, ch, first, block);
+                    for (int ch = 0; ch < frame->base.getNumChannels(); ++ch)
+                        samples.copyFrom (Page::baseOffset (outputs) + ch, write + pos, frame->base, ch, first, block);
                     for (int ch = 0; ch < frame->native.getNumChannels(); ++ch)
-                        samples.copyFrom (outputs + maximumOutputChannels + ch, available + pos, frame->native, ch, first, block);
+                        samples.copyFrom (outputs + maximumOutputChannels + ch, write + pos, frame->native, ch, first, block);
                     pos += block;
                 }
             }
@@ -848,9 +880,9 @@ bool GaplessAudioSource::NativeStream::fill (int minimumFrames, long double thro
                 && owner.rendering->cachedFrames + count <= bufferFrames)
             {
                 auto cached = std::make_shared<CachedTrack>();
-                cached->samples.setSize (samples.getNumChannels(), count);
-                for (int channel = 0; channel < samples.getNumChannels(); ++channel)
-                    cached->samples.copyFrom (channel, 0, samples, channel, available, count);
+                cached->samples.setSize (planes, count);
+                for (int channel = 0; channel < planes; ++channel)
+                    cached->samples.copyFrom (channel, 0, samples, channel, write, count);
                 cached->sampleRate = track.sampleRate;
                 cached->targetSpecific = track.boundary.targetSpecific;
                 cached->stereoSource = track.boundary.stereoSource;
@@ -942,7 +974,8 @@ bool GaplessAudioSource::resetAt (uint64_t sequence, double startSeconds, Playba
 
 void GaplessAudioSource::prepareCurrentResampler()
 {
-    rendering->resampler = std::make_unique<juce::ResamplingAudioSource> (rendering->nativeStream.get(), false, rendering->nativeStream->samples.getNumChannels());
+    rendering->resampler = std::make_unique<juce::ResamplingAudioSource> (
+        rendering->nativeStream.get(), false, Page::planes (destinationLayout.size()));
     rendering->resampler->setResamplingRatio (rendering->decoder->sampleRate / deviceSampleRate);
     rendering->resampler->prepareToPlay (chunkFrames, deviceSampleRate);
 }
@@ -980,7 +1013,7 @@ void GaplessAudioSource::prepareFutureRenderer (long double firstFrame)
     rendering->nativeStream->decodedOutputFrames = firstFrame;
     rendering->nativeStream->writtenSequence = 0;
     rendering->resampler = std::make_unique<juce::ResamplingAudioSource> (
-        rendering->nativeStream.get(), false, rendering->nativeStream->samples.getNumChannels());
+        rendering->nativeStream.get(), false, Page::planes (destinationLayout.size()));
     rendering->resampler->prepareToPlay (chunkFrames, deviceSampleRate);
 }
 
@@ -1005,6 +1038,7 @@ bool GaplessAudioSource::setUpcoming (std::vector<AudioPlaybackItem> upcoming,
     const auto* oldPartner = nextIndex >= 0 ? &rendering->plan.items[static_cast<size_t>(nextIndex)] : nullptr;
     const auto* newPartner = !upcoming.empty() ? &upcoming.front() : repeatFrom == 0 ? &rendering->plan.items[static_cast<size_t>(index)] : nullptr;
     const bool samePartner = oldPartner && newPartner
+        && oldPartner->cueRange == newPartner->cueRange
         && oldPartner->representationIdentity == newPartner->representationIdentity
         && (!activeTransition || activeTransition->stillCurrent()) &&
         ((oldPartner->trackIdentity.isNotEmpty() && oldPartner->trackIdentity == newPartner->trackIdentity)
@@ -1410,16 +1444,21 @@ bool GaplessAudioSource::produceChunk (bool preparedOnly)
     }
     if (stream.ended)
         count = static_cast<int> (juce::jmin (static_cast<juce::int64> (count), endFrame - rendering->producedFrames));
-    // JUCE requests round(output * ratio) + 3 native samples, including lookahead.
-    if (! stream.fill (juce::roundToInt (count * ratio) + 3, 0.0L, preparedOnly))
+    const bool convert = ! juce::exactlyEqual (span.sampleRate, deviceSampleRate);
+    const auto quality = getHighQualityResampling() ? 1.f : 0.f;
+    if (convert) stream.qualityMix.setTargetValue (quality);
+    else stream.qualityMix.setCurrentAndTargetValue (quality);
+    const auto useSinc = convert && (stream.qualityMix.isSmoothing() || quality > 0.f);
+    if (useSinc) stream.sinc.prepare (span.sampleRate / deviceSampleRate);
+    const auto lookahead = useSinc ? stream.sinc.lookahead() : 3;
+    if (! stream.fill (juce::roundToInt (count * ratio) + lookahead, 0.0L, preparedOnly))
     {
         if (! stream.pending)
         {
             queue.finalFrame.store (rendering->producedFrames);
             return false;
         }
-        // Keep the resampler's three-frame lookahead until the next page arrives.
-        count = juce::jmin (count, static_cast<int> (std::floor ((stream.available - 3) / ratio)));
+        count = juce::jmin (count, static_cast<int> (std::floor ((stream.available - lookahead) / ratio)));
         if (count <= 0) return false;
     }
     auto boundary = span.boundary;
@@ -1429,20 +1468,18 @@ bool GaplessAudioSource::produceChunk (bool preparedOnly)
         boundary = candidate.boundary;
     }
     const auto outputs = destinationLayout.size();
-    const bool retainPage = boundary.inputPlanes > 0 || (outputs == 2 && boundary.targetSpecific);
-    renderBuffer.setSize (retainPage ? stream.samples.getNumChannels() : maximumOutputChannels, chunkFrames, false, false, true);
-    rendering->resampler->setResamplingRatio (ratio);
-    rendering->resampler->getNextAudioBlock ({ &renderBuffer, 0, count });
     std::shared_ptr<Page> page;
-    if (retainPage)
+    int voices = 0, baseChannels = 0;
+    if (boundary.inputPlanes > 0 || boundary.targetSpecific)
     {
         page = std::make_shared<Page>();
         page->start = rendering->producedFrames;
+        page->token = boundary.token;
         page->layout = boundary.sourceLayout;
-        int voices = 0;
         if (boundary.targetSpecific)
         {
             const auto scene = queue.sceneFor (boundary.sequence);
+            page->controls.reserve (static_cast<size_t> ((count + Page::stride - 1) / Page::stride));
             const double first = boundary.startFrame + static_cast<double> (page->start - boundary.streamOffset);
             for (int i = 0; scene && i < count; i += Page::stride)
             {
@@ -1450,20 +1487,54 @@ bool GaplessAudioSource::produceChunk (bool preparedOnly)
                 auto frame = scene->headphonesAt (sample);
                 if (! frame) break;
                 const auto index = static_cast<int> ((sample - frame->start) / Page::stride);
-                if (i == 0) page->layout = frame->layout;
+                if (i == 0)
+                {
+                    page->layout = frame->layout;
+                    page->baseLayout = frame->baseLayout;
+                    page->baseDiscreteChannels = frame->baseDiscreteChannels;
+                    baseChannels = frame->base.getNumChannels();
+                }
+                else if (baseChannels != frame->base.getNumChannels() || page->baseLayout != frame->baseLayout
+                         || page->baseDiscreteChannels != frame->baseDiscreteChannels)
+                    baseChannels = 0;
                 voices = std::max (voices, frame->native.getNumChannels());
                 page->controls.push_back ({ std::move (frame), index });
             }
             if (static_cast<int> (page->controls.size()) * Page::stride < count) page.reset();
         }
-        if (page)
+    }
+
+    // Physical JOC outputs are already the unedited speaker reference. Only
+    // stereo uses an additional virtual room. Resample the active planes only.
+    const bool primaryReference = boundary.targetSpecific && outputs > 2;
+    const int references = ! page ? 0 : boundary.targetSpecific ? getChannelCount (page->layout) : boundary.inputPlanes;
+    const int mainPlanes = outputs + (voices > 0 ? maximumOutputChannels + voices : primaryReference ? 0 : references);
+    const int planes = page && baseChannels > 0 ? std::max (mainPlanes, Page::baseOffset (outputs) + baseChannels)
+                                                : mainPlanes;
+    renderBuffer.setSize (std::max (maximumOutputChannels, planes), chunkFrames, false, false, true);
+    // Keep JUCE's input cursor and filter state warm during a quality change.
+    // Both renderers read the same native frames, advancing the stream just once.
+    const auto firstNative = stream.offset + stream.nativePosition;
+    rendering->resampler->setResamplingRatio (ratio);
+    rendering->resampler->getNextAudioBlock ({ &renderBuffer, 0, count });
+    if (useSinc)
+        stream.sinc.render (stream.samples, stream.offset + stream.available, firstNative, ratio,
+                            renderBuffer, count, planes, &stream.qualityMix);
+    stream.nativePosition = firstNative + count * ratio - stream.offset;
+    if (page)
+    {
+        page->pcm.setSize (voices > 0 ? maximumOutputChannels + voices : references, count);
+        if (baseChannels > 0)
         {
-            const int n = boundary.inputPlanes > 0 ? boundary.inputPlanes
-                        : voices > 0 ? maximumOutputChannels + voices : getChannelCount (page->layout);
-            page->pcm.setSize (n, count);
-            for (int ch = 0; ch < n; ++ch)
-                page->pcm.copyFrom (ch, 0, renderBuffer, outputs + ch, 0, count);
+            page->base.setSize (baseChannels, count);
+            for (int ch = 0; ch < baseChannels; ++ch)
+                page->base.copyFrom (ch, 0, renderBuffer, Page::baseOffset (outputs) + ch, 0, count);
         }
+        const int referenceOffset = primaryReference ? 0 : outputs;
+        for (int ch = 0; ch < references; ++ch)
+            page->pcm.copyFrom (ch, 0, renderBuffer, referenceOffset + ch, 0, count);
+        for (int v = 0; v < voices; ++v)
+            page->pcm.copyFrom (maximumOutputChannels + v, 0, renderBuffer, outputs + maximumOutputChannels + v, 0, count);
         for (int ch = outputs; ch < maximumOutputChannels; ++ch)
             renderBuffer.clear (ch, 0, count);
     }
@@ -1575,7 +1646,8 @@ Spatial::Monitor GaplessAudioSource::spatialMonitor() const noexcept
     auto result = dualMono.load() ? Spatial::Monitor {} : panner.status();
     result.input = state.targetSpecific ? Spatial::Input::objects
                  : state.stereoSource ? Spatial::Input::stereo
-                 : state.sourceLayout != OutputLayout::stereo && state.sourceLayout != OutputLayout::mono
+                 : state.sourceLayout == OutputLayout::mono ? Spatial::Input::mono
+                 : state.sourceLayout != OutputLayout::stereo
                      ? Spatial::Input::surround : Spatial::Input::none;
     if (! result.binaural) result.layout = state.sourceLayout;
     return result;
@@ -1651,8 +1723,13 @@ int GaplessAudioSource::renderFrames (const juce::AudioSourceChannelInfo& info)
         const auto begin = static_cast<int> (gainPosition - position);
         const bool mono = dualMono.load (std::memory_order_relaxed);
         if (mono) panner.reset();
-        const bool monitor = ! mono && destinationLayout.size() == 2 && info.buffer->getNumChannels() >= 2
-                          && boundary.hasHeadphoneBed();
+        const auto seconds = (boundary.startFrame + static_cast<double> (gainPosition - boundary.streamOffset))
+                           / queue.sampleRate;
+        // A smaller mix has already folded some channels. Keep the original planes
+        // available to the field renderer before that information is lost.
+        const bool planes = boundary.inputPlanes > 0 && boundary.sourceLayout != OutputLayout::stereo;
+        const bool monitor = ! mono && info.buffer->getNumChannels() >= destinationLayout.size()
+                          && (boundary.targetSpecific || planes || (destinationLayout.size() == 2 && boundary.hasHeadphoneBed()));
         if (monitor || inputTap)
         {
             for (int i = 0; i < samples;)
@@ -1661,9 +1738,8 @@ int GaplessAudioSource::renderFrames (const juce::AudioSourceChannelInfo& info)
                 const auto* page = queue.pages[slot].get();
                 if (! page)
                 {
-                    // Direct routing and object decoders without a separate
-                    // headphone bed already carry their input on the output bus.
-                    if (inputTap)
+                    // An unavailable compatibility mix cannot be inferred from the render.
+                    if (inputTap && ! boundary.targetSpecific)
                         inputTap->pushInput (*info.buffer, info.startSample + begin + i, samples - i, boundary.sourceLayout);
                     if (monitor) panner.reset();
                     break;
@@ -1672,21 +1748,29 @@ int GaplessAudioSource::renderFrames (const juce::AudioSourceChannelInfo& info)
                 const auto n = std::min (samples - i, page->pcm.getNumSamples() - skipFrames);
                 if (inputTap)
                 {
-                    if (boundary.inputPlanes > 2 && boundary.sourceLayout == OutputLayout::stereo)
+                    if (boundary.targetSpecific)
+                    {
+                        if (page->baseDiscreteChannels > 0 && page->base.getNumChannels() > 0)
+                            inputTap->pushDiscreteInput (page->base, skipFrames, n, page->baseDiscreteChannels);
+                        else if (page->base.getNumChannels() > 0)
+                            inputTap->pushInput (page->base, skipFrames, n, page->baseLayout);
+                    }
+                    else if (boundary.inputPlanes > 2 && boundary.sourceLayout == OutputLayout::stereo)
                         inputTap->pushDiscreteInput (page->pcm, skipFrames, n, boundary.inputPlanes);
                     else
                         inputTap->pushInput (page->pcm, skipFrames, n, page->layout);
                 }
-                if (monitor) panner.monitor (*info.buffer, info.startSample + begin + i, n, *page, skipFrames);
+                if (monitor) panner.monitor (*info.buffer, info.startSample + begin + i, n, *page, skipFrames,
+                                             queue.generation, seconds + i / queue.sampleRate);
                 i += n;
             }
         }
+        const bool canProcess = ! mono && ! boundary.targetSpecific && ! planes
+            && (boundary.stereoSource || boundary.hasHeadphoneBed());
         const auto spatialise = [&]
         {
-            if (! boundary.stereoSource || mono) return;
-            const auto seconds = (boundary.startFrame + static_cast<double> (gainPosition - boundary.streamOffset))
-                               / queue.sampleRate;
-            panner.process (*info.buffer, info.startSample + begin, samples, seconds);
+            if (! canProcess) return;
+            panner.process (*info.buffer, info.startSample + begin, samples, seconds, boundary.sourceLayout);
         };
         if (!queue.hasMixed.load(std::memory_order_acquire))
         {
@@ -1698,10 +1782,9 @@ int GaplessAudioSource::renderFrames (const juce::AudioSourceChannelInfo& info)
             gainPosition = until;
             return;
         }
-        // A native scene or surround track already has its own loudspeaker image.
-        // Pan only the outgoing stereo signal before adding that part of the fade.
+        // Preserve the incoming track's own image across a layout change.
         bool separate = false;
-        if (boundary.stereoSource)
+        if (canProcess)
             for (int i = 0; i < samples && ! separate; ++i)
                 separate = queue.mix[static_cast<size_t> ((offset + begin + i) % (bufferFrames + 1))].preserveLayout;
         if (separate) spatialise();

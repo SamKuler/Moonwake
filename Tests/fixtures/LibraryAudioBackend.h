@@ -6,13 +6,15 @@ class LibraryAudioBackend final : public IAudioDeviceBackend,
                                         private juce::AudioIODevice
 {
 public:
-    LibraryAudioBackend() : AudioIODevice ("Offline 16ch", "Test")
+    explicit LibraryAudioBackend (int outputs = 16)
+        : AudioIODevice ("Offline " + juce::String (outputs) + "ch", "Test"),
+          availableOutputs (outputs), systemDefault (getName())
     {
         setup.outputDeviceName = getName();
         setup.sampleRate = 48000.0;
         setup.bufferSize = 256;
         setup.useDefaultOutputChannels = false;
-        setup.outputChannels.setRange (0, 2, true);
+        setup.outputChannels.setRange (0, juce::jmin (2, outputs), true);
     }
 
     void addOutput (juce::String deviceName, double nominalRate)
@@ -26,12 +28,14 @@ public:
     bool takeSystemDefaultOutputChange() override { return std::exchange (defaultChanged, false); }
     juce::AudioBuffer<float>* captureOnNextAttachment = nullptr;
     int setupChanges = 0, callbackAttachments = 0;
+    juce::Array<double> supportedRates;
+    double rejectedRate = 0;
     juce::String initialiseWithDefaultDevices (int, int) override { return {}; }
     juce::StringArray getOutputDeviceNames() const override { return extraName.isEmpty() ? juce::StringArray { getName() } : juce::StringArray { getName(), extraName }; }
     AudioDeviceBackendState getCurrentDeviceState() const override
     {
-        return { true, setup.outputDeviceName, effectiveRate(), { effectiveRate() },
-                 effectiveSize(), { effectiveSize() }, 16, {}, setup.outputChannels };
+        return { true, setup.outputDeviceName, effectiveRate(), supportedRates.isEmpty() ? juce::Array<double> { effectiveRate() } : supportedRates,
+                 effectiveSize(), { effectiveSize() }, availableOutputs, {}, setup.outputChannels };
     }
     juce::AudioDeviceManager::AudioDeviceSetup getAudioDeviceSetup() const override
     {
@@ -41,6 +45,10 @@ public:
         const juce::AudioDeviceManager::AudioDeviceSetup& requested, bool) override
     {
         ++setupChanges;
+        if (requested.outputChannels.getHighestBit() >= availableOutputs)
+            return "Requested channel is unavailable on this device.";
+        if (rejectedRate > 0 && juce::approximatelyEqual (requested.sampleRate, rejectedRate))
+            return "Rate locked by another host.";
         setup = requested;
         return {};
     }
@@ -91,8 +99,9 @@ public:
 private:
     juce::StringArray getOutputChannelNames() override
     {
-        return { "1", "2", "3", "4", "5", "6", "7", "8",
-                 "9", "10", "11", "12", "13", "14", "15", "16" };
+        juce::StringArray names;
+        for (int i = 1; i <= availableOutputs; ++i) names.add (juce::String (i));
+        return names;
     }
     juce::StringArray getInputChannelNames() override { return {}; }
     juce::Array<double> getAvailableSampleRates() override { return { effectiveRate() }; }
@@ -116,7 +125,8 @@ private:
 
     double effectiveRate() const { return setup.sampleRate > 0 ? setup.sampleRate : (setup.outputDeviceName == extraName ? extraRate : 48000.0); }
     int effectiveSize() const { return setup.bufferSize > 0 ? setup.bufferSize : 256; }
-    juce::String extraName, systemDefault { "Offline 16ch" };
+    const int availableOutputs;
+    juce::String extraName, systemDefault;
     double extraRate = 0.0;
     bool defaultChanged = false;
     juce::AudioDeviceManager::AudioDeviceSetup setup;

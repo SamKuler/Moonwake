@@ -5,7 +5,7 @@
 #include "app/PlaybackCoordinator.h"
 #include "app/WorkspaceMode.h"
 #include "app/PlayerViewMode.h"
-#include "audio/OutputLayout.h"
+#include "audio/MonitorMode.h"
 #include "playlist/PlaylistModel.h"
 
 #include <array>
@@ -54,9 +54,13 @@ struct PlayerViewState
     bool shuffleEnabled = false;
     RepeatMode repeatMode = RepeatMode::off;
     OutputLayout outputLayout = OutputLayout::stereo;
+    MonitorMode monitorMode = MonitorMode::speakers;
+    OutputLayout deviceOutputLayout = OutputLayout::stereo;
     int availableOutputChannels = 0;
     juce::String audioDeviceName;
     double audioSampleRate = 0.0;
+    juce::String sampleRatePolicyStatus;
+    bool highQualityResampling = false;
     int audioBufferSize = 0;
     std::array<float, maximumOutputChannels> outputPeakLevels {};
     WorkspaceMode workspaceMode = WorkspaceMode::listening;

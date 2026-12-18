@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MonitorMode.h"
 #include "OutputCalibration.h"
 #include "OutputChannelMix.h"
 
@@ -14,4 +15,5 @@ struct ListeningOutputConfiguration
     std::vector<OutputChannelMix> channelMix;
     std::vector<OutputChannelCalibration> calibration;
     bool followsSystemDefault = false;
+    MonitorMode monitorMode = MonitorMode::speakers;
 };

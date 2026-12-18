@@ -182,19 +182,23 @@ double OutputEqualizerProcessor::Bank::process (double sample) noexcept
     return sample;
 }
 
-void OutputCalibrationProcessor::EqualizerState::prepare (const EqualizerTargets& settings, double rate) noexcept
+template<size_t Width>
+void OutputCalibrationProcessor::EqualizerState<Width>::prepare (const EqualizerTargets& settings, double rate) noexcept
 {
     settings.read (observed, target);
     applied = target;
-    filter.prepare ({ target, rate }, rate);
+    const OutputEqualizerProcessor::Coefficients coefficients (target, rate);
+    for (auto& filter : filters) filter.prepare (coefficients, rate);
 }
 
-void OutputCalibrationProcessor::EqualizerState::update (const EqualizerTargets& settings, double rate) noexcept
+template<size_t Width>
+void OutputCalibrationProcessor::EqualizerState<Width>::update (const EqualizerTargets& settings, double rate) noexcept
 {
     settings.read (observed, target);
-    if (target == applied || filter.isSmoothing()) return;
+    if (target == applied || filters.front().isSmoothing()) return;
     applied = target;
-    filter.update ({ target, rate });
+    const OutputEqualizerProcessor::Coefficients coefficients (target, rate);
+    for (auto& filter : filters) filter.update (coefficients);
 }
 
 void OutputEqualizerProcessor::prepare (const Coefficients& settings, double rate) noexcept
@@ -291,6 +295,20 @@ void OutputCalibrationProcessor::prepare (double rate)
     testPeakEnvelope.prepare ({ rate, 1, 1 });
 }
 
+void OutputCalibrationProcessor::prepareHeadphones (double rate) noexcept
+{
+    sampleRate = rate;
+    headphones.prepare (headphoneTargets, rate);
+}
+
+void OutputCalibrationProcessor::processHeadphones (juce::AudioBuffer<float>& buffer, int frames) noexcept
+{
+    // Read the linked curve once so both ears start each crossfade on the same sample.
+    headphones.update (headphoneTargets, sampleRate);
+    for (size_t ear = 0; ear < headphones.filters.size(); ++ear)
+        headphones.filters[ear].process (buffer.getWritePointer (static_cast<int> (ear)), frames);
+}
+
 void OutputCalibrationProcessor::setTestSignal (CalibrationTestSignal signal) noexcept
 {
     signalRevision.fetch_add (1, std::memory_order_acq_rel);
@@ -353,7 +371,7 @@ bool OutputCalibrationProcessor::renderTestSignal (juce::AudioBuffer<float>& buf
     {
         // Test history must never enter music or a different speaker after a test change.
         history.clear();
-        for (auto& equalizer : equalizers) equalizer.filter.reset();
+        for (auto& equalizer : equalizers) equalizer.filters.front().reset();
         testPeakEnvelope.reset();
         writePosition = 0;
         stopOutput = lastOutput;
@@ -433,7 +451,7 @@ void OutputCalibrationProcessor::process (juce::AudioBuffer<float>& buffer) noex
             const auto older = recent == 0 ? size - 1 : recent - 1;
             auto output = (delayLine[recent] + fraction * (delayLine[older] - delayLine[recent]))
                 * gains[index].getNextValue();
-            output = equalizers[index].filter.process (output);
+            output = equalizers[index].filters.front().process (output);
             if (stopFadeRemaining > 0)
                 output += stopOutput[index] * static_cast<float> (stopFadeRemaining) / static_cast<float> (stopFadeLength);
             // A live test can combine generator level, speaker trim and several EQ boosts.

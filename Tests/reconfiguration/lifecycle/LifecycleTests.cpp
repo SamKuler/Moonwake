@@ -525,14 +525,14 @@ void routePendingRestart (NativeFixture& native, bool calibrating)
 {
     auto backend=std::make_unique<MemoryBackend>();auto* device=backend.get();AudioEngine engine(std::move(backend));
     require(engine.initialise().isEmpty(),"route initialise");auto plugin=nativePlugin();auto* component=native.component(*plugin);juce::String error;
-    require(engine.addEffectPlugin(1,std::move(plugin),error),"route add");engine.selectLiveInput(true);
+    require(engine.addEffectPlugin(1,std::move(plugin),error),"route add");engine.selectLiveInput("fixture-input");
     if(calibrating)require(engine.setCalibrationTestSignal({CalibrationTestSignal::Kind::sine,juce::AudioChannelSet::left,-30.0f,1000.0}).isEmpty(),"offline calibration starts");
     const auto setups=native.read(component,0),processes=native.read(component,7);
     AudioRun audio(*device,2);native.request(component,Steinberg::Vst::kIoChanged);
     require(pumpUntil([&]{return native.read(component,0)>setups;}),"route-pending block acknowledges restart without programme render");
     require(native.read(component,7)==processes,"unapproved Live route never enters effect graph");
     juce::MessageManager::getInstance()->runDispatchLoopUntil(40);
-    engine.stopCalibrationTestSignal();engine.selectLiveInput(false);
+    engine.stopCalibrationTestSignal();engine.selectLiveInput({});
     require(pumpUntil([&]{return native.read(component,7)>processes;}),"route approval resumes real graph warmup");
     juce::MessageManager::getInstance()->runDispatchLoopUntil(80);audio.stop();
     require(!engine.isPlaying(),"route recovery preserves paused intent");
@@ -544,7 +544,7 @@ void calibrationStopBoundary (NativeFixture& native)
 {
     auto backend=std::make_unique<MemoryBackend>();auto* device=backend.get();AudioEngine engine(std::move(backend));
     require(engine.initialise().isEmpty(),"calibration boundary initialise");auto plugin=nativePlugin();auto* component=native.component(*plugin);juce::String error;
-    require(engine.addEffectPlugin(1,std::move(plugin),error),"calibration boundary add");engine.selectLiveInput(true);
+    require(engine.addEffectPlugin(1,std::move(plugin),error),"calibration boundary add");engine.selectLiveInput("fixture-input");
     require(engine.setCalibrationTestSignal({CalibrationTestSignal::Kind::sine,juce::AudioChannelSet::left,-30.0f,1000.0}).isEmpty(),"calibration boundary starts signal");
     struct Boundary {std::atomic_bool arrived{false},resume{false};} boundary;
     AudioEngineLifecycleAccess::beforeCalibration(engine,[](void* raw)

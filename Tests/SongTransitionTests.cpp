@@ -123,11 +123,12 @@ public:
             second.copyFileTo (directory.getChildFile ("source-116.wav"));
         }
         beginTest ("Multichannel pitch-preserving render and coherent routing");
+        for (const bool highQuality : { false, true })
         for (const auto layout : { OutputLayout::stereo,OutputLayout::fiveOne,OutputLayout::fiveOneTwo,OutputLayout::sevenOneTwo })
         {
             SongTransitionPreparation worker;
             const auto channels = toAudioChannelSet (layout);
-            worker.request ({first,1},{second,2},channels,{SongTransitionMode::intelligent,5.,6.},testRate);
+            worker.request ({first,1},{second,2},channels,{SongTransitionMode::intelligent,5.,6.},testRate,highQuality);
             auto r = worker.ready();
             const auto deadline = juce::Time::getMillisecondCounterHiRes()+16000.;
             while (!r && juce::Time::getMillisecondCounterHiRes()<deadline) { juce::Thread::sleep(5); r = worker.ready(); }
@@ -167,6 +168,24 @@ public:
             {
                 const auto predicted = .2*std::sin(juce::MathConstants<double>::twoPi*15000.*491/48000.+.24*ch);
                 expectWithinAbsoluteError(static_cast<double>(result->incoming.getSample(ch,491)),predicted,.0001);
+            }
+        }
+        beginTest ("The high-quality overlap and continuation reject tones above output Nyquist");
+        {
+            AudioPlaybackItem remote;
+            remote.openRemote = [] (auto channels) { return std::make_shared<DelayedReader> (channels, 15000.); };
+            SongTransitionPreparation worker;
+            worker.request ({first, 1}, remote, juce::AudioChannelSet::stereo(),
+                            {SongTransitionMode::crossfade, 3., 6.}, testRate, true);
+            const auto until = juce::Time::getMillisecondCounterHiRes() + 5000.;
+            while (! worker.ready() && juce::Time::getMillisecondCounterHiRes() < until) juce::Thread::sleep (4);
+            const auto result = worker.ready();
+            expect (result != nullptr);
+            if (result)
+            {
+                expect (result->incoming.getMagnitude (128, result->incoming.getNumSamples() - 128) < .00001f);
+                expect (result->continuation.getMagnitude (0, result->continuation.getNumSamples()) < .00001f);
+                expectWithinAbsoluteError (result->incomingResumeSeconds, 3., .00001);
             }
         }
         beginTest ("One multichannel stretch preserves interspeaker phase on a sustained tone");

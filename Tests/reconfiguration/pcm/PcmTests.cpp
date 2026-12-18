@@ -135,7 +135,7 @@ struct Stream
           raw (ch, block), aligned (ch, block), audible (ch, block)
     {
         probe::RecordArrays capture (sizeof (float) * static_cast<size_t> (ch) * static_cast<size_t> (delay));
-        ok (transition.prepare (rate, ch, block, delay));
+        ok (transition.prepare (rate, ch, delay, revision, epoch));
         transition.renderingStarted();
     }
 
@@ -407,7 +407,7 @@ void history()
         const int latency = outOfMemory ? 64 : std::numeric_limits<int>::max();
         probe::RecordArrays target (sizeof (float) * 2 * static_cast<size_t> (latency));
         probe::failArray = outOfMemory;
-        const auto result = retained.transition.prepare (48000, 2, 32, latency);
+        const auto result = retained.transition.prepare (48000, 2, latency, revision, epoch);
         probe::failArray = false;
         check (result.failed(), "failed same-format prepare must report an error");
         retained.transition.renderingStarted();
@@ -537,7 +537,7 @@ void interruptions()
     check (s.required == revision, "device restart used pre-reset graph");
     s.transition.renderingStoppedAfterJoin();
     s.transition.cancelAfterDetach();
-    ok (s.transition.prepare (48000, 8, 256, 0));
+    ok (s.transition.prepare (48000, 8, 0, revision, epoch));
     s.transition.renderingStarted();
     const auto fresh = s.hold (Mode::fadeToSilence);
     ok (s.complete (interrupted, 0));
@@ -547,6 +547,29 @@ void interruptions()
     s.block (1);
     s.advance (s.duration);
     check (s.transition.isFinished (fresh), "new graph recovery");
+}
+
+void prepareDuringRestore()
+{
+    for (int channels : { 2, 6, 8, 10, 16 })
+    {
+        Stream s (48000, channels, 256, 0);
+        const auto id = s.hold (Mode::fadeToSilence);
+        ok (s.complete (id, 0));
+        s.block (256);
+        s.block (256);
+        check (s.audible.getSample (0, 255) > 0.f, "initial restore did not start");
+        s.transition.renderingStoppedAfterJoin();
+        ok (s.transition.prepare (48000, channels, 0, revision + 1, epoch + 1));
+        s.transition.renderingStarted();
+        s.advance (2 * s.duration, true, revision + 1, epoch);
+        s.advance (2 * s.duration, true, revision, epoch + 1);
+        near (s.audible.getSample (0, 0), 0.f);
+        check (! s.transition.isFinished (id), "old graph released the pending fade");
+        s.advance (2 * s.duration, true, revision + 1, epoch + 1);
+        check (s.transition.isFinished (id), "new graph could not restore audio");
+        near (s.audible.getSample (channels - 1, 0), s.programme);
+    }
 }
 
 void prepareDuringTapBlend()
@@ -569,7 +592,7 @@ void prepareDuringTapBlend()
             {
                 probe::RecordArrays capture (wantedBytes);
                 probe::failArray = ! overBudget;
-                resourceError = s.transition.prepare (48000, 2, 32, wanted).failed();
+                resourceError = s.transition.prepare (48000, 2, wanted, revision, epoch).failed();
                 probe::failArray = false;
             }
             const bool holdsTwoRings = oldDelay < newDelay;
@@ -619,7 +642,7 @@ void prepareAfterRetirement()
     s.advance (480);
     s.transition.renderingStoppedAfterJoin();
     s.requestedBytes = 512 * 2 * sizeof (float);
-    ok (s.transition.prepare (48000, 2, 32, 512));
+    ok (s.transition.prepare (48000, 2, 512, revision, epoch));
     s.transition.renderingStarted();
     s.advance (480);
     s.service();
@@ -1120,7 +1143,7 @@ juce::Result stageReplacement (Stream& s, PluginReconfigurationTransition& fresh
     probe::RecordArrays capture (sizeof (float) * static_cast<size_t> (channels) * static_cast<size_t> (latency));
     const juce::ScopedValueSetter<bool> staging (probe::stagingReplacement, true);
     const juce::ScopedValueSetter<bool> inject (probe::failArray, failAllocation);
-    return s.transition.prepareReplacementAfterJoin (fresh, 48000, channels, s.blockSize, latency);
+    return s.transition.prepareReplacementAfterJoin (fresh, 48000, channels, latency);
 }
 
 enum class OldHistory { pending, warming, blending, prefix };
@@ -1350,6 +1373,7 @@ void ownership()
     probe::recording = true;
     memoryMatrix();
     interruptions();
+    prepareDuringRestore();
     prepareDuringTapBlend();
     prepareAfterRetirement();
     retainedUpdates();

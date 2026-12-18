@@ -16,7 +16,7 @@ endif()
 add_executable(MoonwakeReconfigurationLifecycleTests LifecycleTests.cpp)
 moonwake_add_spatial_audio(MoonwakeReconfigurationLifecycleTests)
 set(audio_sources
-    AudioEngine ConsoleGraph ConsoleStripProcessor EffectGraph PluginReconfigurationTransition LiveAudioInput LiveAudioCapture LiveAudioRoute_windows
+    AudioEngine AudioFormatName AudioTrackRange DsdAudioFormat DopOutput ExclusiveOutput ConsoleGraph ConsoleStripProcessor EffectGraph PluginReconfigurationTransition LiveAudioInput LiveAudioCapture LiveAudioRoute_windows
     SystemPlaybackTransport SystemPlayback_stub
     OutputMeter AudioVisualiser SourceMonitor VisualiserFrequencyScale LoudnessNormalization LoudnessComparison
     OutputCalibrationProcessor GaplessAudioSource SongTransition ChannelRouter ChannelMappedAudioSource OutputLayout ObjectAudioReader ObjectScene)
@@ -26,6 +26,7 @@ endforeach()
 target_sources(MoonwakeReconfigurationLifecycleTests PRIVATE
     "${MOONWAKE_SOURCE_DIR}/Source/state/ConsoleSerialization.cpp"
     "${MOONWAKE_SOURCE_DIR}/Source/state/EffectChainSerialization.cpp"
+    "${MOONWAKE_SOURCE_DIR}/Source/state/ListeningContext.cpp"
     "${MOONWAKE_SOURCE_DIR}/Source/state/ListeningPresets.cpp"
     "${MOONWAKE_SOURCE_DIR}/Source/state/ListeningPresetStore.cpp"
     "${MOONWAKE_SOURCE_DIR}/Source/plugins/EffectChainState.cpp"

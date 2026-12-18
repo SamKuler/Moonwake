@@ -429,6 +429,91 @@ public:
                                            "Simultaneous full-scale inputs retain normalised headroom.");
         }
 
+        beginTest ("high-quality conversion preserves in-band tones and removes the folded harmonic");
+        for (const auto rate : { 44100., 48000., 96000., 192000. })
+        {
+            const auto layout = juce::AudioChannelSet::stereo();
+            // 44.1 kHz retains the 18.9 kHz harmonic. At 96 and 192 kHz the
+            // 32 kHz harmonic would fold onto 16 kHz in a 48 kHz render.
+            const auto period = rate >= 96000. ? juce::roundToInt (rate / 32000.) * 3 : 7;
+            const auto file = writeWave (rate, layout, 0, juce::roundToInt (rate / 5), period);
+            const AudioPlaybackPlan plan { { { file, 1 } }, -1 };
+            const auto standard = renderPlan (plan, layout, 9600);
+            const auto high = renderPlan (plan, layout, 9600, true, 0., true);
+            if (rate == 48000.)
+                expectSameWaveform (standard, high, rate);
+            else
+            {
+                const auto error = [&] (const juce::AudioBuffer<float>& pcm)
+                {
+                    double squared = 0.;
+                    for (int i = 240; i < 9360; ++i)
+                    {
+                        const auto phase = juce::MathConstants<double>::twoPi * i * rate / (48000. * period);
+                        const auto ideal = .15 + .16 * std::sin (phase)
+                                         + (rate == 44100. ? .07 * std::cos (3 * phase) : 0.);
+                        const auto delta = pcm.getSample (0, i) - ideal;
+                        squared += delta * delta;
+                    }
+                    return std::sqrt (squared / 9120.);
+                };
+                const auto residual = error (high);
+                expect (residual < .00001 && residual < error (standard) * .01,
+                        "RMS error at " + juce::String (rate) + " Hz: " + juce::String (residual, 8));
+            }
+            expect (file.deleteFile());
+        }
+
+        beginTest ("live quality edits preserve queued PCM, elapsed time and varispeed after seeking");
+        {
+            // The 32 kHz tone aliases in standard mode. Only its DC component
+            // survives the high-quality low-pass at the 48 kHz device rate.
+            const auto file = writeWave (96000., juce::AudioChannelSet::stereo(), 0, 360000, 3);
+            juce::AudioFormatManager formats;
+            formats.registerBasicFormats();
+            juce::TimeSliceThread thread ("Resampling quality change");
+            expect (thread.startThread());
+            GaplessAudioSource source (formats, thread);
+            source.prepareToPlay (256, 48000.);
+            expect (source.loadPlan ({ { { file, 13 } }, -1 }));
+            const auto generation = source.progress().generation;
+            juce::AudioBuffer<float> output (2, 256);
+            const auto rippleAt = [&] (int target)
+            {
+                const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000.;
+                float ripple = 0;
+                while (source.getNextReadPosition() < target && juce::Time::getMillisecondCounterHiRes() < deadline)
+                {
+                    const auto first = static_cast<int> (source.getNextReadPosition());
+                    {
+                        juce::UnitTestAllocationChecker allocations (*this);
+                        source.getNextAudioBlock ({ &output, 0, std::min (256, target - first) });
+                    }
+                    const auto end = static_cast<int> (source.getNextReadPosition());
+                    if (first == end) juce::Thread::sleep (1);
+                    for (int i = std::max (first, target - 256); i < end; ++i)
+                        ripple = std::max (ripple, std::abs (output.getSample (0, i - first) - .22f));
+                }
+                expectEquals (source.progress().generation, generation);
+                expectWithinAbsoluteError (source.progress().positionSeconds, target / 48000., 1.e-9);
+                return ripple;
+            };
+            expect (rippleAt (1024) > .01f);
+            source.setHighQualityResampling (true);
+            expect (rippleAt (76800) < .00001f);
+            source.setHighQualityResampling (false);
+            expect (rippleAt (153600) > .01f);
+            source.setHighQualityResampling (true);
+            source.setPlaybackRate (1.25);
+            expect (source.seekToSeconds (.5));
+            source.getNextAudioBlock ({ &output, 0, 256 });
+            expectWithinAbsoluteError (source.progress().positionSeconds, .5 + 320. / 48000., 1.e-9);
+            expectWithinAbsoluteError (output.getSample (0, 220), .22f, .00001f);
+            source.clear();
+            expect (thread.stopThread (2000));
+            expect (file.deleteFile());
+        }
+
         beginTest ("continuous native PCM is identical when split across resampled files");
         for (const auto rate : { 44100.0, 96000.0 })
             for (const auto& layout : { juce::AudioChannelSet::stereo(),
@@ -446,14 +531,16 @@ public:
                 const auto second = writeWave (rate, layout, 4421, 3199, 0);
                 const auto third = writeWave (rate, layout, 7620, 4727, 0);
                 const auto frames = static_cast<int> (std::llround (12347.0 * 48000.0 / rate));
-                const auto reference = renderPlan ({ { { whole, 1 } }, -1 }, layout, frames);
-                const auto split = renderPlan (
-                    { { { first, 1 }, { second, 2 }, { third, 3 } }, -1 }, layout, frames);
-                expectSameWaveform (reference, split, rate);
-                if (layout.size() > 10)
+                for (const bool highQuality : { false, true })
+                {
+                    const auto reference = renderPlan ({ { { whole, 1 } }, -1 }, layout, frames, true, 0., highQuality);
+                    const auto split = renderPlan (
+                        { { { first, 1 }, { second, 2 }, { third, 3 } }, -1 }, layout, frames, true, 0., highQuality);
+                    expectSameWaveform (reference, split, rate);
                     for (int channel = 0; channel < layout.size(); ++channel)
                         expect (reference.getMagnitude (channel, 128, frames - 256) > 0.1f,
                                 "Resampled channel " + juce::String (channel + 1) + " must contain source PCM.");
+                }
                 for (const auto& file : { whole, first, second, third }) expect (file.deleteFile());
             }
 
@@ -464,12 +551,16 @@ public:
         {
             constexpr auto period = 113;
             constexpr auto repetitions = 200;
-            const auto whole = writeWave (rate, layout, 0, period * (repetitions + 1), period);
+            // Two trailing periods also supply the right half of the 96 kHz sinc window.
+            const auto whole = writeWave (rate, layout, 0, period * (repetitions + 2), period);
             const auto loop = writeWave (rate, layout, 0, period, period);
             const auto frames = static_cast<int> (std::llround (period * repetitions * 48000.0 / rate));
-            const auto reference = renderPlan ({ { { whole, 1 } }, -1 }, layout, frames, false);
-            const auto repeated = renderPlan ({ { { loop, 1 } }, 0 }, layout, frames, false);
-            expectSameWaveform (reference, repeated, rate);
+            for (const bool highQuality : { false, true })
+            {
+                const auto reference = renderPlan ({ { { whole, 1 } }, -1 }, layout, frames, false, 0., highQuality);
+                const auto repeated = renderPlan ({ { { loop, 1 } }, 0 }, layout, frames, false, 0., highQuality);
+                expectSameWaveform (reference, repeated, rate);
+            }
             expect (whole.deleteFile());
             expect (loop.deleteFile());
         }
@@ -486,13 +577,18 @@ public:
                                         static_cast<uint64_t> (plan.items.size() + 1) });
                 duration += length * 48000.0L / rate;
             }
-            const auto rendered = renderPlan (plan, layout, static_cast<int> (std::llround (duration)));
-            float maximumError = 0.0f;
-            for (int channel = 0; channel < layout.size(); ++channel)
-                for (int frame = 128; frame < rendered.getNumSamples() - 32; ++frame)
-                    maximumError = juce::jmax (maximumError,
-                        std::abs (rendered.getSample (channel, frame) - 0.25f));
-            expectWithinAbsoluteError (maximumError, 0.0f, 0.00001f);
+            for (const bool highQuality : { false, true })
+            {
+                const auto rendered = renderPlan (plan, layout, static_cast<int> (std::llround (duration)),
+                                                  true, 0., highQuality);
+                float maximumError = 0.0f;
+                const auto end = rendered.getNumSamples() - (highQuality ? 128 : 32);
+                for (int channel = 0; channel < layout.size(); ++channel)
+                    for (int frame = 128; frame < end; ++frame)
+                        maximumError = juce::jmax (maximumError,
+                            std::abs (rendered.getSample (channel, frame) - 0.25f));
+                expectWithinAbsoluteError (maximumError, 0.0f, 0.00001f);
+            }
             for (const auto& item : plan.items) expect (item.file.deleteFile());
         }
 
@@ -880,9 +976,22 @@ private:
         const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
                               .getNonexistentChildFile ("moonwake-continuous-pcm", ".wav");
         juce::WavAudioFormat wav;
+        // WAV names front heights but lacks the side-height roles. Use the
+        // corresponding front pair so the router can feed both height outputs.
+        using Set = juce::AudioChannelSet;
+        auto waveLayout = layout;
+        if (layout.getChannelIndexForType (Set::topSideLeft) >= 0
+            && layout.getChannelIndexForType (Set::topFrontLeft) < 0)
+        {
+            waveLayout.removeChannel (Set::topSideLeft);
+            waveLayout.removeChannel (Set::topSideRight);
+            waveLayout.addChannel (Set::topFrontLeft);
+            waveLayout.addChannel (Set::topFrontRight);
+        }
+        if (! wav.isChannelLayoutSupported (waveLayout)) waveLayout = Set::discreteChannels (layout.size());
         auto stream = std::unique_ptr<juce::OutputStream> (file.createOutputStream());
         auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
-            .withSampleRate (rate).withChannelLayout (juce::AudioChannelSet::discreteChannels (layout.size()))
+            .withSampleRate (rate).withChannelLayout (waveLayout)
             .withBitsPerSample (32)
             .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
         expect (writer != nullptr, "Could not write " + file.getFullPathName());
@@ -908,13 +1017,14 @@ private:
 
     juce::AudioBuffer<float> renderPlan (AudioPlaybackPlan plan,
         const juce::AudioChannelSet& layout, int frames, bool expectEnd = true,
-        double startSeconds = 0.0)
+        double startSeconds = 0.0, bool highQuality = false)
     {
         juce::AudioFormatManager formats;
         formats.registerBasicFormats();
         juce::TimeSliceThread thread ("Continuous PCM regression");
         expect (thread.startThread());
         GaplessAudioSource source (formats, thread);
+        source.setHighQualityResampling (highQuality);
         source.setDestinationLayout (layout);
         source.prepareToPlay (256, 48000.0);
         const auto loaded = source.loadPlan (std::move (plan), startSeconds);

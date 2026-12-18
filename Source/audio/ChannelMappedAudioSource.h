@@ -2,6 +2,7 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include "audio/AudioPresentation.h"
 #include "audio/ChannelRouter.h"
 #include "audio/ObjectScene.h"
 #include "audio/OutputLayout.h"
@@ -14,6 +15,7 @@ struct PreparedAudioFormat
     bool targetSpecific = false;
     juce::String programme {}, sourceFormatName {};
     int sourceChannels = 0;
+    std::shared_ptr<const ObjectAudio::Presentation> presentation {};
 };
 enum class PreparedRead { ready, pending, failed };
 

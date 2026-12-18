@@ -14,11 +14,12 @@ public:
     ~PluginReconfigurationTransition();
 
     // Device preparation and cancellation require exclusive access after a join.
-    juce::Result prepare (double sampleRate, int channels, int maxBlockSize, int graphLatency);
+    juce::Result prepare (double sampleRate, int channels, int graphLatency,
+                          uint64_t requiredRevision, uint64_t wetEpoch);
     // Joined replacement: fresh is newly constructed; both graph control publishers
     // stay suspended until commit or rollback. OK means its history is allocated now.
     juce::Result prepareReplacementAfterJoin (PluginReconfigurationTransition& fresh, double sampleRate,
-                                              int channels, int maxBlockSize, int graphLatency);
+                                              int channels, int graphLatency);
     // Keep the displaced state on the joined control stack until all fallible output
     // preparation has finished. A reverse swap restores the exact former PCM state.
     void swapAfterJoin (PluginReconfigurationTransition& other) noexcept;

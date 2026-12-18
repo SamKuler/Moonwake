@@ -3,6 +3,7 @@
 #include "OutputLayout.h"
 
 #include <array>
+#include <map>
 #include <vector>
 
 enum class OutputEqType { lowShelf, peak, highShelf, highPass, lowPass };
@@ -43,6 +44,8 @@ struct OutputEqualizer
 
     bool operator== (const OutputEqualizer&) const = default;
 };
+
+using HeadphoneEqualizers = std::map<juce::String, OutputEqualizer>;
 
 inline constexpr double minimumOutputEqFrequencyHz = 20.0;
 inline constexpr double maximumOutputEqFrequencyHz = 20000.0;

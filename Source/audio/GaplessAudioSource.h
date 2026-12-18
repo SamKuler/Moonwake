@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "audio/ChannelMappedAudioSource.h"
+#include "audio/AudioTrackRange.h"
 #include "audio/PlaybackInputTap.h"
 #include "audio/SystemMediaSource.h"
 #include "audio/SongTransition.h"
@@ -33,6 +34,7 @@ struct AudioPlaybackItem
     PreparedAudioFactory openRemote;
     SystemMediaFactory openSystemMedia;
     double knownDurationSeconds = 0.0;
+    std::optional<AudioTrackRange> cueRange;
     juce::String programme;
     juce::String trackIdentity, albumIdentity, representationIdentity;
     int discNumber = 0, trackNumber = 0;
@@ -93,12 +95,24 @@ public:
                       std::optional<AudioPlaybackProgress> expected = {});
     bool seekToSeconds (double);
     Spatial::HeadTracking& headTracking() { return panner.tracking; }
+    void resetSourceRender() noexcept { panner.reset(); }
+    void renderSystemAudio (const juce::AudioSourceChannelInfo& block, double seconds) noexcept
+    {
+        if (! dualMono.load (std::memory_order_relaxed))
+            panner.process (*block.buffer, block.startSample, block.numSamples, seconds, OutputLayout::stereo);
+    }
+    void setMonitorMode (MonitorMode mode) noexcept { panner.setMonitorMode (mode); }
+    const Spatial::Settings& monitorSettingsForAudio() noexcept { return panner.consumeSettings(); }
     void setSpatialSettings (Spatial::Settings settings) { panner.setSettings (settings); }
     Spatial::Settings getSpatialSettings() const { return panner.getSettings(); }
     Spatial::Monitor spatialMonitor() const noexcept;
+    const ObjectAudio::ObjectMix& objectMix() const noexcept { return panner.objectMix(); }
+    void setObjectMix (const ObjectAudio::ObjectMix& mix) { panner.setObjectMix (mix); }
     void setDualMono (bool enabled) { dualMono.store (enabled); }
     void setPlaybackRate (double rate) noexcept;
     double getPlaybackRate() const noexcept { return requestedRate.load (std::memory_order_relaxed); }
+    void setHighQualityResampling (bool enabled) noexcept { highQualityResampling.store (enabled, std::memory_order_relaxed); }
+    bool getHighQualityResampling() const noexcept { return highQualityResampling.load (std::memory_order_relaxed); }
     void setSongTransitionSettings (SongTransitionSettings);
     juce::String getSongTransitionStatus() const;
     bool transitionsEnabled() const { return transitionSettings.mode != SongTransitionMode::gapless; }
@@ -138,6 +152,7 @@ private:
     int renderFrames (const juce::AudioSourceChannelInfo&);
     std::unique_ptr<Varispeed> speed;
     std::atomic<double> requestedRate { 1.0 };
+    std::atomic_bool highQualityResampling { false };
     struct Boundary
     {
         juce::int64 streamOffset = 0;

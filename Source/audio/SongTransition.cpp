@@ -1,8 +1,11 @@
 #include "SongTransition.h"
+#include "audio/PlaybackFormats.h"
 #include "GaplessAudioSource.h"
+#include "PlaybackSinc.h"
 #include <signalsmith-stretch.h>
 #include <juce_dsp/juce_dsp.h>
 #include <juce_cryptography/juce_cryptography.h>
+#include <cstring>
 #include <numeric>
 #include <deque>
 #include <thread>
@@ -311,9 +314,11 @@ Input openInput (const AudioPlaybackItem& item, juce::AudioChannelSet layout, ju
         if (in.stamp.identity.isEmpty() || (item.ordinaryVersion && *item.ordinaryVersion != in.stamp)) return {};
         std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (item.file));
         if (! reader || reader->sampleRate <= 0 || reader->lengthInSamples <= 0) return {};
+        if (item.cueRange && ! item.cueRange->restrictReader (reader)) return {};
         in.rate = reader->sampleRate; in.frames = reader->lengthInSamples;
         in.cacheKey = in.stamp.identity + ":" + juce::String (in.stamp.size) + ":" + juce::String (in.stamp.modifiedAtMs)
             + ":" + juce::String (reader->bitsPerSample) + ":" + juce::String (in.rate) + ":" + layout.getDescription();
+        if (item.cueRange) in.cacheKey += ":cue:" + item.cueRange->key();
         in.source = std::make_unique<ChannelMappedAudioSource> (std::move (reader), layout);
     }
     in.source->prepareToPlay (2048, in.rate);
@@ -343,11 +348,43 @@ struct ReadWindow final : juce::AudioSource
     bool failed = false;
 };
 
+enum class WindowMode { analysis, standard, highQuality };
+
 bool readWindow (Input& input, juce::int64 at, double outputRate, int frames, int channels,
-                 bool mono, juce::AudioBuffer<float>& output, const Cancel& cancelled)
+                 WindowMode mode, juce::AudioBuffer<float>& output, const Cancel& cancelled)
 {
     input.source->setNextReadPosition (at);
     ReadWindow reader (*input.source,cancelled);
+    const bool mono = mode == WindowMode::analysis;
+    output.setSize (mono ? 1 : channels, frames);
+    if (mode == WindowMode::highQuality && ! juce::exactlyEqual (input.rate, outputRate))
+    {
+        const auto ratio = input.rate / outputRate;
+        PlaybackSinc sinc;
+        sinc.prepare (ratio);
+        const auto margin = sinc.lookahead();
+        juce::AudioBuffer<float> window (channels, static_cast<int> (std::ceil (1024 * ratio)) + 2 * margin + 1);
+        double first = 0;
+        int retained = 0;
+        for (int pos = 0; pos < frames; pos += 1024)
+        {
+            if (cancelled()) return false;
+            const auto count = std::min (1024, frames - pos);
+            const auto end = static_cast<int> (std::ceil (first + count * ratio)) + margin;
+            reader.getNextAudioBlock ({ &window, retained, end - retained });
+            if (reader.failed) return false;
+            juce::AudioBuffer<float> dest (output.getArrayOfWritePointers(), channels, pos, count);
+            sinc.render (window, end, first, ratio, dest, count, channels);
+            first += count * ratio;
+            const auto discard = std::max (0, static_cast<int> (first) - margin);
+            retained = end - discard;
+            for (int ch = 0; ch < channels; ++ch)
+                std::memmove (window.getWritePointer (ch), window.getReadPointer (ch, discard),
+                              static_cast<size_t> (retained) * sizeof (float));
+            first -= discard;
+        }
+        return true;
+    }
     juce::ResamplingAudioSource converted (&reader, false, channels);
     auto* source = static_cast<juce::AudioSource*> (&reader);
     if (! juce::exactlyEqual (input.rate, outputRate))
@@ -356,7 +393,6 @@ bool readWindow (Input& input, juce::int64 at, double outputRate, int frames, in
         converted.prepareToPlay (1024, outputRate);
         source = &converted;
     }
-    output.setSize (mono ? 1 : channels, frames);
     juce::AudioBuffer<float> scratch (channels,1024);
     int analysisChannel = 0;
     for (int pos = 0; pos < frames; pos += 1024)
@@ -387,9 +423,10 @@ bool readWindow (Input& input, juce::int64 at, double outputRate, int frames, in
 }
 
 bool renderIncoming (Input& head, const SongTransitionPlan& plan, double rate, int channels,
-                     RenderedSongTransition& result, const Cancel& cancelled)
+                     RenderedSongTransition& result, const Cancel& cancelled, bool highQuality)
 {
     const auto frames = juce::roundToInt (plan.seconds*rate);
+    const auto mode = highQuality ? WindowMode::highQuality : WindowMode::standard;
     result.incomingResumeSeconds = plan.sourceTime (frames/rate);
     const auto bridge = std::max(2,juce::roundToInt(.04*rate));
     result.continuation.setSize(channels,bridge);
@@ -400,7 +437,7 @@ bool renderIncoming (Input& head, const SongTransitionPlan& plan, double rate, i
     };
     if (std::abs (plan.incomingSpeed-1.) < 1.e-8)
     {
-        if (!readWindow(head,0,rate,frames+bridge,channels,false,result.incoming,cancelled)) return false;
+        if (! readWindow (head, 0, rate, frames + bridge, channels, mode, result.incoming, cancelled)) return false;
         saveContinuation(result.incoming,frames);
         result.incoming.setSize(channels,frames,true,false,true);
         return true;
@@ -411,7 +448,7 @@ bool renderIncoming (Input& head, const SongTransitionPlan& plan, double rate, i
     const auto resumeFrame = juce::roundToInt(result.incomingResumeSeconds*rate);
     const auto needed = std::max(resumeFrame+bridge,juce::roundToInt (plan.sourceTime ((frames+latency)/rate)*rate)+pre+2);
     juce::AudioBuffer<float> input;
-    if (! readWindow (head,0,rate,needed,channels,false,input,cancelled)) return false;
+    if (! readWindow (head, 0, rate, needed, channels, mode, input, cancelled)) return false;
     saveContinuation(input,resumeFrame);
     stretch.seek (input.getArrayOfReadPointers(),pre,plan.incomingSpeed);
     result.incoming.setSize (channels, frames);
@@ -441,7 +478,7 @@ bool renderIncoming (Input& head, const SongTransitionPlan& plan, double rate, i
 
 struct SongTransitionPreparation::Impl
 {
-    struct Pair { AudioPlaybackItem out, in; juce::AudioChannelSet layout; SongTransitionSettings settings; double rate; uint64_t serial; };
+    struct Pair { AudioPlaybackItem out, in; juce::AudioChannelSet layout; SongTransitionSettings settings; double rate; bool highQuality; uint64_t serial; };
     std::mutex mutex;
     std::condition_variable wake;
     std::optional<Pair> pending;
@@ -460,7 +497,7 @@ struct SongTransitionPreparation::Impl
     void run()
     {
         juce::AudioFormatManager formats;
-        formats.registerBasicFormats();
+        registerPlaybackFormats (formats);
         for (;;)
         {
             std::unique_lock lock (mutex);
@@ -496,7 +533,8 @@ struct SongTransitionPreparation::Impl
                     for (const auto& entry : cache) if (entry.first == key) return entry.second;
                 const auto at = isTail ? std::max (juce::int64{},source.frames-static_cast<juce::int64>(std::llround(f.duration*source.rate))) : 0;
                 juce::AudioBuffer<float> mono;
-                if (!readWindow (source,at,featureRate,juce::roundToInt(f.duration*featureRate),channels,true,mono,analysisCancelled)) return TransitionFeatures{};
+                if (! readWindow (source, at, featureRate, juce::roundToInt (f.duration * featureRate),
+                                  channels, WindowMode::analysis, mono, analysisCancelled)) return TransitionFeatures{};
                 if (source.cacheKey.isEmpty())
                 {
                     key += juce::SHA256 (mono.getReadPointer(0),static_cast<size_t>(mono.getNumSamples())*sizeof(float)).toHexString()
@@ -528,13 +566,13 @@ struct SongTransitionPreparation::Impl
             outcome = "Incoming render unavailable";
             const bool stretch = std::abs(prepared->plan.incomingSpeed-1.) > 1.e-8;
             const Cancel renderCancelled = [&] { return cancelled() || (stretch && juce::Time::getMillisecondCounterHiRes() > deadline-2500.); };
-            if (!renderIncoming (in,prepared->plan,pair.rate,channels,*prepared,renderCancelled))
+            if (!renderIncoming (in,prepared->plan,pair.rate,channels,*prepared,renderCancelled,pair.highQuality))
             {
                 if (!stretch || cancelled()) continue;
                 prepared->plan = {};
                 prepared->plan.seconds = std::min(2.,pair.settings.overlapSeconds);
                 prepared->plan.decision = "Crossfade: stretch unavailable";
-                if (!renderIncoming(in,prepared->plan,pair.rate,channels,*prepared,cancelled)) continue;
+                if (!renderIncoming(in,prepared->plan,pair.rate,channels,*prepared,cancelled,pair.highQuality)) continue;
             }
             outcome = "Source changed during preparation";
             if (!out.valid() || !in.valid() || cancelled()) continue;
@@ -556,12 +594,13 @@ struct SongTransitionPreparation::Impl
 SongTransitionPreparation::SongTransitionPreparation() : impl (std::make_unique<Impl>()) {}
 SongTransitionPreparation::~SongTransitionPreparation() = default;
 void SongTransitionPreparation::request (const AudioPlaybackItem& a,const AudioPlaybackItem& b,
-                                        juce::AudioChannelSet layout, SongTransitionSettings settings,double outputRate)
+                                        juce::AudioChannelSet layout, SongTransitionSettings settings,double outputRate,
+                                        bool highQualityResampling)
 {
     const std::lock_guard lock (impl->mutex);
     impl->result.reset();
     impl->status = "Preparing transition";
-    impl->pending.emplace (Impl::Pair { a,b,std::move(layout),settings,outputRate,++impl->serial });
+    impl->pending.emplace (Impl::Pair { a,b,std::move(layout),settings,outputRate,highQualityResampling,++impl->serial });
     impl->wake.notify_one();
 }
 void SongTransitionPreparation::cancel()
