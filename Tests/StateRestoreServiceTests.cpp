@@ -1,6 +1,8 @@
 #include "app/PlayerController.h"
 #include "state/StateRestoreService.h"
+#include "state/ListeningPresetStore.h"
 #include "library/ArtworkStore.h"
+#include "fixtures/TemporaryDirectoryCleanup.h"
 
 #include <juce_events/juce_events.h>
 
@@ -312,6 +314,11 @@ public:
                 const auto references = controller.retainArtworkForStateSave (snapshot);
                 expect (AppStateStore::writeAtomically (snapshot, stateFile, error), error);
                 controller.acknowledgeSavedArtwork (references);
+                expect (artwork.isValid (originalKey), "The recovery snapshot retains the original artwork.");
+                auto restarted = StateRestoreService::prepare (stateFile, {}, cache);
+                expect (restarted.backupArtworkReferences.contains (originalKey));
+                expect (AppStateStore::writeAtomically (snapshot, stateFile, error), error);
+                controller.acknowledgeSavedArtwork (references);
                 expect (! artwork.resolve (originalKey).existsAsFile());
                 expect (! artwork.resolve (firstRestoredKey).existsAsFile());
                 expect (artwork.isValid (currentKey));
@@ -339,6 +346,62 @@ public:
             expect (controller.applyPreparedState (std::move (cacheFailure)));
             expect (controller.getLastStatusMessage().containsIgnoreCase ("cache"));
             expect (root.deleteRecursively());
+        }
+
+        beginTest ("Startup recovers a missing or damaged primary with a warning and fails if both saves are damaged");
+        {
+            const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                .getChildFile ("MoonwakeRestore-" + juce::Uuid().toString());
+            const juce::ScopeGuard cleanup { [&] { expect (deleteTestDirectory (root)); } };
+            const auto file = root.getChildFile ("state.xml");
+            const auto backup = AppStateStore::backupFileFor (file);
+            const auto prepare = [&] { return StateRestoreService::prepare (file, {}, root.getChildFile ("artwork")); };
+            PlayerAppState saved;
+            saved.workspaceMode = WorkspaceMode::studio;
+            juce::String error;
+            expect (AppStateStore::writeAtomically (saved, file, error), error);
+            saved.workspaceMode = WorkspaceMode::listening;
+            expect (AppStateStore::writeAtomically (saved, file, error), error);
+            expect (file.deleteFile());
+            for (const bool missing : { true, false })
+            {
+                if (! missing) expect (file.replaceWithText ("<MoonwakeState>"));
+                const auto prepared = prepare();
+                expect (prepared.state && prepared.state->workspaceMode == WorkspaceMode::studio);
+                expect (prepared.errorMessage.isEmpty() && ! prepared.warnings.isEmpty());
+                expect (file.exists() != missing);
+            }
+            expect (backup.replaceWithText ("<truncated"));
+            const auto broken = prepare();
+            expect (! broken.state && broken.errorMessage.isNotEmpty());
+            expect (! AppStateStore::writeAtomically (saved, file, error));
+        }
+
+        beginTest ("Preset recovery rejects trailing XML and embedded NULs without losing the open session");
+        {
+            const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                .getChildFile ("MoonwakePresets-" + juce::Uuid().toString());
+            const juce::ScopeGuard cleanup { [&] { expect (deleteTestDirectory (root)); } };
+            const auto file = root.getChildFile ("presets.xml");
+            const auto session = root.getChildFile ("state.xml");
+            juce::String error;
+            expect (AppStateStore::writeAtomically ({}, session, error), error);
+            EffectChainPreset preset;
+            preset.name = "Room EQ";
+            ListeningPresetLibrary library;
+            expect (library.put (preset).wasOk());
+            expect (ListeningPresetStore::writeAtomically (library, file, error), error);
+            expect (ListeningPresetStore::writeAtomically ({}, file, error), error);
+            const auto empty = file.loadFileAsString();
+            for (const bool nul : { false, true })
+            {
+                expect (file.replaceWithText (empty));
+                if (nul) expect (file.appendData ("\0", 1));
+                expect (file.appendText ("<broken/>"));
+                const auto prepared = StateRestoreService::prepare (session, {}, root.getChildFile ("artwork"));
+                expect (prepared.state && prepared.errorMessage.isEmpty() && ! prepared.warnings.isEmpty());
+                expect (prepared.presets && prepared.presets->findEffectChain (preset.id));
+            }
         }
 
         beginTest ("Spatial edits schedule a session save and survive restoration without an audio device");

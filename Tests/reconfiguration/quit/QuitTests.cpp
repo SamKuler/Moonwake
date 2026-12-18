@@ -5,6 +5,7 @@
 #include "app/RemotePlaybackService.h"
 #include "plugins/PluginControlScope.h"
 #include "ui/PlayerWindow.h"
+#include "state/SessionBackup.h"
 #include "ui/PluginEditorHost.h"
 #include "../../fixtures/LibraryAudioBackend.h"
 #include "../dependency/NativeFixture.h"
@@ -68,9 +69,17 @@ public:
     void unlockDesktopLyrics() {}
     void showLyricsSettings() {}
     void showSettings (SettingsSection = SettingsSection::audio) {}
+    void chooseSessionBackup (bool, SessionBackup::Scope = SessionBackup::Scope::session) {}
+    void showHelp (std::optional<HelpTopics::Id> = {}, bool = false) {}
+    void checkSignalPath() {}
+    juce::String selectedSystemPlayer() const { return {}; }
+    void chooseSystemPlayer (const juce::String&) {}
+    void exportDiagnostics() {}
+    void showStatus (const juce::String&, bool) {}
     void performPlaybackAction (DesktopAction) {}
     bool isPlaybackActionEnabled (DesktopAction) const { return false; }
     void checkForUpdates() {}
+    void copyAudioDiagnostics() {}
     void showVideoOptions() {}
     void showTransitionOptions() {}
 

@@ -454,6 +454,7 @@ set(MOONWAKE_SOURCES
     Source/plugins/PluginScanProcess.cpp
     Source/state/AppStateStore.cpp
     Source/state/ListeningContext.cpp
+    Source/state/SessionBackup.cpp
     Source/state/ConsoleSerialization.cpp
     Source/app/VisualiserLayout.cpp
     Source/state/VisualiserPreferences.cpp
@@ -990,6 +991,7 @@ add_executable(MoonwakeTests
         Source/audio/OutputLayout.cpp
         Source/state/AppStateStore.cpp
         Source/state/ListeningContext.cpp
+        Source/state/SessionBackup.cpp
         Source/state/ConsoleSerialization.cpp
         Source/app/VisualiserLayout.cpp
         Source/state/VisualiserPreferences.cpp
@@ -1158,6 +1160,7 @@ add_executable(MoonwakeTests
         Tests/DsdAudioFormatTests.cpp
         Tests/ExclusiveOutputTests.cpp
         Tests/DopOutputTests.cpp
+        Tests/SessionBackupTests.cpp
         Tests/ListeningStatsTests.cpp
         Tests/CueSheetTests.cpp
         Tests/SpotifyPlaylistFileTests.cpp

@@ -101,6 +101,64 @@ public:
         expect (directory.createDirectory());
         const auto file = directory.getChildFile ("presets.xml");
         juce::String error;
+        beginTest ("Headphone presets use two physical outputs while retaining the surround mix");
+        {
+            auto room = makeListening();
+            room.output.monitorMode = MonitorMode::binaural;
+            expect (validatePreset (room).failed());
+            room.output.routing = { 7, 2 };
+            room.output.channelMix = { { juce::AudioChannelSet::leftSurround, 0.75f, false, true } };
+            room.context.emplace();
+            room.context->spatial.speakerAngle = 50.0f;
+            room.context->spatial.bypassed = true;
+            room.context->spatial.pannerHeadphones = true;
+            const auto exported = directory.getChildFile ("headphones.moonwake-preset");
+            expect (ListeningPresetStore::exportPreset (room, exported, error), error);
+            ImportedListeningPreset imported;
+            expect (ListeningPresetStore::importPreset (exported, imported, error), error);
+            const auto* restored = std::get_if<ListeningPreset> (&imported);
+            expect (restored && restored->output.monitorMode == room.output.monitorMode
+                    && restored->output.layout == room.output.layout && restored->output.routing == room.output.routing
+                    && restored->output.channelMix == room.output.channelMix
+                    && restored->context && restored->context->spatial == room.context->spatial);
+            room.output.monitorMode = MonitorMode::speakers;
+            expect (validatePreset (room).failed());
+            room.output.monitorMode = MonitorMode::before;
+            expect (validatePreset (room).failed());
+        }
+
+        beginTest ("Legacy headphone panning in a listening preset restores into Before Mix");
+        {
+            auto room = makeListening();
+            room.output.layout = OutputLayout::stereo;
+            room.output.routing = { 7, 2 };
+            auto& spatial = room.context.emplace().spatial;
+            spatial.mode = Spatial::Mode::pair;
+            spatial.pannerHeadphones = true;
+            spatial.bypassed = true;
+            const auto exported = directory.getChildFile ("panner.moonwake-preset");
+            expect (ListeningPresetStore::exportPreset (room, exported, error), error);
+            auto legacy = juce::ValueTree::fromXml (*juce::parseXML (exported));
+            legacy.setProperty ("schemaVersion", 3, nullptr);
+            legacy.getChild (0).getChildWithName ("Playback").getChildWithName ("Spatial")
+                  .removeProperty ("monitorBypassed", nullptr);
+            expect (legacy.createXml()->writeTo (exported));
+            ImportedListeningPreset imported;
+            expect (ListeningPresetStore::importPreset (exported, imported, error), error);
+            const auto* restored = std::get_if<ListeningPreset> (&imported);
+            spatial.monitorBypassed = true;
+            expect (restored && restored->output.monitorMode == MonitorMode::before && restored->context
+                    && restored->context->spatial == spatial && restored->output.routing == room.output.routing);
+
+            room.output.monitorMode = MonitorMode::before;
+            spatial.bypassed = false;
+            expect (ListeningPresetStore::exportPreset (room, exported, error), error);
+            expect (ListeningPresetStore::importPreset (exported, imported, error), error);
+            restored = std::get_if<ListeningPreset> (&imported);
+            expect (restored && restored->output.monitorMode == MonitorMode::before && restored->context
+                    && restored->context->spatial == spatial);
+        }
+
         beginTest ("library and single-file exports preserve full chain and output snapshots");
         {
             ListeningPresetLibrary library;
@@ -129,7 +187,9 @@ public:
             expectEquals (restored.findListening (room.id)->output.deviceIdentifier, juce::String ("CoreAudio:room"));
             expect (restored.findListening (room.id)->output.followsSystemDefault);
             auto legacy = juce::ValueTree::fromXml (*juce::parseXML (file));
-            expectEquals (static_cast<int> (legacy["schemaVersion"]), 2);
+            expectEquals (static_cast<int> (legacy["schemaVersion"]), 4);
+            auto output = legacy.getChildWithName ("ListeningPreset").getChildWithName ("Output");
+            output.removeProperty ("monitorMode", nullptr);
             legacy.setProperty ("schemaVersion", 1, nullptr);
             const auto transitional = directory.getChildFile ("transitional-presets.xml");
             expect (legacy.createXml()->writeTo (transitional));
@@ -140,7 +200,6 @@ public:
             else
                 expect (false, "The v1 listening preset containing EQ was not restored.");
 
-            auto output = legacy.getChildWithName ("ListeningPreset").getChildWithName ("Output");
             output.removeProperty ("followsSystemDefault", nullptr);
             auto speaker = output.getChildWithName ("Calibration").getChild (0);
             speaker.removeChild (speaker.getChildWithName ("Equalizer"), nullptr);
@@ -151,6 +210,7 @@ public:
             if (const auto* preset = legacyRestored.findListening (room.id))
             {
                 expect (! preset->output.followsSystemDefault);
+                expect (preset->output.monitorMode == MonitorMode::speakers);
                 auto legacyCalibration = room.output.calibration;
                 legacyCalibration[0].equalizer = {};
                 expect (preset->output.calibration == legacyCalibration);
@@ -174,10 +234,11 @@ public:
                     expect (value.chain.getSlot (0)->serializedState == chain.chain.getSlot (0)->serializedState);
                 }, imported);
                 auto legacyExport = juce::ValueTree::fromXml (*juce::parseXML (exported));
-                expectEquals (static_cast<int> (legacyExport["schemaVersion"]), 2);
-                legacyExport.setProperty ("schemaVersion", 1, nullptr);
+                expectEquals (static_cast<int> (legacyExport["schemaVersion"]), 4);
+                legacyExport.setProperty ("schemaVersion", listening ? 2 : 1, nullptr);
                 if (listening)
                 {
+                    legacyExport.getChild (0).getChildWithName ("Output").removeProperty ("monitorMode", nullptr);
                     auto oldSpeaker = legacyExport.getChild (0).getChildWithName ("Output")
                         .getChildWithName ("Calibration").getChild (0);
                     oldSpeaker.removeChild (oldSpeaker.getChildWithName ("Equalizer"), nullptr);
@@ -190,6 +251,7 @@ public:
                 expectEquals (legacyImported.index(), imported.index());
                 if (const auto* legacyRoom = std::get_if<ListeningPreset> (&legacyImported))
                 {
+                    expect (legacyRoom->output.monitorMode == MonitorMode::speakers);
                     auto legacyCalibration = room.output.calibration;
                     legacyCalibration[0].equalizer = {};
                     expect (legacyRoom->output.calibration == legacyCalibration);
@@ -233,7 +295,7 @@ public:
             expect (xml != nullptr);
             if (xml != nullptr)
             {
-                xml->setAttribute ("schemaVersion", 3);
+                xml->setAttribute ("schemaVersion", 999);
                 expect (xml->writeTo (newer));
                 const auto original = newer.loadFileAsString();
                 expect (! ListeningPresetStore::readFromFile (newer, library, error));
@@ -251,7 +313,7 @@ public:
             expect (library.put (originalPreset).wasOk());
             expect (ListeningPresetStore::writeAtomically (library, primary, error), error);
             const auto primaryBytes = primary.loadFileAsString();
-            const juce::String backupBytes ("<MoonwakePresets schemaVersion=\"3\"><FutureData/></MoonwakePresets>");
+            const juce::String backupBytes ("<MoonwakePresets schemaVersion=\"999\"><FutureData/></MoonwakePresets>");
             expect (backup.replaceWithText (backupBytes));
             expect (library.renameEffectChain (originalPreset.id, "Updated chain").wasOk());
             expect (! ListeningPresetStore::writeAtomically (library, primary, error));
@@ -304,7 +366,7 @@ public:
             expect (library.put (makeChain()).wasOk());
             for (const auto& content : {
                     juce::String ("broken preset backup"),
-                    juce::String ("<MoonwakePresets schemaVersion=\"3\"><FutureData/></MoonwakePresets>") })
+                    juce::String ("<MoonwakePresets schemaVersion=\"999\"><FutureData/></MoonwakePresets>") })
             {
                 expect (missing.deleteFile());
                 expect (backup.replaceWithText (content));
@@ -391,7 +453,7 @@ public:
             if (xml != nullptr)
             {
                 const auto good = juce::ValueTree::fromXml (*xml);
-                for (int corruption = 0; corruption < 15; ++corruption)
+                for (int corruption = 0; corruption < 16; ++corruption)
                 {
                     auto tree = good.createCopy();
                     auto preset = tree.getChild (0);
@@ -412,6 +474,7 @@ public:
                     if (corruption == 12) chain.getChild (0).getChildWithName ("Scope").getChild (0).setProperty ("type", 0, nullptr);
                     if (corruption == 13) output.getChildWithName ("Calibration").getChild (0).setProperty ("inverted", "maybe", nullptr);
                     if (corruption == 14) output.getChildWithName ("Calibration").getChild (0).setProperty ("trimDb", "inf", nullptr);
+                    if (corruption == 15) output.setProperty ("monitorMode", "unknown", nullptr);
                     const auto malformed = directory.getChildFile ("bad.moonwake-preset");
                     expect (tree.createXml()->writeTo (malformed));
                     ImportedListeningPreset target = makeChain();

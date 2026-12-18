@@ -1,10 +1,12 @@
 #include "ListeningPresetStore.h"
+#include "AtomicTextFile.h"
 #include "EffectChainSerialization.h"
 #include "ConsoleSerialization.h"
 #include "OutputCalibrationSerialization.h"
+#include "BoundedXml.h"
+#include "platform/StrictUtf8.h"
 
 #include <charconv>
-#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
@@ -14,8 +16,8 @@
 namespace
 {
 using Tree = juce::ValueTree;
-constexpr int librarySchemaVersion = 2;
-constexpr int interchangeSchemaVersion = 2;
+constexpr int librarySchemaVersion = 4;
+constexpr int interchangeSchemaVersion = 4;
 constexpr int maximumNodes = 100000;
 
 bool fail (juce::String& error, const juce::String& message)
@@ -81,54 +83,6 @@ bool singletonChildren (const Tree& tree, std::initializer_list<const char*> req
     return true;
 }
 
-// Bound nesting before XmlDocument enters its recursive parser. Presets have no DTD or mixed text.
-bool boundedXml (const juce::String& text)
-{
-    const auto bytes = text.toStdString();
-    size_t cursor = 0;
-    int depth = 0, nodes = 0;
-    while (cursor < bytes.size())
-    {
-        if (bytes[cursor] != '<')
-        {
-            if (! std::isspace (static_cast<unsigned char> (bytes[cursor]))) return false;
-            ++cursor;
-            continue;
-        }
-        if (bytes.compare (cursor, 4, "<!--") == 0)
-        {
-            const auto end = bytes.find ("-->", cursor + 4);
-            if (end == std::string::npos) return false;
-            cursor = end + 3;
-            continue;
-        }
-        if (cursor + 1 >= bytes.size() || bytes[cursor + 1] == '!') return false;
-        char quote = 0;
-        size_t end = cursor + 1;
-        for (; end < bytes.size(); ++end)
-        {
-            const char c = bytes[end];
-            if (quote != 0) { if (c == quote) quote = 0; }
-            else if (c == '\'' || c == '"') quote = c;
-            else if (c == '>') break;
-        }
-        if (end == bytes.size()) return false;
-        if (bytes[cursor + 1] == '?')
-        {
-            if (bytes.compare (cursor, 5, "<?xml") != 0 || bytes[end - 1] != '?') return false;
-        }
-        else if (bytes[cursor + 1] == '/') { if (--depth < 0) return false; }
-        else
-        {
-            if (++nodes > maximumNodes) return false;
-            if (++depth > 16) return false;
-            if (bytes[end - 1] == '/') --depth;
-        }
-        cursor = end + 1;
-    }
-    return depth == 0;
-}
-
 bool readTree (const juce::File& file, Tree& tree, juce::String& error)
 {
     auto stream = file.createInputStream();
@@ -138,8 +92,11 @@ bool readTree (const juce::File& file, Tree& tree, juce::String& error)
     if (stream->getStatus().failed()) return fail (error, "Could not finish reading preset file: " + file.getFullPathName());
     if (bytes.getSize() == 0 || bytes.getSize() > static_cast<size_t> (ListeningPresetStore::maximumFileBytes))
         return fail (error, "Preset file is empty or exceeds the 64 MiB limit: " + file.getFullPathName());
-    const auto text = juce::String::fromUTF8 (static_cast<const char*> (bytes.getData()), static_cast<int> (bytes.getSize()));
-    if (! boundedXml (text)) return fail (error, "Preset XML has unsupported content or excessive nesting.");
+    const auto* data = static_cast<const char*> (bytes.getData());
+    if (! moonwake::isStrictUtf8 ({ data, bytes.getSize() }))
+        return fail (error, "The preset file contains invalid UTF-8.");
+    const auto text = juce::String::fromUTF8 (data, static_cast<int> (bytes.getSize()));
+    if (! Moonwake::boundedXml (text, maximumNodes)) return fail (error, "Preset XML has unsupported content or excessive nesting.");
     auto xml = juce::XmlDocument::parse (text);
     if (xml == nullptr) return fail (error, "Preset file is not valid XML: " + file.getFullPathName());
     tree = Tree::fromXml (*xml);
@@ -206,6 +163,7 @@ Tree outputToTree (const ListeningOutputConfiguration& output)
     tree.setProperty ("deviceName", output.deviceName, nullptr);
     tree.setProperty ("followsSystemDefault", output.followsSystemDefault, nullptr);
     tree.setProperty ("layout", toString (output.layout), nullptr);
+    tree.setProperty ("monitorMode", monitorModeId (output.monitorMode), nullptr);
     tree.setProperty ("sampleRate", output.sampleRate, nullptr);
     tree.setProperty ("bufferSize", output.bufferSize, nullptr);
     Tree routing ("Routing"), mixes ("ChannelMix"), calibration ("Calibration");
@@ -233,13 +191,17 @@ Tree outputToTree (const ListeningOutputConfiguration& output)
 
 bool readOutput (const Tree& tree, ListeningOutputConfiguration& output, juce::String& error)
 {
-    if (! tree.hasType ("Output") || ! fields (tree, { "deviceIdentifier", "deviceName", "layout", "sampleRate", "bufferSize" }, { "followsSystemDefault" })
+    if (! tree.hasType ("Output") || ! fields (tree, { "deviceIdentifier", "deviceName", "layout", "sampleRate", "bufferSize" },
+                                               { "followsSystemDefault", "monitorMode" })
         || ! singletonChildren (tree, { "Routing", "ChannelMix", "Calibration" }))
         return fail (error, "Output configuration fields are invalid.");
     output.deviceIdentifier = tree["deviceIdentifier"].toString();
     output.deviceName = tree["deviceName"].toString();
     if (! boolean (tree.getProperty ("followsSystemDefault", false), output.followsSystemDefault))
         return fail (error, "Output device preference is invalid.");
+    const auto monitorMode = ListeningContextStore::readMonitorMode (tree);
+    if (! monitorMode) return fail (error, "Output monitor mode is invalid.");
+    output.monitorMode = *monitorMode;
     output.layout = outputLayoutFromString (tree["layout"].toString());
     if (toString (output.layout) != tree["layout"].toString()
         || ! number (tree["sampleRate"], output.sampleRate) || ! integer (tree["bufferSize"], output.bufferSize))
@@ -295,6 +257,7 @@ Tree presetToTree (const Preset& preset)
     if constexpr (std::is_same_v<Preset, ListeningPreset>)
     {
         tree.appendChild (outputToTree (preset.output), nullptr);
+        if (preset.context) tree.appendChild (ListeningContextStore::serialize (*preset.context), nullptr);
         if (preset.console.channels.empty())
         {
             tree.appendChild (EffectChainSerialization::toValueTree (preset.chain), nullptr);
@@ -320,9 +283,16 @@ bool readPreset (const Tree& tree, Preset& preset, juce::String& error)
     preset.name = tree["name"].toString().trim();
     if constexpr (std::is_same_v<Preset, ListeningPreset>)
     {
-        if (! singletonChildren (tree, { "Output" }, { "EffectChain", "Console" })
+        if (! singletonChildren (tree, { "Output" }, { "EffectChain", "Console", "Playback" })
             || ! readOutput (tree.getChildWithName ("Output"), preset.output, error))
             return fail (error, error.isEmpty() ? "Listening preset has invalid sections." : error);
+        if (const auto playback = tree.getChildWithName ("Playback"); playback.isValid())
+        {
+            preset.context = ListeningContextStore::deserialize (playback);
+            if (! preset.context) return fail (error, "Invalid playback settings in listening preset.");
+            preset.output.monitorMode = ListeningContextStore::restoreMonitorMode (
+                playback, preset.output.layout, preset.output.monitorMode, preset.context->spatial);
+        }
         const auto legacyChain = tree.getChildWithName ("EffectChain");
         if (legacyChain.isValid() && ! readChain (legacyChain, preset.chain, error)) return false;
         if (tree.hasProperty ("consoleSchemaVersion") || tree.getChildWithName ("Console").isValid())
@@ -408,18 +378,16 @@ bool serializeTree (const Tree& tree, juce::String& content, juce::String& error
     content = tree.createXml()->toString();
     if (content.getNumBytesAsUTF8() > static_cast<size_t> (ListeningPresetStore::maximumFileBytes))
         return fail (error, "Preset data exceeds the 64 MiB file limit.");
-    if (! boundedXml (content))
+    if (! Moonwake::boundedXml (content, maximumNodes))
         return fail (error, "Preset data exceeds the supported XML structure limits.");
     return true;
 }
 
-bool writeContent (const juce::String& content, const juce::File& file, juce::String& error)
+bool writeContent (const juce::String& content, const juce::File& file, juce::String& error, bool createParent = true)
 {
-    if (! file.getParentDirectory().createDirectory())
+    if (createParent && ! file.getParentDirectory().createDirectory())
         return fail (error, "Could not create preset directory: " + file.getParentDirectory().getFullPathName());
-    juce::TemporaryFile temporary (file);
-    if (! temporary.getFile().replaceWithText (content)
-        || ! temporary.overwriteTargetFileWithTemporary())
+    if (! Moonwake::writeTextAtomically (file, content))
         return fail (error, "Could not write preset file: " + file.getFullPathName());
     return true;
 }
@@ -435,7 +403,12 @@ bool exportOne (const Preset& preset, const juce::File& file, juce::String& erro
     tree.setProperty ("kind", std::is_same_v<Preset, ListeningPreset> ? "listening" : "effect-chain", nullptr);
     tree.appendChild (presetToTree (preset), nullptr);
     juce::String content;
-    return serializeTree (tree, content, error) && writeContent (content, file, error);
+   #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+    constexpr bool createParent = false;
+   #else
+    constexpr bool createParent = true;
+   #endif
+    return serializeTree (tree, content, error) && writeContent (content, file, error, createParent);
 }
 }
 
@@ -450,7 +423,7 @@ juce::File ListeningPresetStore::backupFileFor (const juce::File& file)
     return file.getSiblingFile (file.getFileName() + ".bak");
 }
 
-bool ListeningPresetStore::writeAtomically (const ListeningPresetLibrary& library, const juce::File& file, juce::String& error)
+bool ListeningPresetStore::serialize (const ListeningPresetLibrary& library, juce::String& content, juce::String& error)
 {
     error.clear();
     Tree tree ("MoonwakePresets");
@@ -468,8 +441,13 @@ bool ListeningPresetStore::writeAtomically (const ListeningPresetLibrary& librar
         return true;
     };
     if (! append (library.getEffectChainPresets()) || ! append (library.getListeningPresets())) return false;
+    return serializeTree (tree, content, error);
+}
+
+bool ListeningPresetStore::writeAtomically (const ListeningPresetLibrary& library, const juce::File& file, juce::String& error)
+{
     juce::String content;
-    if (! serializeTree (tree, content, error)) return false;
+    if (! serialize (library, content, error)) return false;
     const auto backupFile = backupFileFor (file);
     if (file.existsAsFile() || backupFile.existsAsFile())
     {

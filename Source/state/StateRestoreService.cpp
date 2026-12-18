@@ -1,4 +1,5 @@
 #include "StateRestoreService.h"
+#include "app/LibraryFileAccess.h"
 
 #include "library/LibraryRestore.h"
 #include "state/ListeningPresetStore.h"
@@ -7,14 +8,14 @@
 #include <unordered_set>
 #include <utility>
 
-StateRestoreService::StateRestoreService (juce::File artworkCacheRoot)
+StateRestoreService::StateRestoreService (juce::File artworkCacheRoot, LibraryFileAccess* access)
     : juce::Thread ("Moonwake session restore"), preparer (
-          [this, cacheRoot = std::move (artworkCacheRoot)] (
+          [this, access, cacheRoot = std::move (artworkCacheRoot)] (
               const juce::File& stateFile, const juce::File& pluginListFile,
               const std::atomic_bool* cancelled)
           {
               return prepare (stateFile, pluginListFile,
-                              cacheRoot, cancelled, &progress);
+                              cacheRoot, cancelled, &progress, access);
           })
 {
 }
@@ -85,7 +86,7 @@ bool StateRestoreService::waitForPendingRestore (int timeoutMilliseconds)
 StateRestoreResult StateRestoreService::prepare (
     const juce::File& stateFile, const juce::File& pluginListFile,
     const juce::File& artworkCacheRoot, const std::atomic_bool* cancelled,
-    LibraryRestoreProgress* progress)
+    LibraryRestoreProgress* progress, LibraryFileAccess* access)
 {
     StateRestoreResult result;
     const auto isCancelled = [cancelled]
@@ -98,6 +99,13 @@ StateRestoreResult StateRestoreService::prepare (
         return result;
     }
 
+   #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+    if (access)
+        if (auto restored = access->restore (cancelled); restored.failed())
+            result.warnings.add (restored.getErrorMessage());
+   #else
+    juce::ignoreUnused (access);
+   #endif
     result.presetFile = stateFile.getSiblingFile ("presets.xml");
     if (result.presetFile.existsAsFile() || ListeningPresetStore::backupFileFor (result.presetFile).existsAsFile())
     {
@@ -122,24 +130,50 @@ StateRestoreResult StateRestoreService::prepare (
         }
     }
 
-    if (! isCancelled() && stateFile.existsAsFile())
+    if (! isCancelled() && (stateFile.exists() || AppStateStore::backupFileFor (stateFile).exists()))
     {
         PlayerAppState state;
-        if (AppStateStore::readFromFile (stateFile, state, result.errorMessage))
+        juce::String message;
+        if (! AppStateStore::readWithRecovery (stateFile, state, message))
+            result.errorMessage = std::move (message);
+        else
         {
-            std::unordered_set<std::string> references;
-            const auto retain = [&] (const juce::String& key)
+            if (message.isNotEmpty()) result.warnings.add (message);
+           #if JUCE_MAC && MOONWAKE_DISTRIBUTION_APPSTORE
+            if (access)
             {
-                if (key.isNotEmpty() && references.insert (key.toStdString()).second)
-                    result.savedArtworkReferences.add (key);
+                for (auto& directory : state.musicDirectories)
+                    directory.folder = access->resolvedPath (directory.folder);
+                for (auto& path : state.customVst3Directories)
+                    path = access->resolvedPath (juce::File (path)).getFullPathName();
+                if (state.developerSkinDirectory.isNotEmpty())
+                    state.developerSkinDirectory = access->resolvedPath (juce::File (state.developerSkinDirectory)).getFullPathName();
+            }
+           #endif
+            const auto collect = [] (const PlayerAppState& snapshot, juce::StringArray& keys)
+            {
+                std::unordered_set<std::string> references;
+                const auto retain = [&] (const juce::String& key)
+                {
+                    if (key.isNotEmpty() && references.insert (key.toStdString()).second) keys.add (key);
+                };
+                for (const auto& track : snapshot.library.getTracks()) retain (track.artworkCacheKey);
+                for (const auto& track : snapshot.playlist.getTracks()) retain (track.artworkCacheKey);
+                for (const auto& playlist : snapshot.library.getPlaylists()) retain (playlist.artworkCacheKey);
             };
-            for (const auto& track : state.library.getTracks()) retain (track.artworkCacheKey);
-            for (const auto& track : state.playlist.getTracks()) retain (track.artworkCacheKey);
-            for (const auto& playlist : state.library.getPlaylists()) retain (playlist.artworkCacheKey);
+            collect (state, result.savedArtworkReferences);
+            const auto backup = AppStateStore::backupFileFor (stateFile);
+            if (message.isEmpty() && backup.exists() && ! isCancelled())
+            {
+                PlayerAppState previous;
+                result.backupArtworkKnown = ! backup.isSymbolicLink()
+                    && AppStateStore::readFromFile (backup, previous, message);
+                if (result.backupArtworkKnown) collect (previous, result.backupArtworkReferences);
+            }
             result.preparedArtwork = std::make_unique<PreparedRestoreArtwork> (artworkCacheRoot);
             if (prepareLibraryRestore (state.library, state.playlist, artworkCacheRoot,
                                        cancelled, result.warnings, state.musicDirectories,
-                                       result.preparedArtwork.get(), progress))
+                                       result.preparedArtwork.get(), progress, access))
                 result.state = std::move (state);
         }
     }

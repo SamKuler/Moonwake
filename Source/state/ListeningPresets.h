@@ -2,6 +2,7 @@
 
 #include "audio/ListeningOutputConfiguration.h"
 #include "audio/ConsoleState.h"
+#include "ListeningContext.h"
 
 struct EffectChainPreset
 {
@@ -21,6 +22,7 @@ struct ListeningPreset
     ListeningOutputConfiguration output;
     EffectChainState chain;
     ConsoleState console;
+    std::optional<ListeningContext> context;
 };
 
 juce::Result validateEffectChainSnapshot (const EffectChainState&);

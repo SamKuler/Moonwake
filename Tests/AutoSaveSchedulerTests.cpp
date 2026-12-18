@@ -85,6 +85,20 @@ public:
             expect (feedback.expire (13.0));
         }
 
+        beginTest ("Wrapped notifications gain bounded reading time without delaying the next short message");
+        {
+            StatusFeedback feedback;
+            feedback.showSuccess ("Playlist imported", 0.0);
+            expect (! feedback.expire (3.0, 3));
+            expect (feedback.expire (5.0, 3));
+            feedback.setError (StatusFeedback::ErrorSource::autoSave, "Save failed", 5.0);
+            feedback.setError (StatusFeedback::ErrorSource::operation, "Import failed", 6.0);
+            expect (! feedback.expire (16.99, 30));
+            expect (feedback.expire (17.0, 30));
+            expect (! feedback.expire (22.99));
+            expect (feedback.expire (23.0));
+        }
+
         beginTest ("Each pending error gets reading time when it becomes visible");
         {
             using Source = StatusFeedback::ErrorSource;

@@ -3,10 +3,12 @@
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_graphics/juce_graphics.h>
 
+#include "audio/MonitorMode.h"
 #include "audio/OutputLayout.h"
 #include "audio/OutputChannelMix.h"
 #include "audio/OutputCalibration.h"
 #include "audio/AudioOutputRoute.h"
+#include "ListeningContext.h"
 #include "app/WorkspaceMode.h"
 #include "app/VisualiserOptions.h"
 #include "app/VisualiserWindows.h"
@@ -29,6 +31,10 @@ struct AudioDevicePreferences
     int bufferSize = 0;
     std::vector<AudioOutputRoute> outputRoutes {};
     bool followsSystemDefault = false;
+    OutputPolicy policy {};
+    std::vector<DeviceProfile> profiles {};
+
+    void rememberOutputRoute (AudioOutputRoute);
 };
 
 struct PlayerAppState
@@ -48,9 +54,14 @@ struct PlayerAppState
     bool systemPlaybackEnabled = false;
     double playbackPositionSeconds = 0.0;
     OutputLayout outputLayout = OutputLayout::stereo;
+    MonitorMode monitorMode = MonitorMode::speakers;
+    OutputLayout beforeMixReturnLayout = OutputLayout::stereo;
+    MonitorMode beforeMixReturnMonitor = MonitorMode::binaural;
     Spatial::Settings spatial;
+    std::vector<SpatialPathPreset> spatialPathPresets;
     std::vector<OutputChannelMix> outputChannelMix = defaultOutputChannelMix();
     std::vector<OutputChannelCalibration> outputCalibration = defaultOutputCalibration();
+    HeadphoneEqualizers headphoneEqualizers;
     AudioDevicePreferences audioDevice;
     WorkspaceMode workspaceMode = WorkspaceMode::listening;
     ListeningView preferredListeningView = ListeningView::deck;
@@ -59,6 +70,7 @@ struct PlayerAppState
     DesktopLyricsPreferences desktopLyrics;
     SongTransitionSettings songTransition;
     AppearanceMode appearanceMode = AppearanceMode::light;
+    bool compactCollection = false;
     ArtworkStyle artworkStyle = ArtworkStyle::cover;
     ArtworkPreferences artworkPreferences;
     SourceEffects sourceEffects;
@@ -73,6 +85,7 @@ struct PlayerAppState
 class AppStateStore
 {
 public:
+    static juce::File backupFileFor (const juce::File&);
     static juce::ValueTree toValueTree (const PlayerAppState& state);
     static PlayerAppState fromValueTree (const juce::ValueTree& tree);
     static bool writeAtomically (const PlayerAppState& state,
@@ -81,4 +94,6 @@ public:
     static bool readFromFile (const juce::File& sourceFile,
                               PlayerAppState& state,
                               juce::String& errorMessage);
+    // Startup may recover an older save. Import validation always reads the exact file.
+    static bool readWithRecovery (const juce::File&, PlayerAppState&, juce::String& message);
 };

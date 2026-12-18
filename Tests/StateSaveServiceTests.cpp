@@ -3,6 +3,8 @@
 
 #include "state/StateSaveService.h"
 
+#include <stdexcept>
+
 namespace
 {
 bool dispatchUntil (const std::function<bool()>& condition,
@@ -84,6 +86,31 @@ public:
                     completed = true;
                 }));
             expect (dispatchUntil ([&] { return completed; }));
+        }
+
+        beginTest ("a writer exception reports a failed save and the next revision can be written");
+        {
+            StateSaveService service (
+                [] (const PlayerAppState& state, const juce::File&, juce::String&)
+                {
+                    if (state.workspaceMode == WorkspaceMode::studio) throw std::runtime_error ("writer unavailable");
+                    return true;
+                });
+            for (const auto mode : { WorkspaceMode::studio, WorkspaceMode::listening })
+            {
+                PlayerAppState state;
+                state.workspaceMode = mode;
+                bool completed = false;
+                expect (service.start (std::move (state), juce::File ("/tmp/moonwake-state-retry.xml"),
+                    [&] (bool success, juce::String error)
+                    {
+                        expect (success == (mode == WorkspaceMode::listening));
+                        expect (error.isEmpty() == success);
+                        completed = true;
+                    }));
+                expect (dispatchUntil ([&] { return completed; }));
+                expect (! service.isBusy());
+            }
         }
     }
 };

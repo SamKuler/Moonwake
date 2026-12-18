@@ -9,6 +9,8 @@
 #include <memory>
 #include <optional>
 
+class LibraryFileAccess;
+
 struct StateRestoreResult
 {
     std::optional<PlayerAppState> state;
@@ -18,6 +20,8 @@ struct StateRestoreResult
     juce::String errorMessage;
     juce::StringArray warnings;
     juce::StringArray savedArtworkReferences;
+    juce::StringArray backupArtworkReferences;
+    bool backupArtworkKnown = true;
     std::unique_ptr<PreparedRestoreArtwork> preparedArtwork;
     bool cancelled = false;
 };
@@ -29,7 +33,7 @@ public:
     using Preparer = std::function<StateRestoreResult (
         const juce::File&, const juce::File&, const std::atomic_bool*)>;
 
-    explicit StateRestoreService (juce::File artworkCacheRoot);
+    explicit StateRestoreService (juce::File artworkCacheRoot, LibraryFileAccess* = nullptr);
     explicit StateRestoreService (Preparer);
     ~StateRestoreService() override;
 
@@ -45,7 +49,7 @@ public:
         const juce::File& pluginListFile,
         const juce::File& artworkCacheRoot,
         const std::atomic_bool* cancelled = nullptr,
-        LibraryRestoreProgress* progress = nullptr);
+        LibraryRestoreProgress* progress = nullptr, LibraryFileAccess* = nullptr);
 
 private:
     struct Lifecycle

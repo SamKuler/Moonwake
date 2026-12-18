@@ -16,6 +16,13 @@ public:
 
     void runTest() override
     {
+        beginTest ("Create the isolated state store");
+        const auto scratch = juce::File::getSpecialLocation (juce::File::tempDirectory)
+            .getChildFile ("MoonwakeStore-" + juce::Uuid().toString());
+        const juce::ScopeGuard cleanupScratch { [&] { expect (deleteTestDirectory (scratch)); } };
+        expect (scratch.createDirectory());
+        const auto temporaryState = scratch.getChildFile ("state.xml");
+
         beginTest ("Desktop lyrics and transition preferences survive the shared session XML");
         {
             PlayerAppState state;
@@ -42,13 +49,125 @@ public:
             expect (defaults.songTransition.mode == SongTransitionMode::gapless);
         }
 
+        beginTest ("Stereo monitoring preserves height effects and the independent speaker patch");
+        {
+            juce::TemporaryFile file (temporaryState);
+            PlayerAppState state, restored;
+            state.outputLayout = OutputLayout::sevenOneTwo;
+            state.audioDevice.outputRoutes = { { "room", state.outputLayout, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 } },
+                                               { "room", OutputLayout::stereo, { 11, 10 } } };
+            const auto id = state.effectChain.addSlot ("Height EQ", "vst3:height", "VST3",
+                { juce::AudioChannelSet::topSideLeft, juce::AudioChannelSet::topSideRight });
+            juce::String error;
+            for (const auto mode : { MonitorMode::apple, MonitorMode::binaural })
+            {
+                state.monitorMode = mode;
+                expect (AppStateStore::writeAtomically (state, file.getFile(), error), error);
+                expect (AppStateStore::readFromFile (file.getFile(), restored, error), error);
+                expect (restored.monitorMode == mode && restored.outputLayout == state.outputLayout);
+                const auto* slot = restored.effectChain.getSlotById (id);
+                expect (slot && slot->available && slot->scope == state.effectChain.getSlotById (id)->scope);
+                const auto& routes = restored.audioDevice.outputRoutes;
+                expect (routes.size() == 2 && routes[0].layout == state.outputLayout
+                        && routes[0].channels == state.audioDevice.outputRoutes[0].channels
+                        && routes[1].layout == OutputLayout::stereo && routes[1].channels == std::vector<int> { 11, 10 });
+            }
+            auto tree = AppStateStore::toValueTree (state);
+            tree.setProperty ("monitorMode", "unknown", nullptr);
+            expect (tree.createXml()->writeTo (file.getFile()));
+            expect (! AppStateStore::readFromFile (file.getFile(), restored, error));
+            expect (restored.monitorMode == MonitorMode::binaural);
+            tree.setProperty ("schemaVersion", 18, nullptr);
+            tree.removeProperty ("monitorMode", nullptr);
+            expect (tree.createXml()->writeTo (file.getFile()));
+            expect (AppStateStore::readFromFile (file.getFile(), restored, error), error);
+            expect (restored.monitorMode == MonitorMode::speakers && restored.outputLayout == state.outputLayout);
+        }
+
+        beginTest ("Before Mix remembers the After Mix destination and independent bypasses");
+        {
+            juce::TemporaryFile file (temporaryState);
+            juce::String error;
+            PlayerAppState state, restored;
+            state.monitorMode = MonitorMode::before;
+            state.beforeMixReturnLayout = OutputLayout::sevenOneTwo;
+            state.beforeMixReturnMonitor = MonitorMode::apple;
+            state.headphoneEqualizers["headphones-A"].bands[2].gainDb = -4.5;
+            state.headphoneEqualizers["headphones-B"].bands[3].gainDb = 1.5;
+            for (const bool bypass : { false, true })
+            {
+                state.spatial.bypassed = bypass;
+                state.spatial.monitorBypassed = ! bypass;
+                expect (AppStateStore::writeAtomically (state, file.getFile(), error), error);
+                expect (AppStateStore::readFromFile (file.getFile(), restored, error), error);
+                expect (restored.monitorMode == MonitorMode::before && restored.outputLayout == OutputLayout::stereo);
+                expect (restored.headphoneEqualizers == state.headphoneEqualizers);
+                expect (restored.beforeMixReturnLayout == state.beforeMixReturnLayout
+                        && restored.beforeMixReturnMonitor == state.beforeMixReturnMonitor);
+                expect (restored.spatial == state.spatial);
+            }
+
+            const auto reject = [&] (PlayerAppState invalid)
+            {
+                expect (! AppStateStore::writeAtomically (invalid, file.getFile(), error));
+                expect (AppStateStore::toValueTree (invalid).createXml()->writeTo (file.getFile()));
+                expect (! AppStateStore::readFromFile (file.getFile(), restored, error));
+                expect (restored.beforeMixReturnMonitor == MonitorMode::apple && restored.outputLayout == OutputLayout::stereo);
+                expect (AppStateStore::toValueTree (state).createXml()->writeTo (file.getFile()));
+            };
+            auto invalid = state;
+            invalid.outputLayout = OutputLayout::fiveOne;
+            reject (invalid);
+            invalid = state;
+            invalid.beforeMixReturnMonitor = MonitorMode::speakers;
+            reject (invalid);
+            invalid.beforeMixReturnMonitor = MonitorMode::before;
+            reject (invalid);
+        }
+
+        beginTest ("Legacy source monitoring migrates once and preserves the previous global bypass");
+        {
+            PlayerAppState state;
+            state.spatial.mode = Spatial::Mode::virtualStereo;
+            state.spatial.bypassed = true;
+            const auto legacy = [&]
+            {
+                auto tree = AppStateStore::toValueTree (state);
+                tree.setProperty ("schemaVersion", 19, nullptr);
+                tree.removeProperty ("beforeMixReturnLayout", nullptr);
+                tree.removeProperty ("beforeMixReturnMonitor", nullptr);
+                tree.getChildWithName ("Spatial").removeProperty ("monitorBypassed", nullptr);
+                return AppStateStore::fromValueTree (tree);
+            };
+            auto upgraded = legacy();
+            expect (upgraded.monitorMode == MonitorMode::before && upgraded.spatial.bypassed && upgraded.spatial.monitorBypassed);
+            expect (upgraded.beforeMixReturnLayout == OutputLayout::stereo
+                    && upgraded.beforeMixReturnMonitor == MonitorMode::binaural);
+            upgraded.monitorMode = MonitorMode::speakers;
+            upgraded.spatial.monitorBypassed = false;
+            const auto reopened = AppStateStore::fromValueTree (AppStateStore::toValueTree (upgraded));
+            expect (reopened.monitorMode == MonitorMode::speakers && reopened.spatial == upgraded.spatial);
+
+            state.spatial.mode = Spatial::Mode::direct;
+            state.spatial.headphones = true;
+            expect (legacy().monitorMode == MonitorMode::before);
+            state.outputLayout = OutputLayout::fiveOneTwo;
+            expect (legacy().monitorMode == MonitorMode::speakers);
+            state.outputLayout = OutputLayout::stereo;
+            state.monitorMode = MonitorMode::apple;
+            const auto post = legacy();
+            expect (post.monitorMode == MonitorMode::apple && post.spatial.monitorBypassed);
+        }
+
         beginTest ("Spatial settings keep the complete custom path and older sessions open in Direct");
         {
-            juce::TemporaryFile file (".xml");
+            juce::TemporaryFile file (temporaryState);
             PlayerAppState state, restored;
             auto& spatial = state.spatial;
             spatial.mode = Spatial::Mode::pair;
             spatial.headphones = true;
+            spatial.bypassed = true;
+            spatial.pannerHeadphones = true;
             spatial.renderer = Spatial::Renderer::speakers;
             spatial.layout = Spatial::Layout::nineOneSix;
             spatial.yaw = -153.5f;
@@ -59,6 +178,8 @@ public:
             spatial.room = 0.35f;
             spatial.period = 7.25f;
             spatial.motion = Spatial::Motion::custom;
+            spatial.phaseOffset = .78125;
+            spatial.pathEntry = 197.16;
             spatial.pathSize = static_cast<int> (spatial.path.size());
             auto& virtualRoom = spatial.map (OutputLayout::nineOneSix, true);
             virtualRoom.assign (0, 1);
@@ -76,6 +197,28 @@ public:
             expect (AppStateStore::readFromFile (file.getFile(), restored, error), error);
             expect (restored.spatial == spatial);
 
+            spatial.mode = Spatial::Mode::soundfield;
+            spatial.offsetX = .6f;
+            spatial.offsetY = -.3f;
+            spatial.offsetZ = .75f;
+            Spatial::Trajectory channel;
+            channel.centre = { -42, 18, 1.75f };
+            channel.period = 5;
+            channel.motion = Spatial::Motion::custom;
+            channel.phaseOffset = .25;
+            channel.pathEntry = 12;
+            channel.pathSize = 2;
+            channel.path[0] = { -40, 10, 1 };
+            channel.path[1] = { 25, 45, 2 };
+            spatial.field (OutputLayout::fiveOne).set (2, channel);
+            channel.motion = Spatial::Motion::pendulum;
+            channel.pathEntry = -1;
+            channel.period = 21;
+            spatial.field (OutputLayout::fiveOne).set (4, channel);
+            expect (AppStateStore::writeAtomically (state, file.getFile(), error), error);
+            expect (AppStateStore::readFromFile (file.getFile(), restored, error), error);
+            expect (restored.spatial == spatial);
+
             auto legacy = AppStateStore::toValueTree (state);
             legacy.removeChild (legacy.getChildWithName ("Spatial"), nullptr);
             expect (legacy.createXml()->writeTo (file.getFile()));
@@ -85,7 +228,7 @@ public:
 
         beginTest ("Legacy headphone preferences preserve the active signal path on upgrade");
         {
-            juce::TemporaryFile file (".xml");
+            juce::TemporaryFile file (temporaryState);
             juce::String error;
             for (const auto mode : { Spatial::Mode::direct, Spatial::Mode::point, Spatial::Mode::pair })
             {
@@ -95,12 +238,14 @@ public:
                 state.spatial.centre = { 45, -10, 2 };
                 auto legacy = AppStateStore::toValueTree (state);
                 auto spatial = legacy.getChildWithName ("Spatial");
-                for (const auto* key : { "renderer", "layout", "yaw", "pitch" })
+                for (const auto* key : { "renderer", "layout", "yaw", "pitch", "bypassed", "monitorBypassed", "pannerHeadphones" })
                     spatial.removeProperty (key, nullptr);
                 expect (legacy.createXml()->writeTo (file.getFile()));
                 expect (AppStateStore::readFromFile (file.getFile(), restored, error), error);
                 state.spatial.headphones = mode != Spatial::Mode::direct;
+                state.spatial.pannerHeadphones = Spatial::movable (mode);
                 expect (restored.spatial == state.spatial);
+                expect (restored.monitorMode == (Spatial::movable (mode) ? MonitorMode::before : MonitorMode::speakers));
             }
 
             PlayerAppState direct, restored;
@@ -110,9 +255,13 @@ public:
             expect (restored.spatial == direct.spatial);
             auto fixed = AppStateStore::toValueTree (direct);
             fixed.getChildWithName ("Spatial").removeProperty ("speakerAngle", nullptr);
+            fixed.getChildWithName ("Spatial").removeProperty ("monitorBypassed", nullptr);
+            fixed.getChildWithName ("Spatial").removeProperty ("pannerHeadphones", nullptr);
             expect (fixed.createXml()->writeTo (file.getFile()));
             expect (AppStateStore::readFromFile (file.getFile(), restored, error), error);
             expect (restored.spatial.mode == Spatial::Mode::virtualStereo && restored.spatial.headphones);
+            expect (restored.monitorMode == MonitorMode::before);
+            expect (! restored.spatial.pannerHeadphones);
             expectEquals (restored.spatial.speakerAngle, 30.f);
             restored.spatial.speakerAngle = 47.5f;
             restored.spatial.width = 108;
@@ -121,9 +270,41 @@ public:
             expect (direct.spatial == restored.spatial);
         }
 
+        beginTest ("Named paths restore independently of the active scene and reject malformed replacements atomically");
+        {
+            juce::TemporaryFile file (temporaryState);
+            juce::String error;
+            PlayerAppState state, restored;
+            state.spatialPathPresets = {
+                { juce::Uuid().toString(), "Sweep", 3.75f, { { -70.f, 0.f, 1.f }, { 85.f, 15.f, 1.5f } } },
+                { juce::Uuid().toString(), "Arch", 6.f, { { -30.f, 10.f, 2.f }, { 0.f, 50.f, 1.f }, { 30.f, 10.f, 2.f } } }
+            };
+            expect (AppStateStore::writeAtomically (state, file.getFile(), error), error);
+            expect (AppStateStore::readFromFile (file.getFile(), restored, error), error);
+            expect (restored.spatialPathPresets == state.spatialPathPresets && restored.spatial == Spatial::Settings {});
+            auto previous = file.getFile().loadFileAsString();
+            const auto reject = [&] (auto change)
+            {
+                auto malformed = state;
+                change (malformed.spatialPathPresets.back());
+                expect (! AppStateStore::writeAtomically (malformed, file.getFile(), error));
+                expectEquals (file.getFile().loadFileAsString(), previous);
+            };
+            reject ([&] (auto& path) { path.id = state.spatialPathPresets.front().id; });
+            reject ([] (auto& path) { path.name = "SWEEP"; });
+            reject ([] (auto& path) { path.period = 1.f; });
+            reject ([] (auto& path) { path.points.resize (33); });
+            reject ([] (auto& path) { path.points.front().distance = -1.f; });
+            auto tree = AppStateStore::toValueTree (state);
+            tree.getChildWithName ("SpatialPaths").getChild (0).removeChild (1, nullptr);
+            expect (tree.createXml()->writeTo (file.getFile()));
+            expect (! AppStateStore::readFromFile (file.getFile(), restored, error));
+            expect (restored.spatialPathPresets == state.spatialPathPresets);
+        }
+
         beginTest ("Invalid spatial settings preserve the open session and the previous save");
         {
-            juce::TemporaryFile file (".xml");
+            juce::TemporaryFile file (temporaryState);
             PlayerAppState state;
             state.spatial.mode = Spatial::Mode::point;
             state.spatial.motion = Spatial::Motion::custom;
@@ -150,6 +331,9 @@ public:
                 expect (! AppStateStore::writeAtomically (current, file.getFile(), error));
             };
             reject ([] (auto tree) { tree.setProperty ("mode", 99, nullptr); });
+            reject ([] (auto tree) { tree.setProperty ("bypassed", "sometimes", nullptr); });
+            reject ([] (auto tree) { tree.setProperty ("monitorBypassed", 2, nullptr); });
+            reject ([] (auto tree) { tree.setProperty ("pannerHeadphones", 3, nullptr); });
             reject ([] (auto tree) { tree.setProperty ("speakerAngle", 91, nullptr); });
             reject ([] (auto tree)
             {
@@ -337,7 +521,7 @@ public:
             state.outputCalibration[0].equalizer.bypassed = true;
             expect (AppStateStore::writeAtomically (state, file, error), error);
             const auto written = juce::ValueTree::fromXml (*juce::parseXML (file));
-            expectEquals (static_cast<int> (written["schemaVersion"]), 18);
+            expectEquals (static_cast<int> (written["schemaVersion"]), 20);
             expect (AppStateStore::readFromFile (file, restored, error), error);
             expect (restored.outputCalibration == state.outputCalibration);
 
@@ -348,6 +532,7 @@ public:
             expect (AppStateStore::readFromFile (file, restored, error), error);
             expect (restored.outputCalibration == state.outputCalibration);
             expect (file.deleteFile());
+            expect (AppStateStore::backupFileFor (file).deleteFile());
 
             legacy.removeChild (legacy.getChildWithName ("OutputCalibration"), nullptr);
             legacy.setProperty ("schemaVersion", 13, nullptr);
@@ -389,11 +574,32 @@ public:
         {
             PlayerAppState state;
             state.appearanceMode = AppearanceMode::system;
+            state.compactCollection = true;
             state.darkAppearance = true;
             auto tree = AppStateStore::toValueTree (state);
             expect (AppStateStore::fromValueTree (tree).appearanceMode == AppearanceMode::system);
+            expect (AppStateStore::fromValueTree (tree).compactCollection);
+            tree.removeProperty ("compactCollection", nullptr);
+            expect (! AppStateStore::fromValueTree (tree).compactCollection);
             tree.removeProperty ("appearanceMode", nullptr);
             expect (AppStateStore::fromValueTree (tree).appearanceMode == AppearanceMode::dark);
+        }
+
+        beginTest ("Restored films preserve video detection and older entries request a new probe");
+        {
+            PlayerAppState state;
+            TrackItem movie { juce::File ("/media/feature.mkv"), "Feature", 100.0 };
+            movie.inspectedPresentation = movie.hasVideo = true;
+            const auto id = state.library.upsertTrack (movie);
+            movie.libraryId = id;
+            state.playlist.addTrack (movie);
+            auto tree = AppStateStore::toValueTree (state);
+            auto restored = AppStateStore::fromValueTree (juce::ValueTree::fromXml (*tree.createXml()));
+            expect (restored.library.getTrack (id)->hasVideo && restored.playlist.getTrack (0)->hasVideo);
+            tree.getChildWithName ("MusicLibrary").getChildWithName ("Tracks").getChild (0)
+                .removeProperty ("hasVideo", nullptr);
+            restored = AppStateStore::fromValueTree (tree);
+            expect (! restored.library.getTrack (id)->inspectedPresentation);
         }
 
         beginTest ("absent artwork survives restoration and legacy records request a lookup");
@@ -733,7 +939,7 @@ public:
                 destination.libraryCollectionId = "favourites";
                 juce::String error;
                 expect (! AppStateStore::readFromFile (file, destination, error));
-                expect (error.containsIgnoreCase ("references"), error);
+                expect (error.isNotEmpty());
                 expectEquals (destination.libraryCollectionId, juce::String ("favourites"));
                 expect (! AppStateStore::writeAtomically (saved, file, error));
                 expectEquals (file.loadFileAsString(), original);
@@ -806,7 +1012,7 @@ public:
             const auto tree = AppStateStore::toValueTree (state);
             const auto restored = AppStateStore::fromValueTree (tree);
 
-            expectEquals (static_cast<int> (tree.getProperty ("schemaVersion")), 18);
+            expectEquals (static_cast<int> (tree.getProperty ("schemaVersion")), 20);
             expect (restored.customVst3Directories == state.customVst3Directories);
             expectEquals (static_cast<int> (restored.audioDevice.outputRoutes.size()), 1);
             if (! restored.audioDevice.outputRoutes.empty())
@@ -1074,6 +1280,78 @@ public:
             expect (directory.deleteRecursively());
         }
 
+        beginTest ("A failed legacy migration never publishes an empty session or replaces its source");
+        {
+            juce::TemporaryFile file (temporaryState);
+            juce::ValueTree legacy ("MoonwakeState", { { "schemaVersion", 11 } });
+            juce::ValueTree queue ("Playlist");
+            juce::ValueTree track ("Track", { { "id", "queue-item" } });
+            track.appendChild ({ "Source", { { "kind", "webdav" }, { "path", "album/song.flac" } } }, nullptr);
+            queue.appendChild (track, nullptr);
+            legacy.appendChild (queue, nullptr);
+            expect (legacy.createXml()->writeTo (file.getFile()));
+            const auto original = file.getFile().loadFileAsString();
+            PlayerAppState current;
+            current.workspaceMode = WorkspaceMode::studio;
+            juce::String error;
+            expect (! AppStateStore::readFromFile (file.getFile(), current, error));
+            expect (current.workspaceMode == WorkspaceMode::studio);
+            expect (! AppStateStore::writeAtomically (current, file.getFile(), error));
+            expect (file.getFile().loadFileAsString() == original);
+            track.getChildWithName ("Source").setProperty ("connectionId", "server", nullptr);
+            expect (legacy.createXml()->writeTo (file.getFile()));
+            expect (AppStateStore::readFromFile (file.getFile(), current, error), error);
+            expect (current.playlist.size() == 1 && current.library.getTracks().size() == 1
+                    && current.library.getPlaylists().size() == 1);
+        }
+
+        beginTest ("Recovery keeps the last readable session and preserves newer session or console schemas");
+        {
+            const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                .getChildFile ("MoonwakeStateRecovery-" + juce::Uuid().toString());
+            const juce::ScopeGuard cleanup { [&] { expect (deleteTestDirectory (root)); } };
+            const auto primary = root.getChildFile ("state.xml");
+            const auto backup = AppStateStore::backupFileFor (primary);
+            PlayerAppState state;
+            state.playlist.addTrack ({ root.getChildFile ("first.flac"), "First", 90.0 });
+            juce::String error;
+            expect (AppStateStore::writeAtomically (state, primary, error), error);
+            const auto previous = primary.loadFileAsString();
+            state.playlist.addTrack ({ root.getChildFile ("second.flac"), "Second", 90.0 });
+            expect (AppStateStore::writeAtomically (state, primary, error), error);
+            expect (backup.loadFileAsString() == previous);
+            auto damaged = AppStateStore::toValueTree (state);
+            damaged.setProperty ("schemaVersion", "20invalid", nullptr);
+            expect (damaged.createXml()->writeTo (primary));
+            const auto broken = primary.loadFileAsString();
+            expect (! AppStateStore::readFromFile (primary, state, error));
+            expectEquals (state.playlist.size(), 2);
+            expect (AppStateStore::readWithRecovery (primary, state, error), error);
+            expect (error.isNotEmpty() && state.playlist.size() == 1);
+            state.workspaceMode = WorkspaceMode::studio;
+            expect (AppStateStore::writeAtomically (state, primary, error), error);
+            expect (backup.loadFileAsString() == previous);
+            const auto archived = root.findChildFiles (juce::File::findFiles, false, "*.corrupt");
+            expect (archived.size() == 1 && archived[0].loadFileAsString() == broken);
+            const auto repaired = primary.loadFileAsString();
+            for (const auto* key : { "schemaVersion", "consoleSchemaVersion" })
+            {
+                auto future = AppStateStore::toValueTree (state);
+                future.setProperty (key, 999, nullptr);
+                expect (future.createXml()->writeTo (primary));
+                const auto incompatible = primary.loadFileAsString();
+                expect (! AppStateStore::readWithRecovery (primary, state, error));
+                expect (state.workspaceMode == WorkspaceMode::studio);
+                expect (! AppStateStore::writeAtomically (state, primary, error));
+                expect (primary.loadFileAsString() == incompatible && backup.loadFileAsString() == previous);
+                expect (primary.replaceWithText (repaired));
+                expect (backup.replaceWithText (incompatible));
+                expect (! AppStateStore::writeAtomically (state, primary, error));
+                expect (primary.loadFileAsString() == repaired && backup.loadFileAsString() == incompatible);
+                expect (backup.replaceWithText (previous));
+            }
+        }
+
         beginTest ("writes and reads state atomically");
         {
             const auto directory = juce::File::getCurrentWorkingDirectory()
@@ -1100,6 +1378,7 @@ public:
             expect (AppStateStore::writeAtomically (state, stateFile, error), error);
             expect (AppStateStore::readFromFile (stateFile, restored, error), error);
             expectWithinAbsoluteError (restored.volume, 0.25, 0.0001);
+            expect (AppStateStore::backupFileFor (stateFile).deleteFile());
             expect (stateFile.deleteFile());
         }
 

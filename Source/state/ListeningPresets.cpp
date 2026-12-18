@@ -111,13 +111,16 @@ juce::Result validateListeningOutputConfiguration (const ListeningOutputConfigur
 {
     if (std::none_of (outputLayouts().begin(), outputLayouts().end(), [&] (const auto& value) { return value.layout == output.layout; }))
         return juce::Result::fail ("Output layout is unsupported.");
+    if (! supportsMonitorLayout (output.layout, output.monitorMode))
+        return juce::Result::fail ("Before Mix requires a stereo mix.");
     if (output.deviceIdentifier.length() > 8192 || output.deviceName.length() > 1024
         || ! std::isfinite (output.sampleRate) || output.sampleRate < 0.0 || output.sampleRate > 768000.0
         || output.bufferSize < 0 || output.bufferSize > 65536)
         return juce::Result::fail ("Output device settings are invalid.");
     std::set<int> ports;
-    if (! output.routing.empty() && output.routing.size() != static_cast<size_t> (getChannelCount (output.layout)))
-        return juce::Result::fail ("Output routing must include every logical speaker.");
+    const auto deviceLayout = deviceLayoutFor (output.layout, output.monitorMode);
+    if (! output.routing.empty() && output.routing.size() != static_cast<size_t> (getChannelCount (deviceLayout)))
+        return juce::Result::fail ("Output routing must include every monitor output channel.");
     for (const auto port : output.routing)
         if (port < -1 || port > 4095 || (port >= 0 && ! ports.insert (port).second))
             return juce::Result::fail ("Output routing contains an invalid or repeated physical port.");

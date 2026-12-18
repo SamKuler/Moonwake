@@ -1,5 +1,6 @@
 #include "StateSaveService.h"
 
+#include <exception>
 #include <utility>
 
 StateSaveService::StateSaveService()
@@ -70,14 +71,27 @@ void StateSaveService::run()
     auto target = std::move (pendingTarget);
     auto completionToDeliver = std::move (pendingCompletion);
     juce::String writeError;
-    const auto success = state != nullptr && writer (*state, target, writeError);
+    bool success = false;
+    try
+    {
+        success = writer (*state, target, writeError);
+    }
+    catch (const std::exception& error)
+    {
+        writeError = "Could not save the session: " + juce::String (error.what());
+    }
+    catch (...)
+    {
+        writeError = "Could not save the session due to an unknown error.";
+    }
     const auto lifecycle = completionPending;
-    juce::MessageManager::callAsync (
+    if (! juce::MessageManager::callAsync (
         [lifecycle, callback = std::move (completionToDeliver), success,
          errorMessage = std::move (writeError)] () mutable
         {
             if (callback)
                 callback (success, std::move (errorMessage));
             lifecycle->store (false);
-        });
+        }))
+        lifecycle->store (false);
 }

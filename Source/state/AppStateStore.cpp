@@ -22,7 +22,7 @@ const juce::Identifier playlistType { "Playlist" };
 const juce::Identifier trackType { "Track" };
 
 const juce::Identifier schemaVersionProperty { "schemaVersion" };
-constexpr int currentSchemaVersion = 18;
+constexpr int currentSchemaVersion = 20;
 const juce::Identifier playbackPositionProperty { "playbackPositionSeconds" };
 const juce::Identifier pathProperty { "path" };
 const juce::Identifier idProperty { "id" };
@@ -121,6 +121,11 @@ juce::ValueTree trackToTree (const TrackItem& track)
         tree.setProperty ("fileSizeBytes", track.fileSizeBytes, nullptr);
         tree.setProperty ("fileModifiedAtMs", track.fileModifiedAtMs, nullptr);
         tree.setProperty ("fileIdentity", track.fileIdentity, nullptr);
+        if (track.cueRange)
+        {
+            tree.setProperty ("cueStartSample", track.cueRange->startSample, nullptr);
+            tree.setProperty ("cueEndSample", track.cueRange->endSample, nullptr);
+        }
     }
     tree.setProperty (idProperty, track.id, nullptr);
     tree.setProperty (titleProperty, track.title, nullptr);
@@ -148,10 +153,13 @@ juce::ValueTree trackToTree (const TrackItem& track)
     tree.setProperty (bitDepthProperty, track.bitDepth, nullptr);
     tree.setProperty (formatNameProperty, track.formatName, nullptr);
     if (track.inspectedPresentation) tree.setProperty ("inspectedPresentation", true, nullptr);
+    if (track.hasVideo || (track.inspectedPresentation && ! track.source.isRemote() && track.file.hasFileExtension ("mkv;mp4;mov")))
+        tree.setProperty ("hasVideo", track.hasVideo, nullptr);
     tree.setProperty (artworkCacheKeyProperty, track.artworkCacheKey, nullptr);
     tree.setProperty ("artworkAbsent", track.artworkAbsent, nullptr);
     tree.setProperty (availableProperty, track.available, nullptr);
     if (! track.inLibrary) tree.setProperty ("inLibrary", false, nullptr);
+    if (track.metadataOverrides != 0) tree.setProperty ("metadataOverrides", track.metadataOverrides, nullptr);
     tree.setProperty ("addedAtMs", track.addedAtMs, nullptr);
     tree.setProperty ("reservedEffectChainState", track.reservedEffectChainState, nullptr);
     tree.appendChild (loudnessToTree (track.loudness), nullptr);
@@ -205,16 +213,28 @@ TrackItem trackFromTree (const juce::ValueTree& tree)
     track.bitDepth = juce::jmax (0, static_cast<int> (tree.getProperty (bitDepthProperty, 0)));
     track.formatName = tree.getProperty (formatNameProperty).toString();
     track.inspectedPresentation = static_cast<bool> (tree.getProperty ("inspectedPresentation", false));
+    track.hasVideo = static_cast<bool> (tree.getProperty ("hasVideo", false));
+    // Re-probe movie containers saved before the stream list distinguished pictures from audio.
+    if (! source.isValid() && track.file.hasFileExtension ("mkv;mp4;mov") && ! tree.hasProperty ("hasVideo"))
+        track.inspectedPresentation = false;
     track.artworkCacheKey = tree.getProperty (artworkCacheKeyProperty).toString();
     track.artworkAbsent = static_cast<bool> (tree.getProperty ("artworkAbsent", false));
     track.available = static_cast<bool> (tree.getProperty (availableProperty, true));
     track.inLibrary = static_cast<bool> (tree.getProperty ("inLibrary", true));
+    track.metadataOverrides = static_cast<int> (tree.getProperty ("metadataOverrides", 0));
     track.addedAtMs = juce::jmax (juce::int64 { 0 }, static_cast<juce::int64> (tree.getProperty ("addedAtMs", 0)));
     if (! source.isValid())
     {
         track.fileSizeBytes = juce::jmax (juce::int64 { 0 }, static_cast<juce::int64> (tree.getProperty ("fileSizeBytes", 0)));
         track.fileModifiedAtMs = static_cast<juce::int64> (tree.getProperty ("fileModifiedAtMs", 0));
         track.fileIdentity = tree.getProperty ("fileIdentity").toString();
+        if (tree.hasProperty ("cueStartSample") || tree.hasProperty ("cueEndSample"))
+        {
+            track.cueRange = AudioTrackRange { static_cast<juce::int64> (tree.getProperty ("cueStartSample", -1)),
+                                               static_cast<juce::int64> (tree.getProperty ("cueEndSample", -1)),
+                                               track.sampleRate };
+            if (track.cueRange->valid()) track.durationSeconds = track.cueRange->durationSeconds();
+        }
     }
     track.loudness = loudnessFromTree (tree.getChildWithName ("Loudness"));
     track.reservedEffectChainState = tree.getProperty ("reservedEffectChainState").toString();
@@ -334,6 +354,7 @@ bool restoreLibrary (const juce::ValueTree& root, MusicLibrary& library)
         const auto hasSource = child.getChildWithName ("Source").isValid();
         if (! hasSource && ! juce::File::isAbsolutePath (child.getProperty (pathProperty).toString())) return false;
         auto track = trackFromTree (child);
+        if (track.cueRange && ! track.cueRange->valid()) return false;
         if (hasSource && track.source.identity().isEmpty()) return false;
         track.id = child.getProperty (idProperty).toString();
         tracks.push_back (std::move (track));
@@ -347,6 +368,10 @@ bool restoreLibrary (const juce::ValueTree& root, MusicLibrary& library)
         playlist.catalogSourceId = child.getProperty ("catalogSourceId").toString();
         playlist.catalogProvider = child.getProperty ("catalogProvider").toString();
         playlist.catalogPlaylistId = child.getProperty ("catalogPlaylistId").toString();
+        playlist.catalogAccountBinding = child.getProperty ("catalogAccountBinding").toString();
+        if (playlist.catalogAccountBinding.isNotEmpty()
+            && (playlist.catalogPlaylistId.isEmpty() || playlist.catalogAccountBinding.length() != 32
+                || ! playlist.catalogAccountBinding.containsOnly ("0123456789abcdef"))) return false;
         if ((playlist.catalogSourceId.isNotEmpty() || playlist.catalogProvider.isNotEmpty() || playlist.catalogPlaylistId.isNotEmpty())
             && (! TrackSource::isValidIdentifier (playlist.catalogSourceId) || ! TrackSource::isValidIdentifier (playlist.catalogProvider)
                 || ! TrackSource::isValidIdentifier (playlist.catalogPlaylistId))) return false;
@@ -383,7 +408,8 @@ bool restoreLibrary (const juce::ValueTree& root, MusicLibrary& library)
     return library.restore (std::move (tracks), std::move (playlists), std::move (favourites), std::move (history));
 }
 
-bool restoreCalibration (const juce::ValueTree& root, std::vector<OutputChannelCalibration>& result)
+bool restoreCalibration (const juce::ValueTree& root, std::vector<OutputChannelCalibration>& result,
+                         HeadphoneEqualizers& headphones)
 {
     auto restored = defaultOutputCalibration();
     std::unordered_set<int> seen;
@@ -397,202 +423,133 @@ bool restoreCalibration (const juce::ValueTree& root, std::vector<OutputChannelC
         if (found == restored.end()) return false;
         *found = value;
     }
+    HeadphoneEqualizers curves;
+    for (const auto entry : root.getChildWithName ("AudioDevice"))
+    {
+        if (! entry.hasType ("HeadphoneEQ")) continue;
+        const auto id = entry["uid"].toString();
+        OutputEqualizer eq;
+        if (id.isEmpty() || entry.getNumChildren() != 1
+            || ! OutputCalibrationSerialization::readEqualizer (entry.getChild (0), eq)
+            || ! isValidOutputEqualizer (eq) || ! curves.emplace (id, eq).second) return false;
+    }
+    headphones = std::move (curves);
     result = std::move (restored);
     return true;
 }
 
-juce::ValueTree spatialToTree (const Spatial::Settings& value)
-{
-    juce::ValueTree tree ("Spatial", {
-        { "mode", static_cast<int> (value.mode) }, { "headphones", value.headphones },
-        { "renderer", static_cast<int> (value.renderer) }, { "layout", static_cast<int> (value.layout) },
-        { "yaw", value.yaw }, { "pitch", value.pitch }, { "speakerAngle", value.speakerAngle },
-        { "azimuth", value.centre.azimuth }, { "elevation", value.centre.elevation },
-        { "distance", value.centre.distance }, { "width", value.width }, { "rotation", value.rotation },
-        { "room", value.room }, { "period", value.period }, { "motion", static_cast<int> (value.motion) }
-    });
-    for (const auto& point : value.path)
-    {
-        if (tree.getNumChildren() >= value.pathSize) break;
-        tree.appendChild ({ "Point", { { "azimuth", point.azimuth }, { "elevation", point.elevation },
-                                       { "distance", point.distance } } }, nullptr);
-    }
-    for (const auto& layout : outputLayouts())
-        for (const bool ears : { false, true })
-        {
-            const auto& room = value.map (layout.layout, ears);
-            for (int index = 0; index < layout.channels.size(); ++index)
-            {
-                const auto& edit = room.slots[static_cast<size_t> (index)];
-                if (edit == Spatial::SpeakerEdit {}) continue;
-                juce::ValueTree node ("Speaker", { { "layout", layout.id }, { "virtual", ears },
-                    { "channel", static_cast<int> (layout.channels.getTypeOfChannel (index)) }, { "feed", static_cast<int> (edit.feed) } });
-                if (edit.moved)
-                {
-                    node.setProperty ("azimuth", edit.azimuth * .1, nullptr);
-                    node.setProperty ("elevation", edit.elevation * .1, nullptr);
-                }
-                tree.appendChild (node, nullptr);
-            }
-        }
-    return tree;
-}
+using ListeningContextStore::spatialFromTree;
+using ListeningContextStore::spatialToTree;
 
-std::optional<Spatial::Settings> spatialFromTree (const juce::ValueTree& root)
+struct SessionMonitor
 {
-    Spatial::Settings value;
-    const auto tree = root.getChildWithName ("Spatial");
-    if (! tree.isValid()) return value;
-    if (std::count_if (root.begin(), root.end(), [] (const auto& child) { return child.hasType ("Spatial"); }) != 1)
+    OutputLayout layout;
+    MonitorMode mode;
+    OutputLayout returnLayout;
+    MonitorMode returnMonitor;
+};
+
+std::optional<SessionMonitor> readSessionMonitor (const juce::ValueTree& tree)
+{
+    const auto layoutId = tree.getProperty (outputLayoutProperty, "stereo").toString();
+    const auto layout = outputLayoutFromString (layoutId);
+    const auto mode = ListeningContextStore::readMonitorMode (tree);
+    const auto returnId = tree.getProperty ("beforeMixReturnLayout", "stereo").toString();
+    const auto returnLayout = outputLayoutFromString (returnId);
+    const auto returnMonitor = monitorModeFromId (tree.getProperty ("beforeMixReturnMonitor", "binaural").toString());
+    if (toString (layout) != layoutId || ! mode || ! supportsMonitorLayout (layout, *mode) || toString (returnLayout) != returnId
+        || ! returnMonitor || ! isPostMonitor (*returnMonitor))
         return std::nullopt;
-    const auto readFloat = [] (const juce::var& property, float& result)
-    {
-        double number = 0;
-        if (! OutputCalibrationSerialization::number (property, number)
-            || std::abs (number) > std::numeric_limits<float>::max()) return false;
-        result = static_cast<float> (number);
-        return true;
-    };
-    const auto readPosition = [&] (const juce::ValueTree& node, Spatial::Position& position)
-    {
-        return readFloat (node["azimuth"], position.azimuth)
-            && readFloat (node["elevation"], position.elevation)
-            && readFloat (node["distance"], position.distance);
-    };
-    int mode = 0, motion = 0;
-    if (! OutputCalibrationSerialization::integer (tree["mode"], mode)
-        || ! OutputCalibrationSerialization::integer (tree["motion"], motion)
-        || ! OutputCalibrationSerialization::boolean (tree["headphones"], value.headphones)
-        || ! readPosition (tree, value.centre) || ! readFloat (tree["width"], value.width)
-        || ! readFloat (tree["rotation"], value.rotation) || ! readFloat (tree["room"], value.room)
-        || ! readFloat (tree["period"], value.period)) return std::nullopt;
-    value.mode = static_cast<Spatial::Mode> (mode);
-    value.motion = static_cast<Spatial::Motion> (motion);
-    if (tree.hasProperty ("renderer") || tree.hasProperty ("layout")
-        || tree.hasProperty ("yaw") || tree.hasProperty ("pitch"))
-    {
-        int renderer = 0, layout = 0;
-        if (! OutputCalibrationSerialization::integer (tree["renderer"], renderer)
-            || ! OutputCalibrationSerialization::integer (tree["layout"], layout)
-            || ! readFloat (tree["yaw"], value.yaw) || ! readFloat (tree["pitch"], value.pitch))
-            return std::nullopt;
-        value.renderer = static_cast<Spatial::Renderer> (renderer);
-        value.layout = static_cast<Spatial::Layout> (layout);
-        if (tree.hasProperty ("speakerAngle"))
-        {
-            if (! readFloat (tree["speakerAngle"], value.speakerAngle)) return std::nullopt;
-        }
-        else if (value.mode == Spatial::Mode::direct && value.headphones)
-        {
-            // The first HRTF sessions rendered Direct through a fixed +/-30 degree pair.
-            value.mode = Spatial::Mode::virtualStereo;
-        }
-    }
-    else if (value.mode == Spatial::Mode::direct)
-    {
-        // Direct bypassed headphones in sessions saved before independent rendering.
-        value.headphones = false;
-    }
-    for (const auto point : tree)
-    {
-        if (point.getNumChildren() != 0) return std::nullopt;
-        if (point.hasType ("Speaker"))
-        {
-            const auto id = point["layout"].toString();
-            const auto output = outputLayoutFromString (id);
-            bool ears = false;
-            int channel = 0, feed = 0;
-            if (toString (output) != id || ! OutputCalibrationSerialization::boolean (point["virtual"], ears)
-                || ! OutputCalibrationSerialization::integer (point["channel"], channel)
-                || ! OutputCalibrationSerialization::integer (point["feed"], feed)
-                || feed < -1 || feed > maximumOutputChannels) return std::nullopt;
-            const auto channels = toAudioChannelSet (output);
-            int slot = 0;
-            while (slot < channels.size() && static_cast<int> (channels.getTypeOfChannel (slot)) != channel) ++slot;
-            if (slot == channels.size()) return std::nullopt;
-            auto& edit = value.map (output, ears).slots[static_cast<size_t> (slot)];
-            if (edit != Spatial::SpeakerEdit {}) return std::nullopt;
-            edit.feed = static_cast<int8_t> (feed);
-            if (point.hasProperty ("azimuth") || point.hasProperty ("elevation"))
-            {
-                Spatial::Position p;
-                if (! readFloat (point["azimuth"], p.azimuth) || ! readFloat (point["elevation"], p.elevation)
-                    || std::abs (p.azimuth) > 180 || std::abs (p.elevation) > 90) return std::nullopt;
-                edit.setPosition (p);
-            }
-            if (edit == Spatial::SpeakerEdit {}) return std::nullopt;
-            continue;
-        }
-        if (! point.hasType ("Point") || value.pathSize >= static_cast<int> (value.path.size())
-            || ! readPosition (point, value.path[static_cast<size_t> (value.pathSize)])) return std::nullopt;
-        ++value.pathSize;
-    }
-    if (value != Spatial::sanitise (value)) return std::nullopt;
-    return value;
+    return SessionMonitor { layout, *mode, returnLayout, *returnMonitor };
 }
 
-PlayerAppState restoreSession (const juce::ValueTree&, ConsoleState, const Spatial::Settings&);
+std::optional<PlayerAppState> restoreSession (const juce::ValueTree&, ConsoleState, SessionMonitor,
+                                              const Spatial::Settings&, std::vector<SpatialPathPreset>);
 
-bool readStateFile (const juce::File& sourceFile, juce::String& errorMessage, PlayerAppState* destination = nullptr)
+enum class ReadStatus { loaded, invalid, newerVersion };
+
+bool newerSchema (const juce::XmlElement& xml)
+{
+    return xml.getTagName() == MoonwakeIdentity::stateRootType
+        && (xml.getStringAttribute ("schemaVersion").getLargeIntValue() > currentSchemaVersion
+            || xml.getStringAttribute ("consoleSchemaVersion").getLargeIntValue() > ConsoleState {}.schemaVersion);
+}
+
+ReadStatus readStateFile (const juce::File& sourceFile, juce::String& errorMessage, PlayerAppState* destination = nullptr)
 {
     if (! sourceFile.existsAsFile())
     {
         errorMessage = "Player state file not found: " + sourceFile.getFullPathName();
-        return false;
+        return ReadStatus::invalid;
     }
 
     auto xml = juce::XmlDocument::parse (sourceFile);
     if (xml == nullptr)
     {
         errorMessage = "Player state file is not valid XML: " + sourceFile.getFullPathName();
-        return false;
+        return ReadStatus::invalid;
     }
 
+    if (newerSchema (*xml))
+    {
+        errorMessage = "Player state file was created by a newer version of Moonwake.";
+        return ReadStatus::newerVersion;
+    }
     const auto tree = juce::ValueTree::fromXml (*xml);
     if (! tree.hasType (appStateType))
     {
         errorMessage = "Player state file has an unsupported root element.";
-        return false;
+        return ReadStatus::invalid;
     }
-
-    const auto schemaVersion = static_cast<int> (
-        tree.getProperty (schemaVersionProperty, 1));
-    if (schemaVersion > currentSchemaVersion)
+    int schemaVersion = 1;
+    if (tree.hasProperty (schemaVersionProperty)
+        && (! OutputCalibrationSerialization::integer (tree[schemaVersionProperty], schemaVersion) || schemaVersion < 1))
     {
-        errorMessage = "Player state file was created by a newer version of Moonwake.";
-        return false;
+        errorMessage = "Player state contains an invalid schema version.";
+        return ReadStatus::invalid;
     }
-
+    const auto monitor = readSessionMonitor (tree);
+    if (! monitor)
+    {
+        errorMessage = "Player state contains an invalid monitor mode or mix layout.";
+        return ReadStatus::invalid;
+    }
     const auto spatial = spatialFromTree (tree);
     if (! spatial)
     {
         errorMessage = "Player state contains invalid spatial settings.";
-        return false;
+        return ReadStatus::invalid;
+    }
+    auto paths = ListeningContextStore::pathPresetsFromTree (tree);
+    if (! paths)
+    {
+        errorMessage = "Player state contains invalid or duplicate motion paths.";
+        return ReadStatus::invalid;
     }
     ConsoleState console;
     if (tree.hasProperty ("consoleSchemaVersion") || tree.getChildWithName ("Console").isValid())
     {
-        const auto layout = outputLayoutFromString (tree.getProperty (outputLayoutProperty, "stereo").toString());
-        const auto result = ConsoleSerialization::read (tree, layout, console);
+        const auto result = ConsoleSerialization::read (tree, monitor->layout, console);
         if (result.failed())
         {
             errorMessage = result.getErrorMessage();
-            return false;
+            return ReadStatus::invalid;
         }
     }
 
     std::vector<OutputChannelCalibration> calibration;
-    if (! restoreCalibration (tree, calibration))
+    HeadphoneEqualizers headphones;
+    if (! restoreCalibration (tree, calibration, headphones))
     {
         errorMessage = "Player state contains invalid output calibration.";
-        return false;
+        return ReadStatus::invalid;
     }
 
     std::vector<MusicDirectory> musicDirectories;
     if (! restoreMusicDirectories (tree, musicDirectories))
     {
         errorMessage = "Player state contains invalid or duplicate music directories.";
-        return false;
+        return ReadStatus::invalid;
     }
 
     if (schemaVersion >= 12 || tree.getChildWithName ("MusicLibrary").isValid())
@@ -610,15 +567,31 @@ bool readStateFile (const juce::File& sourceFile, juce::String& errorMessage, Pl
         if (! valid)
         {
             errorMessage = "Player state contains invalid library identities or playlist references.";
-            return false;
+            return ReadStatus::invalid;
         }
     }
 
-    if (destination != nullptr)
-        *destination = restoreSession (tree, std::move (console), *spatial);
-    return true;
+    if (destination != nullptr || ! tree.getChildWithName ("MusicLibrary").isValid())
+    {
+        auto restored = restoreSession (tree, std::move (console), *monitor, *spatial, std::move (*paths));
+        if (! restored)
+        {
+            errorMessage = "Could not migrate the saved session and playlist.";
+            return ReadStatus::invalid;
+        }
+        if (destination != nullptr) *destination = std::move (*restored);
+    }
+    return ReadStatus::loaded;
 }
 } // namespace
+
+void AudioDevicePreferences::rememberOutputRoute (AudioOutputRoute route)
+{
+    const auto found = std::find_if (outputRoutes.begin(), outputRoutes.end(), [&] (const auto& entry)
+        { return entry.deviceIdentifier == route.deviceIdentifier && entry.layout == route.layout; });
+    if (found == outputRoutes.end()) outputRoutes.push_back (std::move (route));
+    else *found = std::move (route);
+}
 
 juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
 {
@@ -678,7 +651,11 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     root.setProperty (playbackPositionProperty,
                       finiteNonNegative (state.playbackPositionSeconds), nullptr);
     root.setProperty (outputLayoutProperty, toString (state.outputLayout), nullptr);
+    root.setProperty ("monitorMode", monitorModeId (state.monitorMode), nullptr);
+    root.setProperty ("beforeMixReturnLayout", toString (state.beforeMixReturnLayout), nullptr);
+    root.setProperty ("beforeMixReturnMonitor", monitorModeId (state.beforeMixReturnMonitor), nullptr);
     root.appendChild (spatialToTree (state.spatial), nullptr);
+    ListeningContextStore::appendPathPresets (root, state.spatialPathPresets);
     juce::ValueTree channelMix ("OutputChannelMix");
     for (const auto& mix : state.outputChannelMix)
     {
@@ -695,6 +672,16 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
         calibration.appendChild (OutputCalibrationSerialization::toValueTree (value), nullptr);
     root.appendChild (calibration, nullptr);
     juce::ValueTree device ("AudioDevice");
+    ListeningContextStore::writePolicy (device, state.audioDevice.policy);
+    for (const auto& [id, eq] : state.headphoneEqualizers)
+    {
+        juce::ValueTree entry ("HeadphoneEQ", { { "uid", id } });
+        entry.appendChild (OutputCalibrationSerialization::equalizerToValueTree (eq), nullptr);
+        device.appendChild (entry, nullptr);
+    }
+    for (const auto& profile : state.audioDevice.profiles)
+        device.appendChild ({ "Profile", { { "uid", profile.identifier }, { "preset", profile.presetId },
+            { "volume", profile.volume }, { "trackHead", profile.trackHead } } }, nullptr);
     device.setProperty ("name", state.audioDevice.outputDeviceName, nullptr);
     device.setProperty ("followsSystemDefault", state.audioDevice.followsSystemDefault, nullptr);
     device.setProperty (sampleRateProperty,
@@ -704,6 +691,7 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
     root.setProperty (workspaceModeProperty, toString (state.workspaceMode), nullptr);
     root.setProperty ("preferredListeningView", juce::String (listeningViewName (state.preferredListeningView).data()), nullptr);
     root.setProperty ("darkAppearance", state.darkAppearance, nullptr);
+    root.setProperty ("compactCollection", state.compactCollection, nullptr);
     root.setProperty ("appearanceMode", state.appearanceMode == AppearanceMode::system ? "system"
         : state.darkAppearance ? "dark" : "light", nullptr);
     root.appendChild (storeVisualiserWorkspace (state.visualiserWorkspace), nullptr);
@@ -788,6 +776,8 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
             saved.setProperty ("catalogSourceId", playlist.catalogSourceId, nullptr);
             saved.setProperty ("catalogProvider", playlist.catalogProvider, nullptr);
             saved.setProperty ("catalogPlaylistId", playlist.catalogPlaylistId, nullptr);
+            if (playlist.catalogAccountBinding.isNotEmpty())
+                saved.setProperty ("catalogAccountBinding", playlist.catalogAccountBinding, nullptr);
         }
         if (playlist.smartRules.has_value()) saved.appendChild (smartRulesToTree (*playlist.smartRules), nullptr);
         for (const auto& entry : playlist.entries)
@@ -826,11 +816,12 @@ juce::ValueTree AppStateStore::toValueTree (const PlayerAppState& state)
 
 namespace
 {
-PlayerAppState restoreSession (const juce::ValueTree& tree, ConsoleState console, const Spatial::Settings& spatial)
+std::optional<PlayerAppState> restoreSession (const juce::ValueTree& tree, ConsoleState console, SessionMonitor monitor,
+                                              const Spatial::Settings& spatial, std::vector<SpatialPathPreset> paths)
 {
     PlayerAppState state;
     if (! tree.hasType (appStateType))
-        return state;
+        return {};
 
     if (! restoreMusicDirectories (tree, state.musicDirectories)) return {};
 
@@ -868,9 +859,13 @@ PlayerAppState restoreSession (const juce::ValueTree& tree, ConsoleState console
     state.playbackPositionSeconds = finiteNonNegative (static_cast<double> (
         tree.getProperty (playbackPositionProperty,
                           state.playbackPositionSeconds)));
-    state.outputLayout = outputLayoutFromString (tree.getProperty (outputLayoutProperty, "stereo").toString());
+    state.outputLayout = monitor.layout;
+    state.monitorMode = ListeningContextStore::restoreMonitorMode (tree, monitor.layout, monitor.mode, spatial);
+    state.beforeMixReturnLayout = monitor.returnLayout;
+    state.beforeMixReturnMonitor = monitor.returnMonitor;
     state.spatial = spatial;
-    restoreCalibration (tree, state.outputCalibration);
+    state.spatialPathPresets = std::move (paths);
+    restoreCalibration (tree, state.outputCalibration, state.headphoneEqualizers);
     for (const auto channel : tree.getChildWithName ("OutputChannelMix"))
     {
         if (! channel.hasType ("Channel")) continue;
@@ -892,7 +887,22 @@ PlayerAppState restoreSession (const juce::ValueTree& tree, ConsoleState console
         static_cast<double> (device.getProperty (sampleRateProperty, 0.0)));
     state.audioDevice.bufferSize = juce::jmax (0,
         static_cast<int> (device.getProperty ("bufferSize", 0)));
+    if (device.hasProperty ("rateMode"))
+        state.audioDevice.policy = ListeningContextStore::readPolicy (device).value_or (OutputPolicy {});
+    else if (state.audioDevice.sampleRate > 0)
+        state.audioDevice.policy.mode = SampleRateMode::fixed;
+    for (const auto item : device)
+    {
+        if (! item.hasType ("Profile")) continue;
+        DeviceProfile profile { item["uid"].toString(), item["preset"].toString() };
+        if (profile.identifier.isNotEmpty() && profile.presetId.isNotEmpty()
+            && OutputCalibrationSerialization::number (item["volume"], profile.volume)
+            && profile.volume >= 0 && profile.volume <= 1
+            && OutputCalibrationSerialization::boolean (item["trackHead"], profile.trackHead))
+            state.audioDevice.profiles.push_back (std::move (profile));
+    }
     state.darkAppearance = static_cast<bool> (tree.getProperty ("darkAppearance", false));
+    state.compactCollection = static_cast<bool> (tree.getProperty ("compactCollection", false));
     const auto appearance = tree.getProperty ("appearanceMode", state.darkAppearance ? "dark" : "light").toString();
     state.appearanceMode = appearance == "system" ? AppearanceMode::system
         : appearance == "dark" ? AppearanceMode::dark : AppearanceMode::light;
@@ -965,7 +975,7 @@ PlayerAppState restoreSession (const juce::ValueTree& tree, ConsoleState console
         queue.reserve (static_cast<size_t> (playlistTree.getNumChildren()));
         for (const auto trackTree : playlistTree)
         {
-            if (! trackTree.hasType (trackType)) continue;
+            if (! trackTree.hasType (trackType)) return {};
             TrackItem track;
             if (hasLibrary)
             {
@@ -978,8 +988,10 @@ PlayerAppState restoreSession (const juce::ValueTree& tree, ConsoleState console
             }
             else
             {
+                const bool remote = trackTree.getChildWithName ("Source").isValid();
+                if (! remote && ! juce::File::isAbsolutePath (trackTree[pathProperty].toString())) return {};
                 track = trackFromTree (trackTree);
-                if (trackTree.getChildWithName ("Source").isValid() && track.source.identity().isEmpty()) return {};
+                if (remote && track.source.identity().isEmpty()) return {};
                 track.libraryId = state.library.upsertTrack (track);
                 migratedIds.push_back (track.libraryId);
             }
@@ -1033,7 +1045,17 @@ PlayerAppState restoreSession (const juce::ValueTree& tree, ConsoleState console
 
 PlayerAppState AppStateStore::fromValueTree (const juce::ValueTree& tree)
 {
-    return restoreSession (tree, {}, spatialFromTree (tree).value_or (Spatial::Settings {}));
+    const auto monitor = readSessionMonitor (tree);
+    if (! monitor) return {};
+    return restoreSession (tree, {}, *monitor,
+                           spatialFromTree (tree).value_or (Spatial::Settings {}),
+                           ListeningContextStore::pathPresetsFromTree (tree).value_or (std::vector<SpatialPathPreset> {}))
+        .value_or (PlayerAppState {});
+}
+
+juce::File AppStateStore::backupFileFor (const juce::File& file)
+{
+    return file.getSiblingFile (file.getFileName() + ".bak");
 }
 
 bool AppStateStore::writeAtomically (const PlayerAppState& state,
@@ -1042,14 +1064,34 @@ bool AppStateStore::writeAtomically (const PlayerAppState& state,
 {
     errorMessage.clear();
 
-    if (targetFile.existsAsFile())
+    const auto backup = backupFileFor (targetFile);
+    juce::File preserve;
+    if (targetFile.exists() || backup.exists())
     {
-        if (! readStateFile (targetFile, errorMessage))
+        const auto status = readStateFile (targetFile, errorMessage);
+        if (status == ReadStatus::newerVersion) return false;
+        if (status == ReadStatus::loaded)
         {
-            errorMessage = "Existing state was preserved. " + errorMessage
-                + " Move the file aside before saving a new session: "
-                + targetFile.getFullPathName();
-            return false;
+            if (backup.existsAsFile())
+                if (const auto header = juce::XmlDocument (backup).getDocumentElement (true);
+                    header && newerSchema (*header))
+                {
+                    errorMessage = "The session backup was created by a newer version of Moonwake.";
+                    return false;
+                }
+            preserve = backup;
+        }
+        else
+        {
+            juce::String backupError;
+            if (! backup.existsAsFile() || readStateFile (backup, backupError) != ReadStatus::loaded)
+            {
+                errorMessage = "Existing state was preserved. " + errorMessage + " " + backupError;
+                return false;
+            }
+            if (targetFile.exists())
+                preserve = targetFile.getParentDirectory().getNonexistentChildFile (targetFile.getFileName(), ".corrupt");
+            errorMessage.clear();
         }
     }
 
@@ -1074,31 +1116,25 @@ bool AppStateStore::writeAtomically (const PlayerAppState& state,
         errorMessage = "Cannot save invalid spatial settings.";
         return false;
     }
-    const auto tree = toValueTree (state);
-    std::vector<OutputChannelCalibration> calibration;
-    if (! restoreCalibration (tree, calibration))
-    {
-        errorMessage = "Cannot save invalid output calibration.";
-        return false;
-    }
-    std::vector<MusicDirectory> musicDirectories;
-    if (! restoreMusicDirectories (tree, musicDirectories))
-    {
-        errorMessage = "Cannot save invalid or duplicate music directories.";
-        return false;
-    }
-    auto xml = tree.createXml();
-    if (xml == nullptr)
-    {
-        errorMessage = "Could not serialize player state.";
-        return false;
-    }
-
     juce::TemporaryFile temporaryFile (targetFile);
-    if (! xml->writeTo (temporaryFile.getFile()))
     {
-        errorMessage = "Could not write temporary state file: " + temporaryFile.getFile().getFullPathName();
-        return false;
+        const auto xml = toValueTree (state).createXml();
+        if (! xml || ! xml->writeTo (temporaryFile.getFile()))
+        {
+            errorMessage = "Could not write temporary state file: " + temporaryFile.getFile().getFullPathName();
+            return false;
+        }
+    }
+    // Run the same migration and reference checks before committing the replacement.
+    if (readStateFile (temporaryFile.getFile(), errorMessage) != ReadStatus::loaded) return false;
+    if (preserve != juce::File {})
+    {
+        juce::TemporaryFile copy (preserve);
+        if (! targetFile.copyFileTo (copy.getFile()) || ! copy.overwriteTargetFileWithTemporary())
+        {
+            errorMessage = "Could not preserve the previous session: " + preserve.getFullPathName();
+            return false;
+        }
     }
 
     if (! temporaryFile.overwriteTargetFileWithTemporary())
@@ -1115,5 +1151,23 @@ bool AppStateStore::readFromFile (const juce::File& sourceFile,
                                   juce::String& errorMessage)
 {
     errorMessage.clear();
-    return readStateFile (sourceFile, errorMessage, &state);
+    return readStateFile (sourceFile, errorMessage, &state) == ReadStatus::loaded;
+}
+
+bool AppStateStore::readWithRecovery (const juce::File& file, PlayerAppState& state, juce::String& message)
+{
+    message.clear();
+    const auto status = readStateFile (file, message, &state);
+    if (status == ReadStatus::loaded) return true;
+    const auto backup = backupFileFor (file);
+    if (status == ReadStatus::newerVersion || ! backup.existsAsFile()) return false;
+
+    juce::String backupError;
+    if (! readFromFile (backup, state, backupError))
+    {
+        message += " Backup recovery failed: " + backupError;
+        return false;
+    }
+    message = "Recovered the previous session from " + backup.getFullPathName() + ". " + message;
+    return true;
 }
