@@ -1,4 +1,5 @@
 #include "AudioVisualiserFeed.h"
+#include "SignalPath.h"
 
 AudioVisualiserFeed::Stream::Stream (AudioVisualiser& source) : analyser (source)
 {
@@ -16,21 +17,48 @@ void AudioVisualiserFeed::Stream::capture()
         entry.second = std::make_shared<const AudioVisualiserSnapshot> (std::move (captured[index++]));
 }
 
-AudioVisualiserFeed::AudioVisualiserFeed (AudioVisualiser& master, AudioVisualiser* source)
-    : output (master), input (source ? std::make_unique<Stream> (*source) : nullptr) {}
+AudioVisualiserFeed::AudioVisualiserFeed (AudioVisualiser& master, AudioVisualiser* source, AudioVisualiser* monitor)
+{
+    streams.try_emplace (VisualiserTap::output, master);
+    if (source) streams.try_emplace (VisualiserTap::input, *source);
+    if (monitor) streams.try_emplace (VisualiserTap::monitor, *monitor);
+}
+
+const char* AudioVisualiserFeed::tapName (VisualiserTap tap) const
+{
+    if (tap == VisualiserTap::input) return "Input";
+    if (tap == VisualiserTap::monitor) return "Monitor";
+    return hasTap (VisualiserTap::monitor) ? "Master" : "Output";
+}
+
+void AudioVisualiserFeed::setSignalPath (const SignalPath::Overview& path, OutputLayout output)
+{
+    tapDetails[static_cast<size_t> (VisualiserTap::input)] = path.input.name;
+    tapDetails[static_cast<size_t> (VisualiserTap::output)] = path.mix.name;
+    auto& monitor = tapDetails[static_cast<size_t> (VisualiserTap::monitor)];
+    monitor = path.mix.name.isNotEmpty() ? outputLayoutDisplayName (output) : juce::String();
+    if (monitor.isNotEmpty() && path.correction.name.isNotEmpty()) monitor << " / " << path.correction.name;
+}
+
+juce::String AudioVisualiserFeed::tapDescription (VisualiserTap tap) const
+{
+    const auto& detail = tapDetails[static_cast<size_t> (tap)];
+    const auto label = tap == VisualiserTap::input ? "Input before processing"
+                     : tap == VisualiserTap::monitor ? "Monitor output" : "Master output";
+    return detail.isEmpty() ? juce::String (label) : label + juce::String::fromUTF8 ("  ·  ") + detail;
+}
 
 AudioVisualiserFeed::~AudioVisualiserFeed()
 {
     stopTimer();
-    output.analyser.setActive (false);
-    if (input) input->analyser.setActive (false);
+    for (auto& entry : streams) entry.second.analyser.setActive (false);
     for (const auto& entry : inputs) release (entry.second);
 }
 
 void AudioVisualiserFeed::addConsumer (Consumer& consumer, VisualiserInput selection)
 {
     if (inputs.contains (&consumer)) return;
-    subscribe (consumer, output, selection);
+    subscribe (consumer, streams.at (VisualiserTap::output), selection);
     consumers.add (&consumer);
 }
 
@@ -69,18 +97,17 @@ void AudioVisualiserFeed::removeConsumer (Consumer& consumer)
 }
 void AudioVisualiserFeed::updateActivity()
 {
-    const auto update = [this] (Stream& source)
+    for (auto& entry : streams)
     {
+        auto& source = entry.second;
         const auto uses = [&] (const Consumer* consumer) { return inputs.at (consumer).stream == &source; };
         const bool active = std::any_of (visible.begin(), visible.end(), uses)
                          || std::any_of (backgroundRecording.begin(), backgroundRecording.end(), uses);
-        if (active == source.active) return;
+        if (active == source.active) continue;
         source.active = active;
         source.analyser.setActive (active);
         source.capture();
-    };
-    update (output);
-    if (input) update (*input);
+    }
 }
 
 void AudioVisualiserFeed::setBackgroundRecording (Consumer& consumer, bool enabled)
@@ -105,8 +132,8 @@ void AudioVisualiserFeed::setVisible (Consumer& consumer, bool showing)
 
 void AudioVisualiserFeed::poll()
 {
-    if (output.active) output.capture();
-    if (input && input->active) input->capture();
+    for (auto& entry : streams)
+        if (entry.second.active) entry.second.capture();
     notify();
 }
 
@@ -116,7 +143,7 @@ void AudioVisualiserFeed::notify()
 }
 void AudioVisualiserFeed::selectInput (Consumer& consumer, VisualiserTap tap, VisualiserInput selection)
 {
-    auto& next = tap == VisualiserTap::input && input ? *input : output;
+    auto& next = streams.at (resolveTap (tap));
     const bool changingSource = inputs.at (&consumer).stream != &next;
     unsubscribe (consumer);
     subscribe (consumer, next, selection);

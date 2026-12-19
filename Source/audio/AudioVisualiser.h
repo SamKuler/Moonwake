@@ -63,6 +63,17 @@ struct AudioVisualiserSnapshot
     uint64_t epoch = 0, droppedFrames = 0;
     uint64_t streamStartSample = 0, nextInputSample = 0;
     std::array<float, fftSize / 2 + 1> spectrumPower {}, spectrumPowerSecondary {};
+    // The live curve can use a longer observation below the crossover. History
+    // keeps its original time resolution and storage format.
+    static constexpr int bassFftSize = 4 * fftSize, bassBins = 193;
+    using BassPowers = std::array<float, bassBins>;
+    std::array<BassPowers, 2> bassPower {};
+    uint64_t bassEndSample = 0;
+    std::span<const float> bass (size_t channel, uint64_t boundary) const
+    {
+        if (bassEndSample < bassFftSize || bassEndSample - bassFftSize < boundary) return {};
+        return bassPower[channel];
+    }
     static constexpr int curveBands = 1024, melBands = 256;
     std::vector<VisualiserPeakSnapshot> peakHolds;
     static constexpr int rawCapacity = 32768, trailCapacity = 16384, trailSlice = 64;

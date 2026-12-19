@@ -63,15 +63,16 @@ void AudioVisualiserDisplay::updateSpectrum (bool rebuild)
         for (auto& channel : levels) channel.fill (0);
     else
     {
+        const auto lowLeft = frame->bass (0, clearBoundary()), lowRight = frame->bass (1, clearBoundary());
         if (preferences.separateSpectrumChannels)
         {
-            bank.project (frame->spectrumPower, std::span (levels[0]).first (bandCount));
-            bank.project (frame->spectrumPowerSecondary, std::span (levels[1]).first (bandCount));
+            bank.project (frame->spectrumPower, std::span (levels[0]).first (bandCount), lowLeft);
+            bank.project (frame->spectrumPowerSecondary, std::span (levels[1]).first (bandCount), lowRight);
         }
         else
         {
             bank.projectCombined (frame->spectrumPower, frame->spectrumPowerSecondary,
-                                  std::span (levels[0]).first (bandCount), frame->inputMode);
+                                  std::span (levels[0]).first (bandCount), frame->inputMode, lowLeft, lowRight);
             levels[1].fill (0);
         }
     }
@@ -226,9 +227,6 @@ juce::String AudioVisualiserDisplay::inputCaption() const
 {
     auto caption = signalLabel (0);
     if (signalCount() == 2) caption += " / " + signalLabel (1);
-    const auto mode = frame->inputMode;
-    if (mode == VisualiserChannelMode::midSide || mode == VisualiserChannelMode::mid || mode == VisualiserChannelMode::side)
-        caption += " (" + pairCaption() + ")";
     return caption;
 }
 

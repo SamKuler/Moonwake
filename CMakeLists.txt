@@ -542,6 +542,7 @@ set(MOONWAKE_SOURCES
     Source/ui/SmartPlaylistEditor.cpp
     Source/ui/PlaylistImportReview.cpp
     Source/ui/LibraryMetadataEditor.cpp
+    Source/ui/SignalPath.cpp
     Source/ui/settings/MusicDirectoriesPanel.cpp
     Source/ui/PlaylistGridComponent.cpp
     Source/ui/SkinTableListBox.cpp
@@ -1120,6 +1121,7 @@ add_executable(MoonwakeTests
         Source/ui/SmartPlaylistEditor.cpp
         Source/ui/PlaylistImportReview.cpp
         Source/ui/LibraryMetadataEditor.cpp
+        Source/ui/SignalPath.cpp
         Source/ui/settings/MusicDirectoriesPanel.cpp
         Source/ui/PlaylistGridComponent.cpp
         Source/ui/SkinTableListBox.cpp

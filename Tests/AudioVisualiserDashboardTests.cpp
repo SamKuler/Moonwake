@@ -214,6 +214,49 @@ public:
             notifications = 0;
         }
 
+        beginTest ("A page source change leaves a detached Monitor window on its device feed");
+        {
+            AudioVisualiser master, source, monitor;
+            master.prepare (48000, toAudioChannelSet (OutputLayout::fiveOne));
+            source.prepare (48000, juce::AudioChannelSet::stereo());
+            monitor.prepare (48000, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed allSources (master, &source, &monitor);
+            AudioVisualiserDashboard page (allSources, adapter);
+            host.addAndMakeVisible (page);
+            page.setBounds (host.getLocalBounds());
+            auto before = makeVisualiserPanel (VisualiserPlot::spectrum);
+            before.options.tap = VisualiserTap::input;
+            page.setPanels ({ before, makeVisualiserPanel (VisualiserPlot::waveform) });
+            page.refreshVisibility();
+            int edits = 0;
+            page.onPanelsChanged = [&] (const auto&) { ++edits; };
+            auto* tools = page.toolbar();
+            tools->onPageTap (VisualiserTap::monitor);
+            expect (master.beginBlock() == 0 && source.beginBlock() == 0 && monitor.beginBlock() != 0);
+            expectEquals (edits, 1);
+            auto* button = dashboardButton (*tools, "Visualizer source (Monitor)");
+            expect (button && button->isShowing());
+            const auto bounds = button ? button->getBounds() : juce::Rectangle<int> {};
+            page.addPanel (VisualiserPlot::stereo);
+            expect (page.panels().size() == 3 && page.panels().back().options.tap == VisualiserTap::monitor);
+            VisualiserPanelState requested;
+            page.onOpenWindow = [&] (const auto& panel) { requested = panel; };
+            const auto views = dashboardPlots (page);
+            if (! views.empty()) views.front()->onOpenWindow();
+            expect (requested.options.tap == VisualiserTap::monitor);
+            AudioVisualiserWindow window ({ requested, {} }, allSources, renderer);
+            tools->onPageTap (VisualiserTap::output);
+            expect (master.beginBlock() != 0 && monitor.beginBlock() == 0);
+            expect (window.state().panel.options.tap == VisualiserTap::monitor);
+            expect (button && button->getBounds() == bounds);
+            auto next = window.state().panel.options;
+            next.tap = VisualiserTap::input;
+            window.setOptions (next);
+            expect (window.state().panel.options.tap == VisualiserTap::input);
+            for (const auto& panel : page.panels()) expect (panel.options.tap == VisualiserTap::output);
+            expectEquals (edits, 3);
+        }
+
         beginTest ("Duplicate panels have stable independent settings, type changes, and copied window requests");
         auto initial = makeVisualiserPanel (VisualiserPlot::spectrogram);
         initial.options.tap = VisualiserTap::input;
@@ -593,6 +636,75 @@ public:
         }
     }
 } visualiserHistoryLayoutTests;
+
+class VisualiserPanelDragImageTests final : public juce::UnitTest
+{
+public:
+    VisualiserPanelDragImageTests() : UnitTest ("Visualiser panel drag image", "skin") {}
+    void runTest() override
+    {
+        beginTest ("A panel title keeps its size and native detail across displays");
+        juce::TemporaryFile temporary;
+        SkinManager manager;
+        SkinValidationReport report;
+        expect (manager.initialise (temporary.getFile(), report), report.toText());
+        const auto session = manager.activeSession();
+        if (! session) return;
+        session->animations().setReduceMotionEnabled (true);
+        SkinRenderer renderer;
+        JuceSkinAdapter adapter ([&] (const juce::Component&, SkinRenderTarget target, const juce::String& name)
+        {
+            return JuceSkinAdapter::RuntimeBinding { session->compiledSkin()->resolveStyle (target, name),
+                &session->animations(), session.get(), false, session.get() };
+        }, renderer);
+        AudioVisualiser master, monitor;
+        master.prepare (48000, juce::AudioChannelSet::stereo());
+        AudioVisualiserFeed feed (master, nullptr, &monitor);
+        AudioVisualiserDisplay display (feed);
+        juce::Component host;
+        host.setLookAndFeel (&adapter);
+        AudioVisualiserComponent plot (display, adapter, VisualiserPlot::spectrum);
+        plot.getProperties().set (JuceSkinAdapter::styleProperty, "visualizer.studio");
+        plot.onExpand = [] {};
+        host.addAndMakeVisible (plot);
+        plot.setSize (485, 240);
+
+        juce::Displays::Display standard {}, fractional {}, retina {};
+        standard.scale = 1.0;
+        fractional.scale = 1.25;
+        retina.scale = 2.0;
+        const auto header = plot.getLocalBounds().withHeight (32);
+        const auto low = plot.createPanelDragImage ({ standard });
+        const auto high = plot.createPanelDragImage ({ standard, retina });
+        const auto scaled = plot.createPanelDragImage ({ fractional });
+        for (const auto& drag : { low, high, scaled })
+            expect (drag.getScaledBounds() == header.toDouble(), "The drag image keeps its logical bounds and centre");
+
+        const auto source = plot.createComponentSnapshot (plot.getLocalBounds(), true, 2.0f);
+        const auto reference = source.getClippedImage (header * 2);
+        expect (low.getImage().getBounds() == header);
+        expect (scaled.getImage().getWidth() >= header.getWidth() * fractional.scale);
+        expectEquals (imageFingerprint (high.getImage()), imageFingerprint (reference),
+                      "The title and both actions match the original Retina panel pixel for pixel");
+        expect (imageFingerprint (high.getImage()) != imageFingerprint (
+            low.getImage().rescaled (reference.getWidth(), reference.getHeight())));
+
+        const auto path = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_DRAG_CAPTURES", {});
+        if (path.isEmpty()) return;
+        const juce::File folder (path);
+        expect (folder.createDirectory().wasOk());
+        juce::Image pair (juce::Image::ARGB, reference.getWidth(), reference.getHeight() * 2, true);
+        {
+            juce::Graphics graphics (pair);
+            graphics.drawImageAt (reference, 0, 0);
+            graphics.drawImageAt (high.getImage(), 0, reference.getHeight());
+        }
+        auto stream = folder.getChildFile ("spectrum-header-drag-2x.png").createOutputStream();
+        expect (stream && stream->setPosition (0) && stream->truncate().wasOk()
+                && juce::PNGImageFormat().writeImageToStream (pair, *stream));
+    }
+} visualiserPanelDragImageTests;
+
 class VisualiserPanelDraggingTests final : public juce::UnitTest
 {
 public:

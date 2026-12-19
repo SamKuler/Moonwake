@@ -1,11 +1,11 @@
 #include "AudioVisualiserWindow.h"
+#include "ui/SkinMenu.h"
 
 void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::Point<int>> screenPoint)
 {
     if (! isEnabled()) return;
     const auto& data = shared.snapshot();
     juce::PopupMenu menu;
-    menu.setLookAndFeel (&adapter);
     auto safe = juce::Component::SafePointer<AudioVisualiserComponent> (this);
     const auto choice = [safe] (juce::PopupMenu& group, juce::String label, bool checked, auto edit, bool enabled = true)
     {
@@ -39,18 +39,17 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
         }
         menu.addSubMenu (name, group);
     };
-    if (shared.hasInput())
+    if (shared.sources().canSelectTap())
     {
         juce::PopupMenu sources;
-        const auto addTap = [&] (const juce::String& label, VisualiserTap tap)
+        for (auto tap : visualiserTaps)
         {
-            sources.addItem (label, true, shared.tap() == tap, [safe, tap]
+            if (! shared.sources().hasTap (tap)) continue;
+            sources.addItem (shared.sources().tapDescription (tap), true, shared.tap() == tap, [safe, tap]
             {
                 if (safe && safe->isEnabled()) safe->shared.selectTap (tap);
             });
-        };
-        addTap ("Input before processing", VisualiserTap::input);
-        addTap ("Master output", VisualiserTap::output);
+        }
         menu.addSubMenu ("Signal source", sources);
     }
     const auto& labels = shared.availableChannels();
@@ -209,5 +208,5 @@ void AudioVisualiserComponent::settingsMenu (size_t panel, std::optional<juce::P
     }
     auto anchor = juce::PopupMenu::Options().withTargetComponent (&settings);
     if (screenPoint) anchor = anchor.withTargetScreenArea ({ screenPoint->x, screenPoint->y, 1, 1 });
-    menu.showMenuAsync (anchor);
+    SkinMenu::show (std::move (menu), anchor);
 }

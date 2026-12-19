@@ -575,6 +575,61 @@ public:
             display.setVisible (consumer, false);
         }
 
+        beginTest ("Live bass resolves two close tones, preserves M/S power and clears independently of history");
+        {
+            constexpr double rate = 48000;
+            constexpr int samples = n + 8 * 1600;
+            AudioVisualiser source;
+            source.prepare (rate, juce::AudioChannelSet::stereo());
+            const auto ms = source.addInput ({ { 0, 1 }, VisualiserChannelMode::midSide });
+            source.setActive (true);
+            juce::AudioBuffer<float> pcm (2, samples);
+            for (int i = 0; i < samples; ++i)
+            {
+                const auto phase = juce::MathConstants<double>::twoPi * i / Snapshot::bassFftSize;
+                const auto mid = .3f * static_cast<float> (std::sin (14 * phase));
+                const auto side = .3f * static_cast<float> (std::sin (18 * phase));
+                pcm.setSample (0, i, mid + side);
+                pcm.setSample (1, i, mid - side);
+            }
+            source.push (pcm, 0, samples, source.beginBlock());
+            const auto lr = waitFor (source, samples / rate);
+            const auto split = source.snapshot (ms);
+            expectWithinAbsoluteError (split.bassPower[0][14], .09f, .0001f);
+            expectWithinAbsoluteError (split.bassPower[1][18], .09f, .0001f);
+            expect (split.bassPower[0][18] < 1.e-8f && split.bassPower[1][14] < 1.e-8f);
+            for (const auto scale : { VisualiserScale::logarithmic, VisualiserScale::mel })
+            {
+                const bool mel = scale == VisualiserScale::mel;
+                const int count = mel ? Snapshot::melBands : Snapshot::curveBands;
+                const double limit = mel ? 2000 : 20000;
+                VisualiserFilterBank bank;
+                bank.prepare (rate, limit, scale, count);
+                std::vector<float> bands (static_cast<size_t> (count));
+                bank.projectCombined (lr.spectrumPower, lr.spectrumPowerSecondary, bands, lr.inputMode,
+                                      lr.bass (0, 0), lr.bass (1, 0));
+                const auto power = [&] (int bin)
+                {
+                    const auto x = visualiserPosition (bin * rate / Snapshot::bassFftSize, limit, scale);
+                    return bands[static_cast<size_t> (std::lround (x * (count + (mel ? 1 : 0)) - (mel ? 1. : .5)))];
+                };
+                const auto floor = std::min (power (14), power (18));
+                expect (floor > .035f && power (16) < floor * .35f, mel ? "Mel" : "Log");
+            }
+            const auto peak = source.addPeakHold (VisualiserScale::logarithmic, 20000, Snapshot::curveBands, 0, 0, true);
+            const auto captured = source.capture();
+            const auto held = peakBands (captured, peak);
+            expect (! held.empty() && *std::max_element (held.begin(), held.end()) > .085f);
+            pcm.clear();
+            source.push (pcm, 0, 4800, source.beginBlock());
+            const auto quiet = waitFor (source, (samples + 4800) / rate);
+            expect (quiet.bass (0, captured.nextInputSample).empty());
+            juce::ignoreUnused (source.clearPeakHold (peak));
+            const auto afterClear = source.snapshot();
+            const auto clean = peakBands (afterClear, peak);
+            expect (! clean.empty() && *std::max_element (clean.begin(), clean.end()) < 1.e-10f);
+        }
+
         beginTest ("Narrow Mel filters resolve broadband power without empty stripes");
         for (const auto rate : { 48000, 192000, 384000 })
         {

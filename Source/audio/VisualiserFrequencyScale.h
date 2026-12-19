@@ -25,15 +25,21 @@ class VisualiserFilterBank
 {
 public:
     void prepare (double rate, double maximumHz, VisualiserScale, int bandCount);
-    void project (std::span<const float>, std::span<float>) const;
+    void project (std::span<const float>, std::span<float>, std::span<const float> lowBins = {}) const;
     void project (const VisualiserHistoryRow&, std::span<float>, bool secondary = false) const;
     void projectCombined (std::span<const float> first, std::span<const float> second,
-                          std::span<float> output, VisualiserChannelMode) const;
+                          std::span<float> output, VisualiserChannelMode,
+                          std::span<const float> bassFirst = {}, std::span<const float> bassSecond = {}) const;
     void projectCombined (const VisualiserHistoryRow&, std::span<float>, VisualiserChannelMode) const;
 private:
-    struct Band { int first, last; float fraction; size_t weights; };
-    template<class Read> void projectBins (Read, std::span<float>) const;
-    std::vector<Band> bands;
+    struct Band { int first, last; float fraction; size_t weights; float mix = 1.f; };
+    struct Projection
+    {
+        int low = 0, high = 0;
+        std::vector<Band> bands;
+    };
+    template<class Read> void projectBins (Read, std::span<float>, bool useBass = false) const;
+    Projection normal, bass;
     std::vector<float> weights;
     bool mel = false;
 };

@@ -100,7 +100,7 @@ juce::ValueTree storeVisualiserPreferences (const VisualiserOptions& o)
 VisualiserOptions readVisualiserPreferences (const juce::ValueTree& t)
 {
     VisualiserOptions o;
-    o.tap = enumChoice (t, "tap", o.tap, 2);
+    o.tap = enumChoice (t, "tap", o.tap, static_cast<int> (visualiserTaps.size()));
     o.input.pair.left = enumChoice (t, "inputLeft", 0, maximumOutputChannels);
     o.input.pair.right = enumChoice (t, "inputRight", 1, maximumOutputChannels);
     o.input.mode = enumChoice (t, "inputMode", o.input.mode, 6);

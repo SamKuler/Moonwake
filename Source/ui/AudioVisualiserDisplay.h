@@ -25,8 +25,8 @@ public:
     void setBackgroundRecording (bool enabled) { feed.setBackgroundRecording (*this, enabled); }
     void copyPresentationFrom (const AudioVisualiserDisplay&);
     void clear();
-    [[nodiscard]] bool hasInput() const { return feed.hasInput(); }
-    [[nodiscard]] VisualiserTap tap() const { return feed.hasInput() ? preferences.tap : VisualiserTap::output; }
+    [[nodiscard]] const AudioVisualiserFeed& sources() const { return feed; }
+    [[nodiscard]] VisualiserTap tap() const { return feed.resolveTap (preferences.tap); }
     void selectTap (VisualiserTap tapToUse) { auto next = preferences; next.tap = tapToUse; setOptions (next); }
     void selectPair (VisualiserChannelPair pair) { auto next = preferences; next.input.pair = pair; setOptions (next); }
     void selectFirstChannel (int channel);

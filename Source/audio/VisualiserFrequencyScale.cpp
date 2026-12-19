@@ -57,63 +57,93 @@ double visualiserPosition (double hz, double maximum, VisualiserScale scale)
 
 void VisualiserFilterBank::prepare (double rate, double maximum, VisualiserScale scale, int count)
 {
-    bands.clear();
+    normal.bands.clear();
+    bass.bands.clear();
     weights.clear();
     mel = scale == VisualiserScale::mel;
     if (rate <= 0 || count <= 0) return;
     maximum = visualiserMaximumFrequency (rate, maximum);
-    const auto binAt = [=] (double position) { return visualiserFrequency (position, maximum, scale) * fftSize / rate; };
     const VisualiserBandAxis axis { scale, count };
     const double halfSupport = axis.spacing() * (mel ? 1.0 : 0.5);
-    const auto firstBin = std::ceil (binAt (0.0));
-    const auto finalBin = std::floor (maximum * fftSize / rate);
-    if (firstBin > finalBin) return;
-    // A triangle narrower than a bin can fall entirely between bin centres.
-    // Use the same integration rule across the bank so adjacent weights add up.
-    const bool integrate = mel && binAt (axis.spacing()) < 1.0;
-    const double radius = integrate ? 0.5 : 0.0;
-    for (int i = 0; i < count; ++i)
+    const auto prepareBands = [&] (Projection& projection, int size, double crossover)
     {
-        const double position = axis.centre (i);
-        const double low = binAt (position - halfSupport), high = binAt (position + halfSupport);
-        const double centre = binAt (position);
-        const int first = static_cast<int> (std::ceil (low - radius));
-        const int last = i == count - 1 ? static_cast<int> (finalBin) + 1
-                                        : std::min (static_cast<int> (finalBin) + 1, static_cast<int> (std::ceil (high + radius)));
-        bands.push_back ({ first, last, static_cast<float> (std::clamp (centre, firstBin, finalBin)), weights.size() });
-        if (mel)
-            for (int k = first; k < last; ++k)
-            {
-                const auto weight = integrate ? melBinWeight (low, centre, high, k)
-                    : std::max (0.0, std::min ((k - low) / (centre - low), (high - k) / (high - centre)));
-                weights.push_back (static_cast<float> (weight * ((fftSize - 1.0) / (1.5 * fftSize))));
-            }
+        const auto binAt = [=] (double position) { return visualiserFrequency (position, maximum, scale) * size / rate; };
+        projection.low = static_cast<int> (std::ceil (binAt (0.0)));
+        projection.high = static_cast<int> (std::floor (maximum * size / rate));
+        if (crossover > 0) projection.high = std::min (projection.high, AudioVisualiserSnapshot::bassBins - 1);
+        if (projection.low > projection.high) return;
+        // Integrate narrow triangles over the bin cell, including between bin centres.
+        const bool integrate = mel && binAt (axis.spacing()) < 1.0;
+        const double radius = integrate ? 0.5 : 0.0;
+        for (int i = 0; i < count; ++i)
+        {
+            const double position = axis.centre (i);
+            const double hz = visualiserFrequency (position, maximum, scale);
+            if (crossover > 0 && hz >= crossover) break;
+            const double low = binAt (position - halfSupport), high = binAt (position + halfSupport);
+            const double centre = hz * size / rate;
+            const int first = static_cast<int> (std::ceil (low - radius));
+            const int last = i == count - 1 ? projection.high + 1
+                                            : std::min (projection.high + 1, static_cast<int> (std::ceil (high + radius)));
+            const auto bin = std::clamp (centre, double (projection.low), double (projection.high));
+            // Crossfade powers over the upper half of the bass range.
+            const auto mix = crossover > 0 ? static_cast<float> (std::min (1., 2. * (1. - hz / crossover))) : 1.f;
+            projection.bands.push_back ({ first, last, static_cast<float> (bin), weights.size(), mix });
+            if (mel)
+                for (int k = first; k < last; ++k)
+                {
+                    const auto weight = integrate ? melBinWeight (low, centre, high, k)
+                        : std::max (0.0, std::min ((k - low) / (centre - low), (high - k) / (high - centre)));
+                    weights.push_back (static_cast<float> (weight * ((size - 1.0) / (1.5 * size))));
+                }
+        }
+    };
+    prepareBands (normal, fftSize, 0);
+    if ((scale == VisualiserScale::logarithmic && count == AudioVisualiserSnapshot::curveBands)
+        || (mel && count == AudioVisualiserSnapshot::melBands))
+    {
+        constexpr int size = AudioVisualiserSnapshot::bassFftSize;
+        prepareBands (bass, size, std::min (300., (AudioVisualiserSnapshot::bassBins - 1) * rate / size * .8));
     }
 }
 
-template<class Read> void VisualiserFilterBank::projectBins (Read read, std::span<float> output) const
+template<class Read> void VisualiserFilterBank::projectBins (Read read, std::span<float> output, bool useBass) const
 {
-    std::fill (output.begin(), output.end(), 0.0f);
-    for (size_t i = 0; i < std::min (bands.size(), output.size()); ++i)
+    const auto& projection = useBass ? bass : normal;
+    if (! useBass) std::fill (output.begin(), output.end(), 0.0f);
+    for (size_t i = 0; i < std::min (projection.bands.size(), output.size()); ++i)
     {
-        const auto& band = bands[i];
+        const auto& band = projection.bands[i];
         float power = 0;
         for (int k = band.first; k < band.last; ++k)
             if (mel) power += read (k) * weights[band.weights + static_cast<size_t> (k - band.first)];
             else power = std::max (power, read (k));
         if (! mel && band.last == band.first)
         {
+            // Shape-preserving Hermite interpolation of magnitude between measured peaks.
             const int k = static_cast<int> (band.fraction);
-            power = std::lerp (read (k), read (std::min (k + 1, fftSize / 2)), band.fraction - static_cast<float> (k));
+            const auto t = band.fraction - static_cast<float> (k);
+            const auto amplitude = [&] (int bin) { return std::sqrt (read (std::clamp (bin, projection.low, projection.high))); };
+            const float a = amplitude (k), b = amplitude (k + 1);
+            const auto slope = [] (float u, float v)
+            {
+                return u * v > 0 ? 2.f * u / (u + v) * v : 0.f;
+            };
+            const float start = slope (a - amplitude (k - 1), b - a);
+            const float end = slope (b - a, amplitude (k + 2) - b);
+            const float value = a + t * t * (3 - 2 * t) * (b - a) + t * (1 - t) * ((1 - t) * start - t * end);
+            power = value * value;
         }
-        output[i] = power;
+        output[i] = useBass ? std::lerp (output[i], power, band.mix) : power;
     }
 }
 
-void VisualiserFilterBank::project (std::span<const float> bins, std::span<float> output) const
+void VisualiserFilterBank::project (std::span<const float> bins, std::span<float> output, std::span<const float> lowBins) const
 {
     jassert (bins.size() == fftSize / 2 + 1);
     projectBins ([&] (int k) { return bins[static_cast<size_t> (k)]; }, output);
+    if (lowBins.size() == AudioVisualiserSnapshot::bassBins)
+        projectBins ([&] (int k) { return lowBins[static_cast<size_t> (k)]; }, output, true);
 }
 
 void VisualiserFilterBank::project (const VisualiserHistoryRow& row, std::span<float> output, bool secondary) const
@@ -123,16 +153,21 @@ void VisualiserFilterBank::project (const VisualiserHistoryRow& row, std::span<f
 }
 
 void VisualiserFilterBank::projectCombined (std::span<const float> first, std::span<const float> second,
-                                           std::span<float> output, VisualiserChannelMode mode) const
+                                           std::span<float> output, VisualiserChannelMode mode,
+                                           std::span<const float> bassFirst, std::span<const float> bassSecond) const
 {
     if (mode != VisualiserChannelMode::leftRight && mode != VisualiserChannelMode::midSide)
     {
-        project (first, output);
+        project (first, output, bassFirst);
         return;
     }
     // Half-sum/half-difference MS power sums to the physical pair's average LR power.
     const float gain = mode == VisualiserChannelMode::leftRight ? 0.5f : 1.f;
-    projectBins ([&] (int k) { return gain * (first[static_cast<size_t> (k)] + second[static_cast<size_t> (k)]); }, output);
+    const auto combine = [gain] (float a, float b) { return gain * (a + b); };
+    projectBins ([&] (int k) { return combine (first[static_cast<size_t> (k)], second[static_cast<size_t> (k)]); }, output);
+    if (bassFirst.size() == AudioVisualiserSnapshot::bassBins && bassSecond.size() == AudioVisualiserSnapshot::bassBins)
+        projectBins ([&] (int k) { return combine (bassFirst[static_cast<size_t> (k)], bassSecond[static_cast<size_t> (k)]); },
+                     output, true);
 }
 
 void VisualiserFilterBank::projectCombined (const VisualiserHistoryRow& row, std::span<float> output,

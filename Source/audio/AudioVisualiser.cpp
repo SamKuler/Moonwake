@@ -21,6 +21,7 @@ constexpr int packetFrames = 512, packetCount = 128;
 constexpr uint64_t generationStep = 1024, enabled = 512;
 using InputSample = std::array<float, Snapshot::maxChannels>;
 using Powers = std::array<float, n / 2 + 1>;
+constexpr int bassSize = Snapshot::bassFftSize;
 
 juce::StringArray channelLabelsFor (const juce::AudioChannelSet& layout)
 {
@@ -100,6 +101,12 @@ struct FrameAnalysis
     juce::dsp::WindowingFunction<float> hann { n, juce::dsp::WindowingFunction<float>::hann, true };
     std::array<std::array<float, n>, Snapshot::maxChannels> ring {};
     std::array<std::array<float, n * 2>, Snapshot::maxChannels> frequency {};
+    juce::dsp::FFT bassFft { 14 };
+    juce::dsp::WindowingFunction<float> bassHann { bassSize, juce::dsp::WindowingFunction<float>::hann, true };
+    using BassSpectrum = std::array<float, Snapshot::bassBins * 2>;
+    std::array<BassSpectrum, Snapshot::maxChannels> bassFrequency {};
+    std::array<bool, Snapshot::maxChannels> bassReady {};
+    std::array<float, bassSize * 2> bassScratch {};
     int cursor = 0, warmup = 0;
     uint64_t samples = 0, nextWindow = 0, windowNumber = 0;
     uint64_t windowsPerRow = 1;
@@ -149,6 +156,7 @@ struct FrameAnalysis
 
     void transform (int channels)
     {
+        bassReady.fill (false);
         for (int ch = 0; ch < channels; ++ch)
         {
             const auto& source = ring[static_cast<size_t> (ch)];
@@ -158,6 +166,20 @@ struct FrameAnalysis
             hann.multiplyWithWindowingTable (target.data(), n);
             fft.performRealOnlyForwardTransform (target.data(), true);
         }
+    }
+
+    // Transforms are shared by panels and by L/R and M/S projections of the same input.
+    const BassSpectrum& bassFor (size_t channel)
+    {
+        auto& result = bassFrequency[channel];
+        if (bassReady[channel]) return result;
+        for (size_t i = 0; i < bassSize; ++i)
+            bassScratch[i] = raw[(samples - bassSize + i) % raw.size()][channel];
+        bassHann.multiplyWithWindowingTable (bassScratch.data(), bassSize);
+        bassFft.performRealOnlyForwardTransform (bassScratch.data(), true);
+        std::copy_n (bassScratch.begin(), result.size(), result.begin());
+        bassReady[channel] = true;
+        return result;
     }
 };
 
@@ -221,6 +243,36 @@ struct AudioVisualiser::Impl
         bool combineChannels = false;
         uint64_t revision = 1, firstSample = 0;
         std::array<std::array<float, Snapshot::curveBands>, 2> powers {}, afterCapture {};
+
+        void accumulate (VisualiserChannelMode mode, const Powers& a, const Powers& b,
+                         const Snapshot::BassPowers& lowA, const Snapshot::BassPowers& lowB, uint64_t bassEnd,
+                         uint64_t start, uint64_t boundary)
+        {
+            const bool detailed = bassEnd >= firstSample + bassSize;
+            for (size_t channel = 0; channel < (combineChannels ? 1u : 2u); ++channel)
+            {
+                std::array<float, Snapshot::curveBands> projected;
+                const auto bands = std::span (projected).first (static_cast<size_t> (count));
+                const auto project = [&] (bool useBass)
+                {
+                    const std::span<const float> left = useBass ? std::span<const float> (lowA) : std::span<const float> {};
+                    const std::span<const float> right = useBass ? std::span<const float> (lowB) : std::span<const float> {};
+                    if (combineChannels) bank.projectCombined (a, b, bands, mode, left, right);
+                    else bank.project (channel == 0 ? a : b, bands, channel == 0 ? left : right);
+                };
+                const auto hold = [&] (auto& target)
+                {
+                    for (size_t k = 0; k < bands.size(); ++k)
+                        target[channel][k] = std::max (target[channel][k], bands[k]);
+                };
+                project (detailed);
+                hold (powers);
+                if (start < boundary) continue;
+                // A clear can fall inside the long window and outside the short one.
+                if (detailed && bassEnd < boundary + bassSize) project (false);
+                hold (afterCapture);
+            }
+        }
     };
     std::map<PeakToken, PeakHold> peakHolds;
     PeakToken nextPeakToken = 1;
@@ -263,6 +315,7 @@ struct AudioVisualiser::Impl
         stream.latestSpectrumStart = 0;
         stream.current.spectrumPower.fill (0);
         stream.current.spectrumPowerSecondary.fill (0);
+        stream.current.bassEndSample = 0;
         stream.current.correlation = 0;
         for (auto& row : stream.rows) row = {};
         stream.valid = stream.written = 0;
@@ -280,16 +333,10 @@ struct AudioVisualiser::Impl
         const auto& stream = streams.at (peak.input);
         if (stream.latestSpectrumStart >= peak.firstSample)
         {
-            const auto first = std::span (peak.powers[0]).first (static_cast<size_t> (peak.count));
-            if (peak.combineChannels)
-                peak.bank.projectCombined (stream.current.spectrumPower, stream.current.spectrumPowerSecondary,
-                                           first, stream.input.mode);
-            else
-            {
-                peak.bank.project (stream.current.spectrumPower, first);
-                peak.bank.project (stream.current.spectrumPowerSecondary, std::span (peak.powers[1]).first (static_cast<size_t> (peak.count)));
-            }
-            if (stream.latestSpectrumStart >= stream.captureNextSample) peak.afterCapture = peak.powers;
+            const auto& frame = stream.current;
+            peak.accumulate (stream.input.mode, frame.spectrumPower, frame.spectrumPowerSecondary,
+                             frame.bassPower[0], frame.bassPower[1], frame.bassEndSample,
+                             stream.latestSpectrumStart, stream.captureNextSample);
         }
     }
     void resetContinuousSamples()
@@ -300,6 +347,7 @@ struct AudioVisualiser::Impl
             stream.latestSpectrumStart = 0;
             stream.current.spectrumPower.fill (0);
             stream.current.spectrumPowerSecondary.fill (0);
+            stream.current.bassEndSample = 0;
             stream.current.correlation = 0;
             stream.clearExtrema();
         }
@@ -346,6 +394,7 @@ struct AudioVisualiser::Impl
     struct Spectrum
     {
         Powers power {}, accumulated {};
+        Snapshot::BassPowers bass {};
         uint64_t firstEnd = 0, lastEnd = 0;
         int windows = 0;
         std::shared_ptr<VisualiserHistoryRow::Spectrum> compressed;
@@ -359,11 +408,10 @@ struct AudioVisualiser::Impl
         result.lastEnd = end;
         if (result.windows++ == 0) result.firstEnd = end;
         if (publish) result.compressed = std::make_shared<VisualiserHistoryRow::Spectrum>();
-        const auto& a = dsp.frequency[static_cast<size_t> (signal[1])];
-        const auto& b = dsp.frequency[static_cast<size_t> (signal[2])];
-        for (int k = 0; k <= n / 2; ++k)
+        const auto left = static_cast<size_t> (signal[1]), right = static_cast<size_t> (signal[2]);
+        const auto binPower = [&] (const auto& a, const auto& b, size_t index, int size)
         {
-            const auto index = static_cast<size_t> (k), re = index * 2, im = re + 1;
+            const auto re = index * 2, im = re + 1;
             float real = a[re], imaginary = a[im];
             if (signal[0] != 0)
             {
@@ -371,8 +419,20 @@ struct AudioVisualiser::Impl
                 real = (real + sign * b[re]) * 0.5f;
                 imaginary = (imaginary + sign * b[im]) * 0.5f;
             }
-            const float factor = (k == 0 || k == n / 2 ? 1.f : 2.f) / n;
-            const float power = (real * real + imaginary * imaginary) * factor * factor;
+            const float factor = (index == 0 || re == static_cast<size_t> (size) ? 1.f : 2.f) / static_cast<float> (size);
+            real *= factor;
+            imaginary *= factor;
+            return real * real + imaginary * imaginary;
+        };
+        if (dsp.samples >= bassSize && (publish || ! peakHolds.empty()))
+        {
+            const auto& a = dsp.bassFor (left);
+            const auto& b = signal[0] == 0 ? a : dsp.bassFor (right);
+            for (size_t k = 0; k < result.bass.size(); ++k) result.bass[k] = binPower (a, b, k, bassSize);
+        }
+        for (size_t index = 0; index < result.power.size(); ++index)
+        {
+            const float power = binPower (dsp.frequency[left], dsp.frequency[right], index, n);
             result.power[index] = power;
             result.accumulated[index] += power;
             if (!publish) continue;
@@ -399,32 +459,21 @@ struct AudioVisualiser::Impl
             const auto signals = signalsFor (stream.input);
             const auto& a = measureSignal (signals[0], end, publish);
             const auto& b = measureSignal (signals[1], end, publish);
+            const bool detailed = dsp.samples >= bassSize && end >= stream.firstSample + bassSize;
             for (auto& [peakToken, peak] : peakHolds)
             {
                 juce::ignoreUnused (peakToken);
                 if (peak.input != token || peak.count == 0 || end - n < peak.firstSample) continue;
-                const size_t channels = peak.combineChannels ? 1 : 2;
-                for (size_t channel = 0; channel < channels; ++channel)
-                {
-                    std::array<float, Snapshot::curveBands> projected;
-                    const auto bands = std::span (projected).first (static_cast<size_t> (peak.count));
-                    if (peak.combineChannels)
-                        peak.bank.projectCombined (a.power, b.power, bands, stream.input.mode);
-                    else
-                        peak.bank.project (channel == 0 ? a.power : b.power, bands);
-                    for (size_t k = 0; k < bands.size(); ++k)
-                    {
-                        peak.powers[channel][k] = std::max (peak.powers[channel][k], bands[k]);
-                        if (end >= stream.captureNextSample + n)
-                            peak.afterCapture[channel][k] = std::max (peak.afterCapture[channel][k], bands[k]);
-                    }
-                }
+                peak.accumulate (stream.input.mode, a.power, b.power, a.bass, b.bass,
+                                 detailed ? end : 0, end - n, stream.captureNextSample);
             }
             if (!publish) continue;
             // A newly subscribed channel can share a signal with an older subscription.
             const auto start = std::min (a.firstEnd, b.firstEnd) - n;
             if (start < stream.firstSample) continue;
             auto& out = stream.current;
+            out.bassEndSample = detailed ? end : 0;
+            if (detailed) out.bassPower = { a.bass, b.bass };
             out.spectrumPower = a.accumulated;
             out.spectrumPowerSecondary = b.accumulated;
             auto& row = stream.rows[static_cast<size_t> (stream.written)];

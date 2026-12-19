@@ -10,11 +10,13 @@ public:
         beginTest ("Repeated plot types retain independent identities, preferences, cameras and placements");
         PlayerAppState saved;
         auto first = makeVisualiserPanel (VisualiserPlot::spectrum);
+        first.options.tap = VisualiserTap::input;
         first.options.spectrumFrequency.scale = VisualiserScale::linear;
         first.options.palettes[1] = SignalPalette::ice;
         first.options.input = { { 4, 5 }, VisualiserChannelMode::midSide };
         first.options.waterfallCamera = { 0.25f, -0.5f, 2.f };
         auto second = makeVisualiserPanel (VisualiserPlot::spectrum);
+        second.options.tap = VisualiserTap::monitor;
         second.options.spectrumFrequency.scale = VisualiserScale::mel;
         second.options.bands = 128;
         second.options.input = { { 8, 9 }, VisualiserChannelMode::side };
@@ -23,6 +25,7 @@ public:
         saved.visualiserWorkspace.panels = { first, second };
         auto a = makeVisualiserPanel (VisualiserPlot::stereo), b = makeVisualiserPanel (VisualiserPlot::stereo);
         a.options.stereo = StereoMode::polarSample;
+        a.options.tap = VisualiserTap::monitor;
         a.options.input.pair = { 6, 7 };
         b.options.stereo = StereoMode::polarLevel;
         b.options.input.pair = { 2, 3 };
@@ -123,8 +126,15 @@ public:
         expect (readVisualiserWorkspace (converted) == migrated);
 
         beginTest ("Legacy input defaults and invalid persisted channel selections resolve to usable inputs");
-        const juce::ValueTree oldOptions ("Visualiser");
+        juce::ValueTree oldOptions ("Visualiser");
         expect (readVisualiserPreferences (oldOptions).input == VisualiserInput {});
+        expect (readVisualiserPreferences (oldOptions).tap == VisualiserTap::output);
+        oldOptions.setProperty ("tap", 0, nullptr);
+        expect (readVisualiserPreferences (oldOptions).tap == VisualiserTap::output);
+        oldOptions.setProperty ("tap", 1, nullptr);
+        expect (readVisualiserPreferences (oldOptions).tap == VisualiserTap::input);
+        oldOptions.setProperty ("tap", 99, nullptr);
+        expect (readVisualiserPreferences (oldOptions).tap == VisualiserTap::output);
         auto invalid = storeVisualiserPreferences (first.options);
         invalid.setProperty ("inputLeft", -1, nullptr);
         invalid.setProperty ("inputRight", maximumOutputChannels, nullptr);

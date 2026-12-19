@@ -1,4 +1,5 @@
 #include "AudioVisualiserDashboard.h"
+#include "PointerTooltipClient.h"
 #include <numeric>
 #include <cmath>
 
@@ -21,7 +22,7 @@ struct AudioVisualiserDashboard::Tile
 };
 
 struct AudioVisualiserDashboard::Divider final : juce::StretchableLayoutResizerBar,
-                                                 juce::SettableTooltipClient
+                                                 PointerTooltipClient
 {
     Divider (AudioVisualiserDashboard& dashboard, bool vertical)
         : StretchableLayoutResizerBar (&manager, 1, vertical), owner (dashboard), isVertical (vertical)
@@ -30,6 +31,7 @@ struct AudioVisualiserDashboard::Divider final : juce::StretchableLayoutResizerB
         setTooltip ("Drag to resize panels. Arrow keys adjust the split; double-click resets it.");
         setWantsKeyboardFocus (true);
     }
+    juce::Rectangle<int> tooltipArea() const override { return getLocalArea (&owner, owner.getLocalBounds()); }
     void hasBeenMoved() override
     {
         if (! isEnabled()) return;
@@ -262,9 +264,8 @@ void AudioVisualiserDashboard::beginPanelDrag (const juce::String& id, const juc
     dragHost = getTopLevelComponent();
     dragInput = event.source;
     releasedOutside.reset();
-    const auto header = tile->view.getLocalBounds().withHeight (32);
-    auto image = tile->view.createComponentSnapshot (header);
-    startDragging (id, &tile->view, juce::ScaledImage (image), true, nullptr, &event.source);
+    const auto image = tile->view.createPanelDragImage (juce::Desktop::getInstance().getDisplays().displays);
+    startDragging (id, &tile->view, image, true, nullptr, &event.source);
     startTimerHz (30);
     repaint();
 }

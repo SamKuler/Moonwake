@@ -2,7 +2,9 @@
 
 #include "audio/VisualiserFrequencyScale.h"
 
-enum class VisualiserTap { output, input };
+// Stored in panel and window preferences.
+enum class VisualiserTap { output = 0, input = 1, monitor = 2 };
+inline constexpr std::array visualiserTaps { VisualiserTap::input, VisualiserTap::output, VisualiserTap::monitor };
 enum class SignalPalette { theme, monochrome, ice, ember, violet, inferno, viridis, phosphor };
 enum class SpectrogramMode { flat, waterfall };
 enum class SpectrumMode { curve, bars };

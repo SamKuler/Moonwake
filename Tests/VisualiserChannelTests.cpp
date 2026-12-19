@@ -117,6 +117,84 @@ public:
             surround.setVisible (third, false);
             expect (master.beginBlock() == 0 && source.visualiser().beginBlock() == 0);
         }
+        beginTest ("Monitor follows device channels while Input and Master retain their own samples and peaks");
+        {
+            AudioVisualiser master, source, monitor;
+            master.prepare (48000, toAudioChannelSet (OutputLayout::sevenOneTwo));
+            source.prepare (48000, toAudioChannelSet (OutputLayout::fiveOne));
+            monitor.prepare (48000, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (master, &source, &monitor);
+            AudioVisualiserDisplay mix (feed), original (feed), device (feed);
+            ChannelObserver a, b, c;
+            mix.selectPair ({ 8, 9 });
+            original.selectTap (VisualiserTap::input);
+            auto options = device.options();
+            options.tap = VisualiserTap::monitor;
+            options.peakHold = true;
+            device.setOptions (options);
+            mix.setVisible (a, true);
+            original.setVisible (b, true);
+            device.setVisible (c, true);
+
+            const auto surround = channelSignal (10);
+            auto rendered = channelSignal (2);
+            rendered.applyGain (0.125f);
+            master.push (surround, 0, surround.getNumSamples(), master.beginBlock());
+            source.push (surround, 0, surround.getNumSamples(), source.beginBlock());
+            monitor.push (rendered, 0, rendered.getNumSamples(), monitor.beginBlock());
+            awaitChannelFrame (mix, feed);
+            awaitChannelFrame (original, feed);
+            awaitChannelFrame (device, feed);
+            expect (mix.availableChannels().size() == 10 && original.availableChannels().size() == 6
+                    && device.availableChannels().size() == 2);
+            expect (! mix.raw().empty() && ! original.raw().empty() && ! device.raw().empty());
+            if (! mix.raw().empty() && ! original.raw().empty() && ! device.raw().empty())
+            {
+                const int last = rendered.getNumSamples() - 1;
+                expectWithinAbsoluteError (mix.raw().back()[1], surround.getSample (9, last), 1.e-6f);
+                expectWithinAbsoluteError (original.raw().back()[1], surround.getSample (1, last), 1.e-6f);
+                expectWithinAbsoluteError (device.raw().back()[1], rendered.getSample (1, last), 1.e-6f);
+            }
+            expect (device.snapshot().peakHolds.size() == 1 && original.snapshot().peakHolds.empty());
+            expect (&device.snapshot() == &feed.snapshot (VisualiserTap::monitor));
+
+            original.setFrozen (true);
+            const auto* held = &original.snapshot();
+            device.clear();
+            device.selectTap (VisualiserTap::input);
+            expect (monitor.beginBlock() == 0 && monitor.snapshot().peakHolds.empty());
+            expect (! device.history().empty() && source.snapshot().peakHolds.size() == 1);
+            mix.selectTap (VisualiserTap::monitor);
+            expect (master.beginBlock() == 0 && monitor.beginBlock() != 0);
+            expect (! mix.snapshot().inputAvailable && mix.raw().empty());
+            monitor.prepare (48000, toAudioChannelSet (OutputLayout::sevenOneTwo));
+            feed.poll();
+            expect (mix.snapshot().inputAvailable && mix.availablePair() == VisualiserChannelPair { 8, 9 });
+            monitor.release();
+            feed.poll();
+            expect (mix.tap() == VisualiserTap::monitor && mix.availableChannels().isEmpty());
+            expect (&original.snapshot() == held && ! device.history().empty());
+            mix.setVisible (a, false);
+            original.setVisible (b, false);
+            device.setVisible (c, false);
+        }
+        beginTest ("An absent analyser falls back to Master without losing the saved tap");
+        {
+            AudioVisualiser master, monitor;
+            master.prepare (48000, toAudioChannelSet (OutputLayout::fiveOne));
+            monitor.prepare (48000, juce::AudioChannelSet::stereo());
+            AudioVisualiserFeed feed (master, nullptr, &monitor);
+            AudioVisualiserDisplay display (feed);
+            ChannelObserver observer;
+            display.selectTap (VisualiserTap::input);
+            display.setVisible (observer, true);
+            expect (display.tap() == VisualiserTap::output && display.options().tap == VisualiserTap::input);
+            expect (display.availableChannels().size() == 6 && monitor.beginBlock() == 0);
+            display.selectTap (VisualiserTap::monitor);
+            expect (display.availableChannels().size() == 2 && master.beginBlock() == 0 && monitor.beginBlock() != 0);
+            display.setVisible (observer, false);
+            expect (monitor.beginBlock() == 0);
+        }
         beginTest ("Independent panels retain actual channel pairs across stereo and surround layouts");
         for (const auto layout : { OutputLayout::stereo, OutputLayout::fiveOne, OutputLayout::fiveOneTwo, OutputLayout::sevenOneTwo })
         {
@@ -425,9 +503,19 @@ public:
         for (int block = 0; block < 40; ++block) append();
         expect (display.history().size() > 150);
         expectEquals (display.snapshot().droppedFrames, uint64_t { 0 });
+        const auto path = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_SEAM_CAPTURES", {});
+        const auto saveCapture = [&] (const juce::Image& image, const juce::String& name)
+        {
+            if (path.isEmpty()) return;
+            const juce::File directory (path); directory.createDirectory();
+            auto output = directory.getChildFile (name + ".png").createOutputStream();
+            expect (output && output->setPosition (0) && output->truncate().wasOk()
+                    && juce::PNGImageFormat().writeImageToStream (image, *output));
+        };
         struct Size { int width; float scale; };
+        const std::array sizes { Size { 620, 1.f }, Size { 1240, 2.f }, Size { 2293, 1.5f } };
         for (const bool separate : { false, true })
-        for (const auto size : { Size { 620, 1.f }, Size { 1240, 2.f }, Size { 2293, 1.5f } })
+        for (const auto size : sizes)
         {
             options.separateSpectrogramChannels = separate; display.setOptions (options);
             host.setSize (size.width, 360); plot.setBounds (host.getLocalBounds());
@@ -444,19 +532,79 @@ public:
                     if (before.getPixelAt (x, y) != after.getPixelAt (x, y)) ++different;
             expectEquals (different, 0, "Wrapped history differs at " + juce::String (size.width)
                 + " points / " + juce::String (size.scale) + " scale / " + (separate ? "separate" : "combined"));
-            const auto path = juce::SystemStats::getEnvironmentVariable ("MOONWAKE_SEAM_CAPTURES", {});
-            if (path.isNotEmpty())
-            {
-                const juce::File directory (path); directory.createDirectory();
-                for (const auto& item : { std::pair { "wrapped", before }, std::pair { "rebuilt", after } })
-                {
-                    auto output = directory.getChildFile (juce::String (item.first) + "-" + juce::String (size.width)
-                        + (separate ? "-separate.png" : ".png")).createOutputStream();
-                    expect (output && output->setPosition (0) && output->truncate().wasOk()
-                            && juce::PNGImageFormat().writeImageToStream (item.second, *output));
-                }
-            }
+            const auto suffix = juce::String (size.width) + (separate ? "-separate" : "");
+            saveCapture (before, "wrapped-" + suffix);
+            saveCapture (after, "rebuilt-" + suffix);
         }
+
+        beginTest ("Transients follow the sample cursor across partial hops, ring wrap and two-row updates");
+        analyser.reset();
+        options.separateSpectrogramChannels = false;
+        options.palettes[0] = SignalPalette::monochrome;
+        options.historyFrequency.levelRange = 120;
+        display.setOptions (options);
+        constexpr int hop = 48000 / AudioVisualiserSnapshot::framesPerSecond;
+        const int window = options.historySeconds * AudioVisualiserSnapshot::framesPerSecond;
+        // Start one hop before wrap. Separate impulses sample different alignments
+        // of the same FFT window with the device pixel grid.
+        const int start = AudioVisualiserSnapshot::fftSize + (2 * window - 2) * hop;
+        constexpr std::array offsets { 0, hop / 4, 3 * hop / 4, hop, 7 * hop / 4, 3 * hop };
+        juce::AudioBuffer<float> pcm (2, start + static_cast<int> (sizes.size()) * offsets.back());
+        pcm.clear();
+        constexpr int pulseCount = 7, spacing = 7 * hop;
+        for (int pulse = 0; pulse < pulseCount; ++pulse)
+        for (int channel = 0; channel < 2; ++channel)
+            pcm.setSample (channel, start - window / 2 * hop + (pulse - pulseCount / 2) * spacing, 1.f);
+        int sent = 0;
+        const auto advanceTo = [&] (int sample)
+        {
+            while (sent < sample)
+            {
+                const int count = std::min (sample - sent, 32000);
+                analyser.push (pcm, sent, count, analyser.beginBlock());
+                sent += count;
+                awaitChannelFrame (display, feed);
+            }
+        };
+        advanceTo (start);
+        for (const auto size : sizes)
+        {
+            host.setSize (size.width, 360); plot.setBounds (host.getLocalBounds());
+            const int initial = sent;
+            std::array<double, offsets.size()> centres {};
+            for (size_t i = 0; i < offsets.size(); ++i)
+            {
+                advanceTo (initial + offsets[i]);
+                const auto image = plot.createComponentSnapshot (plot.getLocalBounds(), true, size.scale);
+                saveCapture (image, "motion-" + juce::String (size.width) + "-" + juce::String (offsets[i]));
+                const int y = image.getHeight() / 2;
+                const int floor = image.getPixelAt (image.getWidth() / 4, y).getRed();
+                // Normalise each pulse independently. Native image resampling
+                // quantises the brightness of its edges as it crosses pixels.
+                int pulses = 0;
+                double total = 0, moment = 0;
+                for (int x = image.getWidth() / 4; x < 3 * image.getWidth() / 4; ++x)
+                {
+                    const int contrast = std::abs (image.getPixelAt (x, y).getRed() - floor);
+                    if (contrast == 0 && total > 0)
+                    {
+                        centres[i] += moment / total;
+                        ++pulses;
+                        total = moment = 0;
+                    }
+                    total += contrast;
+                    moment += x * contrast;
+                }
+                expectEquals (pulses, pulseCount, "All pulses must remain visible and distinct");
+                centres[i] /= pulseCount;
+            }
+            const double perHop = (centres.front() - centres.back()) / 3;
+            expect (perHop > 2, "History must move left");
+            for (size_t i = 1; i + 1 < offsets.size(); ++i)
+                expectWithinAbsoluteError (centres.front() - centres[i], perHop * offsets[i] / hop, 0.25,
+                    "Pulse displacement in pixels at width " + juce::String (size.width) + " after " + juce::String (offsets[i]) + " samples");
+        }
+        expectEquals (display.snapshot().droppedFrames, uint64_t { 0 });
         host.setVisible (false); plot.refreshVisibility(); host.removeFromDesktop(); host.setLookAndFeel (nullptr);
     }
 };

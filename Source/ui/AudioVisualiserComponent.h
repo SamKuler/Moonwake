@@ -29,6 +29,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     void refreshVisibility();
     juce::Point<int> minimumPlotSize();
+    [[nodiscard]] juce::ScaledImage createPanelDragImage (const juce::Array<juce::Displays::Display>&);
     void setTitleLeadingInset (int inset);
     std::function<void()> onTitleDrag, onReadoutLayoutChanged;
     std::function<void()> onExpand, onOpenWindow, onDuplicate, onRemove;
