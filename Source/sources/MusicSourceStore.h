@@ -7,10 +7,43 @@
 
 enum class MusicSourceProtocol { moonwake1, lxDesktop };
 
+struct WebsitePlaylists
+{
+    struct Item
+    {
+        juce::String id, name;
+        juce::StringArray tracks {};
+        juce::String category {};
+        // A preview from the visible website. Keep website image addresses out of the saved profile.
+        juce::String previewArtworkUrl {};
+        bool operator== (const Item&) const = default;
+    };
+    using Items = std::vector<Item>;
+    juce::String page, idPrefix, listClass;
+    juce::StringArray routes;
+    juce::String libraryPage, idFormat, loginClass, profileID, dailyPage, likedPage, savedPage;
+    juce::StringArray trackRoutes;
+    Items saved;
+    bool operator== (const WebsitePlaylists&) const = default;
+};
+
+struct MusicSourceAccount
+{
+    juce::String serviceUrl, clientId, scope;
+    bool adapted = false;
+    WebsitePlaylists website {};
+    juce::StringArray capabilities {};
+    bool usesWebsite() const { return website.page.isNotEmpty(); }
+    [[nodiscard]] bool isValid() const;
+    bool operator== (const MusicSourceAccount&) const = default;
+};
+
 struct MusicSourceProvider
 {
     juce::String name;
     juce::StringArray actions, qualities;
+    MusicSourceAccount account {};
+    [[nodiscard]] bool hasValidAccount (MusicSourceProtocol) const;
     bool operator== (const MusicSourceProvider&) const = default;
 };
 
@@ -45,6 +78,7 @@ struct MusicSourceConfiguration
     juce::int64 audioCacheBudget = RemoteAudioCache::defaultBudget;
     bool cacheCurrentTrack = true;
     int preloadTracks = 2;
+    juce::int64 artworkCacheBudget = 0; // Zero keeps online covers without a size limit.
 };
 
 class MusicSourceStore

@@ -19,6 +19,12 @@ public:
         juce::String location;
         juce::int64 bytes = 0;
     };
+    struct Partial
+    {
+        Entry entry;
+        juce::int64 received = 0;
+        juce::String representation, checksum;
+    };
 
     explicit WebDavOfflineStore (MusicSourceStore store)
         : configuration (std::move (store)), root (configuration.offlineAudioDirectory()) {}
@@ -27,6 +33,10 @@ public:
     static juce::String trackKey (const WebDavConnection&, const TrackSource&);
     [[nodiscard]] Audio open (const TrackSource&) const;
     [[nodiscard]] std::vector<Entry> entries() const;
+    [[nodiscard]] std::optional<Entry> entry (const juce::String& key) const;
+    [[nodiscard]] std::optional<Partial> partial (const juce::String& key) const;
+    [[nodiscard]] std::vector<Partial> interrupted() const;
+    juce::Result discardPartial (const juce::String& key) const;
     juce::Result recoverInterruptedWrites() const;
     juce::Result save (const WebDavConnection&, const TrackSource&, const juce::String& libraryId,
                        const juce::String& title, const SourceCredentials&, const std::atomic_bool&,

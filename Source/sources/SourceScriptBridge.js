@@ -56,9 +56,27 @@
         for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.length }
         return result
     }
-    let lastFailedHttpStatus
+    const catalogueActions = ['search','playlist','collections','artist','album','details']
+    const catalogueJob = catalogueActions.includes(job.action)
+    let lastFailedHttpStatus, actionRequests = 0, resumeAt = 0
+    const remainingDelay = () => resumeAt ? Math.max(0, Math.ceil((resumeAt - host.now()) / 1000)) : 0
+    function reportRateLimit(seconds = 30) {
+        if (catalogueJob && Number.isFinite(seconds) && seconds > 0)
+            resumeAt = Math.max(resumeAt, host.now() + Math.min(86400, Math.ceil(seconds)) * 1000)
+    }
+    const delayFor = value => {
+        const text = String(value ?? '').trim()
+        const seconds = /^\d+$/.test(text) ? Number(text) : (Date.parse(text) - Date.now()) / 1000
+        return Number.isFinite(seconds) ? Math.min(86400, Math.max(0, Math.ceil(seconds))) : 0
+    }
     function request(url, options, callback, lxResponse = false) {
         check(typeof callback === 'function', 'Expected an HTTP callback')
+        // Optional requests can fail while the extension still has a usable page.
+        if (remainingDelay()) {
+            const error = Object.assign(Error('Catalogue requests paused.'), { rateLimited:true })
+            Promise.resolve().then(() => callback(error, null, null)).catch(failed)
+            return () => {}
+        }
         options = options || {}
         const headers = Object.assign(Object.create(null), options.headers || {})
         const setType = type => {
@@ -80,6 +98,8 @@
                 setType('application/json')
         }
         const timeout = lxResponse ? (options.timeout ?? 60000) : (options.timeout ?? 10000)
+        const duringAction = started
+        if (duringAction) ++actionRequests
         const id = host.http(JSON.stringify({ url, headers, method: options.method || 'GET', timeout }), body,
             (error, statusCode, responseHeaders, data) => {
                 if (error) {
@@ -90,7 +110,11 @@
                         throw Error(error + ' Source HTTP callback failed: ' + errorText(callbackError))
                     }
                 }
-                if (statusCode >= 400) lastFailedHttpStatus = statusCode
+                if (duringAction && statusCode >= 400) lastFailedHttpStatus = statusCode
+                if (statusCode === 429 || statusCode === 503) {
+                    const hint = Object.entries(responseHeaders).find(([k]) => k.toLowerCase() === 'retry-after')
+                    reportRateLimit(delayFor(hint?.[1]) || (statusCode === 429 ? 30 : 0))
+                }
                 const type = Object.entries(responseHeaders).find(([k]) => k.toLowerCase() === 'content-type')?.[1] || ''
                 let content = data
                 try {
@@ -112,8 +136,26 @@
         const match = /^\s*\*?\s*@(name|description|version|author|homepage)\s+(.+?)\s*$/.exec(line)
         if (match) header[match[1]] = match[2]
     }
-    const actions = ['search','playlist','collections','artist','album','details','lyrics','artwork','resolve']
+    const actions = [...catalogueActions,'lyrics','artwork','resolve']
+    const accountActions = Object.freeze(['login','account','playlists','liked','daily','recommendations','logout'])
     const lxActions = { musicUrl:'resolve', lyric:'lyrics', pic:'artwork' }
+    const accountAdapters = new Map()
+    function checkAuthorization(auth) {
+        check(record(auth), 'Missing account authorization')
+        for (const step of ['start', 'poll', 'refresh']) {
+            if (step === 'refresh' && !Object.hasOwn(auth, step)) continue
+            const spec = auth[step]
+            check(record(spec) && typeof spec.path === 'string' && /^\/(?!\/)/.test(spec.path)
+                && !(Object.hasOwn(spec, 'json') && Object.hasOwn(spec, 'form')),
+                'Invalid account ' + step + ' request')
+            for (const key of ['form','json','fields','states']) {
+                if (Object.hasOwn(spec, key)) check(record(spec[key]), 'Invalid account ' + key)
+            }
+            if (step !== 'start') check(typeof spec.secretField === 'string'
+                && /^[A-Za-z0-9_.-]{1,128}$/.test(spec.secretField)
+                && !Object.hasOwn(spec.form || spec.json || {}, spec.secretField), 'Expected a host-supplied field')
+        }
+    }
     let manifest, handler, lxHandler, updateLog, updateUrl, failure, started = false, outcome
     const optional = (value,max,field) => value == null ? '' : string(value,max,field)
     const list = (values, options, label) => {
@@ -125,6 +167,40 @@
             unique.add(v)
         }
         return [...unique]
+    }
+    function playlistWebsite(web) {
+        const fields = ['page','routes','idPrefix','listClass','libraryPage','dailyPage','likedPage','savedPage',
+            'idFormat','loginClass','trackRoutes']
+        check(record(web) && Object.keys(web).every(k => fields.includes(k)), 'Invalid playlist website')
+        const routes = values => {
+            check(Array.isArray(values) && values.length <= 8, 'Invalid website routes')
+            return values.map(route => string(route, 256, 'website route'))
+        }
+        return {
+            page:string(web.page, 256, 'start path'),
+            routes:routes(web.routes),
+            idPrefix:optional(web.idPrefix, 64, 'playlist prefix'),
+            listClass:optional(web.listClass, 64, 'playlist group'),
+            libraryPage:optional(web.libraryPage, 256, 'library path'),
+            dailyPage:optional(web.dailyPage, 256, 'daily picks path'),
+            likedPage:optional(web.likedPage, 256, 'liked songs path'),
+            savedPage:optional(web.savedPage, 256, 'saved playlists path'),
+            idFormat:optional(web.idFormat, 32, 'playlist ID format'),
+            loginClass:optional(web.loginClass, 64, 'login marker'),
+            trackRoutes:Object.hasOwn(web, 'trackRoutes') ? routes(web.trackRoutes) : []
+        }
+    }
+    function accountCapabilities(values, { adapted, website }) {
+        const required = ['login', 'playlists', 'logout']
+        const result = list(values, accountActions, 'account capabilities')
+        check(required.every(name => result.includes(name)), 'Account capabilities require login, playlists and logout')
+        if (website) {
+            check(!result.includes('account') && !result.includes('recommendations'), 'Unsupported website account capabilities')
+            check(!result.includes('liked') || website.likedPage || website.listClass, 'Liked songs require a page or playlist group')
+            check(!website.likedPage || result.includes('liked'), 'Declare liked to use likedPage')
+            check(result.includes('daily') === Boolean(website.dailyPage), 'Declare daily and dailyPage together')
+        } else if (!adapted) check(result.length === required.length, 'Unsupported device account capabilities')
+        return result
     }
     function register(protocol, info, fn) {
         if (manifest) { failure = 'Duplicate or ambiguous source registration'; throw Error(failure) }
@@ -139,7 +215,34 @@
             check(supported.length, 'Provider must declare actions')
             const name = string(p.name, 256, 'provider name')
             check(name.trim(), 'Missing provider name')
-            return { id:p.id, name, actions:supported, qualities:list(p.qualities ?? [], null, 'provider qualities') }
+            const provider = { id:p.id, name, actions:supported, qualities:list(p.qualities ?? [], null, 'provider qualities') }
+            if (Object.hasOwn(p, 'account')) {
+                const account = p.account
+                check(protocol === 'moonwake1' && record(account)
+                    && Object.keys(account).every(k => ['serviceUrl', 'clientId', 'scope', 'adapter', 'website', 'capabilities'].includes(k)),
+                    'Invalid account declaration')
+                const adapted = Object.hasOwn(account, 'adapter')
+                const website = Object.hasOwn(account, 'website')
+                if (website) check(!adapted && !Object.hasOwn(account, 'clientId') && !Object.hasOwn(account, 'scope'),
+                    'Invalid playlist website')
+                if (adapted) {
+                    const a = account.adapter
+                    check(record(a) && typeof a.request === 'function' && typeof a.map === 'function',
+                        'Account adapter requires authorization, request and map')
+                    checkAuthorization(a.authorization)
+                    accountAdapters.set(p.id, a)
+                }
+                provider.account = {
+                    serviceUrl:string(account.serviceUrl, 2048, 'account service URL'),
+                    clientId:(adapted || website) && !Object.hasOwn(account,'clientId') ? '' : string(account.clientId, 256, 'public client ID'),
+                    scope:Object.hasOwn(account, 'scope') ? string(account.scope, 512, 'account scope') : '',
+                    adapted
+                }
+                if (website) provider.account.website = playlistWebsite(account.website)
+                if (Object.hasOwn(account, 'capabilities'))
+                    provider.account.capabilities = accountCapabilities(account.capabilities, provider.account)
+            }
+            return provider
         })
         const name = string(info.name, 256, 'source name')
         check(name.trim(), 'Missing source name')
@@ -147,7 +250,8 @@
             description:optional(info.description,4096,'description'), homepage:optional(info.homepage,2048,'homepage'), providers }
         handler = fn
     }
-    globalThis.moonwake = Object.freeze({ version:'1.0.0', request, utils, register:(info,fn) => register('moonwake1', info, fn) })
+    globalThis.moonwake = Object.freeze({ version:host.apiVersion, accountActions, request, reportRateLimit, utils,
+        register:(info,fn) => register('moonwake1', info, fn) })
     globalThis.lx = Object.freeze({
         version:'2.0.0', env:'desktop', currentScriptInfo:Object.freeze({ ...header, rawScript }), EVENT_NAMES,
         request:(url, options, callback) => request(url, options, callback, true), utils,
@@ -165,6 +269,7 @@
             check(event === EVENT_NAMES.inited && record(payload?.sources), 'Invalid LX initialization')
             const providers = Object.entries(payload.sources).map(([key,p]) => {
                 check(p?.type === 'music', 'Invalid LX provider type')
+                check(!Object.hasOwn(p, 'account'), 'Account access requires a Moonwake provider')
                 const declared = list(p.actions, Object.keys(lxActions), 'LX actions')
                 const qualities = list(p.qualitys, key === 'local' ? [] : null, 'LX qualities')
                 return { id:key, name:p.name || key, actions:declared.map(a => lxActions[a]), qualities }
@@ -209,14 +314,36 @@
         }
     }
     const errorText = e => String(e?.message || e || 'Source script failed').slice(0,1024)
+    const failed = error => {
+        failure = errorText(error)
+        if (Number.isFinite(error?.retryAfterSeconds)) reportRateLimit(error.retryAfterSeconds)
+        if (error?.rateLimited === true && !resumeAt) reportRateLimit()
+    }
     const serialize = value => {
         const text = JSON.stringify(value)
         check(typeof text === 'string' && text.length <= limit, 'Source result exceeds 8 MiB')
         return text
     }
     const failedResult = () => {
+        // A multi-request resolver can recover from a missing resource and fail for another reason.
+        if (job.action === 'resolve' && actionRequests === 1 && lastFailedHttpStatus === 410)
+            return JSON.stringify({ error:manifest.name + ' (HTTP 410): The requested playback resource is gone. '
+                + 'Update the extension or choose another playback source in Music Sources.', retryAfterSeconds:remainingDelay() })
         const suffix = lastFailedHttpStatus === undefined ? '' : ' Last failed source response: HTTP ' + lastFailedHttpStatus + '.'
-        return JSON.stringify({ error:failure.slice(0, 1024 - suffix.length) + suffix })
+        return JSON.stringify({ error:failure.slice(0, 1024 - suffix.length) + suffix, retryAfterSeconds:remainingDelay() })
+    }
+    async function adaptAccount(provider, params) {
+        const adapter = accountAdapters.get(provider.id)
+        check(provider.account?.adapted && adapter, 'Account adapter unavailable')
+        const {step, ...input} = params
+        if (step === 'authorization') return adapter.authorization
+        const { capabilities } = provider.account
+        check(input.action === 'playlist' || (capabilities
+            ? input.action !== 'login' && input.action !== 'logout' && capabilities.includes(input.action)
+            : input.action === 'collections'), 'Undeclared account action')
+        if (step === 'request') return adapter.request(input)
+        if (step === 'map') return adapter.map(input)
+        throw Error('Unknown account operation')
     }
     return function poll() {
         if (!failure && outcome === undefined) runTimers()
@@ -228,18 +355,20 @@
                 if (!job.action) outcome = serialize({ value:manifest, updateLog, updateUrl })
                 else {
                     const p = manifest.providers.find(p => p.id === job.provider)
-                    check(job.protocol === manifest.protocol && p?.actions.includes(job.action), 'Undeclared source action')
+                    const account = job.action === '$account' && manifest.protocol === 'moonwake1' && p?.account?.adapted
+                    check(job.protocol === manifest.protocol && (account || p?.actions.includes(job.action)), 'Undeclared source action')
                     if (job.action === 'resolve' && job.params.quality) check(p.qualities.includes(job.params.quality), 'Undeclared source quality')
                     if (manifest.protocol === 'lxDesktop' && job.provider !== 'local' && job.action === 'resolve')
                         check(p.qualities.includes(job.params.quality), 'Choose a declared LX playback quality')
-                    const reply = handler({ provider:job.provider, action:job.action, params:job.params })
+                    const reply = account ? adaptAccount(p, job.params)
+                        : handler({ provider:job.provider, action:job.action, params:job.params })
                     check(typeof reply?.then === 'function', 'Source handler must return a Promise')
                     Promise.resolve(reply).then(value => {
                         check(value !== undefined, 'Source handler returned no result')
-                        outcome = serialize({ value, updateLog, updateUrl })
-                    }).catch(error => { failure = errorText(error) })
+                        outcome = serialize({ value, updateLog, updateUrl, retryAfterSeconds:remainingDelay() || undefined })
+                    }).catch(failed)
                 }
-            } catch (error) { failure = errorText(error) }
+            } catch (error) { failed(error) }
         }
         if (failure) { timers.clear(); return failedResult() }
         if (outcome !== undefined) timers.clear()

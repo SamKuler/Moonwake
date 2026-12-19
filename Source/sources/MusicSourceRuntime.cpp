@@ -35,7 +35,8 @@ MusicSourceJobResult<T> fail (juce::String error)
 template <typename T>
 MusicSourceJobResult<T> transfer (const JsonResult& result)
 {
-    return { {}, result.status, result.updateLog, result.updateUrl, result.peakResidentBytes, result.peakPhysicalFootprintBytes };
+    return { {}, result.status, result.updateLog, result.updateUrl, result.peakResidentBytes, result.peakPhysicalFootprintBytes,
+             result.responseBytes, result.retryAfterSeconds };
 }
 
 bool webUrl (const juce::var& value)
@@ -140,6 +141,10 @@ JsonResult supervise (const juce::File& runner, const juce::MemoryBlock& code, c
     result.status = sourceScriptResult::read (output.get(), static_cast<size_t> (info.st_size), job, envelope);
     if (result.status.failed()) return result;
     if (! envelope.isObject()) return fail<juce::var> ("Invalid source result envelope.");
+    result.responseBytes = static_cast<size_t> (info.st_size);
+    const auto& delay = envelope["retryAfterSeconds"];
+    if (delay.isInt() || delay.isInt64() || delay.isDouble())
+        result.retryAfterSeconds = static_cast<int> (juce::jlimit (0.0, 86400.0, static_cast<double> (delay)));
     if (envelope["error"].isString())
         result.status = juce::Result::fail (envelope["error"].toString().substring (0, 1024));
     else if (envelope.hasProperty ("value")) result.value = envelope["value"];
@@ -251,6 +256,58 @@ MusicSourceJobResult<ImportedMusicSource> MusicSourceRuntime::inspect (const juc
             return fail<ImportedMusicSource> ("Invalid source provider descriptor.");
         if (descriptor.actions.contains ("collections") && ! descriptor.actions.contains ("playlist"))
             return fail<ImportedMusicSource> ("Collection browsing requires the playlist action.");
+        if (item.hasProperty ("account"))
+        {
+            const auto& account = item["account"];
+            const auto* object = account.getDynamicObject();
+            const bool website = account.hasProperty ("website");
+            const bool declared = account.hasProperty ("capabilities");
+            if (! object || object->getProperties().size() != 4 + int (website) + int (declared)
+                || ! account["adapted"].isBool() || ! account["serviceUrl"].isString()
+                || ! account["clientId"].isString() || ! account["scope"].isString())
+                return fail<ImportedMusicSource> ("Invalid provider account declaration.");
+            auto url = account["serviceUrl"].toString();
+            if (url.endsWithChar ('/')) url = url.dropLastCharacters (1);
+            descriptor.account = { url, account["clientId"].toString(), account["scope"].toString(), bool (account["adapted"]) };
+            if (declared && (! stringList (account["capabilities"], descriptor.account.capabilities)
+                             || descriptor.account.capabilities.isEmpty()))
+                return fail<ImportedMusicSource> ("Invalid account capabilities.");
+            if (website)
+            {
+                const auto& value = account["website"];
+                const auto* fields = value.getDynamicObject();
+                auto& web = descriptor.account.website;
+                const auto readString = [&] (const juce::Identifier& key, juce::String& target)
+                {
+                    if (! value[key].isString()) return false;
+                    target = value[key].toString();
+                    return true;
+                };
+                const auto readRoutes = [] (const juce::var& list, juce::StringArray& routes)
+                {
+                    const auto* entries = list.getArray();
+                    if (! entries || entries->size() > 8) return false;
+                    for (const auto& entry : *entries)
+                    {
+                        if (! entry.isString()) return false;
+                        routes.add (entry.toString());
+                    }
+                    return true;
+                };
+                if (! fields || fields->getProperties().size() != 11
+                    || ! readString ("page", web.page) || ! readString ("idPrefix", web.idPrefix)
+                    || ! readString ("listClass", web.listClass) || ! readString ("loginClass", web.loginClass)
+                    || ! readString ("libraryPage", web.libraryPage) || ! readString ("dailyPage", web.dailyPage)
+                    || ! readString ("likedPage", web.likedPage) || ! readString ("savedPage", web.savedPage)
+                    || ! readString ("idFormat", web.idFormat)
+                    || ! readRoutes (value["routes"], web.routes) || ! readRoutes (value["trackRoutes"], web.trackRoutes))
+                    return fail<ImportedMusicSource> ("Invalid playlist website.");
+                if (! web.trackRoutes.isEmpty() && ! descriptor.actions.contains ("details"))
+                    return fail<ImportedMusicSource> ("Website track links require the details action.");
+            }
+            if (! descriptor.hasValidAccount (source.protocol))
+                return fail<ImportedMusicSource> ("Check the HTTPS account settings and declare collections and playlist.");
+        }
         for (const auto& action : descriptor.actions)
             if (! knownActions.contains (action)) return fail<ImportedMusicSource> ("Unsupported source action.");
     }
@@ -264,9 +321,20 @@ JsonResult invokeSource (const juce::File& executable, const ImportedMusicSource
 {
     const auto it = source.providers.find (provider);
     if (! source.enabled || source.digest.isEmpty()) return fail<juce::var> ("Enable an inspected music source first.");
-    if (it == source.providers.end() || ! it->second.actions.contains (action))
+    if (it == source.providers.end() || (action == "$account"
+        ? ! it->second.account.adapted || ! it->second.hasValidAccount (source.protocol)
+        : ! it->second.actions.contains (action)))
         return fail<juce::var> ("Source does not declare the requested provider and action.");
     if (! params.isObject()) return fail<juce::var> ("Expected source request parameters.");
+    if (action == "$account" && params["step"] != "authorization")
+    {
+        const auto& capabilities = it->second.account.capabilities;
+        const auto operation = params["action"].toString();
+        const bool allowed = operation == "playlist" || (capabilities.isEmpty() ? operation == "collections"
+            : operation != "login" && operation != "logout" && capabilities.contains (operation));
+        if (! allowed || ! params["action"].isString() || (params["step"] != "request" && params["step"] != "map"))
+            return fail<juce::var> ("Undeclared account action.");
+    }
     if (action == "resolve" && params["quality"].toString().isNotEmpty()
         && ! it->second.qualities.contains (params["quality"].toString()))
         return fail<juce::var> ("Source does not support the requested quality.");
@@ -288,9 +356,23 @@ MusicSourceJobResult<juce::var> MusicSourceRuntime::invoke (const ImportedMusicS
     const juce::String& action, const juce::var& params, const std::atomic_bool& cancelled) const
 {
     const Job job { cancelled };
+    if (action == "$account") return fail<juce::var> ("Choose a public music source action.");
     return publish (invokeSource (executable, source, provider, action, params, job), job);
 }
 
+#if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
+MusicSourceJobResult<juce::var> MusicSourceRuntime::accountAdapter (const ImportedMusicSource& source, const juce::String& provider,
+    const juce::var& params, const std::atomic_bool& cancelled) const
+{
+    const Job job { cancelled };
+    auto result = invokeSource (executable, source, provider, "$account", params, job);
+    // Provider errors and update notices may contain personal catalogue data.
+    if (result.status.failed()) return fail<juce::var> ("Account adapter failed. Check the installed extension.");
+    result.updateLog.clear();
+    result.updateUrl.clear();
+    return publish (std::move (result), job);
+}
+#endif
 MusicSourceJobResult<ResolvedMusicResource> MusicSourceRuntime::resolve (const ImportedMusicSource& source, const TrackSource& track,
     const juce::String& quality, const juce::var& publicMusicInfo, const std::atomic_bool& cancelled) const
 {

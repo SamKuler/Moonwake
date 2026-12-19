@@ -2,6 +2,7 @@
 #include "fixtures/LoopbackHttp.h"
 
 #if JUCE_MAC
+#include <sys/socket.h>
 namespace
 {
 SourceHttpRequest httpRequest (const juce::String& address)
@@ -193,6 +194,45 @@ private:
         expect (forwarded.containsIgnoreCase ("Range: bytes=0-3"));
         expect (forwarded.containsIgnoreCase ("If-Range: \"version\""));
 
+        beginTest ("POST to an audio CDN follows a 302 as a clean GET on both transports");
+        for (const bool useCurl : { false, true })
+        {
+            LoopbackHttp cdn (LoopbackHttp::reply ("206 Partial Content", "song", "Content-Range: bytes 0-3/4\r\n"));
+            LoopbackHttp gateway (LoopbackHttp::reply ("302 Found", "discard",
+                "Location: " + cdn.address() + "/stream?sig=a%2Bb%3D#player\r\n"));
+            auto audio = httpRequest (gateway.address());
+            audio.allowInsecureHttp = useCurl;
+            audio.method = "POST";
+            audio.body.append ("private", 7);
+            audio.headers.set ("Authorization", "private");
+            audio.headers.set ("X-Source-Key", "private");
+            audio.headers.set ("Range", "bytes=0-3");
+            int streams = 0;
+            const auto final = SourceHttp::request (audio, nullptr, {
+                [&] (const SourceHttpResponse& head)
+                {
+                    ++streams;
+                    expectEquals (head.status, 206);
+                    return juce::String {};
+                }, {}
+            });
+            expect (final.error.isEmpty(), final.error);
+            expectEquals (streams, 1);
+            expectEquals (final.bytes.toString(), juce::String ("song"));
+            expect (gateway.waitForRequest().endsWith ("private"));
+            const auto get = cdn.waitForRequest();
+            expect (get.startsWith ("GET /stream?sig=a%2Bb%3D HTTP/") && get.containsIgnoreCase ("Range: bytes=0-3"));
+            expect (! get.contains ("private") && ! get.containsIgnoreCase ("Authorization:") && ! get.containsIgnoreCase ("X-Source-Key:"));
+
+            LoopbackHttp missing (LoopbackHttp::reply ("302 Found", "discard"));
+            audio.url = juce::URL::createWithoutParsing (missing.address());
+            const auto failed = SourceHttp::request (audio, nullptr, {
+                [&] (const SourceHttpResponse&) { ++streams; return juce::String ("Unexpected audio response."); }, {}
+            });
+            expect (failed.error.isNotEmpty() && failed.bytes.isEmpty());
+            expectEquals (streams, 1);
+        }
+
         beginTest ("Cross-origin body-bearing redirects are rejected before contacting the target");
         LoopbackHttp target (LoopbackHttp::reply ("200 OK", "unexpected"));
         LoopbackHttp postRedirect (LoopbackHttp::reply ("307 Temporary Redirect", {}, "Location: " + target.address() + "\r\n"));
@@ -265,6 +305,37 @@ private:
             [&] (const void*, size_t) { expect (false, "Rejected headers delivered body bytes"); return juce::String {}; }
         });
         expectEquals (rejection.error, juce::String ("Range rejected"));
+
+        beginTest ("Streaming timeouts renew with received data and stop stalled transfers");
+        for (const bool curl : { false, true })
+        {
+            LoopbackHttp slow ([] (juce::StreamingSocket& socket)
+            {
+                const int yes = 1;
+                setsockopt (socket.getRawSocketHandle(), SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof (yes));
+                const juce::String head = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 65536\r\n\r\n";
+                socket.write (head.toRawUTF8(), static_cast<int> (head.getNumBytesAsUTF8()));
+                const std::array<char, 8192> buffer {};
+                for (int i = 0; i < 8; ++i)
+                {
+                    juce::Thread::sleep (60);
+                    if (socket.write (buffer.data(), static_cast<int> (buffer.size())) <= 0) break;
+                }
+            });
+            request = httpRequest (slow.address());
+            request.allowInsecureHttp = curl;
+            request.timeoutOnInactivity = true;
+            request.timeoutMs = 300;
+            size_t bytes = 0;
+            SourceHttpSink sink { {}, [&] (const void*, size_t size) { bytes += size; return juce::String {}; } };
+            const auto streaming = SourceHttp::request (request, nullptr, sink);
+            expect (streaming.error.isEmpty(), streaming.error);
+            expectEquals (static_cast<int> (bytes), 65536);
+            LoopbackHttp idle ([] (juce::StreamingSocket&) { juce::Thread::sleep (300); });
+            request.url = juce::URL (idle.address());
+            request.timeoutMs = 80;
+            expect (SourceHttp::request (request, nullptr, sink).error.contains ("timed out"));
+        }
 
         beginTest ("A stalled HTTP response respects its deadline and either cancellation flag");
         const auto stalled = [] (juce::StreamingSocket&) { juce::Thread::sleep (250); };

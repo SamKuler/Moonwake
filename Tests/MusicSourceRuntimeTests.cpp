@@ -32,6 +32,154 @@ private:
         const auto fixtures = juce::File (MOONWAKE_SOURCE_DIR).getChildFile ("Tests/fixtures/sources");
         MusicSourceRuntime runtime (juce::File { MOONWAKE_RUNNER_PATH });
         std::atomic_bool cancelled { false };
+        beginTest ("Playlist providers expose only a public account declaration during inspection");
+        {
+            const auto inspect = [&] (const juce::String& account, const juce::String& actions = "'collections','playlist'")
+            {
+                juce::TemporaryFile file (".js");
+                expect (file.getFile().replaceWithText (
+                    "moonwake.register({name:'Archive', providers:[{id:'library',name:'Library',actions:["
+                    + actions + "],account:" + account + "}]},async()=>({items:[],nextCursor:null}));"));
+                return runtime.inspect (file.getFile(), cancelled);
+            };
+            auto direct = inspect ("{serviceUrl:'https://example.test:8443/v1/',clientId:'desktop',scope:'playlists.read user:read'}");
+            expect (direct.status.wasOk(), direct.status.getErrorMessage());
+            if (direct.status.wasOk())
+            {
+                const auto& account = direct.value.providers.at ("library").account;
+                expectEquals (account.serviceUrl, juce::String ("https://example.test:8443/v1"));
+                expectEquals (account.clientId, juce::String ("desktop"));
+                expectEquals (account.scope, juce::String ("playlists.read user:read"));
+                expect (account.capabilities.isEmpty());
+            }
+            const auto basic = "{serviceUrl:'https://example.test',clientId:'desktop'}";
+            expect (inspect (basic).status.wasOk());
+            expect (inspect (basic, "'playlist'").status.failed());
+            const auto website = inspect ("{serviceUrl:'https://example.test',website:{page:'/#/login',routes:['/playlist?id=']}}");
+            expect (website.status.wasOk() && website.value.providers.at ("library").account.usesWebsite(),
+                    website.status.getErrorMessage());
+            const auto libraryWebsite = R"JS({serviceUrl:'https://example.test',
+                capabilities:['login','playlists','liked','daily','logout'],website:{
+                page:'/login',libraryPage:'/#/my',likedPage:'/my/liked',savedPage:'/my/saved',dailyPage:'/today',
+                loginClass:'signed-in',idFormat:'alphanumeric',routes:['/songlist/gcid_'],
+                trackRoutes:['/song?id=','/n/ryqq_v2/songDetail/']}})JS";
+            const auto withDetails = "'collections','playlist','details'";
+            const auto library = inspect (libraryWebsite, withDetails);
+            expect (library.status.wasOk(), library.status.getErrorMessage());
+            if (library.status.wasOk())
+            {
+                const auto& web = library.value.providers.at ("library").account.website;
+                expect (web.libraryPage == "/#/my" && web.dailyPage == "/today" && web.likedPage == "/my/liked"
+                        && web.savedPage == "/my/saved" && web.loginClass == "signed-in" && web.idFormat == "alphanumeric");
+                expect (web.trackRoutes == juce::StringArray { "/song?id=", "/n/ryqq_v2/songDetail/" });
+                expect (web.profileID.isEmpty() && web.saved.empty());
+            }
+            expect (inspect (libraryWebsite).status.failed());
+            expect (inspect ("{serviceUrl:'https://example.test',website:{page:'/login',routes:[],listClass:'my-lists'},"
+                             "capabilities:['login','playlists','liked','logout']}").status.wasOk());
+            expect (inspect ("{serviceUrl:'https://example.test',website:{page:'/login',routes:[],listClass:'my-lists'},"
+                             "capabilities:['login','playlists','logout']}").status.wasOk());
+            expect (inspect ("{serviceUrl:'https://example.test',website:{page:'/',routes:['/list/'],likedPage:'/likes',dailyPage:'/today'}}").status.wasOk());
+            expect (inspect ("{serviceUrl:'https://example.test',clientId:'desktop',capabilities:['login','playlists','logout']}").status.wasOk());
+            for (const auto* capabilities : { "null", "[]", "['login','playlists']", "['login','playlists','logout','logout']",
+                                             "['login','playlists','logout','other']", "['login','playlists','logout','account']" })
+                expect (inspect (juce::String ("{serviceUrl:'https://example.test',clientId:'desktop',capabilities:")
+                                 + capabilities + "}").status.failed(), capabilities);
+            for (const auto* unavailable : { "account", "liked", "daily", "recommendations" })
+                expect (inspect (juce::String ("{serviceUrl:'https://example.test',website:{page:'/',routes:['/list/']},")
+                                 + "capabilities:['login','playlists','logout','" + unavailable + "']}").status.failed(), unavailable);
+            for (const auto* undeclared : { "likedPage", "dailyPage" })
+                expect (inspect (juce::String ("{serviceUrl:'https://example.test',website:{page:'/',routes:['/list/'],")
+                                 + undeclared + ":'/feed'},capabilities:['login','playlists','logout']}").status.failed(), undeclared);
+            for (const auto* field : { "libraryPage:'//other.test'", "dailyPage:'https://other.test/today'",
+                                       "likedPage:'//other.test/liked'", "savedPage:'//other.test/saved'",
+                                       "loginClass:'body input'", "idFormat:'url'", "trackRoutes:['//other.test/song/']",
+                                       "trackRoutes:Array(9).fill('/song/')", "profileID:'27e8c92924d1463d8bf8110bce9589b2'" })
+                expect (inspect (juce::String ("{serviceUrl:'https://example.test',website:{page:'/',routes:['/list/'],")
+                                 + field + "}}", withDetails).status.failed(), field);
+            for (const auto* invalid : {
+                    "null", "{}", "{serviceUrl:'http://example.test',clientId:'desktop'}",
+                    "{serviceUrl:'https://example.test',website:{page:'/login',routes:[]}}",
+                    "{serviceUrl:'https://example.test',website:{page:'//other.test',routes:['/list/']}}",
+                    "{serviceUrl:'https://example.test',website:{page:'/login',routes:['https://other.test/list/']}}",
+                    "{serviceUrl:'https://example.test',website:{page:'/login',routes:['/list/'],listClass:'body input'}}",
+                    "{serviceUrl:'https://example.test',website:{page:'/login',routes:['/list/'],saved:[{id:'1',name:'Fake'}]}}",
+                    "{serviceUrl:'https://example.test',clientId:'desktop',clientSecret:'private'}",
+                    "{serviceUrl:'https://example.test',clientId:8}",
+                    "{serviceUrl:'https://example.test',clientId:'desktop',scope:null}" })
+                expect (inspect (invalid).status.failed());
+        }
+
+        beginTest ("Account adapters receive declared reads while the host owns login and logout");
+        {
+            juce::TemporaryFile file (".js");
+            expect (file.getFile().replaceWithText (R"JS(
+                const account = {serviceUrl:'https://music.example',adapter:{
+                    authorization:{start:{path:'/new'},poll:{path:'/check',secretField:'ticket'}},
+                    request:({action}) => '/' + action, map:({action,data}) => ({action,data})
+                }}
+                const provider = (id, extra) => ({id, name:id, actions:['collections','playlist'], account:{...account,...extra}})
+                moonwake.register({name:'Library',providers:[
+                    provider('legacy',{}),
+                    provider('basic',{capabilities:['login','playlists','logout']}),
+                    provider('full',{capabilities:Object.isFrozen(moonwake.accountActions) ? moonwake.accountActions : []})
+                ]},async()=>({}))
+            )JS"));
+            auto installed = runtime.inspect (file.getFile(), cancelled);
+            if (installed.status.failed()) { expect (false, installed.status.getErrorMessage()); return; }
+            installed.value.enabled = true;
+            const auto& providers = installed.value.providers;
+            expect (providers.at ("legacy").account.capabilities.isEmpty());
+            expect (providers.at ("full").account.capabilities == juce::StringArray {
+                "login", "account", "playlists", "liked", "daily", "recommendations", "logout" });
+            const auto call = [&] (const char* provider, const char* step, const char* operation)
+            {
+                juce::var params (new juce::DynamicObject);
+                params.getDynamicObject()->setProperty ("step", step);
+                params.getDynamicObject()->setProperty ("action", operation);
+                return runtime.accountAdapter (installed.value, provider, params, cancelled);
+            };
+            for (const auto* operation : { "playlists", "playlist", "account", "liked", "daily", "recommendations" })
+            {
+                const auto request = call ("full", "request", operation);
+                expect (request.status.wasOk() && request.value.toString() == juce::String ("/") + operation, operation);
+                const auto mapped = call ("full", "map", operation);
+                expect (mapped.status.wasOk() && mapped.value["action"].toString() == operation, operation);
+            }
+            expect (call ("legacy", "request", "collections").status.wasOk());
+            expect (call ("legacy", "request", "playlists").status.failed());
+            expect (call ("basic", "map", "liked").status.failed());
+            for (const auto* operation : { "login", "logout", "collections" })
+                expect (call ("full", "request", operation).status.failed());
+        }
+
+        beginTest ("Account mapping runs offline while the public catalogue retains its declared network access");
+        {
+            LoopbackHttp server (LoopbackHttp::reply ("200 OK", "public"));
+            juce::TemporaryFile file (".js");
+            const auto script = juce::String (R"JS(
+                function load() {
+                    return new Promise((resolve, reject) => moonwake.request('LOCAL', {}, (error, response, body) =>
+                        error ? reject(error) : resolve({body})))
+                }
+                moonwake.register({name:'Offline',providers:[{
+                    id:'one', name:'One', actions:['collections','playlist'],
+                    account:{serviceUrl:'https://music.example',adapter:{
+                        authorization:{start:{path:'/new'},poll:{path:'/check',secretField:'ticket'}},
+                        request:()=>'/lists', map:load
+                    }}
+                }]},load)
+            )JS").replace ("LOCAL", server.address());
+            expect (file.getFile().replaceWithText (script));
+            auto installed = runtime.inspect (file.getFile(), cancelled);
+            expect (installed.status.wasOk(), installed.status.getErrorMessage());
+            installed.value.enabled = installed.value.allowInsecureHttp = true;
+            const auto params = juce::JSON::parse (R"({"step":"map","action":"collections","data":[]})");
+            expect (runtime.accountAdapter (installed.value, "one", params, cancelled).status.failed());
+            auto result = runtime.invoke (installed.value, "one", "collections", params, cancelled);
+            expect (result.status.wasOk() && result.value["body"].toString() == "public", result.status.getErrorMessage());
+        }
+
         beginTest ("Native catalogue actions preserve IDs, duplicate playlist entries and errors");
         auto native = runtime.inspect (fixtures.getChildFile ("catalogue.js"), cancelled);
         expect (native.status.wasOk(), native.status.getErrorMessage());
@@ -718,7 +866,7 @@ public:
             const juce::TemporaryFile script (".js");
             beginTest ("Initialise the LX HTTP fixture in the supervised runtime");
             expect (script.getFile().replaceWithText (R"JS(
-                moonwake.register({name:'LX HTTP fixture',providers:[{id:'fixture',name:'Fixture',actions:['details']}]},
+                moonwake.register({name:'LX HTTP fixture',providers:[{id:'fixture',name:'Fixture',actions:['details','resolve']}]},
                     async ({params}) => new Promise((resolve,reject) => {
                         lx.request(params.url, params.options || {}, (error,response,body) => {
                             if (error) return reject(error);
@@ -769,6 +917,19 @@ public:
             expect (longRejection.status.failed());
             expect (longRejection.status.getErrorMessage().length() <= 1024);
             expect (longRejection.status.getErrorMessage().contains ("HTTP 503"));
+
+            beginTest ("A retired playback resource fails once while the extension can still handle an HTTP error");
+            LoopbackHttp gone (LoopbackHttp::reply ("410 Gone", "unavailable"));
+            const auto rejected = juce::JSON::parse (R"({"rejectHttp":true})");
+            rejected.getDynamicObject()->setProperty ("url", gone.address());
+            const auto goneResult = runtime.invoke (source.value, "fixture", "resolve", rejected, cancelled);
+            expect (goneResult.status.failed() && goneResult.retryAfterSeconds == 0);
+            expect (goneResult.status.getErrorMessage().contains ("HTTP 410"));
+            LoopbackHttp fallback (LoopbackHttp::reply ("410 Gone", "unavailable"));
+            auto accepted = juce::JSON::parse (R"({"rejectHttp":false})");
+            accepted.getDynamicObject()->setProperty ("url", fallback.address());
+            const auto handledGone = runtime.invoke (source.value, "fixture", "resolve", accepted, cancelled);
+            expect (handledGone.status.wasOk() && static_cast<int> (handledGone.value["status"]) == 410);
 
             beginTest ("Default LX HTTP waits beyond ten seconds within the supervised job deadline");
             LoopbackHttp late ([] (juce::StreamingSocket& socket)

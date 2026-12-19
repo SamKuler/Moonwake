@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <string_view>
 
 namespace sourceScriptResult
 {
@@ -24,6 +25,7 @@ struct Job
 };
 
 #if JUCE_MAC
+juce::Result decode (std::string_view, const Job&, juce::var&, size_t nodeLimit = 65536);
 // The caller supplies an already measured, rewound helper output. Publish the
 // decoded value only after the same job that supervised the helper is checked.
 juce::Result read (FILE*, size_t bytes, const Job&, juce::var&, size_t nodeLimit = 65536);

@@ -150,10 +150,19 @@ juce::Result read (FILE* input, size_t bytes, const Job& job, juce::var& output,
             offset += size;
             if (auto status = job.check(); status.failed()) return status;
         }
+        return decode (text, job, output, nodeLimit);
+    }
+}
+
+juce::Result decode (std::string_view text, const Job& job, juce::var& output, size_t nodeLimit)
+{
+    @autoreleasepool
+    {
+        if (text.empty() || text.size() > sourceScriptLimits::json) return juce::Result::fail ("Invalid source result size.");
         if (! moonwake::isStrictUtf8 (text)) return juce::Result::fail ("Invalid source result UTF-8.");
         if (auto status = preflight (text, job, nodeLimit); status.failed()) return status;
         // Bound input bytes, nodes, object width and nesting before this synchronous system call.
-        auto* data = [NSData dataWithBytesNoCopy:text.data() length:text.size() freeWhenDone:NO];
+        auto* data = [NSData dataWithBytesNoCopy:const_cast<char*> (text.data()) length:text.size() freeWhenDone:NO];
         id tree = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         if (auto status = job.check(); status.failed()) return status;
         if (! tree) return juce::Result::fail ("Invalid source result JSON.");

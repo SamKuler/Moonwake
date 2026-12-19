@@ -1,4 +1,5 @@
 #include "MusicSourceStore.h"
+#include "SourceHttp.h"
 #include "TrackSource.h"
 #include "app/ProductPaths.h"
 
@@ -8,14 +9,134 @@
  #include <unistd.h>
 #endif
 
+bool MusicSourceAccount::isValid() const
+{
+    if (clientId.length() > 256 || (((! adapted && ! usesWebsite()) || clientId.isNotEmpty()) && ! TrackSource::isValidIdentifier (clientId))
+        || scope.length() > 512
+        || serviceUrl.length() > 2048 || ! serviceUrl.startsWithIgnoreCase ("https://") || serviceUrl.endsWithChar ('/'))
+        return false;
+    for (const auto& token : juce::StringArray::fromTokens (scope, " ", {}))
+        if (token.isEmpty() || ! token.containsOnly ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~:/"))
+            return false;
+
+    if (! capabilities.isEmpty())
+    {
+        if (! capabilities.contains ("login") || ! capabilities.contains ("playlists") || ! capabilities.contains ("logout")
+            || (website.likedPage.isNotEmpty() && ! capabilities.contains ("liked"))
+            || (website.dailyPage.isNotEmpty() && ! capabilities.contains ("daily")))
+            return false;
+        juce::StringArray allowed { "login", "playlists", "logout" };
+        if (adapted) allowed.add ("account");
+        if (adapted || website.likedPage.isNotEmpty() || website.listClass.isNotEmpty()) allowed.add ("liked");
+        if (adapted || website.dailyPage.isNotEmpty()) allowed.add ("daily");
+        if (adapted) allowed.add ("recommendations");
+        for (const auto& capability : capabilities)
+        {
+            const auto index = allowed.indexOf (capability);
+            if (index < 0) return false;
+            allowed.remove (index);
+        }
+    }
+
+    // The host appends endpoint paths. Keep the service root unambiguous
+    // across the manifest, the persisted configuration and the HTTP client.
+    const auto address = serviceUrl.substring (8);
+    const auto authority = address.upToFirstOccurrenceOf ("/", false, false);
+    if (authority.isEmpty() || ! authority.containsOnly ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.[]:"))
+        return false;
+    const auto separator = authority.lastIndexOfChar (':');
+    if (separator > authority.lastIndexOfChar (']'))
+    {
+        const auto port = authority.substring (separator + 1);
+        if (port.length() > 5 || ! port.containsOnly ("0123456789") || port.getIntValue() < 1 || port.getIntValue() > 65535)
+            return false;
+    }
+    for (const auto& part : juce::StringArray::fromTokens (address.fromFirstOccurrenceOf ("/", false, false), "/", {}))
+        if (part == "." || part == ".." || ! TrackSource::isValidIdentifier (part)) return false;
+    if (! SourceHttp::isHttpUrl (juce::URL::createWithoutParsing (serviceUrl), false)) return false;
+    if (! usesWebsite()) return website == WebsitePlaylists {};
+    const auto path = [] (const juce::String& s)
+    {
+        return s.startsWithChar ('/') && ! s.startsWith ("//") && s.length() <= 256
+            && s.containsOnly ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_.-#?=&~");
+    };
+    const auto routesValid = [&] (const juce::StringArray& routes)
+    {
+        if (routes.size() > 8) return false;
+        for (const auto& route : routes)
+            if (! path (route) || (! route.endsWithChar ('/') && ! route.endsWithChar ('=') && ! route.endsWithChar ('_')))
+                return false;
+        return true;
+    };
+    constexpr auto wordChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+    const bool alphanumeric = website.idFormat == "alphanumeric";
+    if (adapted || clientId.isNotEmpty() || scope.isNotEmpty() || authority != address || ! path (website.page)
+        || (website.routes.isEmpty() && website.listClass.isEmpty())
+        || ! routesValid (website.routes) || ! routesValid (website.trackRoutes)
+        || (website.idFormat.isNotEmpty() && ! alphanumeric)
+        || website.idPrefix.length() > 64
+        || (website.idPrefix.isNotEmpty() && ! TrackSource::isValidIdentifier (website.idPrefix))) return false;
+    for (const auto& page : { website.libraryPage, website.dailyPage, website.likedPage, website.savedPage })
+        if (page.isNotEmpty() && ! path (page)) return false;
+    for (const auto& cssClass : { website.listClass, website.loginClass })
+        if (cssClass.length() > 64 || ! cssClass.containsOnly (wordChars)) return false;
+    if (website.profileID.isNotEmpty())
+    {
+        const juce::Uuid profile (website.profileID);
+        if (profile.isNull() || profile.toString() != website.profileID) return false;
+    }
+    std::unordered_set<std::string> ids;
+    for (const auto& item : website.saved)
+    {
+        if (item.id == "web.daily" || item.id == "web.liked")
+        {
+            if (item.tracks.isEmpty() || (item.id == "web.daily" ? website.dailyPage : website.likedPage).isEmpty())
+                return false;
+        }
+        else
+        {
+            const auto suffix = item.id.substring (website.idPrefix.length());
+            if (! item.id.startsWith (website.idPrefix) || suffix.isEmpty() || suffix.length() > (alphanumeric ? 128 : 32)
+                || ! suffix.containsOnly (alphanumeric ? wordChars : "0123456789") || suffix.containsOnly ("0"))
+                return false;
+        }
+        if (! ids.insert (item.id.toStdString()).second || ! item.name.containsNonWhitespaceChars() || item.name.length() > 256
+            || (item.category.isNotEmpty() && item.category != "Liked" && item.category != "Created"
+                && item.category != "Saved" && item.category != "Daily picks")
+            || (! item.tracks.isEmpty() && website.trackRoutes.isEmpty()) || item.tracks.size() > 10000) return false;
+        for (const auto& track : item.tracks)
+            if (track.isEmpty() || track.length() > 128 || ! track.containsOnly (wordChars)) return false;
+    }
+    return true;
+}
+
 namespace
 {
-constexpr int schemaVersion = 3;
+constexpr int schemaVersion = 3, accountSchemaVersion = 4, adapterSchemaVersion = 5, websiteSchemaVersion = 6,
+              websiteLibrarySchemaVersion = 7, capabilitiesSchemaVersion = 8;
 constexpr int maxConfigBytes = 2 * 1024 * 1024;
+
+int optionalAttributes (const juce::XmlElement& element, std::initializer_list<const char*> names)
+{
+    int count = 0;
+    for (const auto* name : names)
+        if (element.hasAttribute (name)) ++count;
+    return count;
+}
+
+// Inactive extensions survive a WebDAV edit even in a build without the script runtime.
+bool validDeclaration (const MusicSourceProvider& provider, MusicSourceProtocol protocol)
+{
+    return protocol == MusicSourceProtocol::moonwake1 && provider.actions.contains ("collections")
+        && provider.actions.contains ("playlist")
+        && (provider.account.website.trackRoutes.isEmpty() || provider.actions.contains ("details"))
+        && provider.account.isValid();
+}
 
 juce::Result validate (const MusicSourceConfiguration& configuration)
 {
     if (configuration.audioCacheBudget <= 0) return juce::Result::fail ("Choose a positive audio cache budget.");
+    if (configuration.artworkCacheBudget < 0) return juce::Result::fail ("Choose a valid online cover limit.");
     if (configuration.preloadTracks < 0 || configuration.preloadTracks > 5 || configuration.preloadTracks == 4)
         return juce::Result::fail ("Choose 0, 1, 2, 3 or 5 tracks to preload.");
     std::unordered_set<std::string> ids;
@@ -24,6 +145,7 @@ juce::Result validate (const MusicSourceConfiguration& configuration)
         if (! TrackSource::isValidIdentifier (connection.id) || ! ids.insert (connection.id.toStdString()).second
             || connection.name.trim().isEmpty() || WebDavClient::resourceUrl (connection, {}).isEmpty()
             || connection.username.containsChar (':')
+            || (connection.credentialId.isNotEmpty() && ! TrackSource::isValidIdentifier (connection.credentialId))
             || (connection.username.isEmpty() != connection.credentialId.isEmpty()))
             return juce::Result::fail ("Invalid or duplicate WebDAV connection.");
     }
@@ -39,10 +161,22 @@ juce::Result validate (const MusicSourceConfiguration& configuration)
             if (! TrackSource::isValidIdentifier (provider) || descriptor.name.trim().isEmpty()
                 || descriptor.actions.isEmpty() || descriptor.actions.contains ({}) || descriptor.qualities.contains ({}))
                 return juce::Result::fail ("Invalid imported music source capabilities.");
+            if (descriptor.account != MusicSourceAccount {} && ! validDeclaration (descriptor, source.protocol))
+                return juce::Result::fail ("Invalid music source account configuration.");
         }
     }
     return juce::Result::ok();
 }
+}
+
+bool MusicSourceProvider::hasValidAccount (MusicSourceProtocol protocol) const
+{
+   #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
+    return validDeclaration (*this, protocol);
+   #else
+    juce::ignoreUnused (protocol);
+    return false;
+   #endif
 }
 
 MusicSourceStore::MusicSourceStore()
@@ -64,11 +198,12 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
     const auto content = file.loadFileAsString();
     const auto root = content.contains ("<!DOCTYPE") ? nullptr : juce::XmlDocument::parse (content);
     if (root == nullptr || ! root->hasTagName ("MusicSources")
-        || (root->getIntAttribute ("version") < 1 || root->getIntAttribute ("version") > schemaVersion))
+        || (root->getIntAttribute ("version") < 1 || root->getIntAttribute ("version") > capabilitiesSchemaVersion))
         return juce::Result::fail ("Unsupported music source configuration.");
 
     MusicSourceConfiguration restored;
     if (root->hasAttribute ("audioCacheBytes")) restored.audioCacheBudget = root->getStringAttribute ("audioCacheBytes").getLargeIntValue();
+    restored.artworkCacheBudget = root->getStringAttribute ("artworkCacheBytes").getLargeIntValue();
     restored.cacheCurrentTrack = root->getBoolAttribute ("cacheCurrentTrack", true);
     restored.preloadTracks = root->getIntAttribute ("preloadTracks", 2);
     for (const auto* entry : root->getChildIterator())
@@ -121,14 +256,73 @@ juce::Result MusicSourceStore::load (MusicSourceConfiguration& configuration) co
                 auto& descriptor = position->second;
                 descriptor.name = legacy ? position->first : provider->getStringAttribute ("name");
                 if (legacy) descriptor.actions.add ("resolve");
-                for (const auto* quality : provider->getChildIterator())
+                for (const auto* field : provider->getChildIterator())
                 {
-                    if (! legacy && quality->hasTagName ("Action"))
-                        descriptor.actions.addIfNotAlreadyThere (quality->getStringAttribute ("id"));
-                    else if (quality->hasTagName ("Quality"))
-                        descriptor.qualities.addIfNotAlreadyThere (quality->getStringAttribute ("id"));
+                    if (! legacy && field->hasTagName ("Action"))
+                    {
+                        descriptor.actions.addIfNotAlreadyThere (field->getStringAttribute ("id"));
+                        continue;
+                    }
+                    if (field->hasTagName ("Quality"))
+                    {
+                        descriptor.qualities.addIfNotAlreadyThere (field->getStringAttribute ("id"));
+                        continue;
+                    }
+                    const bool declared = root->getIntAttribute ("version") >= capabilitiesSchemaVersion
+                                       && field->hasAttribute ("capabilities");
+                    if (root->getIntAttribute ("version") >= websiteSchemaVersion && field->hasTagName ("Website"))
+                    {
+                        const bool extended = root->getIntAttribute ("version") >= websiteLibrarySchemaVersion;
+                        const auto extra = extended ? optionalAttributes (*field, { "libraryPage", "dailyPage", "likedPage", "savedPage",
+                                                                                   "idFormat", "loginClass", "trackRoutes", "profileID" }) : 0;
+                        if (descriptor.account.serviceUrl.isNotEmpty()
+                            || field->getNumAttributes() != 4 + int (field->hasAttribute ("listClass")) + extra + int (declared)
+                            || field->getStringAttribute ("serviceUrl").isEmpty() || field->getStringAttribute ("page").isEmpty()
+                            || ! field->hasAttribute ("idPrefix") || ! field->hasAttribute ("routes"))
+                            return juce::Result::fail ("Invalid playlist website.");
+                        descriptor.account.serviceUrl = field->getStringAttribute ("serviceUrl");
+                        auto& web = descriptor.account.website;
+                        web.page = field->getStringAttribute ("page");
+                        web.idPrefix = field->getStringAttribute ("idPrefix");
+                        web.listClass = field->getStringAttribute ("listClass");
+                        web.routes = juce::StringArray::fromTokens (field->getStringAttribute ("routes"), "|", {});
+                        web.libraryPage = field->getStringAttribute ("libraryPage");
+                        web.dailyPage = field->getStringAttribute ("dailyPage");
+                        web.likedPage = field->getStringAttribute ("likedPage");
+                        web.savedPage = field->getStringAttribute ("savedPage");
+                        web.idFormat = field->getStringAttribute ("idFormat");
+                        web.loginClass = field->getStringAttribute ("loginClass");
+                        web.profileID = field->getStringAttribute ("profileID");
+                        web.trackRoutes = juce::StringArray::fromTokens (field->getStringAttribute ("trackRoutes"), "|", {});
+                        for (const auto* row : field->getChildIterator())
+                        {
+                            const auto attributes = extended ? optionalAttributes (*row, { "category", "tracks" }) : 0;
+                            if (! row->hasTagName ("Playlist") || row->getNumAttributes() != 2 + attributes || row->getFirstChildElement())
+                                return juce::Result::fail ("Invalid website playlist.");
+                            web.saved.push_back ({ row->getStringAttribute ("id"), row->getStringAttribute ("name"),
+                                                   juce::StringArray::fromTokens (row->getStringAttribute ("tracks"), "|", {}),
+                                                   row->getStringAttribute ("category") });
+                        }
+                    }
+                    else if (root->getIntAttribute ("version") >= accountSchemaVersion && field->hasTagName ("Account"))
+                    {
+                        const bool adapted = root->getIntAttribute ("version") >= adapterSchemaVersion
+                                          && field->getStringAttribute ("adapter") == "1";
+                        if (descriptor.account.serviceUrl.isNotEmpty() || field->getFirstChildElement() != nullptr
+                            || field->getNumAttributes() != (field->hasAttribute ("scope") ? 3 : 2) + int (adapted) + int (declared)
+                            || field->getStringAttribute ("serviceUrl").isEmpty() || ! field->hasAttribute ("clientId"))
+                            return juce::Result::fail ("Invalid music source account declaration.");
+                        descriptor.account = { field->getStringAttribute ("serviceUrl"), field->getStringAttribute ("clientId"),
+                                               field->getStringAttribute ("scope"), adapted };
+                    }
                     else
-                        return juce::Result::fail ("Invalid imported music source quality.");
+                        return juce::Result::fail ("Invalid imported music source provider field.");
+                    if (declared)
+                    {
+                        descriptor.account.capabilities = juce::StringArray::fromTokens (field->getStringAttribute ("capabilities"), "|", {});
+                        if (descriptor.account.capabilities.isEmpty())
+                            return juce::Result::fail ("Invalid account capabilities.");
+                    }
                 }
             }
             restored.importedSources.push_back (std::move (source));
@@ -156,6 +350,7 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
     juce::XmlElement root ("MusicSources");
     root.setAttribute ("version", schemaVersion);
     root.setAttribute ("audioCacheBytes", juce::String (configuration.audioCacheBudget));
+    root.setAttribute ("artworkCacheBytes", juce::String (configuration.artworkCacheBudget));
     root.setAttribute ("cacheCurrentTrack", configuration.cacheCurrentTrack);
     root.setAttribute ("preloadTracks", configuration.preloadTracks);
     for (const auto& [provider, preference] : configuration.preferences)
@@ -203,6 +398,46 @@ juce::Result MusicSourceStore::save (const MusicSourceConfiguration& configurati
                 node->createNewChildElement ("Action")->setAttribute ("id", action);
             for (const auto& format : descriptor.qualities)
                 node->createNewChildElement ("Quality")->setAttribute ("id", format);
+            if (descriptor.account.serviceUrl.isEmpty()) continue;
+            const auto& capabilities = descriptor.account.capabilities;
+            const auto version = ! capabilities.isEmpty() ? capabilitiesSchemaVersion
+                               : descriptor.account.usesWebsite() ? websiteLibrarySchemaVersion
+                               : descriptor.account.adapted ? adapterSchemaVersion : accountSchemaVersion;
+            root.setAttribute ("version", juce::jmax (root.getIntAttribute ("version"), version));
+            auto* account = node->createNewChildElement (descriptor.account.usesWebsite() ? "Website" : "Account");
+            account->setAttribute ("serviceUrl", descriptor.account.serviceUrl);
+            if (! capabilities.isEmpty()) account->setAttribute ("capabilities", capabilities.joinIntoString ("|"));
+            if (descriptor.account.usesWebsite())
+            {
+                const auto& web = descriptor.account.website;
+                auto* website = account;
+                website->setAttribute ("page", web.page);
+                website->setAttribute ("idPrefix", web.idPrefix);
+                if (web.listClass.isNotEmpty()) website->setAttribute ("listClass", web.listClass);
+                website->setAttribute ("routes", web.routes.joinIntoString ("|"));
+                if (web.libraryPage.isNotEmpty()) website->setAttribute ("libraryPage", web.libraryPage);
+                if (web.dailyPage.isNotEmpty()) website->setAttribute ("dailyPage", web.dailyPage);
+                if (web.likedPage.isNotEmpty()) website->setAttribute ("likedPage", web.likedPage);
+                if (web.savedPage.isNotEmpty()) website->setAttribute ("savedPage", web.savedPage);
+                if (web.idFormat.isNotEmpty()) website->setAttribute ("idFormat", web.idFormat);
+                if (web.loginClass.isNotEmpty()) website->setAttribute ("loginClass", web.loginClass);
+                if (web.profileID.isNotEmpty()) website->setAttribute ("profileID", web.profileID);
+                if (! web.trackRoutes.isEmpty()) website->setAttribute ("trackRoutes", web.trackRoutes.joinIntoString ("|"));
+                for (const auto& item : web.saved)
+                {
+                    auto* row = website->createNewChildElement ("Playlist");
+                    row->setAttribute ("id", item.id);
+                    row->setAttribute ("name", item.name);
+                    if (item.category.isNotEmpty()) row->setAttribute ("category", item.category);
+                    if (! item.tracks.isEmpty()) row->setAttribute ("tracks", item.tracks.joinIntoString ("|"));
+                }
+            }
+            else
+            {
+                if (descriptor.account.adapted) account->setAttribute ("adapter", "1");
+                account->setAttribute ("clientId", descriptor.account.clientId);
+                if (descriptor.account.scope.isNotEmpty()) account->setAttribute ("scope", descriptor.account.scope);
+            }
         }
     }
 

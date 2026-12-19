@@ -205,10 +205,20 @@ set(MOONWAKE_MUSIC_SOURCE_FILES
     Source/sources/WebDavClient.cpp
     Source/sources/WebDavOfflineStore.cpp
     Source/sources/MusicSourceStore.cpp
-    Source/sources/MusicSourceRuntime.cpp
-    ${MOONWAKE_SOURCE_RESULT}
     ${MOONWAKE_SOURCE_CREDENTIALS}
 )
+
+if (MOONWAKE_IS_APPSTORE_BUILD)
+    list(APPEND MOONWAKE_MUSIC_SOURCE_FILES Source/sources/MusicSourceRuntime_disabled.cpp)
+else()
+    list(APPEND MOONWAKE_MUSIC_SOURCE_FILES Source/sources/MusicSourceRuntime.cpp ${MOONWAKE_SOURCE_RESULT})
+    if (APPLE)
+        list(APPEND MOONWAKE_MUSIC_SOURCE_FILES Source/sources/MusicAccountClient.cpp Source/sources/MusicAccountAdapter.cpp
+            Source/sources/MusicAccountQR.mm Source/ui/PlaylistWebsite_mac.mm Source/library/WebsiteTrackPage.cpp)
+        set_source_files_properties(Source/sources/MusicAccountQR.mm Source/ui/PlaylistWebsite_mac.mm Tests/MusicAccountQRTests.mm
+            PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    endif()
+endif()
 
 enable_testing()
 

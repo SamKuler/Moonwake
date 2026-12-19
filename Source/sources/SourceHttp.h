@@ -15,6 +15,9 @@ struct SourceHttpRequest
     // Optional per-read cancellation in addition to the owning operation. Valid for request().
     const std::atomic_bool* cancelled = nullptr;
     bool allowInsecureHttp = false;
+    // For streaming transfers, reset timeoutMs when response headers or body bytes arrive.
+    bool timeoutOnInactivity = false;
+    bool rejectRedirects = false;
 };
 
 struct SourceHttpResponse
@@ -25,6 +28,8 @@ struct SourceHttpResponse
     juce::String error;
     // Effective HTTP resource, or its explicitly declared same-origin representation URL.
     juce::URL representationUrl;
+    // Set by the transport for connection failures and timeouts.
+    bool transportUnavailable = false;
 };
 
 struct SourceHttpSink

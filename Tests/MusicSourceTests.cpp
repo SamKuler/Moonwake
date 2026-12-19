@@ -70,12 +70,18 @@ public:
             expect (store.load (config).wasOk());
             expect (config.cacheCurrentTrack);
             expectEquals (config.preloadTracks, 2);
+            expectEquals (config.artworkCacheBudget, juce::int64 (0));
+            config.artworkCacheBudget = 64 * 1024 * 1024;
             config.cacheCurrentTrack = false; config.preloadTracks = 5;
             expect (store.save (config).wasOk());
             MusicSourceConfiguration restored;
             expect (store.load (restored).wasOk());
             expect (! restored.cacheCurrentTrack);
             expectEquals (restored.preloadTracks, 5);
+            expectEquals (restored.artworkCacheBudget, config.artworkCacheBudget);
+            config.artworkCacheBudget = -1;
+            expect (store.save (config).failed());
+            config.artworkCacheBudget = 0;
             config.preloadTracks = 4;
             expect (store.save (config).failed());
             expect (store.load (restored).wasOk());
@@ -135,9 +141,17 @@ public:
             const auto savedSource = savedRecord.getChildWithName ("Source");
             expect (! savedRecord.hasProperty ("path") && ! savedSource.hasProperty ("url")
                     && ! savedSource.hasProperty ("password"));
+            const auto sharedId = first->libraryId;
             juce::StringArray warnings;
             expect (prepareLibraryRestore (restored.library, restored.playlist, {}, nullptr, warnings));
-            expect (restored.playlist.getTrack (0)->available);
+           #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
+            constexpr bool playable = true;
+           #else
+            constexpr bool playable = false;
+           #endif
+            expect (restored.playlist.getTrack (0)->available == playable);
+            expect (restored.playlist.getTrack (1)->available == playable);
+            expect (restored.library.getTrack (sharedId)->available == playable);
             expect (! restored.playlist.getTrack (2)->available);
         }
 
@@ -200,6 +214,232 @@ public:
                 expectEquals (saved->source.modifiedAtMs, track.source.modifiedAtMs);
                 expect (saved->file == juce::File {} && saved->artworkUrl.isEmpty());
             }
+        }
+
+        beginTest ("Account metadata is scoped to a supported playlist provider and validated on reopen");
+        {
+            const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                .getChildFile ("moonwake-accounts-" + juce::Uuid().toString());
+            juce::ScopeGuard cleanup { [&] { folder.deleteRecursively(); } };
+            const auto file = folder.getChildFile ("sources.xml");
+            const MusicSourceStore store (file);
+            MusicSourceConfiguration configured;
+            auto& source = configured.importedSources.emplace_back();
+            source.id = "source";
+            source.name = "Archive";
+            source.digest = "fixture-digest";
+            source.scriptFile = folder.getChildFile ("source.js");
+            source.allowInsecureHttp = true;
+            auto& library = source.providers["library"];
+            library = { "Library", { "collections", "playlist" }, {},
+                        { "https://example.test/music/v1", "desktop", "playlists.read user:read" } };
+            source.providers["other"] = { "Other", { "collections", "playlist" }, {},
+                                           { "https://archive.example.test", "public-client", {} } };
+            expect (store.save (configured).wasOk());
+            MusicSourceConfiguration restored;
+            expect (store.load (restored).wasOk());
+            expect (restored.importedSources.size() == 1 && restored.importedSources.front().providers == source.providers);
+            restored.webDavConnections.push_back ({ "archive", "Archive", "https://archive.example.test/dav" });
+            expect (store.save (restored).wasOk());
+            restored = {};
+            expect (store.load (restored).wasOk());
+            expect (restored.webDavConnections.size() == 1 && restored.importedSources.size() == 1
+                    && restored.importedSources.front().providers == source.providers);
+           #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
+            expect (library.hasValidAccount (source.protocol));
+           #else
+            expect (! library.hasValidAccount (source.protocol));
+           #endif
+            const auto original = library.account;
+            for (const auto* url : { "http://example.test", "https://user@example.test", "https://example.test?key=value",
+                                     "https://example.test/#part", "https://example.test/../v1", "https://example.test//v1",
+                                     "https://example.test/api%2Fv1", "https://example.test/%2e%2e", "https://example.test:70000" })
+            {
+                library.account.serviceUrl = url;
+                expect (store.save (configured).failed());
+            }
+            library.account = original;
+            source.protocol = MusicSourceProtocol::lxDesktop;
+            expect (store.save (configured).failed());
+            source.protocol = MusicSourceProtocol::moonwake1;
+            library.actions.removeString ("playlist");
+            expect (store.save (configured).failed());
+            auto xml = juce::XmlDocument::parse (file);
+            if (! xml) { expect (false); return; }
+            auto* imported = xml->getChildByName ("ImportedSource");
+            auto* provider = imported ? imported->getChildByName ("Provider") : nullptr;
+            auto* account = provider ? provider->getChildByName ("Account") : nullptr;
+            if (! account) { expect (false); return; }
+            account->setAttribute ("accessToken", "private");
+            expect (xml->writeTo (file));
+            expect (store.load (restored).failed());
+            account->removeAttribute ("accessToken");
+            account->setAttribute ("serviceUrl", "http://example.test");
+            expect (xml->writeTo (file));
+            expect (store.load (restored).failed());
+            expect (restored.importedSources.size() == 1 && restored.importedSources.front().providers.at ("library").account == original);
+        }
+
+        beginTest ("Stored account capabilities retain the provider mode and reject unsupported declarations");
+        {
+            juce::TemporaryFile file (".xml");
+            const MusicSourceStore store (file.getFile());
+            MusicSourceConfiguration configured, restored;
+            auto& source = configured.importedSources.emplace_back();
+            source.id = "catalogue";
+            source.name = "Catalogue";
+            source.digest = "fixture";
+            source.scriptFile = file.getFile().withFileExtension ("js");
+            auto& adapter = source.providers["adapter"];
+            adapter = { "Adapter", { "collections", "playlist" }, {}, { "https://example.test", {}, {}, true } };
+            adapter.account.capabilities = { "login", "account", "playlists", "daily", "liked", "recommendations", "logout" };
+            auto& device = source.providers["device"];
+            device = { "Device", { "collections", "playlist" }, {}, { "https://example.test", "desktop", {} } };
+            device.account.capabilities = { "login", "playlists", "logout" };
+            auto& website = source.providers["website"];
+            website = { "Website", { "collections", "playlist" }, {}, { "https://example.test", {}, {} } };
+            website.account.website.page = "/";
+            website.account.website.listClass = "library";
+            website.account.website.dailyPage = "/daily";
+            website.account.capabilities = { "login", "playlists", "liked", "daily", "logout" };
+            auto& legacy = source.providers["website-legacy"];
+            legacy = website;
+            legacy.account.capabilities.clear();
+            legacy.account.website.likedPage = "/likes";
+            const auto saved = store.save (configured);
+            if (saved.failed()) { expect (false, saved.getErrorMessage()); return; }
+            expect (store.load (restored).wasOk());
+            expect (restored.importedSources.size() == 1 && restored.importedSources.front().providers == source.providers);
+
+            device.account.capabilities.add ("account");
+            expect (store.save (configured).failed());
+            device.account.capabilities.removeString ("account");
+            for (const auto* unsupported : { "account", "recommendations" })
+            {
+                website.account.capabilities.add (unsupported);
+                expect (store.save (configured).failed());
+                website.account.capabilities.removeString (unsupported);
+            }
+            website.account.website.dailyPage.clear();
+            expect (store.save (configured).failed());
+            website.account.website.dailyPage = "/daily";
+            auto listsOnly = website.account;
+            listsOnly.capabilities = { "login", "playlists", "logout" };
+            expect (! listsOnly.isValid());
+            listsOnly.website.dailyPage.clear();
+            listsOnly.website.saved = { { "123", "Archive" } };
+            expect (listsOnly.isValid());
+            listsOnly.website.likedPage = "/likes";
+            expect (! listsOnly.isValid());
+
+            auto xml = juce::XmlDocument::parse (file.getFile());
+            auto* imported = xml ? xml->getChildByName ("ImportedSource") : nullptr;
+            auto* provider = imported ? imported->getChildByName ("Provider") : nullptr;
+            auto* account = provider ? provider->getChildByName ("Account") : nullptr;
+            if (! account) { expect (false); return; }
+            for (const auto* invalid : { "", "login|playlists", "login|playlists|logout|login", "login|playlists|logout|extra" })
+            {
+                account->setAttribute ("capabilities", invalid);
+                expect (xml->writeTo (file.getFile()));
+                expect (store.load (restored).failed());
+            }
+            expect (restored.importedSources.size() == 1 && restored.importedSources.front().providers == source.providers);
+        }
+
+        beginTest ("Website libraries upgrade numeric playlists and retain ordered tracks and local profiles");
+        {
+            juce::TemporaryFile file (".xml");
+            const MusicSourceStore store (file.getFile());
+            auto legacy = juce::XmlDocument::parse (R"XML(
+                <MusicSources version="6">
+                  <ImportedSource id="catalogue" name="Catalogue" digest="fixture" protocol="moonwake1">
+                    <Provider id="library" name="Library">
+                      <Action id="collections"/><Action id="playlist"/>
+                      <Website serviceUrl="https://example.test" page="/" routes="/lists/" idPrefix="set-">
+                        <Playlist id="set-007" name="Archive"/>
+                      </Website>
+                    </Provider>
+                  </ImportedSource>
+                </MusicSources>)XML");
+            if (! legacy) { expect (false); return; }
+            legacy->getChildByName ("ImportedSource")->setAttribute ("scriptPath", file.getFile().withFileExtension ("js").getFullPathName());
+            expect (legacy->writeTo (file.getFile()));
+            MusicSourceConfiguration configured;
+            if (store.load (configured).failed() || configured.importedSources.empty()) { expect (false); return; }
+            auto& library = configured.importedSources.front().providers.at ("library");
+            auto& web = library.account.website;
+            expect (web.saved == WebsitePlaylists::Items { { "set-007", "Archive" } } && web.profileID.isEmpty());
+            web.saved.push_back ({ "set-A9_b-c", "Road trip" });
+            expect (store.save (configured).failed());
+            web.idFormat = "alphanumeric";
+            web.loginClass = "account-name";
+            web.libraryPage = "/#/library";
+            web.dailyPage = "/today";
+            web.likedPage = "/liked";
+            web.savedPage = "/saved";
+            web.profileID = juce::Uuid().toString();
+            web.routes.clear();
+            web.listClass = "playlist-group";
+            web.trackRoutes = { "/song?id=", "/songs/" };
+            web.saved.back().category = "Created";
+            web.saved.back().tracks = { "0007", "S-a_1", "0007" };
+            web.saved.push_back ({ "set-9", "Other", {}, "Saved" });
+            web.saved.push_back ({ "web.daily", "Today", { "23" }, "Daily picks" });
+            web.saved.push_back ({ "web.liked", "Favourites", { "9", "9" }, "Liked" });
+            expect (store.save (configured).failed());
+            library.actions.add ("details");
+            const auto result = store.save (configured);
+            expect (result.wasOk(), result.getErrorMessage());
+            const auto valid = web;
+            const auto reject = [&] (auto change)
+            {
+                change (web);
+                expect (store.save (configured).failed());
+                web = valid;
+            };
+            reject ([] (auto& w) { w.saved.back().tracks.clear(); });
+            reject ([] (auto& w) { w.likedPage.clear(); });
+            reject ([] (auto& w) { w.dailyPage.clear(); });
+            reject ([] (auto& w) { w.saved.front().id = "set-000"; });
+            reject ([] (auto& w) { w.saved.front().id = "web.unknown"; });
+            reject ([] (auto& w) { w.saved.front().category = "Other"; });
+            reject ([] (auto& w) { w.saved.front().tracks.add ("1|2"); });
+            reject ([] (auto& w) { w.trackRoutes.clear(); });
+            MusicSourceConfiguration restored;
+            expect (store.load (restored).wasOk());
+            expect (restored.importedSources.size() == 1 && restored.importedSources.front().providers.at ("library") == library);
+            auto xml = juce::XmlDocument::parse (file.getFile());
+            if (! xml || ! xml->getChildByName ("ImportedSource")) { expect (false); return; }
+            auto* provider = xml->getChildByName ("ImportedSource")->getChildByName ("Provider");
+            auto* website = provider ? provider->getChildByName ("Website") : nullptr;
+            if (! website) { expect (false); return; }
+            website->setAttribute ("profileID", "invalid");
+            expect (xml->writeTo (file.getFile()));
+            expect (store.load (restored).failed());
+            expect (restored.importedSources.size() == 1 && restored.importedSources.front().providers.at ("library") == library);
+        }
+
+        beginTest ("WebDAV rejects account-scoped credentials without losing a valid connection");
+        {
+            const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+            juce::ScopeGuard cleanup { [&] { folder.deleteRecursively(); } };
+            const auto file = folder.getChildFile ("sources.xml");
+            const MusicSourceStore store (file);
+            const auto originalId = juce::Uuid().toString();
+            MusicSourceConfiguration config, restored;
+            config.webDavConnections.push_back ({ "music", "Music", "https://example.test/dav", {}, "sam", originalId });
+            expect (store.save (config).wasOk());
+            const auto privateKey = "music-account:" + juce::String::repeatedString ("a", 64);
+            config.webDavConnections.front().credentialId = privateKey;
+            expect (store.save (config).failed());
+            expect (store.load (restored).wasOk());
+            auto xml = juce::XmlDocument::parse (file);
+            auto* webDav = xml ? xml->getChildByName ("WebDav") : nullptr;
+            if (! webDav) { expect (false); return; }
+            webDav->setAttribute ("credentialId", privateKey);
+            expect (xml->writeTo (file));
+            expect (store.load (restored).failed());
+            expect (restored.webDavConnections.size() == 1 && restored.webDavConnections.front().credentialId == originalId);
         }
 
         beginTest ("Source configuration persists credential references and provider capabilities atomically");

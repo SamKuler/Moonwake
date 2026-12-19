@@ -123,6 +123,7 @@ NSData* runSourceScript (NSString* source, NSString* job)
     JSContext* context = [JSContext new];
     // Capture host policy before JavaScript can modify its request object or built-ins.
     Network network ([hostJob[@"allowInsecureHttp"] isEqual:@YES]);
+    const bool accountJob = [hostJob[@"action"] isEqual:@"$account"];
     auto* networkPtr = &network;
     __block NSString* uncaught = nil;
     context.exceptionHandler = ^(JSContext*, JSValue* exception)
@@ -134,10 +135,14 @@ NSData* runSourceScript (NSString* source, NSString* job)
         if (message.length) uncaught = message;
     };
     NSMutableDictionary* host = [sourceScript::utilityFunctions() mutableCopy];
+    host[@"apiVersion"] = @MOONWAKE_SOURCE_API_VERSION;
     host[@"now"] = ^double ()
         { return std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now().time_since_epoch()).count(); };
     host[@"http"] = ^JSValue* (JSValue* metadata, JSValue* bytes, JSValue* callback)
-        { return networkPtr->start (metadata, bytes, callback); };
+    {
+        if (accountJob) return sourceScript::raise (@"Account adapters run offline.");
+        return networkPtr->start (metadata, bytes, callback);
+    };
     host[@"cancel"] = ^(int id) { networkPtr->cancel (id); };
 
     auto* bootstrap = [[NSString alloc] initWithBytes:MoonwakeSourceBridgeResource::SourceScriptBridge_js

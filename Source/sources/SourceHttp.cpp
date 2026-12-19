@@ -66,6 +66,21 @@ bool sameNativeOrigin (NSURL* a, NSURL* b)
         && effectivePort (a) == effectivePort (b);
 }
 
+bool transportUnavailable (NSError* error)
+{
+    if (! [error.domain isEqualToString:NSURLErrorDomain]) return false;
+    switch (error.code)
+    {
+        case NSURLErrorTimedOut:
+        case NSURLErrorCannotFindHost:
+        case NSURLErrorCannotConnectToHost:
+        case NSURLErrorNetworkConnectionLost:
+        case NSURLErrorNotConnectedToInternet:
+            return true;
+        default: return false;
+    }
+}
+
 juce::String networkError (NSError* error)
 {
     if ([error.domain isEqualToString:NSURLErrorDomain])
@@ -79,24 +94,46 @@ juce::String networkError (NSError* error)
         + juce::String (static_cast<int> (error.code)) + ").";
 }
 
-NSMutableURLRequest* approvedRedirect (NSURLRequest* original, NSURL* originalUrl,
-                                      NSURL* from, NSURLRequest* proposed, int& redirectCount)
+bool redirectStatus (int code)
 {
-    auto* target = nativeUrl (juce::URL::createWithoutParsing (juce::String (proposed.URL.absoluteString.UTF8String)));
+    return code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
+}
+
+juce::String redirectFailure (int status, const char* reason)
+{
+    return "The source returned an unsupported redirect (HTTP " + juce::String (status) + "). " + reason;
+}
+
+NSMutableURLRequest* approvedRedirect (NSURLRequest* original, NSURL* originalUrl, NSURL* from,
+                                      NSURLRequest* proposed, int status, int& redirectCount, juce::String& error)
+{
+    const auto reject = [&] (const char* reason) -> NSMutableURLRequest*
+    {
+        error = redirectFailure (status, reason);
+        return nil;
+    };
+    if (! proposed.URL) return reject ("The destination is invalid.");
+    // Fragments are client-side only. Preserve the encoded path and signed query as supplied.
+    const auto text = juce::String (proposed.URL.absoluteString.UTF8String).upToFirstOccurrenceOf ("#", false, false);
+    auto* target = nativeUrl (juce::URL::createWithoutParsing (text));
+    if (! target) return reject ("The destination is invalid.");
+    if ([from.scheme.lowercaseString isEqualToString:@"https"] && [target.scheme.lowercaseString isEqualToString:@"http"])
+        return reject ("An HTTPS request cannot continue over HTTP.");
+    if (++redirectCount > 10) return reject ("The source redirected more than ten times.");
     const auto sameOrigin = sameNativeOrigin (originalUrl, target);
-    const auto downgrade = [from.scheme.lowercaseString isEqualToString:@"https"]
-                       && [target.scheme.lowercaseString isEqualToString:@"http"];
-    const auto safeMethod = [original.HTTPMethod isEqualToString:@"GET"] || [original.HTTPMethod isEqualToString:@"HEAD"];
-    if (target == nil || downgrade || ++redirectCount > 10 || (! sameOrigin && ! safeMethod)) return nil;
+    // A POST can become a GET. Only the outgoing retrieval request may cross origins.
+    const bool retrieval = [proposed.HTTPMethod isEqualToString:@"GET"] || [proposed.HTTPMethod isEqualToString:@"HEAD"];
+    if (! sameOrigin && ! retrieval) return reject ("The request body cannot be sent to another server.");
     NSMutableURLRequest* next = nil;
     if (sameOrigin) next = [proposed mutableCopy];
     else
     {
         next = [NSMutableURLRequest requestWithURL:target];
-        if ([original.HTTPMethod isEqualToString:@"HEAD"]) next.HTTPMethod = @"HEAD";
+        if ([proposed.HTTPMethod isEqualToString:@"HEAD"]) next.HTTPMethod = @"HEAD";
         for (NSString* name in @[ @"Accept", @"Accept-Encoding", @"Range", @"If-Range" ])
             if (NSString* value = [original valueForHTTPHeaderField:name]) [next setValue:value forHTTPHeaderField:name];
     }
+    next.URL = target;
     next.HTTPShouldHandleCookies = NO;
     return next;
 }
@@ -138,6 +175,7 @@ bool validToken (const juce::String& text)
     size_t byteLimit, bytesReceived;
     SourceHttpSink sink;
     int redirectCount;
+    bool rejectRedirects;
     NSURL* originalUrl;
 }
 @end
@@ -149,9 +187,10 @@ bool validToken (const juce::String& text)
     newRequest:(NSURLRequest*)proposed completionHandler:(void (^)(NSURLRequest*))handler
 {
     juce::ignoreUnused (session);
-    auto* next = approvedRedirect (task.originalRequest, originalUrl, response.URL, proposed, redirectCount);
-    if (next == nil) result.error = "The source returned an unsupported redirect.";
-    handler (next);
+    const int status = static_cast<int> (response.statusCode);
+    if (rejectRedirects) result.error = redirectFailure (status, "This request requires a direct connection.");
+    handler (rejectRedirects ? nil : approvedRedirect (task.originalRequest, originalUrl, response.URL, proposed,
+                                                       status, redirectCount, result.error));
 }
 
 - (void)URLSession:(NSURLSession*)session dataTask:(NSURLSessionDataTask*)task
@@ -172,8 +211,10 @@ bool validToken (const juce::String& text)
         auto* value = [http.allHeaderFields[key] description];
         result.headers.set (juce::String (key.UTF8String), juce::String (value.UTF8String));
     }
+    if (redirectStatus (result.status) && result.error.isEmpty())
+        result.error = redirectFailure (result.status, "The source supplied no usable Location header.");
     setRepresentationUrl (result, http.URL);
-    if (sink.begin) result.error = sink.begin (result);
+    if (result.error.isEmpty() && sink.begin) result.error = sink.begin (result);
     handler (result.error.isEmpty() ? NSURLSessionResponseAllow : NSURLSessionResponseCancel);
 }
 
@@ -201,7 +242,11 @@ bool validToken (const juce::String& text)
     juce::ignoreUnused (session, task);
     {
         const std::lock_guard lock (completionMutex);
-        if (error != nil && result.error.isEmpty()) result.error = networkError (error);
+        if (error != nil && result.error.isEmpty())
+        {
+            result.error = networkError (error);
+            result.transportUnavailable = transportUnavailable (error);
+        }
         if (result.error.isNotEmpty()) result.bytes.reset();
         done = true;
     }
@@ -212,11 +257,17 @@ bool validToken (const juce::String& text)
 
 namespace
 {
-using HttpDeadline = std::chrono::steady_clock::time_point;
+struct HttpDeadline
+{
+    using Clock = std::chrono::steady_clock;
+    std::chrono::milliseconds timeout;
+    std::atomic<Clock::time_point> expiry { Clock::now() + timeout };
+    void renew() { expiry = Clock::now() + timeout; }
+};
 using HttpCancellation = std::function<bool()>;
 
 SourceHttpResponse nativeRequest (const SourceHttpRequest& request, NSURLRequest* message,
-                                  NSURL* originalUrl, int redirectCount, HttpDeadline deadline,
+                                  NSURL* originalUrl, int redirectCount, const HttpDeadline& deadline,
                                   const HttpCancellation& isCancelled, SourceHttpSink sink)
 {
     auto* configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
@@ -224,14 +275,16 @@ SourceHttpResponse nativeRequest (const SourceHttpRequest& request, NSURLRequest
     configuration.HTTPShouldSetCookies = NO;
     configuration.URLCredentialStorage = nil;
     configuration.URLCache = nil;
-    configuration.timeoutIntervalForRequest = std::max (0.001, std::chrono::duration<double> (deadline - std::chrono::steady_clock::now()).count());
-    configuration.timeoutIntervalForResource = configuration.timeoutIntervalForRequest;
+    configuration.timeoutIntervalForRequest = std::max (0.001, std::chrono::duration<double> (deadline.expiry.load() - std::chrono::steady_clock::now()).count());
+    if (! request.timeoutOnInactivity)
+        configuration.timeoutIntervalForResource = configuration.timeoutIntervalForRequest;
 
     auto* delegate = [MoonwakeSourceHttpDelegate new];
     delegate->sink = std::move (sink);
     delegate->byteLimit = request.maxResponseBytes;
     delegate->originalUrl = originalUrl;
     delegate->redirectCount = redirectCount;
+    delegate->rejectRedirects = request.rejectRedirects;
     auto* session = [NSURLSession sessionWithConfiguration:configuration delegate:delegate delegateQueue:nil];
     auto* task = [session dataTaskWithRequest:message];
     using namespace std::chrono;
@@ -241,15 +294,18 @@ SourceHttpResponse nativeRequest (const SourceHttpRequest& request, NSURLRequest
     {
         const auto now = steady_clock::now();
         const auto stopping = isCancelled();
-        if (stopping || now >= deadline)
+        if (stopping || now >= deadline.expiry.load())
         {
             lock.unlock();
             [session invalidateAndCancel];
             lock.lock();
             delegate->completed.wait (lock, [&] { return delegate->done; });
-            return failure (stopping ? "The source request was cancelled." : "The source request timed out.");
+            auto result = failure (stopping ? "The source request was cancelled." : "The source request timed out.");
+            // Keep an HTTP rejection authoritative even when its body stalls.
+            result.transportUnavailable = ! stopping && delegate->result.status < 300;
+            return result;
         }
-        delegate->completed.wait_until (lock, std::min (deadline, now + milliseconds (20)));
+        delegate->completed.wait_until (lock, std::min (deadline.expiry.load(), now + milliseconds (20)));
     }
     auto result = std::move (delegate->result);
     lock.unlock();
@@ -321,8 +377,7 @@ struct CurlResponse
         {
             self.headersComplete = true;
             const auto status = self.result.status;
-            self.redirect = (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)
-                         && self.result.headers["Location"].isNotEmpty();
+            self.redirect = redirectStatus (status);
             if (self.redirect) return 0; // Inspect each redirect before contacting its next authority.
             setRepresentationUrl (self.result, self.url);
             if (self.sink.begin) self.result.error = self.sink.begin (self.result);
@@ -351,7 +406,7 @@ struct CurlResponse
 };
 
 SourceHttpResponse plainHttpRequest (const SourceHttpRequest& request, NSURLRequest* original,
-                                    HttpDeadline deadline, const HttpCancellation& isCancelled, SourceHttpSink sink)
+                                    const HttpDeadline& deadline, const HttpCancellation& isCancelled, SourceHttpSink sink)
 {
     static const auto initialised = curl_global_init (CURL_GLOBAL_DEFAULT);
     if (initialised != CURLE_OK) return failure ("Unable to initialise HTTP source transport.");
@@ -360,7 +415,7 @@ SourceHttpResponse plainHttpRequest (const SourceHttpRequest& request, NSURLRequ
     for (;;)
     {
         if (isCancelled()) return failure ("The source request was cancelled.");
-        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds> (deadline - std::chrono::steady_clock::now()).count();
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds> (deadline.expiry.load() - std::chrono::steady_clock::now()).count();
         if (remaining <= 0) return failure ("The source request timed out.");
         if ([message.URL.scheme.lowercaseString isEqualToString:@"https"])
             return nativeRequest (request, message, original.URL, redirectCount, deadline, isCancelled, std::move (sink));
@@ -374,7 +429,8 @@ SourceHttpResponse plainHttpRequest (const SourceHttpRequest& request, NSURLRequ
         curl_easy_setopt (handle.get(), CURLOPT_FOLLOWLOCATION, 0L);
         curl_easy_setopt (handle.get(), CURLOPT_PATH_AS_IS, 1L);
         curl_easy_setopt (handle.get(), CURLOPT_NOSIGNAL, 1L);
-        curl_easy_setopt (handle.get(), CURLOPT_TIMEOUT_MS, static_cast<long> (remaining));
+        if (! request.timeoutOnInactivity)
+            curl_easy_setopt (handle.get(), CURLOPT_TIMEOUT_MS, static_cast<long> (remaining));
         curl_easy_setopt (handle.get(), CURLOPT_ACCEPT_ENCODING, "");
         curl_easy_setopt (handle.get(), CURLOPT_HEADERFUNCTION, CurlResponse::header);
         curl_easy_setopt (handle.get(), CURLOPT_HEADERDATA, &response);
@@ -403,7 +459,7 @@ SourceHttpResponse plainHttpRequest (const SourceHttpRequest& request, NSURLRequ
         while (multiStatus == CURLM_OK)
         {
             if (isCancelled()) { response.result.error = "The source request was cancelled."; break; }
-            if (std::chrono::steady_clock::now() >= deadline) { response.result.error = "The source request timed out."; break; }
+            if (std::chrono::steady_clock::now() >= deadline.expiry.load()) { response.result.error = "The source request timed out."; break; }
             multiStatus = curl_multi_perform (multi.get(), &running);
             if (multiStatus != CURLM_OK || running == 0) break;
             multiStatus = curl_multi_poll (multi.get(), nullptr, 0, 20, nullptr);
@@ -420,11 +476,14 @@ SourceHttpResponse plainHttpRequest (const SourceHttpRequest& request, NSURLRequ
         }
         if (response.result.error.isNotEmpty()) { response.result.bytes.reset(); return std::move (response.result); }
         if (! response.redirect) return std::move (response.result);
-        auto* target = [NSURL URLWithString:nativeString (response.result.headers["Location"]) relativeToURL:message.URL].absoluteURL;
-        if (target == nil) return failure ("The source returned an unsupported redirect.");
-        NSMutableURLRequest* proposed = [message mutableCopy];
-        proposed.URL = target;
         const auto status = response.result.status;
+        if (request.rejectRedirects) return failure (redirectFailure (status, "This request requires a direct connection."));
+        const auto location = response.result.headers["Location"];
+        if (location.isEmpty()) return failure (redirectFailure (status, "The source supplied no usable Location header."));
+        NSMutableURLRequest* proposed = [message mutableCopy];
+        auto* destination = [NSURL URLWithString:nativeString (location) relativeToURL:message.URL].absoluteURL;
+        if (! destination) return failure (redirectFailure (status, "The destination is invalid."));
+        proposed.URL = destination;
         if (((status == 301 || status == 302) && [message.HTTPMethod isEqualToString:@"POST"])
             || (status == 303 && ! [message.HTTPMethod isEqualToString:@"HEAD"]))
         {
@@ -434,8 +493,8 @@ SourceHttpResponse plainHttpRequest (const SourceHttpRequest& request, NSURLRequ
             [proposed setValue:nil forHTTPHeaderField:@"Content-Type"];
             [proposed setValue:nil forHTTPHeaderField:@"Transfer-Encoding"];
         }
-        message = approvedRedirect (original, original.URL, message.URL, proposed, redirectCount);
-        if (message == nil) return failure ("The source returned an unsupported redirect.");
+        message = approvedRedirect (original, original.URL, message.URL, proposed, status, redirectCount, response.result.error);
+        if (message == nil) return failure (response.result.error);
     }
 }
 }
@@ -490,7 +549,22 @@ SourceHttpResponse SourceHttp::request (const SourceHttpRequest& request, const 
             [message setValue:nativeString (values[index]) forHTTPHeaderField:nativeString (keys[index])];
         }
 
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds (request.timeoutMs);
+        HttpDeadline deadline { std::chrono::milliseconds (request.timeoutMs) };
+        if (request.timeoutOnInactivity)
+        {
+            if (! sink.write) return failure ("Streaming timeouts require a response sink.");
+            message.timeoutInterval = request.timeoutMs / 1000.0;
+            sink.begin = [&deadline, begin = std::move (sink.begin)] (const SourceHttpResponse& head)
+            {
+                deadline.renew();
+                return begin ? begin (head) : juce::String {};
+            };
+            sink.write = [&deadline, write = std::move (sink.write)] (const void* data, size_t size)
+            {
+                deadline.renew();
+                return write (data, size);
+            };
+        }
         if (request.allowInsecureHttp && [url.scheme.lowercaseString isEqualToString:@"http"])
             return plainHttpRequest (request, message, deadline, isCancelled, std::move (sink));
         return nativeRequest (request, message, url, 0, deadline, isCancelled, std::move (sink));
