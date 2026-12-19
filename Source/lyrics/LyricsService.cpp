@@ -1,5 +1,4 @@
 #include "LyricsService.h"
-#include "MetadataLyricsProvider.h"
 #include "LyricsRecordingMatch.h"
 #include "app/ProductIdentity.h"
 #include "library/TrackTagReader.h"
@@ -20,7 +19,20 @@ constexpr int maximumResponseBytes = 2 * maximumLyricsBytes;
 // Four bounded streams plus JSON escaping and cache metadata.
 constexpr int maximumStoredBytes = 24 * maximumLyricsBytes + 4096;
 constexpr int networkTimeoutMs = 8000;
+constexpr auto lrclibOverride = "lrclib";
 using State = LyricsLoadResult::State;
+
+LyricsService::Lookup lookupForTrack (const TrackItem& track,
+                                      LyricsService::Lookup kind = LyricsService::Lookup::catalogue)
+{
+    return track.fileIdentity.startsWith ("system:") ? LyricsService::Lookup::externalMedia : kind;
+}
+
+bool hasText (const LyricsBundle& bundle)
+{
+    return bundle.lyric.containsNonWhitespaceChars() || bundle.lxlyric.containsNonWhitespaceChars()
+        || bundle.tlyric.containsNonWhitespaceChars() || bundle.rlyric.containsNonWhitespaceChars();
+}
 
 juce::Result readText (const juce::File& file, juce::String& text, int maximumBytes)
 {
@@ -195,7 +207,8 @@ juce::String downloadIdentity (const TrackItem& track)
 }
 
 juce::Result readDocument (const juce::File& file, LyricsDocument& document,
-                           const juce::String& expectedIdentity = {}, int* storedVersion = nullptr)
+                           const juce::String& expectedIdentity = {}, int* storedVersion = nullptr,
+                           const char* requiredOverride = nullptr)
 {
     juce::String text;
     auto result = readText (file, text, maximumStoredBytes);
@@ -207,6 +220,8 @@ juce::Result readDocument (const juce::File& file, LyricsDocument& document,
         return juce::Result::fail ("The saved lyrics file is invalid.");
     if (expectedIdentity.isNotEmpty() && json["lookupIdentity"].toString() != expectedIdentity)
         return juce::Result::fail ("The downloaded lyrics do not match the current track metadata.");
+    if (requiredOverride && json["overrideSource"].toString() != requiredOverride)
+        return juce::Result::fail ("The saved lyrics belong to another source.");
     if (static_cast<bool> (json["instrumental"])) document.instrumental = true;
     else if ((result = parseLyricsBundle ({ json["text"].toString(), json["tlyric"].toString(),
                                             json["rlyric"].toString(), json["lxlyric"].toString() }, document)).failed()) return result;
@@ -238,6 +253,15 @@ struct LyricsService::Impl final : private juce::Timer
             const auto read = readText (settings, text, 4096);
             const auto json = juce::JSON::parse (text);
             online.store (read.wasOk() && json["online"].isBool() && static_cast<bool> (json["online"]));
+            if (json["systemSource"].isInt())
+            {
+                const int source = json["systemSource"];
+                if (juce::isPositiveAndBelow (source, static_cast<int> (SystemSource::system) + 1))
+                    systemSource = static_cast<SystemSource> (source);
+               #if MOONWAKE_DISTRIBUTION_APPSTORE
+                if (systemSource.load() == SystemSource::external) systemSource = SystemSource::system;
+               #endif
+            }
             translationVisible = ! json["translationVisible"].isBool() || static_cast<bool> (json["translationVisible"]);
             romanizationVisible = ! json["romanizationVisible"].isBool() || static_cast<bool> (json["romanizationVisible"]);
             if (json["fontFamily"].isString()) appearance.fontFamily = json["fontFamily"].toString().trim();
@@ -274,7 +298,7 @@ struct LyricsService::Impl final : private juce::Timer
         if (worker.joinable()) worker.join();
     }
 
-    uint64_t nextRequest (const juce::String& readTrackKey = {})
+    uint64_t nextRequest (const juce::String& readTrackKey = {}, Lookup kind = Lookup::catalogue)
     {
         uint64_t value;
         {
@@ -282,6 +306,7 @@ struct LyricsService::Impl final : private juce::Timer
             if (sourceFlag) *sourceFlag = true;
             sourceFlag.reset();
             currentReadTrackKey = readTrackKey;
+            currentReadKind = kind;
             value = ++lifetime->generation;
             std::erase_if (queue, [] (const Work& work) { return ! work.persistent; });
         }
@@ -481,36 +506,32 @@ struct LyricsService::Impl final : private juce::Timer
 
     std::shared_ptr<std::atomic_bool> sourceFlag;
 
-    LyricsLoadResult resolve (const TrackItem& track, bool refresh, const Cancelled& isCancelled, bool allowNetwork = true,
+    LyricsLoadResult resolve (const TrackItem& track, bool refresh, const Cancelled& isCancelled, Lookup kind,
+                             bool allowNetwork = true,
                              const juce::String& sourceIdentity = {}, const SourceLookup& lookup = {},
-                             const std::shared_ptr<std::atomic_bool>& sourceCancelled = {}, Lookup kind = Lookup::catalogue)
+                             const std::shared_ptr<std::atomic_bool>& sourceCancelled = {},
+                             const SourceLookup& systemLookup = {})
     {
         LyricsLoadResult result;
         result.offsetSeconds = offset (track, &result.error);
-        const auto override = file (track, ".override.json");
-        if (override.existsAsFile())
+        const auto externalMedia = kind == Lookup::externalMedia;
+        const auto source = externalMedia ? systemSource.load() : SystemSource::automatic;
+        if (source == SystemSource::automatic || source == SystemSource::lrclib)
         {
-            const auto read = readDocument (override, result.document);
-            result.state = read.wasOk() ? State::ready : State::invalid;
-            if (read.failed()) result.error = read.getErrorMessage();
-            return result;
-        }
-        if (track.source.kind == TrackSource::Kind::catalog || kind == Lookup::externalMedia)
-        {
-            if (lookup && sourceCancelled)
+            const auto override = file (track, ".override.json");
+            if (override.existsAsFile())
             {
-                const auto identity = kind == Lookup::externalMedia
-                    ? sourceIdentity + "|" + downloadIdentity (track) : sourceIdentity;
-                auto primary = resolveSource (track, refresh, isCancelled, allowNetwork, identity,
-                                              lookup, *sourceCancelled, result, kind);
-                if (primary.state == State::ready || isCancelled()) return primary;
-                auto fallback = kind == Lookup::externalMedia
-                    ? resolveMetadata (track, refresh, isCancelled, allowNetwork, result)
-                    : resolveLrclib (track, refresh, isCancelled, allowNetwork, result);
-                return fallback.state == State::notFound && primary.error.isNotEmpty() ? primary : fallback;
+                const auto read = readDocument (override, result.document, {}, nullptr,
+                                                source == SystemSource::lrclib ? lrclibOverride : nullptr);
+                if (read.wasOk() || source == SystemSource::automatic)
+                {
+                    result.state = read.wasOk() ? State::ready : State::invalid;
+                    if (read.failed()) result.error = read.getErrorMessage();
+                    return result;
+                }
             }
         }
-        else
+        if (! externalMedia && track.source.kind != TrackSource::Kind::catalog)
         {
             const auto sidecar = track.file == juce::File {} ? juce::File {} : track.file.withFileExtension ("lrc");
             if (sidecar.existsAsFile())
@@ -532,9 +553,49 @@ struct LyricsService::Impl final : private juce::Timer
                 if (read.failed()) result.error = read.getErrorMessage();
                 return result;
             }
+            return resolveLrclib (track, refresh, isCancelled, allowNetwork, result);
         }
-        return kind == Lookup::externalMedia ? resolveMetadata (track, refresh, isCancelled, allowNetwork, result)
-                                            : resolveLrclib (track, refresh, isCancelled, allowNetwork, result);
+
+        // A miss leaves a prior error available. A successful fallback starts from
+        // the track's timing state, independent of errors from earlier providers.
+        auto best = result;
+        const auto accept = [&] (LyricsLoadResult attempt)
+        {
+            if (attempt.state != State::notFound || best.state == State::notFound) best = std::move (attempt);
+            return best.state == State::ready || isCancelled();
+        };
+        if (lookup && sourceCancelled && (source == SystemSource::automatic || source == SystemSource::external))
+        {
+            const auto identity = externalMedia ? sourceIdentity + "|" + downloadIdentity (track) : sourceIdentity;
+            if (accept (resolveSource (track, refresh, isCancelled, allowNetwork, identity,
+                                       lookup, *sourceCancelled, result, kind))) return best;
+        }
+        if ((source == SystemSource::automatic || source == SystemSource::lrclib)
+            && accept (resolveLrclib (track, refresh, isCancelled, allowNetwork, result))) return best;
+
+        if (externalMedia && (source == SystemSource::system || (source == SystemSource::automatic && systemLookup)))
+        {
+            if (isCancelled()) return best;
+            if (! systemLookup)
+            {
+                best.error = "System player lyrics are unavailable for this source.";
+                return best;
+            }
+            LyricsBundle bundle;
+            auto status = systemLookup (*sourceCancelled, bundle);
+            if (isCancelled()) return best;
+            if (status.wasOk() && ! hasText (bundle))
+            {
+                if (best.error.isEmpty()) best.error = "The current player has no lyrics available for this song.";
+                return best;
+            }
+            if (status.wasOk()) status = parseLyricsBundle (bundle, result.document);
+            result.state = status.wasOk() ? State::ready : State::invalid;
+            if (status.wasOk()) result.document.sourceLabel = "System player";
+            else result.error = status.getErrorMessage();
+            return result;
+        }
+        return best;
     }
 
     LyricsLoadResult resolveSource (const TrackItem& track, bool refresh, const Cancelled& isCancelled, bool allowNetwork,
@@ -561,8 +622,7 @@ struct LyricsService::Impl final : private juce::Timer
             result.state = State::networkError;
             result.error = status.getErrorMessage();
         }
-        else if (kind == Lookup::externalMedia && bundle.lyric.trim().isEmpty() && bundle.tlyric.trim().isEmpty()
-                 && bundle.rlyric.trim().isEmpty() && bundle.lxlyric.trim().isEmpty())
+        else if (kind == Lookup::externalMedia && ! hasText (bundle))
         {
             result.state = State::notFound;
         }
@@ -586,55 +646,6 @@ struct LyricsService::Impl final : private juce::Timer
             result.state = State::ready;
         }
         return result;
-    }
-
-    LyricsLoadResult resolveMetadata (const TrackItem& track, bool refresh, const Cancelled& isCancelled,
-                                     bool allowNetwork, LyricsLoadResult result)
-    {
-        const auto cache = file (track, ".metadata.cache.json");
-        const auto identity = downloadIdentity (track);
-        LyricsDocument cached;
-        const bool hasCache = cache.existsAsFile() && readDocument (cache, cached, identity).wasOk();
-        if (hasCache && (! refresh || ! online.load() || ! allowNetwork))
-        {
-            result.document = std::move (cached);
-            result.state = State::ready;
-            return result;
-        }
-        juce::String error;
-        if (online.load() && allowNetwork && ! isCancelled())
-        {
-            LyricsBundle bundle;
-            auto status = findMetadataLyrics (track,
-                [this] (const juce::URL& url, const Cancelled& stop) { return request (url, stop); }, isCancelled, bundle);
-            if (isCancelled()) return result;
-            const bool hasText = bundle.lyric.isNotEmpty() || bundle.lxlyric.isNotEmpty()
-                || bundle.tlyric.isNotEmpty() || bundle.rlyric.isNotEmpty();
-            if (status.wasOk() && hasText) status = parseLyricsBundle (bundle, result.document);
-            if (status.wasOk() && hasText)
-            {
-                result.document.sourceLabel = "NetEase Music";
-                result.state = State::ready;
-                auto value = storedDocument (bundle, result.document);
-                value.getDynamicObject()->setProperty ("lookupIdentity", identity);
-                result.error = writeJson (cache, value).getErrorMessage();
-                return result;
-            }
-            if (status.failed()) error = status.getErrorMessage();
-        }
-        if (hasCache)
-        {
-            result.document = std::move (cached);
-            result.state = State::ready;
-            return result;
-        }
-        auto fallback = resolveLrclib (track, refresh, isCancelled, allowNetwork, result);
-        if (fallback.state == State::notFound && error.isNotEmpty())
-        {
-            fallback.state = State::networkError;
-            fallback.error = error;
-        }
-        return fallback;
     }
 
     LyricsLoadResult resolveLrclib (const TrackItem& track, bool refresh, const Cancelled& isCancelled,
@@ -732,9 +743,12 @@ struct LyricsService::Impl final : private juce::Timer
         return result;
     }
 
-    LyricsLoadResult saveOverride (const TrackItem& track, const juce::String& text, const LyricsDocument& document)
+    LyricsLoadResult saveOverride (const TrackItem& track, const juce::String& text,
+                                   const LyricsDocument& document, const char* source)
     {
-        const auto saved = writeJson (file (track, ".override.json"), storedDocument (text, document));
+        auto value = storedDocument (text, document);
+        value.getDynamicObject()->setProperty ("overrideSource", source);
+        const auto saved = writeJson (file (track, ".override.json"), value);
         if (saved.failed()) return failedImport (track, saved.getErrorMessage());
         LyricsLoadResult result { State::ready, document, 0.0, {} };
         result.offsetSeconds = offset (track, &result.error);
@@ -743,17 +757,18 @@ struct LyricsService::Impl final : private juce::Timer
 
     LyricsLoadResult failedImport (const TrackItem& track, const juce::String& error)
     {
-        auto result = resolve (track, false, [] { return false; }, false);
+        auto result = resolve (track, false, [] { return false; }, lookupForTrack (track), false);
         if (result.state != State::ready) result.state = State::invalid;
         result.error = error;
         return result;
     }
 
     juce::Result saveSettings (bool onlineValue, bool translationValue, bool romanizationValue,
-                               const LyricsAppearance& nextAppearance)
+                               const LyricsAppearance& nextAppearance, SystemSource nextSource)
     {
         auto* value = new juce::DynamicObject();
         value->setProperty ("online", onlineValue);
+        value->setProperty ("systemSource", static_cast<int> (nextSource));
         value->setProperty ("translationVisible", translationValue);
         value->setProperty ("romanizationVisible", romanizationValue);
         value->setProperty ("fontFamily", nextAppearance.fontFamily);
@@ -768,7 +783,10 @@ struct LyricsService::Impl final : private juce::Timer
             translationVisible = translationValue;
             romanizationVisible = romanizationValue;
             appearance = nextAppearance;
-            if (online.exchange (onlineValue) && ! onlineValue) nextRequest();
+            const auto disabledOnline = online.exchange (onlineValue) && ! onlineValue;
+            if (disabledOnline || (nextSource != systemSource.load() && currentReadKind == Lookup::externalMedia))
+                nextRequest();
+            systemSource = nextSource;
         }
         return saved;
     }
@@ -777,11 +795,13 @@ struct LyricsService::Impl final : private juce::Timer
     HttpGet http;
     std::shared_ptr<Lifetime> lifetime = std::make_shared<Lifetime>();
     std::atomic<bool> online { true }, translationVisible { true }, romanizationVisible { true };
+    std::atomic<SystemSource> systemSource { SystemSource::automatic };
     LyricsAppearance appearance;
     std::mutex mutex, networkMutex;
     std::condition_variable condition;
     std::deque<Work> queue;
     juce::String currentReadTrackKey;
+    Lookup currentReadKind = Lookup::catalogue;
     bool stopping = false;
     std::thread worker;
     std::shared_ptr<juce::WebInputStream> network;
@@ -794,25 +814,31 @@ LyricsService::~LyricsService() = default;
 
 void LyricsService::load (TrackItem trackToUse, LoadCallback callbackToUse, bool refresh)
 {
-    const auto generation = impl->nextRequest (trackKey (trackToUse));
-    impl->enqueue (false, [state = impl.get(), generation, track = std::move (trackToUse), callback = std::move (callbackToUse), refresh] () mutable
+    const auto kind = lookupForTrack (trackToUse);
+    const auto generation = impl->nextRequest (trackKey (trackToUse), kind);
+    impl->enqueue (false, [state = impl.get(), generation, track = std::move (trackToUse),
+                           callback = std::move (callbackToUse), refresh, kind] () mutable
     {
         const auto cancelled = state->cancelled (generation);
-        if (! cancelled()) state->publish (generation, false, std::move (callback), state->resolve (track, refresh, cancelled));
+        if (! cancelled()) state->publish (generation, false, std::move (callback),
+            state->resolve (track, refresh, cancelled, kind));
     });
 }
 
 void LyricsService::loadSource (TrackItem requested, juce::String cacheIdentity, std::shared_ptr<std::atomic_bool> flag,
-                               SourceLookup sourceLookup, LoadCallback completion, bool refresh, Lookup kind)
+                               SourceLookup sourceLookup, LoadCallback completion, bool refresh, Lookup kind,
+                               SourceLookup systemLookup)
 {
-    const auto generation = impl->nextRequest (trackKey (requested));
+    kind = lookupForTrack (requested, kind);
+    const auto generation = impl->nextRequest (trackKey (requested), kind);
     impl->sourceFlag = flag;
     impl->enqueue (false, [state = impl.get(), generation, track = std::move (requested), identity = std::move (cacheIdentity),
-                           flag, lookup = std::move (sourceLookup), callback = std::move (completion), refresh, kind] () mutable
+                           flag, lookup = std::move (sourceLookup), callback = std::move (completion), refresh, kind,
+                           system = std::move (systemLookup)] () mutable
     {
         const auto cancelled = [stale = state->cancelled (generation), flag] { return *flag || stale(); };
         if (cancelled()) return;
-        auto result = state->resolve (track, refresh, cancelled, true, identity, lookup, flag, kind);
+        auto result = state->resolve (track, refresh, cancelled, kind, true, identity, lookup, flag, system);
         state->publish (generation, false, LoadCallback ([flag, cb = std::move (callback)] (LyricsLoadResult value) mutable
             { if (! *flag && cb) cb (std::move (value)); }), std::move (result));
     });
@@ -828,14 +854,22 @@ void LyricsService::importFile (TrackItem trackToUse, juce::File fileToUse, Load
         auto parsed = readText (lyricsFile, text, maximumLyricsBytes);
         if (parsed.wasOk()) parsed = parseLyrics (text, document);
         document.sourceLabel = "Imported lyrics";
-        auto result = parsed.wasOk() ? state->saveOverride (track, text, document) : state->failedImport (track, parsed.getErrorMessage());
+        auto result = parsed.wasOk() ? state->saveOverride (track, text, document, "import")
+                                    : state->failedImport (track, parsed.getErrorMessage());
         state->publish (generation, true, std::move (callback), std::move (result));
     });
 }
 
 void LyricsService::search (TrackItem trackToUse, juce::String queryToUse, SearchCallback callbackToUse)
 {
-    const auto generation = impl->nextRequest (trackKey (trackToUse));
+    const auto kind = lookupForTrack (trackToUse);
+    const auto generation = impl->nextRequest (trackKey (trackToUse), kind);
+    if (kind == Lookup::externalMedia && getSystemSource() == SystemSource::system)
+    {
+        impl->publish (generation, false, std::move (callbackToUse),
+                       LyricsSearchResponse { {}, "Choose LRCLIB in Lyrics to search online." });
+        return;
+    }
     impl->enqueue (false, [state = impl.get(), generation, track = std::move (trackToUse), query = std::move (queryToUse), callback = std::move (callbackToUse)] () mutable
     {
         const auto cancelled = state->cancelled (generation);
@@ -885,7 +919,7 @@ void LyricsService::chooseResult (TrackItem trackToUse, LyricsSearchResult selec
         if (selected.document.instrumental) document.instrumental = true;
         else parsed = parseLyrics (selected.rawText, document);
         document.sourceLabel = "LRCLIB (selected)";
-        auto result = parsed.wasOk() ? state->saveOverride (track, selected.rawText, document)
+        auto result = parsed.wasOk() ? state->saveOverride (track, selected.rawText, document, lrclibOverride)
                                     : state->failedImport (track, parsed.getErrorMessage());
         state->publish (generation, true, std::move (callback), std::move (result));
     });
@@ -893,17 +927,22 @@ void LyricsService::chooseResult (TrackItem trackToUse, LyricsSearchResult selec
 
 void LyricsService::reset (TrackItem trackToUse, LoadCallback callbackToUse, Lookup kind)
 {
+    kind = lookupForTrack (trackToUse, kind);
     const auto generation = impl->invalidateTrack (trackToUse);
     impl->enqueue (true, [state = impl.get(), generation, track = std::move (trackToUse), callback = std::move (callbackToUse), kind] () mutable
     {
         juce::String error;
-        for (const auto suffix : { ".override.json", ".cache.json", ".lrclib.json", ".source.cache.json", ".metadata.cache.json" })
+        for (const auto suffix : { ".override.json", ".cache.json", ".lrclib.json", ".source.cache.json" })
         {
             for (const auto& file : { state->file (track, suffix), state->previousQueueFile (track, suffix) })
                 if (file.existsAsFile() && ! file.deleteFile()) error = "Could not remove the saved lyrics file.";
         }
-        auto result = state->resolve (track, false, state->cancelled (generation),
-            kind != Lookup::externalMedia && track.source.kind != TrackSource::Kind::catalog, {}, {}, {}, kind);
+        LyricsLoadResult result;
+        if (kind == Lookup::externalMedia)
+            result.offsetSeconds = state->offset (track, &result.error);
+        else
+            result = state->resolve (track, false, state->cancelled (generation), kind,
+                                     track.source.kind != TrackSource::Kind::catalog);
         if (error.isNotEmpty()) result.error = error;
         state->publish (generation, true, std::move (callback), std::move (result));
     });
@@ -930,18 +969,25 @@ bool LyricsService::isOnlineLookupEnabled() const noexcept { return impl->online
 
 juce::Result LyricsService::setOnlineLookupEnabled (bool enabled)
 {
-    return impl->saveSettings (enabled, impl->translationVisible, impl->romanizationVisible, impl->appearance);
+    return impl->saveSettings (enabled, impl->translationVisible, impl->romanizationVisible, impl->appearance, getSystemSource());
+}
+
+LyricsService::SystemSource LyricsService::getSystemSource() const noexcept { return impl->systemSource.load(); }
+
+juce::Result LyricsService::setSystemSource (SystemSource source)
+{
+    return impl->saveSettings (impl->online, impl->translationVisible, impl->romanizationVisible, impl->appearance, source);
 }
 
 bool LyricsService::isTranslationVisible() const noexcept { return impl->translationVisible.load(); }
 bool LyricsService::isRomanizationVisible() const noexcept { return impl->romanizationVisible.load(); }
 juce::Result LyricsService::setTranslationVisible (bool enabled)
 {
-    return impl->saveSettings (impl->online, enabled, impl->romanizationVisible, impl->appearance);
+    return impl->saveSettings (impl->online, enabled, impl->romanizationVisible, impl->appearance, getSystemSource());
 }
 juce::Result LyricsService::setRomanizationVisible (bool enabled)
 {
-    return impl->saveSettings (impl->online, impl->translationVisible, enabled, impl->appearance);
+    return impl->saveSettings (impl->online, impl->translationVisible, enabled, impl->appearance, getSystemSource());
 }
 
 juce::String LyricsService::getFontFamily() const { return impl->appearance.fontFamily; }
@@ -957,7 +1003,7 @@ LyricsAppearance LyricsService::getAppearance() const { return impl->appearance;
 
 juce::Result LyricsService::setAppearance (LyricsAppearance next)
 {
-    return impl->saveSettings (impl->online, impl->translationVisible, impl->romanizationVisible, next.normalised());
+    return impl->saveSettings (impl->online, impl->translationVisible, impl->romanizationVisible, next.normalised(), getSystemSource());
 }
 
 juce::String LyricsService::trackKey (const TrackItem& track)

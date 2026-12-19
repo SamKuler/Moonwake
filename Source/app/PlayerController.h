@@ -54,6 +54,9 @@ class PlayerController : private juce::AudioProcessorListener
 public:
     using PluginInsertionCallback = std::function<void (bool, const juce::String&)>;
     enum class PresetKind { effectChain, listening };
+    enum class ChannelReset { strip, equalizer, routing, inserts };
+    enum class StageReset { speed, normalization, spatial, transitions, levelMatch, monitor, volume,
+                            calibration, outputPorts, ratePolicy, resampling, exclusive };
 
     const ConsoleState& getConsoleState() const noexcept { return console; }
     [[nodiscard]] bool hasActiveConsoleInserts() const;
@@ -72,6 +75,10 @@ public:
     juce::Result setChannelEqualizer (const ConsoleChannelId&, OutputEqualizer);
     juce::Result setChannelMix (const ConsoleChannelId&, float faderDb, bool muted, bool solo, bool soloSafe);
     juce::Result setChannelOutputRoute (const ConsoleChannelId&, ConsoleOutputRouteState);
+    [[nodiscard]] bool canResetChannel (const ConsoleChannelId&, ChannelReset) const;
+    juce::Result resetChannel (const ConsoleChannelId&, ChannelReset);
+    [[nodiscard]] bool canResetStage (StageReset);
+    juce::Result resetStage (StageReset);
     juce::Result addChannelSend (const ConsoleChannelId&, ConsoleSendState);
     juce::Result updateChannelSend (const ConsoleChannelId&, ConsoleSendState);
     juce::Result removeChannelSend (const ConsoleChannelId&, const juce::String& sendId);
@@ -110,6 +117,8 @@ public:
     [[nodiscard]] std::vector<OutputChannelCalibration> getOutputCalibration() const { return audioEngine.getOutputCalibration(); }
     juce::Result setOutputCalibration (const OutputChannelCalibration&);
     void resetOutputCalibration();
+    [[nodiscard]] OutputEqualizer getHeadphoneEqualizer() const { return audioEngine.getHeadphoneEqualizer(); }
+    juce::Result setHeadphoneEqualizer (const OutputEqualizer&);
     juce::Result setCalibrationTestSignal (CalibrationTestSignal);
     [[nodiscard]] CalibrationTestSignal getCalibrationTestSignal() const { return audioEngine.getCalibrationTestSignal(); }
     void stopCalibrationTestSignal();
@@ -161,6 +170,7 @@ public:
                                 std::function<void(bool, const juce::String&)> completion);
     bool resetPlaylistArtwork (const juce::String& id);
     void repairArtworkCache (const juce::File&, std::function<void(bool, const juce::String&)>);
+    void inspectArtworkCache (ArtworkStore::Action, std::function<void (ArtworkStore::Usage)>);
     bool renameSavedPlaylist (const juce::String& id, juce::String name);
     juce::String duplicateSavedPlaylist (const juce::String& id);
     bool deleteSavedPlaylist (const juce::String& id);
@@ -179,12 +189,15 @@ public:
     bool undoCollectionEdit (const juce::String& collectionId);
     [[nodiscard]] bool canUndoCollectionEdit (const juce::String& collectionId) const;
     bool relocateLibraryTrack (const juce::String& id, TrackMetadataResult replacement);
+    bool applyLibraryRelocations (const LibraryRelocationScan&);
+    bool editLibraryMetadata (const std::vector<juce::String>& ids, LibraryMetadataEdit changes);
     void setRemotePlaybackResolver (RemotePlaybackService::Resolver,
         const std::function<bool (const TrackSource&)>& affected = [] (const TrackSource& source)
         { return source.kind == TrackSource::Kind::catalog; });
     bool selectTrack (int index);
     bool playOrPause();
     bool setPlaying (bool shouldPlay);
+    DopOutput& singleTrackDop() noexcept { return audioEngine.singleTrackDop(); }
     bool nextTrack();
     bool previousTrack();
     bool handlePlaybackFinished();
@@ -210,7 +223,14 @@ public:
     [[nodiscard]] Spatial::Settings getSpatialSettings() const { return audioEngine.getSpatialSettings(); }
     Spatial::HeadTracking& headTracking() { return audioEngine.headTracking(); }
     void setHeadTrackingEnabled (bool enabled) { audioEngine.setHeadTrackingEnabled (enabled); }
+    [[nodiscard]] juce::String audioDiagnostics() { return audioEngine.audioDiagnostics(); }
     void setSpatialSettings (Spatial::Settings);
+    [[nodiscard]] const std::vector<SpatialPathPreset>& getSpatialPathPresets() const noexcept { return spatialPathPresets; }
+    [[nodiscard]] juce::String currentSpatialPathPresetId (Spatial::MotionTarget = {}) const;
+    juce::Result saveSpatialPathPreset (const juce::String& name, const juce::String& overwriteId = {}, Spatial::MotionTarget = {});
+    juce::Result renameSpatialPathPreset (const juce::String& id, const juce::String& name);
+    juce::Result deleteSpatialPathPreset (const juce::String& id);
+    juce::Result applySpatialPathPreset (const juce::String& id, Spatial::MotionTarget = {});
     bool setSystemPlaybackEnabled (bool);
     [[nodiscard]] bool isSystemPlaybackEnabled() const noexcept { return audioEngine.isSystemPlaybackEnabled(); }
     [[nodiscard]] bool isSystemPlaybackActive() const noexcept { return audioEngine.isSystemPlaybackActive(); }
@@ -259,6 +279,15 @@ public:
     }
     void setSkinPersistenceState (SkinPersistenceState);
     juce::String setOutputLayout (OutputLayout layout);
+    [[nodiscard]] OutputLayout getOutputLayout() const { return audioEngine.getOutputLayout(); }
+    [[nodiscard]] OutputLayout getDeviceOutputLayout() const { return audioEngine.getDeviceOutputLayout(); }
+    [[nodiscard]] MonitorMode getMonitorMode() const { return audioEngine.getMonitorMode(); }
+    juce::String setMonitorMode (MonitorMode);
+    juce::String setMixAndMonitor (OutputLayout, MonitorMode);
+    [[nodiscard]] OutputLayout mixForMonitor (MonitorMode) const noexcept;
+    [[nodiscard]] MonitorMode afterMixMonitor() const noexcept { return beforeMixReturnMonitor; }
+    [[nodiscard]] std::array<float, 2> getMonitorPeaks() const noexcept { return audioEngine.getMonitorPeaks(); }
+    [[nodiscard]] AudioVisualiser& getMonitorVisualiser() noexcept { return audioEngine.getMonitorVisualiser(); }
     juce::String selectOutputDevice (const juce::String& deviceName);
     juce::String selectAudioInput (const juce::String& id);
     [[nodiscard]] const juce::String& getSelectedAudioInputId() const noexcept { return selectedAudioInput.id; }
@@ -266,12 +295,20 @@ public:
     [[nodiscard]] virtual std::vector<LiveInputDevice> getAudioInputDevices() const { return LiveAudioInput::availableDevices(); }
     [[nodiscard]] LiveInputStatus getLiveInputStatus() const;
     juce::String setAudioSampleRate (double sampleRate);
+    std::optional<float> currentNormalizationGain (const TrackItem&) const;
+    OutputPolicy getOutputPolicy() const noexcept { return audioDevicePreferences.policy; }
+    juce::String setOutputPolicy (OutputPolicy);
+    juce::Result rememberDeviceProfile();
+    bool hasDeviceProfile() const;
+    void forgetDeviceProfile();
     juce::String setAudioBufferSize (int bufferSize);
     void setWorkspaceMode (WorkspaceMode mode);
     void rememberListeningView (ListeningView);
     [[nodiscard]] ListeningView getPreferredListeningView() const noexcept { return preferredListeningView; }
     void setDarkAppearance (bool);
     void setAppearanceMode (AppearanceMode);
+    void setCompactCollection (bool);
+    [[nodiscard]] bool isCompactCollection() const noexcept { return compactCollection; }
     void setSystemDarkAppearance (bool);
     void setThemeAccentColour (juce::Colour);
     void setArtworkStyle (ArtworkStyle);
@@ -325,14 +362,31 @@ public:
     [[nodiscard]] juce::String getPlaybackTimeText() const;
     [[nodiscard]] PlaybackTimeText getPlaybackTimeParts() const;
     [[nodiscard]] double getCurrentPositionSeconds() const;
+    [[nodiscard]] double videoPositionSeconds() const
+    {
+        const auto position = getCurrentPositionSeconds();
+        return isPlaying() ? std::max (0.0, position - getPlaybackRate() * audioEngine.outputLatencySeconds())
+                           : position;
+    }
     [[nodiscard]] ObjectAudio::Scene getObjectScene() const;
     [[nodiscard]] bool hasObjectPresentation() const;
+    [[nodiscard]] ObjectAudio::Presentation getAudioPresentation() const;
+    juce::Result setAudioPresentation (ObjectAudio::Selection);
+    [[nodiscard]] ObjectAudio::ObjectMix getObjectMix() const
+    {
+        return pendingRemote ? pendingRemote->objectMix : audioEngine.getObjectMix();
+    }
+    bool setObjectMix (const ObjectAudio::ObjectMix& mix)
+    {
+        return ! pendingRemote && ! isLiveInputSelected() && ! isSystemPlaybackActive() && audioEngine.setObjectMix (mix);
+    }
     [[nodiscard]] Spatial::Monitor spatialMonitor() const
     {
-        if (isLiveInputSelected() || isSystemPlaybackActive()) return {};
+        if (isSystemPlaybackActive()) return {};
+        if (isLiveInputSelected()) return audioEngine.spatialMonitor();
         if (pendingRemote)
         {
-            Spatial::Monitor info;
+            auto info = pendingRemote->monitor;
             if (pendingRemote->expected.targetSpecific) info.input = Spatial::Input::objects;
             return info;
         }
@@ -340,8 +394,11 @@ public:
     }
     [[nodiscard]] bool isSpatialSourceAvailable() const
     {
-        return ! pendingRemote && ! isLiveInputSelected() && ! isSystemPlaybackActive()
-            && audioEngine.getPlaybackProgress().stereoSource;
+        return ! pendingRemote && spatialMonitor().input == Spatial::Input::stereo;
+    }
+    [[nodiscard]] double spatialPositionSeconds() const
+    {
+        return isLiveInputSelected() ? audioEngine.livePosition() : getCurrentPositionSeconds();
     }
     [[nodiscard]] double getLengthInSeconds() const;
     [[nodiscard]] juce::String getLastStatusMessage() const;
@@ -387,6 +444,8 @@ private:
     bool finishQueueEdit();
     bool makeQueueOccurrences (const std::vector<juce::String>&, std::vector<TrackItem>&);
     ListeningPresetLibrary presetLibrary;
+    std::vector<SpatialPathPreset> spatialPathPresets;
+    juce::String lastSpatialPathId;
     juce::File presetFile;
     juce::String activeEffectPresetId, activeListeningPresetId;
     uint64_t outputConfigurationRevision = 0;
@@ -441,6 +500,10 @@ private:
         bool queueEdited = false;
         std::optional<juce::String> selectionOrigin;
         PreparedAudioFormat expected;
+        std::optional<PreparedAudioFormat> previousPresentation;
+        juce::String presentationError;
+        ObjectAudio::ObjectMix objectMix;
+        Spatial::Monitor monitor;
         double target = 0, fraction = -1;
         bool ratio = false;
     };
@@ -454,7 +517,7 @@ private:
     std::function<void (juce::String)> outputPreparationFailed;
     void finishPreparedOutput (uint64_t request, uint64_t restoreGeneration, AudioPlaybackProgress, OutputLayout, PreparedOutputChange, juce::String error = {});
     juce::String applySampleRate (double, std::shared_ptr<PreparedAudioReader>);
-    juce::String applyOutputLayout (OutputLayout, std::shared_ptr<PreparedAudioReader>);
+    juce::String applyOutputLayout (OutputLayout, MonitorMode, std::shared_ptr<PreparedAudioReader>);
     uint64_t remoteRequest = 0;
     juce::String remoteError;
     double heldRemotePosition = 0;
@@ -480,6 +543,8 @@ private:
     TrackMetadataReader metadataReader;
     ArtworkStore artworkStore;
     std::unordered_set<std::string> savedArtworkReferences;
+    std::unordered_set<std::string> durableArtworkReferences;
+    bool artworkReferencesKnown = true;
     juce::StringArray deferredArtworkRemoval;
     juce::ThreadPool artworkJobs { 1 };
     std::map<juce::String, uint64_t> artworkRequests;
@@ -493,6 +558,7 @@ private:
     bool darkAppearance = false;
     bool systemDarkAppearance = false;
     AppearanceMode appearanceMode = AppearanceMode::light;
+    bool compactCollection = false;
     ArtworkStyle artworkStyle = ArtworkStyle::cover;
     ArtworkPreferences artworkPreferences;
     bool sourceEffectsUsed = false;
@@ -503,7 +569,19 @@ private:
     SongTransitionSettings songTransitionSettings;
     SkinPersistenceState skinPersistenceState;
     AudioDevicePreferences audioDevicePreferences;
+    juce::String lastRateTrack, rateFallback;
+    double attemptedRate = 0;
+    void resetRateAttempt();
+    bool matchSourceRate();
+    void installPolicy (OutputPolicy);
+    std::optional<juce::String> selectDeviceProfile (const juce::String&, bool followDefault);
+    juce::Result startPresetApply (PresetKind, const juce::String&, PluginInsertionCallback, std::function<void()>,
+                                   std::optional<DeviceProfile>, bool followDefault);
+    void rememberDeviceVolume();
+    void resolveStartupProfile (PlayerAppState&);
     OutputLayout preferredOutputLayout = OutputLayout::stereo;
+    OutputLayout beforeMixReturnLayout = OutputLayout::stereo;
+    MonitorMode beforeMixReturnMonitor = MonitorMode::binaural;
     juce::String lastStatusMessage;
     juce::String audioInitialisationError;
     std::shared_ptr<std::atomic_bool> lifetimeFlag { std::make_shared<std::atomic_bool> (true) };

@@ -16,6 +16,15 @@ juce::MemoryBlock makeLargePng()
     return output.getMemoryBlock();
 }
 
+juce::MemoryBlock makeCover (juce::Colour colour)
+{
+    juce::Image image (juce::Image::RGB, 32, 32, true);
+    image.clear (image.getBounds(), colour);
+    juce::MemoryOutputStream output;
+    juce::PNGImageFormat png;
+    return png.writeImageToStream (image, output) ? output.getMemoryBlock() : juce::MemoryBlock {};
+}
+
 juce::MemoryBlock makeOversizedPngHeader()
 {
     const unsigned char bytes[] {
@@ -78,6 +87,104 @@ public:
             expect (store.store ("invalid", makeOversizedPngHeader(), error, &cache).isEmpty());
             expect (error.isNotEmpty());
             expect (root.deleteRecursively());
+        }
+
+        beginTest ("separate workers share identical image data and replace one cover independently");
+        {
+            const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+            juce::ScopeGuard cleanup { [&] { root.deleteRecursively(); } };
+            ArtworkStore store (root), importWorker (root);
+            juce::String error;
+            const auto red = makeCover (juce::Colours::red);
+            const auto first = store.store (juce::Uuid().toString(), red, error);
+            const auto second = importWorker.store ("scan-" + juce::Uuid().toString(), red, error);
+            expect (first.isNotEmpty() && second.isNotEmpty() && first != second, error);
+            expect (std::filesystem::equivalent (nativeFilesystem::toNativePath (store.resolve (first)),
+                                                nativeFilesystem::toNativePath (store.resolve (second))));
+            ArtworkStore::References refs;
+            refs.retained = { first.toStdString(), second.toStdString() };
+            const auto before = store.inspect (ArtworkStore::Action::measure, refs);
+            expectEquals (before.count, 2);
+            expectEquals (before.bytes, store.resolve (first).getSize());
+            expectEquals (store.store (first, makeCover (juce::Colours::blue), error), first);
+            expect (store.loadImage (store.resolve (second)).getPixelAt (0, 0) == juce::Colours::red);
+            expect (store.loadImage (store.resolve (first)).getPixelAt (0, 0) == juce::Colours::blue);
+            const auto after = store.inspect (ArtworkStore::Action::measure, refs);
+            expectEquals (after.bytes, store.resolve (first).getSize() + store.resolve (second).getSize());
+        }
+
+        beginTest ("cleaning shares existing covers and protects staged imports, symlinks and unrelated files");
+        {
+            const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+            juce::ScopeGuard cleanup { [&] { root.deleteRecursively(); } };
+            ArtworkStore store (root.getChildFile ("cache"));
+            expect (store.root().createDirectory());
+            const auto image = makeCover (juce::Colours::red);
+            const auto first = juce::Uuid().toString(), second = "scan-" + juce::Uuid().toString();
+            const auto orphan = juce::Uuid().toString();
+            const auto external = root.getChildFile ("outside.png");
+            const auto unrelated = store.resolve ("source-unrecognised");
+            for (const auto& file : { store.resolve (first), store.resolve (second), store.resolve (orphan), external, unrelated })
+                expect (file.replaceWithData (image.getData(), image.getSize()));
+           #if ! JUCE_WINDOWS
+            const auto symlink = store.resolve (juce::Uuid().toString());
+            expect (external.createSymbolicLink (symlink, false));
+            const auto alias = root.getChildFile ("linked-cache");
+            expect (store.root().createSymbolicLink (alias, false));
+            expect (ArtworkStore (alias).inspect (ArtworkStore::Action::cleanUnused, {}).error.isNotEmpty());
+            expect (store.isValid (orphan));
+           #endif
+            ArtworkStore::References refs;
+            refs.retained = { first.toStdString(), second.toStdString() };
+            juce::String error;
+            const auto staged = ArtworkStore (store.root()).store (juce::Uuid().toString(), makeCover (juce::Colours::blue), error);
+            const auto before = store.inspect (ArtworkStore::Action::measure, refs);
+            expectEquals (before.count, 4);
+            expectEquals (before.unused, 1);
+            expect (store.isValid (orphan));
+            const auto result = store.inspect (ArtworkStore::Action::cleanUnused, refs);
+            expect (result.error.isEmpty(), result.error);
+            expectEquals (result.count, 3);
+            expectEquals (result.freed, 2 * static_cast<juce::int64> (image.getSize()));
+            expect (! store.resolve (orphan).exists());
+            expect (store.isValid (first) && store.isValid (second) && store.isValid (staged));
+            expect (external.existsAsFile() && unrelated.existsAsFile());
+           #if ! JUCE_WINDOWS
+            expect (symlink.isSymbolicLink());
+           #endif
+        }
+
+        beginTest ("online limits retire older downloadable covers and keep active and unavailable sources");
+        {
+            const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+            juce::ScopeGuard cleanup { [&] { root.deleteRecursively(); } };
+            ArtworkStore store (root);
+            juce::String error;
+            const auto cache = [&] (juce::Colour colour)
+            {
+                const auto key = store.store ("source-" + juce::Uuid().toString() + juce::Uuid().toString(), makeCover (colour), error);
+                expect (key.isNotEmpty(), error);
+                return key;
+            };
+            const auto old = cache (juce::Colours::red), recent = cache (juce::Colours::green);
+            const auto active = cache (juce::Colours::blue), offline = cache (juce::Colours::yellow);
+            expect (store.resolve (old).setLastModificationTime (juce::Time (1000000)));
+            ArtworkStore::References refs;
+            refs.retained = { old.toStdString(), recent.toStdString(), active.toStdString(), offline.toStdString() };
+            refs.refetchable = { old.toStdString(), recent.toStdString(), active.toStdString() };
+            refs.pinned = { active.toStdString() };
+            const auto unused = store.inspect (ArtworkStore::Action::cleanUnused, refs);
+            expectEquals (unused.freed, juce::int64 (0));
+            expect (store.inspect (ArtworkStore::Action::trim, refs).error.isEmpty());
+            expect (store.isValid (old));
+            refs.budget = store.resolve (recent).getSize() + store.resolve (active).getSize();
+            const auto trimmed = store.inspect (ArtworkStore::Action::trim, refs);
+            expectEquals (trimmed.onlineBytes, refs.budget);
+            expect (! store.resolve (old).exists() && store.isValid (recent));
+            const auto writing = cache (juce::Colours::orange);
+            const auto cleared = store.inspect (ArtworkStore::Action::clearOnline, refs);
+            expect (! store.resolve (recent).exists() && cleared.freed > 0);
+            expect (store.isValid (active) && store.isValid (offline) && store.isValid (writing));
         }
 
         beginTest ("rejects unsafe dimensions before decoding pixel data");

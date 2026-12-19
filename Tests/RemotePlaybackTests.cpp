@@ -207,6 +207,198 @@ public:
     }
 } webDavOfflineValidatorTests;
 
+// Wait for the sink before closing the socket. URLSession may otherwise report
+// the disconnect without delivering any of the bytes already sent by the peer.
+void interruptWebDavTransfer (juce::UnitTest& test, WavServer& server, const WebDavOfflineStore& archive,
+                               const WebDavConnection& connection, const TrackSource& source, const TrackItem& track)
+{
+    const auto prefix = static_cast<int> (server.wav.getDataSize() / 2);
+    server.truncated = true;
+    server.gateAfterBytes = prefix;
+    server.gateBody = true;
+    juce::WaitableEvent received;
+    auto transfer = std::async (std::launch::async, [&]
+    {
+        const std::atomic_bool live {};
+        return archive.save (connection, source, track.libraryId, track.title, SourceCredentials {}, live,
+            [&] (juce::int64 written, juce::int64) { if (written == prefix) received.signal(); });
+    });
+    const auto delivered = received.wait (3000);
+    server.gateBody = false;
+    const auto result = transfer.get();
+    server.gateAfterBytes = 0;
+    server.truncated = false;
+    test.expect (delivered, result.getErrorMessage());
+    test.expect (result.failed());
+}
+
+class WebDavOfflineQueueTests final : public juce::UnitTest
+{
+public:
+    WebDavOfflineQueueTests() : UnitTest ("WebDAV offline download queue", "sources") {}
+    void runTest() override
+    {
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        const juce::ScopeGuard cleanup { [&] { deleteTestDirectory (root); } };
+        const MusicSourceStore store (root.getChildFile ("sources.xml"));
+        beginTest ("A cold retry fetches only the missing suffix and preserves every audio byte");
+        WavServer server (120000);
+        const WebDavConnection connection { "offline", "Fixture", server.resource().url.toString (true).upToLastOccurrenceOf ("/", false, false) };
+        MusicSourceConfiguration config;
+        config.webDavConnections.push_back (connection);
+        expect (store.save (config).wasOk());
+        TrackItem track;
+        track.id = track.libraryId = track.title = "first";
+        track.source.kind = TrackSource::Kind::webdav;
+        track.source.connectionId = connection.id;
+        track.source.path = "first.wav";
+        track.source.etag = "\"v1\"";
+        track.source.sizeBytes = static_cast<juce::int64> (server.wav.getDataSize());
+        const auto key = WebDavOfflineStore::trackKey (connection, track.source);
+        const WebDavOfflineStore archive (store);
+        const auto save = [&]
+        {
+            return std::async (std::launch::async, [&]
+            {
+                const std::atomic_bool live {};
+                return WebDavOfflineStore (store).save (connection, track.source, track.libraryId, track.title, SourceCredentials {}, live);
+            }).get();
+        };
+        const auto interrupt = [&]
+        {
+            interruptWebDavTransfer (*this, server, archive, connection, track.source, track);
+            expect (! archive.open (track.source).stream);
+            expect (archive.recoverInterruptedWrites().wasOk());
+            expect (archive.partial (key).has_value());
+        };
+        interrupt();
+        const auto received = server.bytes.load();
+        expect (received > 0 && received < track.source.sizeBytes);
+        {
+            OfflinePlayer cold (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("covers"), root.getChildFile ("cache"), store);
+            cold.importPreparedTracks ({ { true, track, {}, {} } }, "all");
+            auto& actions = cold.musicSources();
+            expect (pumpUntil ([&] { return ! actions.view().offlineBusy; }));
+            expectEquals (static_cast<int> (actions.view().offlineDownloads.size()), 1);
+            actions.retryOffline (key);
+            expect (pumpUntil ([&] { return ! actions.view().offlineBusy; }));
+            expect (actions.canPlayOffline (key), actions.view().offlineStatus);
+        }
+        expectEquals (server.farRequests.load(), 1);
+        expectEquals (server.bytes.load(), static_cast<int> (server.wav.getDataSize()));
+        expect (! archive.partial (key));
+        const auto checkAudio = [&]
+        {
+            auto saved = archive.open (track.source);
+            expect (saved.stream != nullptr);
+            if (! saved.stream) return;
+            juce::MemoryBlock data;
+            saved.stream->readIntoMemoryBlock (data);
+            expect (data.matches (server.wav.getData(), server.wav.getDataSize()));
+        };
+        checkAudio();
+        expect (archive.remove (key).wasOk());
+
+        beginTest ("Malformed ranges, changed representations and mismatched validators cannot publish a splice");
+        for (auto* toggle : { &server.malformed, &server.changed, &server.canonical })
+        {
+            interrupt();
+            *toggle = true;
+            expect (save().failed());
+            *toggle = false;
+            expect (! archive.open (track.source).stream);
+            expect (! archive.partial (key));
+        }
+        beginTest ("A full response to a range request replaces the staged prefix");
+        interrupt();
+        server.ignore = true;
+        expect (save().wasOk());
+        server.ignore = false;
+        checkAudio();
+        expect (archive.remove (key).wasOk());
+
+        beginTest ("Local prefix corruption forces a full download");
+        interrupt();
+        {
+            const auto partialFile = store.offlineAudioDirectory().getChildFile ("partial-" + key).getChildFile ("audio.wav");
+            juce::FileOutputStream damage (partialFile);
+            expect (damage.setPosition (100) && damage.writeInt (0));
+        }
+        const auto requests = server.initialRequests.load();
+        expect (save().wasOk());
+        expectEquals (server.initialRequests.load(), requests + 1);
+        checkAudio();
+        expect (archive.remove (key).wasOk());
+
+        beginTest ("Weak versions cannot authorize partial downloads");
+        server.weak = true;
+        track.source.etag = "W/\"v1\"";
+        interruptWebDavTransfer (*this, server, archive, connection, track.source, track);
+        expect (! archive.partial (key));
+        server.weak = false;
+        track.source.etag = "\"v1\"";
+
+        beginTest ("Append and deduplicate batches, cancel the active item, continue past failure, and retry both");
+        OfflinePlayer player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("covers"), root.getChildFile ("cache"), store);
+        auto& sources = player.musicSources();
+        auto second = track, third = track;
+        second.id = second.title = second.libraryId = "second";
+        second.source.path = "second.wav";
+        second.source.etag = "\"v2\"";
+        third.id = third.title = third.libraryId = "third";
+        third.source.path = "third.wav";
+        const auto secondKey = WebDavOfflineStore::trackKey (connection, second.source);
+        const auto before = server.requests.load();
+        server.gateAfterBytes = 64 * 1024;
+        server.gateBody = true;
+        int completed = 0;
+        sources.saveOffline ({ track }, [&] (const auto&, bool failed) { expect (! failed); ++completed; });
+        expect (pumpUntil ([&] { return sources.view().offlineProgress > 0; }));
+        sources.saveOffline ({ track, second, third, third }, [&] (const auto&, bool failed) { expect (failed); ++completed; });
+        expectEquals (static_cast<int> (sources.view().offlineDownloads.size()), 3);
+        expect (! sources.canSaveOffline (third));
+        sources.cancelOffline (key);
+        expect (pumpUntil ([&] { return completed == 1; }));
+        server.gateBody = false;
+        expect (pumpUntil ([&] { return completed == 2 && ! sources.view().offlineBusy; }));
+        expectEquals (server.requests.load(), before + 3);
+        expectEquals (static_cast<int> (sources.view().offlineRecordings.size()), 1);
+        expect (sources.savedOfflineKey (third).isNotEmpty());
+        expect (archive.partial (key).has_value());
+        expectEquals (static_cast<int> (sources.view().offlineDownloads.size()), 2);
+        sources.retryOffline (key);
+        expect (pumpUntil ([&] { return ! sources.view().offlineBusy; }));
+        checkAudio();
+        server.changed = true;
+        sources.retryOffline (secondKey);
+        expect (pumpUntil ([&] { return ! sources.view().offlineBusy; }));
+        expect (sources.view().offlineDownloads.empty());
+        expectEquals (static_cast<int> (sources.view().offlineRecordings.size()), 3);
+        expectEquals (completed, 2);
+
+        beginTest ("Cancel all stops waiting requests and discarding a partial update preserves the published copy");
+        auto replacement = track, waiting = second;
+        replacement.source.etag = "\"v2\"";
+        waiting.id = waiting.libraryId = "waiting";
+        waiting.source.path = "waiting.wav";
+        const auto prior = server.requests.load();
+        server.gateBody = true;
+        sources.saveOffline ({ replacement, waiting });
+        expect (pumpUntil ([&] { return sources.view().offlineProgress > 0; }));
+        sources.cancelOffline();
+        expect (pumpUntil ([&] { return ! sources.view().offlineBusy; }));
+        server.gateBody = false;
+        expectEquals (server.requests.load(), prior + 1);
+        expectEquals (static_cast<int> (sources.view().offlineDownloads.size()), 2);
+        expect (archive.partial (key).has_value());
+        sources.discardOfflineDownload (key);
+        expect (pumpUntil ([&] { return ! sources.view().offlineBusy; }));
+        expect (! archive.partial (key));
+        expectEquals (static_cast<int> (sources.view().offlineDownloads.size()), 1);
+        checkAudio();
+    }
+} webDavOfflineQueueTests;
+
 class RemoteTaggedPlaybackTests final : public juce::UnitTest
 {
     static void serveTaggedMp3 (WavServer& server)
@@ -867,13 +1059,12 @@ private:
         };
         expect (saveVersion (track.source).wasOk());
         versioned.changed = true;
-        versioned.truncated = true;
-        expect (saveVersion (changedSource).failed());
+        versioned.alternateAudio = true;
+        interruptWebDavTransfer (*this, versioned, offline, versionedConfig.webDavConnections.front(), changedSource, track);
         expect (offline.open (changedSource).stream == nullptr);
         expect (offline.open (track.source).stream != nullptr);
-        versioned.truncated = false;
-        versioned.alternateAudio = true;
         expect (saveVersion (changedSource).wasOk());
+        expectEquals (versioned.farRequests.load(), 1);
         expect (offline.open (track.source).stream == nullptr);
         auto updated = offline.open (changedSource);
         expect (updated.stream != nullptr);
@@ -924,16 +1115,21 @@ private:
         broken.gateAfterBytes = 64 * 1024;
         broken.gateBody = true;
         std::atomic_bool cancelled {};
+        juce::WaitableEvent receivedBody;
         auto download = std::async (std::launch::async, [&]
         {
-            return offline.save (connection, track.source, track.libraryId, track.title, SourceCredentials {}, cancelled);
+            return offline.save (connection, track.source, track.libraryId, track.title, SourceCredentials {}, cancelled,
+                [&] (juce::int64 written, juce::int64) { if (written > 0) receivedBody.signal(); });
         });
-        expect (broken.bodyGated.wait (3000));
+        expect (receivedBody.wait (3000));
         cancelled = true;
         expect (download.wait_for (std::chrono::seconds (2)) == std::future_status::ready);
         broken.gateBody = false;
         expect (download.get().failed());
         expect (offline.entries().empty());
+        const auto stoppedKey = WebDavOfflineStore::trackKey (connection, track.source);
+        expect (offline.partial (stoppedKey).has_value());
+        expect (offline.discardPartial (stoppedKey).wasOk());
         expect (store.offlineAudioDirectory().findChildFiles (juce::File::findDirectories, false).isEmpty());
 
         const auto interrupted = store.offlineAudioDirectory().getChildFile ("pending-" + juce::Uuid().toString());

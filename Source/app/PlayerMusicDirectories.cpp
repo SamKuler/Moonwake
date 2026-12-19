@@ -95,6 +95,7 @@ bool PlayerController::applyMusicDirectoryScan (MusicDirectoryScanResult result)
             artworkCandidates.add (track.artworkCacheKey);
             auto replacement = metadata.track;
             replacement.addedAtMs = track.addedAtMs;
+            retainLibraryMetadata (replacement, track);
             replacement.libraryId.clear();
             track = std::move (replacement);
             if (metadata.ok) ++updatedCount;

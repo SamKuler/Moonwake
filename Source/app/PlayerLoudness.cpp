@@ -32,6 +32,13 @@ juce::String normalizationSourceKey (const TrackItem& track)
 }
 }
 
+std::optional<float> PlayerController::currentNormalizationGain (const TrackItem& track) const
+{
+    const auto it = normalizationGains.find (normalizationSourceKey (track));
+    if (it == normalizationGains.end() || ! it->second.gain) return std::nullopt;
+    return it->second.gain->load (std::memory_order_relaxed);
+}
+
 void PlayerController::refreshNormalizationGains()
 {
     std::map<juce::String, std::vector<TrackItem>> albums;

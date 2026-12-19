@@ -195,6 +195,7 @@ set(MOONWAKE_MUSIC_SOURCE_FILES
     Source/audio/ObjectScene.cpp
     ${MOONWAKE_DEMUX_SOURCE}
     Source/app/PlayerMusicSources.cpp
+    Source/library/CatalogueThumbnails.cpp
     Source/library/OnlineMusicCatalog.cpp
     Source/library/WebDavLibraryImport.cpp
     Source/app/RemotePlaybackService.cpp
@@ -427,6 +428,7 @@ set(MOONWAKE_SOURCES
     Source/app/PlaybackCoordinator.cpp
     Source/app/PlaybackCheckpoint.cpp
     Source/app/PlayerController.cpp
+    Source/app/PlayerOutputPolicy.cpp
     Source/app/PlayerLoudness.cpp
     Source/app/PlayerLibraryActions.cpp
     Source/app/PlayerMusicDirectories.cpp
@@ -465,7 +467,6 @@ set(MOONWAKE_SOURCES
     Source/lyrics/LyricsDocument.cpp
     Source/lyrics/LyricsService.cpp
     Source/lyrics/ExternalLyricsLookup.cpp
-    Source/lyrics/MetadataLyricsProvider.cpp
     Source/library/TrackTagReader.cpp
     Source/library/TrackMetadataReader.cpp
     Source/library/LoudnessScanService.cpp
@@ -1006,6 +1007,7 @@ add_executable(MoonwakeTests
         Source/app/PlaybackCoordinator.cpp
         Source/app/PlaybackCheckpoint.cpp
         Source/app/PlayerController.cpp
+        Source/app/PlayerOutputPolicy.cpp
         Source/app/PlayerLoudness.cpp
         Source/app/PlayerLibraryActions.cpp
         Source/app/PlayerMusicDirectories.cpp
@@ -1035,7 +1037,6 @@ add_executable(MoonwakeTests
         Source/lyrics/LyricsDocument.cpp
         Source/lyrics/LyricsService.cpp
         Source/lyrics/ExternalLyricsLookup.cpp
-        Source/lyrics/MetadataLyricsProvider.cpp
         Source/library/TrackTagReader.cpp
         Source/library/TrackMetadataReader.cpp
         Source/library/LoudnessScanService.cpp
@@ -1169,7 +1170,7 @@ add_executable(MoonwakeTests
         Tests/LyricsServiceTests.cpp
         Tests/ExternalLyricsLookupTests.cpp
         Tests/ExternalLyricsServiceTests.cpp
-        Tests/MetadataLyricsProviderTests.cpp
+        Tests/SystemTrackLyricsTests.cpp
         Tests/LyricsComponentTests.cpp
         Tests/LyricsAppearancePanelTests.cpp
         Tests/ListeningPresetsTests.cpp
@@ -1300,6 +1301,7 @@ add_executable(MoonwakeTests
         Tests/StateRestoreServiceTests.cpp
         Tests/LibraryRestoreTests.cpp
         Tests/ArtworkStoreTests.cpp
+        Tests/CatalogueThumbnailsTests.cpp
         Tests/LibraryFilterTests.cpp
         Tests/LibraryReadBatchTests.cpp
         Tests/LibraryImportServiceTests.cpp

@@ -3,6 +3,7 @@
 
 #if JUCE_MAC
 #include "app/PlayerController.h"
+#include "library/LibraryProjection.h"
 #include "fixtures/LibraryAudioBackend.h"
 #include "fixtures/LoopbackHttp.h"
 #include <juce_events/juce_events.h>
@@ -90,9 +91,63 @@ moonwake.register({name:'Lyrics fixture',version:'1',providers:[
             permissions.importedSources[i].allowInsecureHttp = false;
             expectEquals (externalLyricsCacheIdentity (permissions), splitIdentity);
         }
+        beginTest ("A separate lyrics extension can be disabled and re-enabled without changing the catalogue");
         track.title = "Song";
+        split.importedSources.back().enabled = false;
+        expect (find (split).wasOk() && bundle.lyric.isEmpty());
+        split.importedSources.back().enabled = true;
+        const auto restored = find (split);
+        expect (restored.wasOk(), restored.getErrorMessage());
+        LyricsDocument restoredDocument;
+        expect (parseLyricsBundle (bundle, restoredDocument).wasOk() && restoredDocument.isSynced());
+        if (restoredDocument.isSynced()) expectEquals (static_cast<int> (restoredDocument.lines.front().words.size()), 2);
         expect (find (changed).wasOk());
         expect (bundle.lyric.isEmpty());
+        beginTest ("The bundled example lists daily picks and a playlist and matches lyrics offline");
+        const auto example = juce::File::getSpecialLocation (juce::File::currentApplicationFile)
+            .getChildFile ("Contents/Resources/ExtensionGuide/MoonwakeLyrics.js");
+        auto demo = std::async (std::launch::async, [&] { return runtime.inspect (example, cancelled); }).get();
+        expect (demo.status.wasOk(), demo.status.getErrorMessage());
+        if (demo.status.wasOk())
+        {
+            auto& extension = demo.value;
+            extension.id = "offline-example";
+            extension.enabled = true;
+            const auto provider = extension.providers.begin()->first;
+            CatalogCollectionPage lists;
+            auto result = std::async (std::launch::async, [&]
+                { return catalogue.collections (extension, provider, {}, cancelled, lists); }).get();
+            expect (result.wasOk(), result.getErrorMessage());
+            expectEquals (static_cast<int> (lists.items.size()), 2);
+            for (const auto& list : lists.items)
+            {
+                CatalogPage page;
+                result = std::async (std::launch::async, [&]
+                    { return catalogue.page (extension, provider, "playlist", list.id, {}, cancelled, page); }).get();
+                expect (result.wasOk(), result.getErrorMessage());
+                expect (page.playlistId == list.id && page.nextCursor.isEmpty());
+                expectEquals (static_cast<int> (page.items.size()), list.id == "today" ? 2 : 3);
+            }
+            MusicSourceConfiguration offline;
+            offline.importedSources.push_back (extension);
+            MusicLibrary library;
+            PlaylistModel queue;
+            CatalogPage songs;
+            result = std::async (std::launch::async, [&]
+                { return catalogue.page (extension, provider, "playlist", "coast", {}, cancelled, songs); }).get();
+            expect (result.wasOk() && ! songs.items.empty());
+            for (const auto& item : songs.items) library.upsertTrack (item.track);
+            expect (libraryTracks (library, queue, "daily", 1000000000, &offline).empty());
+            auto withAudio = offline;
+            withAudio.importedSources.front().providers.at (provider).actions.add ("resolve");
+            expectEquals (static_cast<int> (libraryTracks (library, queue, "daily", 1000000000, &withAudio).size()), 3);
+            track.title = "Daybreak"; track.artist = "Example Ensemble"; track.album = "First Light";
+            result = find (offline);
+            expect (result.wasOk(), result.getErrorMessage());
+            LyricsDocument synced;
+            expect (bundle.tlyric.isNotEmpty() && parseLyricsBundle (bundle, synced).wasOk());
+            expect (synced.isSynced() && ! synced.lines.front().words.empty());
+        }
         cancelled = true;
         expect (find (config).wasOk());
         expect (bundle.lyric.isEmpty());

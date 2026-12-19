@@ -1,4 +1,5 @@
 #include "RemotePlaybackService.h"
+#include "audio/PlaybackFormats.h"
 #include "app/ProductPaths.h"
 #include "audio/AudioFormatName.h"
 #include "audio/OutputLayout.h"
@@ -346,7 +347,7 @@ struct RemotePlaybackService::Worker
     void run()
     {
         juce::AudioFormatManager formats;
-        formats.registerBasicFormats();
+        registerPlaybackFormats (formats);
         juce::TimeSliceThread decoding ("Remote PCM");
         decoding.startThread();
         for (;;)
@@ -540,9 +541,15 @@ struct RemotePlaybackService::Worker
             ? juce::String {}
             : identifyAudioFormatFromStream (input.stream.get(), input.mimeType, locationHint, {});
         if (cancel() || job->needsRenewal()) return;
+        ObjectAudio::Selection selection;
+        {
+            const std::lock_guard lock (job->metadata->mutex);
+            if (const auto& presentation = job->metadata->format.presentation)
+                selection = presentation->selection;
+        }
         auto opened = isLocalFile
-            ? ObjectAudio::open (formats, file, job->layout, cancel, report)
-            : ObjectAudio::open (formats, std::move (input.stream), job->layout, cancel, report);
+            ? ObjectAudio::open (formats, file, job->layout, cancel, report, false, selection)
+            : ObjectAudio::open (formats, std::move (input.stream), job->layout, cancel, report, false, selection);
         if (cancel() || job->needsRenewal()) return;
         if (opened.error.isNotEmpty()) { failure (opened.error); return; }
         auto raw = std::move (opened.reader);
@@ -555,6 +562,8 @@ struct RemotePlaybackService::Worker
             : sniffedFormat;
         const auto sourceFormat = resolvePlaybackFormatName (raw->getFormatName(), fallbackFormat);
         PreparedAudioFormat meta { ChannelMappedAudioSource::getUsableSourceLayout (*raw), raw->sampleRate, raw->lengthInSamples, opened.objectScene, opened.programme, sourceFormat, opened.sourceChannels };
+        if (! opened.presentation.tracks.empty() || opened.presentation.hasObjects)
+            meta.presentation = std::make_shared<ObjectAudio::Presentation> (std::move (opened.presentation));
         {
             const std::lock_guard lock (job->metadata->mutex);
             const auto& known = job->metadata->format;

@@ -1,9 +1,11 @@
 #include "PlayerController.h"
 #include <set>
 #include "audio/ObjectAudioReader.h"
+#include "audio/HrtfProfile.h"
 #include "state/ConsoleSerialization.h"
 
 #include "app/ProductPaths.h"
+#include "library/CueSheet.h"
 #include "plugins/PluginControlScope.h"
 
 #include <algorithm>
@@ -38,6 +40,7 @@ namespace
 {
 bool needsPreparedPcm (const TrackItem& track)
 {
+    if (track.cueRange) return false;
     if (track.source.isRemote() || ObjectAudio::needsPreparation (track.file, track.formatName, track.inspectedPresentation))
         return true;
 #if MOONWAKE_OBJECT_AUDIO
@@ -115,15 +118,46 @@ juce::String PlayerController::addFiles (const juce::Array<juce::File>& files)
     std::vector<TrackMetadataResult> prepared;
     juce::StringArray skippedFiles;
 
-    for (const auto& file : files)
+    auto expanded = files;
+    std::map<int, size_t> libraryRows;
+    const auto cues = CueSheet::expand (expanded, libraryRows, skippedFiles);
+    std::map<juce::String, TrackMetadataResult> sources;
+    for (int index = 0; index < expanded.size(); ++index)
     {
-        if (playlist.containsFile (file))
+        const auto& file = expanded.getReference (index);
+        const auto cue = cues.find (index);
+        if (cue == cues.end() && playlist.containsFile (file))
         {
             skippedFiles.add (file.getFileName() + " (already in queue)");
             continue;
         }
 
-        auto metadata = metadataReader.read (file);
+        TrackMetadataResult metadata;
+        if (cue == cues.end()) metadata = metadataReader.read (file);
+        else
+        {
+            auto [source, inserted] = sources.try_emplace (trackFileIdentity (file));
+            auto& album = source->second;
+            if (inserted) album = metadataReader.read (file);
+            metadata = album;
+            if (metadata.ok)
+            {
+                if (const auto range = cue->second.apply (metadata.track); range.failed())
+                {
+                    skippedFiles.add (file.getFileName() + " (" + range.getErrorMessage() + ")");
+                    continue;
+                }
+                if (! album.artworkData.isEmpty())
+                {
+                    juce::String warning;
+                    album.track.artworkCacheKey = artworkStore.store (album.track.id, album.artworkData, warning);
+                    album.artworkData = {};
+                    metadata.artworkData = {};
+                    metadata.track.artworkCacheKey = album.track.artworkCacheKey;
+                    if (warning.isNotEmpty()) skippedFiles.add (file.getFileName() + " artwork (" + warning + ")");
+                }
+            }
+        }
         if (! metadata.ok)
         {
             skippedFiles.add (file.getFileName() + " (" + metadata.error + ")");
@@ -181,7 +215,7 @@ juce::String PlayerController::selectAudioInput (const juce::String& id)
     }
     stopCalibrationTestSignal();
     audioEngine.stopLiveInput();
-    if (const auto error = audioEngine.selectLiveInput (true); error.isNotEmpty())
+    if (const auto error = audioEngine.selectLiveInput (id); error.isNotEmpty())
     {
         const auto idToRestore = heldFileTrackId;
         const auto positionToRestore = heldRemotePosition;
@@ -206,7 +240,7 @@ juce::String PlayerController::selectAudioInput (const juce::String& id)
 void PlayerController::returnToMusicLibrary (bool restoreIntent)
 {
     if (! isLiveInputSelected()) return;
-    if (const auto error = audioEngine.selectLiveInput (false); error.isNotEmpty())
+    if (const auto error = audioEngine.selectLiveInput ({}); error.isNotEmpty())
     {
         lastStatusMessage = error;
         return;
@@ -295,7 +329,7 @@ bool PlayerController::setPlaying (bool shouldPlay)
         {
             stopCalibrationTestSignal();
             liveInputCaptureAttempted = true;
-            const auto error = audioEngine.startLiveInput (selectedAudioInput.id);
+            const auto error = audioEngine.startLiveInput();
             reportedLiveInputError = error;
             pendingLiveInputError = error;
             lastStatusMessage = error.isNotEmpty() ? error : (audioEngine.getLiveInputStatus().waitingForInput
@@ -630,6 +664,12 @@ bool PlayerController::synchronizePlayback (bool finishQueue, bool* preparationF
         }
         else
         {
+            rememberDeviceVolume();
+            if (const auto result = selectDeviceProfile (*nextDefault, true))
+            {
+                if (result->isNotEmpty()) pendingDefaultOutputError = *result;
+                return true;
+            }
             preparingDefaultTarget = nextDefault;
             prepareOutputChange (audioEngine.getOutputLayout(), [this] (auto reader)
             {
@@ -663,9 +703,11 @@ bool PlayerController::synchronizePlayback (bool finishQueue, bool* preparationF
         return outputChanged;
     }
     const auto changed = synchronizePlayback (audioEngine.getPlaybackProgress(), finishQueue, preparationFailed);
+    const auto rateChanged = matchSourceRate();
     if (changed || preloadPlanKey.isEmpty()) refreshRemotePreloads();
-    if (upcomingPlaybackDirty) return refreshUpcomingPlayback() || changed || outputChanged;
-    return changed || outputChanged;
+    if (sourceActions && ! pendingRemote) sourceActions->continuePlaybackQueue();
+    if (upcomingPlaybackDirty) return refreshUpcomingPlayback() || changed || outputChanged || rateChanged;
+    return changed || outputChanged || rateChanged;
 }
 
 bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progress, bool finishQueue,
@@ -673,6 +715,9 @@ bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progres
 {
     if (preparationFailed != nullptr) *preparationFailed = false;
     if (isLiveInputSelected() || pendingRemote) return false;
+    // Retire the one-time approach before a later seek or another song crosses the same timestamp.
+    if (auto spatial = getSpatialSettings(); Spatial::retirePathEntries (spatial, progress.positionSeconds))
+        audioEngine.setSpatialSettings (std::move (spatial));
     bool changed = false;
     if (progress.generation == playbackGeneration)
         if (const auto found = playbackTracks.find (progress.token);
@@ -749,7 +794,8 @@ bool PlayerController::synchronizePlayback (const AudioPlaybackProgress& progres
                                          ? "Playing " : "Loaded ") + track->title;
         }
         if (finishQueue && progress.finished && ! progress.readError
-            && playbackCoordinator.getIntent() == TransportIntent::playing)
+            && playbackCoordinator.getIntent() == TransportIntent::playing
+            && ! (sourceActions && sourceActions->hasPlaybackContinuation()))
         {
             execute (playbackCoordinator.playbackFinished ({}));
             ++stateRevision;
@@ -935,6 +981,7 @@ void PlayerController::setSpatialSettings (Spatial::Settings value)
 {
     if (value == getSpatialSettings()) return;
     audioEngine.setSpatialSettings (value);
+    ++outputConfigurationRevision;
     ++stateRevision;
 }
 
@@ -1174,6 +1221,169 @@ juce::Result PlayerController::setChannelOutputRoute (const ConsoleChannelId& id
     return editChannel (id, [&] (auto& c) { c.outputRoute = route; });
 }
 
+bool PlayerController::canResetChannel (const ConsoleChannelId& id, ChannelReset part) const
+{
+    const auto* c = console.findChannel (id);
+    if (! c || ! channelActive (*c, audioEngine.getOutputLayout())) return false;
+    switch (part)
+    {
+        case ChannelReset::strip:
+            return ! juce::exactlyEqual (c->trimDb, 0.f) || c->polarityInverted || c->equalizer != OutputEqualizer {}
+                || ! juce::exactlyEqual (c->faderDb, 0.f) || c->muted || c->solo
+                || c->soloSafe != (c->kind == ConsoleChannelKind::virtualBus && c->role == ConsoleBusRole::aux);
+        case ChannelReset::equalizer: return c->equalizer != OutputEqualizer {};
+        case ChannelReset::routing:
+            return c->kind != ConsoleChannelKind::master && (! c->sends.empty()
+                || c->outputRoute.targetChannelId != "master" || c->outputRoute.targetSlot != -1
+                || c->outputRoute.targetRightSlot != -1 || ! juce::exactlyEqual (c->outputRoute.pan, 0.f));
+        case ChannelReset::inserts: return ! c->inserts.isEmpty();
+    }
+    return false;
+}
+
+juce::Result PlayerController::resetChannel (const ConsoleChannelId& id, ChannelReset part)
+{
+    if (restoringEffects || publishingInserts || layoutPreparation)
+        return consoleFailure ("Wait for the current output or plug-in change to finish.");
+    auto* channel = console.findChannel (id);
+    if (! channel || ! channelActive (*channel, audioEngine.getOutputLayout()))
+        return consoleFailure ("Choose an active console channel.");
+    if (! canResetChannel (id, part)) return juce::Result::ok();
+
+    if (part == ChannelReset::inserts)
+    {
+        const juce::ScopedValueSetter<bool> publication (publishingInserts, true);
+        AudioEngine::ScopedPlaybackEdit edit (audioEngine);
+        const auto error = audioEngine.replaceChannelEffectPlugins (id, {});
+        if (error.isNotEmpty()) return consoleFailure (error);
+        channel->inserts.clearSlots();
+        if (id == console.selectedChannelId) activeEffectPresetId.clear();
+        ++effectChainRevision;
+        ++stateRevision;
+        return juce::Result::ok();
+    }
+    if (part == ChannelReset::equalizer) return setChannelEqualizer (id, {});
+    if (part == ChannelReset::routing)
+        return editChannel (id, [] (auto& c) { c.outputRoute = {}; c.sends.clear(); });
+
+    return editChannel (id, [] (auto& c)
+    {
+        c.trimDb = c.faderDb = 0.f;
+        c.polarityInverted = c.muted = c.solo = false;
+        c.soloSafe = c.kind == ConsoleChannelKind::virtualBus && c.role == ConsoleBusRole::aux;
+        c.equalizer = {};
+    });
+}
+
+bool PlayerController::canResetStage (StageReset stage)
+{
+    if (singleTrackDop().progress().carrierRate > 0) return false;
+    if (stage == StageReset::volume) return ! juce::approximatelyEqual (audioEngine.getGain(), PlayerViewState {}.volume);
+    if (isSystemPlaybackActive()) return false;
+    switch (stage)
+    {
+        case StageReset::speed:
+        {
+            const auto fx = getSourceEffects();
+            return supportsSourceEffects() && (fx.enabled || (fx.selected == SourceDeck::vinyl
+                ? fx.vinyl != VinylSource {} : fx.tape != TapeSource {}));
+        }
+        case StageReset::normalization:
+        {
+            const LoudnessPreferences defaults;
+            return ! isLiveInputSelected() && (loudnessPreferences.mode != defaults.mode
+                || ! juce::exactlyEqual (loudnessPreferences.targetLufs, defaults.targetLufs)
+                || loudnessPreferences.preventClipping != defaults.preventClipping);
+        }
+        case StageReset::spatial:
+        {
+            if (isLiveInputSelected() && ! selectedAudioInput.isSystemAudio) return false;
+            const auto& spatial = getSpatialSettings();
+            return getObjectMix().active() || static_cast<const Spatial::Parameters&> (spatial) != Spatial::Parameters {}
+                || spatial.sourcePositions != decltype (spatial.sourcePositions) {};
+        }
+        case StageReset::transitions: return ! isLiveInputSelected() && songTransitionSettings != SongTransitionSettings {};
+        case StageReset::levelMatch: return getLoudnessComparisonStatus().enabled;
+        case StageReset::monitor: return isMasterDim() || isMasterMonoCheck();
+        case StageReset::calibration:
+        {
+            if (getMonitorMode() != MonitorMode::speakers) return getHeadphoneEqualizer() != OutputEqualizer {};
+            const auto calibration = getOutputCalibration();
+            return std::any_of (calibration.begin(), calibration.end(), [] (const auto& c)
+                { return c != OutputChannelCalibration { c.channel }; });
+        }
+        case StageReset::outputPorts:
+        {
+            const auto device = getAudioDeviceSettings();
+            return device.availableOutputChannels >= getChannelCount (getDeviceOutputLayout())
+                && device.outputRouting != audioEngine.defaultOutputRouting();
+        }
+        case StageReset::ratePolicy: return getOutputPolicy().mode != SampleRateMode::system;
+        case StageReset::resampling: return getOutputPolicy().highQuality;
+        case StageReset::exclusive: return getOutputPolicy().exclusive;
+        case StageReset::volume: break;
+    }
+    return false;
+}
+
+juce::Result PlayerController::resetStage (StageReset stage)
+{
+    if (restoringEffects || publishingInserts || layoutPreparation)
+        return consoleFailure ("Wait for the current output or plug-in change to finish.");
+    if (! canResetStage (stage)) return juce::Result::ok();
+    switch (stage)
+    {
+        case StageReset::speed:
+        {
+            auto fx = getSourceEffects();
+            fx.reset (fx.selected);
+            fx.enabled = false;
+            setSourceEffects (fx);
+            break;
+        }
+        case StageReset::normalization: setLoudnessPreferences ({}); break;
+        case StageReset::spatial:
+        {
+            auto mix = getObjectMix();
+            if (mix.active())
+            {
+                mix.edits = {};
+                if (! setObjectMix (mix)) return juce::Result::fail ("The object scene changed.");
+            }
+            auto settings = getSpatialSettings();
+            static_cast<Spatial::Parameters&> (settings) = {};
+            settings.sourcePositions = {};
+            setSpatialSettings (std::move (settings));
+            break;
+        }
+        case StageReset::transitions: setSongTransitionSettings ({}); break;
+        case StageReset::levelMatch: setLoudnessComparisonEnabled (false); break;
+        case StageReset::monitor: setMasterDim (false); setMasterMonoCheck (false); break;
+        case StageReset::volume: setVolume (PlayerViewState {}.volume); break;
+        case StageReset::calibration:
+            if (getMonitorMode() != MonitorMode::speakers) return setHeadphoneEqualizer ({});
+            stopCalibrationTestSignal();
+            resetOutputCalibration();
+            break;
+        case StageReset::outputPorts:
+            if (const auto error = setOutputRouting (audioEngine.defaultOutputRouting()); error.isNotEmpty())
+                return consoleFailure (error);
+            break;
+        case StageReset::ratePolicy:
+        case StageReset::resampling:
+        case StageReset::exclusive:
+        {
+            auto policy = getOutputPolicy();
+            if (stage == StageReset::ratePolicy) policy.mode = SampleRateMode::system;
+            if (stage == StageReset::resampling) policy.highQuality = false;
+            if (stage == StageReset::exclusive) policy.exclusive = false;
+            if (const auto error = setOutputPolicy (policy); error.isNotEmpty()) return consoleFailure (error);
+            break;
+        }
+    }
+    return juce::Result::ok();
+}
+
 juce::Result PlayerController::addChannelSend (const ConsoleChannelId& id, ConsoleSendState send)
 {
     if (send.id.isEmpty()) send.id = juce::Uuid().toString();
@@ -1236,13 +1446,42 @@ void PlayerController::resetOutputChannelMix()
     commitConsole (std::move (candidate));
 }
 
+juce::Result PlayerController::setHeadphoneEqualizer (const OutputEqualizer& eq)
+{
+    if (restoringEffects || publishingInserts || layoutPreparation)
+        return juce::Result::fail ("Wait for the current output or plug-in change to finish.");
+    if (eq == getHeadphoneEqualizer()) return juce::Result::ok();
+    auto result = audioEngine.setHeadphoneEqualizer (eq);
+    if (result.wasOk()) ++stateRevision;
+    return result;
+}
+
+OutputLayout PlayerController::mixForMonitor (MonitorMode mode) const noexcept
+{
+    if (mode == MonitorMode::before) return OutputLayout::stereo;
+    if (getMonitorMode() == MonitorMode::before && isPostMonitor (mode)) return beforeMixReturnLayout;
+    return getOutputLayout();
+}
+
+juce::String PlayerController::setMonitorMode (MonitorMode mode)
+{
+    if (mode == getMonitorMode()) return {};
+    return setMixAndMonitor (mixForMonitor (mode), mode);
+}
+
 juce::String PlayerController::setOutputLayout (OutputLayout layout)
 {
+    return setMixAndMonitor (layout, getMonitorMode());
+}
+
+juce::String PlayerController::setMixAndMonitor (OutputLayout layout, MonitorMode mode)
+{
     if (restoringEffects || publishingInserts)
-    {
-        lastStatusMessage = "Wait for the effect chain operation to finish.";
-        return lastStatusMessage;
-    }
+        return lastStatusMessage = "Wait for the effect chain operation to finish.";
+    if (! supportsMonitorLayout (layout, mode))
+        return lastStatusMessage = "Choose a mix-first headphone mode for a multichannel mix.";
+    if (mode == MonitorMode::before && isLiveInputSelected() && ! isSpatialSourceAvailable())
+        return lastStatusMessage = "For hardware inputs, use headphone monitoring after the mix.";
 
     auto candidate = console;
     anchorConsoleRoutes (candidate, audioEngine.getOutputLayout());
@@ -1261,9 +1500,12 @@ juce::String PlayerController::setOutputLayout (OutputLayout layout)
     if (layout == audioEngine.getOutputLayout())
     {
         retireOutputPreparation ("The output preparation was superseded.");
-        return applyOutputLayout (layout, {});
+        return applyOutputLayout (layout, mode, {});
     }
-    return prepareOutputChange (layout, [this, layout] (auto reader) { return applyOutputLayout (layout, std::move (reader)); });
+    return prepareOutputChange (layout, [this, layout, mode] (auto reader)
+    {
+        return applyOutputLayout (layout, mode, std::move (reader));
+    });
 }
 
 juce::String PlayerController::prepareOutputChange (OutputLayout layout, PreparedOutputChange apply, std::function<void (juce::String)> onFailure, bool prefillCurrent)
@@ -1337,13 +1579,17 @@ void PlayerController::finishPreparedOutput (uint64_t request, uint64_t restoreG
         prepareOutputChange (layout, apply, std::move (failure), true);
     };
     if (! matches (progress)) { restart(); return; }
-    if (error.isNotEmpty())
+    // Direct menu changes have already returned to the UI. Presets and
+    // automatic output changes supply their own completion handlers.
+    const bool notifyPlayer = ! outputPreparationFailed;
+    const auto fail = [&] (juce::String message)
     {
-        lastStatusMessage = error;
-        retireOutputPreparation (std::move (error));
+        lastStatusMessage = message;
+        if (notifyPlayer) pendingDefaultOutputError = message;
+        retireOutputPreparation (std::move (message));
         ++stateRevision;
-        return;
-    }
+    };
+    if (error.isNotEmpty()) return fail (std::move (error));
     const auto f = layoutPreparation->format();
     const auto pos = juce::jlimit (juce::int64 {}, f.frames - 1, static_cast<juce::int64> (std::llround (progress.positionSeconds * f.sampleRate)));
     const auto count = static_cast<int> (juce::jmin (juce::int64 (4096), f.frames - pos));
@@ -1354,24 +1600,20 @@ void PlayerController::finishPreparedOutput (uint64_t request, uint64_t restoreG
         retry();
         return;
     }
-    if (status == PreparedRead::failed)
-    {
-        lastStatusMessage = layoutPreparation->error();
-        retireOutputPreparation (lastStatusMessage);
-        ++stateRevision;
-        return;
-    }
+    if (status == PreparedRead::failed) return fail (layoutPreparation->error());
     AudioEngine::ScopedPlaybackEdit edit (audioEngine);
     if (! matches (audioEngine.getPlaybackProgress())) { edit.release(); restart(); return; }
     edit.releaseWhenDeviceDetaches();
     outputPreparationFailed = {};
-    apply (std::move (layoutPreparation));
+    const auto result = apply (std::move (layoutPreparation));
+    if (notifyPlayer && result.isNotEmpty()) pendingDefaultOutputError = result;
 }
 
-juce::String PlayerController::applyOutputLayout (OutputLayout layout, std::shared_ptr<PreparedAudioReader> replacement)
+juce::String PlayerController::applyOutputLayout (OutputLayout layout, MonitorMode mode,
+                                                  std::shared_ptr<PreparedAudioReader> replacement)
 {
+    const auto previousMode = getMonitorMode();
     const auto previous = audioEngine.getOutputLayout();
-    const auto smallBank = hasSmallConsoleBank();
     const bool hasDepartingPlugins = std::any_of (console.channels.begin(), console.channels.end(), [&] (const auto& c)
         { return ! c.inserts.isEmpty() && channelActive (c, previous) && ! channelActive (c, layout); });
     if (hasDepartingPlugins)
@@ -1381,20 +1623,23 @@ juce::String PlayerController::applyOutputLayout (OutputLayout layout, std::shar
     }
     juce::String routingWarning;
     const auto error = audioEngine.setOutputLayout (layout, audioDevicePreferences.outputRoutes, &routingWarning,
-                                                     std::move (replacement));
+                                                     std::move (replacement), mode);
     lastStatusMessage = error.isNotEmpty()
                             ? error
                             : routingWarning.isNotEmpty() ? routingWarning
+                            : mode != previousMode ? "Monitoring through " + monitorModeDisplayName (mode) + "."
                             : "Output layout set to " + toString (audioEngine.getOutputLayout()) + ".";
     if (error.isEmpty())
     {
+        if (isLiveInputSelected()) audioEngine.pollLiveInput();
+        if (mode == MonitorMode::before && previousMode != mode)
+        {
+            beforeMixReturnLayout = previous;
+            beforeMixReturnMonitor = isPostMonitor (previousMode) ? previousMode : MonitorMode::binaural;
+        }
         ensureConsoleSpeakersForLayout (console, layout);
         if (previous != layout)
         {
-            // Enter a large bank in mixing mode and restore the side editor on return.
-            // Session restore subsequently applies the user's saved inspector state.
-            const auto nextSmallBank = hasSmallConsoleBank();
-            if (smallBank != nextSmallBank) console.inspectorExpanded = nextSmallBank;
             std::vector<RestoreSlot> pending;
             for (auto& channel : console.channels)
             {
@@ -1430,6 +1675,8 @@ juce::String PlayerController::selectOutputDevice (
 
     pendingDefaultTarget.reset();
     preparingDefaultTarget.reset();
+    rememberDeviceVolume();
+    if (const auto profile = selectDeviceProfile (deviceName, false)) return *profile;
     return prepareOutputChange (audioEngine.getOutputLayout(), [this, deviceName] (auto reader)
     {
         juce::String routingWarning;
@@ -1452,6 +1699,8 @@ juce::String PlayerController::selectOutputDevice (
 juce::String PlayerController::selectSystemDefaultOutput()
 {
     if (restoringEffects) return lastStatusMessage = "Wait for the effect chain operation to finish.";
+    rememberDeviceVolume();
+    if (const auto profile = selectDeviceProfile (audioEngine.systemDefaultDeviceName(), true)) return *profile;
     return prepareOutputChange (audioEngine.getOutputLayout(), [this] (auto reader)
     { return applyDefaultOutput (std::move (reader), false); });
 }
@@ -1503,7 +1752,13 @@ juce::String PlayerController::setAudioSampleRate (double sampleRate)
 
     return prepareOutputChange (audioEngine.getOutputLayout(), [this, sampleRate] (auto reader)
     {
-        return applySampleRate (sampleRate, std::move (reader));
+        const auto error = applySampleRate (sampleRate, std::move (reader));
+        if (error.isEmpty())
+        {
+            audioDevicePreferences.policy.mode = SampleRateMode::fixed;
+            resetRateAttempt();
+        }
+        return error;
     });
 }
 
@@ -1549,19 +1804,12 @@ void PlayerController::rememberOutputRouting()
 {
     if (isSystemPlaybackActive()) return;
     const auto device = audioEngine.getDeviceSettings();
-    const auto layout = audioEngine.getOutputLayout();
-    auto& routes = audioDevicePreferences.outputRoutes;
-    const auto found = std::find_if (routes.begin(), routes.end(), [&] (const auto& route)
-    {
-        return route.deviceIdentifier == device.currentDeviceIdentifier && route.layout == layout;
-    });
-    AudioOutputRoute route { device.currentDeviceIdentifier, layout, device.outputRouting };
-    if (found == routes.end()) routes.push_back (std::move (route));
-    else *found = std::move (route);
+    audioDevicePreferences.rememberOutputRoute ({ device.currentDeviceIdentifier, getDeviceOutputLayout(), device.outputRouting });
 }
 
 void PlayerController::rememberAudioDeviceSettings()
 {
+    if (audioDevicePreferences.outputDeviceName != audioEngine.getCurrentAudioDeviceName()) resetRateAttempt();
     audioDevicePreferences.followsSystemDefault = audioEngine.followsSystemDefaultOutput();
     audioDevicePreferences.outputDeviceName = audioEngine.getCurrentAudioDeviceName();
     if (isSystemPlaybackActive()) return;
@@ -1573,6 +1821,7 @@ juce::String PlayerController::restoreAudioDeviceSettings (const PlayerAppState&
 {
     const auto& preferences = state.audioDevice;
     audioDevicePreferences = preferences;
+    installPolicy (preferences.policy);
     audioEngine.restoreOutputDevicePreference (preferences.followsSystemDefault || preferences.outputDeviceName.isEmpty());
     if (preferences.outputDeviceName.isEmpty()
         && preferences.sampleRate <= 0.0 && preferences.bufferSize <= 0)
@@ -1589,7 +1838,7 @@ juce::String PlayerController::restoreAudioDeviceSettings (const PlayerAppState&
             return "Could not restore output device " + preferences.outputDeviceName
                 + ". Using " + audioEngine.getCurrentAudioDeviceName() + ". " + error;
     }
-    if (preferences.sampleRate > 0.0)
+    if (preferences.policy.mode == SampleRateMode::fixed && preferences.sampleRate > 0.0)
     {
         const auto error = audioEngine.setSampleRate (preferences.sampleRate);
         if (error.isNotEmpty()) errors.add (error);
@@ -1616,6 +1865,13 @@ void PlayerController::setAppearanceMode (AppearanceMode mode)
     ++stateRevision;
 }
 
+void PlayerController::setCompactCollection (bool compact)
+{
+    if (compactCollection == compact) return;
+    compactCollection = compact;
+    ++stateRevision;
+}
+
 void PlayerController::setSystemDarkAppearance (bool dark)
 {
     systemDarkAppearance = dark;
@@ -1629,6 +1885,7 @@ void PlayerController::setSourceEffects (SourceEffects settings)
     if (settings == getSourceEffects()) return;
     sourceEffectsUsed |= settings.enabled;
     audioEngine.setSourceEffects (settings);
+    ++outputConfigurationRevision;
     ++stateRevision;
 }
 
@@ -1789,11 +2046,12 @@ void PlayerController::prepareChannelInsert (const ConsoleChannelId& id, const j
     const auto description = *selected;
     const auto alive = lifetimeFlag;
     const auto generation = effectRestoreGeneration;
+    const auto clearGeneration = target->inserts.getClearGeneration();
     pluginManager.createPluginInstanceAsync (
         description,
         audioEngine.getCurrentAudioSampleRate() > 0.0 ? audioEngine.getCurrentAudioSampleRate() : 44100.0,
         audioEngine.getCurrentAudioBufferSize() > 0 ? audioEngine.getCurrentAudioBufferSize() : 512,
-        [this, alive, generation, description, id, replaceSlot, originalNode, originalIdentifier, originalBypass,
+        [this, alive, generation, clearGeneration, description, id, replaceSlot, originalNode, originalIdentifier, originalBypass,
          requestedScope = std::move (scope), completion = std::move (callback)]
         (std::unique_ptr<juce::AudioPluginInstance> plugin, const juce::String& creationError) mutable
         {
@@ -1827,6 +2085,11 @@ void PlayerController::prepareChannelInsert (const ConsoleChannelId& id, const j
             if (channel == nullptr || ! channelActive (*channel, audioEngine.getOutputLayout()))
             {
                 completion (false, "The selected channel is no longer active.");
+                return;
+            }
+            if (channel->inserts.getClearGeneration() != clearGeneration)
+            {
+                completion (false, "The insert chain was cleared before the plug-in was ready.");
                 return;
             }
             synchronizeNativeEffectBypass();
@@ -2179,6 +2442,7 @@ bool PlayerController::applyPreparedState (StateRestoreResult result)
     if (result.presets) presetLibrary = std::move (*result.presets);
 
     const auto failed = result.errorMessage.isNotEmpty();
+    artworkReferencesKnown = ! failed && result.backupArtworkKnown;
     restoreDiagnostics = std::move (result.warnings);
     if (failed)
         restoreDiagnostics.add (std::move (result.errorMessage));
@@ -2202,7 +2466,13 @@ bool PlayerController::applyPreparedState (StateRestoreResult result)
         return false;
     }
     if (result.preparedArtwork != nullptr) result.preparedArtwork->keys.clear();
+    durableArtworkReferences.clear();
     for (const auto& key : result.savedArtworkReferences)
+    {
+        durableArtworkReferences.insert (key.toStdString());
+        savedArtworkReferences.insert (key.toStdString());
+    }
+    for (const auto& key : result.backupArtworkReferences)
         savedArtworkReferences.insert (key.toStdString());
     discardUnreferencedArtwork (artworkCandidates);
     return true;
@@ -2327,6 +2597,61 @@ bool PlayerController::hasObjectPresentation() const
     return pendingRemote ? pendingRemote->expected.targetSpecific : audioEngine.getPlaybackProgress().targetSpecific;
 }
 
+ObjectAudio::Presentation PlayerController::getAudioPresentation() const
+{
+    if (isLiveInputSelected() || isSystemPlaybackActive()) return {};
+    if (pendingRemote)
+        return pendingRemote->expected.presentation ? *pendingRemote->expected.presentation : ObjectAudio::Presentation {};
+    const auto progress = audioEngine.getPlaybackProgress();
+    const auto it = playbackTracks.find (progress.token);
+    if (progress.generation == playbackGeneration && it != playbackTracks.end() && it->second.observed)
+        if (const auto format = it->second.observed(); format && format->presentation)
+            return *format->presentation;
+    return {};
+}
+
+juce::Result PlayerController::setAudioPresentation (ObjectAudio::Selection requested)
+{
+    using Mode = ObjectAudio::DecodeMode;
+    if (pendingRemote || layoutPreparation || isLiveInputSelected() || isSystemPlaybackActive())
+        return juce::Result::fail ("Wait for music playback to be ready.");
+    synchronizePlayback();
+    const auto* track = playlist.getTrack (playlist.indexOfId (getLoadedTrackId()));
+    if (! track || ! usesPreparedPlayback (*track))
+        return juce::Result::fail ("No selectable audio track is loaded.");
+    const auto progress = audioEngine.getPlaybackProgress();
+    const auto previous = observedPresentation (*track, progress);
+    if (! previous.presentation)
+        return juce::Result::fail ("This source has no selectable audio presentation.");
+    auto choice = *previous.presentation;
+    if (requested == choice.selection) return juce::Result::ok();
+    if (requested.stream != -1 && std::ranges::none_of (choice.tracks, [requested] (const auto& audio)
+        { return audio.index == requested.stream; }))
+        return juce::Result::fail ("That audio track is unavailable.");
+    const bool sameStream = requested.stream == choice.selectedStream || requested.stream == choice.selection.stream;
+    if (sameStream && requested.mode == Mode::objects && ! choice.hasObjects)
+        return juce::Result::fail ("This audio track has no JOC object scene.");
+
+    // A different stream can change sample rate, timeline and channel layout.
+    // Start with a fresh format and keep the last validated one for recovery.
+    PreparedAudioFormat next;
+    choice.selection = requested;
+    next.targetSpecific = requested.mode == Mode::objects
+                       || (requested.mode == Mode::automatic && sameStream && choice.hasObjects);
+    next.presentation = std::make_shared<ObjectAudio::Presentation> (std::move (choice));
+    const auto edits = audioEngine.getObjectMix();
+    const auto monitor = audioEngine.spatialMonitor();
+    prepareRemote (*track, progress.positionSeconds, false, nullptr, next);
+    pendingRemote->previousPresentation = previous;
+    pendingRemote->objectMix = edits;
+    if (sameStream && previous.targetSpecific == next.targetSpecific)
+    {
+        pendingRemote->monitor = monitor;
+        pendingRemote->monitor.peaks.fill (0);
+    }
+    return juce::Result::ok();
+}
+
 double PlayerController::getLengthInSeconds() const
 {
     if (pendingRemote)
@@ -2401,6 +2726,18 @@ PlayerViewState PlayerController::getViewState() const
         state.selectedTrackSampleRate = track->sampleRate;
         state.selectedTrackDurationSeconds = track->durationSeconds;
         state.selectedTrackFormat = track->formatName;
+        if (track->id == getLoadedTrackId() && ! isSystemPlaybackActive())
+        {
+            const auto format = pendingRemote ? pendingRemote->expected
+                                              : observedPresentation (*track, audioEngine.getPlaybackProgress());
+            if (format.presentation && format.frames > 0 && format.sampleRate > 0)
+            {
+                state.selectedTrackChannelCount = format.sourceChannels;
+                state.selectedTrackSampleRate = format.sampleRate;
+                state.selectedTrackDurationSeconds = static_cast<double> (format.frames) / format.sampleRate;
+                state.selectedTrackFormat = format.sourceFormatName;
+            }
+        }
         state.selectedTrackArtworkPath = artworkStore.resolve (
             track->artworkCacheKey).getFullPathName();
         state.selectedTrackPath = track->file.getFullPathName();
@@ -2408,7 +2745,9 @@ PlayerViewState PlayerController::getViewState() const
     }
 
     const bool buffering = ! isLiveInputSelected() && audioEngine.getPlaybackProgress().buffering;
-    state.loading = pendingRemote.has_value() || buffering;
+    const bool waitingForPage = ! state.liveInputSelected && sourceActions && sourceActions->hasPlaybackContinuation()
+        && playbackCoordinator.getIntent() == TransportIntent::playing && audioEngine.hasStreamFinished();
+    state.loading = pendingRemote.has_value() || buffering || waitingForPage;
     state.loadingProgress = pendingRemote ? pendingRemote->fraction : -1;
     state.remotePlaybackError = remoteError;
     state.isPlaying = isPlaying();
@@ -2422,7 +2761,7 @@ PlayerViewState PlayerController::getViewState() const
     state.systemPlaybackEnabled = isSystemPlaybackEnabled();
     state.systemPlaybackActive = isSystemPlaybackActive();
     state.allEffectsBypassed = audioEngine.areAllEffectsBypassed();
-    state.playbackFinished = ! state.liveInputSelected && ! state.isPlaying && audioEngine.hasStreamFinished();
+    state.playbackFinished = ! state.liveInputSelected && ! state.isPlaying && ! waitingForPage && audioEngine.hasStreamFinished();
     state.positionSeconds = getCurrentPositionSeconds();
     state.lengthSeconds = getLengthInSeconds();
     state.seekRatio = state.lengthSeconds > 0.0
@@ -2433,15 +2772,23 @@ PlayerViewState PlayerController::getViewState() const
     state.shuffleEnabled = playlist.isShuffleEnabled();
     state.repeatMode = playlist.getRepeatMode();
     state.outputLayout = audioEngine.getOutputLayout();
+    state.monitorMode = getMonitorMode();
+    state.deviceOutputLayout = getDeviceOutputLayout();
     state.availableOutputChannels = audioEngine.getAvailableOutputChannelCount();
     state.audioDeviceName = audioEngine.getCurrentAudioDeviceName();
     state.audioSampleRate = audioEngine.getCurrentAudioSampleRate();
+    const auto policy = getOutputPolicy();
+    state.sampleRatePolicyStatus = policy.mode == SampleRateMode::matchSource ? "Match source"
+        : policy.mode == SampleRateMode::fixed ? "Fixed" : "System";
+    if (rateFallback.isNotEmpty()) state.sampleRatePolicyStatus += " · " + rateFallback;
+    state.highQualityResampling = audioEngine.getHighQualityResampling();
     state.audioBufferSize = audioEngine.getCurrentAudioBufferSize();
     state.outputPeakLevels = audioEngine.getOutputPeakLevels();
     state.workspaceMode = workspaceMode;
     state.darkAppearance = darkAppearance;
     state.appearanceMode = appearanceMode;
-    state.statusMessage = buffering && ! pendingRemote ? juce::String::fromUTF8 ("Buffering audio…") : lastStatusMessage;
+    state.statusMessage = waitingForPage ? juce::String::fromUTF8 ("Loading more tracks…")
+        : buffering && ! pendingRemote ? juce::String::fromUTF8 ("Buffering audio…") : lastStatusMessage;
     return state;
 }
 
@@ -2558,6 +2905,7 @@ bool PlayerController::loadTrackById (const juce::String& trackId, bool shouldPl
     if (shouldPlay)
     {
         stopCalibrationTestSignal();
+        matchSourceRate();
         audioEngine.play();
         if (! isSystemPlaybackActive()) recordStartedOccurrence();
     }
@@ -2681,13 +3029,20 @@ bool PlayerController::captureStateSnapshot (PlayerAppState& state,
     state.loudness = loudnessPreferences;
     state.volume = audioEngine.getGain();
     state.spatial = getSpatialSettings();
+    state.spatialPathPresets = spatialPathPresets;
     state.outputLayout = preferredOutputLayout;
+    state.monitorMode = getMonitorMode();
+    state.beforeMixReturnLayout = beforeMixReturnLayout;
+    state.beforeMixReturnMonitor = beforeMixReturnMonitor;
     state.outputChannelMix = getOutputChannelMix();
     state.outputCalibration = audioEngine.getOutputCalibration();
+    state.headphoneEqualizers = audioEngine.getHeadphoneEqualizers();
+    rememberDeviceVolume();
     state.audioDevice = audioDevicePreferences;
     state.workspaceMode = workspaceMode;
     state.darkAppearance = darkAppearance;
     state.appearanceMode = appearanceMode;
+    state.compactCollection = compactCollection;
     state.themeAccent = themeAccentColour;
     state.artworkStyle = artworkStyle;
     state.artworkPreferences = artworkPreferences;
@@ -2806,7 +3161,11 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     playbackSequence = 0;
     upcomingPlaybackDirty = false;
 
+    resolveStartupProfile (state);
+    audioEngine.restoreHeadphoneEqualizers (std::move (state.headphoneEqualizers));
     preferredOutputLayout = state.outputLayout;
+    beforeMixReturnLayout = state.beforeMixReturnLayout;
+    beforeMixReturnMonitor = state.beforeMixReturnMonitor;
     if (const auto deviceWarning = restoreAudioDeviceSettings (state);
         deviceWarning.isNotEmpty())
         restoreDiagnostics.add (deviceWarning);
@@ -2815,10 +3174,34 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     refreshNormalizationGains();
     audioEngine.setLoudnessComparisonEnabled (false);
     setVolume (state.volume);
+    // Headphones need only the stereo ports even when restoring a large mix.
+    if (state.monitorMode != MonitorMode::speakers)
+    {
+        auto error = audioEngine.setMonitorMode (state.monitorMode, audioDevicePreferences.outputRoutes);
+        if (error.isNotEmpty() && state.monitorMode == MonitorMode::apple)
+        {
+            restoreDiagnostics.add (error + " Trying Moonwake HRTF.");
+            error = audioEngine.setMonitorMode (MonitorMode::binaural, audioDevicePreferences.outputRoutes);
+        }
+        if (error.isNotEmpty()) restoreDiagnostics.add (error);
+    }
     if (const auto layoutWarning = setOutputLayout (state.outputLayout);
         layoutWarning.isNotEmpty())
         restoreDiagnostics.add (layoutWarning);
+    if (state.monitorMode == MonitorMode::speakers)
+        if (auto error = audioEngine.setMonitorMode (state.monitorMode, audioDevicePreferences.outputRoutes); error.isNotEmpty())
+            restoreDiagnostics.add (error);
+    if (state.spatial.hrtfId.isNotEmpty() && ! state.spatial.hrtf)
+        if (auto result = Spatial::HrtfProfile::restore (ProductPaths::applicationDataRoot(), state.spatial); result.failed())
+            restoreDiagnostics.add (result.getErrorMessage());
+    spatialPathPresets = std::move (state.spatialPathPresets);
+    lastSpatialPathId.clear();
     audioEngine.setSpatialSettings (state.spatial);
+    const auto output = audioEngine.getDeviceSettings();
+    const auto& profiles = audioDevicePreferences.profiles;
+    if (! state.systemPlaybackEnabled && std::any_of (profiles.begin(), profiles.end(), [&] (const auto& profile)
+        { return profile.identifier == output.currentDeviceIdentifier && profile.trackHead; }))
+        setHeadTrackingEnabled (true);
     audioEngine.resetOutputCalibration();
     for (const auto& calibration : state.outputCalibration)
         if (const auto error = audioEngine.setOutputCalibration (calibration);
@@ -2860,6 +3243,7 @@ bool PlayerController::restoreStateSnapshot (PlayerAppState state)
     }
     workspaceMode = state.workspaceMode;
     appearanceMode = state.appearanceMode;
+    compactCollection = state.compactCollection;
     themeAccentColour = state.themeAccent.withAlpha (1.0f);
     artworkStyle = state.artworkStyle;
     artworkPreferences = state.artworkPreferences;
@@ -3095,6 +3479,8 @@ void PlayerController::recordRemotePresentation (const juce::String& occurrenceI
     const auto index = playlist.indexOfId (occurrenceId);
     const auto* occurrence = playlist.getTrack (index);
     if (! occurrence || ! occurrence->source.isRemote()) return;
+    // An alternate soundtrack belongs to this playback occurrence only.
+    if (format.presentation && format.presentation->selection.stream >= 0) return;
     const auto recordFormat = [&] (TrackItem& track)
     {
         track.formatName = format.sourceFormatName;
@@ -3125,6 +3511,7 @@ AudioPlaybackItem PlayerController::playbackItem (const TrackItem& track, uint64
 {
     AudioPlaybackItem item { track.file, token };
     item.knownDurationSeconds = track.durationSeconds;
+    item.cueRange = track.cueRange;
     if (track.source.isRemote())
     {
         const auto identity = track.source.identity();
@@ -3135,7 +3522,8 @@ AudioPlaybackItem PlayerController::playbackItem (const TrackItem& track, uint64
             + ":" + juce::String(revision == transitionSourceRevisions.end() ? uint64_t{} : revision->second);
     }
     else
-        item.trackIdentity = track.fileIdentity.isNotEmpty() ? track.fileIdentity : track.file.getFullPathName();
+        item.trackIdentity = localTrackKey (track.fileIdentity.isNotEmpty() ? track.fileIdentity : track.file.getFullPathName(),
+                                            track.cueRange);
     if (track.album.trim().isNotEmpty())
         item.albumIdentity = (track.albumArtist.isNotEmpty() ? track.albumArtist : track.artist).trim().toLowerCase()
                              + "\n" + track.album.trim().toLowerCase();
@@ -3152,7 +3540,7 @@ AudioPlaybackItem PlayerController::playbackItem (const TrackItem& track, uint64
 #if MOONWAKE_OBJECT_AUDIO
     if (! prepared && track.inspectedPresentation) item.ordinaryVersion = track.fileStamp();
 #endif
-    if (prepared || item.ordinaryVersion)
+    if (! item.cueRange && (prepared || item.ordinaryVersion))
         item.openRemote = remotePlayback.reference (playbackSourceFor (track), expectedPresentation (track), observed);
     return item;
 }
@@ -3272,7 +3660,22 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
     PendingRemote next;
     if (pendingRemote && pendingRemote->id == track.id) next = std::move (*pendingRemote);
     else next.expected = observedPresentation (track, audioEngine.getPlaybackProgress());
-    if (initial) next.expected = std::move (*initial);
+    if (initial)
+    {
+        next.expected = std::move (*initial);
+        next.previousPresentation.reset();
+        next.presentationError.clear();
+        next.objectMix = {};
+        next.monitor = {};
+    }
+    else if (! pendingRemote && track.id == playbackCoordinator.getLoadedTrackId())
+    {
+        // Reopening the same presentation changes the reader, not the scene.
+        // Keep its layout and edits through consecutive seeks, but clear levels.
+        next.monitor = audioEngine.spatialMonitor();
+        next.monitor.peaks.fill (0);
+        if (next.expected.targetSpecific) next.objectMix = audioEngine.getObjectMix();
+    }
     next.lease.reset();
     if (tail) next.tail = *tail;
     audioEngine.pause();
@@ -3312,6 +3715,9 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
         if (update.error.isEmpty())
         {
             const auto observed = pending.lease->format();
+            if (pending.previousPresentation && pending.previousPresentation->presentation && observed.presentation
+                && pending.previousPresentation->presentation->selectedStream != observed.presentation->selectedStream)
+                pending.objectMix = {};
             recordRemotePresentation (id, observed);
             current = playlist.getTrack (playlist.indexOfId (id));
             auto item = playbackItem (*current, 1);
@@ -3347,10 +3753,25 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
                 }
                 if (! refreshUpcomingPlayback (pending.tail ? &*pending.tail : nullptr))
                     update.error = "Could not prepare continuous playback.";
+                else if (pending.objectMix.active() && observed.targetSpecific)
+                {
+                    // The new queue owns a fresh generation and may renumber its first item.
+                    auto mix = audioEngine.getObjectMix();
+                    mix.edits = pending.objectMix.edits;
+                    if (! audioEngine.setObjectMix (mix))
+                        update.error = "Could not restore the object mix at the new position.";
+                }
             }
         }
         if (update.error.isNotEmpty())
         {
+            if (pending.previousPresentation)
+            {
+                prepareRemote (*current, pending.target, pending.ratio, nullptr, *pending.previousPresentation);
+                pendingRemote->objectMix = pending.objectMix;
+                pendingRemote->presentationError = "Could not switch audio tracks. " + update.error;
+                return;
+            }
             audioEngine.unload();
             playbackCoordinator.loadFailed();
             remoteError = lastStatusMessage = update.error;
@@ -3380,11 +3801,14 @@ void PlayerController::prepareRemote (TrackItem track, double target, bool ratio
             if (shouldPlay)
             {
                 stopCalibrationTestSignal();
+                matchSourceRate();
                 audioEngine.play();
                 recordStartedOccurrence();
             }
             playbackCheckpoint.reset (id, update.seconds);
             lastStatusMessage = (shouldPlay ? "Playing " : "Loaded ") + title;
+            if (pending.presentationError.isNotEmpty())
+                remoteError = lastStatusMessage = pending.presentationError;
         }
         ++stateRevision;
     }, toAudioChannelSet (audioEngine.getOutputLayout()), pendingRemote->expected);

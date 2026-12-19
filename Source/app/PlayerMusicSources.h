@@ -7,6 +7,9 @@
 #include <atomic>
 
 class PlayerController;
+#if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
+namespace MusicAccountClient { struct Transport; }
+#endif
 
 struct WebDavDraft
 {
@@ -17,8 +20,20 @@ struct WebDavDraft
 
 struct OfflineRecording
 {
+    enum class State { saved, queued, downloading, cancelling, cancelled, failed };
     juce::String key, title, connection;
     juce::int64 bytes = 0;
+    State state = State::saved;
+    juce::int64 received = 0;
+    juce::String error {};
+};
+
+struct MusicAccountPrompt
+{
+    juce::String sourceId, provider, url, code;
+    int expiresIn = 0;
+    juce::Image qr;
+    bool scanned = false;
 };
 
 struct MusicSourceView
@@ -27,6 +42,8 @@ struct MusicSourceView
     std::optional<ImportedMusicSource> inspected;
     std::shared_ptr<const CatalogPage> page;
     std::shared_ptr<const CatalogCollectionPage> collections;
+    std::optional<MusicAccountPrompt> accountPrompt;
+    juce::String accountSourceId, accountProvider;
     std::shared_ptr<const CatalogArtistAlbumsPage> artistAlbums;
     juce::String error, message, directory, browsedConnectionId;
     std::vector<WebDavEntry> entries;
@@ -34,12 +51,17 @@ struct MusicSourceView
     bool showingArtistAlbums = false;
     int processed = 0;
     std::optional<RemoteAudioCache::Usage> cacheUsage;
-    std::vector<OfflineRecording> offlineRecordings;
+    std::vector<OfflineRecording> offlineRecordings, offlineDownloads;
     juce::String offlineStatus;
     double offlineProgress = -1;
     bool offlineBusy = false;
     uint64_t revision = 0;
     juce::String searchingQuery;
+    // Appending keeps the visible rows actionable and preserves their generation.
+    uint64_t pageGeneration = 0, navigationBranch = 0;
+    bool appending = false, appendingCollections = false;
+    bool appendLimitReached = false;
+    juce::String appendError, collectionAppendError;
     bool canNavigateForward = false;
     int pageNumber = 1;
     int searchGroup = 1;
@@ -58,18 +80,26 @@ public:
 
     PlayerMusicSources (PlayerController&, MusicSourceStore, MusicSourceRuntime = {},
                         std::shared_ptr<SourceCredentials> = {});
+   #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
+    PlayerMusicSources (PlayerController&, MusicSourceStore, MusicSourceRuntime,
+                        std::shared_ptr<SourceCredentials>, std::shared_ptr<const MusicAccountClient::Transport>);
+   #endif
     ~PlayerMusicSources();
     const MusicSourceView& view() const noexcept;
     SearchHistory& searchHistory();
     void cancel();
     juce::Result setAudioCacheBudget (juce::int64 bytes);
     void inspectAudioCache (bool clearUnused = false, bool restartPreloads = false);
+    juce::Result setArtworkCacheBudget (juce::int64 bytes);
+    void inspectArtworkCache (ArtworkStore::Action, std::function<void (ArtworkStore::Usage)>);
     using OfflineCompletion = std::function<void (const juce::String&, bool failed)>;
     bool canSaveOffline (const TrackItem&) const;
     juce::String savedOfflineKey (const TrackItem&) const;
     void saveOffline (const std::vector<TrackItem>&, OfflineCompletion = {});
     void removeOffline (const juce::String& key, OfflineCompletion = {});
-    void cancelOffline();
+    void cancelOffline (const juce::String& key = {});
+    void retryOffline (const juce::String& key);
+    void discardOfflineDownload (const juce::String& key);
     bool canPlayOffline (const juce::String& key) const;
     void playOffline (const juce::String& key);
     juce::Result setAudioCachePolicy (bool cacheCurrentTrack, int preloadTracks);
@@ -91,32 +121,55 @@ public:
     void importFile (const juce::String& connectionId, const WebDavEntry&, juce::String targetCollection = "all");
     void importDirectory (juce::String connectionId, juce::String directory, juce::String targetCollection = "all");
     void collections (juce::String sourceId, juce::String provider, bool loadMore = false);
+    void refreshCollections (juce::String sourceId, juce::String provider);
+    void accountPlaylists (juce::String sourceId, juce::String provider, bool loadMore = false);
+    void accountPlaylist (juce::String sourceId, juce::String provider, juce::String playlistId);
+   #if JUCE_MAC && ! MOONWAKE_DISTRIBUTION_APPSTORE
+    void connectAccount (juce::String sourceId, juce::String provider);
+    juce::Result saveWebsitePlaylists (const juce::String& id, const juce::String& provider,
+                                       const juce::String& digest, WebsitePlaylists::Items,
+                                       juce::String profileID = {});
+    void disconnectAccount (juce::String sourceId, juce::String provider);
+   #endif
+    [[nodiscard]] bool accountRequestPending() const;
     void search (juce::String sourceId, juce::String provider, juce::String query, int group = 1);
     void playlist (juce::String sourceId, juce::String provider, juce::String input);
     void artist (juce::String sourceId, juce::String provider, juce::String artistId);
+    void artistByName (juce::String artistName, juce::String trackId = {});
     void artistAlbums (juce::String sourceId, juce::String provider, juce::String artistId, bool loadMore = false);
     void setShowingArtistAlbums (bool);
     void retainCatalogueView (const juce::String& sourceId, const juce::String& provider);
     void album (juce::String sourceId, juce::String provider, juce::String albumId);
+    void resetCatalogueHistory (bool keepBack);
     void navigateBack();
     void navigateForward();
     [[nodiscard]] juce::String navigationTitle (bool forward) const;
     void setSearchGroup (int group);
+    void appendPage (bool retry = false);
     void nextPage();
     void previousPage();
     void details (juce::String sourceId, juce::String provider, juce::StringArray ids);
     juce::Result useTracks (const std::vector<int>& pageRows, CatalogTrackAction, juce::String targetPlaylist = {}, int startIndex = 0);
-    void importPlaylist (juce::String updateSavedPlaylistId = {});
+    // startRow is relative to the visible page. -1 starts at the beginning or a random track.
+    void playCollection (bool shuffled, int startRow = -1);
     using PlaylistCompletion = std::function<void (const juce::String&, bool failed)>;
+    void importPlaylist (juce::String updateSavedPlaylistId = {}, PlaylistCompletion = {});
     void refreshPlaylist (juce::String savedPlaylistId, PlaylistCompletion = {});
     juce::String locationDescription (const TrackItem&) const;
     juce::String contentKey (const TrackItem&, const juce::String& action) const;
-    void loadArtwork (TrackItem, std::function<void (juce::Result, juce::String cacheKey)>);
+    // Use the resolved identity for an in-memory preview while the worker verifies the file.
+    struct ArtworkReference { juce::String cacheKey, url; };
+    ArtworkReference loadArtwork (TrackItem, std::function<void (juce::Result, juce::String cacheKey)>);
     [[nodiscard]] double lyricsDuration (const TrackItem&) const;
     void loadLyrics (LyricsService&, TrackItem, LyricsService::LoadCallback, bool refresh = false);
     juce::String externalLyricsKey() const;
-    void loadExternalLyrics (LyricsService&, TrackItem, LyricsService::LoadCallback, bool refresh = false);
+    void loadExternalLyrics (LyricsService&, TrackItem, LyricsService::LoadCallback, bool refresh = false,
+                             const juce::String& playerBundle = {});
 private:
+    friend class PlayerController;
+    void continuePlaybackQueue();
+    [[nodiscard]] bool hasPlaybackContinuation() const;
+    void loadCollections (juce::String sourceId, juce::String provider, bool loadMore, bool personal);
     struct Impl;
     std::unique_ptr<Impl> impl;
 };

@@ -57,8 +57,12 @@ public:
     void load (TrackItem, LoadCallback, bool refreshOnline = false);
     using SourceLookup = std::function<juce::Result (const std::atomic_bool&, LyricsBundle&)>;
     enum class Lookup { catalogue, externalMedia };
+    enum class SystemSource { automatic, external, lrclib, system };
+    // Automatic accepts all saved choices. LRCLIB also accepts its own selected recording.
+    // The optional system reader runs on the lyrics worker and returns uncached text.
     void loadSource (TrackItem, juce::String cacheIdentity, std::shared_ptr<std::atomic_bool>,
-                     SourceLookup, LoadCallback, bool refresh = false, Lookup = Lookup::catalogue);
+                     SourceLookup, LoadCallback, bool refresh = false, Lookup = Lookup::catalogue,
+                     SourceLookup systemLookup = {});
     void importFile (TrackItem, juce::File lyricsFile, LoadCallback);
     void search (TrackItem, juce::String query, SearchCallback);
     void chooseResult (TrackItem, LyricsSearchResult, LoadCallback);
@@ -70,6 +74,8 @@ public:
     void setTimingOffset (TrackItem, double seconds, SaveCallback = {});
     [[nodiscard]] bool isOnlineLookupEnabled() const noexcept;
     juce::Result setOnlineLookupEnabled (bool);
+    [[nodiscard]] SystemSource getSystemSource() const noexcept;
+    juce::Result setSystemSource (SystemSource);
     [[nodiscard]] bool isTranslationVisible() const noexcept;
     [[nodiscard]] bool isRomanizationVisible() const noexcept;
     juce::Result setTranslationVisible (bool);

@@ -46,6 +46,52 @@ public:
             expect (first.publicMusicInfo["flag"].isBool());
         }
         expectEquals (parsed.nextCursor, juce::String ("opaque/2"));
+        beginTest ("Limited search results preserve their scope without changing track or page identity");
+        expect (parsed.searchScope == CatalogPage::SearchScope::catalogue);
+        const auto regular = parsed;
+        for (const auto& [scope, expected] : { std::pair { "suggestions", CatalogPage::SearchScope::suggestions },
+                                               { "artist", CatalogPage::SearchScope::artist }, { "album", CatalogPage::SearchScope::album } })
+        {
+            page.getDynamicObject()->setProperty ("searchScope", scope);
+            expect (OnlineMusicCatalog::parsePage ("personal", "search", page, 50, parsed).wasOk());
+            expect (parsed.searchScope == expected && parsed.sameDestination (regular) && parsed.nextCursor == regular.nextCursor);
+            expect (parsed.items.size() == 2 && parsed.items[0].track.source.identity() == regular.items[0].track.source.identity());
+        }
+        page.getDynamicObject()->setProperty ("searchScope", "invalid");
+        expect (OnlineMusicCatalog::parsePage ("personal", "search", page, 50, parsed).failed());
+        page.getDynamicObject()->removeProperty ("searchScope");
+        beginTest ("Search distinguishes absent, empty and populated categories and validates each entry");
+        {
+            expect (! regular.artistResultsProvided && ! regular.albumResultsProvided);
+            auto response = juce::JSON::parse (R"({
+                "items":[], "nextCursor":null, "total":0, "artistResults":[],
+                "albumResults":[{"id":"01","name":"Tide","artists":["Duo"],"year":2024,
+                                 "artworkUrl":"https://example.invalid/tide.jpg"},{"id":"01","name":"Duplicate"}]
+            })");
+            CatalogPage categories;
+            const auto parse = [&] (int limit = 50)
+            {
+                return OnlineMusicCatalog::parsePage ("personal", "search", response, limit, categories);
+            };
+            expect (parse().wasOk() && categories.items.empty() && categories.total == 0);
+            expect (categories.artistResultsProvided && categories.artistResults.empty());
+            expect (categories.albumResultsProvided && categories.albumResults.size() == 1);
+            if (categories.albumResults.size() == 1)
+            {
+                const auto& summary = categories.albumResults.front();
+                expect (summary.name == "Tide" && summary.artists == juce::StringArray { "Duo" } && summary.year == 2024
+                    && summary.artworkUrl == "https://example.invalid/tide.jpg");
+            }
+            expect (parse (1).failed());
+            for (const auto* invalid : { "{}", R"([{"id":"a","name":""}])", R"([{"id":"a/b","name":"Duo"}])",
+                                         R"([{"id":"a","name":"Duo","artworkUrl":"http://example.invalid/a.jpg"}])",
+                                         R"([{"id":"a","name":"Duo","year":"2022"}])",
+                                         R"([{"id":"a","name":"Duo","artists":[7]}])" })
+            {
+                response.getDynamicObject()->setProperty ("artistResults", juce::JSON::parse (invalid));
+                expect (parse().failed());
+            }
+        }
         beginTest ("Collection pages preserve chart and playlist identity without synthesising tracks");
         auto collectionPage = juce::JSON::parse (R"({"items":[{"id":"weekly","name":"Weekly recordings","kind":"chart"},{"id":"evening","name":"Evening set","kind":"playlist","description":"Live recordings","artworkUrl":"https://example.invalid/cover.png"}],"nextCursor":null,"total":2})");
         CatalogCollectionPage collections;
@@ -419,6 +465,220 @@ moonwake.register({name:'HTTP settings', version:'1',
 };
 static SourceHttpSettingsTests sourceHttpSettingsTests;
 
+class CatalogueRequestTests final : public juce::UnitTest
+{
+public:
+    CatalogueRequestTests() : UnitTest ("Catalogue request scheduling", "sources") {}
+    void runTest() override
+    {
+        beginTest ("Matching reads share a helper, cancelled callers leave independently and metadata copies are isolated");
+        WavServer server (16);
+        LoopbackHttp limit (LoopbackHttp::reply ("429 Too Many Requests", "slow down", "Retry-After: 1\r\n"));
+        LoopbackHttp optionalLimit (LoopbackHttp::reply ("503 Service Unavailable", "", "Retry-After: 30\r\n"));
+        auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        const juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        const auto script = root.getChildFile ("catalog.js");
+        const auto code = juce::String (R"JS(
+moonwake.register({name:'Catalogue',providers:['p','other'].map(id=>({id,name:id,actions:['search','playlist','collections','artist','album','details','resolve']}))},
+async ({action,params})=>{
+  const request = url => new Promise((resolve,reject)=>moonwake.request(url,{},(error,response)=>{
+    if (error || response.statusCode!==200) reject(error || new Error('Unavailable'));
+    else resolve(response.headers);
+  }));
+  if (params.query==='slow') await request('LIMIT_URL');
+  if (params.query==='business') throw Object.assign(new Error('Service busy'),{retryAfterSeconds:1});
+  if (action==='resolve') return {url:'https://audio.example/' + params.id};
+  if (params.query==='partial' || params.query==='partial-service') {
+    if (params.query==='partial') await request('OPTIONAL_URL').catch(()=>{});
+    else moonwake.reportRateLimit();
+    await request('COUNT_URL').catch(()=>{});
+    return {items:[{id:'kept',title:'Available',artists:[],album:'',durationSeconds:3}],nextCursor:null};
+  }
+  const headers = await request('COUNT_URL');
+  const changed = Object.entries(headers).some(([key,value])=>key.toLowerCase()==='etag' && value.includes('v2'));
+  if (changed && action==='collections') throw Error('Directory unavailable');
+  if (params.query==='invalid') return {items:[{}],nextCursor:null};
+  const track=id=>({id,title:id,artists:['Artist'],album:'Album',durationSeconds:18,publicMusicInfo:{edition:1}});
+  if (action==='collections') return {items:[{id:'list',name:'List',kind:'playlist'}],nextCursor:null};
+  if (action==='details') return {items:params.ids.map(track)};
+  if (params.input==='recover') {
+    if (params.cursor && !changed) throw Object.assign(new Error('Slow down'),{retryAfterSeconds:1});
+    return {id:'recover',name:'Concert',items:[track(params.cursor?'ending':'start')],nextCursor:params.cursor?null:'next'};
+  }
+  const id=params.input || params.id || 'track';
+  return {id,name:'Artist',items:[track(id)],nextCursor:null};
+});
+)JS").replace ("COUNT_URL", server.resource().url.toString (true)).replace ("LIMIT_URL", limit.address())
+     .replace ("OPTIONAL_URL", optionalLimit.address());
+        expect (script.replaceWithText (code));
+        MusicSourceRuntime runtime (juce::File { MOONWAKE_RUNNER_PATH });
+        OnlineMusicCatalog catalogue (runtime);
+        std::atomic_bool active { false }, cancelled { false };
+        const auto inspect = std::async (std::launch::async, [&] { return runtime.inspect (script, active); }).get();
+        expect (inspect.status.wasOk(), inspect.status.getErrorMessage());
+        if (inspect.status.failed()) return;
+        auto source = inspect.value;
+        source.id = "fixture";
+        source.enabled = true;
+        source.scriptFile = script;
+        const auto query = [&] (const juce::String& input, const juce::String& provider = "p", int group = 1)
+        {
+            return std::async (std::launch::async, [&, input, provider, group, reader = catalogue]
+            {
+                CatalogPage result;
+                auto status = reader.page (source, provider, "search", input, {}, active, result, group);
+                return std::pair { status, result };
+            });
+        };
+        server.hold = true;
+        auto first = query ("shared");
+        expect (server.arrived.wait (3000));
+        auto second = query ("shared");
+        auto leaving = std::async (std::launch::async, [&]
+        {
+            CatalogPage page;
+            return catalogue.page (source, "p", "search", "shared", {}, cancelled, page);
+        });
+        cancelled = true;
+        const bool released = leaving.wait_for (std::chrono::seconds (1)) == std::future_status::ready;
+        server.hold = false;
+        expect (released && leaving.get().failed());
+        auto a = first.get(), b = second.get();
+        expect (a.first.wasOk() && b.first.wasOk() && a.second.items.size() == 1 && b.second.items.size() == 1);
+        if (a.second.items.empty() || b.second.items.empty()) return;
+        a.second.items[0].publicMusicInfo.getDynamicObject()->setProperty ("edition", 2);
+        auto cached = query ("shared").get();
+        expect (cached.first.wasOk() && cached.second.items.size() == 1
+                && static_cast<int> (cached.second.items[0].publicMusicInfo["edition"]) == 1);
+        expectEquals (server.requests.load(), 1);
+
+        beginTest ("Provider, search type and source identity partition cached reads and refresh only affects its scope");
+        expect (query ("shared", "other").get().first.wasOk());
+        expect (query ("shared", "p", 2).get().first.wasOk());
+        catalogue.invalidate ("fixture", "p");
+        expect (query ("shared").get().first.wasOk() && query ("shared", "other").get().first.wasOk());
+        source.id = "other-copy";
+        expect (query ("shared").get().first.wasOk());
+        source.id = "fixture";
+        expectEquals (server.requests.load(), 5);
+
+        beginTest ("HTTP Retry-After delays uncached work while other providers and cached pages remain available");
+        expect (query ("slow").get().first.failed());
+        expect (query ("shared").get().first.wasOk());
+        expect (query ("new").get().first.failed());
+        expect (query ("new", "other").get().first.wasOk());
+        expectEquals (server.requests.load(), 6);
+        juce::Thread::sleep (1050);
+        expect (query ("new").get().first.wasOk());
+        expectEquals (server.requests.load(), 7);
+
+        beginTest ("Malformed replies are not retained and a provider pause survives explicit refresh");
+        expect (query ("invalid").get().first.failed());
+        expect (query ("invalid").get().first.failed());
+        expectEquals (server.requests.load(), 9);
+        expect (query ("business").get().first.failed());
+        catalogue.invalidate ("fixture");
+        expect (query ("new").get().first.failed());
+        expectEquals (server.requests.load(), 9);
+
+        beginTest ("Double activation, revisiting a playlist and explicit catalogue refresh have distinct request counts");
+        OfflineSourcePlayer player (std::make_unique<LibraryAudioBackend>(), {}, root.getChildFile ("art"),
+            root.getChildFile ("audio"), MusicSourceStore (root.getChildFile ("sources.xml")), runtime);
+        auto& api = player.musicSources();
+        auto done = [&]
+        {
+            const bool ready = await ([&] { return ! api.view().busy; });
+            expect (ready && api.view().error.isEmpty(), api.view().error);
+            return ready && api.view().error.isEmpty();
+        };
+        api.inspect (script);
+        if (! done() || ! api.view().inspected) return;
+        expect (api.acceptInspected().wasOk());
+        if (api.view().configuration.importedSources.empty()) return;
+        const auto id = api.view().configuration.importedSources.front().id;
+        expect (api.setEnabled (id, true).wasOk());
+        server.hold = true;
+        api.playlist (id, "p", "list");
+        expect (await ([&] { return server.requests.load() == 10; }));
+        api.playlist (id, "p", "list");
+        server.hold = false;
+        if (! done()) return;
+        api.artist (id, "p", "solo");
+        if (! done()) return;
+        api.playlist (id, "p", "list");
+        if (! done()) return;
+        expectEquals (server.requests.load(), 11);
+        api.refreshCollections (id, "p");
+        if (! done()) return;
+        api.playlist (id, "p", "list");
+        if (! done()) return;
+        expectEquals (server.requests.load(), 13);
+
+        beginTest ("An interrupted continuation resumes on the failed page and a failed refresh retains its directory");
+        const auto directory = api.view().collections;
+        api.playlist (id, "p", "recover");
+        if (! done()) return;
+        const auto prefix = api.view().page;
+        const auto append = [&] (bool retry)
+        {
+            api.appendPage (retry);
+            expect (await ([&] { return ! api.view().appending; }));
+        };
+        append (false);
+        expect (api.view().page == prefix && api.view().appendError.isNotEmpty());
+        const auto reads = server.requests.load();
+        append (false);
+        append (true);
+        expect (api.view().page == prefix && server.requests == reads);
+        server.changed = true;
+        juce::Thread::sleep (1050);
+        append (true);
+        const auto resumed = api.view().page;
+        expect (api.view().appendError.isEmpty() && api.view().error.isEmpty() && resumed
+                && resumed->items.size() == 2 && resumed->items.front().track.source.itemId == "start"
+                && resumed->items.back().track.source.itemId == "ending" && resumed->nextCursor.isEmpty());
+        expectEquals (server.requests.load(), reads + 1);
+        api.refreshCollections (id, "p");
+        expect (await ([&] { return ! api.view().busy; }));
+        expect (api.view().error.isNotEmpty() && directory && api.view().collections == directory && api.view().page == resumed);
+
+        beginTest ("A partial catalogue page remains readable while optional requests pause the provider");
+        const auto before = server.requests.load();
+        for (const auto& provider : { juce::String ("p"), juce::String ("other") })
+        {
+            const auto term = provider == "p" ? "partial" : "partial-service";
+            auto page = query (term, provider).get();
+            expect (page.first.wasOk() && page.second.items.size() == 1);
+            expect (query (term, provider).get().first.wasOk());
+            expect (query ("uncached", provider).get().first.failed());
+            expectEquals (server.requests.load(), before);
+        }
+
+        beginTest ("A native resolver can open a saved ID while fresh catalogue details are paused");
+        MusicSourceConfiguration config;
+        config.importedSources.push_back (source);
+        TrackSource saved;
+        saved.kind = TrackSource::Kind::catalog;
+        saved.provider = "p";
+        saved.itemId = "007";
+        const auto resolveSaved = [&]
+        {
+            return std::async (std::launch::async, [&]
+            {
+                ResolvedMusicResource resource;
+                return catalogue.resolve (config, saved, {}, active, resource).wasOk()
+                    && resource.url.toString (true) == "https://audio.example/007";
+            }).get();
+        };
+        expect (resolveSaved());
+        active = true;
+        expect (! resolveSaved());
+        expectEquals (server.requests.load(), before);
+    }
+};
+static CatalogueRequestTests catalogueRequestTests;
+
 class SourceOperationsTests final : public juce::UnitTest
 {
 public:
@@ -503,14 +763,24 @@ public:
         expectEquals (api.view().page->items.front().track.source.itemId, juce::String ("02"));
         api.previousPage(); completed();
         expect (! api.view().canGoBack);
-        beginTest ("Catalogue navigation reaches page 202, returns to the previous page and rejects a cursor cycle");
+        beginTest ("A continuous result hands off to page navigation after 200 pages and keeps its cursor history");
         api.search (native, "performances", "page-history");
         if (! completed()) return;
-        for (int page = 2; page <= 202; ++page)
+        for (int page = 2; page <= 200; ++page)
         {
-            api.nextPage();
-            if (! completed()) return;
+            api.appendPage();
+            if (! await ([&] { return ! api.view().appending; }) || api.view().appendError.isNotEmpty()
+                || ! api.view().page || static_cast<int> (api.view().page->items.size()) != page)
+            { expect (false, api.view().appendError); return; }
         }
+        expect (api.view().appendLimitReached);
+        api.appendPage (true);
+        expect (! api.view().appending);
+        api.nextPage();
+        if (! completed()) return;
+        expect (! api.view().appendLimitReached && api.view().pageNumber == 201);
+        api.nextPage();
+        if (! completed()) return;
         const auto currentItem = [&]
         {
             const auto& page = api.view().page;
@@ -1084,6 +1354,434 @@ moonwake.register({name:'Media',providers:[{id:'editions',name:'Archive',actions
 };
 static SourceOperationsTests sourceOperationsTests;
 
+class CollectionPlaybackTests final : public juce::UnitTest
+{
+public:
+    CollectionPlaybackTests() : UnitTest ("OnlineMusicCatalog collection playback", "sources") {}
+
+    void runTest() override
+    {
+        beginTest ("Play all starts at the first occurrence and keeps duplicates across uneven pages");
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::Uuid().toString());
+        expect (root.createDirectory().wasOk());
+        const juce::ScopeGuard cleanup ([&] { root.deleteRecursively(); });
+        WavServer audio;
+        juce::WaitableEvent entered { true }, release;
+        LoopbackHttp gate ([&] (juce::StreamingSocket& socket)
+        {
+            entered.signal();
+            release.wait (8000);
+            LoopbackHttp::reply ("200 OK", "ready") (socket);
+        });
+        const juce::ScopeGuard unblock ([&] { release.signal(); });
+        WavServer shortTrack (4800), preparing (48000);
+        preparing.hold = true;
+        juce::WaitableEvent latePage { true }, allowPage;
+        LoopbackHttp lateGate ([&] (juce::StreamingSocket& socket)
+        {
+            latePage.signal();
+            allowPage.wait (8000);
+            LoopbackHttp::reply ("200 OK", "ready") (socket);
+        });
+        const juce::ScopeGuard releaseBoth ([&] { allowPage.signal(); preparing.hold = false; });
+        const auto script = root.getChildFile ("sets.js");
+        const auto code = juce::String (R"JS(
+moonwake.register({name:'Live sets',providers:[
+    {id:'sets',name:'Sets',actions:['playlist','album','resolve']},
+    {id:'lists',name:'Lists',actions:['playlist']},
+    {id:'shelf',name:'Shelf',actions:['collections','playlist','details','album','resolve'],
+     account:{serviceUrl:'https://music.example',website:{page:'/library',routes:['/list/'],trackRoutes:['/song/']}}}
+]}, async ({action,params}) => {
+    const track = id => ({id,title:'Take ' + id,artists:['Band'],album:'Concert',durationSeconds:16,
+                          publicMusicInfo:{recording:id}});
+    if (action === 'resolve') {
+        if (params.publicMusicInfo?.recording !== params.id) throw Error('Missing recording');
+        if (params.id === 'short') return {url:'SHORT_URL'};
+        if (params.id === 'preparing') return {url:'PREPARING_URL'};
+        return {url:'AUDIO_URL'};
+    }
+    if (action === 'playlist' && ['throttled','snapshot','mismatch'].includes(params.input)) {
+        if (params.cursor) throw Error('406: too many playlist requests');
+        const first = ['10','11','12','13','14','15'];
+        return {id:params.input,name:'Library',items:first.map(track),nextCursor:'later',total:9,
+                orderedTrackIds:params.input==='throttled'?undefined:
+                    [...(params.input==='mismatch'?[...first].reverse():first),'11','16','11']};
+    }
+    if (action === 'details') return {items:params.ids.reverse().map(track)};
+    if (action === 'album') return {id:params.id,name:'Concert',items:(params.cursor ? ['A2','A3'] : ['A1']).map(track),
+                                    nextCursor:params.cursor ? null : 'disc2'};
+    if (params.input === 'delayed' && params.cursor)
+        await new Promise((resolve,reject)=>moonwake.request('GATE_URL',{},err=>err?reject(err):resolve()));
+    if (params.input === 'late' || params.input === 'preparation') {
+        if (params.input === 'late' && params.cursor)
+            await new Promise((resolve,reject)=>moonwake.request('LATE_URL',{},err=>err?reject(err):resolve()));
+        const first = params.input === 'late' ? ['short'] : ['other','preparing'];
+        return {id:params.input,name:'Concert',items:(params.cursor?['encore']:first).map(track),nextCursor:params.cursor?null:'two'};
+    }
+    if (params.input === 'archive') {
+        const page = Number(params.cursor || '0');
+        return {id:'archive',name:'Archive',items:Array.from({length:50},(_,i) => track('L' + (50 * page + i))),
+                nextCursor:page < 11 ? String(page + 1) : null};
+    }
+    if (params.input === 'empty') return {id:'empty',name:'Empty',items:[],nextCursor:null};
+    if (params.cursor && params.input === 'broken') throw Error('Missing page');
+    const id = params.cursor && params.input === 'changed' ? 'other' : 'chart';
+    return {id,name:'Chart',items:(params.cursor ? ['03','01','04'] : ['01','02']).map(track),
+            nextCursor:params.cursor && params.input !== 'cycle' ? null : 'opaque/2'};
+});
+)JS").replace ("AUDIO_URL", audio.resource().url.toString (true)).replace ("GATE_URL", gate.address())
+     .replace ("SHORT_URL", shortTrack.resource().url.toString (true)).replace ("LATE_URL", lateGate.address())
+     .replace ("PREPARING_URL", preparing.resource().url.toString (true));
+        expect (script.replaceWithText (code));
+        auto device = std::make_unique<LibraryAudioBackend>();
+        auto* output = device.get();
+        OfflineSourcePlayer player (std::move (device), {}, root.getChildFile ("covers"), root.getChildFile ("cache"),
+                                    MusicSourceStore (root.getChildFile ("sources.xml")), MusicSourceRuntime (juce::File { MOONWAKE_RUNNER_PATH }));
+        auto& api = player.musicSources();
+        const auto& view = api.view();
+        const auto& queue = player.getPlaylist();
+        const auto& library = player.getLibrary();
+        const auto done = [&] (bool success = true)
+        {
+            expect (await ([&] { return ! view.busy; }));
+            expect (view.error.isEmpty() == success, view.error);
+            return ! view.busy && view.error.isEmpty() == success;
+        };
+        const auto playing = [&]
+        {
+            expect (await ([&] { return ! player.getViewState().loading; }));
+            const auto state = player.getViewState();
+            expect (state.isPlaying && state.remotePlaybackError.isEmpty(), state.remotePlaybackError);
+            return state.isPlaying && state.remotePlaybackError.isEmpty();
+        };
+        const auto filled = [&] (int count)
+        {
+            const bool ready = await ([&]
+            {
+                player.synchronizePlayback();
+                return queue.size() == count || view.appendError.isNotEmpty();
+            });
+            expect (ready && queue.size() == count, view.appendError);
+            return ready && queue.size() == count;
+        };
+        const auto ids = [&] (bool occurrences = false)
+        {
+            juce::StringArray result;
+            for (const auto& track : queue.getTracks()) result.add (occurrences ? track.id : track.source.itemId);
+            return result;
+        };
+        api.inspect (script);
+        if (! done()) return;
+        expect (api.acceptInspected().wasOk());
+        if (view.configuration.importedSources.empty()) { expect (false); return; }
+        const auto source = view.configuration.importedSources.front().id;
+        expect (api.setEnabled (source, true).wasOk());
+        api.playlist (source, "sets", "share/chart");
+        if (! done()) return;
+        api.nextPage();
+        if (! done()) return;
+        const auto displayed = view.page;
+        player.setShuffleEnabled (true);
+        api.playCollection (false);
+        if (! done() || ! playing()) return;
+        const juce::StringArray order { "01", "02", "03", "01", "04" };
+        if (! filled (order.size())) return;
+        expect (view.page == displayed && view.pageNumber == 2);
+        expect (ids() == order && ! queue.isShuffleEnabled() && queue.getSelectedIndex() == 0);
+        if (queue.size() != order.size()) return;
+        expect (queue.getTrack (0)->libraryId == queue.getTrack (3)->libraryId && queue.getTrack (0)->id != queue.getTrack (3)->id);
+        expect (library.getSavedTrackCount() == 0 && library.getPlaylists().empty() && library.getFavouriteTrackIds().empty());
+        juce::AudioBuffer<float> rendered (2, 256);
+        expect (await ([&] { output->render (rendered); return rendered.getMagnitude (0, 0, rendered.getNumSamples()) > 0.001f; }));
+
+        beginTest ("A page row starts at its exact occurrence and shuffle visits each queue entry once");
+        api.playCollection (false, 1);
+        if (! done() || ! playing()) return;
+        expect (ids() == order && queue.getSelectedIndex() == 3);
+        expect (player.nextTrack());
+        if (! playing()) return;
+        expectEquals (queue.getSelectedIndex(), 4);
+        api.playCollection (true);
+        if (! done() || ! playing()) return;
+        if (! filled (order.size())) return;
+        expect (queue.isShuffleEnabled() && ids() == order);
+        auto expected = ids (true);
+        juce::StringArray planned;
+        for (const auto& entry : player.getPlaybackQueue()) planned.add (entry.track.id);
+        expect (planned[0] == player.getLoadedTrackId());
+        expected.sort (false);
+        planned.sort (false);
+        expect (planned == expected);
+
+        beginTest ("Unavailable playback, empty collections and invalid rows keep the current queue");
+        const auto original = ids (true);
+        const auto loaded = player.getLoadedTrackId();
+        const auto unchanged = [&] { expect (queue.isShuffleEnabled() && ids (true) == original && player.getLoadedTrackId() == loaded); };
+        api.playCollection (false, 3);
+        if (! done (false)) return;
+        unchanged();
+        for (const auto* input : { "empty", "metadata" })
+        {
+            api.playlist (source, juce::String (input) == "metadata" ? "lists" : "sets", input);
+            if (! done()) return;
+            api.playCollection (false);
+            if (! done (false)) return;
+            unchanged();
+        }
+        beginTest ("Play all renders audio before the next page is released and keeps the current occurrence");
+        api.playlist (source, "sets", "delayed");
+        if (! done()) return;
+        api.playCollection (false);
+        expect (! view.busy && queue.size() == 2);
+        if (! playing()) return;
+        const auto firstId = player.getLoadedTrackId();
+        expect (await ([&] { player.synchronizePlayback(); return entered.wait (0); }));
+        rendered.clear();
+        expect (await ([&] { output->render (rendered); return rendered.getMagnitude (0, 0, rendered.getNumSamples()) > 0.001f; }));
+        expect (queue.size() == 2 && view.appending);
+        release.signal();
+        if (! filled (order.size())) return;
+        expect (ids() == order && firstId == player.getLoadedTrackId() && queue.getSelectedIndex() == 0);
+
+        beginTest ("A late page continues after the first recording has run out");
+        api.playlist (source, "sets", "late");
+        if (! done()) return;
+        api.playCollection (false);
+        if (! playing()) return;
+        expect (await ([&] { player.synchronizePlayback(); return latePage.wait (0); }));
+        for (int block = 0; block < 100; ++block) output->render (rendered);
+        player.synchronizePlayback();
+        const auto waiting = player.getViewState();
+        expect (waiting.loading && ! waiting.playbackFinished && waiting.transportIntent == TransportIntent::playing);
+        allowPage.signal();
+        if (! filled (2)) return;
+        bool heardNext = false;
+        expect (await ([&]
+        {
+            if (! heardNext)
+            {
+                output->render (rendered);
+                player.synchronizePlayback();
+                heardNext = queue.getSelectedIndex() == 1 && rendered.getMagnitude (0, rendered.getNumSamples()) > 0;
+            }
+            return heardNext;
+        }));
+
+        beginTest ("Shuffle includes the first occurrence when a later start is still preparing during append");
+        api.playlist (source, "sets", "preparation");
+        if (! done()) return;
+        api.playCollection (true, 1);
+        api.appendPage();
+        expect (await ([&] { return ! view.appending; }));
+        expect (queue.size() == 3 && player.getViewState().loading);
+        preparing.hold = false;
+        if (! playing()) return;
+        expectEquals (queue.getSelectedIndex(), 1);
+        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 3);
+
+        beginTest ("Shuffle starts on available tracks and a pause defers the next album page");
+        api.album (source, "sets", "concert");
+        if (! done()) return;
+        api.playCollection (true);
+        expect (queue.size() == 1 && queue.isShuffleEnabled() && ! view.busy);
+        if (! playing()) return;
+        expect (player.setPlaying (false));
+        player.synchronizePlayback();
+        expect (! player.getViewState().isPlaying);
+        expect (player.setPlaying (true));
+        if (! filled (3)) return;
+        expect (ids() == juce::StringArray { "A1", "A2", "A3" } && queue.isShuffleEnabled());
+        expectEquals (static_cast<int> (player.getPlaybackQueue().size()), 3);
+
+        beginTest ("A later-page restart still respects cancellation and newer transport intent");
+        api.playlist (source, "sets", "share/chart");
+        if (! done()) return;
+        api.nextPage();
+        if (! done()) return;
+        const auto beforeCancel = ids (true);
+        api.playCollection (false);
+        api.cancel();
+        if (! done (false)) return;
+        expect (ids (true) == beforeCancel);
+        api.playCollection (false);
+        expect (player.setPlaying (false));
+        if (! done (false)) return;
+        expect (! player.getViewState().isPlaying && ids (true) == beforeCancel);
+
+        beginTest ("An account-bound snapshot keeps repeated IDs on either side of its page boundary");
+        api.accountPlaylists (source, "shelf");
+        if (! done()) return;
+        juce::StringArray saved;
+        for (int i = 1; i <= 50; ++i) saved.add (juce::String (i));
+        saved.add ("1");
+        const auto binding = juce::Uuid().toString();
+        const auto digest = view.configuration.importedSources.front().digest;
+        expect (api.saveWebsitePlaylists (source, "shelf", digest, { { "7", "Weekly", saved } }, binding).wasOk());
+        api.accountPlaylist (source, "shelf", "7");
+        if (! done()) return;
+        api.nextPage();
+        if (! done()) return;
+        api.playCollection (false, 0);
+        if (! done() || ! playing()) return;
+        expect (view.page && view.page->accountBinding == binding && ids() == saved && queue.getSelectedIndex() == 50);
+
+        beginTest ("A public album retains the paged account playlist as its return destination");
+        const auto accountPage = view.page;
+        expect (accountPage && accountPage->firstTrackIndex == 50);
+        api.album (source, "shelf", "concert");
+        if (! done()) return;
+        expect (view.canNavigateBack && view.page && view.page->entityId == "concert");
+        api.nextPage();
+        if (! done()) return;
+        expect (view.page && view.page->firstTrackIndex == 1 && view.page->items.size() == 2);
+        api.navigateBack();
+        expect (view.page == accountPage && view.pageNumber == 2 && view.canNavigateForward);
+        api.navigateForward();
+        expect (view.page && view.page->entityId == "concert" && view.page->accountBinding == binding);
+
+        beginTest ("Resolution metadata for unbrowsed pages outlives the 512-item browsing cache");
+        api.playlist (source, "sets", "archive");
+        if (! done()) return;
+        api.playCollection (false);
+        if (! done() || ! playing()) return;
+        expect (queue.size() < 600);
+        if (! filled (600)) return;
+        expect (player.selectTrack (50));
+        if (! playing()) return;
+        expectEquals (queue.getSelectedIndex(), 50);
+        expect (library.getSavedTrackCount() == 0 && library.getPlaylists().empty() && library.getFavouriteTrackIds().empty());
+
+        const auto append = [&]
+        {
+            api.appendPage();
+            const auto finished = await ([&] { return ! view.appending; });
+            expect (finished && view.appendError.isEmpty(), view.appendError);
+            return finished && view.appendError.isEmpty();
+        };
+        beginTest ("A repeated account track on an appended page starts at the displayed occurrence");
+        api.accountPlaylist (source, "shelf", "7");
+        if (! done() || ! append()) return;
+        expect (view.page && view.page->items.size() == 51 && view.page->accountBinding == binding);
+        api.playCollection (false, 50);
+        if (! done() || ! playing()) return;
+        expect (ids() == saved && queue.getSelectedIndex() == 50);
+
+        beginTest ("A continuous result keeps the first recording playable past the browsing cache");
+        api.playlist (source, "sets", "archive");
+        if (! done()) return;
+        for (int i = 1; i < 12; ++i)
+            if (! append()) return;
+        expect (view.page && view.page->items.size() == 600 && view.page->nextCursor.isEmpty());
+        expect (api.useTracks ({ 0, 599 }, CatalogTrackAction::play).wasOk());
+        if (! playing()) return;
+        expect (ids() == juce::StringArray { "L0", "L599" });
+        expect (api.useTracks ({ 1 }, CatalogTrackAction::playNext).wasOk());
+        expect (player.nextTrack());
+        if (! playing()) return;
+        expect (ids() == juce::StringArray { "L0", "L1", "L599" } && queue.getSelectedIndex() == 1);
+
+        beginTest ("Continuous playlist playback and import each gather all occurrences once");
+        api.playlist (source, "sets", "share/chart");
+        if (! done() || ! append()) return;
+        const auto all = view.page;
+        expect (all && all->items.size() == 5 && all->cursor.isEmpty() && all->firstTrackIndex == 0);
+        api.album (source, "sets", "concert");
+        if (! done() || ! append()) return;
+        api.playCollection (false, 2);
+        if (! done() || ! playing()) return;
+        expect (ids() == juce::StringArray { "A1", "A2", "A3" } && queue.getSelectedIndex() == 2);
+        api.navigateBack();
+        expect (view.page == all);
+        api.playCollection (false, 3);
+        if (! done() || ! playing()) return;
+        expect (ids() == order && queue.getSelectedIndex() == 3);
+        api.importPlaylist();
+        if (! done() || library.getPlaylists().empty()) { expect (false); return; }
+        juce::StringArray imported;
+        for (const auto& entry : library.getPlaylists().back().entries)
+            if (const auto* track = library.getTrack (entry.trackId)) imported.add (track->source.itemId);
+        expect (imported == order);
+
+        beginTest ("A single song plays before a throttled next page, and a failed continuation leaves it audible");
+        api.playlist (source, "sets", "throttled");
+        if (! done()) return;
+        const auto limited = view.page;
+        api.playCollection (false, 1);
+        expect (! view.busy && ! view.appending && queue.size() == 6 && queue.getSelectedIndex() == 1);
+        if (! playing()) return;
+        player.synchronizePlayback();
+        expect (! view.appending && view.appendError.isEmpty());
+        expect (player.selectTrack (4));
+        if (! playing()) return;
+        expect (await ([&] { player.synchronizePlayback(); return ! view.appendError.isEmpty(); }));
+        const auto currentQueue = ids (true);
+        expect (view.page == limited && queue.size() == 6 && queue.getSelectedIndex() == 4 && player.isPlaying());
+        expect (await ([&] { output->render (rendered); return rendered.getMagnitude (0, 0, rendered.getNumSamples()) > 0.001f; }));
+        player.synchronizePlayback();
+        expect (! view.appending && ids (true) == currentQueue);
+
+        beginTest ("The next batch uses ordered IDs even after leaving the playlist and retains repeated recordings");
+        api.playlist (source, "shelf", "snapshot");
+        if (! done()) return;
+        const auto visit = view.page->visit;
+        api.playCollection (false, 0);
+        if (! playing()) return;
+        expectEquals (queue.size(), 6);
+        api.album (source, "shelf", "concert");
+        if (! done()) return;
+        const auto otherPage = view.page;
+        expect (player.selectTrack (5));
+        if (! playing()) return;
+        expect (await ([&] { player.synchronizePlayback(); return queue.size() == 9; }));
+        const juce::StringArray full { "10", "11", "12", "13", "14", "15", "11", "16", "11" };
+        expect (ids() == full && queue.getSelectedIndex() == 5 && view.page == otherPage && player.isPlaying());
+        if (queue.size() != 9) return;
+        expect (player.nextTrack());
+        if (! playing()) return;
+        expectEquals (queue.getSelectedIndex(), 6);
+        api.navigateBack();
+        expect (view.page && view.page->items.size() == 9 && view.page->visit == visit
+                && view.page->nextCursor.isEmpty() && view.page->items.back().track.source.itemId == "11");
+
+        beginTest ("Play all and shuffle use the same complete track order without rereading playlist pages");
+        api.playlist (source, "shelf", "snapshot");
+        if (! done()) return;
+        api.playCollection (false);
+        if (! done() || ! playing()) return;
+        if (! filled (full.size())) return;
+        expect (ids() == full && view.page->items.size() == 9 && view.page->nextCursor.isEmpty());
+        const auto complete = view.page;
+        api.playCollection (true);
+        if (! done() || ! playing()) return;
+        expect (ids() == full && queue.isShuffleEnabled() && view.page == complete);
+        const auto beforeMismatch = ids (true);
+        api.playlist (source, "shelf", "mismatch");
+        if (! done (false)) return;
+        expect (ids (true) == beforeMismatch && view.page == complete);
+
+        beginTest ("A failed or mismatched continuation preserves the usable prefix and waits for explicit retry");
+        for (const auto* input : { "broken", "changed", "cycle" })
+        {
+            api.playlist (source, "sets", input);
+            if (! done()) return;
+            const auto prefix = view.page;
+            api.playCollection (false);
+            if (! playing()) return;
+            expect (await ([&] { player.synchronizePlayback(); return view.appendError.isNotEmpty(); }));
+            expect (queue.size() == static_cast<int> (prefix->items.size()) && player.isPlaying());
+            expect (view.page == prefix && view.appendError.isNotEmpty() && view.error.isEmpty());
+            expect (api.useTracks ({ 0 }, CatalogTrackAction::library).wasOk());
+            api.appendPage();
+            expect (! view.appending && view.appendError.isNotEmpty());
+            api.appendPage (true);
+            expect (view.appending && view.appendError.isEmpty());
+            expect (await ([&] { return ! view.appending; }));
+            expect (view.page == prefix && view.appendError.isNotEmpty());
+        }
+    }
+};
+static CollectionPlaybackTests collectionPlaybackTests;
+
 class ArtistAlbumBrowsingTests final : public juce::UnitTest
 {
 public:
@@ -1099,7 +1797,7 @@ public:
 moonwake.register({
     name: 'Discography fixture', version: '1',
     providers: [
-        { id: 'discog', name: 'Discography', actions: ['search', 'artist', 'album'] },
+        { id: 'discog', name: 'Discography', actions: ['search', 'artist', 'album', 'details'] },
         { id: 'entity-only', name: 'Entity Only', actions: ['artist', 'album'] }
     ]
 }, async ({ provider, action, params }) => {
@@ -1109,7 +1807,43 @@ moonwake.register({
         albumRef: { id: 'alb-1', name: 'First Tide' },
         trackNumber: num, discNumber: 1, year: 2022
     });
+    if (action === 'details') return {items:params.ids.map(id=>id==='together'
+        ? {...track(id,'Original',1),artists:['Guest','Duo'],artistRefs:[{id:'g',name:'Guest'},{id:'d',name:'Duo'}]}
+        : track(id,'Original',1))};
+    if (action === 'search' && params.query === 'Harbour Ensemble') {
+        return {items:[],artistResults:[{id:'one',name:params.query},{id:'two',name:params.query}],nextCursor:null};
+    }
+    if (action === 'search' && params.query === 'Duo') {
+        if (params.type === 'artists') return {items:[],artistResults:[{id:'other',name:'Duo Live'}],nextCursor:null};
+        const duet = {...track('new','Union',1),artists:['Guest','Duo'],artistRefs:[],publicMusicInfo:{take:2}};
+        const other = {...track('trio','Duo',2),artists:['Duo and friends'],artistRefs:[]};
+        return params.cursor ? {items:[other,{...duet,id:'next'}],nextCursor:null}
+              : {items:[duet,other],total:4,nextCursor:'more'};
+    }
+    if (action === 'search' && params.query === 'Guest')
+        return {items:[],artistResults:[{id:'other',name:'Guest Band'},{id:'solo',name:'guest'}],nextCursor:null};
     if (action === 'search') {
+        if (params.query === 'mixed') {
+            const first = {id:'01',name:'Duo'};
+            const record = {id:'01',name:'First Tide',artists:['Duo'],year:2022};
+            if (params.type === 'artists') return {items:[],total:0,nextCursor:null,artistResults:[first]};
+            if (params.type === 'albums') return {items:[],total:0,nextCursor:null,albumResults:[record]};
+            if (params.type === 'songs') return {items:[track('solo','Solo',1)],nextCursor:null};
+            if (params.type !== 'all') throw Error('Missing search type');
+            if (params.cursor === 'tail') return {items:[],artistResults:[first,{id:'02',name:'Trio'}],nextCursor:null};
+            const duet = {...track('duet','Open',1),artists:['Guest','Duo'],artistRefs:[],publicMusicInfo:{take:1}};
+            const other = {...track('trio','Close',2),artists:['Duo and friends'],artistRefs:[]};
+            return {items:[duet,other,duet],artistResults:[first],albumResults:[record],nextCursor:'tail'};
+        }
+        if (params.query === 'across') {
+            if (!params.cursor) return {items:[track('s-1', 'Opening', 1)], nextCursor:'gap', total:3, searchScope:'artist'};
+            if (params.cursor === 'gap') return {items:[], nextCursor:'encore'};
+            if (params.cursor === 'repeat') return {items:[], nextCursor:'gap'};
+            const later = track('s-2', 'Encore', 2);
+            later.artistRefs = [{id:'art-2', name:'Harbour Duo'}];
+            later.albumRef = {id:'alb-2', name:'Second Tide'};
+            return {items:[later, track('s-1', 'Opening', 1)], nextCursor:'repeat'};
+        }
         return { items: [track('s-1', 'Search Opening', 1)], nextCursor: null, total: 1 };
     }
     if (action === 'artist') {
@@ -1238,12 +1972,19 @@ moonwake.register({
         expectEquals (api.view().page->items.front().track.source.itemId, juce::String ("al-1"));
 
         const auto savedPlaylistId = player.createSavedPlaylist ("Harbour Picks");
+        const auto currentAlbum = api.view().page;
         expect (api.useTracks ({ 0 }, CatalogTrackAction::library, savedPlaylistId).wasOk());
-        expect (api.view().message.contains ("Harbour Picks"));
+        const auto* savedAlbum = player.getLibrary().getPlaylist (savedPlaylistId);
+        const auto* recording = player.getLibrary().findTrackBySource (currentAlbum->items.front().track.source);
+        expect (recording && recording->inLibrary && savedAlbum && savedAlbum->entries.size() == 1
+                && savedAlbum->entries.front().trackId == recording->id);
+        expect (api.view().message.isEmpty());
         expect (api.useTracks ({ 0 }, CatalogTrackAction::favourite).wasOk());
-        expect (api.view().message.contains ("favourites"));
+        expect (api.view().message.isEmpty());
         expect (api.useTracks ({ 0 }, CatalogTrackAction::library).wasOk());
-        expect (api.view().message.contains ("library"));
+        const auto* retained = player.getLibrary().findTrackBySource (currentAlbum->items.front().track.source);
+        expect (retained && retained->inLibrary && player.getLibrary().isFavourite (retained->id));
+        expect (api.view().page == currentAlbum && api.view().message.isEmpty());
 
         api.navigateBack();
         expect (api.view().page && api.view().page->action == "artist" && api.view().page->entityId == "art-1");
@@ -1261,6 +2002,10 @@ moonwake.register({
         api.navigateForward();
         expect (api.view().page && api.view().page->action == "artist");
         expect (api.view().artistAlbums == loadedAlbums);
+        api.artist (sourceId, "discog", "art-1");
+        if (! completed()) return;
+        expect (api.view().canNavigateForward && api.view().artistAlbums == loadedAlbums,
+                "Reloading the same artist preserves forward navigation and the album list");
         api.navigateForward();
         expect (api.view().page && api.view().page->action == "album");
         expect (! api.view().canNavigateForward);
@@ -1300,6 +2045,126 @@ moonwake.register({
             expect (await ([&] { return ! api.view().busy; }));
             expect (api.view().error.isNotEmpty() && api.view().artistAlbums == firstPage);
         }
+
+        beginTest ("Continuous search crosses an empty page and retains later artist and album references through navigation");
+        const auto& view = api.view();
+        api.search (sourceId, "discog", "across", 3);
+        if (! completed() || ! view.page) return;
+        const auto initial = view.page;
+        const auto generation = view.pageGeneration;
+        api.appendPage();
+        expect (view.appending && ! view.busy && view.page == initial);
+        expect (api.useTracks ({ 0 }, CatalogTrackAction::library).wasOk());
+        const auto pending = view.revision;
+        api.appendPage();
+        expect (view.appending && view.revision == pending);
+        expect (await ([&] { return ! view.appending; }));
+        expect (view.page != initial && view.page->items.size() == 1 && view.page->nextCursor == "encore");
+        api.appendPage();
+        expect (await ([&] { return ! view.appending; }));
+        const auto combined = view.page;
+        if (! combined || combined->items.size() != 3) { expect (false, view.appendError); return; }
+        expect (view.pageGeneration == generation && view.searchGroup == 3 && combined->total == 3);
+        expect (combined->searchScope == CatalogPage::SearchScope::artist && initial->items.size() == 1);
+        expect (combined->items[0].track.source.itemId == combined->items[2].track.source.itemId);
+        expect (combined->items[0].track.id != combined->items[2].track.id);
+        const auto& later = combined->items[1];
+        if (later.artistRefs.empty() || ! later.albumRef) { expect (false); return; }
+        api.artist (sourceId, "discog", later.artistRefs.front().id);
+        if (! completed()) return;
+        api.appendPage();
+        expect (await ([&] { return ! view.appending; }));
+        expect (view.page && view.page->entityId == "art-2" && view.page->items.size() == 2 && view.page->nextCursor.isEmpty());
+        api.navigateBack();
+        expect (view.page == combined && view.searchGroup == 3 && view.pageGeneration != generation);
+        api.album (sourceId, "discog", later.albumRef->id);
+        if (! completed()) return;
+        expect (view.page && view.page->entityId == "alb-2");
+        api.navigateBack();
+        expect (view.page == combined);
+        api.appendPage();
+        expect (await ([&] { return ! view.appending; }));
+        expect (view.page == combined && view.appendError.isNotEmpty());
+        api.navigateForward();
+        expect (view.appendError.isEmpty());
+        api.navigateBack();
+        expect (view.appendError.isNotEmpty());
+
+        beginTest ("A replacement search supersedes pending continuation of the same query");
+        api.search (sourceId, "discog", "across");
+        if (! completed()) return;
+        const auto reloaded = view.pageGeneration;
+        api.appendPage();
+        api.search (sourceId, "discog", "across", 2);
+        expect (! view.appending && view.busy);
+        if (! completed()) return;
+        expect (view.pageGeneration != reloaded && view.searchGroup == 2 && view.appendError.isEmpty());
+        expect (view.page && view.page->items.size() == 1 && view.page->nextCursor == "gap");
+        api.appendPage();
+        api.retainCatalogueView (sourceId, "entity-only");
+        expect (! view.appending && ! view.page && ! view.canNavigateBack);
+
+        beginTest ("Mixed search carries type and independent entity results through paging and history");
+        api.search (sourceId, "discog", "mixed", 0);
+        if (! completed() || ! view.page) return;
+        expect (view.searchGroup == 0 && view.page->items.size() == 3 && view.page->artistResults.size() == 1
+            && view.page->albumResults.size() == 1);
+        api.appendPage();
+        expect (await ([&] { return ! view.appending; }));
+        const auto mixed = view.page;
+        expect (mixed->artistResults.size() == 2 && mixed->albumResults.size() == 1 && mixed->nextCursor.isEmpty());
+        api.search (sourceId, "discog", "mixed", 2);
+        if (! completed()) return;
+        expect (view.searchGroup == 2 && view.page->items.empty() && view.page->artistResults.size() == 1);
+        api.search (sourceId, "discog", "mixed", 3);
+        if (! completed()) return;
+        expect (view.searchGroup == 3 && view.page->items.empty() && view.page->albumResults.size() == 1);
+        api.search (sourceId, "discog", "mixed");
+        if (! completed()) return;
+        expect (view.searchGroup == 1 && view.page->items.size() == 1 && ! view.page->artistResultsProvided);
+        api.navigateBack();
+        expect (view.searchGroup == 3);
+        api.navigateBack();
+        expect (view.searchGroup == 2);
+        api.navigateBack();
+        expect (view.page == mixed && view.searchGroup == 0);
+
+        beginTest ("Artist lookup prefers the clicked recording and leaves ambiguous names for the listener");
+        api.artistByName ("Guest & Duo", "together");
+        if (! completed()) return;
+        expect (view.page && view.page->action == "artistChoices" && view.page->artistResults.size() == 2
+            && view.page->artistResults.front().id == "g" && view.page->artistResults.back().id == "d");
+        api.navigateBack();
+        expect (view.page == mixed);
+        api.artistByName ("Harbour Ensemble", "duet");
+        if (! completed()) return;
+        expect (view.page && view.page->entityId == "art-1" && view.page->action == "artist");
+        api.navigateBack();
+        expect (view.page == mixed);
+        api.artistByName ("Harbour Ensemble");
+        if (! completed()) return;
+        expect (view.page && view.searchGroup == 2 && view.page->artistResults.size() == 2);
+        api.navigateBack();
+        api.artistByName ("Guest");
+        if (! completed()) return;
+        expect (view.page && view.page->entityId == "solo" && view.page->action == "artist");
+        api.navigateBack();
+        expect (view.page == mixed);
+
+        beginTest ("A name-only artist search keeps exact credits and metadata across catalogue pages");
+        api.artistByName (" Duo ");
+        if (! completed()) return;
+        const auto grouped = view.page;
+        expect (grouped && grouped->isArtist() && grouped->entityId.isEmpty() && grouped->input == "Duo"
+            && grouped->name == "Duo" && grouped->nextCursor == "more" && ! grouped->total && ! view.canNavigateForward);
+        if (! grouped || grouped->items.size() != 1) { expect (false); return; }
+        expect (grouped->items.front().track.source.itemId == "new"
+            && static_cast<int> (grouped->items.front().publicMusicInfo["take"]) == 2);
+        api.appendPage();
+        expect (await ([&] { return ! view.appending; }));
+        expect (view.page && view.page->items.size() == 2 && view.page->items.back().track.source.itemId == "next");
+        api.navigateBack();
+        expect (view.page == mixed && view.searchGroup == 0);
 
         beginTest ("Disabling or updating the source invalidates artistAlbums and navigationStack");
         api.artist (sourceId, "discog", "art-1");

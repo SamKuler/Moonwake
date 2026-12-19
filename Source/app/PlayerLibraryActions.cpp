@@ -1,4 +1,6 @@
 #include "PlayerController.h"
+#include "library/CueSheet.h"
+#include "sources/SourceHttp.h"
 
 #include <algorithm>
 #include <unordered_set>
@@ -42,7 +44,7 @@ juce::String PlayerController::storePreparedLibraryTrack (
 {
     auto& track = prepared.track;
     artworkCandidates.add (track.artworkCacheKey);
-    if (const auto* existing = library.findTrackByFile (track.file))
+    if (const auto* existing = library.findTrackByFile (track.file, track.cueRange))
     {
         artworkCandidates.add (existing->artworkCacheKey);
         // Failed reads retain recorded metadata while updating file availability.
@@ -82,7 +84,8 @@ void PlayerController::discardUnreferencedArtwork (const juce::StringArray& cand
     for (const auto& key : candidates)
         if (key.isNotEmpty() && ! retained.contains (key.toStdString()))
         {
-            if (savedArtworkReferences.contains (key.toStdString())) deferredArtworkRemoval.addIfNotAlreadyThere (key);
+            if (! artworkReferencesKnown || savedArtworkReferences.contains (key.toStdString()))
+                deferredArtworkRemoval.addIfNotAlreadyThere (key);
             else static_cast<void> (artworkStore.remove (key));
         }
 }
@@ -104,11 +107,83 @@ juce::StringArray PlayerController::retainArtworkForStateSave (const PlayerAppSt
 
 void PlayerController::acknowledgeSavedArtwork (juce::StringArray references)
 {
-    // State writes are serialized; only a successful replacement releases the preceding snapshot's assets.
-    savedArtworkReferences.clear();
-    for (const auto& key : references) savedArtworkReferences.insert (key.toStdString());
+    // A successful save rotates the old primary into the recovery snapshot.
+    artworkReferencesKnown = true;
+    savedArtworkReferences = std::move (durableArtworkReferences);
+    durableArtworkReferences.clear();
+    for (const auto& key : references)
+    {
+        durableArtworkReferences.insert (key.toStdString());
+        savedArtworkReferences.insert (key.toStdString());
+    }
     auto retired = std::exchange (deferredArtworkRemoval, {});
     discardUnreferencedArtwork (retired);
+}
+
+void PlayerController::inspectArtworkCache (ArtworkStore::Action action,
+                                           std::function<void (ArtworkStore::Usage)> callback)
+{
+    ArtworkStore::References refs;
+    const auto& config = sourceActions->view().configuration;
+    refs.budget = config.artworkCacheBudget;
+    if (action == ArtworkStore::Action::trim && refs.budget == 0)
+    {
+        if (! callback) return;
+        action = ArtworkStore::Action::measure;
+    }
+    if (! artworkReferencesKnown)
+    {
+        ArtworkStore::Usage usage;
+        usage.error = "Save the session before cleaning covers. Recovery references are unavailable.";
+        if (callback) callback (std::move (usage));
+        return;
+    }
+    refs.retained = savedArtworkReferences;
+    const auto playing = getLoadedTrackId();
+    const auto* selected = playlist.getSelectedTrack();
+    const auto retain = [&] (const TrackItem& track, bool active)
+    {
+        if (active && track.source.kind == TrackSource::Kind::catalog)
+        {
+            const auto identity = sourceActions->contentKey (track, "artwork");
+            refs.pinned.insert (("source-" + identity).toStdString());
+            refs.pinned.insert (("source-preview-" + identity).toStdString());
+        }
+        if (track.artworkCacheKey.isEmpty()) return;
+        const auto key = track.artworkCacheKey.toStdString();
+        refs.retained.insert (key);
+        if (! track.artworkCacheKey.startsWith ("source-")) return;
+        if (track.source.kind == TrackSource::Kind::catalog
+            && (track.artworkUrl.isNotEmpty()
+                ? SourceHttp::isHttpUrl (juce::URL::createWithoutParsing (track.artworkUrl))
+                : MusicSourceRuntime::available && OnlineMusicCatalog::contentSource (config, track.source.provider, "artwork") != nullptr))
+            refs.refetchable.insert (key);
+        else refs.pinned.insert (key);
+        if (active) refs.pinned.insert (key);
+    };
+    for (const auto& track : library.getTracks()) retain (track, false);
+    for (const auto& track : playlist.getTracks()) retain (track, &track == selected || track.id == playing);
+    for (const auto& edit : collectionUndo)
+        for (const auto& track : edit.queue) retain (track, false);
+    for (const auto& saved : library.getPlaylists())
+        if (saved.artworkCacheKey.isNotEmpty())
+        {
+            refs.retained.insert (saved.artworkCacheKey.toStdString());
+            if (saved.artworkCacheKey.startsWith ("source-")) refs.pinned.insert (saved.artworkCacheKey.toStdString());
+        }
+    artworkJobs.addJob ([this, alive = lifetimeFlag, store = artworkStore, action, snapshot = std::move (refs),
+                         done = std::move (callback)]
+    {
+        if (! alive->load()) return;
+        auto result = store.inspect (action, snapshot);
+        if (done || result.error.isNotEmpty())
+            juce::MessageManager::callAsync ([this, alive, usage = std::move (result), done]
+            {
+                if (! alive->load()) return;
+                if (usage.error.isNotEmpty()) lastStatusMessage = usage.error;
+                if (done) done (usage);
+            });
+    });
 }
 
 void PlayerController::refreshQueueMetadata()
@@ -166,8 +241,8 @@ juce::String PlayerController::addPreparedTracks (std::vector<TrackMetadataResul
             skipped.add (file.getFileName() + " (" + (metadata.error.isNotEmpty() ? metadata.error : "unreadable") + ")");
             continue;
         }
-        const auto* existing = library.findTrackByFile (file);
-        if (playlist.containsFile (file)
+        const auto* existing = library.findTrackByFile (file, metadata.track.cueRange);
+        if (playlist.containsFile (file, metadata.track.cueRange)
             || (existing != nullptr && insertedIds.contains (existing->id.toStdString())))
         {
             skipped.add (file.getFileName() + " (already in queue)");
@@ -422,7 +497,9 @@ void PlayerController::repairArtworkCache (const juce::File& file,
 
     std::vector<TrackItem> affected;
     for (const auto& track : library.getTracks())
-        if (track.artworkCacheKey == key) affected.push_back (track);
+        if (track.artworkCacheKey == key
+            && ! (track.source.kind == TrackSource::Kind::catalog && key.startsWith ("source-")))
+            affected.push_back (track);
     bool playlistsChanged = false;
     for (const auto& saved : library.getPlaylists())
         if (saved.artworkCacheKey == key)
@@ -621,7 +698,8 @@ bool PlayerController::playLibraryTracks (const std::vector<juce::String>& ids, 
     const auto id = occurrences[static_cast<size_t> (startIndex)].id;
     synchronizePlayback();
     playlist.replaceTracks (std::move (occurrences));
-    if (! playlist.getTrack (startIndex)->source.isRemote()) playlist.selectTrack (startIndex);
+    // Seed the new shuffle cycle at the requested occurrence before further pages can be appended.
+    playlist.selectTrack (startIndex);
     invalidateCollectionUndo ("queue");
     ++stateRevision;
     if (loadTrackById (id, true)) return true;
@@ -901,6 +979,7 @@ bool PlayerController::relocateLibraryTrack (const juce::String& id, TrackMetada
 {
     juce::StringArray artworkCandidates { replacement.track.artworkCacheKey };
     const auto* existing = library.getTrack (id);
+    if (existing && existing->cueRange && replacement.ok) CueSheet::restore (replacement, *existing);
     if (existing != nullptr) artworkCandidates.add (existing->artworkCacheKey);
     if (existing == nullptr || ! replacement.ok || ! replacement.track.available)
     {
@@ -908,7 +987,8 @@ bool PlayerController::relocateLibraryTrack (const juce::String& id, TrackMetada
         discardUnreferencedArtwork (artworkCandidates);
         return false;
     }
-    if (const auto* collision = library.findTrackByFile (replacement.track.file); collision != nullptr && collision->id != id)
+    if (const auto* collision = library.findTrackByFile (replacement.track.file, replacement.track.cueRange);
+        collision != nullptr && collision->id != id)
     {
         lastStatusMessage = "That file already belongs to another library track.";
         discardUnreferencedArtwork (artworkCandidates);
@@ -934,4 +1014,51 @@ bool PlayerController::relocateLibraryTrack (const juce::String& id, TrackMetada
     lastStatusMessage = "Track location updated.";
     if (! warnings.isEmpty()) lastStatusMessage += " Artwork warnings: " + warnings.joinIntoString (", ");
     return true;
+}
+
+bool PlayerController::editLibraryMetadata (const std::vector<juce::String>& ids, LibraryMetadataEdit changes)
+{
+    const auto result = library.editMetadata (ids, std::move (changes));
+    if (result.failed())
+    {
+        lastStatusMessage = result.getErrorMessage();
+        return false;
+    }
+    refreshQueueMetadata();
+    ++stateRevision;
+    lastStatusMessage = "Library details saved.";
+    return true;
+}
+
+bool PlayerController::applyLibraryRelocations (const LibraryRelocationScan& scan)
+{
+    if (scan.cancelled || scan.error.isNotEmpty())
+    {
+        lastStatusMessage = scan.cancelled ? juce::String ("Search cancelled.") : scan.error;
+        return false;
+    }
+    if (scan.missing == 0)
+    {
+        lastStatusMessage = "All local songs are available.";
+        return true;
+    }
+    int updated = 0;
+    if (! scan.matches.empty()) synchronizePlayback();
+    for (const auto& match : scan.matches)
+        if (library.applyRelocation (match)) ++updated;
+
+    juce::String playbackWarning;
+    if (updated > 0)
+    {
+        refreshQueueMetadata();
+        ++stateRevision;
+        if (! refreshUpcomingPlayback()) playbackWarning = lastStatusMessage;
+    }
+    lastStatusMessage = "Located " + juce::String (updated) + " of " + juce::String (scan.missing) + " missing songs.";
+    const auto conflicts = static_cast<int> (scan.matches.size()) - updated;
+    if (scan.ambiguous > 0) lastStatusMessage += " Ambiguous: " + juce::String (scan.ambiguous) + ".";
+    if (scan.failed > 0) lastStatusMessage += " Unverified: " + juce::String (scan.failed) + ".";
+    if (conflicts > 0) lastStatusMessage += " Changed or already in use: " + juce::String (conflicts) + ".";
+    if (playbackWarning.isNotEmpty()) lastStatusMessage += " " + playbackWarning;
+    return updated == scan.missing && playbackWarning.isEmpty();
 }
